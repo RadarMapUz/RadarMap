@@ -132,6 +132,8 @@ struct FinesScreen: View {
         let scroll = ScrollView {
             LazyVStack(alignment: .leading, spacing: Theme.Space.edge) {
                 summaryCard(ledger, possibleSum: possibleSum, possibleCount: counted.count)
+                let lawPoints = LawPoints.estimate(days: env.trip.days, fines: env.fines.fines, now: Date())
+                if !lawPoints.isEmpty { lawPointsCard(lawPoints) }
                 Picker("", selection: $tab) {
                     Text("Могут прийти").tag(FinesTab.possible)
                     Text("Пришли").tag(FinesTab.received)

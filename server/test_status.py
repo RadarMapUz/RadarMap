@@ -193,6 +193,23 @@ class SilentDeathTests(Base):
         self.assertEqual(result["state"], st.BAD)
         self.assertIn("404", result["summary"])
 
+    def test_weather_alerts_not_deployed_is_not_an_alarm(self):
+        result = st.check_weather_alerts(self.ctx())
+        self.assertEqual(result["state"], st.IDLE)
+        self.assertIn("не выложен", result["summary"])
+
+    def test_weather_alerts_fresh_file_is_green(self):
+        self.web.put("weather/alerts.json", json.dumps({"generated": NOW - 1800, "alerts": [{}, {}]}).encode())
+        result = st.check_weather_alerts(self.ctx())
+        self.assertEqual(result["state"], st.OK)
+        self.assertIn("действующих: 2", result["summary"])
+
+    def test_weather_alerts_lost_feed_is_yellow_not_red(self):
+        self.web.put("weather/alerts.json", json.dumps({"generated": NOW - 7 * 3600, "alerts": []}).encode())
+        self.assertEqual(st.check_weather_alerts(self.ctx())["state"], st.WARN)
+        self.web.put("weather/alerts.json", b"<html>")
+        self.assertEqual(st.check_weather_alerts(self.ctx())["state"], st.WARN)
+
     def test_failed_roads_build_is_visible_even_while_index_is_fresh(self):
         with open(self.log, "w") as f:
             f.write("=== 2026-09-20T04:17:02+05:00 обновление дорог ===\n--- 2/4\nok\n"

@@ -73,6 +73,7 @@ traffic_profile.py            /opt/radarmap/api/traffic_profile.py
 traffic_build.py              /opt/radarmap/api/traffic_build.py
 build_road_weather.py         /opt/radarmap/api/build_road_weather.py
 road_weather_points.json      /opt/radarmap/api/road_weather_points.json
+build_weather_alerts.py       /opt/radarmap/api/build_weather_alerts.py
 static/moderate.js            /opt/radarmap/api/static/moderate.js
 static/editor.js              /opt/radarmap/api/static/editor.js
 static/editor_gl.js           /opt/radarmap/api/static/editor_gl.js

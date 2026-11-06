@@ -77,6 +77,9 @@ LIMITS = {
     "overrides_warn_days": 3, "overrides_bad_days": 14,
     # Горячие точки — раз в неделю.
     "hotspots_warn_days": 14, "hotspots_bad_days": 30,
+    # Предупреждения Узгидромета: файл переписывается минимум раз в час, а
+    # телефон считает файл старше 6 часов отсутствием данных (AppConfig).
+    "weather_alerts_warn_hours": 6,
     # Граф OSRM на сервере не пересобирается (не влезает в память) —
     # только напоминание, что его пора собрать на маке.
     "osrm_warn_days": 120,
@@ -481,6 +484,26 @@ def check_hotspots(ctx):
     state = grade_age(age, LIMITS["hotspots_warn_days"], LIMITS["hotspots_bad_days"])
     return result("hotspots", "Горячие точки треног", state,
                   "зон: %d · опубликованы %s назад" % (zones, days(age)), meaning)
+
+
+def check_weather_alerts(ctx):
+    """Лента лежит на чужом сервере и может пропасть. Это не авария: камеры и
+    погода на перевалах работают, поэтому жёлтый, а не красный."""
+    meaning = "Нет официальных предупреждений Узгидромета: лента пропала или сборщик стоит. Остальное работает."
+    got = ctx.fetch("weather/alerts.json")
+    if got.code == 404:
+        return result("weather_alerts", "Предупреждения Узгидромета", IDLE, "файл не выложен", meaning)
+    if not got.ok:
+        return result("weather_alerts", "Предупреждения Узгидромета", WARN, str(got.error or got.code), meaning)
+    try:
+        body = json.loads(got.body)
+        age_hours = (ctx.now - float(body["generated"])) / 3600
+        count = len(body["alerts"])
+    except (ValueError, KeyError, TypeError):
+        return result("weather_alerts", "Предупреждения Узгидромета", WARN, "файл не того вида", meaning)
+    state = WARN if age_hours > LIMITS["weather_alerts_warn_hours"] else OK
+    return result("weather_alerts", "Предупреждения Узгидромета", state,
+                  "действующих: %d · файлу %.1f ч" % (count, age_hours), meaning)
 
 
 def signed_limits(ctx, cron_v2):
@@ -929,8 +952,8 @@ def check_delivery(ctx):
 
 
 CHECKS = (check_api, check_cameras, check_registry, check_limits, check_roads, check_mvt, check_omt, check_overrides,
-          check_hotspots, check_config, check_osrm, check_traffic, check_crowd, check_backup, check_disk,
-          check_cert, check_delivery)
+          check_hotspots, check_weather_alerts, check_config, check_osrm, check_traffic, check_crowd, check_backup,
+          check_disk, check_cert, check_delivery)
 
 
 def run_all(ctx):

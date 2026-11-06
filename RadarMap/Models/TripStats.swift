@@ -1510,7 +1510,8 @@ final class TripStats {
     /// старые месяцы нечищеными.
     private static var cleanupsPending: Bool {
         [Storage.Key.passGeoCleanup2, .passCrowdCleanup1, .passLabelsNormalized1,
-         .passDuplicateCleanup1, .passLimitFloor1, .passAxisCleanup1].contains { !Storage.bool($0) }
+         .passDuplicateCleanup1, .passLimitFloor1, .passAxisCleanup1,
+         .fineLawRescale1].contains { !Storage.bool($0) }
     }
 
     /// Разобрать ответ чтения: прочитанное, что сделать с файлом, и можно ли
@@ -1859,6 +1860,23 @@ final class TripStats {
         if days.isEmpty && !history.isEmpty {
             days = TripDayBook.rebuilt(from: history)
             persistDays()
+        }
+        // Суммы дней — на ступени действующей ст. 128-3. До восстановления
+        // слепка: его запись уже по новой шкале, поправка к ней не относится.
+        if isLifetimeTrusted, !Storage.bool(.fineLawRescale1) {
+            let rescaled = FineLawRescale.applied(history: history, days: days, lifetime: lifetime)
+            if rescaled.changed {
+                // Сначала записи и дни, счётчики последними: метка в строке дня
+                // не даст поправить дважды, а счётчик риска нигде не показан.
+                history = rescaled.history
+                days = rescaled.days
+                lifetime = rescaled.lifetime
+                persist()
+                persistDays()
+                persistLifetime()
+                Log.trips.info("штрафы: суммы дней переведены на действующие ступени")
+            }
+            Storage.set(true, for: .fineLawRescale1)
         }
         // Процесс умер в поездке (крэш/вотчдог/джетсэм)? Слепок → запись истории,
         // пока автозапуск не начал новую поездку. После lifetime: восстановление

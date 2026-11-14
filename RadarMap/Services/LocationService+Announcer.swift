@@ -154,6 +154,9 @@ extension LocationService {
     /// nearestCamera уже отфильтрована коридором дороги (isOnOurRoad): о камерах
     /// позади, на параллельных и перпендикулярных улицах не предупреждаем.
     func runAlertEngine() {
+        // Вторая цель — после решения о ведущей: её фраза встаёт в очередь
+        // голоса за фразой камеры, а не перед ней (94).
+        defer { announceUpcomingIfNeeded() }
         guard let camera = nearestCamera, let distance = distanceToNearest else { return }
         // Тактильный движок — заранее, на подъезде: его запуск стоит ~90 мс,
         // и на первом оповещении их платил бы голос о камере (HapticGate).
@@ -213,6 +216,27 @@ extension LocationService {
         speak(about: camera, distance: distance, policy: policy)
     }
 
+    /// «Затем отметка водителей: тренога, 80 метров после камеры» — вторая
+    /// цель за ведущей камерой (UpcomingAlert, 94). Только добавка: в
+    /// AlertEngine не пишет, фраза ведущей та же, уведомления в фоне нет —
+    /// оно одно на поездку, и «тренога 400 м» затёрло бы ближнюю камеру.
+    /// Голос встаёт в очередь AlertPlayer за фразой камеры, не перебивая.
+    func announceUpcomingIfNeeded() {
+        let leader = nearestCamera.flatMap { camera in
+            distanceToNearest.map { (id: camera.id, distance: $0, announced: alertEngine.isAnnounced(camera.id)) }
+        }
+        guard let fire = upcomingAlert.update(leader: leader, behind: upcomingBehind,
+                                              radius: effectiveAlertRadius,
+                                              moving: isDirectionalFilteringActive),
+              let camera = trackedCameras.first(where: { $0.id == fire.id }) else { return }
+        let policy = voicePlan(for: camera, crawling: isCrawling)
+        Log.alerts.notice("вторая цель: \(camera.id, privacy: .public), \(Int(fire.distance), privacy: .public) м, после ведущей \(Int(fire.gap), privacy: .public) м, голос \(policy.voice.counterName, privacy: .public)")
+        // Один тук — для тех, у кого голос выключен: точка впереди появилась.
+        alerts.haptic(level: 1)
+        guard settings.voiceEnabled, policy.voice != .none else { return }
+        alerts.speak(UpcomingAlert.phrase(kindName: camera.kind.spokenShortName, gap: fire.gap))
+    }
+
     /// Сказать про камеру, отложенную пробкой, как только поехали. Зовётся с
     /// каждого тика — дешёвая проверка одного идентификатора.
     func speakPostponedVoice() {
@@ -236,7 +260,9 @@ extension LocationService {
         // (тук и баннер при этом сработали, камера не потерялась).
         if voicedInGroup.remove(camera.id) != nil { return }
         let group = clusteredCameras
-        voicedInGroup.formUnion(group.map(\.id))
+        // Внезапные точки группа не «говорит» за них: фраза группы их тип не
+        // называет, и своя фраза треноги потом глоталась (94).
+        voicedInGroup.formUnion(group.filter { !$0.kind.isSudden }.map(\.id))
         // Та же фраза событием — для записанного голоса (этап 16); говорит
         // ли запись или синтезатор, решает AlertPlayer, момент тот же.
         alerts.speak(announcement(for: camera, distance: distance,

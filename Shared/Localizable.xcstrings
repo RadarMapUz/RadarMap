@@ -56828,6 +56828,23 @@
           }
         }
       }
+    },
+    "Затем отметка водителей: %@, %lld метров после камеры" : {
+      "comment" : "uz — требует проверки носителем (94)",
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Затем отметка водителей: %@, %lld метров после камеры"
+          }
+        },
+        "uz" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Keyin haydovchilar belgisi: %@, kameradan %lld metr keyin"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

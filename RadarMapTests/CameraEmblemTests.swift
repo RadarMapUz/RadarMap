@@ -129,6 +129,27 @@ final class CameraEmblemTests: XCTestCase {
         XCTAssertEqual(CameraCoin.overflow(.camera, side: side), 0)
     }
 
+    /// Янтарный ромб на светлой панели — с тёмным кантом, как на дневной
+    /// карте (янтарь к белому 1,9:1: край терялся); на тёмной и у тёмных
+    /// заливок — белый кант.
+    func testLightFillGetsADarkRimOnALightSurface() {
+        func rim(_ rgb: UInt32, light: Bool) -> UInt32 {
+            let colour = Color(uiColor: Theme.rgb(rgb)).resolve(in: EnvironmentValues())
+            let cg = CameraCoin.rim(fillLuminance: CameraCoin.luminance(colour), lightSurface: light)
+            let c = cg.converted(to: CGColorSpace(name: CGColorSpace.sRGB)!, intent: .defaultIntent, options: nil)?
+                .components ?? []
+            return c.count >= 3 ? UInt32((c[0] * 255).rounded()) << 16 | UInt32((c[1] * 255).rounded()) << 8
+                | UInt32((c[2] * 255).rounded()) : 0
+        }
+        XCTAssertEqual(rim(MapIconColors.live, light: true), CameraCoin.darkRimRGB)
+        XCTAssertEqual(CameraCoin.darkRimRGB, CameraMarkerLook.liveRimDayRGB)
+        XCTAssertGreaterThanOrEqual(contrast(CameraCoin.darkRimRGB, 0xFFFFFF), 3)
+        XCTAssertEqual(rim(MapIconColors.live, light: false), 0xFFFFFF)
+        for rgb in [CameraEmblem.graphiteDay, CameraEmblem.alertRGB, CameraGlyph.post.fillRGB] {
+            XCTAssertEqual(rim(rgb, light: true), 0xFFFFFF, String(format: "%06X", rgb))
+        }
+    }
+
     // MARK: - Помощники
 
     private struct Mask {

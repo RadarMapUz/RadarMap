@@ -180,7 +180,7 @@ private struct ActivityStatusIcon: View {
             // треноги и радара, красный — только в оповещении.
             let alert = state.isAlerting
             CameraCoinView(glyph: glyph, fill: SW.fixed(CameraEmblem.fill(glyph, alert: alert, dark: true)),
-                           ink: SW.fixed(CameraEmblem.ink(glyph, alert: alert)), side: side)
+                           ink: SW.fixed(CameraEmblem.ink(glyph, alert: alert)), rim: .white, side: side)
         } else {
             Image(systemName: isStale ? "location.slash.fill"
                   : state.nearestTitle == nil ? "checkmark.shield.fill" : state.nearestSymbol)

@@ -4,7 +4,7 @@
 //
 //  DEBUG-лист значков камер (29.C, `-dumpCameraIcons <папка>`): все типы в
 //  обликах карты (CameraMarkerLook.rasters — те же растры, что в движке) и
-//  в размерах экранов (CameraIcon: светлая и тёмная панель, тревога).
+//  в размерах экранов (CameraIcon: спокойный и тревога).
 //  Проверка глазами одного источника.
 //
 
@@ -36,15 +36,7 @@ struct CameraIconSheet: View {
                             }
                         }
                     }
-                    // Вне карты (93): тёмная панель и тревога на экране оповещения.
-                    cell(Theme.alertSurface, width: 300) {
-                        HStack(spacing: 12) {
-                            ForEach([72.0, 46, 38, 34, 24], id: \.self) { side in
-                                CameraIcon(kind: kind, side: side)
-                            }
-                        }
-                        .environment(\.colorScheme, .dark)
-                    }
+                    // Вне карты (93): тревога на экране оповещения.
                     cell(Theme.alertSurface, width: 300) {
                         HStack(spacing: 12) {
                             ForEach([72.0, 46, 38, 34, 24], id: \.self) { side in

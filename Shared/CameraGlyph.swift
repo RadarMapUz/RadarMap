@@ -286,6 +286,23 @@ nonisolated enum CameraCoin {
     static let diamondGlyphShare: CGFloat = 0.68
 
     static func rimWidth(side: CGFloat) -> CGFloat { max(2, side * 0.08) }
+
+    /// Тёмный кант — как у ромба на дневной карте (CameraMarkerLook.liveRimDayRGB).
+    static let darkRimRGB: UInt32 = 0x1C1C1E
+
+    /// Кант по умолчанию: белый, но у светлой заливки (янтарь) на светлой
+    /// поверхности — тёмный, иначе край фигуры сливается с панелью.
+    static func rim(fillLuminance: Double, lightSurface: Bool) -> CGColor {
+        let rgb: UInt32 = lightSurface && fillLuminance > 0.35 ? darkRimRGB : 0xFFFFFF
+        return CGColor(srgbRed: CGFloat((rgb >> 16) & 0xFF) / 255, green: CGFloat((rgb >> 8) & 0xFF) / 255,
+                       blue: CGFloat(rgb & 0xFF) / 255, alpha: 1)
+    }
+
+    /// Относительная светлота цвета (WCAG) — из линейных компонент.
+    static func luminance(_ colour: Color.Resolved) -> Double {
+        0.2126 * Double(colour.linearRed) + 0.7152 * Double(colour.linearGreen) + 0.0722 * Double(colour.linearBlue)
+    }
+
     static func diamondRimWidth(side: CGFloat) -> CGFloat { max(1.6, side * 0.06) }
 
     /// На сколько основа выходит за рамку `side` с каждой стороны (ромб).
@@ -411,7 +428,10 @@ struct CameraCoinView: View, Equatable {
     let glyph: CameraGlyph
     let fill: Color
     let ink: Color
-    var rim: Color = .white
+    /// Кант; nil — белый, а у светлой заливки на светлой поверхности —
+    /// тёмный (`CameraCoin.rim`): янтарный ромб с белым кантом на белой
+    /// панели терял край (1,9:1), как терял его на дневной карте.
+    var rim: Color?
     let side: CGFloat
     var shadow = false
     var dashedRim = false
@@ -420,9 +440,12 @@ struct CameraCoinView: View, Equatable {
         let pad = (shadow ? CameraCoin.shadowPad : 0) + CameraCoin.overflow(glyph, side: side)
         Canvas { context, _ in
             let environment = context.environment
-            let fill = fill.resolve(in: environment).cgColor
+            let resolved = fill.resolve(in: environment)
+            let fill = resolved.cgColor
             let ink = ink.resolve(in: environment).cgColor
-            let rim = rim.resolve(in: environment).cgColor
+            let rim = rim?.resolve(in: environment).cgColor
+                ?? CameraCoin.rim(fillLuminance: CameraCoin.luminance(resolved),
+                                  lightSurface: environment.colorScheme == .light)
             context.withCGContext { cg in
                 CameraCoin.draw(glyph, in: cg, disc: CGRect(x: pad, y: pad, width: side, height: side),
                                 fill: fill, ink: ink, rim: rim, shadow: shadow, dashedRim: dashedRim)

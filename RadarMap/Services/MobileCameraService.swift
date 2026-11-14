@@ -1292,6 +1292,15 @@ final class MobileCameraService {
         return nil
     }
 
+    /// Когда водитель проехал точку вопроса `passQuestion` (радар — момент
+    /// отъезда, событие дороги — момент вопроса): по нему вытесненный камерой
+    /// вопрос решает, о «только что» ли он ещё (RoadPromptPolicy.canTopUp).
+    var passQuestionPassedAt: Date? {
+        if let pendingConfirm { return passTracks[pendingConfirm.id]?.departedAt ?? pendingConfirmAt }
+        if pendingRoadConfirm != nil { return pendingRoadConfirmAt }
+        return nil
+    }
+
     /// Ответ на `passQuestion` по id — кому бы он ни принадлежал. Id радаров
     /// и событий дороги из одной таблицы сервера и не пересекаются.
     func answerPassQuestion(stillThere: Bool?, for id: Int) {

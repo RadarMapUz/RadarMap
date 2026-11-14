@@ -123,7 +123,12 @@ enum RoadPromptSources {
         // «Ещё стоит?» / «Ещё перекрыто?» — один за раз, радар первым.
         if let id = passQuestionID(env) {
             let remaining = clock(id).remaining(total: passTotal(voiceOver: voiceOver), at: now)
-            result.append(Candidate(kind: .passQuestion, id: id, remaining: remaining, preempted: preempted(id)))
+            // Вытесненный камерой с коротким хвостом вернётся один раз с
+            // полным порогом, пока проезд свежий (94).
+            let topUp = RoadPromptPolicy.canTopUp(alreadyToppedUp: clock(id).toppedUp,
+                                                  passedAt: env.mobile.passQuestionPassedAt, now: now)
+            result.append(Candidate(kind: .passQuestion, id: id, remaining: remaining, preempted: preempted(id),
+                                    canTopUp: topUp))
         }
 
         // Погода на перевале — срок у RoadWeatherService.
@@ -228,6 +233,8 @@ struct RoadPromptDriver: View {
         let hostedOverAlert: Bool
         let expired: [Ref]
         let pending: Set<String>
+        /// Показанный возвращается с добранным сроком (RoadPromptPolicy.toppedUp).
+        let toppedUp: String?
     }
 
     private struct TimeoutKey: Equatable {
@@ -261,7 +268,8 @@ struct RoadPromptDriver: View {
             covered: covered,
             hostedOverAlert: hostedOverAlert,
             expired: outcome.expired.compactMap { id in kinds[id].map { Ref(kind: $0, id: id) } },
-            pending: Set(candidates.map(\.id)))
+            pending: Set(candidates.map(\.id)),
+            toppedUp: outcome.toppedUp)
         Color.clear
             .allowsHitTesting(false)
             .accessibilityHidden(true)
@@ -298,7 +306,10 @@ struct RoadPromptDriver: View {
                     forget(current.id)
                 }
             }
-            if let shown = decision.shown { show(shown, at: now) }
+            if let shown = decision.shown {
+                if decision.toppedUp == shown.id { topUp(shown, at: now) }
+                show(shown, at: now)
+            }
             withMotion(Motion.standard) { map.roadPrompt = decision.shown }
         }
         // Звук вернули где угодно (окно камеры, меню, Siri) или выключили
@@ -326,6 +337,15 @@ struct RoadPromptDriver: View {
         default:
             break
         }
+    }
+
+    /// Вытесненный вопрос возвращается с хвостом меньше порога: часы
+    /// добирают остаток до порога, один раз.
+    private func topUp(_ shown: RoadPromptShown, at now: Date) {
+        guard let total = RoadPromptSources.ownTotal(shown.kind, voiceOver: voiceOver) else { return }
+        map.promptClocks[shown.id, default: RoadPromptClock()]
+            .topUp(total: total, minimum: AppConfig.roadPromptMinReturnSeconds, at: now)
+        Log.app.debug("вопрос на ходу вернулся с добранным сроком: \(shown.kind.description, privacy: .public)")
     }
 
     /// Снят с экрана, а ответа нет: часы встают, объезд запоминает остаток.

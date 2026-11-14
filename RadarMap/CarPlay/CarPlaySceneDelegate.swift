@@ -44,6 +44,8 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     /// когда ответ уже не нужен (CarPlayAlerts.presentPendingConfirmIfNeeded).
     var confirmBanner: CPNavigationAlert?
     var confirmBannerID: Int?
+    /// Итог отметки словами, уже показанный тостом (ReportFlow.told).
+    var reportToldSerial: Int?
     /// Погода на перевале впереди (19.2) — свой баннер в общей очереди.
     let roadWeatherBanner = CarPlayRoadWeatherBanner()
     /// «Сегодня гололёд» при старте поездки — ниже всего, кроме подтверждений.
@@ -245,6 +247,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         observeCalmNote()
         observeArrival()
         observeReportDraft()
+        observeReportTold()
         startFreezeWatch(scene: scene)
         Log.carplay.notice("CarPlay подключён, сцена \(Self.stateName(scene), privacy: .public), метаданные приборки \(self.env.settings.carPlayNavigationMetadata ? "вкл" : "выкл", privacy: .public)")
         // Без анимации: анимированная установка корня у сцены в фоне

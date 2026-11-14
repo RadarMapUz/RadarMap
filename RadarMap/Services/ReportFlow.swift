@@ -51,6 +51,19 @@ final class ReportFlow {
     }
     private(set) var notice: Notice?
 
+    /// Итог отметки словами на экране телефона (и тостом в машине), пока не
+    /// истёк. Отметку, которую можно отменить, показывает карточка черновика
+    /// «Отменить», а не это (ReportNotice.showsUndoCard).
+    struct Told: Equatable {
+        let notice: ReportNotice
+        /// Свой у каждого итога: очередь и машина узнают новый.
+        let serial: Int
+        let until: Date
+    }
+    private(set) var told: Told?
+    @ObservationIgnored private var toldSerial = 0
+    @ObservationIgnored private let toldTimer = Deadline()
+
     /// Чем кончилось касание — для вспышки на кнопке, часов и плашки.
     enum Answer {
         /// Уже идёт отправка или ждём точку — касание проглочено.
@@ -185,6 +198,7 @@ final class ReportFlow {
             return text
         }
         Log.network.notice("отметка отменена водителем")
+        tell(ReportNotice(tone: why == nil ? .done : .refused, title: text, detail: nil))
         if speak { alerts?.speak(text) }
         return text
     }
@@ -199,7 +213,9 @@ final class ReportFlow {
             draft.undone()
             undoTimer.cancel()
         }
-        let text = await mobile.cancelReport(id: id)?.spoken ?? String(localized: "Отметка убрана")
+        let why = await mobile.cancelReport(id: id)
+        let text = why?.spoken ?? String(localized: "Отметка убрана")
+        tell(ReportNotice(tone: why == nil ? .done : .refused, title: text, detail: nil))
         if speak { alerts?.speak(text) }
         return text
     }
@@ -218,9 +234,12 @@ final class ReportFlow {
             return .busy
         case .refused(let why):
             let outcome = MobileCameraService.QuickOutcome.refused(why)
+            tell(ReportNotice(outcome, kind: ReportDraft.defaultKind))
             if speak { alerts?.speak(outcome.spoken) }
             return .done(outcome)
         case .choose(let deadline):
+            // Новое касание — прежний итог больше не про него.
+            forgetTold()
             armChoiceTimer(deadline)
             // Голос подсказки не перебивает голос камеры: впереди камера —
             // молчим, плитки и отсчёт остаются (CarPlay, A7). Касание поверх
@@ -260,13 +279,55 @@ final class ReportFlow {
             if case .rateLimited = why { waitsForPause = true }
         default: break
         }
-        draft.finished(delivered: outcome.isSuccess, serverID: serverID, queued: queued,
+        // Карточка «Отменить» — только у того, что можно отменить. Влитая в
+        // чужую, уточнённая и «своя уже стоит» отменить нельзя, и «Тренога
+        // отмечена» над ними говорило неправду (94) — их итог словами.
+        let undoable = ReportNotice.showsUndoCard(outcome)
+        draft.finished(delivered: undoable, serverID: serverID, queued: queued,
                        waitsForPause: waitsForPause, now: Date())
-        if let sent = draft.sent { armUndoTimer(sent.undoUntil) }
-        if case .sent(.failed) = outcome { showNotice(outcome.spoken) }
+        if let sent = draft.sent {
+            forgetTold()
+            armUndoTimer(sent.undoUntil)
+        } else if case .sent(.failed) = outcome {
+            forgetTold()
+            showNotice(outcome.spoken)
+        } else {
+            tell(ReportNotice(outcome, kind: kind))
+        }
         Log.network.notice("отметка (\(touch.source.rawValue, privacy: .public)): \(kind.rawValue, privacy: .public) — \(outcome.isSuccess ? "ушла" : "нет", privacy: .public)")
         if speak { alerts?.speak(outcome.spoken(for: kind)) }
         return outcome
+    }
+
+    // MARK: - Итог словами
+
+    /// Отметка пальцем на карте (прицел, «Радар здесь») — тот же итог, что у
+    /// кнопки: голосом и словами на экране.
+    func present(_ outcome: MobileCameraService.QuickOutcome, kind: ReportKind, speak: Bool = true) {
+        tell(ReportNotice(outcome, kind: kind))
+        if speak { alerts?.speak(outcome.spoken(for: kind)) }
+    }
+
+    /// Отказ телефона до отправки (прицел далеко, нет положения).
+    func presentRefusal(_ reason: String, speak: Bool = true) {
+        tell(ReportNotice(refusal: reason))
+        if speak { alerts?.speak(reason) }
+    }
+
+    private func tell(_ notice: ReportNotice, now: Date = Date()) {
+        toldSerial &+= 1
+        let serial = toldSerial
+        let until = now.addingTimeInterval(AppConfig.reportNoticeSeconds)
+        told = Told(notice: notice, serial: serial, until: until)
+        toldTimer.arm(until) { [weak self] in
+            guard let self, self.told?.serial == serial else { return }
+            self.told = nil
+        }
+    }
+
+    private func forgetTold() {
+        toldTimer.cancel()
+        told = nil
     }
 
     // MARK: - Точка касания

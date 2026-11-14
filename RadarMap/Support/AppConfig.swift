@@ -1795,6 +1795,9 @@ nonisolated enum AppConfig {
     nonisolated static let reportUndoResumeSeconds: TimeInterval = 5
     /// Карточка «не ушло» с причиной отказа сервера — столько на экране.
     nonisolated static let reportFailureNoticeSeconds: TimeInterval = 5
+    /// Итог отметки словами на экране («Уже отметили здесь», «Ждём спутники»,
+    /// итог прицела) — столько, сколько нужно прочесть две строки (94).
+    nonisolated static let reportNoticeSeconds: TimeInterval = 5
     /// Сетка «Пост ДПС / ДТП» в машине до iOS 27: без выбора столько —
     /// закрыть, ничего не отправив (водитель уже сказал «не тренога»).
     static let reportGridIdleSeconds: TimeInterval = 10

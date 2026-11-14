@@ -71,7 +71,7 @@ extension MapScreen {
                         let reach = reportReach(at: report.coordinate)
                         if let refusal = reach.note {
                             UINotificationFeedbackGenerator().notificationOccurred(.warning)
-                            env.alerts.speak(refusal)
+                            env.reports.presentRefusal(refusal)
                             withMotion { reportPoint = nil }
                             return
                         }
@@ -86,9 +86,10 @@ extension MapScreen {
                                 touchedAt: reach.observedAt ?? Date())
                             UINotificationFeedbackGenerator()
                                 .notificationOccurred(outcome.isSuccess ? .success : .warning)
-                            // Итог — словами, как у прицела: одна вибрация не
-                            // отличает «принято» от «уже отметили здесь» (92).
-                            env.alerts.speak(outcome.spoken(for: kind))
+                            // Итог — голосом и словами на экране, как у прицела:
+                            // одна вибрация не отличает «принято» от «уже
+                            // отметили здесь» (92, 94).
+                            env.reports.present(outcome, kind: kind)
                         }
                         withMotion { reportPoint = nil }
                     },

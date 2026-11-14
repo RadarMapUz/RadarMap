@@ -60,6 +60,12 @@ enum RoadPromptSources {
         func clock(_ id: String) -> RoadPromptClock { map.promptClocks[id] ?? RoadPromptClock() }
         func preempted(_ id: String) -> Bool { clock(id).preempted }
 
+        func toldCandidate(_ told: ReportFlow.Told) -> Candidate {
+            let id = "own-told-\(told.serial)"
+            return Candidate(kind: .ownTouch, id: id, remaining: told.until.timeIntervalSince(now),
+                             preempted: preempted(id))
+        }
+
         // Своё касание: выбор типа и «отправляю…» — один вопрос (панель не
         // мигает строкой поездки, пока отметка летит), «Отменить» — свой: он
         // возвращается после камеры, пока окно отмены открыто.
@@ -70,12 +76,21 @@ enum RoadPromptSources {
             // (ReportFlow.pauseClocks), и после него выбор возвращается.
             result.append(Candidate(kind: .ownTouch, id: "own-\(serial)"))
         case .sent(let sent):
-            let id = "own-\(serial)-sent"
-            result.append(Candidate(kind: .ownTouch, id: id, remaining: sent.undoUntil.timeIntervalSince(now),
-                                    preempted: preempted(id)))
+            // Итог нового касания (отказ) свежее прошлой «Отменить»: он на
+            // экране, а «Отменить» вернётся после, пока окно открыто.
+            if let told = env.reports.told {
+                result.append(toldCandidate(told))
+            } else {
+                let id = "own-\(serial)-sent"
+                result.append(Candidate(kind: .ownTouch, id: id, remaining: sent.undoUntil.timeIntervalSince(now),
+                                        preempted: preempted(id)))
+            }
         case .idle:
-            // «Не ушло» с причиной отказа сервера — сообщение на секунды.
-            if let notice = env.reports.notice {
+            // Итог словами (ReportNotice): отказ, прицел, «Радар здесь».
+            if let told = env.reports.told {
+                result.append(toldCandidate(told))
+            } else if let notice = env.reports.notice {
+                // «Не ушло» с причиной отказа сервера — сообщение на секунды.
                 let id = "own-\(notice.serial)-failed"
                 result.append(Candidate(kind: .ownTouch, id: id, remaining: notice.until.timeIntervalSince(now),
                                         preempted: preempted(id)))
@@ -494,6 +509,12 @@ enum RoadPromptContent {
     // камеры на весь экран (ApproachAlertView): под ним панели поездки не видно.
     static func ownTouch(_ env: AppEnvironment) -> RoadPromptModel? {
         let flow = env.reports
+        if let told = flow.told {
+            switch flow.draft.phase {
+            case .idle, .sent: return notice(told)
+            case .choosing, .sending: break
+            }
+        }
         switch flow.draft.phase {
         case .choosing(_, let deadline, let silence):
             let countsDown = silence == .tripod
@@ -546,6 +567,24 @@ enum RoadPromptContent {
                 silence: String(localized: "закроется само"),
                 timer: .init(deadline: notice.until, total: AppConfig.reportFailureNoticeSeconds, ownTouch: true))
         }
+    }
+
+    // Итог отметки словами — без кнопок, уходит сам (ReportFlow.told).
+    private static func notice(_ told: ReportFlow.Told) -> RoadPromptModel {
+        let glyph: RoadPromptModel.Glyph
+        switch told.notice.tone {
+        case .done:    glyph = .symbol("checkmark.circle.fill", tint: Theme.success)
+        case .already: glyph = .symbol("mappin.circle.fill", tint: Theme.accent)
+        case .pending: glyph = .symbol("clock.fill", tint: Theme.warning)
+        case .refused: glyph = .symbol("xmark.circle.fill", tint: Theme.textSecondary)
+        }
+        return RoadPromptModel(
+            glyph: glyph,
+            question: told.notice.title,
+            detail: told.notice.detail,
+            silence: String(localized: "уйдёт само"),
+            bounces: told.notice.tone != .refused,
+            timer: .init(deadline: told.until, total: AppConfig.reportNoticeSeconds, ownTouch: true))
     }
 
     // Объезд пробки: решение водителя, маршрут сам не меняется.

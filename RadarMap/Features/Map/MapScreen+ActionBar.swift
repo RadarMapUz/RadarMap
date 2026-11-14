@@ -96,7 +96,9 @@ extension MapScreen {
                     touchedAt: reach.observedAt ?? Date())
                 UINotificationFeedbackGenerator()
                     .notificationOccurred(outcome.isSuccess ? .success : .warning)
-                env.alerts.speak(outcome.spoken(for: reportKind))
+                // Итог — голосом и словами на экране: без звука одна вибрация
+                // не отличает «принято» от «уже отметили здесь» (94).
+                env.reports.present(outcome, kind: reportKind)
             }
         }
         withMotion { map.isAddingCamera = false }

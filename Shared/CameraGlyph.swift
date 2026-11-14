@@ -8,20 +8,21 @@
 //  с волнами, маяк, полущит: разная толщина, плотность и сетка, и каждый
 //  экран рисовал свой круг по-своему.
 //
-//  Теперь один источник на все поверхности (карта, HUD, оповещение, списки,
-//  CarPlay, Live Activity, часы). С 26.10 («все камеры — одна иконка, а то
-//  все разные, они вроде все радары», 29.C2) значок у всех камер ОДИН:
-//  стационарная камера и радар, интеллектуальная, передвижной радар и тренога
-//  — камера наблюдения на красном круге. Тип остаётся словом (карточка,
-//  оповещение, голос); отдельный значок — только у того, что не камера:
-//  пост ДПС, ДТП и «прочее».
+//  Один источник на все поверхности (карта, HUD, оповещение, списки,
+//  CarPlay, Live Activity, часы). Стационарные камеры (камера, радар,
+//  интеллектуальная) — один глиф камеры (29.C2); тренога и передвижной радар
+//  — свои глифы на янтарном РОМБЕ (90 на карте, 93 вне карты, владелец 14.11:
+//  «только треногу по-другому нужно отмечать»); пост ДПС, ДТП и «прочее» —
+//  свои глифы на круге.
 //    * глиф — контур на одной сетке 24×24, линия 2,2 со скруглёнными концами,
 //      но не тоньше 1,5 pt на мелком значке (`gridLineWidth`): на 24 pt
 //      контур 2,2 давал 1,3 pt и терялся боковым зрением и на тёмном асфальте;
-//    * основа — круг с белым кантом и мягкой тенью (`CameraCoin`).
-//  Цвета сюда не входят: их даёт вызывающий (Theme в приложении,
-//  WidgetPalette в виджетах), а рисование — CoreGraphics, чтобы им же
-//  пользовались растры для движка и CarPlay, и Canvas SwiftUI.
+//    * основа — круг с белым кантом и мягкой тенью, у отметок водителей —
+//      ромб (`CameraCoin`);
+//    * цвет вне карты — `CameraEmblem` (правила варианта C): графит у
+//      стационарных, янтарь у отметок водителей, красный — только в тревоге.
+//  Рисование — CoreGraphics, чтобы им же пользовались растры для движка и
+//  CarPlay, и Canvas SwiftUI.
 //
 //  Чистые пути; CameraGlyphTests.
 //
@@ -30,8 +31,8 @@ import SwiftUI
 import CoreGraphics
 
 nonisolated enum CameraGlyph: String, CaseIterable, Sendable {
-    /// Камера любого типа, пост ДПС, ДТП, неизвестная точка; тренога и
-    /// передвижной радар — пока только на карте (90, `CameraType.mapGlyph`).
+    /// Стационарная камера любого типа, пост ДПС, ДТП, неизвестная точка,
+    /// тренога и передвижной радар.
     case camera, post, accident, other, tripod, mobileRadar
 
     /// По имени символа типа (`CameraType.symbolName`): оно ходит строкой в
@@ -39,10 +40,11 @@ nonisolated enum CameraGlyph: String, CaseIterable, Sendable {
     /// nil — не камера (щит «камер нет», «нет геопозиции»): там свой символ.
     init?(symbol: String?) {
         switch symbol {
-        // Все камеры, что меряют скорость или фиксируют нарушения, — один значок.
-        case "camera.fill", "speedometer", "sensor.tag.radiowaves.forward.fill",
-             "dot.radiowaves.left.and.right", "light.beacon.max.fill":
+        // Стационарные камеры — один значок; отметки водителей — свои (93).
+        case "camera.fill", "speedometer", "sensor.tag.radiowaves.forward.fill":
                                                    self = .camera
+        case "light.beacon.max.fill":              self = .tripod
+        case "dot.radiowaves.left.and.right":      self = .mobileRadar
         case "shield.lefthalf.filled":             self = .post
         case "exclamationmark.triangle.fill":      self = .accident
         case "mappin":                             self = .other
@@ -50,9 +52,9 @@ nonisolated enum CameraGlyph: String, CaseIterable, Sendable {
         }
     }
 
-    /// Заливка значка (Theme.Types; PaletteTests). Один источник на приложение
-    /// (`CameraType.markerRGB`), стиль движка, виджеты и часы. Камера — красный
-    /// камеры у всех её типов; ДТП — постоянный красный опасности (ночной
+    /// Цвет типа (Theme.Types; PaletteTests). Камера — красный камеры: с 93 это
+    /// цвет ТРЕВОГИ, спокойная камера вне карты — графит (`CameraEmblem`); ДТП
+    /// — постоянный красный опасности (ночной
     /// #FF7A70 с белым глифом не дотягивал до 4,5:1), отличается от камеры
     /// глифом; неизвестный тип — графит, не синий интерфейса.
     /// Отметка водителей (90) — янтарь: светлая заливка, тёмный глиф (9,3:1);
@@ -74,6 +76,9 @@ nonisolated enum CameraGlyph: String, CaseIterable, Sendable {
         default: return 0xFFFFFF
         }
     }
+
+    /// Тренога и передвижной радар — отметка водителей: ромб, а не круг.
+    var isLiveMark: Bool { self == .tripod || self == .mobileRadar }
 
     /// Сетка глифа.
     static let grid: CGFloat = 24
@@ -224,22 +229,81 @@ nonisolated enum CameraGlyph: String, CaseIterable, Sendable {
     }
 }
 
+// MARK: - Облик вне карты
+
+/// Цвета значка вне карты — правила варианта C (93): стационарная камера —
+/// графит, тренога и передвижной радар — янтарь с тёмным глифом, пост, ДТП и
+/// «прочее» — свои заливки; в тревоге — красный камеры (у ДТП свой красный) с
+/// белым глифом. Одно правило на HUD, оповещение, баннер CarPlay, полосу хода
+/// маршрута, Live Activity и часы: красный значит «тревога», а не «камера».
+nonisolated enum CameraEmblem {
+    /// Графит камеры днём — тот же, что у булавки на карте.
+    static let graphiteDay: UInt32 = 0x3D4652
+    /// Графит камеры ночью — тёмный, как булавка на ночной карте: белый кант
+    /// отделяет его от тёмной панели, а светлый графит горел бы ярче тревоги.
+    static let graphiteNight: UInt32 = 0x2B323B
+    /// Глиф без основы на тёмном (остров, часы): светлый графит.
+    static let graphiteBare: UInt32 = 0xAEB6C2
+    /// Тревога — красный камеры.
+    static let alertRGB: UInt32 = CameraGlyph.camera.fillRGB
+
+    /// Заливка значка. `dark` — тёмная поверхность под значком.
+    static func fill(_ glyph: CameraGlyph, alert: Bool, dark: Bool) -> UInt32 {
+        if alert { return glyph == .accident ? glyph.fillRGB : alertRGB }
+        if glyph == .camera { return dark ? graphiteNight : graphiteDay }
+        return glyph.fillRGB
+    }
+
+    /// Глиф на заливке `fill(_:alert:dark:)`.
+    static func ink(_ glyph: CameraGlyph, alert: Bool) -> UInt32 {
+        alert ? 0xFFFFFF : glyph.inkRGB
+    }
+
+    /// Глиф без основы на тёмном фоне (Dynamic Island): графит поста и
+    /// тёмный графит камеры на чёрном не видны, поэтому светлые пары.
+    static func bareInk(_ glyph: CameraGlyph, alert: Bool) -> UInt32 {
+        if alert { return WidgetPalette.danger.dark }
+        if glyph.isLiveMark { return glyph.fillRGB }
+        if glyph == .accident { return WidgetPalette.danger.dark }
+        return graphiteBare
+    }
+}
+
 // MARK: - Основа «Монета»
 
-/// Круг с белым кантом и мягкой тенью — основа значка камеры везде.
+/// Основа значка камеры везде: круг с белым кантом и мягкой тенью; у треноги
+/// и передвижного радара — ромб (93, как на карте).
 nonisolated enum CameraCoin {
     /// Доля диаметра под глиф.
     static let glyphShare: CGFloat = 0.6
     /// Поле вокруг круга под тень (pt).
     static let shadowPad: CGFloat = 3
+    /// Ромб шире круга той же рамки: при равной ширине его площадь вдвое меньше
+    /// круга, и тренога рядом с камерой выглядела бы мельче. Как на карте
+    /// (CameraMarkerArt): ромб в 1,2 стороны.
+    static let diamondSpan: CGFloat = 1.2
+    /// Доля стороны под глиф в ромбе (по стороне рамки, не ромба).
+    static let diamondGlyphShare: CGFloat = 0.68
 
     static func rimWidth(side: CGFloat) -> CGFloat { max(2, side * 0.08) }
+    static func diamondRimWidth(side: CGFloat) -> CGFloat { max(1.6, side * 0.06) }
+
+    /// На сколько основа выходит за рамку `side` с каждой стороны (ромб).
+    static func overflow(_ glyph: CameraGlyph, side: CGFloat) -> CGFloat {
+        glyph.isLiveMark ? side * (diamondSpan - 1) / 2 : 0
+    }
 
     /// Значок в круге `disc`. `dashedRim` — неподтверждённая отметка водителей
-    /// (пунктир канта, как на онбординге).
+    /// (пунктир канта, как на онбординге). Ромб выходит за `disc` на
+    /// `overflow` — холст должен оставить под него поле.
     static func draw(_ glyph: CameraGlyph, in cg: CGContext, disc: CGRect,
                      fill: CGColor, ink: CGColor, rim: CGColor,
                      shadow: Bool, dashedRim: Bool = false) {
+        if glyph.isLiveMark {
+            drawDiamond(glyph, in: cg, frame: disc, fill: fill, ink: ink, rim: rim,
+                        shadow: shadow, dashedRim: dashedRim)
+            return
+        }
         let side = min(disc.width, disc.height)
         let rimWidth = rimWidth(side: side)
         if shadow {
@@ -270,11 +334,79 @@ nonisolated enum CameraCoin {
         glyph.draw(in: cg, rect: CGRect(x: disc.midX - glyphSide / 2, y: disc.midY - glyphSide / 2,
                                         width: glyphSide, height: glyphSide), ink: ink)
     }
+
+    /// Ромб отметки водителей в рамке `frame` (выходит за неё на `overflow`).
+    /// Кант — внутри ромба, как у круга.
+    private static func drawDiamond(_ glyph: CameraGlyph, in cg: CGContext, frame: CGRect,
+                                    fill: CGColor, ink: CGColor, rim: CGColor,
+                                    shadow: Bool, dashedRim: Bool) {
+        let side = min(frame.width, frame.height)
+        let span = side * diamondSpan
+        let rimWidth = diamondRimWidth(side: side)
+        let outerRect = CGRect(x: frame.midX - span / 2, y: frame.midY - span / 2, width: span, height: span)
+        let radius = side * 0.14
+        let outer = diamond(in: outerRect, radius: radius)
+        // Сдвиг стороны ромба внутрь на d — это √2·d по полудиагонали.
+        let inset = rimWidth * 2.squareRoot()
+        let inner = diamond(in: outerRect.insetBy(dx: inset, dy: inset), radius: max(1, radius - rimWidth * 0.4))
+        if shadow {
+            cg.saveGState()
+            cg.setShadow(offset: CGSize(width: 0, height: 1), blur: 3, color: CGColor(gray: 0, alpha: 0.3))
+            cg.addPath(outer)
+            cg.setFillColor(dashedRim ? fill : rim)
+            cg.fillPath()
+            cg.restoreGState()
+        }
+        if dashedRim {
+            cg.addPath(outer)
+            cg.setFillColor(fill)
+            cg.fillPath()
+            let middle = diamond(in: outerRect.insetBy(dx: inset / 2, dy: inset / 2), radius: radius)
+            cg.saveGState()
+            cg.addPath(middle)
+            cg.setStrokeColor(rim)
+            cg.setLineWidth(rimWidth)
+            cg.setLineJoin(.round)
+            cg.setLineDash(phase: 0, lengths: [side * 0.14, side * 0.09])
+            cg.strokePath()
+            cg.restoreGState()
+        } else {
+            cg.addPath(outer)
+            cg.setFillColor(rim)
+            cg.fillPath()
+            cg.addPath(inner)
+            cg.setFillColor(fill)
+            cg.fillPath()
+        }
+        let glyphSide = side * diamondGlyphShare
+        glyph.draw(in: cg, rect: CGRect(x: frame.midX - glyphSide / 2, y: frame.midY - glyphSide / 2,
+                                        width: glyphSide, height: glyphSide), ink: ink)
+    }
+
+    /// Ромб, вписанный в `rect`, со скруглёнными углами (и на карте —
+    /// CameraMarkerArt).
+    static func diamond(in rect: CGRect, radius: CGFloat) -> CGPath {
+        rounded([CGPoint(x: rect.midX, y: rect.minY), CGPoint(x: rect.maxX, y: rect.midY),
+                 CGPoint(x: rect.midX, y: rect.maxY), CGPoint(x: rect.minX, y: rect.midY)], radius: radius)
+    }
+
+    /// Многоугольник со скруглёнными углами.
+    static func rounded(_ points: [CGPoint], radius: CGFloat) -> CGPath {
+        let path = CGMutablePath()
+        let n = points.count
+        path.move(to: CGPoint(x: (points[0].x + points[n - 1].x) / 2, y: (points[0].y + points[n - 1].y) / 2))
+        for i in 0..<n {
+            path.addArc(tangent1End: points[i], tangent2End: points[(i + 1) % n], radius: radius)
+        }
+        path.closeSubpath()
+        return path
+    }
 }
 
 // MARK: - SwiftUI
 
-/// Значок «Монета» стороной `side` (тень выходит за рамку, не меняя раскладку).
+/// Значок «Монета» стороной `side` (тень и ромб выходят за рамку, не меняя
+/// раскладку).
 struct CameraCoinView: View, Equatable {
     let glyph: CameraGlyph
     let fill: Color
@@ -285,7 +417,7 @@ struct CameraCoinView: View, Equatable {
     var dashedRim = false
 
     var body: some View {
-        let pad = shadow ? CameraCoin.shadowPad : 0
+        let pad = (shadow ? CameraCoin.shadowPad : 0) + CameraCoin.overflow(glyph, side: side)
         Canvas { context, _ in
             let environment = context.environment
             let fill = fill.resolve(in: environment).cgColor

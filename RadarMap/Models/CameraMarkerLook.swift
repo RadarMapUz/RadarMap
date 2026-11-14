@@ -57,16 +57,16 @@ nonisolated enum CameraMarkerLook {
 
     /// Графит спокойной камеры — днём тёмный на светлой карте, ночью светлый
     /// на тёмной. Кант — наоборот.
-    static let neutralDay = "#3D4652"
-    static let neutralNight = "#AEB6C2"
-    static let neutralDayRGB: UInt32 = 0x3D4652
-    static let neutralNightRGB: UInt32 = 0xAEB6C2
+    static let neutralDayRGB: UInt32 = CameraEmblem.graphiteDay
+    static let neutralNightRGB: UInt32 = CameraEmblem.graphiteBare
+    static let neutralDay = hex(neutralDayRGB)
+    static let neutralNight = hex(neutralNightRGB)
     /// Кант точки ночью: белый кант на тёмной карте горел бы ярче тревоги.
     static let calmNightInkRGB: UInt32 = WidgetPalette.alertSurface
     /// Булавка камеры на пути ночью — тёмный графит с белым кантом.
-    static let pathNightRGB: UInt32 = 0x2B323B
+    static let pathNightRGB: UInt32 = CameraEmblem.graphiteNight
     /// Тревога — красный камеры.
-    static let alertRGB: UInt32 = CameraGlyph.camera.fillRGB
+    static let alertRGB: UInt32 = CameraEmblem.alertRGB
     /// Своя камера вне пути: днём — заливка «нормы», ночью — её светлая пара.
     static let ownDayRGB: UInt32 = WidgetPalette.successFill.light
     static let ownNightRGB: UInt32 = WidgetPalette.success.dark

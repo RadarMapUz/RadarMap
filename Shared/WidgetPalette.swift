@@ -81,18 +81,19 @@ nonisolated enum WidgetPalette {
         rating >= 75 ? 2 : rating >= 60 ? 1 : 0
     }
 
-    /// Цвет типа камеры (Theme.Types) по SF Symbol, который телефон шлёт
-    /// часам (CameraType.symbolName): компликация часов красит диск камеры
-    /// тем же цветом, что маркер на карте. Тест сверяет с Theme.Types.
-    /// ДТП — заливка опасности (ночной danger светлый, белый на нём не
-    /// читается); неизвестный тип — графит поста, не синий интерфейса.
+    /// Цвет значка камеры вне тревоги (CameraEmblem, правила C) по SF Symbol,
+    /// который телефон шлёт часам (CameraType.symbolName): компликация часов
+    /// красит диск камеры тем же цветом, что значок в приложении
+    /// (CameraType.tint днём; тест сверяет). Стационарная — графит, тренога и
+    /// радар — янтарь, ДТП — заливка опасности; неизвестный тип — графит
+    /// «прочего», не синий интерфейса.
     static func cameraFill(symbol: String?) -> UInt32 {
-        (CameraGlyph(symbol: symbol) ?? .other).fillRGB
+        CameraEmblem.fill(CameraGlyph(symbol: symbol) ?? .other, alert: false, dark: false)
     }
 
     /// Значок на заливке типа: на светлом янтаре радара и треноги — тёмный.
     static func cameraGlyph(symbol: String?) -> UInt32 {
-        (CameraGlyph(symbol: symbol) ?? .other).inkRGB
+        CameraEmblem.ink(CameraGlyph(symbol: symbol) ?? .other, alert: false)
     }
 
     /// Цвет из числа — для виджетов и часов, где нет Theme.

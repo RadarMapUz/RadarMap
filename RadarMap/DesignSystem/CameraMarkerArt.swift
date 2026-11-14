@@ -169,19 +169,11 @@ nonisolated enum CameraMarkerArt {
     }
 
     static func diamond(in rect: CGRect, radius: CGFloat) -> CGPath {
-        rounded([CGPoint(x: rect.midX, y: rect.minY), CGPoint(x: rect.maxX, y: rect.midY),
-                 CGPoint(x: rect.midX, y: rect.maxY), CGPoint(x: rect.minX, y: rect.midY)], radius: radius)
+        CameraCoin.diamond(in: rect, radius: radius)
     }
 
     private static func rounded(_ points: [CGPoint], radius: CGFloat) -> CGPath {
-        let path = CGMutablePath()
-        let n = points.count
-        path.move(to: CGPoint(x: (points[0].x + points[n - 1].x) / 2, y: (points[0].y + points[n - 1].y) / 2))
-        for i in 0..<n {
-            path.addArc(tangent1End: points[i], tangent2End: points[(i + 1) % n], radius: radius)
-        }
-        path.closeSubpath()
-        return path
+        CameraCoin.rounded(points, radius: radius)
     }
 
     private static func exclamation(in rect: CGRect, ink: UInt32, cg: CGContext) {

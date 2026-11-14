@@ -56,11 +56,11 @@ struct MapPointBar: View {
                     action("Маршрут сюда", "arrow.triangle.turn.up.right.circle.fill",
                            tint: Theme.accent, action: onRoute)
                 }
-                // Значок камеры — на красном кружке, как маркер на карте (все
-                // камеры — один значок, 29.C2); подпись — обычным текстом.
+                // Отметка водителей — янтарный ромб с глифом радара, как на
+                // карте (93); подпись — обычным текстом.
                 action("Радар здесь", "dot.radiowaves.left.and.right",
-                       tint: Theme.textPrimary, chip: Theme.Types.camera,
-                       glyph: .white, action: onRadar)
+                       tint: Theme.textPrimary, chip: CameraType.mobileRadar.tint,
+                       glyph: CameraType.mobileRadar.glyphTint, action: onRadar)
                     .disabled(radarNote != nil)
                     .opacity(radarNote == nil ? 1 : 0.55)
                 action("Своя камера", "plus.viewfinder",
@@ -179,8 +179,8 @@ struct ReportPickerBar: View {
 private struct TypeChipGlyph: View {
     static let side: CGFloat = 26
     let symbol: String
-    /// Тип камеры — значок «Монета», как маркер на карте (29.C); nil —
-    /// событие дороги со своим символом.
+    /// Тип камеры — значок «Монета» (у треноги и радара — ромб), как маркер
+    /// на карте; nil — событие дороги со своим символом.
     let camera: CameraGlyph?
     let fill: Color
     let glyph: Color

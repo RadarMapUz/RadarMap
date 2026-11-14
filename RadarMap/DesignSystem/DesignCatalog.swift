@@ -347,8 +347,8 @@ struct DesignCatalogPage: View {
                 VStack(alignment: .leading, spacing: 12) {
                     ForEach(Self.markerTypes, id: \.self) { kind in
                         HStack(alignment: .bottom, spacing: 14) {
-                            ForEach(CameraMarkerLook.rasters(kind.mapGlyph), id: \.suffix) { look in
-                                Image(uiImage: CameraIconArt.marker(kind.mapGlyph, look: look))
+                            ForEach(CameraMarkerLook.rasters(kind.glyph), id: \.suffix) { look in
+                                Image(uiImage: CameraIconArt.marker(kind.glyph, look: look))
                             }
                         }
                     }

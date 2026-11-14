@@ -12,11 +12,11 @@
 //  приложения читался хуже всех (снимок 12.10).
 //
 //  Теперь экран НЕПРОЗРАЧНЫЙ и всегда тёмный (`colorScheme` закреплён, как у
-//  карточек «Поделиться»): графит, сверху — полоса цвета типа камеры, чтобы
-//  тип читался раньше цифры. Порядок чтения сверху вниз: тип и адрес →
-//  расстояние (главное) → полоса приближения → направление и скорость со
-//  знаком лимита → кнопки. Никаких материалов и теней на составных вью:
-//  карта под экраном продолжает ехать (аудит 11.10).
+//  карточек «Поделиться»): графит, сверху — красная полоса тревоги (с 93 у
+//  любого типа; тип — формой значка, глифом и словом). Порядок чтения
+//  сверху вниз: тип и адрес → расстояние (главное) → полоса приближения →
+//  направление и скорость со знаком лимита → кнопки. Никаких материалов и
+//  теней на составных вью: карта под экраном продолжает ехать (аудит 11.10).
 //
 //  Внизу — две кнопки: «без звука» и «Радар!», под ними «Скрыть» (до
 //  следующей камеры). До 19.10 экран скрывало ЛЮБОЕ касание мимо кнопок —
@@ -89,7 +89,11 @@ struct ApproachAlertView: View {
 
     @State private var pulse = false
 
-    private var tint: Color { camera.kind.tint }
+    /// Полоса, ореол и стрелка — красный тревоги у любого типа (93): экран
+    /// показывается только в оповещении, а красный и значит «опасность рядом»,
+    /// как красный ромб треноги на карте. Тип несут форма значка (ромб у
+    /// отметок водителей), глиф и слово под ним.
+    private var tint: Color { camera.kind.alertTint }
     /// 0…1 — насколько близко (для полосы приближения).
     private var proximity: Double {
         max(0, min(1, 1 - distance / max(alertRadius, 1)))
@@ -111,7 +115,7 @@ struct ApproachAlertView: View {
         VStack {
             VStack(spacing: 12) {
                 HStack(spacing: 12) {
-                    CameraIcon(kind: camera.kind, side: 42)
+                    CameraIcon(kind: camera.kind, side: 42, alert: true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(camera.kind.displayName)
                             .font(.dense(16, .bold))
@@ -150,7 +154,7 @@ struct ApproachAlertView: View {
             .padding(.top, 16)
             .padding(.bottom, 12)
             .background {
-                // Полоса цвета типа сверху — тот же сигнал, что у полного экрана.
+                // Красная полоса тревоги сверху — тот же сигнал, что у полного экрана.
                 ZStack(alignment: .top) {
                     Theme.alertSurface
                     tint.frame(height: 5)
@@ -196,7 +200,7 @@ struct ApproachAlertView: View {
     private var fullScreen: some View {
         ZStack {
             Theme.alertSurface.ignoresSafeArea()
-            // Полоса цвета типа сверху — тип виден боковым зрением.
+            // Красная полоса тревоги сверху — видна боковым зрением.
             VStack {
                 LinearGradient(colors: [tint.opacity(0.55), tint.opacity(0)],
                                startPoint: .top, endPoint: .bottom)
@@ -257,7 +261,7 @@ struct ApproachAlertView: View {
             Spacer()
             VStack(spacing: 14) {
                 HStack(spacing: 12) {
-                    CameraIcon(kind: camera.kind, side: 46)
+                    CameraIcon(kind: camera.kind, side: 46, alert: true)
                     VStack(alignment: .leading, spacing: 2) {
                         // Тип — целиком, хоть в две строки: на SE «Стационарная
                         // ка…» обрезалось многоточием (снимок этапа 31), а тип
@@ -299,7 +303,7 @@ struct ApproachAlertView: View {
             .padding(.horizontal, 20)
             .padding(.top, 18)
             .background {
-                // Полоса цвета типа сверху — тот же сигнал, что у полного экрана.
+                // Красная полоса тревоги сверху — тот же сигнал, что у полного экрана.
                 ZStack(alignment: .top) {
                     Theme.alertSurface
                     tint.frame(height: 5)
@@ -388,7 +392,7 @@ struct ApproachAlertView: View {
                     // Несколько вдохов и покой: вечный пульс держал
                     // перерисовку на 60 Гц весь показ (аудит 11.10).
                     .motionAnimation(.easeInOut(duration: 0.9).repeatCount(5, autoreverses: true), value: pulse)
-                CameraIcon(kind: camera.kind, side: 72)
+                CameraIcon(kind: camera.kind, side: 72, alert: true)
             }
             VStack(spacing: 4) {
                 Text(camera.kind.displayName)

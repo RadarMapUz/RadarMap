@@ -149,10 +149,12 @@ struct CameraActivityWidget: Widget {
 
     @ViewBuilder
     private func typeIcon(_ state: CameraActivityAttributes.ContentState, isStale: Bool) -> some View {
-        // Камера — её глиф (29.C, тот же, что на карте); на чёрном острове —
-        // светлым красным камеры: графит поста на чёрном не виден.
+        // Камера — её глиф (29.C, тот же, что на карте) цветом по правилам C
+        // (93): красный — только в оповещении, тренога и радар — янтарь,
+        // остальное — светлый графит (тёмный на чёрном острове не виден).
         if !isStale, state.nearestTitle != nil, let glyph = CameraGlyph(symbol: state.nearestSymbol) {
-            CameraGlyphView(glyph: glyph, ink: WTheme.camera, side: 17)
+            CameraGlyphView(glyph: glyph, ink: SW.fixed(CameraEmblem.bareInk(glyph, alert: state.isAlerting)),
+                            side: 17)
         } else {
             Image(systemName: isStale ? "location.slash.fill"
                   : state.nearestTitle == nil ? "checkmark.shield.fill" : state.nearestSymbol)
@@ -164,7 +166,8 @@ struct CameraActivityWidget: Widget {
 }
 
 /// Значок состояния в круге: камера — значок «Монета» её типа (29.C, как на
-/// карте и в HUD телефона), иначе — символ состояния (нет GPS, камер нет).
+/// карте и в HUD телефона; у треноги и радара — ромб), иначе — символ
+/// состояния (нет GPS, камер нет).
 private struct ActivityStatusIcon: View {
     let state: CameraActivityAttributes.ContentState
     let isStale: Bool
@@ -173,7 +176,11 @@ private struct ActivityStatusIcon: View {
 
     var body: some View {
         if !isStale, state.nearestTitle != nil, let glyph = CameraGlyph(symbol: state.nearestSymbol) {
-            CameraCoinView(glyph: glyph, fill: SW.fixed(glyph.fillRGB), ink: SW.fixed(glyph.inkRGB), side: side)
+            // Правила C (93) на тёмной подложке: графит камеры, янтарный ромб
+            // треноги и радара, красный — только в оповещении.
+            let alert = state.isAlerting
+            CameraCoinView(glyph: glyph, fill: SW.fixed(CameraEmblem.fill(glyph, alert: alert, dark: true)),
+                           ink: SW.fixed(CameraEmblem.ink(glyph, alert: alert)), side: side)
         } else {
             Image(systemName: isStale ? "location.slash.fill"
                   : state.nearestTitle == nil ? "checkmark.shield.fill" : state.nearestSymbol)
@@ -484,4 +491,9 @@ private struct GhostLine: View {
             .font(.system(.caption).weight(.semibold))
         }
     }
+}
+
+private extension CameraActivityAttributes.ContentState {
+    /// Идёт оповещение о ближайшей камере (уровень 1–3).
+    var isAlerting: Bool { (alertLevel ?? 0) >= 1 }
 }

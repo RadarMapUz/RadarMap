@@ -230,6 +230,11 @@ nonisolated struct RoadPromptClock: Equatable, Sendable {
 
     var wasShown: Bool { visibleSince != nil || shownBefore > 0 || preempted }
 
+    /// Вытеснен и ждёт возврата — не на экране. Вернувшийся и показанный
+    /// вопрос — уже не «вытесненный»: правило возврата (порог остатка) для
+    /// него сработало при возврате, и дальше он живёт до своего срока.
+    var waitsToReturn: Bool { preempted && visibleSince == nil }
+
     mutating func show(at now: Date) {
         guard visibleSince == nil else { return }
         visibleSince = now

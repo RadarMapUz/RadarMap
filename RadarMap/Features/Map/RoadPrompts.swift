@@ -58,7 +58,10 @@ enum RoadPromptSources {
                            freesActionBar: Bool, newsAllowed: Bool = true) -> [Candidate] {
         var result: [Candidate] = []
         func clock(_ id: String) -> RoadPromptClock { map.promptClocks[id] ?? RoadPromptClock() }
-        func preempted(_ id: String) -> Bool { clock(id).preempted }
+        // «Вытеснен» — только пока он НЕ на экране: вернувшийся вопрос с
+        // остатком меньше порога иначе снимался тут же, на следующем тике
+        // (94: добранные 5 с жили 22 мс).
+        func preempted(_ id: String) -> Bool { clock(id).waitsToReturn }
 
         func toldCandidate(_ told: ReportFlow.Told) -> Candidate {
             let id = "own-told-\(told.serial)"

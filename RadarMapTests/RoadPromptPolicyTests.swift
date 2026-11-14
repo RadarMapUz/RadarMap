@@ -295,4 +295,25 @@ final class RoadPromptPolicyTests: XCTestCase {
         XCTAssertEqual(clock.remaining(total: 20, at: start.addingTimeInterval(10)), 16)
         XCTAssertTrue(clock.toppedUp)
     }
+
+    /// Вернувшийся на экран вопрос — не «вытесненный»: его хвост тает ниже
+    /// порога, а снять его вправе только его срок (94: добранные 5 с иначе
+    /// снимались на следующем тике, через 22 мс).
+    func testShownAfterReturnIsNotPreemptedAnyMore() {
+        let start = Date(timeIntervalSince1970: 0)
+        var clock = RoadPromptClock()
+        clock.show(at: start)
+        clock.hide(at: start.addingTimeInterval(18))
+        XCTAssertTrue(clock.waitsToReturn)
+        clock.topUp(total: 20, minimum: 5, at: start.addingTimeInterval(50))
+        clock.show(at: start.addingTimeInterval(50))
+        XCTAssertFalse(clock.waitsToReturn, "на экране — не ждёт возврата")
+        let later = start.addingTimeInterval(50.5)
+        let shown = Candidate(kind: .passQuestion, id: "q", remaining: clock.remaining(total: 20, at: later),
+                              preempted: clock.waitsToReturn, canTopUp: false)
+        XCTAssertEqual(decide([shown]).shown?.id, "q", "4,5 с хвоста на экране — показываем до срока")
+        XCTAssertEqual(decide([shown]).expired, [])
+        clock.hide(at: start.addingTimeInterval(52))
+        XCTAssertTrue(clock.waitsToReturn, "снова вытеснен — снова ждёт")
+    }
 }

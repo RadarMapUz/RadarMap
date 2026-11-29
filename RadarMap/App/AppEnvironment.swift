@@ -163,10 +163,15 @@ final class AppEnvironment {
     /// системой; снимают новый маршрут (другой объект линии), отключение
     /// машины, прибытие, старт и конец поездки и потолок по времени.
     @ObservationIgnored private var guidanceYield = NavigationFlow.Yield()
+    /// Меняется на каждой уступке и её конце: сама уступка вне наблюдения
+    /// (её снимают и при чтении), а без этого баннер манёвра в машине стоя
+    /// оставался после уступки до первой другой перемены на экране.
+    private var guidanceYieldRevision = 0
 
     /// Ведение уступлено сейчас (без записи — для тел представлений).
     var isGuidanceYielded: Bool {
-        guidanceYield.isYielded(route: route.polyline, routeActive: route.isActive, now: Date())
+        _ = guidanceYieldRevision
+        return guidanceYield.isYielded(route: route.polyline, routeActive: route.isActive, now: Date())
     }
 
     /// Ведение уступлено сейчас; уступка к другому или снятому маршруту и
@@ -179,11 +184,13 @@ final class AppEnvironment {
     /// Система отдала навигацию другому навигатору — по текущему маршруту.
     func yieldGuidance(now: Date = Date()) {
         guidanceYield.systemCancelled(route: route.polyline, now: now)
+        guidanceYieldRevision &+= 1
     }
 
     /// Ведение снова наше (машина отключилась, прибыли, поездка началась или кончилась).
     func endGuidanceYield(_ reason: NavigationFlow.Yield.End) {
         guard guidanceYield.end(reason) else { return }
+        guidanceYieldRevision &+= 1
         RouteLineLog.note("маршрут", "ведение снова наше — \(reason.rawValue)")
     }
 

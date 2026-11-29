@@ -70,6 +70,9 @@ nonisolated enum RouteChoice {
         let seconds: TimeInterval?
         /// Пробки толпы сверх своего обычного, с.
         var jamSeconds: TimeInterval = 0
+        /// Подтверждённая живыми пробками медленная часть на этом пути, с
+        /// (3.3): только она вправе увести выбор со своей дороги.
+        var liveJamSeconds: TimeInterval = 0
     }
 
     /// Линия своего пути из профиля дороги (CommuteProfile): одна на
@@ -77,6 +80,8 @@ nonisolated enum RouteChoice {
     struct WeightedLine: Sendable {
         let line: [CLLocationCoordinate2D]
         let trips: Int
+        /// Направление линии профиля (3.5); nil — неизвестно.
+        var direction: Commute.Direction? = nil
     }
 
     /// Что выбор знает о водителе.
@@ -102,6 +107,10 @@ nonisolated enum RouteChoice {
         var closures = 0
         /// Своя дорога (24.4) — с временем по своим поездкам.
         var myRoad: Personal?
+        /// Рекомендован этот вариант, а не своя дорога, потому что на ней
+        /// подтверждённая пробка на столько секунд (3.3): «На вашей дороге
+        /// пробка: +N мин» под вариантами.
+        var ownRoadJam: TimeInterval?
 
         static let none = Assessment()
     }
@@ -201,13 +210,20 @@ nonisolated enum RouteChoice {
             result[index].labels = Label.allCases.filter(labels[index].contains)
         }
 
-        // Первым — своя дорога, если по сегодняшнему прогнозу она не дольше
-        // быстрого (с пробками) больше допуска; затем знакомый на тех же
-        // условиях; иначе быстрый.
+        // Первым — своя дорога (решение владельца 29.11, Р3): всегда, кроме
+        // подтверждённой пробки на ней при большом проигрыше быстрому. Время
+        // обоих — одной меркой: сервера + те же пробки (3.3), а не своё
+        // замеренное против оптимистичного серверного. Иначе знакомый, если
+        // он недорог; иначе быстрый.
         var recommended = fastest
-        if let mine, isAffordable(time: inputs[mine].personal?.seconds ?? inputs[mine].travelTime,
-                                  against: base.travelTime) {
-            recommended = mine
+        var ownLost: TimeInterval?
+        if let mine {
+            let jam = inputs[mine].personal?.liveJamSeconds ?? 0
+            if mine != fastest, ownRoadLoses(time: inputs[mine].travelTime, against: base.travelTime, jam: jam) {
+                ownLost = jam
+            } else {
+                recommended = mine
+            }
         } else if let familiar = labels.firstIndex(where: { $0.contains(.familiar) }) {
             if isAffordable(time: inputs[familiar].travelTime, against: base.travelTime) {
                 recommended = familiar
@@ -228,11 +244,22 @@ nonisolated enum RouteChoice {
             .min(by: { inputs[$0].travelTime < inputs[$1].travelTime }) {
             recommended = clean
         }
+        if let ownLost, recommended != mine { result[recommended].ownRoadJam = ownLost }
         return Verdict(assessments: result, recommended: recommended)
     }
 
+    /// Своя дорога уступает быстрому (3.3) только вместе: дольше него больше
+    /// чем на max(`myRoadWorseSeconds`, `myRoadWorseShare`) и на ней живая
+    /// пробка не меньше `myRoadJamMinSeconds`. Оба времени — сервера с
+    /// пробками.
+    static func ownRoadLoses(time: TimeInterval, against fastest: TimeInterval, jam: TimeInterval) -> Bool {
+        guard jam >= AppConfig.myRoadJamMinSeconds else { return false }
+        return time - fastest > max(AppConfig.myRoadWorseSeconds, fastest * AppConfig.myRoadWorseShare)
+    }
+
     /// Привычка стоит недорого: дольше быстрого не больше чем на
-    /// max(3 мин, 10 %). `fastest` — время быстрого с пробками.
+    /// max(3 мин, 10 %). `fastest` — время быстрого с пробками. Для
+    /// «Знакомого»; своя дорога судится `ownRoadLoses`.
     static func isAffordable(time: TimeInterval, against fastest: TimeInterval) -> Bool {
         time - fastest <= max(AppConfig.routeFamiliarMaxExtraSeconds,
                               fastest * AppConfig.routeFamiliarMaxExtraShare)
@@ -297,14 +324,28 @@ nonisolated enum RouteChoice {
 
     /// Линии профиля дороги весом в поездки за окно. Поездка, чей трек уже
     /// есть в истории, не считается второй раз — её строка из веса вычтена.
+    /// `direction` — только линии этого направления (3.5: путь на работу не
+    /// делает знакомым путь домой); nil — обоих, каждая со своим.
     static func commuteLines(_ profile: CommuteProfile.Book?, since: Date,
-                             tracked: Set<Double>) -> [WeightedLine] {
+                             tracked: Set<Double>, direction: Commute.Direction? = nil) -> [WeightedLine] {
         guard let profile else { return [] }
-        return (profile.toWork + profile.toHome).compactMap { variant in
-            let trips = variant.rows.filter { $0.departure >= since && !tracked.contains($0.tripID) }.count
-            let line = variant.coordinates
-            return trips > 0 && line.count >= 2 ? WeightedLine(line: line, trips: trips) : nil
+        let directions: [Commute.Direction] = direction.map { [$0] } ?? [.toWork, .toHome]
+        return directions.flatMap { which in
+            profile[which].compactMap { variant in
+                let trips = variant.rows.filter { $0.departure >= since && !tracked.contains($0.tripID) }.count
+                let line = variant.coordinates
+                return trips > 0 && line.count >= 2 ? WeightedLine(line: line, trips: trips, direction: which) : nil
+            }
         }
+    }
+
+    /// История для маршрута к дому или работе: линии профиля — только этого
+    /// направления (3.5). nil направления — история как есть.
+    static func narrowed(_ history: History, to direction: Commute.Direction?) -> History {
+        guard let direction else { return history }
+        var narrowed = history
+        narrowed.commuteLines = history.commuteLines.filter { $0.direction == nil || $0.direction == direction }
+        return narrowed
     }
 
     /// Линия в формате трека истории (тройки lat, lon, скорость).
@@ -326,6 +367,11 @@ nonisolated enum RouteChoice {
     /// шагом: они упрощены, и между точками бывают сотни метров прямой.
     /// Обратный индекс «клетка → точки путей» делает проверку одним поиском
     /// на точку трека, а не перебором всех путей.
+    ///
+    /// У точки пути и у шага трека есть курс (3.5): попадание засчитывается
+    /// при разнице не больше `routeFamiliarCourseDegrees`. Клетка не знает
+    /// стороны — и трек «на работу» делал знакомым путь «домой», а встречная
+    /// проезжая часть проспекта в 30 м — свою.
     static func familiarity(of paths: [[CLLocationCoordinate2D]],
                             tracks: [[Double]], weights: [Int]? = nil) -> [Familiarity] {
         guard let reference = paths.first(where: { !$0.isEmpty })?.first else {
@@ -336,8 +382,9 @@ nonisolated enum RouteChoice {
 
         var index: [Int64: [(path: Int, sample: Int)]] = [:]
         var bounds = Bounds()
-        for (p, cells) in samples.enumerated() {
-            for (s, cell) in cells.enumerated() {
+        for (p, points) in samples.enumerated() {
+            for (s, point) in points.enumerated() {
+                let cell = point.cell
                 bounds.add(cell)
                 for dy in -1...1 {
                     for dx in -1...1 {
@@ -363,18 +410,19 @@ nonisolated enum RouteChoice {
             for i in stride(from: 0, to: track.count - 2, by: 3) {
                 let point = CLLocationCoordinate2D(latitude: track[i], longitude: track[i + 1])
                 defer { previous = point }
-                let cells: [Grid.Cell]
-                if let previous {
-                    let length = grid.meters(previous, point)
-                    guard length <= maxGap else { continue }
-                    cells = grid.walk(from: previous, to: point, length: length)
-                } else {
-                    cells = [grid.cell(point)]
-                }
-                for cell in cells where bounds.contains(cell) {
+                // Без шага нет курса — и нет доказательства стороны.
+                guard let previous else { continue }
+                let length = grid.meters(previous, point)
+                guard length <= maxGap, length >= 1 else { continue }
+                let course = grid.course(previous, point)
+                for cell in grid.walk(from: previous, to: point, length: length) where bounds.contains(cell) {
                     guard let entries = index[Grid.key(cell.y, cell.x)] else { continue }
                     touched = true
-                    for entry in entries { hit[entry.path][entry.sample] = true }
+                    for entry in entries
+                    where Grid.courseDifference(course, samples[entry.path][entry.sample].course)
+                        <= AppConfig.routeFamiliarCourseDegrees {
+                        hit[entry.path][entry.sample] = true
+                    }
                 }
             }
             guard touched else { continue }
@@ -397,10 +445,10 @@ nonisolated enum RouteChoice {
         }
     }
 
-    /// Точки пути шагом `routeFamiliarStepMeters`, без краёв. Короткий путь
-    /// (краёв на нём не останется) берётся целиком.
-    private static func sample(_ path: [CLLocationCoordinate2D], grid: Grid) -> [Grid.Cell] {
-        guard path.count >= 2 else { return path.map(grid.cell) }
+    /// Точки пути шагом `routeFamiliarStepMeters`, без краёв, с курсом
+    /// своего отрезка. Короткий путь (краёв на нём не останется) берётся целиком.
+    private static func sample(_ path: [CLLocationCoordinate2D], grid: Grid) -> [(cell: Grid.Cell, course: Double)] {
+        guard path.count >= 2 else { return [] }
         var lengths: [Double] = [0]
         for i in 1..<path.count { lengths.append(lengths[i - 1] + grid.meters(path[i - 1], path[i])) }
         let total = lengths[lengths.count - 1]
@@ -408,7 +456,7 @@ nonisolated enum RouteChoice {
         var edge = AppConfig.routeFamiliarEdgeMeters
         if total < edge * 2 + step * 10 { edge = 0 }
 
-        var cells: [Grid.Cell] = []
+        var cells: [(cell: Grid.Cell, course: Double)] = []
         var segment = 1
         var along = edge
         while along <= total - edge {
@@ -419,7 +467,7 @@ nonisolated enum RouteChoice {
             let point = CLLocationCoordinate2D(latitude: a.latitude + (b.latitude - a.latitude) * t,
                                                longitude: a.longitude + (b.longitude - a.longitude) * t)
             let cell = grid.cell(point)
-            if cells.last != cell { cells.append(cell) }
+            if cells.last?.cell != cell { cells.append((cell, grid.course(a, b))) }
             along += step
         }
         return cells
@@ -450,6 +498,20 @@ nonisolated enum RouteChoice {
             let dy = (b.latitude - a.latitude) * metersPerLat
             let dx = (b.longitude - a.longitude) * metersPerLon
             return (dx * dx + dy * dy).squareRoot()
+        }
+
+        /// Курс от `a` к `b`, 0–360° (север — 0, восток — 90).
+        func course(_ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D) -> Double {
+            let dy = (b.latitude - a.latitude) * metersPerLat
+            let dx = (b.longitude - a.longitude) * metersPerLon
+            let degrees = atan2(dx, dy) * 180 / .pi
+            return degrees < 0 ? degrees + 360 : degrees
+        }
+
+        /// Разница курсов, 0–180°.
+        static func courseDifference(_ a: Double, _ b: Double) -> Double {
+            let d = abs(a - b).truncatingRemainder(dividingBy: 360)
+            return d > 180 ? 360 - d : d
         }
 
         /// Клетки отрезка шагом `routeFamiliarStepMeters` (конец включительно).

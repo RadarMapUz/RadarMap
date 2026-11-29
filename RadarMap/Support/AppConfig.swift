@@ -2007,6 +2007,10 @@ nonisolated enum AppConfig {
     /// привычка уже стоит человеку времени, и решать должен он сам.
     static let routeFamiliarMaxExtraSeconds: TimeInterval = 180
     static let routeFamiliarMaxExtraShare = 0.10
+    /// Точка трека засчитывается точке пути, только если их курсы расходятся
+    /// не больше этого (3.5): поездка «туда» не делает знакомым путь
+    /// «обратно», встречная сторона проспекта в 30 м — тоже.
+    static let routeFamiliarCourseDegrees: Double = 60
     /// «Короткий» — только если короче быстрого заметно.
     static let routeShorterMinMeters: Double = 300
     static let routeShorterMinShare = 0.03
@@ -2077,9 +2081,35 @@ nonisolated enum AppConfig {
     nonisolated static let myRoadViaMax = 8
     /// Ни одной опорной точки ближе к дому и к работе (24.4, приватность).
     nonisolated static let myRoadPrivacyMeters: CLLocationDistance = 300
-    /// Точка ищет дорогу не дальше этого (OSRM `radiuses`): линия упрощена,
-    /// но не на 50 м; дальше — уже другая улица.
-    nonisolated static let myRoadViaRadiusMeters = 50
+    /// Точка ищет дорогу не дальше этого (OSRM `radiuses`): линия упрощена
+    /// (допуск 20 м) и снята по GPS с шумом 10–15 м, и при 50 м точка на
+    /// широком проспекте с дублёром не находила своей проезжей части (план
+    /// 29.11, 3.4). Подобрано без журнала владельца — сверить по нему.
+    nonisolated static let myRoadViaRadiusMeters = 80
+    /// Маршрут через опорные точки лежит на своей линии, если его точки не
+    /// дальше этого от неё — тот же коридор, что у профиля дороги
+    /// (`commuteProfileNearMeters`): линия профиля и проверялась им; при
+    /// 30 м своя дорога по широкому проспекту отбрасывалась (3.4).
+    nonisolated static let myRoadOverlapMeters: Double = 40
+    /// Своя дорога рекомендуется всегда (решение владельца 29.11, Р3), кроме
+    /// одного случая: она хуже быстрого больше чем на max(8 мин, 25 %) ПО
+    /// ОДНОЙ МЕРКЕ (время сервера + те же пробки)…
+    nonisolated static let myRoadWorseSeconds: TimeInterval = 480
+    nonisolated static let myRoadWorseShare = 0.25
+    /// …и на ней подтверждённая живыми пробками медленная часть не меньше
+    /// этого: без живой пробки разница — характер дороги, к которому водитель
+    /// привык, а «пробка: +1 мин» не объясняет восьми минут.
+    nonisolated static let myRoadJamMinSeconds: TimeInterval = 120
+    /// Перестроение пытается вести своей дорогой столько раз за маршрут, потом
+    /// сдаётся и ведёт движок (3.7): водитель, трижды ушедший с неё, едет
+    /// сегодня другим путём.
+    nonisolated static let myRoadRerouteMaxFailures = 3
+    /// Путей направления несколько — первым тот, которым ездят в этот час
+    /// (3.2): строки с выездом в ±90 мин от сейчас в тот же класс дня — то
+    /// же окно, что у «лучшего времени выезда» (Commute)…
+    nonisolated static let myRoadPickWindowMinutes = 90
+    /// …и их не меньше двух: одна поездка в этот час — случай, не привычка.
+    nonisolated static let myRoadPickMinRows = 2
     /// Допуск курса дороги у опорной точки (OSRM `bearings`).
     nonisolated static let myRoadViaBearingRange = 45
     /// Маршрут через опорные точки длиннее линии своего пути на эту долю —
@@ -2095,6 +2125,28 @@ nonisolated enum AppConfig {
     nonisolated static let myRoadRerouteSkipMeters: CLLocationDistance = 300
     /// …или она позади по курсу больше чем на столько градусов.
     nonisolated static let myRoadRerouteBehindDegrees: Double = 100
+
+    // MARK: - Дорога водителя вместо перестроения (RouteAdoption, 3.6–3.8)
+
+    /// Машина едет по другой посчитанной линии, если она ближе этого к ней…
+    nonisolated static let routeAdoptNearMeters: Double = 30
+    /// …курс совпадает с линией в этом месте…
+    nonisolated static let routeAdoptCourseDegrees: Double = 45
+    /// …и от текущей линии она дальше этого (ближе — едем текущей)…
+    nonisolated static let routeAdoptLeaveMeters: Double = 50
+    /// …столько фиксов подряд (как устойчивый съезд, `rerouteDriftTicks`).
+    nonisolated static let routeAdoptTicks = 4
+    /// «Едем вашей дорогой» после тихого перехода держится столько секунд —
+    /// как подтверждение в машине (`carPlayToastSeconds`), не дольше: это
+    /// не вопрос, отвечать на него не нужно.
+    nonisolated static let routeCalmNoteSeconds: TimeInterval = 5
+    /// Ушли с новой линии быстрее этого после перестроения — это цикл
+    /// (М1): пауза до следующего удваивается…
+    nonisolated static let rerouteLoopQuickSeconds: TimeInterval = 60
+    /// …но не выше этого: две минуты по старой линии — предел терпения.
+    nonisolated static let rerouteLoopMaxPauseSeconds: TimeInterval = 120
+    /// Столько на линии без ухода — цикла нет, пауза снова обычная.
+    nonisolated static let rerouteLoopResetSeconds: TimeInterval = 180
 
     // MARK: - Итоги: разбор периода
 

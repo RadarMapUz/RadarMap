@@ -235,8 +235,10 @@ final class RouteChoiceTests: XCTestCase {
 
     // MARK: - Моя дорога (24.4)
 
-    private func personal(minutes: Double?, jam: Double = 0) -> RouteChoice.Personal {
-        RouteChoice.Personal(direction: .toHome, trips: 12, seconds: minutes.map { $0 * 60 }, jamSeconds: jam)
+    private func personal(minutes: Double?, jam: Double = 0, liveJam: Double = 0) -> RouteChoice.Personal {
+        var mine = RouteChoice.Personal(direction: .toHome, trips: 12, seconds: minutes.map { $0 * 60 }, jamSeconds: jam)
+        mine.liveJamSeconds = liveJam
+        return mine
     }
 
     func testMyRoadLeadsTheLabelsAndIsChosen() {
@@ -258,26 +260,58 @@ final class RouteChoiceTests: XCTestCase {
         XCTAssertTrue(verdict.assessments[1].labels.contains(.fastest))
     }
 
-    func testMyRoadIsComparedWithTheFastestInTraffic() {
-        // Быстрый по движку — 30 мин, сегодня с пробками 40; своя дорога по
-        // своей истории — 42. Против голых 30 это +12 (не выбрали бы), против
-        // 40 с пробками — +2, в пределах max(3 мин, 10 %).
+    func testMyRoadIsRecommendedEvenWhenSlowerWithoutAJam() {
+        // Решение владельца 29.11 (Р3): своя дорога — всегда. На 15 мин
+        // дольше быстрого, но живой пробки на ней нет — это характер дороги,
+        // к которому водитель привык.
         var mine = input(line(5000, north: 300), minutes: 45)
         mine.personal = personal(minutes: 42)
-        let jammed = RouteChoice.decide([input(line(5000), minutes: 40), mine], history: nil)
-        XCTAssertEqual(jammed.recommended, 1)
-        let free = RouteChoice.decide([input(line(5000), minutes: 30), mine], history: nil)
-        XCTAssertEqual(free.recommended, 0, "своя дорога на 12 мин дольше быстрого — решать человеку")
-        XCTAssertTrue(free.assessments[1].labels.contains(.myRoad), "ярлык остаётся — выбор за водителем")
+        let verdict = RouteChoice.decide([input(line(5000), minutes: 30), mine], history: nil)
+        XCTAssertEqual(verdict.recommended, 1)
+        XCTAssertNil(verdict.assessments[0].ownRoadJam)
+        XCTAssertNil(verdict.assessments[1].ownRoadJam)
     }
 
-    func testMyRoadWithoutOwnTimeUsesEngineTime() {
-        var mine = input(line(5000, north: 300), minutes: 11)
-        mine.personal = personal(minutes: nil)
-        XCTAssertEqual(RouteChoice.decide([input(line(5000), minutes: 10), mine], history: nil).recommended, 1)
-        mine = input(line(5000, north: 300), minutes: 20)
-        mine.personal = personal(minutes: nil)
-        XCTAssertEqual(RouteChoice.decide([input(line(5000), minutes: 10), mine], history: nil).recommended, 0)
+    func testFastestWinsOnlyWithAConfirmedJamOnMyRoad() {
+        // 30 против 45 (+15 > max(8, 7,5)) и живая пробка 12 мин на своей —
+        // быстрый, с объяснением.
+        var mine = input(line(5000, north: 300), minutes: 45)
+        mine.personal = personal(minutes: 42, liveJam: 12 * 60)
+        let jammed = RouteChoice.decide([input(line(5000), minutes: 30), mine], history: nil)
+        XCTAssertEqual(jammed.recommended, 0)
+        XCTAssertEqual(jammed.assessments[0].ownRoadJam, 12 * 60)
+        XCTAssertTrue(jammed.assessments[1].labels.contains(.myRoad), "ярлык остаётся — выбор за водителем")
+        // Пробка есть, но проигрыш в пределах max(8 мин, 25 %) — своя.
+        var close = input(line(5000, north: 300), minutes: 37)
+        close.personal = personal(minutes: 35, liveJam: 6 * 60)
+        XCTAssertEqual(RouteChoice.decide([input(line(5000), minutes: 30), close], history: nil).recommended, 1)
+        // Длинный путь: порог — 25 % от 60 мин = 15 мин. 76 (+16) с пробкой —
+        // быстрый; 74 (+14) — своя.
+        var long = input(line(5000, north: 300), minutes: 76)
+        long.personal = personal(minutes: nil, liveJam: 10 * 60)
+        XCTAssertEqual(RouteChoice.decide([input(line(5000), minutes: 60), long], history: nil).recommended, 0)
+        long = input(line(5000, north: 300), minutes: 74)
+        long.personal = personal(minutes: nil, liveJam: 10 * 60)
+        XCTAssertEqual(RouteChoice.decide([input(line(5000), minutes: 60), long], history: nil).recommended, 1)
+    }
+
+    func testTinyJamDoesNotExplainABigGap() {
+        // Минута пробки не объясняет пятнадцати минут разницы.
+        var mine = input(line(5000, north: 300), minutes: 45)
+        mine.personal = personal(minutes: 42, liveJam: 60)
+        XCTAssertEqual(RouteChoice.decide([input(line(5000), minutes: 30), mine], history: nil).recommended, 1)
+    }
+
+    func testMyRoadIsComparedByOneMeasure() {
+        // Своё замеренное время (42 мин) больше не сравнивается с голым
+        // временем сервера быстрого: решает время сервера своей дороги с теми
+        // же пробками (31 против 30).
+        var mine = input(line(5000, north: 300), minutes: 31)
+        mine.personal = personal(minutes: 42, liveJam: 11 * 60)
+        XCTAssertEqual(RouteChoice.decide([input(line(5000), minutes: 30), mine], history: nil).recommended, 1)
+        XCTAssertTrue(RouteChoice.ownRoadLoses(time: 50 * 60, against: 30 * 60, jam: 3 * 60))
+        XCTAssertFalse(RouteChoice.ownRoadLoses(time: 50 * 60, against: 30 * 60, jam: 0))
+        XCTAssertFalse(RouteChoice.ownRoadLoses(time: 38 * 60, against: 30 * 60, jam: 10 * 60), "ровно 8 мин — ещё своя")
     }
 
     func testClosureOnMyRoadStillDefersToACleanVariant() {
@@ -287,6 +321,18 @@ final class RouteChoiceTests: XCTestCase {
         let verdict = RouteChoice.decide([input(line(5000), minutes: 11), mine], history: nil)
         XCTAssertEqual(verdict.assessments[1].labels.prefix(2), [.blocked, .myRoad])
         XCTAssertEqual(verdict.recommended, 0, "перекрытие важнее привычки")
+    }
+
+    func testMyRoadWithoutOwnTimeUsesEngineTime() {
+        var mine = input(line(5000, north: 300), minutes: 11)
+        mine.personal = personal(minutes: nil)
+        XCTAssertEqual(RouteChoice.decide([input(line(5000), minutes: 10), mine], history: nil).recommended, 1)
+        mine = input(line(5000, north: 300), minutes: 20)
+        mine.personal = personal(minutes: nil)
+        XCTAssertEqual(RouteChoice.decide([input(line(5000), minutes: 10), mine], history: nil).recommended, 1,
+                       "без пробки на ней — своя")
+        mine.personal = personal(minutes: nil, liveJam: 5 * 60)
+        XCTAssertEqual(RouteChoice.decide([input(line(5000), minutes: 10), mine], history: nil).recommended, 0)
     }
 
     func testSingleVariantOnMyRoadKeepsItsLabel() {
@@ -339,5 +385,62 @@ final class RouteChoiceTests: XCTestCase {
                                           input(line(5000, north: 300), minutes: 11)], history: history)
         XCTAssertEqual(verdict.assessments[1].familiarTrips, 4)
         XCTAssertNil(RouteChoice.history(from: [trip], profile: nil, now: now).commuteLines.first)
+    }
+    // MARK: - Направление (3.5)
+
+    /// Трек назад: с востока на запад по той же прямой.
+    private func trackBack(_ meters: Double, north: Double = 0) -> [Double] {
+        let lat = lat0 + north / 111_320
+        return [lat, lon0 + meters / lonMeters, 40, lat, lon0, 40]
+    }
+
+    private func lineBack(_ meters: Double, north: Double = 0) -> [CLLocationCoordinate2D] {
+        Array(line(meters, north: north).reversed())
+    }
+
+    func testTripThereGivesNothingToTheWayBack() {
+        let tracks = Array(repeating: track(5000), count: 4)
+        let result = RouteChoice.familiarity(of: [line(5000), lineBack(5000)], tracks: tracks)
+        XCTAssertGreaterThan(result[0].share, 0.95)
+        XCTAssertEqual(result[1].share, 0, "трек «туда» — не знакомость пути «обратно»")
+        XCTAssertEqual(result[1].trips, 0)
+    }
+
+    func testOncomingCarriagewayThirtyMetresAwayDoesNotCount() {
+        // Встречная проезжая часть проспекта в 25–30 м — в соседней клетке
+        // сетки: по клеткам она «та же дорога», по курсу — нет.
+        let oncoming = RouteChoice.familiarity(of: [line(5000)], tracks: [trackBack(5000, north: 25)])
+        XCTAssertEqual(oncoming[0].share, 0)
+        let sameSide = RouteChoice.familiarity(of: [line(5000)], tracks: [track(5000, north: 25)])
+        XCTAssertGreaterThan(sameSide[0].share, 0.95, "своя сторона там же — та же дорога")
+    }
+
+    func testCommuteLinesTakeOneDirection() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func variant(_ path: [CLLocationCoordinate2D]) -> CommuteProfile.Variant {
+            var packed: [Int32] = []
+            for c in path {
+                packed.append(Int32((c.latitude * 1e5).rounded()))
+                packed.append(Int32((c.longitude * 1e5).rounded()))
+            }
+            let rows = (1...4).map {
+                CommuteProfile.Row(tripID: Double($0), departure: now.addingTimeInterval(-Double($0) * 86400),
+                                   weekend: false, arrivalMinute: 0, seconds: [20])
+            }
+            return CommuteProfile.Variant(id: UUID(), line: packed, ends: [5000], limitKmh: [], rows: rows,
+                                          lastUsed: now)
+        }
+        var book = CommuteProfile.Book()
+        book.toWork = [variant(line(5000))]
+        book.toHome = [variant(lineBack(5000, north: 300))]
+        let since = now.addingTimeInterval(-45 * 86400)
+        XCTAssertEqual(RouteChoice.commuteLines(book, since: since, tracked: []).count, 2)
+        let home = RouteChoice.commuteLines(book, since: since, tracked: [], direction: .toHome)
+        XCTAssertEqual(home.count, 1)
+        XCTAssertEqual(home.first?.direction, .toHome)
+        let history = RouteChoice.History(tracks: [], overspeedCameraIDs: [],
+                                          commuteLines: RouteChoice.commuteLines(book, since: since, tracked: []))
+        XCTAssertEqual(RouteChoice.narrowed(history, to: .toWork).commuteLines.map(\.direction), [.toWork])
+        XCTAssertEqual(RouteChoice.narrowed(history, to: nil).commuteLines.count, 2)
     }
 }

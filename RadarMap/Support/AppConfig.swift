@@ -3162,6 +3162,19 @@ nonisolated enum AppConfig {
     /// Пока ждём, движок о признаках спрашиваем не чаще (100 мс — шесть
     /// вопросов за окно ожидания вместо восемнадцати).
     static let routeCutProbeSeconds: CFTimeInterval = 0.1
+    /// Лента «Вождения 3D» возвращается, только когда машина дальше этого от
+    /// конца прощупанного (м); гаснет — на `drive3DTailOverlapMeters` (RouteLook).
+    static let routeLookShowBackMeters: Double = 40
+    /// Не меньше стольких секунд в одном виде (линия или лента), кроме
+    /// случаев, когда ленты больше нет: тогда линия сразу (RouteLook).
+    static let routeLookMinDwellSeconds: TimeInterval = 2
+    /// Лента записана, а движок её ещё не показал: линия горит не дольше этого.
+    static let routeLookConfirmSeconds: TimeInterval = 0.6
+    /// Смена офлайн ↔ онлайн при маршруте ждёт остановки: ниже этой скорости, км/ч
+    /// (StyleReloadPolicy).
+    static let styleReloadStopKmh: Double = 5
+    /// …или пока кадр не дорисовывается столько секунд подряд — тайлы перестали приходить.
+    static let styleReloadTileStallSeconds: TimeInterval = 10
     /// Стрелки направления — точками через столько метров; реже на обзоре
     /// (ранг точки, RouteCut.arrowMinRank).
     static let routeArrowSpacingMeters: Double = 15

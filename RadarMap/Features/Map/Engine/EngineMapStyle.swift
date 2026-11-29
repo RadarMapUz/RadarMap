@@ -602,7 +602,6 @@ nonisolated enum EngineMapStyle {
     static let cameraIconMinZoom = 14.5
 
     /// Сдвиг ореола булавки к её голове: на обзоре (точка) — без сдвига.
-    /// Экран машины пересобирает его со своим подъёмом (EngineCarScale).
     static func pinHaloTranslate(lift: Double) -> [Any] {
         ["step", ["zoom"], ["literal", [0, 0]], cameraIconMinZoom, ["literal", [0, -lift]]]
     }

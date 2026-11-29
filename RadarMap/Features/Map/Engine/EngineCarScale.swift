@@ -13,6 +13,7 @@
 #if canImport(MapLibre)
 import Foundation
 import MapLibre
+import UIKit
 
 @MainActor
 enum EngineCarScale {
@@ -58,12 +59,15 @@ enum EngineCarScale {
     /// Подпись «400 м» — своим кеглем или скрыта (плитка: число в приборе).
     private static func applyMarkers(_ scale: CarMapStyle.Scale, in style: MLNStyle) {
         if scale.markers != 1 {
-            let size = NSExpression(mglJSONObject: CameraMarkerLook.iconSizeExpression(markers: scale.markers))
+            // Множитель облика — свойство точки `iconScale` (EngineMapView.cameraAttributes):
+            // пометка берёт множитель своего значка, её icon-offset движок
+            // домножает на icon-size, и она остаётся на голове.
+            let size = NSExpression(forKeyPath: "iconScale")
             for id in ["camera-icons", "camera-badges"] {
                 (style.layer(withIdentifier: id) as? MLNSymbolStyleLayer)?.iconScale = size
             }
             if let dot = style.layer(withIdentifier: "camera-dot") as? MLNCircleStyleLayer {
-                dot.circleRadius = scaled(dot.circleRadius, by: scale.markers)
+                dot.circleRadius = scaled(dot.circleRadius, by: scale.markers, floor: AppConfig.carMarkerDotRadiusMinPoints)
             }
             let round = CameraMarkerLook.halo(.diamond, markers: scale.markers)
             (style.layer(withIdentifier: "camera-halo") as? MLNCircleStyleLayer)?.circleRadius =
@@ -71,7 +75,9 @@ enum EngineCarScale {
             if let pin = style.layer(withIdentifier: "camera-halo-pin") as? MLNCircleStyleLayer {
                 let halo = CameraMarkerLook.halo(.pin, markers: scale.markers)
                 pin.circleRadius = NSExpression(forConstantValue: halo.radius)
-                pin.circleTranslation = NSExpression(mglJSONObject: EngineMapStyle.pinHaloTranslate(lift: halo.lift))
+                // Константой: карта машины в поездке не отдаляется ниже z15, где
+                // вместо булавки была бы обзорная точка без подъёма.
+                pin.circleTranslation = NSExpression(forConstantValue: NSValue(cgVector: CGVector(dx: 0, dy: -halo.lift)))
             }
         }
         guard let label = style.layer(withIdentifier: "camera-label") as? MLNSymbolStyleLayer else { return }
@@ -142,8 +148,8 @@ enum EngineCarScale {
         }
     }
 
-    private static func scaled(_ expression: NSExpression, by factor: Double) -> NSExpression {
-        NSExpression(mglJSONObject: MapScale.scaled(expression.mgl_jsonExpressionObject, by: factor))
+    private static func scaled(_ expression: NSExpression, by factor: Double, floor: Double? = nil) -> NSExpression {
+        NSExpression(mglJSONObject: MapScale.scaled(expression.mgl_jsonExpressionObject, by: factor, floor: floor))
     }
 }
 #endif

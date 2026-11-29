@@ -30,11 +30,16 @@ nonisolated enum MapZoneOrder {
     static let fallback = ["traffic", "route-traveled", "route-case"]
 
     /// Под каким слоем вставить зону: самый нижний из краски на асфальте и
-    /// уже вставленных слоёв ленты (`ribbon`), иначе — прежний якорь.
+    /// уже вставленных слоёв ленты (`ribbon`), если он ниже линии маршрута и
+    /// пробок; иначе — прежний якорь. Краска, поднятая над линией (стрелки
+    /// полос, EngineLaneArrowsOrder), якорем не становится: зона легла бы на маршрут.
     /// - Parameter layerIDs: слои стиля снизу вверх.
     static func anchor(in layerIDs: [String], ribbon: [String] = []) -> String? {
+        let old = layerIDs.firstIndex(where: fallback.contains)
         let below = Set(groundPaint).union(ribbon)
-        if let lowest = layerIDs.first(where: below.contains) { return lowest }
-        return fallback.first(where: layerIDs.contains)
+        if let lowest = layerIDs.firstIndex(where: below.contains), old.map({ lowest < $0 }) ?? true {
+            return layerIDs[lowest]
+        }
+        return old.map { layerIDs[$0] }
     }
 }

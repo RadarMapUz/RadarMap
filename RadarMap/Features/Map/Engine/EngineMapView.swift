@@ -2089,7 +2089,8 @@ struct EngineMapView: UIViewRepresentable {
                                                          familiar: model.familiarCameraIDs,
                                                          own: model.ownReportIDs,
                                                          daylight: model.daylight,
-                                                         limit: cachedLimits[camera.id])
+                                                         limit: cachedLimits[camera.id],
+                                                         markers: model.carScale?.markers ?? 1)
                 return point
             }
             (view.style?.source(withIdentifier: "cameras") as? MLNShapeSource)?.shape = MLNShapeCollectionFeature(shapes: points)
@@ -2358,8 +2359,12 @@ struct EngineMapView: UIViewRepresentable {
 
         /// Свойства точки камеры для слоёв стиля — облик варианта C «Точка»
         /// (CameraMarkerLook): уровень, значок, якорь, пометка и её место, цвет точки.
+        /// - Parameter markers: множитель значков экрана (CarMapStyle.Scale.markers):
+        ///   в `iconScale` — множитель этого облика с нижним пределом (CameraMarkerLook.iconScale),
+        ///   его читают `icon-size` значка и пометки (EngineCarScale).
         static func cameraAttributes(_ camera: Camera, alert: Int?, path: Set<Int>, familiar: Set<Int>,
-                                     own: Set<Int> = [], daylight: Bool, limit: Int?) -> [String: Any] {
+                                     own: Set<Int> = [], daylight: Bool, limit: Int?,
+                                     markers: Double = 1) -> [String: Any] {
             let tier = CameraMarkerLook.tier(id: camera.id, alert: alert, path: path)
             let glyph = camera.kind.mapGlyph
             let figure = CameraMarkerLook.figure(glyph)
@@ -2377,6 +2382,7 @@ struct EngineMapView: UIViewRepresentable {
                                                     unconfirmed: ghost && camera.isUnconfirmedMobile,
                                                     familiar: isFamiliar),
                     "place": CameraMarkerLook.badgePlace(figure, tier: tier),
+                    "iconScale": CameraMarkerLook.iconScale(figure, tier: tier, markers: markers),
                     "limit": limit.map(String.init) ?? "",
                     "fresh": camera.mobileFresh.map(TripodFreshness.mapLabel) ?? "",
                     "unconfirmed": ghost]

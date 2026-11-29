@@ -140,20 +140,6 @@ nonisolated enum CameraMarkerLook {
         side(figure, tier: tier) * iconScale(figure, tier: tier, markers: markers)
     }
 
-    /// `icon-size` слоёв значков и пометок (JSON стиля): по месту облика
-    /// (`place` = badgePlace). Пометка берёт множитель своего значка — её
-    /// `icon-offset` движок домножает на `icon-size`, и она остаётся на голове.
-    static func iconSizeExpression(markers: Double) -> [Any] {
-        var out: [Any] = ["match", ["coalesce", ["get", "place"], ""]]
-        for figure in [Figure.pin, .diamond, .triangle] {
-            for tier in [Tier.calm, .path, .alert] {
-                out += [badgePlace(figure, tier: tier), iconScale(figure, tier: tier, markers: markers)]
-            }
-        }
-        out.append(markers)
-        return out
-    }
-
     /// Ореол тревоги на экране: радиус и подъём к голове булавки, pt.
     static func halo(_ figure: Figure, markers: Double) -> (radius: Double, lift: Double) {
         let scale = iconScale(figure, tier: .alert, markers: markers)

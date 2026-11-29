@@ -871,25 +871,33 @@ class MergedLayersTests(unittest.TestCase):
 
 
 class CarLaneMarkings(unittest.TestCase):
-    def test_lane_dash_and_width(self):
-        # План 29.11, 7.1: штрих реже и тоньше на 16-м — без ряби в машине.
+    def test_phone_lanes_keep_their_dash_and_width(self):
+        # Телефон не меняется: штрих [3,7], 0,8 px на 16-м.
         style = make_style.build(make_style.APP_BASE, "light", "full", tileset=make_style.APP_TILESET)
         layers = {layer["id"]: layer for layer in style["layers"]}
-        self.assertEqual(make_style.CAR_LANE_MARKINGS_FROM, 16.8)
-        self.assertEqual(layers["radar-markings"]["paint"]["line-dasharray"], [4, 10])
+        self.assertEqual(layers["radar-markings"]["paint"]["line-dasharray"], [3, 7])
         for layer_id in ("radar-markings", "radar-markings-solid"):
-            self.assertEqual(layers[layer_id]["paint"]["line-width"][3:5], [16, 0.6], layer_id)
+            self.assertEqual(layers[layer_id]["paint"]["line-width"][3:5], [16, 0.8], layer_id)
+
+    def test_car_lanes_are_sparser_and_thinner(self):
+        # План 29.11, 7.1: в машине штрих [4,10] и 0,6 px на 16-м — без ряби
+        # на широком проспекте; порог полос прежний.
+        for theme, variant in (("light", "A"), ("dark", "A"), ("light", "B")):
+            diff = make_style.car_overrides(theme, variant)["layers"]
+            self.assertEqual(diff["radar-markings"]["line-dasharray"], ["literal", [4, 10]], (theme, variant))
+            for layer_id in ("radar-markings", "radar-markings-solid"):
+                self.assertEqual(diff[layer_id]["line-width"][3:5], [16, 0.6], (theme, variant, layer_id))
+        self.assertNotIn("radar-markings", make_style.drive3d_overrides("light")["layers"])
 
     def test_car_shows_lanes_at_its_driving_zoom(self):
         # Машина на ходу держит z16,0–17,2 (DriveCamera.carPitched): полосы
-        # видны к 17,1, а не с 17,4, как у телефона; раньше 16,8 рябили
-        # (план 29.11, 7.1).
+        # видны к 16,7, а не с 17,4, как у телефона.
         for theme, variant in (("light", "A"), ("dark", "A"), ("light", "B")):
             diff = make_style.car_overrides(theme, variant)["layers"]
             for layer_id in ("radar-markings", "radar-markings-solid"):
                 ramp = diff[layer_id]["line-opacity"]
                 self.assertEqual(ramp[3], make_style.CAR_LANE_MARKINGS_FROM)
-                self.assertLessEqual(ramp[-2], 17.1, (theme, variant, layer_id))
+                self.assertLessEqual(ramp[-2], 16.8, (theme, variant, layer_id))
                 self.assertEqual(ramp[-1], 1)
 
 

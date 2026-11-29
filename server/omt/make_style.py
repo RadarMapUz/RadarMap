@@ -273,11 +273,20 @@ LANE_MARKINGS_FROM = 17
 # и с порога 17 полосы там почти не появлялись. Палитра машины несёт свой порог
 # (lane_from) — разница машины меняет только прозрачность; слой с этого зума,
 # у телефона он прозрачен до LANE_MARKINGS_FROM.
-CAR_LANE_MARKINGS_FROM = 16.8
-# Штрих и ширина линии полос (план 29.11, 7.1): с 16,4, штрихом [3,7] и 0,8 px
-# на 16-м пунктир каждой полосы широкого проспекта в машине рябил.
-LANE_DASH = [4, 10]
-LANE_WIDTH = ["interpolate", ["exponential", 2], ["zoom"], 16, 0.6, 20, 3]
+CAR_LANE_MARKINGS_FROM = 16.4
+# Штрих и ширина линии полос: телефон — [3,7] и 0,8 px на 16-м. В машине
+# (план 29.11, 7.1) пунктир каждой полосы широкого проспекта с 16,4 рябил —
+# реже и тоньше, но с того же порога: на городской скорости машина держит
+# z16,0–17,2, и с 16,8 полос почти не было бы. Ключи lane_dash/lane_width_16
+# — только у палитр машины (разница map_car_*).
+LANE_DASH = [3, 7]
+LANE_WIDTH_16 = 0.8
+CAR_LANE_DASH = [4, 10]
+CAR_LANE_WIDTH_16 = 0.6
+
+
+def lane_width(p):
+    return ["interpolate", ["exponential", 2], ["zoom"], 16, p.get("lane_width_16", LANE_WIDTH_16), 20, 3]
 
 
 def lane_opacity(p):
@@ -1116,12 +1125,16 @@ CAR_LABEL_STEP = 14.75
 CAR_WARM_TRUNK = "#504b43"
 
 
+# Пунктир полос машины — в каждой её палитре (день A и B, ночь N1).
+CAR_LANES = {"lane_dash": CAR_LANE_DASH, "lane_width_16": CAR_LANE_WIDTH_16}
+
+
 def _uses(colour):
     return {use: colour for use in BUILDING_USES}
 
 
 CAR_NIGHT = {
-    "lane_from": CAR_LANE_MARKINGS_FROM,
+    "lane_from": CAR_LANE_MARKINGS_FROM, **CAR_LANES,
     # Лестница яркости (план 29.11, 5.1): земля темнее дома ≥ 1,10, двор к
     # дому ≥ 1,25, асфальт любого класса к дому ≥ 1,5 — было 1,28 и 1,19.
     "bg": "#0f1215", "halo": "#0f1215",
@@ -1140,7 +1153,7 @@ CAR_NIGHT = {
 CAR_PALETTES = {
     "A": {
         "light": {
-            "lane_from": CAR_LANE_MARKINGS_FROM,
+            "lane_from": CAR_LANE_MARKINGS_FROM, **CAR_LANES,
             "bg": "#eceef1", "minor": "#fafbfc", "minor_far": "#fafbfc", "minor_edge": "#d3d7dd",
             "building_height": 0.75,
             "light": dict(PALETTES["light"]["light"], intensity=0.45),
@@ -1155,7 +1168,7 @@ CAR_PALETTES = {
     },
     "B": {
         "light": {
-            "lane_from": CAR_LANE_MARKINGS_FROM,
+            "lane_from": CAR_LANE_MARKINGS_FROM, **CAR_LANES,
             "bg": "#eef0f2", "landuse": "#eef0f2",
             "near_primary": "#d5d9df", "near_secondary": "#d5d9df", "near_tertiary": "#d5d9df",
             "zebra_base": "#d5d9df",
@@ -1170,7 +1183,8 @@ CAR_PALETTES = {
 }
 # Свойства, которые разница машины меняет: цвета, как у поездки, плюс земля,
 # высота домов и сила свечения магистрали.
-CAR_PROPS = DRIVE_COLOUR_PROPS + ("background-color", "fill-extrusion-height", "line-opacity")
+CAR_PROPS = DRIVE_COLOUR_PROPS + ("background-color", "fill-extrusion-height", "line-opacity",
+                                  "line-width", "line-dasharray")
 # «Вождение 3D» ещё и делает дома чуть прозрачными днём (план 29.11, 5.3).
 D3_PROPS = CAR_PROPS + ("fill-extrusion-opacity",)
 CAR_COLOUR_PROPS = DRIVE_COLOUR_PROPS + ("background-color",)
@@ -1211,6 +1225,9 @@ def car_overrides(theme, variant="A"):
                 continue
             if prop in CAR_COLOUR_PROPS and now != fixed:
                 now = drive_value(prop, fixed, now, CAR_DRIVE_ASPHALT, CAR_LABEL_STEP, keep_inner=True)
+            if prop == "line-dasharray":
+                # Свойством слоя (NSExpression) массив кладётся выражением literal.
+                now = ["literal", now]
             out.setdefault(a["id"], {})[prop] = now
     result = {"layers": out}
     light = (static_p["light"] if drive_p is None else drive_p["light"])
@@ -1609,15 +1626,15 @@ def _layers_in_draw_order(p):
          "minzoom": CAR_LANE_MARKINGS_FROM, "filter": ["all", ["!", ["has", "centre"]], ["has", "solid"]],
          "layout": {"line-cap": "butt"},
          "paint": {"line-color": p["paint"],
-                   "line-width": list(LANE_WIDTH),
+                   "line-width": lane_width(p),
                    "line-opacity": lane_opacity(p)}},
         {"id": "radar-markings", "type": "line", "source": "radar", "source-layer": "markings",
          "minzoom": CAR_LANE_MARKINGS_FROM,
          "filter": ["all", ["!", ["has", "centre"]], ["!", ["has", "solid"]]],
          "layout": {"line-cap": "butt"},
          # Реже, как у Яндекса: частый пунктир на многополосной улице рябил.
-         "paint": {"line-color": p["paint"], "line-dasharray": list(LANE_DASH),
-                   "line-width": list(LANE_WIDTH),
+         "paint": {"line-color": p["paint"], "line-dasharray": list(p.get("lane_dash", LANE_DASH)),
+                   "line-width": lane_width(p),
                    "line-opacity": lane_opacity(p)}},
         # Осевая двусторонней дороги (build_mvt.centre_lines): прерывистая с
         # длинным штрихом (1.5 ПДД) или сплошная при подтверждённых 4+ полосах

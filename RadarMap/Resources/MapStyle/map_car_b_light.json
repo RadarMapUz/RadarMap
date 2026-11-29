@@ -1491,6 +1491,13 @@
    ]
   },
   "radar-markings": {
+   "line-dasharray": [
+    "literal",
+    [
+     4,
+     10
+    ]
+   ],
    "line-opacity": [
     "interpolate",
     [
@@ -1499,13 +1506,34 @@
     [
      "zoom"
     ],
-    16.8,
+    16.4,
     0,
-    17.1,
+    16.7,
     1
+   ],
+   "line-width": [
+    "interpolate",
+    [
+     "exponential",
+     2
+    ],
+    [
+     "zoom"
+    ],
+    16,
+    0.6,
+    20,
+    3
    ]
   },
   "radar-markings-bridge": {
+   "line-dasharray": [
+    "literal",
+    [
+     4,
+     10
+    ]
+   ],
    "line-opacity": [
     "interpolate",
     [
@@ -1514,10 +1542,24 @@
     [
      "zoom"
     ],
-    16.8,
+    16.4,
     0,
-    17.1,
+    16.7,
     1
+   ],
+   "line-width": [
+    "interpolate",
+    [
+     "exponential",
+     2
+    ],
+    [
+     "zoom"
+    ],
+    16,
+    0.6,
+    20,
+    3
    ]
   },
   "radar-markings-solid": {
@@ -1529,10 +1571,24 @@
     [
      "zoom"
     ],
-    16.8,
+    16.4,
     0,
-    17.1,
+    16.7,
     1
+   ],
+   "line-width": [
+    "interpolate",
+    [
+     "exponential",
+     2
+    ],
+    [
+     "zoom"
+    ],
+    16,
+    0.6,
+    20,
+    3
    ]
   },
   "radar-markings-solid-bridge": {
@@ -1544,10 +1600,24 @@
     [
      "zoom"
     ],
-    16.8,
+    16.4,
     0,
-    17.1,
+    16.7,
     1
+   ],
+   "line-width": [
+    "interpolate",
+    [
+     "exponential",
+     2
+    ],
+    [
+     "zoom"
+    ],
+    16,
+    0.6,
+    20,
+    3
    ]
   },
   "radar-median": {

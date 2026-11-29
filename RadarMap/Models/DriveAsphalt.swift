@@ -69,6 +69,10 @@ nonisolated enum DriveAsphalt {
         case "fill-extrusion-color": return "fillExtrusionColor"
         // «Вождение 3D» (план 29.11, 5.3): дома днём чуть прозрачнее.
         case "fill-extrusion-opacity": return "fillExtrusionOpacity"
+        // Пунктир полос машины (план 29.11, 7.1): реже и тоньше, чем у телефона.
+        // Штрих движок не анимирует — меняется сразу, без перехода.
+        case "line-width":           return "lineWidth"
+        case "line-dasharray":       return "lineDashPattern"
         default:                     return nil
         }
     }

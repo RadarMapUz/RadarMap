@@ -2,10 +2,10 @@
  "layers": {
   "airport-label-major": {
    "text-color": "#8a93a0",
-   "text-halo-color": "#111317"
+   "text-halo-color": "#0f1215"
   },
   "background": {
-   "background-color": "#111317"
+   "background-color": "#0f1215"
   },
   "bridge-link-all": {
    "line-color": [
@@ -61,14 +61,14 @@
       "motorway",
       "trunk"
      ],
-     "#3b4049",
+     "#454b55",
      "primary",
-     "#363d48",
+     "#3f4754",
      "secondary",
-     "#363d48",
+     "#3f4754",
      "tertiary",
-     "#363d48",
-     "#272c34"
+     "#3f4754",
+     "#2c323b"
     ]
    ]
   },
@@ -82,9 +82,9 @@
      "zoom"
     ],
     14.5,
-    "#272c34",
+    "#2c323b",
     15.5,
-    "#272c34"
+    "#2c323b"
    ]
   },
   "bridge-minor-casing": {
@@ -159,19 +159,36 @@
       "motorway",
       "trunk"
      ],
-     "#3b4049",
+     "#454b55",
      "primary",
-     "#363d48",
+     "#3f4754",
      "secondary",
-     "#363d48",
+     "#3f4754",
      "tertiary",
-     "#363d48",
-     "#272c34"
+     "#3f4754",
+     "#2c323b"
     ]
    ]
   },
   "building-3d": {
-   "fill-extrusion-color": "#262b33",
+   "fill-extrusion-color": [
+    "match",
+    [
+     "get",
+     "use"
+    ],
+    "health",
+    "#272228",
+    "education",
+    "#262522",
+    "religious",
+    "#1e282c",
+    "retail",
+    "#23222e",
+    "industrial",
+    "#1c242e",
+    "#1a1d23"
+   ],
    "fill-extrusion-height": [
     "interpolate",
     [
@@ -185,10 +202,10 @@
     16,
     [
      "min",
-     15,
+     24,
      [
       "*",
-      0.45,
+      0.6,
       [
        "coalesce",
        [
@@ -202,8 +219,25 @@
    ]
   },
   "building-flat": {
-   "fill-color": "#262b33",
-   "fill-outline-color": "#1e2228"
+   "fill-color": [
+    "match",
+    [
+     "get",
+     "use"
+    ],
+    "health",
+    "#272228",
+    "education",
+    "#262522",
+    "religious",
+    "#1e282c",
+    "retail",
+    "#23222e",
+    "industrial",
+    "#1c242e",
+    "#1a1d23"
+   ],
+   "fill-outline-color": "#15181d"
   },
   "building-ground-shadow": {
    "line-color": "rgba(0,0,0,0.35)"
@@ -262,14 +296,14 @@
       "motorway",
       "trunk"
      ],
-     "#3b4049",
+     "#454b55",
      "primary",
-     "#363d48",
+     "#3f4754",
      "secondary",
-     "#363d48",
+     "#3f4754",
      "tertiary",
-     "#363d48",
-     "#272c34"
+     "#3f4754",
+     "#2c323b"
     ]
    ]
   },
@@ -283,9 +317,9 @@
      "zoom"
     ],
     14.5,
-    "#272c34",
+    "#2c323b",
     15.5,
-    "#272c34"
+    "#2c323b"
    ]
   },
   "highway-minor-casing": {
@@ -357,14 +391,14 @@
       "motorway",
       "trunk"
      ],
-     "#3b4049",
+     "#454b55",
      "primary",
-     "#363d48",
+     "#3f4754",
      "secondary",
-     "#363d48",
+     "#3f4754",
      "tertiary",
-     "#363d48",
-     "#272c34"
+     "#3f4754",
+     "#2c323b"
     ]
    ]
   },
@@ -422,19 +456,19 @@
       "motorway",
       "trunk"
      ],
-     "#3b4049",
+     "#454b55",
      "primary",
-     "#363d48",
+     "#3f4754",
      "secondary",
-     "#363d48",
+     "#3f4754",
      "tertiary",
-     "#363d48",
-     "#272c34"
+     "#3f4754",
+     "#2c323b"
     ]
    ]
   },
   "highway-name-major": {
-   "text-color": "#aeb6c2",
+   "text-color": "#b8bfc9",
    "text-halo-color": [
     "interpolate",
     [
@@ -444,7 +478,7 @@
      "zoom"
     ],
     14.5,
-    "#111317",
+    "#0f1215",
     15.5,
     [
      "match",
@@ -456,19 +490,19 @@
       "motorway",
       "trunk"
      ],
-     "#3b4049",
+     "#454b55",
      "primary",
-     "#363d48",
+     "#3f4754",
      "secondary",
-     "#363d48",
+     "#3f4754",
      "tertiary",
-     "#363d48",
-     "#272c34"
+     "#3f4754",
+     "#2c323b"
     ]
    ]
   },
   "highway-name-minor": {
-   "text-color": "#aeb6c2",
+   "text-color": "#b8bfc9",
    "text-halo-color": [
     "interpolate",
     [
@@ -478,7 +512,7 @@
      "zoom"
     ],
     14.5,
-    "#111317",
+    "#0f1215",
     15.5,
     [
      "match",
@@ -490,19 +524,19 @@
       "motorway",
       "trunk"
      ],
-     "#3b4049",
+     "#454b55",
      "primary",
-     "#363d48",
+     "#3f4754",
      "secondary",
-     "#363d48",
+     "#3f4754",
      "tertiary",
-     "#363d48",
-     "#272c34"
+     "#3f4754",
+     "#2c323b"
     ]
    ]
   },
   "highway-name-path": {
-   "text-color": "#aeb6c2",
+   "text-color": "#b8bfc9",
    "text-halo-color": [
     "interpolate",
     [
@@ -512,7 +546,7 @@
      "zoom"
     ],
     14.5,
-    "#111317",
+    "#0f1215",
     15.5,
     [
      "match",
@@ -524,14 +558,14 @@
       "motorway",
       "trunk"
      ],
-     "#3b4049",
+     "#454b55",
      "primary",
-     "#363d48",
+     "#3f4754",
      "secondary",
-     "#363d48",
+     "#3f4754",
      "tertiary",
-     "#363d48",
-     "#272c34"
+     "#3f4754",
+     "#2c323b"
     ]
    ]
   },
@@ -589,14 +623,14 @@
       "motorway",
       "trunk"
      ],
-     "#3b4049",
+     "#454b55",
      "primary",
-     "#363d48",
+     "#3f4754",
      "secondary",
-     "#363d48",
+     "#3f4754",
      "tertiary",
-     "#363d48",
-     "#272c34"
+     "#3f4754",
+     "#2c323b"
     ]
    ]
   },
@@ -654,20 +688,20 @@
       "motorway",
       "trunk"
      ],
-     "#3b4049",
+     "#454b55",
      "primary",
-     "#363d48",
+     "#3f4754",
      "secondary",
-     "#363d48",
+     "#3f4754",
      "tertiary",
-     "#363d48",
-     "#272c34"
+     "#3f4754",
+     "#2c323b"
     ]
    ]
   },
   "highway-shield": {
    "text-color": "#8a93a0",
-   "text-halo-color": "#111317"
+   "text-halo-color": "#0f1215"
   },
   "highway-trunk": {
    "line-color": [
@@ -723,34 +757,34 @@
       "motorway",
       "trunk"
      ],
-     "#3b4049",
+     "#454b55",
      "primary",
-     "#363d48",
+     "#3f4754",
      "secondary",
-     "#363d48",
+     "#3f4754",
      "tertiary",
-     "#363d48",
-     "#272c34"
+     "#3f4754",
+     "#2c323b"
     ]
    ]
   },
   "housenumber": {
-   "text-halo-color": "#262b33"
+   "text-halo-color": "#1a1d23"
   },
   "landcover-grass": {
-   "fill-color": "#16251c"
+   "fill-color": "#15281c"
   },
   "landcover-grass-park": {
-   "fill-color": "#16251c"
+   "fill-color": "#15281c"
   },
   "landcover-sand": {
-   "fill-color": "#161a20"
+   "fill-color": "#121519"
   },
   "landcover-wood": {
-   "fill-color": "#16251c"
+   "fill-color": "#15281c"
   },
   "landuse-cemetery": {
-   "fill-color": "#161a20"
+   "fill-color": "#121519"
   },
   "landuse-commercial": {
    "fill-color": [
@@ -760,64 +794,64 @@
      "class"
     ],
     "retail",
-    "#161a20",
-    "#161a20"
+    "#121519",
+    "#121519"
    ]
   },
   "landuse-hospital": {
-   "fill-color": "#161a20"
+   "fill-color": "#121519"
   },
   "landuse-industrial": {
-   "fill-color": "#161a20"
+   "fill-color": "#121519"
   },
   "landuse-railway": {
-   "fill-color": "#111317"
+   "fill-color": "#0f1215"
   },
   "landuse-residential": {
-   "fill-color": "#111317"
+   "fill-color": "#0f1215"
   },
   "landuse-school": {
-   "fill-color": "#161a20"
+   "fill-color": "#121519"
   },
   "place-city": {
    "text-color": "#8a93a0",
-   "text-halo-color": "#111317"
+   "text-halo-color": "#0f1215"
   },
   "place-city-capital": {
    "text-color": "#8a93a0",
-   "text-halo-color": "#111317"
+   "text-halo-color": "#0f1215"
   },
   "place-country-1": {
    "text-color": "#8a93a0",
-   "text-halo-color": "#111317"
+   "text-halo-color": "#0f1215"
   },
   "place-country-2": {
    "text-color": "#8a93a0",
-   "text-halo-color": "#111317"
+   "text-halo-color": "#0f1215"
   },
   "place-country-3": {
    "text-color": "#8a93a0",
-   "text-halo-color": "#111317"
+   "text-halo-color": "#0f1215"
   },
   "place-country-other": {
    "text-color": "#8a93a0",
-   "text-halo-color": "#111317"
+   "text-halo-color": "#0f1215"
   },
   "place-other": {
    "text-color": "#8a93a0",
-   "text-halo-color": "#111317"
+   "text-halo-color": "#0f1215"
   },
   "place-state": {
    "text-color": "#8a93a0",
-   "text-halo-color": "#111317"
+   "text-halo-color": "#0f1215"
   },
   "place-town": {
    "text-color": "#8a93a0",
-   "text-halo-color": "#111317"
+   "text-halo-color": "#0f1215"
   },
   "place-village": {
    "text-color": "#8a93a0",
-   "text-halo-color": "#111317"
+   "text-halo-color": "#0f1215"
   },
   "poi-level-1": {
    "text-color": [
@@ -893,7 +927,7 @@
     "#b694f0",
     "#8a93a0"
    ],
-   "text-halo-color": "#111317"
+   "text-halo-color": "#0f1215"
   },
   "poi-level-2": {
    "text-color": [
@@ -969,7 +1003,7 @@
     "#b694f0",
     "#8a93a0"
    ],
-   "text-halo-color": "#111317"
+   "text-halo-color": "#0f1215"
   },
   "poi-level-3": {
    "text-color": [
@@ -1045,11 +1079,11 @@
     "#b694f0",
     "#8a93a0"
    ],
-   "text-halo-color": "#111317"
+   "text-halo-color": "#0f1215"
   },
   "poi-railway": {
    "text-color": "#8a93a0",
-   "text-halo-color": "#111317"
+   "text-halo-color": "#0f1215"
   },
   "radar-bridge": {
    "line-color": [
@@ -1062,14 +1096,14 @@
      1,
      2
     ],
-    "#3b4049",
+    "#454b55",
     3,
-    "#363d48",
+    "#3f4754",
     4,
-    "#363d48",
+    "#3f4754",
     5,
-    "#363d48",
-    "#272c34"
+    "#3f4754",
+    "#2c323b"
    ]
   },
   "radar-bridge-shadow": {
@@ -1089,30 +1123,30 @@
      1,
      2
     ],
-    "#3b4049",
+    "#454b55",
     3,
-    "#363d48",
+    "#3f4754",
     4,
-    "#363d48",
+    "#3f4754",
     5,
-    "#363d48",
-    "#272c34"
+    "#3f4754",
+    "#2c323b"
    ]
   },
   "radar-centre-dashed": {
-   "line-color": "#cbd1d9"
+   "line-color": "#b4bbc5"
   },
   "radar-centre-dashed-bridge": {
-   "line-color": "#cbd1d9"
+   "line-color": "#b4bbc5"
   },
   "radar-centre-solid": {
-   "line-color": "#cbd1d9"
+   "line-color": "#b4bbc5"
   },
   "radar-centre-solid-bridge": {
-   "line-color": "#cbd1d9"
+   "line-color": "#b4bbc5"
   },
   "radar-crossing": {
-   "line-color": "#cbd1d9"
+   "line-color": "#b4bbc5"
   },
   "radar-divider": {
    "line-color": "#1c2026"
@@ -1121,7 +1155,7 @@
    "line-color": "#8e959f"
   },
   "radar-fillet": {
-   "fill-color": "#363d48"
+   "fill-color": "#3f4754"
   },
   "radar-junction": {
    "fill-color": [
@@ -1140,16 +1174,16 @@
       1,
       2
      ],
-     "#3b4049",
+     "#454b55",
      3,
-     "#363d48",
+     "#3f4754",
      4,
-     "#363d48",
+     "#3f4754",
      5,
-     "#363d48",
-     "#272c34"
+     "#3f4754",
+     "#2c323b"
     ],
-    "#363d48"
+    "#3f4754"
    ]
   },
   "radar-junction-kerb": {
@@ -1164,20 +1198,20 @@
    ]
   },
   "radar-markings": {
-   "line-color": "#cbd1d9"
+   "line-color": "#b4bbc5"
   },
   "radar-markings-bridge": {
-   "line-color": "#cbd1d9"
+   "line-color": "#b4bbc5"
   },
   "radar-markings-solid": {
-   "line-color": "#cbd1d9"
+   "line-color": "#b4bbc5"
   },
   "radar-markings-solid-bridge": {
-   "line-color": "#cbd1d9"
+   "line-color": "#b4bbc5"
   },
   "radar-median": {
-   "fill-color": "#363d48",
-   "fill-outline-color": "#cbd1d9"
+   "fill-color": "#3f4754",
+   "fill-outline-color": "#b4bbc5"
   },
   "radar-median-kerb": {
    "line-color": "#8e959f"
@@ -1195,7 +1229,7 @@
   },
   "radar-poi-fuel": {
    "text-color": "#8a93a0",
-   "text-halo-color": "#111317"
+   "text-halo-color": "#0f1215"
   },
   "radar-roads": {
    "line-color": [
@@ -1208,14 +1242,14 @@
      1,
      2
     ],
-    "#3b4049",
+    "#454b55",
     3,
-    "#363d48",
+    "#3f4754",
     4,
-    "#363d48",
+    "#3f4754",
     5,
-    "#363d48",
-    "#272c34"
+    "#3f4754",
+    "#2c323b"
    ]
   },
   "radar-roads-case": {
@@ -1262,18 +1296,18 @@
      1,
      2
     ],
-    "#3b4049",
+    "#454b55",
     3,
-    "#363d48",
+    "#3f4754",
     4,
-    "#363d48",
+    "#3f4754",
     5,
-    "#363d48",
-    "#272c34"
+    "#3f4754",
+    "#2c323b"
    ]
   },
   "radar-stop-line": {
-   "line-color": "#cbd1d9"
+   "line-color": "#b4bbc5"
   },
   "radar-trunk-glow": {
    "line-opacity": 0
@@ -1282,10 +1316,10 @@
    "line-color": "#8e959f"
   },
   "radar-zebra": {
-   "line-color": "#cbd1d9"
+   "line-color": "#b4bbc5"
   },
   "radar-zebra-base": {
-   "line-color": "#363d48"
+   "line-color": "#3f4754"
   },
   "tunnel-link": {
    "line-color": [
@@ -1341,14 +1375,14 @@
       "motorway",
       "trunk"
      ],
-     "#3b4049",
+     "#454b55",
      "primary",
-     "#363d48",
+     "#3f4754",
      "secondary",
-     "#363d48",
+     "#3f4754",
      "tertiary",
-     "#363d48",
-     "#272c34"
+     "#3f4754",
+     "#2c323b"
     ]
    ]
   },
@@ -1362,9 +1396,9 @@
      "zoom"
     ],
     14.5,
-    "#272c34",
+    "#2c323b",
     15.5,
-    "#272c34"
+    "#2c323b"
    ]
   },
   "tunnel-minor-casing": {
@@ -1436,14 +1470,14 @@
       "motorway",
       "trunk"
      ],
-     "#3b4049",
+     "#454b55",
      "primary",
-     "#363d48",
+     "#3f4754",
      "secondary",
-     "#363d48",
+     "#3f4754",
      "tertiary",
-     "#363d48",
-     "#272c34"
+     "#3f4754",
+     "#2c323b"
     ]
    ]
   },
@@ -1457,9 +1491,9 @@
      "zoom"
     ],
     14.5,
-    "#272c34",
+    "#2c323b",
     15.5,
-    "#272c34"
+    "#2c323b"
    ]
   },
   "tunnel-service-track-casing": {
@@ -1531,58 +1565,63 @@
       "motorway",
       "trunk"
      ],
-     "#3b4049",
+     "#454b55",
      "primary",
-     "#363d48",
+     "#3f4754",
      "secondary",
-     "#363d48",
+     "#3f4754",
      "tertiary",
-     "#363d48",
-     "#272c34"
+     "#3f4754",
+     "#2c323b"
     ]
    ]
   },
   "water": {
-   "fill-color": "#0e1c2c"
+   "fill-color": "#12283c"
   },
   "water-intermittent": {
-   "fill-color": "#0e1c2c"
+   "fill-color": "#12283c"
   },
   "water-name-lakeline": {
-   "text-halo-color": "#111317"
+   "text-halo-color": "#0f1215"
   },
   "water-name-other": {
-   "text-halo-color": "#111317"
+   "text-halo-color": "#0f1215"
   },
   "water-offset": {
-   "fill-color": "#0e1c2c"
+   "fill-color": "#12283c"
   },
   "waterway-name": {
-   "text-halo-color": "#111317"
+   "text-halo-color": "#0f1215"
   },
   "waterway-other": {
-   "line-color": "#0e1c2c"
+   "line-color": "#12283c"
   },
   "waterway-other-intermittent": {
-   "line-color": "#0e1c2c"
+   "line-color": "#12283c"
   },
   "waterway-river": {
-   "line-color": "#0e1c2c"
+   "line-color": "#12283c"
   },
   "waterway-river-intermittent": {
-   "line-color": "#0e1c2c"
+   "line-color": "#12283c"
   },
   "waterway-stream-canal": {
-   "line-color": "#0e1c2c"
+   "line-color": "#12283c"
   },
   "waterway-stream-canal-intermittent": {
-   "line-color": "#0e1c2c"
+   "line-color": "#12283c"
   },
   "waterway_tunnel": {
-   "line-color": "#0e1c2c"
+   "line-color": "#12283c"
   }
  },
  "light": {
-  "intensity": 0.3
+  "intensity": 0.25,
+  "position": [
+   1.25,
+   210,
+   30
+  ]
  }
 }

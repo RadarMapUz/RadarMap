@@ -574,7 +574,7 @@ struct EngineMapView: UIViewRepresentable {
         func mapViewRegionIsChanging(_ mapView: MLNMapView) {
             layoutPositionView(in: mapView)
             haze.update(pitchDegrees: mapView.camera.pitch, daylight: current?.daylight ?? true,
-                        hidden: hazeHidden(current), in: mapView)
+                        drive3D: current.map(drive3DActive) ?? false, hidden: hazeHidden(current), in: mapView)
             // Наклон жестом без нового фикса: дома встают объёмом сразу.
             if let current, styleReady,
                layerKey?.flat != Self.isFlat(pitch: mapView.camera.pitch, was: layerKey?.flat) {
@@ -585,7 +585,7 @@ struct EngineMapView: UIViewRepresentable {
         func mapView(_ mapView: MLNMapView, regionDidChangeAnimated animated: Bool) {
             layoutPositionView(in: mapView)
             haze.update(pitchDegrees: mapView.camera.pitch, daylight: current?.daylight ?? true,
-                        hidden: hazeHidden(current), in: mapView)
+                        drive3D: current.map(drive3DActive) ?? false, hidden: hazeHidden(current), in: mapView)
             if let current, styleReady { updateCameras(current, in: mapView) }
             // Масштаб меняет видимый ранг стрелок — и порог фильтра за срезом.
             if styleReady { routeLine.regionChanged(in: mapView) }
@@ -1494,7 +1494,8 @@ struct EngineMapView: UIViewRepresentable {
                 halo: model.detail.destination == .arrival ? model.destination : nil,
                 approach: model.detail.destination == .arrival ? model.destinationApproach : nil),
                 daylight: model.daylight, in: view)
-            haze.update(pitchDegrees: view.camera.pitch, daylight: model.daylight, hidden: hazeHidden(model), in: view)
+            haze.update(pitchDegrees: view.camera.pitch, daylight: model.daylight, drive3D: drive3DActive(model),
+                        hidden: hazeHidden(model), in: view)
             streetProbe.update(model, at: displayedPosition ?? model.coordinate, in: view)
             updateManeuverMarks(model, routeDaylight: routeDaylight, in: view)
         }

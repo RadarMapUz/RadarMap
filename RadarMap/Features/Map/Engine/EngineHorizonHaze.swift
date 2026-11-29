@@ -22,25 +22,28 @@ final class EngineHorizonHaze {
     }
 
     private var hazeView: HazeView?
-    private var shown: (pitch: Double, daylight: Bool, size: CGSize, hidden: Bool)?
-    private var paintedDaylight: Bool?
+    private var shown: (pitch: Double, daylight: Bool, drive3D: Bool, size: CGSize, hidden: Bool)?
+    private var painted: (daylight: Bool, drive3D: Bool)?
 
     /// `hidden` — погасить совсем («Вождение 3D» на горячем телефоне, 43).
-    func update(pitchDegrees: Double, daylight: Bool, hidden: Bool = false, in view: MLNMapView) {
+    /// `drive3D` — дымка под землю «Вождения 3D» (HorizonHaze.stops).
+    func update(pitchDegrees: Double, daylight: Bool, drive3D: Bool = false, hidden: Bool = false,
+                in view: MLNMapView) {
         let size = view.bounds.size
         guard size.width > 0, size.height > 0 else { return }
         if let shown, abs(shown.pitch - pitchDegrees) < AppConfig.hazePitchStep,
-           shown.daylight == daylight, shown.size == size, shown.hidden == hidden { return }
-        shown = (pitchDegrees, daylight, size, hidden)
+           shown.daylight == daylight, shown.drive3D == drive3D, shown.size == size,
+           shown.hidden == hidden { return }
+        shown = (pitchDegrees, daylight, drive3D, size, hidden)
         var look = HorizonHaze.look(pitchDegrees: pitchDegrees)
         if hidden { look.opacity = 0 }
         guard look.opacity > 0.01 || hazeView != nil else { return }
         let haze = hazeView ?? make(in: view)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        if paintedDaylight != daylight {
-            paintedDaylight = daylight
-            let stops = HorizonHaze.stops(daylight: daylight)
+        if painted?.daylight != daylight || painted?.drive3D != drive3D {
+            painted = (daylight, drive3D)
+            let stops = HorizonHaze.stops(daylight: daylight, drive3D: drive3D)
             haze.gradient.colors = stops.map { Theme.rgb($0.rgb).withAlphaComponent($0.alpha).cgColor }
             haze.gradient.locations = stops.map { NSNumber(value: $0.at) }
         }

@@ -274,6 +274,19 @@ LANE_MARKINGS_FROM = 17
 # (lane_from) — разница машины меняет только прозрачность; слой с этого зума,
 # у телефона он прозрачен до LANE_MARKINGS_FROM.
 CAR_LANE_MARKINGS_FROM = 16.4
+# Штрих и ширина линии полос: телефон — [3,7] и 0,8 px на 16-м. В машине
+# (план 29.11, 7.1) пунктир каждой полосы широкого проспекта с 16,4 рябил —
+# реже и тоньше, но с того же порога: на городской скорости машина держит
+# z16,0–17,2, и с 16,8 полос почти не было бы. Ключи lane_dash/lane_width_16
+# — только у палитр машины (разница map_car_*).
+LANE_DASH = [3, 7]
+LANE_WIDTH_16 = 0.8
+CAR_LANE_DASH = [4, 10]
+CAR_LANE_WIDTH_16 = 0.6
+
+
+def lane_width(p):
+    return ["interpolate", ["exponential", 2], ["zoom"], 16, p.get("lane_width_16", LANE_WIDTH_16), 20, 3]
 
 
 def lane_opacity(p):
@@ -1112,29 +1125,35 @@ CAR_LABEL_STEP = 14.75
 CAR_WARM_TRUNK = "#504b43"
 
 
+# Пунктир полос машины — в каждой её палитре (день A и B, ночь N1).
+CAR_LANES = {"lane_dash": CAR_LANE_DASH, "lane_width_16": CAR_LANE_WIDTH_16}
+
+
 def _uses(colour):
     return {use: colour for use in BUILDING_USES}
 
 
 CAR_NIGHT = {
-    "lane_from": CAR_LANE_MARKINGS_FROM,
-    "bg": "#141619", "halo": "#141619",
-    "road": "#383d46", "road_secondary": "#33373f", "road_tertiary": "#30343b",
-    "minor": "#2b2f36", "minor_far": "#2b2f36",
-    "near_primary": "#383d46", "near_secondary": "#33373f", "near_tertiary": "#30343b",
-    "near_minor": "#2b2f36", "road_trunk": CAR_WARM_TRUNK, "near_trunk": CAR_WARM_TRUNK,
-    "kerb_trunk": "#806d47", "building": "#1f2228", "building_use": _uses("#1f2228"),
+    "lane_from": CAR_LANE_MARKINGS_FROM, **CAR_LANES,
+    # Лестница яркости (план 29.11, 5.1): земля темнее дома ≥ 1,10, двор к
+    # дому ≥ 1,25, асфальт любого класса к дому ≥ 1,5 — было 1,28 и 1,19.
+    "bg": "#0f1215", "halo": "#0f1215",
+    "road": "#3d424c", "road_secondary": "#3a3f48", "road_tertiary": "#373c45",
+    "minor": "#2c3139", "minor_far": "#2c3139",
+    "near_primary": "#3d424c", "near_secondary": "#3a3f48", "near_tertiary": "#373c45",
+    "near_minor": "#2c3139", "road_trunk": CAR_WARM_TRUNK, "near_trunk": CAR_WARM_TRUNK,
+    "kerb_trunk": "#806d47", "building": "#1a1d23", "building_use": _uses("#1a1d23"),
     "street_label": "#bfc5ce", "label": "#a9afb9", "paint": "#858b95", "stall": "#858b95",
     "trunk_glow_opacity": 0,
-    "drive_primary": "#383d46", "drive_secondary": "#33373f", "drive_tertiary": "#30343b",
-    "drive_minor": "#2b2f36", "drive_trunk": CAR_WARM_TRUNK, "drive_kerb_trunk": "#806d47",
-    "drive_building": "#1f2228", "drive_building_use": _uses("#1f2228"),
+    "drive_primary": "#3d424c", "drive_secondary": "#3a3f48", "drive_tertiary": "#373c45",
+    "drive_minor": "#2c3139", "drive_trunk": CAR_WARM_TRUNK, "drive_kerb_trunk": "#806d47",
+    "drive_building": "#1a1d23", "drive_building_use": _uses("#1a1d23"),
     "drive_street_label": "#bfc5ce", "drive_paint": "#858b95",
 }
 CAR_PALETTES = {
     "A": {
         "light": {
-            "lane_from": CAR_LANE_MARKINGS_FROM,
+            "lane_from": CAR_LANE_MARKINGS_FROM, **CAR_LANES,
             "bg": "#eceef1", "minor": "#fafbfc", "minor_far": "#fafbfc", "minor_edge": "#d3d7dd",
             "building_height": 0.75,
             "light": dict(PALETTES["light"]["light"], intensity=0.45),
@@ -1149,7 +1168,7 @@ CAR_PALETTES = {
     },
     "B": {
         "light": {
-            "lane_from": CAR_LANE_MARKINGS_FROM,
+            "lane_from": CAR_LANE_MARKINGS_FROM, **CAR_LANES,
             "bg": "#eef0f2", "landuse": "#eef0f2",
             "near_primary": "#d5d9df", "near_secondary": "#d5d9df", "near_tertiary": "#d5d9df",
             "zebra_base": "#d5d9df",
@@ -1164,7 +1183,10 @@ CAR_PALETTES = {
 }
 # Свойства, которые разница машины меняет: цвета, как у поездки, плюс земля,
 # высота домов и сила свечения магистрали.
-CAR_PROPS = DRIVE_COLOUR_PROPS + ("background-color", "fill-extrusion-height", "line-opacity")
+CAR_PROPS = DRIVE_COLOUR_PROPS + ("background-color", "fill-extrusion-height", "line-opacity",
+                                  "line-width", "line-dasharray")
+# «Вождение 3D» ещё и делает дома чуть прозрачными днём (план 29.11, 5.3).
+D3_PROPS = CAR_PROPS + ("fill-extrusion-opacity",)
 CAR_COLOUR_PROPS = DRIVE_COLOUR_PROPS + ("background-color",)
 
 
@@ -1203,6 +1225,9 @@ def car_overrides(theme, variant="A"):
                 continue
             if prop in CAR_COLOUR_PROPS and now != fixed:
                 now = drive_value(prop, fixed, now, CAR_DRIVE_ASPHALT, CAR_LABEL_STEP, keep_inner=True)
+            if prop == "line-dasharray":
+                # Свойством слоя (NSExpression) массив кладётся выражением literal.
+                now = ["literal", now]
             out.setdefault(a["id"], {})[prop] = now
     result = {"layers": out}
     light = (static_p["light"] if drive_p is None else drive_p["light"])
@@ -1212,8 +1237,8 @@ def car_overrides(theme, variant="A"):
 
 
 # «Вождение 3D» (43, исследование 42, вариант A на нашей палитре): светлый
-# тихий мир, серый асфальт с белой разметкой и белыми кромками, низкие белые
-# дома с мягким светом; ночь — правила C 42 «без засветки» (тёмная земля,
+# тихий мир, серый асфальт с белой разметкой и белыми кромками, невысокие
+# дома с мягким светом (лестница яркости — D3_DAY); ночь — правила C 42 «без засветки» (тёмная земля,
 # графитовый асфальт, приглушённая светлая разметка, без свечения
 # магистрали). Разница map_drive3d_<тема>.json кладётся в поездке вместо
 # разницы поездки или машины тем же механизмом (EngineDriveAsphalt) — стиль
@@ -1227,9 +1252,9 @@ def car_overrides(theme, variant="A"):
 D3_LIGHT_ASPHALT = "#848e9b"
 D3_LIGHT_TRUNK = "#7e8895"
 D3_LIGHT_MINOR = "#b3bac4"
-D3_DARK_ASPHALT = "#363d48"
-D3_DARK_TRUNK = "#3b4049"
-D3_DARK_MINOR = "#272c34"
+D3_DARK_ASPHALT = "#3f4754"
+D3_DARK_TRUNK = "#454b55"
+D3_DARK_MINOR = "#2c323b"
 
 
 def _d3_roads(trunk, asphalt, minor, minor_edge, kerb, paint, label):
@@ -1253,31 +1278,87 @@ def _d3_roads(trunk, asphalt, minor, minor_edge, kerb, paint, label):
     return out
 
 
-def _d3_houses(colour):
-    return {"building": colour, "building_tall": colour, "building_use": _uses(colour),
-            "drive_building": colour, "drive_building_use": _uses(colour)}
+def _mix_hex(top, under, share):
+    a, b = (int(top[i:i + 2], 16) for i in (1, 3, 5)), (int(under[i:i + 2], 16) for i in (1, 3, 5))
+    return "#" + "".join(f"{round(x * share + y * (1 - share)):02x}" for x, y in zip(a, b))
+
+
+def _d3_houses(theme, colour):
+    """Дом 3D и его оттенки по назначению — пополам с цветом дома: больница,
+    школа, рынок видны, но тише дороги (план 29.11, 5.3)."""
+    uses = {use: _mix_hex(PALETTES[theme]["building_use"][use], colour, 0.5) for use in BUILDING_USES}
+    return {"building": colour, "building_tall": colour, "building_use": uses,
+            "drive_building": colour, "drive_building_use": uses}
+
+
+# Палитра 3D днём — два варианта на выбор владельца (Р6 плана 29.11), ночь у
+# них общая. Лестница яркости (palette_check.ladder): асфальт к дому ≥ 1,5,
+# двор к дому ≥ 1,25, дом темнее земли ≥ 1,10, парк зелёный и ≥ 1,15 к земле.
+# A «тёплая» — бежевая земля и тёплые дома; B «холодная» — прежний холодный
+# тон с исправленной лестницей. Ждёт выбора владельца по кадрам: пока A.
+D3_VARIANT = "A"
+D3_DAY = {
+    "A": dict(bg="#efede8", landuse="#ebe8e2", building="#e6e0d7", building_wall="#d6cfc5",
+              park="#cce3bc", wood="#c2dcb0", water="#a9d2ee", median="#dedad3", concrete="#dedad3"),
+    "B": dict(bg="#eceff3", landuse="#e8ebf0", building="#dfe3e9", building_wall="#cdd3db",
+              park="#cbe4c6", wood="#bddbb8", water="#a9d2ee", median="#dce1e7", concrete="#dce1e7"),
+}
+# Свет на объём 3D: мягче и выше обычного (полярный угол 30° вместо 40°) —
+# отвёрнутая стена не чернеет.
+D3_LIGHT_POSITION = [1.25, 210, 30]
+
+
+def _d3_day(variant):
+    day = D3_DAY[variant]
+    return dict(
+        _d3_roads(D3_LIGHT_TRUNK, D3_LIGHT_ASPHALT, D3_LIGHT_MINOR, "#a3aab5", "#ffffff", "#ffffff", "#14181d"),
+        **_d3_houses("light", day["building"]),
+        **{k: v for k, v in day.items() if k != "building"},
+        landuse_kind={k: day["landuse"] for k in PALETTES["light"]["landuse_kind"]},
+        building_shadow="rgba(80,90,105,0.16)",
+        building_height=0.6, building_height_max=24, building_opacity=0.9,
+        light=dict(PALETTES["light"]["light"], intensity=0.38, position=D3_LIGHT_POSITION),
+        label="#4a525e", halo=day["bg"], bridge_shadow="rgba(30,38,50,0.30)")
 
 
 D3_PALETTES = {
-    "light": dict(
-        _d3_roads(D3_LIGHT_TRUNK, D3_LIGHT_ASPHALT, D3_LIGHT_MINOR, "#a3aab5", "#ffffff", "#ffffff", "#14181d"),
-        **_d3_houses("#f7f8fa"),
-        bg="#f3f5f8", landuse="#eef1f5", landuse_kind={k: "#eef1f5" for k in PALETTES["light"]["landuse_kind"]},
-        park="#d2e6d4", wood="#d2e6d4", water="#c6daea", median="#dce1e7", concrete="#dce1e7",
-        building_wall="#e3e7ec", building_shadow="rgba(80,90,105,0.16)",
-        building_height=0.45, building_height_max=15,
-        light=dict(PALETTES["light"]["light"], intensity=0.55),
-        label="#4a525e", halo="#f3f5f8", bridge_shadow="rgba(30,38,50,0.30)"),
+    "light": _d3_day(D3_VARIANT),
     "dark": dict(
-        _d3_roads(D3_DARK_TRUNK, D3_DARK_ASPHALT, D3_DARK_MINOR, "#1f232a", "#8e959f", "#cbd1d9", "#aeb6c2"),
-        **_d3_houses("#262b33"),
-        bg="#111317", landuse="#161a20", landuse_kind={k: "#161a20" for k in PALETTES["dark"]["landuse_kind"]},
-        park="#16251c", wood="#16251c", water="#0e1c2c", median="#1c2026", concrete="#1c2026",
-        building_wall="#1e2228", building_shadow="rgba(0,0,0,0.35)",
-        building_height=0.45, building_height_max=15,
-        light=dict(PALETTES["dark"]["light"], intensity=0.3),
-        label="#8a93a0", halo="#111317", trunk_glow_opacity=0, bridge_shadow="rgba(0,0,0,0.5)"),
+        _d3_roads(D3_DARK_TRUNK, D3_DARK_ASPHALT, D3_DARK_MINOR, "#1f232a", "#8e959f", "#b4bbc5", "#b8bfc9"),
+        **_d3_houses("dark", "#1a1d23"),
+        bg="#0f1215", landuse="#121519", landuse_kind={k: "#121519" for k in PALETTES["dark"]["landuse_kind"]},
+        park="#15281c", wood="#15281c", water="#12283c", median="#1c2026", concrete="#1c2026",
+        building_wall="#15181d", building_shadow="rgba(0,0,0,0.35)",
+        building_height=0.6, building_height_max=24,
+        light=dict(PALETTES["dark"]["light"], intensity=0.25, position=D3_LIGHT_POSITION),
+        label="#8a93a0", halo="#0f1215", trunk_glow_opacity=0, bridge_shadow="rgba(0,0,0,0.5)"),
 }
+# Разметка машины поверх разницы 3D (план 29.11, 7.1): в «Вождении 3D»
+# экран машины и плитка кладут разницу 3D, а не машины, — пунктир полос
+# машины (порог, штрих, ширина) идёт вторым небольшим файлом поверх неё
+# (Drive3D.resources). Телефон в 3D — без него, с телефонным пунктиром.
+CAR_LANE_FILE = "map_car_lanes.json"
+CAR_LANE_PROPS = ("line-opacity", "line-width", "line-dasharray")
+
+
+def car_lanes_overrides(theme="light"):
+    """{"layers": {слой: {свойство: значение}}} — только свойства разметки
+    машины; от темы не зависят (цвет краски остаётся у разницы 3D)."""
+    def layers(palette):
+        return build(APP_BASE, theme, "full", tileset=APP_TILESET, palette=palette)["layers"]
+    lanes = {"lane_from": CAR_LANE_MARKINGS_FROM, **CAR_LANES}
+    normal, car = layers(PALETTES[theme]), layers(dict(PALETTES[theme], **lanes))
+    if [l["id"] for l in normal] != [l["id"] for l in car]:
+        raise ValueError("разметка машины поменяла состав слоёв")
+    out = {}
+    for a, b in zip(normal, car):
+        for prop in CAR_LANE_PROPS:
+            was, now = a.get("paint", {}).get(prop), b.get("paint", {}).get(prop)
+            if now != was and now is not None:
+                out.setdefault(a["id"], {})[prop] = ["literal", now] if prop == "line-dasharray" else now
+    return {"layers": out}
+
+
 # Лента маршрута «Вождения 3D» — те же числа, что Drive3D.ribbon (Swift):
 # заливка насыщенным синим (не смесью с асфальтом: смесь серела и у владельца
 # читалась ночью грязной), кант и его непрозрачность. Ночью — насыщенно и без
@@ -1303,7 +1384,7 @@ def drive3d_overrides(theme):
         raise ValueError("палитра 3D поменяла состав слоёв")
     out = {}
     for a, b in zip(normal, d3):
-        for prop in CAR_PROPS:
+        for prop in D3_PROPS:
             was, now = a.get("paint", {}).get(prop), b.get("paint", {}).get(prop)
             if now != was and now is not None:
                 out.setdefault(a["id"], {})[prop] = now
@@ -1571,15 +1652,15 @@ def _layers_in_draw_order(p):
          "minzoom": CAR_LANE_MARKINGS_FROM, "filter": ["all", ["!", ["has", "centre"]], ["has", "solid"]],
          "layout": {"line-cap": "butt"},
          "paint": {"line-color": p["paint"],
-                   "line-width": ["interpolate", ["exponential", 2], ["zoom"], 16, 0.8, 20, 3],
+                   "line-width": lane_width(p),
                    "line-opacity": lane_opacity(p)}},
         {"id": "radar-markings", "type": "line", "source": "radar", "source-layer": "markings",
          "minzoom": CAR_LANE_MARKINGS_FROM,
          "filter": ["all", ["!", ["has", "centre"]], ["!", ["has", "solid"]]],
          "layout": {"line-cap": "butt"},
          # Реже, как у Яндекса: частый пунктир на многополосной улице рябил.
-         "paint": {"line-color": p["paint"], "line-dasharray": [3, 7],
-                   "line-width": ["interpolate", ["exponential", 2], ["zoom"], 16, 0.8, 20, 3],
+         "paint": {"line-color": p["paint"], "line-dasharray": list(p.get("lane_dash", LANE_DASH)),
+                   "line-width": lane_width(p),
                    "line-opacity": lane_opacity(p)}},
         # Осевая двусторонней дороги (build_mvt.centre_lines): прерывистая с
         # длинным штрихом (1.5 ПДД) или сплошная при подтверждённых 4+ полосах
@@ -1726,7 +1807,7 @@ def build(base, theme="light", mode="full", tileset=None, palette=None):
                                                                     ["coalesce", ["get", "render_min_height"], 0]],
                                             # Непрозрачные: сквозь 0,92 на крышах
                                             # проступал узор крон газона под домом.
-                                            "fill-extrusion-opacity": 1.0}})
+                                            "fill-extrusion-opacity": p.get("building_opacity", 1.0)}})
     # Деревья поверх зелени (узор крон из спрайта), сразу над последним слоем
     # газона/парка/леса — под дорогами и домами. С 15-го зума: дальше кроны
     # сливаются в рябь.
@@ -1849,6 +1930,7 @@ def app_styles():
     # «Вождение 3D» (43): телефон в поездке и машина — одна разница.
     for name, theme in D3_FILES:
         out[name] = json.dumps(drive3d_overrides(theme), ensure_ascii=False, sort_keys=True, indent=1) + "\n"
+    out[CAR_LANE_FILE] = json.dumps(car_lanes_overrides(), ensure_ascii=False, sort_keys=True, indent=1) + "\n"
     return out
 
 

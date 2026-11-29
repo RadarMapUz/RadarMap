@@ -40,16 +40,16 @@ final class DriveAsphaltTests: XCTestCase {
     }
 
     func testUnknownPropertyRejectsTheWholeFile() {
-        let data = Data(##"{"layers": {"radar-roads": {"line-color": "#000000", "line-width": 3}}}"##.utf8)
+        let data = Data(##"{"layers": {"radar-roads": {"line-color": "#000000", "line-gap-width": 3}}}"##.utf8)
         XCTAssertThrowsError(try DriveAsphalt.overrides(from: data)) { error in
-            XCTAssertEqual(error as? DriveAsphalt.Failure, .unknownProperty("line-width"))
+            XCTAssertEqual(error as? DriveAsphalt.Failure, .unknownProperty("line-gap-width"))
         }
         XCTAssertThrowsError(try DriveAsphalt.overrides(from: Data("[]".utf8)))
     }
 
     func testOnlyColourPropertiesHaveKeys() {
         XCTAssertEqual(DriveAsphalt.key(for: "text-halo-color"), "textHaloColor")
-        XCTAssertNil(DriveAsphalt.key(for: "line-width"))
+        XCTAssertNil(DriveAsphalt.key(for: "line-gap-width"))
         XCTAssertNil(DriveAsphalt.key(for: "visibility"))
     }
 
@@ -58,6 +58,9 @@ final class DriveAsphaltTests: XCTestCase {
         XCTAssertEqual(DriveAsphalt.key(for: "background-color"), "backgroundColor")
         XCTAssertEqual(DriveAsphalt.key(for: "fill-extrusion-height"), "fillExtrusionHeight")
         XCTAssertEqual(DriveAsphalt.key(for: "line-opacity"), "lineOpacity")
+        // Пунктир полос машины (план 29.11, 7.1).
+        XCTAssertEqual(DriveAsphalt.key(for: "line-width"), "lineWidth")
+        XCTAssertEqual(DriveAsphalt.key(for: "line-dasharray"), "lineDashPattern")
         XCTAssertNil(DriveAsphalt.key(for: "text-size"), "кегль машины — EngineCarScale, не разница")
     }
 
@@ -105,6 +108,17 @@ final class DriveAsphaltTests: XCTestCase {
         // Не число — ошибка файла, а не тихий пропуск.
         XCTAssertThrowsError(try DriveAsphalt.lightIntensity(
             from: Data(##"{"layers": {}, "light": {"intensity": "0.4"}}"##.utf8)))
+    }
+
+    func testLightPositionOfDrive3D() throws {
+        // «Вождение 3D» (план 29.11, 5.3): источник выше — место света в разнице.
+        let data = Data(##"{"layers": {}, "light": {"intensity": 0.38, "position": [1.25, 210, 30]}}"##.utf8)
+        XCTAssertEqual(try DriveAsphalt.lightIntensity(from: data), 0.38)
+        XCTAssertEqual(try DriveAsphalt.lightPosition(from: data), [1.25, 210, 30])
+        XCTAssertNil(try DriveAsphalt.lightPosition(from: Data(##"{"layers": {}, "light": {"intensity": 0.4}}"##.utf8)))
+        XCTAssertThrowsError(try DriveAsphalt.lightPosition(
+            from: Data(##"{"layers": {}, "light": {"position": [1, 2]}}"##.utf8)))
+        XCTAssertEqual(DriveAsphalt.key(for: "fill-extrusion-opacity"), "fillExtrusionOpacity")
     }
 
     func testFirstApplyAfterStyleLoadHasNoTransition() {

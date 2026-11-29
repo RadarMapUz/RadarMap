@@ -10,6 +10,7 @@
 //
 
 import CoreLocation
+import MapKit
 import simd
 import XCTest
 @testable import RadarMap
@@ -346,5 +347,169 @@ final class MyRoadTests: XCTestCase {
         let p = try XCTUnwrap(MyRoad.plan(variants: [variant(line)], direction: .toHome, source: line.first!,
                                           destination: line.last!, home: line.last!, work: point(-5000)))
         XCTAssertNil(MyRoad.estimate(p, now: at(14), snapshot: nil, calendar: utc))
+    }
+    // MARK: - Путь по часу (3.2)
+
+    /// Вариант со строками в заданные часы (будни, если `weekend` не сказано).
+    private func variant(_ line: [CLLocationCoordinate2D], hours: [Int], weekend: Bool = false,
+                         lastUsed: Date? = nil) -> CommuteProfile.Variant {
+        var v = variant(line, rows: 0)
+        v.rows = hours.enumerated().map { i, hour in
+            CommuteProfile.Row(tripID: Double(2000 + i), departure: at(hour, 10, day: weekend ? 9 : 4 + i % 5),
+                               weekend: weekend, arrivalMinute: 0,
+                               seconds: [UInt16](repeating: 20, count: v.ends.count))
+        }
+        if let lastUsed { v.lastUsed = lastUsed }
+        return v
+    }
+
+    private var centre: [CLLocationCoordinate2D] { path([(0, 0), (4000, 0), (4000, 4000)]) }
+    private var ring: [CLLocationCoordinate2D] { path([(0, 0), (0, 4000), (4000, 4000)]) }
+
+    func testPickTakesTheVariantDrivenAtThisHour() {
+        let morning = variant(centre, hours: [8, 8, 8, 8])
+        let evening = variant(ring, hours: [18, 18, 18, 18, 18, 18])
+        XCTAssertEqual(MyRoad.pick([evening, morning], now: at(8, 30), calendar: utc).first?.id, morning.id)
+        XCTAssertEqual(MyRoad.pick([morning, evening], now: at(18, 40), calendar: utc).first?.id, evening.id)
+        XCTAssertEqual(MyRoad.pick([morning, evening], now: at(13), calendar: utc).first?.id, evening.id,
+                       "в этот час не ездят никаким — где поездок больше")
+        XCTAssertEqual(MyRoad.pick([morning, evening], now: nil).first?.id, evening.id, "без часа — по числу")
+    }
+
+    func testOneTripAtThisHourIsNotAHabit() {
+        let once = variant(centre, hours: [8, 20, 20])
+        let usual = variant(ring, hours: [14, 14, 14, 14])
+        XCTAssertEqual(MyRoad.pick([once, usual], now: at(8, 30), calendar: utc).first?.id, usual.id,
+                       "одна поездка в окне — меньше двух строк, решает число")
+    }
+
+    func testWeekendRowsDoNotDecideAWeekday() {
+        let weekend = variant(centre, hours: [8, 8, 8, 8, 8], weekend: true)
+        let weekday = variant(ring, hours: [8, 8, 8])
+        XCTAssertEqual(MyRoad.pick([weekend, weekday], now: at(8, 30), calendar: utc).first?.id, weekday.id)
+    }
+
+    func testTieGoesToTheLastUsed() {
+        let older = variant(centre, hours: [14, 14, 14], lastUsed: at(8, day: 4))
+        let newer = variant(ring, hours: [14, 14, 14], lastUsed: at(8, day: 8))
+        XCTAssertEqual(MyRoad.pick([older, newer], now: at(8), calendar: utc).first?.id, newer.id)
+    }
+
+    func testPlanFollowsTheHourAndKeepsTheOtherWay() throws {
+        let morning = variant(centre, hours: [8, 8, 8])
+        let evening = variant(ring, hours: [18, 18, 18, 18, 18])
+        let home = centre.last!, work = centre.first!
+        let plan = try XCTUnwrap(MyRoad.plan(variants: [evening, morning], direction: .toHome, source: work,
+                                             destination: home, home: home, work: work, now: at(8, 20),
+                                             calendar: utc))
+        XCTAssertEqual(plan.variant.id, morning.id)
+        XCTAssertEqual(plan.siblings.map(\.id), [evening.id], "второй путь — кандидат перехода (3.6)")
+        XCTAssertEqual(plan.avoid.count, 2)
+    }
+
+    // MARK: - Почему нет (3.4)
+
+    func testRefusalSaysWhy() {
+        let line = path([(0, 0), (4000, 0), (4000, 4000)])
+        let home = line.last!, work = line.first!
+        func refusal(_ variants: [CommuteProfile.Variant], from source: CLLocationCoordinate2D,
+                     to destination: CLLocationCoordinate2D) -> MyRoad.Refusal? {
+            if case .failure(let why) = MyRoad.attempt(variants: variants, direction: .toHome, source: source,
+                                                      destination: destination, home: home, work: work) {
+                return why
+            }
+            return nil
+        }
+        XCTAssertEqual(refusal([variant(line, rows: 2)], from: work, to: home), .fewRows(2))
+        XCTAssertEqual(refusal([variant(line)], from: work, to: point(4000, 2500)), .notToDestination)
+        guard case .farFromLine(let meters)? = refusal([variant(line)], from: point(-1500, -800), to: home) else {
+            return XCTFail("далеко от линии")
+        }
+        XCTAssertEqual(meters, 1700, accuracy: 20)
+        XCTAssertNil(refusal([variant(line)], from: work, to: home))
+    }
+
+    func testAcceptanceSaysWhy() {
+        let line = path([(0, 0), (4000, 0), (4000, 4000)])
+        let p = plan(line)
+        let looped = path([(0, 0), (4000, 0), (4000, 700), (4015, 700), (4015, 0), (4000, 0), (4000, 4000)])
+        guard case .tooLong? = MyRoad.acceptance(distance: length(looped), path: looped, plan: p) else {
+            return XCTFail("петля — длиннее линии")
+        }
+        let parallel = path([(0, 0), (0, 150), (3850, 150), (3850, 4000), (4000, 4000)])
+        guard case .overlap(let there, _)? = MyRoad.acceptance(distance: length(parallel), path: parallel, plan: p)
+        else { return XCTFail("параллельная — перекрытие") }
+        XCTAssertLessThan(there, AppConfig.commuteRouteOverlap)
+    }
+
+    func testWideAvenueThirtyFiveMetresOffIsStillMyRoad() {
+        // Маршрут по дублёру проспекта в 35 м от своей линии: при допуске 30 м
+        // своя дорога отбрасывалась, коридор профиля дороги — 40 (3.4).
+        let line = path([(0, 0), (4000, 0), (4000, 4000)])
+        let service = path([(0, 0), (0, 35), (3965, 35), (3965, 4000), (4000, 4000)])
+        XCTAssertTrue(MyRoad.accepts(distance: length(service), path: service, plan: plan(line)))
+        XCTAssertLessThan(MyRoad.overlap(service, with: line, tolerance: 30), AppConfig.commuteRouteOverlap)
+    }
+
+    // MARK: - План заново от машины (3.6, 3.7)
+
+    func testReplanAlongTheWayTheCarTook() throws {
+        let morning = variant(centre, hours: [8, 8, 8, 8])
+        let evening = variant(ring, hours: [18, 18, 18])
+        let home = centre.last!, work = centre.first!
+        let plan = try XCTUnwrap(MyRoad.plan(variants: [morning, evening], direction: .toHome, source: work,
+                                             destination: home, home: home, work: work, now: at(8), calendar: utc))
+        // Водитель поехал по кольцу: на его втором километре.
+        let onRing = try XCTUnwrap(MyRoad.replan(plan, along: evening.id, from: point(10, 2000)))
+        XCTAssertEqual(onRing.variant.id, evening.id)
+        XCTAssertEqual(onRing.siblings.map(\.id), [morning.id])
+        XCTAssertEqual(onRing.lineLength, 6000, accuracy: 30)
+        XCTAssertFalse(onRing.via.isEmpty)
+        XCTAssertTrue(onRing.via.allSatisfy { v in
+            [home, work].allSatisfy { GeoMath.fastDistance(v.latitude, v.longitude, $0.latitude, $0.longitude)
+                >= AppConfig.myRoadPrivacyMeters - 1 }
+        })
+        // Без пути — любой годный, текущий первым; от обоих далеко — нет.
+        XCTAssertEqual(MyRoad.replan(plan, from: point(3000, 10))?.variant.id, morning.id)
+        XCTAssertNil(MyRoad.replan(plan, from: point(2000, 2000)))
+    }
+
+    func testRerouteKeepsTheJournalBiasAndSiblings() throws {
+        var p = MyRoad.plan(variants: [variant(centre), variant(ring, rows: 3)], direction: .toHome,
+                            source: centre.first!, destination: centre.last!, home: centre.last!,
+                            work: centre.first!)!
+        p.bias = 1.07
+        let rest = try XCTUnwrap(MyRoad.remaining(p, from: point(3000), course: 90))
+        XCTAssertEqual(rest.bias, 1.07)
+        XCTAssertEqual(rest.siblings.count, 1)
+    }
+
+    // MARK: - Без выбора вариантов (3.1)
+
+    private func built(_ path: [CLLocationCoordinate2D], minutes: Double) -> RouteService.BuiltVariant {
+        let points = path.map(MKMapPoint.init)
+        let length = zip(points, points.dropFirst()).reduce(0) { $0 + $1.0.distance(to: $1.1) }
+        return RouteService.BuiltVariant(points: points, distance: length, travelTime: minutes * 60, steps: [])
+    }
+
+    func testWithoutAlternativesMyRoadIsNotLost() {
+        // Плитка «Дом»: движок дал один вариант по кольцу, своя дорога — через
+        // центр. Её маршрут встаёт рядом, а не теряется.
+        let p = plan(centre)
+        let merged = RouteService.merge([built(ring, minutes: 20)], mine: built(centre, minutes: 22), plan: p)
+        XCTAssertEqual(merged.variants.count, 2)
+        XCTAssertEqual(merged.index, 1)
+        // Выбор — тот же, что при вариантах: своя дорога первой.
+        var mine = RouteChoice.Input(path: centre, distance: 8000, travelTime: 22 * 60, cameraIDs: [],
+                                     hardManeuvers: 0)
+        mine.personal = RouteChoice.Personal(direction: .toHome, trips: p.trips, seconds: 21 * 60)
+        let verdict = RouteChoice.decide([RouteChoice.Input(path: ring, distance: 8000, travelTime: 20 * 60,
+                                                            cameraIDs: [], hardManeuvers: 0), mine],
+                                         history: nil)
+        XCTAssertEqual(verdict.recommended, 1)
+        // Движок сам дал свою дорогу — она и помечена, второй не строится.
+        let same = RouteService.merge([built(centre, minutes: 20)], mine: built(centre, minutes: 20), plan: p)
+        XCTAssertEqual(same.variants.count, 1)
+        XCTAssertEqual(same.index, 0)
     }
 }

@@ -179,10 +179,19 @@ struct TripLiveBar: View {
                     .font(.denseNumeral(22, .heavy).monospacedDigit())
                     .foregroundStyle(Theme.textPrimary)
                     .contentTransition(.numericText())
-                Text(verbatim: "\(Formatting.duration(route.remainingTime)) · \(Formatting.distance(route.remainingDistance))")
-                    .font(.dense(12, .medium).monospacedDigit())
-                    .foregroundStyle(Theme.textSecondary)
-                    .liveNumber()
+                // «Едем вашей дорогой» (3.6) — на секунды после тихого перехода
+                // вместо остатка; следующий фикс вернёт остаток сам.
+                if let calm = route.calmText(now: Date()) {
+                    Text(verbatim: calm)
+                        .font(.dense(12, .medium))
+                        .foregroundStyle(Theme.textSecondary)
+                        .lineLimit(1)
+                } else {
+                    Text(verbatim: "\(Formatting.duration(route.remainingTime)) · \(Formatting.distance(route.remainingDistance))")
+                        .font(.dense(12, .medium).monospacedDigit())
+                        .foregroundStyle(Theme.textSecondary)
+                        .liveNumber()
+                }
             } else if let ghost = env.commuteLive.display {
                 // Дорога на работу без маршрута (этап 8): прибытие по своим
                 // прошлым поездкам. Меняется раз в минуту — numericText можно.

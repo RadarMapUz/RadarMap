@@ -444,6 +444,9 @@ extension CarPlaySceneDelegate {
                 // Цель подтверждена касанием («куда едем?») — второго экрана
                 // выбора водитель не просил и после остановки не получит.
                 if !allowPreview { Self.choiceOffer.spend(route: choiceOfferKey()) }
+                // Без выбора — одной строкой, откуда вариант (3.9): «Моя
+                // дорога · 12 поездок» или «На вашей дороге пробка: +12 мин».
+                if !preview, let line = RoutePanel.builtLine(env.route.selected) { showToast(line) }
             case .busy, .noFix, .failed:
                 break   // ход и ошибка — баннером (CarPlayBuildBanner)
             case .alreadyGuiding:

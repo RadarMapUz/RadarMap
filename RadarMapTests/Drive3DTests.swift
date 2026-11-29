@@ -350,11 +350,11 @@ final class Drive3DTests: XCTestCase {
         XCTAssertFalse(Drive3D.defaultEnabled(machine: "iPad13,18"), "iPad в режиме совместимости — как старый")
     }
 
-    func testDashboardRibbonByTileLevelAndHotPhoneNoChevrons() {
-        XCTAssertTrue(Drive3D.ribbon(surface: .dashboard), "плитка 48 — с лентой")
-        XCTAssertTrue(Drive3D.ribbon(surface: .dashboard, tile: .lite), "тёплый — лента без сужения")
-        XCTAssertFalse(Drive3D.ribbon(surface: .dashboard, tile: .flat), "горячий — только палитра")
-        XCTAssertTrue(Drive3D.ribbon(surface: .car, tile: .flat), "ступень плитки экран машины не трогает")
+    /// Р4 (план 29.11): в машине маршрут — линией, лента только на телефоне.
+    func testRibbonOnlyOnThePhoneAndHotPhoneNoChevrons() {
+        XCTAssertTrue(Drive3D.ribbon(surface: .phone))
+        XCTAssertFalse(Drive3D.ribbon(surface: .car), "экран машины — линия с пробками и стрелками")
+        XCTAssertFalse(Drive3D.ribbon(surface: .dashboard), "плитка — тоже линия")
         XCTAssertFalse(Drive3D.chevrons(surface: .phone, hot: true))
         XCTAssertTrue(Drive3D.chevrons(surface: .phone, hot: false))
     }

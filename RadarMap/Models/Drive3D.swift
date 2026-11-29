@@ -86,10 +86,12 @@ nonisolated enum Drive3D {
     /// (`tilePerformance`) и сужения нет.
     static func narrows(surface: Surface, hot: Bool) -> Bool { !hot }
 
-    /// Лента вообще: везде, кроме плитки на ступени `.flat` (горячий телефон) —
-    /// там палитра 3D и прежняя линия маршрута, ни проб тайла, ни расчёта.
-    static func ribbon(surface: Surface, tile: TileLevel = .full) -> Bool {
-        surface != .dashboard || tile != .flat
+    /// Лента вообще — только на телефоне (Р4, план 29.11): в машине (экран и
+    /// плитка) маршрут — линия с пробками и стрелками, как у Яндекса, а
+    /// смена ленты и линии (механизм мигания М2) там не случается вовсе.
+    /// Палитра 3D в машине остаётся.
+    static func ribbon(surface: Surface) -> Bool {
+        surface == .phone
     }
 
     /// Шевроны внутри ленты — не на плитке и не на горячем телефоне (лишняя

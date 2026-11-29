@@ -18,6 +18,10 @@
 //  переходит в линию той же ширины, цвета и оси, без торца (LanePath.tail);
 //  обычная линия маршрута гаснет с 15-го зума только пока лента готова
 //  (isReady), а без лент тайла (обзор, непрогруженная карта) остаётся как была.
+//  Смену линии и ленты ведёт RouteLook (план 29.11, 2.3): линия гаснет только
+//  после того, как движок нарисовал записанную ленту; у конца прощупанного —
+//  гистерезис и минимум 2 с в виде; на смене маршрута сперва возвращается
+//  линия, потом очищается лента. Лента — только на телефоне (Р4).
 //
 //  Когда пишется (правило аудита 11.10 — источники не на тике):
 //  • расчёт — только при слежении, с 15-го зума и на дорисованном кадре
@@ -197,8 +201,13 @@ final class EngineDriveRibbon {
 
     private var installed = false
     private var active = false
-    /// Лента показана, линия маршрута с 15-го погашена.
-    private var shown = false
+    /// Линия или лента (RouteLook): что видно на этой карте.
+    private var look = RouteLook()
+    /// Слои ленты видны; линия маршрута с 15-го погашена.
+    private var ribbonLayersOn = false
+    private var lineFaded = false
+    /// Когда последний раз спрашивали движок, нарисована ли лента.
+    private var drawnProbedAt: CFTimeInterval = -.infinity
     private var paintedDaylight: Bool?
     private var paintedRouteDaylight: Bool?
     private var originals: [String: NSExpression?] = [:]
@@ -232,7 +241,9 @@ final class EngineDriveRibbon {
         cancel()
         installed = false
         active = false
-        shown = false
+        look.reset()
+        ribbonLayersOn = false
+        lineFaded = false
         paintedDaylight = nil
         paintedRouteDaylight = nil
         originals = [:]
@@ -251,8 +262,8 @@ final class EngineDriveRibbon {
         if let entry, entry.computing?.owner == me { entry.computing = nil }
     }
 
-    /// Докуда сейчас показана лента (nil — не показана): стрелка манёвра.
-    var shownEnd: Double? { shown ? entry?.ribbon?.verifiedEnd : nil }
+    /// Докуда сейчас показана лента вместо линии (nil — линия видна): стрелка манёвра.
+    var shownEnd: Double? { look.state.lineFaded ? entry?.ribbon?.verifiedEnd : nil }
 
     /// Карту сносят: расчёт отменён, общая запись маршрута — без неё (кеш
     /// дорог отпускается, когда карт на маршруте не осталось).
@@ -307,26 +318,55 @@ final class EngineDriveRibbon {
             compute(model, entry: entry, car: car, speedMps: speedMps, window: window, narrowing: narrowing,
                     budget: budget, in: view)
         }
-        let ready = entry.ribbon.map {
-            Drive3D.showsRibbon(ready: $0.isReady, car: car, verifiedEnd: $0.verifiedEnd)
-        } ?? false
-        if ready != shown { show(ready, in: style) }
-        guard ready, let ribbon = entry.ribbon else { return }
-        if writtenVersion != entry.version || writtenTraffic != trafficVersion {
+        // Источник — до показа: лента ложится в него, пока видна линия, и
+        // линия гаснет только по готовой картинке (RouteLook).
+        if let ribbon = entry.ribbon, ribbon.isReady,
+           Drive3D.showsRibbon(ready: true, car: car, verifiedEnd: ribbon.verifiedEnd),
+           writtenVersion != entry.version || writtenTraffic != trafficVersion {
             if writtenVersion != entry.version, entry.versionOwner != me { counters.adopted += 1 }
             writeSource(ribbon, entry: entry, model: model, trafficVersion: trafficVersion, in: style)
             chevronThreshold = nil
             cutValue = nil
         }
-        moveCut(car, view: view)
+        guard stepLook(car: car, now: now, view: view, style: style).ribbonVisible else { return }
         updateChevrons(surface: surface, hot: hot, cut: car, speedKmh: speedMps * 3.6, in: style)
         logCountersIfDue()
     }
 
-    /// Карта ушла на другой маршрут: свои источники — пустые, общая запись
-    /// прежнего маршрута — без этой карты.
+    /// Шаг автомата RouteLook и его вид на карте: срез ленты — до того, как
+    /// её слои станут видны.
+    @discardableResult
+    private func stepLook(car: Double, now: CFTimeInterval, view: MLNMapView, style: MLNStyle) -> RouteLook.State {
+        let ribbon = entry?.ribbon
+        let written = ribbon?.isReady == true && writtenVersion == entry?.version
+        var drawn = false
+        if look.state == .rising, now - drawnProbedAt >= AppConfig.routeCutProbeSeconds {
+            drawnProbedAt = now
+            drawn = ribbonDrawn(in: style)
+        }
+        let state = look.step(RouteLook.Input(written: written, car: car, verifiedEnd: ribbon?.verifiedEnd ?? 0,
+                                              drawn: drawn, now: now))
+        if state.ribbonVisible { moveCut(car, view: view) }
+        applyLook(state, in: style)
+        return state
+    }
+
+    /// Движок рисует записанную версию ленты: все загруженные куски — её.
+    private func ribbonDrawn(in style: MLNStyle) -> Bool {
+        guard let source = style.source(withIdentifier: Self.sourceID) as? MLNShapeSource else { return true }
+        let features = source.features(matching: NSPredicate(mglJSONObject: ["==", ["get", "k"], "body"]))
+        return !features.isEmpty && features.allSatisfy {
+            ($0.attribute(forKey: "v") as? NSNumber)?.intValue == writtenVersion
+        }
+    }
+
+    /// Карта ушла на другой маршрут: сперва линия (её прежний вариант стоит,
+    /// пока новый не посчитан, EngineRouteLine), потом свои источники —
+    /// пустые, общая запись прежнего маршрута — без этой карты.
     private func routeChanged(in style: MLNStyle) {
-        if shown { RouteLineLog.note(tag, "лента сброшена — маршрут сменился") }
+        if look.state.ribbonVisible { RouteLineLog.note(tag, "лента сброшена — маршрут сменился, линия вернулась") }
+        look.step(RouteLook.Input(written: false, car: 0, verifiedEnd: 0, now: CACurrentMediaTime()))
+        applyLook(.line, in: style)
         cancel()
         if let entry { share.leave(entry, user: me) }
         entry = nil
@@ -335,7 +375,6 @@ final class EngineDriveRibbon {
         cutValue = nil
         chevronThreshold = nil
         clearSources(in: style)
-        if shown { show(false, in: style) }
     }
 
     // MARK: - Расчёт
@@ -406,8 +445,8 @@ final class EngineDriveRibbon {
                                  in: style)
             }
             self.cutValue = nil
-            self.moveCut(self.last.cut, view: view)
-            if !self.shown { self.show(true, in: style) }
+            // Показ — автоматом: лента записана, линия гаснет, когда движок её нарисует.
+            self.stepLook(car: self.last.cut, now: CACurrentMediaTime(), view: view, style: style)
         }
     }
 
@@ -598,15 +637,15 @@ final class EngineDriveRibbon {
         var ends: [Double] = []
         for piece in LanePath.pieces(ribbon, from: start, to: end, chunk: chunk, chunkUntil: chunkUntil) {
             ends.append(piece.to)
-            shapes.append(polygon(piece.ring, kind: "body", piece: piece))
-            shapes.append(line(piece.centre, kind: "spine", piece: piece))
-            shapes.append(line(piece.left, kind: "edge", piece: piece))
-            shapes.append(line(piece.right, kind: "edge", piece: piece))
+            shapes.append(polygon(piece.ring, kind: "body", piece: piece, version: entry.version))
+            shapes.append(line(piece.centre, kind: "spine", piece: piece, version: entry.version))
+            shapes.append(line(piece.left, kind: "edge", piece: piece, version: entry.version))
+            shapes.append(line(piece.right, kind: "edge", piece: piece, version: entry.version))
         }
         for jam in traffic where jam.to > start && jam.from < end {
             for piece in LanePath.pieces(ribbon, from: max(start, jam.from), to: min(end, jam.to),
                                          chunk: chunk, chunkUntil: chunkUntil) {
-                let shape = polygon(piece.ring, kind: "traffic", piece: piece)
+                let shape = polygon(piece.ring, kind: "traffic", piece: piece, version: entry.version)
                 shape.attributes["level"] = jam.level
                 shapes.append(shape)
             }
@@ -633,33 +672,41 @@ final class EngineDriveRibbon {
         }
     }
 
-    private static func polygon(_ ring: [CLLocationCoordinate2D], kind: String, piece: LanePath.Piece) -> MLNPolygonFeature {
+    /// `v` — версия ленты: по ней видно, что движок уже рисует новую (RouteLook).
+    private static func polygon(_ ring: [CLLocationCoordinate2D], kind: String, piece: LanePath.Piece,
+                                version: Int) -> MLNPolygonFeature {
         var points = ring
         let shape = MLNPolygonFeature(coordinates: &points, count: UInt(points.count))
-        shape.attributes = ["k": kind, "bridge": piece.bridge, "t": piece.to]
+        shape.attributes = ["k": kind, "bridge": piece.bridge, "t": piece.to, "v": version]
         return shape
     }
 
     private static func line(_ coordinates: [CLLocationCoordinate2D], kind: String,
-                             piece: LanePath.Piece) -> MLNPolylineFeature {
+                             piece: LanePath.Piece, version: Int) -> MLNPolylineFeature {
         var points = coordinates
         let shape = MLNPolylineFeature(coordinates: &points, count: UInt(points.count))
-        shape.attributes = ["k": kind, "bridge": piece.bridge, "t": piece.to]
+        shape.attributes = ["k": kind, "bridge": piece.bridge, "t": piece.to, "v": version]
         return shape
     }
 
     /// Кадр значка: граница ленты — за срезом линии на этом же кадре (85: по
     /// применению модели и шагом секунды пути из-под машины торчал хвост).
     func frame(cut: Double?, in view: MLNMapView) {
-        guard active, shown, let cut else { return }
+        guard active, look.state.ribbonVisible, let cut else { return }
         last.cut = cut
-        moveCut(cut, view: view)
+        // Пока движок не нарисовал ленту, линия горит — гасим её с кадра значка,
+        // а не с применения модели раз в фикс.
+        if look.state == .rising, let style = view.style {
+            stepLook(car: cut, now: CACurrentMediaTime(), view: view, style: style)
+        } else {
+            moveCut(cut, view: view)
+        }
     }
 
     #if DEBUG
     /// Где начинается показанная лента, м маршрута (замер 85, `-logMarker`); nil — ещё ничего не спрятано.
     var shownStartAlong: Double? {
-        guard shown, let cutValue else { return nil }
+        guard look.state.ribbonVisible, let cutValue else { return nil }
         return cutEnds.last { $0 <= cutValue }
     }
     #endif
@@ -845,12 +892,28 @@ final class EngineDriveRibbon {
         }
     }
 
-    /// Показать ленту (готова): её слои и хвост видны, линия маршрута гаснет
-    /// с 15-го, стрелки на линии — тоже с 15,5-го (у ленты свои шевроны).
-    /// Спрятать: всё как было.
-    private func show(_ on: Bool, in style: MLNStyle) {
-        if shown != on { RouteLineLog.note(tag, on ? "лента показана, линия гаснет" : "лента скрыта, линия видна") }
-        shown = on
+    /// Вид RouteLook на карте. Слои ленты и хвост видны с «подъёма»; линия
+    /// маршрута гаснет с 15-го и стрелки на ней с 15,5-го (у ленты свои
+    /// шевроны) — только в виде «лента». Линия — всё как было.
+    private func applyLook(_ state: RouteLook.State, in style: MLNStyle) {
+        if state.lineFaded != lineFaded || state.ribbonVisible != ribbonLayersOn {
+            let event = switch state {
+            case .line: "лента скрыта, линия видна"
+            case .rising: "лента записана, линия ещё видна"
+            case .ribbon: "лента нарисована, линия гаснет"
+            }
+            RouteLineLog.note(tag, event)
+        }
+        // Сперва то, что прибавляет картинку, потом то, что убирает: в
+        // промежутке видно и то и другое, но не пустота.
+        if state.ribbonVisible, !ribbonLayersOn { showRibbonLayers(true, in: style) }
+        if !state.lineFaded, lineFaded { fadeLine(false, in: style) }
+        if state.lineFaded, !lineFaded { fadeLine(true, in: style) }
+        if !state.ribbonVisible, ribbonLayersOn { showRibbonLayers(false, in: style) }
+    }
+
+    private func showRibbonLayers(_ on: Bool, in style: MLNStyle) {
+        ribbonLayersOn = on
         for role in Self.roles where role != "chevrons" {
             for bridge in [false, true] { style.layer(withIdentifier: Self.layerID(role, bridge: bridge))?.isVisible = on }
         }
@@ -860,7 +923,11 @@ final class EngineDriveRibbon {
             for bridge in [false, true] { style.layer(withIdentifier: Self.layerID("chevrons", bridge: bridge))?.isVisible = false }
         }
         chevronsShown = on ? chevronsShown : false
-        if on {
+    }
+
+    private func fadeLine(_ off: Bool, in style: MLNStyle) {
+        lineFaded = off
+        if off {
             for id in Self.routeLines where originals[id] == nil {
                 guard let layer = style.layer(withIdentifier: id) as? MLNLineStyleLayer else { continue }
                 let was: NSExpression? = layer.lineOpacity
@@ -887,7 +954,9 @@ final class EngineDriveRibbon {
     private func deactivate(in style: MLNStyle) {
         active = false
         cancel()
-        if shown { show(false, in: style) }
+        // Линия — первой, потом лента уходит.
+        look.reset()
+        applyLook(.line, in: style)
         for id in Self.layerIDs { style.layer(withIdentifier: id)?.isVisible = false }
         clearSources(in: style)
         if let entry { share.leave(entry, user: me) }

@@ -34,6 +34,15 @@ final class StyleReloadPolicyTests: XCTestCase {
                                         incompleteFor: AppConfig.styleReloadTileStallSeconds))
     }
 
+    /// Потолок отсрочки: ошибочный тайл движок считает дорисованным, и карта
+    /// могла бы остаться серой на ходу до самой остановки.
+    func testDeferralHasAHardCapWhateverTheFramesSay() {
+        XCTAssertFalse(Policy.reloadsNow(.offline, routeActive: true, speedKmh: 90, incompleteFor: nil,
+                                         deferredFor: AppConfig.styleReloadMaxDeferSeconds - 1))
+        XCTAssertTrue(Policy.reloadsNow(.offline, routeActive: true, speedKmh: 90, incompleteFor: nil,
+                                        deferredFor: AppConfig.styleReloadMaxDeferSeconds))
+    }
+
     func testWithoutARouteEverythingReloadsAtOnce() {
         XCTAssertTrue(Policy.reloadsNow(.offline, routeActive: false, speedKmh: 90, incompleteFor: nil))
     }

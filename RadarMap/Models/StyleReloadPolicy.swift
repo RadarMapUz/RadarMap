@@ -8,7 +8,9 @@
 //  смена офлайн ↔ онлайн (скачанная область) была перезагрузкой посреди
 //  ведения. Теперь такая смена при маршруте ждёт остановки — или пока тайлы
 //  правда перестали приходить (кадр не дорисовывается), тогда без
-//  офлайн-файлов карта пуста и ждать нечего. День ↔ ночь, дома и «Места» —
+//  офлайн-файлов карта пуста и ждать нечего, — но не дольше минуты в любом
+//  случае: ошибочный тайл движок тоже считает «дорисованным», и серая карта
+//  на ходу признаком не служит. День ↔ ночь, дома и «Места» —
 //  сразу: их просит человек или солнце, раз-два в сутки.
 //
 //  Чистая логика; StyleReloadPolicyTests.
@@ -27,10 +29,12 @@ nonisolated enum StyleReloadPolicy {
     ///   - routeActive: на карте маршрут.
     ///   - speedKmh: скорость значка.
     ///   - incompleteFor: сколько секунд подряд кадр не дорисован (nil — дорисован).
+    ///   - deferredFor: сколько секунд смена уже ждёт (nil — только что просится).
     static func reloadsNow(_ cause: Cause, routeActive: Bool, speedKmh: Double,
-                           incompleteFor: TimeInterval?) -> Bool {
+                           incompleteFor: TimeInterval?, deferredFor: TimeInterval? = nil) -> Bool {
         guard cause == .offline, routeActive else { return true }
         if !(speedKmh >= AppConfig.styleReloadStopKmh) { return true }
+        if (deferredFor ?? 0) >= AppConfig.styleReloadMaxDeferSeconds { return true }
         return (incompleteFor ?? 0) >= AppConfig.styleReloadTileStallSeconds
     }
 }

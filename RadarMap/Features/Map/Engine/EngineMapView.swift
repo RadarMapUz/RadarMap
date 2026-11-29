@@ -400,8 +400,9 @@ struct EngineMapView: UIViewRepresentable {
         /// С какого момента кадры подряд не дорисованы (тайлы не пришли);
         /// nil — последний кадр полный (StyleReloadPolicy).
         private var incompleteSince: CFTimeInterval?
-        /// Смена офлайн ↔ онлайн ждёт остановки — строка журнала одна на ожидание.
-        private var reloadDeferred = false
+        /// С какого момента смена офлайн ↔ онлайн ждёт остановки (nil — не ждёт):
+        /// строка журнала одна на ожидание, потолок — styleReloadMaxDeferSeconds.
+        private var reloadDeferredSince: CFTimeInterval?
         private var lastRecenterToken = 0
         /// Выпуск тайлов новой карты (подписанный корень) и что сейчас в стиле.
         private var release: TileRelease?
@@ -1084,7 +1085,7 @@ struct EngineMapView: UIViewRepresentable {
             current = model
             pending = model
             styleReady = false
-            reloadDeferred = false
+            reloadDeferredSince = nil
             routeLine.cancel()
             lastDaylight = model.daylight
             lastHouses = model.houses
@@ -1271,21 +1272,22 @@ struct EngineMapView: UIViewRepresentable {
             // стирает линию маршрута посреди ведения (план 29.11, М3).
             if modernLoaded, lastPlaces != model.places || lastOffline != model.offline {
                 let cause: StyleReloadPolicy.Cause = lastPlaces != model.places ? .places : .offline
-                let incompleteFor = incompleteSince.map { CACurrentMediaTime() - $0 }
+                let now = CACurrentMediaTime()
                 if StyleReloadPolicy.reloadsNow(cause, routeActive: model.route.count >= 2,
                                                 speedKmh: max(0, model.markerMotion?.speedMps ?? 0) * 3.6,
-                                                incompleteFor: incompleteFor) {
+                                                incompleteFor: incompleteSince.map { now - $0 },
+                                                deferredFor: reloadDeferredSince.map { now - $0 }) {
                     Log.network.notice("карта \(model.healthTag ?? "телефон", privacy: .public): стиль заново — офлайн \(self.lastOffline != nil, privacy: .public) → \(model.offline != nil, privacy: .public)")
                     loadStyle(model, in: view)
                     return
                 }
-                if !reloadDeferred {
-                    reloadDeferred = true
+                if reloadDeferredSince == nil {
+                    reloadDeferredSince = now
                     Log.network.notice("карта \(model.healthTag ?? "телефон", privacy: .public): офлайн \(self.lastOffline != nil, privacy: .public) → \(model.offline != nil, privacy: .public) — стиль заново на остановке")
                     RouteLineLog.note(model.healthTag ?? "телефон", "смена офлайн отложена до остановки — линия остаётся")
                 }
-            } else if reloadDeferred {
-                reloadDeferred = false
+            } else if reloadDeferredSince != nil {
+                reloadDeferredSince = nil
             }
             if lastDaylight != model.daylight || lastHouses != model.houses {
                 // Новая карта меняет тему перезагрузкой: у основы сотня своих

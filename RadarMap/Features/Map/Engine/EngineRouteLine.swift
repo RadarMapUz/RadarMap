@@ -35,8 +35,8 @@ import os
 
 /// Последняя подготовленная линия процесса — новая карта того же маршрута
 /// (плитка, вернувшаяся на экран; экран машины после музыки) рисует её сразу.
-/// Карта без маршрута (выбор места) её не стирает: сверка — по самому
-/// объекту линии, и прежний маршрут сменит только следующий.
+/// Маршрута нет (снят) — обнуляется: сверка по объекту линии и так не дала
+/// бы чужой, но держать снятый маршрут в памяти незачем.
 @MainActor
 private enum PreparedRouteShare {
     static var route: MKPolyline?
@@ -53,6 +53,12 @@ private enum PreparedRouteShare {
         self.route = route
         self.frame = frame
         self.trafficRevision = trafficRevision
+    }
+
+    static func forget() {
+        route = nil
+        frame = nil
+        trafficRevision = -1
     }
 }
 
@@ -240,6 +246,7 @@ final class EngineRouteLine {
             guard model.route.count >= 2 else {
                 if line != nil { RouteLineLog.note(tag, "очищено — маршрута нет") }
                 trafficRevision = model.trafficRevision
+                PreparedRouteShare.forget()
                 forgetRoute()
                 // Прежний маршрут уходит целиком: источники с поколением
                 // (окно, остаток) ключей не ведут, поэтому — без сравнения.
@@ -251,6 +258,11 @@ final class EngineRouteLine {
                 connector = nil
                 applyPaint(.clear, in: view)
                 return
+            }
+            // Значка в этой карте ещё не было (новая карта, первое применение) —
+            // срез и окно у машины считаются от точки модели, а не ждут кадра.
+            if lastPose == nil, model.showsPosition {
+                lastPose = (model.coordinate, model.courseDegrees, max(0, model.markerMotion?.speedMps ?? 0))
             }
             if let routeObject = model.routeObject, preparedFor === routeObject, line != nil {
                 // Тот же маршрут, новый стиль: линия из готового, сразу.

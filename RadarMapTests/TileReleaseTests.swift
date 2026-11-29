@@ -210,6 +210,24 @@ final class TileReleaseTests: XCTestCase {
         }
     }
 
+    func testCarLandmarksKeepOnlyTheFirstRowHiddenUntilDecided() throws {
+        // Р5 (план 29.11): в машине «Места» выключены, но ориентиры есть —
+        // первый ряд с фильтром по классам, скрытый до решения политики.
+        let json = try XCTUnwrap(EngineModernStyle.json(daylight: true, base: base, release: try release(),
+                                                        houses: true, places: false, landmarks: true))
+        let style = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+        let layers = style["layers"] as? [[String: Any]] ?? []
+        let rows = layers.filter { ($0["id"] as? String)?.hasPrefix("poi-level") == true }
+        XCTAssertEqual(rows.compactMap { $0["id"] as? String }, [MapDetailLayers.landmarkRow],
+                       "второй и третий ряд (кафе, банки) в машину не попадают")
+        let row = try XCTUnwrap(rows.first)
+        XCTAssertEqual((row["layout"] as? [String: Any])?["visibility"] as? String, "none")
+        let filter = try XCTUnwrap(row["filter"])
+        XCTAssertFalse(MapDetailLayers.isExpressionFilter(filter), "фильтр шаблона — старой записи, и наш — тоже")
+        let text = String(describing: filter)
+        XCTAssertTrue(text.contains("place_of_worship") && text.contains("hospital") && text.contains("mall"))
+    }
+
     func testDrivingDropsClutterKeepsWhatDriverNeeds() throws {
         let release = try release()
         func layers(driving: Bool) throws -> [[String: Any]] {

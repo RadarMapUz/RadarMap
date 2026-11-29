@@ -51,5 +51,10 @@ final class HorizonHazeTests: XCTestCase {
         XCTAssertEqual(HorizonHaze.stops(daylight: true, drive3D: true).last?.rgb, HorizonHaze.drive3DGround.day)
         XCTAssertEqual(HorizonHaze.stops(daylight: false, drive3D: true).last?.rgb, HorizonHaze.drive3DGround.night)
         XCTAssertEqual(HorizonHaze.stops(daylight: true), HorizonHaze.stops(daylight: true, drive3D: false))
+        // Ступени между воздухом и землёй — смесь, а не зашитый под вариант цвет.
+        let day = HorizonHaze.stops(daylight: true, drive3D: true)
+        XCTAssertEqual(day[2].rgb, HorizonHaze.mix(day[0].rgb, HorizonHaze.drive3DGround.day, 0.8))
+        XCTAssertEqual(HorizonHaze.mix(0x000000, 0xFFFFFF, 0), 0x000000)
+        XCTAssertEqual(HorizonHaze.mix(0x000000, 0xFFFFFF, 1), 0xFFFFFF)
     }
 }

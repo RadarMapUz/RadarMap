@@ -47,25 +47,29 @@ nonisolated enum HorizonHaze {
         var alpha: Double
     }
 
-    /// Ступени дымки темы: днём — воздух светлее земли, ночью — тёмно-синий
-    /// с тонкой светлой полосой у горизонта (город светится в небо).
-    /// `drive3D` — к низу дымка уходит в землю «Вождения 3D» (make_style
-    /// D3_DAY[D3_VARIANT] и ночь 3D, план 29.11, 5.4), а не в обычный фон.
     /// Земля «Вождения 3D» — копия make_style (test_make_style сверяет).
+    /// Единственная точка варианта: при выборе Б (D3_VARIANT) правится `day`,
+    /// промежуточные ступени дымки выводятся из неё.
     static let drive3DGround = (day: UInt32(0xEFEDE8), night: UInt32(0x0F1215))
 
+    /// Ступени дымки темы: днём — воздух светлее земли, ночью — тёмно-синий
+    /// с тонкой светлой полосой у горизонта (город светится в небо).
+    /// `drive3D` — к низу дымка уходит в землю «Вождения 3D» (план 29.11, 5.4):
+    /// воздух у края тот же, ступени ниже — смесь воздуха с землёй 3D.
     static func stops(daylight: Bool, drive3D: Bool = false) -> [Stop] {
         if drive3D {
             if daylight {
-                return [Stop(at: 0, rgb: 0xDDE3EA, alpha: AppConfig.hazeTopAlpha),
-                        Stop(at: 0.35, rgb: 0xE5E7E8, alpha: 0.5),
-                        Stop(at: 0.7, rgb: 0xECEBE7, alpha: 0.14),
-                        Stop(at: 1, rgb: drive3DGround.day, alpha: 0)]
+                let air: UInt32 = 0xDCE6F2, ground = drive3DGround.day
+                return [Stop(at: 0, rgb: air, alpha: AppConfig.hazeTopAlpha),
+                        Stop(at: 0.35, rgb: mix(air, ground, 0.45), alpha: 0.5),
+                        Stop(at: 0.7, rgb: mix(air, ground, 0.8), alpha: 0.14),
+                        Stop(at: 1, rgb: ground, alpha: 0)]
             }
+            let glow: UInt32 = 0x1A2436, ground = drive3DGround.night
             return [Stop(at: 0, rgb: 0x0A0F18, alpha: AppConfig.hazeTopAlpha),
-                    Stop(at: 0.3, rgb: 0x182233, alpha: 0.55),
-                    Stop(at: 0.62, rgb: 0x141B27, alpha: 0.16),
-                    Stop(at: 1, rgb: drive3DGround.night, alpha: 0)]
+                    Stop(at: 0.3, rgb: glow, alpha: 0.55),
+                    Stop(at: 0.62, rgb: mix(glow, ground, 0.5), alpha: 0.16),
+                    Stop(at: 1, rgb: ground, alpha: 0)]
         }
         if daylight {
             return [Stop(at: 0, rgb: 0xDCE6F2, alpha: AppConfig.hazeTopAlpha),
@@ -77,5 +81,14 @@ nonisolated enum HorizonHaze {
                 Stop(at: 0.3, rgb: 0x1A2436, alpha: 0.55),
                 Stop(at: 0.62, rgb: 0x182030, alpha: 0.16),
                 Stop(at: 1, rgb: 0x16181C, alpha: 0)]
+    }
+
+    /// Смесь двух цветов: `share` — доля второго (0 — первый, 1 — второй).
+    static func mix(_ a: UInt32, _ b: UInt32, _ share: Double) -> UInt32 {
+        func channel(_ shift: UInt32) -> UInt32 {
+            let x = Double((a >> shift) & 0xFF), y = Double((b >> shift) & 0xFF)
+            return UInt32((x + (y - x) * share).rounded()) << shift
+        }
+        return channel(16) | channel(8) | channel(0)
     }
 }

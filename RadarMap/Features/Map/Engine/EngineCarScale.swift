@@ -4,12 +4,15 @@
 //
 //  Экран машины крупнее (29.F): подписи улиц и линия маршрута — множителем
 //  к размерам стиля, раз на загрузку стиля (MapScale). С 40J — и щиты трасс,
-//  подписи мест и заправок (CarMapStyle.Scale: машина и плитка). Телефон не
-//  трогается.
+//  подписи мест и заправок (CarMapStyle.Scale: машина и плитка). С этапа 4
+//  плана 29.11 — значки камер (мельче, Р7), подпись расстояния и линия
+//  маршрута плитки. Телефон не трогается.
 //
 
 #if canImport(MapLibre)
+import Foundation
 import MapLibre
+import UIKit
 
 @MainActor
 enum EngineCarScale {
@@ -40,6 +43,7 @@ enum EngineCarScale {
                 layer.iconScale = scaled(layer.iconScale, by: scale.small)
             }
         }
+        applyMarkers(scale, in: style)
         guard scale.route != 1 else { return }
         for id in routeLayers {
             guard let layer = style.layer(withIdentifier: id) as? MLNLineStyleLayer else { continue }
@@ -47,8 +51,44 @@ enum EngineCarScale {
         }
     }
 
-    private static func scaled(_ expression: NSExpression, by factor: Double) -> NSExpression {
-        NSExpression(mglJSONObject: MapScale.scaled(expression.mgl_jsonExpressionObject, by: factor))
+    /// Значки камер по экрану (Р7, план 29.11): мельче телефонных, с нижним
+    /// пределом глифа и точки (CameraMarkerLook.iconScale) — порядок ярусов и
+    /// раскладка (allow-overlap, sort-key) прежние, камера не исчезает.
+    /// Подпись «400 м» — своим кеглем или скрыта (плитка: число в приборе).
+    private static func applyMarkers(_ scale: CarMapStyle.Scale, in style: MLNStyle) {
+        if scale.markers != 1 {
+            // Множитель облика — свойство точки `iconScale` (EngineMapView.cameraAttributes):
+            // пометка берёт множитель своего значка, её icon-offset движок
+            // домножает на icon-size, и она остаётся на голове.
+            let size = NSExpression(forKeyPath: "iconScale")
+            for id in ["camera-icons", "camera-badges"] {
+                (style.layer(withIdentifier: id) as? MLNSymbolStyleLayer)?.iconScale = size
+            }
+            if let dot = style.layer(withIdentifier: "camera-dot") as? MLNCircleStyleLayer {
+                dot.circleRadius = scaled(dot.circleRadius, by: scale.markers, floor: AppConfig.carMarkerDotRadiusMinPoints)
+            }
+            let round = CameraMarkerLook.halo(.diamond, markers: scale.markers)
+            (style.layer(withIdentifier: "camera-halo") as? MLNCircleStyleLayer)?.circleRadius =
+                NSExpression(forConstantValue: round.radius)
+            if let pin = style.layer(withIdentifier: "camera-halo-pin") as? MLNCircleStyleLayer {
+                let halo = CameraMarkerLook.halo(.pin, markers: scale.markers)
+                pin.circleRadius = NSExpression(forConstantValue: halo.radius)
+                // Константой: карта машины в поездке не отдаляется ниже z15, где
+                // вместо булавки была бы обзорная точка без подъёма.
+                pin.circleTranslation = NSExpression(forConstantValue: NSValue(cgVector: CGVector(dx: 0, dy: -halo.lift)))
+            }
+        }
+        guard let label = style.layer(withIdentifier: "camera-label") as? MLNSymbolStyleLayer else { return }
+        if let look = scale.cameraLabel {
+            label.textFontSize = NSExpression(forConstantValue: look.size)
+            label.textHaloWidth = NSExpression(forConstantValue: look.halo)
+        } else {
+            label.isVisible = false
+        }
+    }
+
+    private static func scaled(_ expression: NSExpression, by factor: Double, floor: Double? = nil) -> NSExpression {
+        NSExpression(mglJSONObject: MapScale.scaled(expression.mgl_jsonExpressionObject, by: factor, floor: floor))
     }
 }
 #endif

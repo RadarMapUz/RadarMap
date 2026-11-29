@@ -491,4 +491,25 @@ final class Drive3DTests: XCTestCase {
             XCTAssertTrue(Drive3D.hiddenLayers.contains(id), id)
         }
     }
+
+    /// Р4 (план 29.11): в машине маршрут — линия, и блик середины у неё
+    /// возвращается; на телефоне с лентой линия по-прежнему одного цвета.
+    /// Остальной «тихий мир» в машине тот же.
+    func testCarLineKeepsItsCore() {
+        let phone = Drive3D.hiddenLayers(surface: .phone)
+        XCTAssertEqual(phone, Drive3D.hiddenLayers)
+        for surface in [Drive3D.Surface.car, .dashboard] {
+            let hidden = Drive3D.hiddenLayers(surface: surface)
+            for id in Drive3D.lineCoreLayers {
+                XCTAssertFalse(hidden.contains(id), "\(surface): \(id)")
+                XCTAssertTrue(phone.contains(id), id)
+            }
+            XCTAssertTrue(hidden.contains("route-maneuver"), "тёмный отрезок манёвра — скрыт и в машине")
+            XCTAssertTrue(hidden.contains(Drive3D.traveledLayer))
+            XCTAssertEqual(Set(hidden).union(Drive3D.lineCoreLayers), Set(phone), "\(surface)")
+            for id in ["route", "route-case", "route-traffic", "route-arrows"] {
+                XCTAssertFalse(hidden.contains(id), "линия с пробками и стрелками: \(id)")
+            }
+        }
+    }
 }

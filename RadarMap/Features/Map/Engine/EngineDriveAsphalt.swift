@@ -43,6 +43,8 @@ final class EngineDriveAsphalt {
     /// Как покрашены постоянные слои линии маршрута: тема и сила свечения
     /// (nil — как в стиле).
     private var routePainted: (daylight: Bool, glow: Double, quiet: Bool)?
+    /// Кайма линии покрашена светлой машинной (false — как в стиле).
+    private var casingPainted = false
     /// Первое обновление после загрузки стиля ещё не прошло: разница, если
     /// нужна, ложится без перехода (DriveAsphalt.transitionSeconds).
     private var fresh = true
@@ -55,6 +57,7 @@ final class EngineDriveAsphalt {
         originalLight = nil
         originalLightPosition = nil
         routePainted = nil
+        casingPainted = false
     }
 
     /// `car` — стиль машины (экран машины, плитка): своя разница вместо
@@ -86,9 +89,13 @@ final class EngineDriveAsphalt {
             ?? (routeDaylight ? RouteColors.glowOpacity.day : RouteColors.glowOpacity.night)
         // Стиль собран с линией темы дня; перекрашивать — только если нужна другая.
         let painted = routePainted ?? (daylight, daylight ? RouteColors.glowOpacity.day : RouteColors.glowOpacity.night, false)
-        if painted.daylight != routeDaylight || painted.glow != glow || painted.quiet != threeD {
+        // Экран машины и плитка — светлая кайма (Р4, план 29.11).
+        let lightCasing = car != nil
+        if painted.daylight != routeDaylight || painted.glow != glow || painted.quiet != threeD
+            || casingPainted != lightCasing {
             routePainted = (routeDaylight, glow, threeD)
-            paintRoute(daylight: routeDaylight, glow: glow, quietTraffic: threeD, in: style)
+            casingPainted = lightCasing
+            paintRoute(daylight: routeDaylight, glow: glow, quietTraffic: threeD, lightCasing: lightCasing, in: style)
         }
     }
 
@@ -186,13 +193,16 @@ final class EngineDriveAsphalt {
 
     /// Постоянные слои линии маршрута — цветами темы. Окно у машины
     /// (route-near-*) красит EngineRouteLine своей краской по той же теме.
-    private func paintRoute(daylight: Bool, glow glowOpacity: Double, quietTraffic: Bool, in style: MLNStyle) {
+    private func paintRoute(daylight: Bool, glow glowOpacity: Double, quietTraffic: Bool, lightCasing: Bool,
+                            in style: MLNStyle) {
         func colour(_ pair: RouteColors.Pair) -> NSExpression {
             NSExpression(forConstantValue: Theme.rgb(daylight ? pair.day : pair.night))
         }
+        let casing = lightCasing ? NSExpression(forConstantValue: Theme.rgb(CarMapStyle.routeCasing(daylight: daylight)))
+            : colour(RouteColors.casing)
         let lines: [(String, NSExpression)] = [
             ("route-traveled", colour(RouteColors.traveled)),
-            ("route-case", colour(RouteColors.casing)),
+            ("route-case", casing),
             ("route", colour(RouteColors.body)),
             ("route-connector", colour(RouteColors.body)),
             ("route-maneuver", colour(RouteColors.maneuver)),

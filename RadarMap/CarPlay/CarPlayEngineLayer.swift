@@ -190,7 +190,8 @@ struct CarPlayEngineLayer: View {
             tripodZone: env.tripodZone(),
             familiarCameraIDs: env.location.familiarCameraIDs,
             ownReportIDs: env.mobile.ownFreshIDs,
-            cameraLabel: cameraLabel(cue, line: cameraLine),
+            // На плитке подписи нет: число уже в приборе (план 29.11, 4.2).
+            cameraLabel: CarMapStyle.showsCameraLabel(on: surface) ? cameraLabel(cue, line: cameraLine) : nil,
             route: env.route.routeCoordinates,
             routeObject: env.route.polyline,
             routeProgress: env.route.progressAlong,

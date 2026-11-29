@@ -154,6 +154,68 @@ final class CameraMarkerLookTests: XCTestCase {
         XCTAssertGreaterThan(Look.triangleAlertSide, Look.triangleSide)
     }
 
+    // MARK: - Размер по экрану (Р7, план 29.11)
+
+    private let figures: [Look.Figure] = [.pin, .diamond, .triangle]
+    private let screens: [(name: String, markers: Double)] = [
+        ("экран машины", AppConfig.carPlayMarkerScale), ("плитка", AppConfig.carPlayDashboardMarkerScale),
+    ]
+
+    /// Телефон — как был: множитель 1 у каждого облика.
+    func testPhoneSizesUnchanged() {
+        for figure in figures {
+            for tier in [Look.Tier.calm, .path, .alert] {
+                XCTAssertEqual(Look.iconScale(figure, tier: tier, markers: 1), 1)
+                XCTAssertEqual(Look.shownSide(figure, tier: tier, markers: 1), Look.side(figure, tier: tier))
+            }
+        }
+        XCTAssertEqual(Look.halo(.pin, markers: 1).radius, Look.haloRadius)
+        XCTAssertEqual(Look.halo(.pin, markers: 1).lift, Look.pinHeadLift(side: Look.pinAlertSide))
+    }
+
+    /// Р7: тревожная булавка на плитке не шире 26 pt, на экране машины ≈ 30;
+    /// ореол на плитке ≈ 18.
+    func testCarSizesFollowTheOwnersChoice() {
+        XCTAssertLessThanOrEqual(Look.shownSide(.pin, tier: .alert, markers: AppConfig.carPlayDashboardMarkerScale), 26)
+        XCTAssertEqual(Look.shownSide(.pin, tier: .alert, markers: AppConfig.carPlayMarkerScale), 30.6, accuracy: 0.1)
+        XCTAssertEqual(Look.halo(.pin, markers: AppConfig.carPlayDashboardMarkerScale).radius, 18.7, accuracy: 0.1)
+        XCTAssertEqual(Look.shownSide(.pin, tier: .calm, markers: AppConfig.carPlayDashboardMarkerScale),
+                       AppConfig.carMarkerDotMinPoints, accuracy: 1e-9, "точка — по нижнему пределу")
+    }
+
+    /// Нижние пределы: глиф читается, точка не исчезает; мельче телефона —
+    /// да, крупнее — никогда.
+    func testFloorsHoldOnEveryScreen() {
+        for screen in screens {
+            for figure in figures {
+                for tier in [Look.Tier.calm, .path, .alert] {
+                    let side = Look.shownSide(figure, tier: tier, markers: screen.markers)
+                    let dot = figure == .pin && tier == .calm
+                    let floor = dot ? AppConfig.carMarkerDotMinPoints : AppConfig.carMarkerGlyphMinPoints
+                    XCTAssertGreaterThanOrEqual(side, floor - 1e-9, "\(screen.name) \(figure) \(tier)")
+                    XCTAssertLessThanOrEqual(side, Look.side(figure, tier: tier) + 1e-9, "\(screen.name) \(figure) \(tier)")
+                    XCTAssertLessThanOrEqual(Look.iconScale(figure, tier: tier, markers: screen.markers), 1)
+                }
+            }
+        }
+    }
+
+    /// Ярусы на любом экране: тревога крупнее «на пути», та — не мельче
+    /// спокойной (у булавки — строго крупнее точки).
+    func testTiersKeepTheirOrderOnEveryScreen() {
+        for screen in screens {
+            for figure in figures {
+                let alert = Look.shownSide(figure, tier: .alert, markers: screen.markers)
+                let path = Look.shownSide(figure, tier: .path, markers: screen.markers)
+                let calm = Look.shownSide(figure, tier: .calm, markers: screen.markers)
+                XCTAssertGreaterThan(alert, path, "\(screen.name) \(figure)")
+                XCTAssertGreaterThanOrEqual(path, calm, "\(screen.name) \(figure)")
+            }
+            XCTAssertGreaterThan(Look.shownSide(.pin, tier: .path, markers: screen.markers),
+                                 Look.shownSide(.pin, tier: .calm, markers: screen.markers), screen.name)
+        }
+    }
+
     // MARK: - Пометки
 
     func testBadges() {

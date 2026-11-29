@@ -215,6 +215,21 @@ nonisolated enum Drive3D {
         "radar-barrier-3d",
     ]
 
+    /// Блик середины линии: в машине маршрут — линия, а не лента (Р4), и
+    /// блик возвращается — линия «как у Яндекса» с объёмом, а не плоская
+    /// полоса. Тёмный отрезок манёвра остаётся скрытым и там.
+    static let lineCoreLayers = ["route-core", "route-near-core"]
+
+    /// Что гасит «тихий мир» на этой карте: с лентой — всё из hiddenLayers,
+    /// без ленты (экран машины и плитка) — без блика линии.
+    static func hiddenLayers(ribbon: Bool) -> [String] {
+        ribbon ? hiddenLayers : hiddenLayers.filter { !lineCoreLayers.contains($0) }
+    }
+
+    static func hiddenLayers(surface: Surface) -> [String] {
+        hiddenLayers(ribbon: ribbon(surface: surface))
+    }
+
     // MARK: - Линия за лентой и манёвр (70)
 
     /// Точка пробы: на экране и в запасе вокруг него. Запрос признаков не

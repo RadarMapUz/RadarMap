@@ -217,9 +217,10 @@ nonisolated enum RouteCut {
     struct Colours: Equatable, Sendable {
         var casing, body, slow, jam, maneuver, core: Colour
 
-        init(daylight: Bool) {
+        /// - Parameter lightCasing: светлая кайма машины (Р4, CarMapStyle.routeCasing).
+        init(daylight: Bool, lightCasing: Bool = false) {
             func pick(_ pair: RouteColors.Pair) -> Colour { Colour(hex: daylight ? pair.day : pair.night) }
-            casing = pick(RouteColors.casing)
+            casing = lightCasing ? Colour(hex: CarMapStyle.routeCasing(daylight: daylight)) : pick(RouteColors.casing)
             body = pick(RouteColors.body)
             slow = pick(RouteColors.slow)
             jam = pick(RouteColors.jam)

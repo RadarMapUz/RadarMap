@@ -39,4 +39,16 @@ final class MapScaleTests: XCTestCase {
         let nested: [Any] = ["max", ["interpolate", ["linear"], ["zoom"], 1, 1, 2, 2], 3]
         XCTAssertEqual(String(describing: MapScale.scaled(nested, by: 2)), String(describing: nested))
     }
+
+    /// Предел снизу (точка камеры на плитке, план 29.11): число — max, данные — ["max", ["*", …], предел].
+    func testFloorHoldsOnEveryStop() {
+        let radius: [Any] = ["interpolate", ["linear"], ["zoom"], 12, ["case", ["get", "calm"], 3, 4], 15, 7]
+        let out = MapScale.scaled(radius, by: 0.72, floor: 3) as? [Any]
+        let low = out?[4] as? [Any]
+        XCTAssertEqual(low?.first as? String, "max")
+        XCTAssertEqual(low?.last as? Double, 3)
+        XCTAssertEqual(out?[6] as? Double, 7 * 0.72)
+        XCTAssertEqual(MapScale.scaled(2, by: 0.72, floor: 3) as? Double, 3)
+        XCTAssertEqual(MapScale.scaled(2, by: 0.72) as? Double, 2 * 0.72, "без предела — как было")
+    }
 }

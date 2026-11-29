@@ -104,6 +104,49 @@ nonisolated enum CameraMarkerLook {
     /// Голова булавки над остриём: остриё — на 0.32 стороны ниже головы.
     static let pinTipShare: Double = 0.32
 
+    /// Радиус ореола тревоги на телефоне, pt.
+    static let haloRadius: Double = 26
+
+    // MARK: - Размер по экрану (Р7, план 29.11)
+
+    /// Сторона растра облика (pt): точка вне пути, голова булавки, ромб, треугольник.
+    static func side(_ figure: Figure, tier: Tier) -> Double {
+        switch (figure, tier) {
+        case (.pin, .calm):      return dotSide
+        case (.pin, .path):      return pinSide
+        case (.pin, .alert):     return pinAlertSide
+        case (.diamond, .alert): return diamondAlertSide
+        case (.diamond, _):      return diamondSide
+        case (.triangle, .calm): return triangleCalmSide
+        case (.triangle, .path): return triangleSide
+        case (.triangle, .alert): return triangleAlertSide
+        }
+    }
+
+    /// Множитель значка на экране с множителем `markers` (CarMapStyle.Scale):
+    /// мельче телефона, но значок с глифом не мельче carMarkerGlyphMinPoints,
+    /// точка — не мельче carMarkerDotMinPoints, и крупнее телефона предел
+    /// значок не делает. Порядок «тревога > на пути > спокойная» сохраняется
+    /// (CameraMarkerLookTests).
+    static func iconScale(_ figure: Figure, tier: Tier, markers: Double) -> Double {
+        guard markers < 1 else { return markers }
+        let side = side(figure, tier: tier)
+        let floor = figure == .pin && tier == .calm ? AppConfig.carMarkerDotMinPoints : AppConfig.carMarkerGlyphMinPoints
+        return min(1, max(markers, floor / side))
+    }
+
+    /// Сторона значка на экране, pt.
+    static func shownSide(_ figure: Figure, tier: Tier, markers: Double) -> Double {
+        side(figure, tier: tier) * iconScale(figure, tier: tier, markers: markers)
+    }
+
+    /// Ореол тревоги на экране: радиус и подъём к голове булавки, pt.
+    static func halo(_ figure: Figure, markers: Double) -> (radius: Double, lift: Double) {
+        let scale = iconScale(figure, tier: .alert, markers: markers)
+        let lift = figure == .pin ? pinHeadLift(side: pinAlertSide) * scale : 0
+        return (haloRadius * scale, lift)
+    }
+
     /// Центр головы булавки над точкой камеры (pt).
     static func pinHeadLift(side: Double) -> Double { side * (0.5 + pinTipShare) }
 

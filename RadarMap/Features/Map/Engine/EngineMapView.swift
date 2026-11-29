@@ -1487,8 +1487,11 @@ struct EngineMapView: UIViewRepresentable {
                                traffic: routeLine.trafficPieces, trafficVersion: routeLine.trafficVersion,
                                routeDaylight: routeDaylight, in: view)
             laneFocusLayers.update(model, routeDaylight: routeDaylight, in: view)
-            cameraZone.update(model.cameraZone, daylight: model.daylight, in: view)
-            tripodZone.update(model.tripodZone, daylight: model.daylight, hot: model.performance != .full, in: view)
+            // Зоны не уже каймы линии маршрута — в машине она толще (EngineCarScale).
+            let routeScale = model.carScale?.route ?? 1
+            cameraZone.update(model.cameraZone, daylight: model.daylight, routeScale: routeScale, in: view)
+            tripodZone.update(model.tripodZone, daylight: model.daylight, hot: model.performance != .full,
+                              routeScale: routeScale, in: view)
             mapDetail.update(EngineMapDetail.Content(
                 marks: model.detailMarks,
                 halo: model.detail.destination == .arrival ? model.destination : nil,
@@ -1662,7 +1665,8 @@ struct EngineMapView: UIViewRepresentable {
             // одностороннего — только стоя (MapDetailLayers.carHidden).
             if model.carStyle != nil { wanted.formUnion(MapDetailLayers.carHidden(model.detail)) }
             // «Вождение 3D» (43): тихий мир — без украшений на ходу и стоя.
-            if drive3DActive(model) { wanted.formUnion(Drive3D.hiddenLayers) }
+            // Без ленты (экран машины, плитка — Р4) блик линии остаётся.
+            if drive3DActive(model) { wanted.formUnion(Drive3D.hiddenLayers(ribbon: model.drive3DRibbon)) }
             if flat { wanted.formUnion(Self.flatHiddenLayers) }
             let hot = model.performance != .full
             let flatHouses = hot || flat
@@ -2066,7 +2070,8 @@ struct EngineMapView: UIViewRepresentable {
                                                          familiar: model.familiarCameraIDs,
                                                          own: model.ownReportIDs,
                                                          daylight: model.daylight,
-                                                         limit: cachedLimits[camera.id])
+                                                         limit: cachedLimits[camera.id],
+                                                         markers: model.carScale?.markers ?? 1)
                 return point
             }
             (view.style?.source(withIdentifier: "cameras") as? MLNShapeSource)?.shape = MLNShapeCollectionFeature(shapes: points)
@@ -2335,8 +2340,12 @@ struct EngineMapView: UIViewRepresentable {
 
         /// Свойства точки камеры для слоёв стиля — облик варианта C «Точка»
         /// (CameraMarkerLook): уровень, значок, якорь, пометка и её место, цвет точки.
+        /// - Parameter markers: множитель значков экрана (CarMapStyle.Scale.markers):
+        ///   в `iconScale` — множитель этого облика с нижним пределом (CameraMarkerLook.iconScale),
+        ///   его читают `icon-size` значка и пометки (EngineCarScale).
         static func cameraAttributes(_ camera: Camera, alert: Int?, path: Set<Int>, familiar: Set<Int>,
-                                     own: Set<Int> = [], daylight: Bool, limit: Int?) -> [String: Any] {
+                                     own: Set<Int> = [], daylight: Bool, limit: Int?,
+                                     markers: Double = 1) -> [String: Any] {
             let tier = CameraMarkerLook.tier(id: camera.id, alert: alert, path: path)
             let glyph = camera.kind.mapGlyph
             let figure = CameraMarkerLook.figure(glyph)
@@ -2354,6 +2363,7 @@ struct EngineMapView: UIViewRepresentable {
                                                     unconfirmed: ghost && camera.isUnconfirmedMobile,
                                                     familiar: isFamiliar),
                     "place": CameraMarkerLook.badgePlace(figure, tier: tier),
+                    "iconScale": CameraMarkerLook.iconScale(figure, tier: tier, markers: markers),
                     "limit": limit.map(String.init) ?? "",
                     "fresh": camera.mobileFresh.map(TripodFreshness.mapLabel) ?? "",
                     "unconfirmed": ghost]

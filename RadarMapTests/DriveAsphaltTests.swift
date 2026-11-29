@@ -107,6 +107,17 @@ final class DriveAsphaltTests: XCTestCase {
             from: Data(##"{"layers": {}, "light": {"intensity": "0.4"}}"##.utf8)))
     }
 
+    func testLightPositionOfDrive3D() throws {
+        // «Вождение 3D» (план 29.11, 5.3): источник выше — место света в разнице.
+        let data = Data(##"{"layers": {}, "light": {"intensity": 0.38, "position": [1.25, 210, 30]}}"##.utf8)
+        XCTAssertEqual(try DriveAsphalt.lightIntensity(from: data), 0.38)
+        XCTAssertEqual(try DriveAsphalt.lightPosition(from: data), [1.25, 210, 30])
+        XCTAssertNil(try DriveAsphalt.lightPosition(from: Data(##"{"layers": {}, "light": {"intensity": 0.4}}"##.utf8)))
+        XCTAssertThrowsError(try DriveAsphalt.lightPosition(
+            from: Data(##"{"layers": {}, "light": {"position": [1, 2]}}"##.utf8)))
+        XCTAssertEqual(DriveAsphalt.key(for: "fill-extrusion-opacity"), "fillExtrusionOpacity")
+    }
+
     func testFirstApplyAfterStyleLoadHasNoTransition() {
         // Машина кладёт разницу на каждую загрузку стиля: без перехода, иначе
         // 0,6 с телефонной палитры перетекают в машинную. Старт поездки на

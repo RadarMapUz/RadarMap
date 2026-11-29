@@ -201,7 +201,10 @@ final class CameraMarkerLookTests: XCTestCase {
             (true, "парк", 0xCDEAC0), (true, "вода", 0xA9D5F7), (true, "дом", 0xE4E6EA),
             (false, "земля", 0x16181C), (false, "дорога", 0x40454F), (false, "магистраль", 0x626874),
             (false, "парк", 0x16271E), (false, "вода", 0x172A40), (false, "дом", 0x24272E),
-            (false, "машина", 0x141619),
+            (false, "машина", 0x0F1215),
+            // «Вождение 3D» (план 29.11): тёплая земля, дома и парк; ночь.
+            (true, "3D земля", 0xEFEDE8), (true, "3D дом", 0xE6E0D7), (true, "3D парк", 0xCCE3BC),
+            (false, "3D земля", 0x0F1215), (false, "3D дом", 0x1A1D23), (false, "3D асфальт", 0x3F4754),
         ]
         for glyph in [CameraGlyph.camera, .post, .other] {
             for (daylight, name, ground) in grounds {

@@ -31,16 +31,25 @@ final class HorizonHazeTests: XCTestCase {
 
     func testStopsFadeDownAndNeverOpaque() {
         for daylight in [true, false] {
-            let stops = HorizonHaze.stops(daylight: daylight)
-            XCTAssertEqual(stops.first?.at, 0)
-            XCTAssertEqual(stops.last?.at, 1)
-            XCTAssertEqual(stops.last?.alpha, 0, "к низу дымка прозрачна — шва нет")
-            XCTAssertLessThan(stops.first?.alpha ?? 1, 0.9, "у края не глухая стена")
-            XCTAssertEqual(stops.map(\.at), stops.map(\.at).sorted())
-            XCTAssertEqual(stops.map(\.alpha), stops.map(\.alpha).sorted(by: >), "плотность только убывает")
-            // К середине дымки — не плотнее половины: камера у верха кадра видна.
-            let middle = stops.first { $0.at >= 0.5 }
-            XCTAssertLessThanOrEqual(middle?.alpha ?? 1, 0.5)
+            for drive3D in [false, true] {
+                let stops = HorizonHaze.stops(daylight: daylight, drive3D: drive3D)
+                XCTAssertEqual(stops.first?.at, 0)
+                XCTAssertEqual(stops.last?.at, 1)
+                XCTAssertEqual(stops.last?.alpha, 0, "к низу дымка прозрачна — шва нет")
+                XCTAssertLessThan(stops.first?.alpha ?? 1, 0.9, "у края не глухая стена")
+                XCTAssertEqual(stops.map(\.at), stops.map(\.at).sorted())
+                XCTAssertEqual(stops.map(\.alpha), stops.map(\.alpha).sorted(by: >), "плотность только убывает")
+                // К середине дымки — не плотнее половины: камера у верха кадра видна.
+                let middle = stops.first { $0.at >= 0.5 }
+                XCTAssertLessThanOrEqual(middle?.alpha ?? 1, 0.5)
+            }
         }
+    }
+
+    func testDrive3DHazeFadesIntoItsGround() {
+        // План 29.11, 5.4: у земли дымка 3D — цвета её фона, без шва.
+        XCTAssertEqual(HorizonHaze.stops(daylight: true, drive3D: true).last?.rgb, HorizonHaze.drive3DGround.day)
+        XCTAssertEqual(HorizonHaze.stops(daylight: false, drive3D: true).last?.rgb, HorizonHaze.drive3DGround.night)
+        XCTAssertEqual(HorizonHaze.stops(daylight: true), HorizonHaze.stops(daylight: true, drive3D: false))
     }
 }

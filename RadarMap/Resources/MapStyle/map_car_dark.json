@@ -2,10 +2,10 @@
  "layers": {
   "airport-label-major": {
    "text-color": "#a9afb9",
-   "text-halo-color": "#141619"
+   "text-halo-color": "#0f1215"
   },
   "background": {
-   "background-color": "#141619"
+   "background-color": "#0f1215"
   },
   "bridge-link-all": {
    "line-color": [
@@ -63,12 +63,12 @@
      ],
      "#504b43",
      "primary",
-     "#383d46",
+     "#3d424c",
      "secondary",
-     "#33373f",
+     "#3a3f48",
      "tertiary",
-     "#30343b",
-     "#2b2f36"
+     "#373c45",
+     "#2c3139"
     ]
    ]
   },
@@ -82,9 +82,9 @@
      "zoom"
     ],
     14.5,
-    "#2b2f36",
+    "#2c3139",
     15.5,
-    "#2b2f36"
+    "#2c3139"
    ]
   },
   "bridge-street-major": {
@@ -143,12 +143,12 @@
      ],
      "#504b43",
      "primary",
-     "#383d46",
+     "#3d424c",
      "secondary",
-     "#33373f",
+     "#3a3f48",
      "tertiary",
-     "#30343b",
-     "#2b2f36"
+     "#373c45",
+     "#2c3139"
     ]
    ]
   },
@@ -167,7 +167,7 @@
      10
     ],
     35,
-    "#1f2228",
+    "#1a1d23",
     110,
     "#34322f"
    ]
@@ -187,7 +187,7 @@
      10
     ],
     35,
-    "#1f2228",
+    "#1a1d23",
     110,
     "#34322f"
    ]
@@ -248,12 +248,12 @@
      ],
      "#504b43",
      "primary",
-     "#383d46",
+     "#3d424c",
      "secondary",
-     "#33373f",
+     "#3a3f48",
      "tertiary",
-     "#30343b",
-     "#2b2f36"
+     "#373c45",
+     "#2c3139"
     ]
    ]
   },
@@ -267,9 +267,9 @@
      "zoom"
     ],
     14.5,
-    "#2b2f36",
+    "#2c3139",
     15.5,
-    "#2b2f36"
+    "#2c3139"
    ]
   },
   "highway-motorway": {
@@ -328,12 +328,12 @@
      ],
      "#504b43",
      "primary",
-     "#383d46",
+     "#3d424c",
      "secondary",
-     "#33373f",
+     "#3a3f48",
      "tertiary",
-     "#30343b",
-     "#2b2f36"
+     "#373c45",
+     "#2c3139"
     ]
    ]
   },
@@ -393,12 +393,12 @@
      ],
      "#504b43",
      "primary",
-     "#383d46",
+     "#3d424c",
      "secondary",
-     "#33373f",
+     "#3a3f48",
      "tertiary",
-     "#30343b",
-     "#2b2f36"
+     "#373c45",
+     "#2c3139"
     ]
    ]
   },
@@ -413,7 +413,7 @@
      "zoom"
     ],
     14.5,
-    "#141619",
+    "#0f1215",
     15.5,
     [
      "match",
@@ -427,12 +427,12 @@
      ],
      "#504b43",
      "primary",
-     "#383d46",
+     "#3d424c",
      "secondary",
-     "#33373f",
+     "#3a3f48",
      "tertiary",
-     "#30343b",
-     "#2b2f36"
+     "#373c45",
+     "#2c3139"
     ]
    ]
   },
@@ -447,7 +447,7 @@
      "zoom"
     ],
     14.5,
-    "#141619",
+    "#0f1215",
     15.5,
     [
      "match",
@@ -461,12 +461,12 @@
      ],
      "#504b43",
      "primary",
-     "#383d46",
+     "#3d424c",
      "secondary",
-     "#33373f",
+     "#3a3f48",
      "tertiary",
-     "#30343b",
-     "#2b2f36"
+     "#373c45",
+     "#2c3139"
     ]
    ]
   },
@@ -481,7 +481,7 @@
      "zoom"
     ],
     14.5,
-    "#141619",
+    "#0f1215",
     15.5,
     [
      "match",
@@ -495,12 +495,12 @@
      ],
      "#504b43",
      "primary",
-     "#383d46",
+     "#3d424c",
      "secondary",
-     "#33373f",
+     "#3a3f48",
      "tertiary",
-     "#30343b",
-     "#2b2f36"
+     "#373c45",
+     "#2c3139"
     ]
    ]
   },
@@ -560,12 +560,12 @@
      ],
      "#504b43",
      "primary",
-     "#383d46",
+     "#3d424c",
      "secondary",
-     "#33373f",
+     "#3a3f48",
      "tertiary",
-     "#30343b",
-     "#2b2f36"
+     "#373c45",
+     "#2c3139"
     ]
    ]
   },
@@ -625,18 +625,18 @@
      ],
      "#504b43",
      "primary",
-     "#383d46",
+     "#3d424c",
      "secondary",
-     "#33373f",
+     "#3a3f48",
      "tertiary",
-     "#30343b",
-     "#2b2f36"
+     "#373c45",
+     "#2c3139"
     ]
    ]
   },
   "highway-shield": {
    "text-color": "#a9afb9",
-   "text-halo-color": "#141619"
+   "text-halo-color": "#0f1215"
   },
   "highway-trunk": {
    "line-color": [
@@ -694,63 +694,63 @@
      ],
      "#504b43",
      "primary",
-     "#383d46",
+     "#3d424c",
      "secondary",
-     "#33373f",
+     "#3a3f48",
      "tertiary",
-     "#30343b",
-     "#2b2f36"
+     "#373c45",
+     "#2c3139"
     ]
    ]
   },
   "housenumber": {
-   "text-halo-color": "#1f2228"
+   "text-halo-color": "#1a1d23"
   },
   "landuse-railway": {
-   "fill-color": "#141619"
+   "fill-color": "#0f1215"
   },
   "landuse-residential": {
-   "fill-color": "#141619"
+   "fill-color": "#0f1215"
   },
   "place-city": {
    "text-color": "#a9afb9",
-   "text-halo-color": "#141619"
+   "text-halo-color": "#0f1215"
   },
   "place-city-capital": {
    "text-color": "#a9afb9",
-   "text-halo-color": "#141619"
+   "text-halo-color": "#0f1215"
   },
   "place-country-1": {
    "text-color": "#a9afb9",
-   "text-halo-color": "#141619"
+   "text-halo-color": "#0f1215"
   },
   "place-country-2": {
    "text-color": "#a9afb9",
-   "text-halo-color": "#141619"
+   "text-halo-color": "#0f1215"
   },
   "place-country-3": {
    "text-color": "#a9afb9",
-   "text-halo-color": "#141619"
+   "text-halo-color": "#0f1215"
   },
   "place-country-other": {
    "text-color": "#a9afb9",
-   "text-halo-color": "#141619"
+   "text-halo-color": "#0f1215"
   },
   "place-other": {
    "text-color": "#a9afb9",
-   "text-halo-color": "#141619"
+   "text-halo-color": "#0f1215"
   },
   "place-state": {
    "text-color": "#a9afb9",
-   "text-halo-color": "#141619"
+   "text-halo-color": "#0f1215"
   },
   "place-town": {
    "text-color": "#a9afb9",
-   "text-halo-color": "#141619"
+   "text-halo-color": "#0f1215"
   },
   "place-village": {
    "text-color": "#a9afb9",
-   "text-halo-color": "#141619"
+   "text-halo-color": "#0f1215"
   },
   "poi-level-1": {
    "text-color": [
@@ -826,7 +826,7 @@
     "#b694f0",
     "#a9afb9"
    ],
-   "text-halo-color": "#141619"
+   "text-halo-color": "#0f1215"
   },
   "poi-level-2": {
    "text-color": [
@@ -902,7 +902,7 @@
     "#b694f0",
     "#a9afb9"
    ],
-   "text-halo-color": "#141619"
+   "text-halo-color": "#0f1215"
   },
   "poi-level-3": {
    "text-color": [
@@ -978,11 +978,11 @@
     "#b694f0",
     "#a9afb9"
    ],
-   "text-halo-color": "#141619"
+   "text-halo-color": "#0f1215"
   },
   "poi-railway": {
    "text-color": "#a9afb9",
-   "text-halo-color": "#141619"
+   "text-halo-color": "#0f1215"
   },
   "radar-bridge": {
    "line-color": [
@@ -997,12 +997,12 @@
     ],
     "#504b43",
     3,
-    "#383d46",
+    "#3d424c",
     4,
-    "#33373f",
+    "#3a3f48",
     5,
-    "#30343b",
-    "#2b2f36"
+    "#373c45",
+    "#2c3139"
    ]
   },
   "radar-bridge-up": {
@@ -1018,12 +1018,12 @@
     ],
     "#504b43",
     3,
-    "#383d46",
+    "#3d424c",
     4,
-    "#33373f",
+    "#3a3f48",
     5,
-    "#30343b",
-    "#2b2f36"
+    "#373c45",
+    "#2c3139"
    ]
   },
   "radar-centre-dashed": {
@@ -1042,7 +1042,7 @@
    "line-color": "#858b95"
   },
   "radar-fillet": {
-   "fill-color": "#383d46"
+   "fill-color": "#3d424c"
   },
   "radar-junction": {
    "fill-color": [
@@ -1063,14 +1063,14 @@
      ],
      "#504b43",
      3,
-     "#383d46",
+     "#3d424c",
      4,
-     "#33373f",
+     "#3a3f48",
      5,
-     "#30343b",
-     "#2b2f36"
+     "#373c45",
+     "#2c3139"
     ],
-    "#383d46"
+    "#3d424c"
    ]
   },
   "radar-markings": {
@@ -1083,9 +1083,9 @@
     [
      "zoom"
     ],
-    16.4,
+    16.8,
     0,
-    16.7,
+    17.1,
     1
    ]
   },
@@ -1099,9 +1099,9 @@
     [
      "zoom"
     ],
-    16.4,
+    16.8,
     0,
-    16.7,
+    17.1,
     1
    ]
   },
@@ -1115,9 +1115,9 @@
     [
      "zoom"
     ],
-    16.4,
+    16.8,
     0,
-    16.7,
+    17.1,
     1
    ]
   },
@@ -1131,14 +1131,14 @@
     [
      "zoom"
     ],
-    16.4,
+    16.8,
     0,
-    16.7,
+    17.1,
     1
    ]
   },
   "radar-median": {
-   "fill-color": "#383d46",
+   "fill-color": "#3d424c",
    "fill-outline-color": "#858b95"
   },
   "radar-parking-stall": {
@@ -1146,7 +1146,7 @@
   },
   "radar-poi-fuel": {
    "text-color": "#a9afb9",
-   "text-halo-color": "#141619"
+   "text-halo-color": "#0f1215"
   },
   "radar-roads": {
    "line-color": [
@@ -1161,12 +1161,12 @@
     ],
     "#504b43",
     3,
-    "#383d46",
+    "#3d424c",
     4,
-    "#33373f",
+    "#3a3f48",
     5,
-    "#30343b",
-    "#2b2f36"
+    "#373c45",
+    "#2c3139"
    ]
   },
   "radar-roads-case": {
@@ -1215,12 +1215,12 @@
     ],
     "#504b43",
     3,
-    "#383d46",
+    "#3d424c",
     4,
-    "#33373f",
+    "#3a3f48",
     5,
-    "#30343b",
-    "#2b2f36"
+    "#373c45",
+    "#2c3139"
    ]
   },
   "radar-stop-line": {
@@ -1288,12 +1288,12 @@
      ],
      "#504b43",
      "primary",
-     "#383d46",
+     "#3d424c",
      "secondary",
-     "#33373f",
+     "#3a3f48",
      "tertiary",
-     "#30343b",
-     "#2b2f36"
+     "#373c45",
+     "#2c3139"
     ]
    ]
   },
@@ -1307,9 +1307,9 @@
      "zoom"
     ],
     14.5,
-    "#2b2f36",
+    "#2c3139",
     15.5,
-    "#2b2f36"
+    "#2c3139"
    ]
   },
   "tunnel-motorway-link": {
@@ -1368,12 +1368,12 @@
      ],
      "#504b43",
      "primary",
-     "#383d46",
+     "#3d424c",
      "secondary",
-     "#33373f",
+     "#3a3f48",
      "tertiary",
-     "#30343b",
-     "#2b2f36"
+     "#373c45",
+     "#2c3139"
     ]
    ]
   },
@@ -1387,9 +1387,9 @@
      "zoom"
     ],
     14.5,
-    "#2b2f36",
+    "#2c3139",
     15.5,
-    "#2b2f36"
+    "#2c3139"
    ]
   },
   "tunnel-street-major": {
@@ -1448,23 +1448,23 @@
      ],
      "#504b43",
      "primary",
-     "#383d46",
+     "#3d424c",
      "secondary",
-     "#33373f",
+     "#3a3f48",
      "tertiary",
-     "#30343b",
-     "#2b2f36"
+     "#373c45",
+     "#2c3139"
     ]
    ]
   },
   "water-name-lakeline": {
-   "text-halo-color": "#141619"
+   "text-halo-color": "#0f1215"
   },
   "water-name-other": {
-   "text-halo-color": "#141619"
+   "text-halo-color": "#0f1215"
   },
   "waterway-name": {
-   "text-halo-color": "#141619"
+   "text-halo-color": "#0f1215"
   }
  }
 }

@@ -10,6 +10,7 @@
 
     python3 server/omt/palette_check.py          # таблица чисел и нарушенные правила
 """
+import math
 import os
 import sys
 
@@ -489,6 +490,11 @@ def measure_car(theme, variant="A"):
         need(m["машина: светлота подписи места"] <= CAR_NIGHT_PLACE_MAX_L, "машина: подпись места ночью слепит")
         need(luminance(trunk) <= luminance(make_style.PALETTES["dark"]["road_trunk"]),
              "машина: магистраль ночью светлее телефонной")
+        # Лестница яркости — и для ночи машины (CAR_NIGHT, план 29.11, 5.1).
+        steps, step_failures = ladder("машина: ", theme, c["bg"], c["building"], asphalt, c["minor"], c["park"],
+                                      c["water"], c["paint"])
+        m.update(steps)
+        failures += step_failures
     if not c["dark_asphalt"]:
         # Светлая машина (B): двор и дома тише проспекта, проспект несёт кромка.
         need(contrast(c["kerb"], c["bg"]) >= 1.5, "машина: кромка проспекта не видна на земле")
@@ -507,6 +513,61 @@ D3_EDGE_NIGHT_MAX = 1.6
 D3_NIGHT_RIBBON_MAX_L = 0.18
 D3_MARKED_KEYS = ("road_trunk", "road", "road_secondary", "road_tertiary")
 D3_CAR_CAMERA_LABEL = ("#f2f4f7", "#3f4859")
+
+
+# Лестница яркости (план 29.11, этап 5): асфальт, улица, дом, земля — каждая
+# ступень отделена от соседней по яркости, иначе в 3D «белое на белом» днём и
+# «графит на графите» ночью. Днём дом темнее земли, ночью — светлее земли, но
+# темнее самой тёмной улицы. Зелень — заметно зелёная (оттенок в CIELAB
+# 120–170° и насыщенность), вода от неё отличается.
+LADDER_ASPHALT_HOUSE_MIN = 1.5
+LADDER_MINOR_HOUSE_MIN = 1.25
+LADDER_HOUSE_GROUND_MIN = 1.10
+LADDER_PARK_GROUND_MIN = 1.15
+LADDER_PAINT_MIN = 1.8
+LADDER_PARK_HUE = (120, 170)
+LADDER_PARK_CHROMA_MIN = {"light": 15, "dark": 9}
+LADDER_WATER_PARK_DE_MIN = 20
+
+
+def lab_hue(colour):
+    """(угол оттенка a*b* в градусах, насыщенность C*ab)."""
+    _, a, b = lab(colour)
+    return math.degrees(math.atan2(b, a)) % 360, math.hypot(a, b)
+
+
+def ladder(prefix, theme, bg, building, asphalt, minor, park, water, paint):
+    """Числа и нарушения лестницы яркости одной палитры."""
+    hue, chroma = lab_hue(park)
+    m = {
+        f"{prefix}асфальт / дом (мин)": min(contrast(a, building) for a in asphalt),
+        f"{prefix}мелкая улица / дом": contrast(minor, building),
+        f"{prefix}дом / земля": contrast(building, bg),
+        f"{prefix}парк / земля": contrast(park, bg),
+        f"{prefix}оттенок парка": hue,
+        f"{prefix}насыщенность парка": chroma,
+        f"{prefix}ΔE вода / парк": delta_e(water, park),
+        f"{prefix}разметка / асфальт, лестница (мин)": min(contrast(paint, a) for a in asphalt),
+    }
+    failures = []
+
+    def need(ok, text):
+        if not ok:
+            failures.append(prefix + text)
+    need(m[f"{prefix}асфальт / дом (мин)"] >= LADDER_ASPHALT_HOUSE_MIN, "асфальт к дому < 1,5:1")
+    need(m[f"{prefix}мелкая улица / дом"] >= LADDER_MINOR_HOUSE_MIN, "мелкая улица к дому < 1,25:1")
+    need(m[f"{prefix}дом / земля"] >= LADDER_HOUSE_GROUND_MIN, "дом к земле < 1,10:1")
+    if theme == "light":
+        need(luminance(building) < luminance(bg), "дом днём светлее земли")
+    else:
+        need(luminance(bg) < luminance(building) < min(luminance(x) for x in asphalt + [minor]),
+             "дом ночью не между землёй и улицей")
+    need(m[f"{prefix}парк / земля"] >= LADDER_PARK_GROUND_MIN, "парк к земле < 1,15:1")
+    low, high = LADDER_PARK_HUE
+    need(low <= hue <= high and chroma >= LADDER_PARK_CHROMA_MIN[theme], "парк не зелёный")
+    need(m[f"{prefix}ΔE вода / парк"] >= LADDER_WATER_PARK_DE_MIN, "вода похожа на парк")
+    need(m[f"{prefix}разметка / асфальт, лестница (мин)"] >= LADDER_PAINT_MIN, "разметка к асфальту < 1,8:1")
+    return m, failures
 
 
 def _mix(top, under, alpha):
@@ -602,7 +663,10 @@ def measure_drive3d(theme, p=None, ribbon=None):
         need(m["3D: светлота ленты"] <= D3_NIGHT_RIBBON_MAX_L, "3D: лента ночью слепит")
         need(m["3D: светлота имени улицы"] <= CAR_NIGHT_STREET_MAX_L, "3D: имя улицы ночью слепит")
         need(m["3D: светлота подписи места"] <= CAR_NIGHT_PLACE_MAX_L, "3D: подпись места ночью слепит")
-    return m, failures
+    steps, step_failures = ladder("3D: ", theme, p["bg"], p["building"], asphalt, p["minor"], p["park"],
+                                  p["water"], p["paint"])
+    m.update(steps)
+    return m, failures + step_failures
 
 
 def table():

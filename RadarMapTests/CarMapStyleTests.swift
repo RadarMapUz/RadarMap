@@ -141,19 +141,19 @@ final class CarMapStyleTests: XCTestCase {
         // земле (с тёмной кромкой), и это не красный камеры.
         let north = CompassRing.northRGB
         XCTAssertGreaterThanOrEqual(Self.contrast(north, 0x3F4859), 3)
-        XCTAssertGreaterThanOrEqual(Self.contrast(north, 0x383D46), 3)
+        XCTAssertGreaterThanOrEqual(Self.contrast(north, 0x3D424C), 3)
         XCTAssertGreaterThan(Self.deltaE(north, 0xD93025), 40)
     }
 
     func testRouteHoldsOnTheCarAsphalt() {
         // Копия асфальта машины (make_style CAR_PALETTES; palette_check
         // .measure_car сверяет то же на генераторе): тело ночной линии ≥ 3:1.
-        for asphalt: UInt32 in [0x504B43, 0x3F4859, 0x434C5E, 0x383D46, 0x33373F, 0x30343B] {
+        for asphalt: UInt32 in [0x504B43, 0x3F4859, 0x434C5E, 0x3D424C, 0x3A3F48, 0x373C45] {
             XCTAssertGreaterThanOrEqual(Self.contrast(RouteColors.body.night, asphalt), 3, String(asphalt, radix: 16))
         }
         // Магистраль машины — тёплый графит: не похожа на проспект.
         XCTAssertGreaterThanOrEqual(Self.deltaE(0x504B43, 0x3F4859), 12)
-        XCTAssertGreaterThanOrEqual(Self.deltaE(0x504B43, 0x383D46), 12)
+        XCTAssertGreaterThanOrEqual(Self.deltaE(0x504B43, 0x3D424C), 12)
     }
 
     // MARK: - Формулы (как PaletteTests)

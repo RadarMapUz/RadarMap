@@ -26,6 +26,7 @@ final class EngineDriveAsphalt {
     private struct Difference {
         var overrides: [DriveAsphalt.Override] = []
         var light: Double?
+        var lightPosition: [Double]?
     }
 
     /// Разобранные разницы по имени ресурса: файл читается один раз на процесс.
@@ -37,6 +38,8 @@ final class EngineDriveAsphalt {
     private var originals: [(layer: String, key: String, value: NSExpression?)] = []
     /// Прежняя сила света на объём (nil — свет не трогали).
     private var originalLight: NSExpression?
+    /// Прежнее место источника света (nil — не трогали).
+    private var originalLightPosition: NSExpression?
     /// Как покрашены постоянные слои линии маршрута: тема и сила свечения
     /// (nil — как в стиле).
     private var routePainted: (daylight: Bool, glow: Double, quiet: Bool)?
@@ -50,6 +53,7 @@ final class EngineDriveAsphalt {
         appliedResource = nil
         originals = []
         originalLight = nil
+        originalLightPosition = nil
         routePainted = nil
     }
 
@@ -94,7 +98,8 @@ final class EngineDriveAsphalt {
             do {
                 let data = try Data(contentsOf: url)
                 parsed = Difference(overrides: try DriveAsphalt.overrides(from: data),
-                                    light: try DriveAsphalt.lightIntensity(from: data))
+                                    light: try DriveAsphalt.lightIntensity(from: data),
+                                    lightPosition: try DriveAsphalt.lightPosition(from: data))
             } catch {
                 Log.app.error("разница стиля \(name, privacy: .public) не разобрана: \(String(describing: error), privacy: .public)")
             }
@@ -133,13 +138,21 @@ final class EngineDriveAsphalt {
             }
             layer.setValue(value, forKey: key)
         }
-        if let intensity = difference.light {
+        if difference.light != nil || difference.lightPosition != nil {
             let light = style.light
-            originalLight = light.intensity
             // Свет — тем же переходом, что слои: иначе объём менял освещение
             // скачком посреди плавной перекраски.
-            light.intensityTransition = MLNTransition(duration: seconds, delay: 0)
-            light.intensity = NSExpression(forConstantValue: intensity)
+            if let intensity = difference.light {
+                originalLight = light.intensity
+                light.intensityTransition = MLNTransition(duration: seconds, delay: 0)
+                light.intensity = NSExpression(forConstantValue: intensity)
+            }
+            if let position = difference.lightPosition {
+                originalLightPosition = light.position
+                light.positionTransition = MLNTransition(duration: seconds, delay: 0)
+                light.position = NSExpression(forConstantValue: NSValue(mlnSphericalPosition:
+                    MLNSphericalPositionMake(position[0], position[1], position[2])))
+            }
             style.light = light
         }
     }
@@ -158,11 +171,13 @@ final class EngineDriveAsphalt {
             layer.setValue(item.value, forKey: item.key)
         }
         originals = []
-        if let originalLight {
+        if originalLight != nil || originalLightPosition != nil {
             let light = style.light
-            light.intensity = originalLight
+            if let originalLight { light.intensity = originalLight }
+            if let originalLightPosition { light.position = originalLightPosition }
             style.light = light
             self.originalLight = nil
+            self.originalLightPosition = nil
         }
     }
 

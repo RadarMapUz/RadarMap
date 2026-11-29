@@ -2,10 +2,10 @@
  "layers": {
   "airport-label-major": {
    "text-color": "#4a525e",
-   "text-halo-color": "#f3f5f8"
+   "text-halo-color": "#efede8"
   },
   "background": {
-   "background-color": "#f3f5f8"
+   "background-color": "#efede8"
   },
   "bridge-link-all": {
    "line-color": [
@@ -171,7 +171,24 @@
    ]
   },
   "building-3d": {
-   "fill-extrusion-color": "#f7f8fa",
+   "fill-extrusion-color": [
+    "match",
+    [
+     "get",
+     "use"
+    ],
+    "health",
+    "#ecdedc",
+    "education",
+    "#eae3d0",
+    "religious",
+    "#d9e2df",
+    "retail",
+    "#e6dee5",
+    "industrial",
+    "#dcdcdd",
+    "#e6e0d7"
+   ],
    "fill-extrusion-height": [
     "interpolate",
     [
@@ -185,10 +202,10 @@
     16,
     [
      "min",
-     15,
+     24,
      [
       "*",
-      0.45,
+      0.6,
       [
        "coalesce",
        [
@@ -199,11 +216,29 @@
       ]
      ]
     ]
-   ]
+   ],
+   "fill-extrusion-opacity": 0.9
   },
   "building-flat": {
-   "fill-color": "#f7f8fa",
-   "fill-outline-color": "#e3e7ec"
+   "fill-color": [
+    "match",
+    [
+     "get",
+     "use"
+    ],
+    "health",
+    "#ecdedc",
+    "education",
+    "#eae3d0",
+    "religious",
+    "#d9e2df",
+    "retail",
+    "#e6dee5",
+    "industrial",
+    "#dcdcdd",
+    "#e6e0d7"
+   ],
+   "fill-outline-color": "#d6cfc5"
   },
   "building-ground-shadow": {
    "line-color": "rgba(80,90,105,0.16)"
@@ -444,7 +479,7 @@
      "zoom"
     ],
     14.5,
-    "#f3f5f8",
+    "#efede8",
     15.5,
     [
      "match",
@@ -478,7 +513,7 @@
      "zoom"
     ],
     14.5,
-    "#f3f5f8",
+    "#efede8",
     15.5,
     [
      "match",
@@ -512,7 +547,7 @@
      "zoom"
     ],
     14.5,
-    "#f3f5f8",
+    "#efede8",
     15.5,
     [
      "match",
@@ -667,7 +702,7 @@
   },
   "highway-shield": {
    "text-color": "#4a525e",
-   "text-halo-color": "#f3f5f8"
+   "text-halo-color": "#efede8"
   },
   "highway-trunk": {
    "line-color": [
@@ -735,22 +770,22 @@
    ]
   },
   "housenumber": {
-   "text-halo-color": "#f7f8fa"
+   "text-halo-color": "#e6e0d7"
   },
   "landcover-grass": {
-   "fill-color": "#d2e6d4"
+   "fill-color": "#cce3bc"
   },
   "landcover-grass-park": {
-   "fill-color": "#d2e6d4"
+   "fill-color": "#cce3bc"
   },
   "landcover-sand": {
-   "fill-color": "#eef1f5"
+   "fill-color": "#ebe8e2"
   },
   "landcover-wood": {
-   "fill-color": "#d2e6d4"
+   "fill-color": "#c2dcb0"
   },
   "landuse-cemetery": {
-   "fill-color": "#eef1f5"
+   "fill-color": "#ebe8e2"
   },
   "landuse-commercial": {
    "fill-color": [
@@ -760,64 +795,64 @@
      "class"
     ],
     "retail",
-    "#eef1f5",
-    "#eef1f5"
+    "#ebe8e2",
+    "#ebe8e2"
    ]
   },
   "landuse-hospital": {
-   "fill-color": "#eef1f5"
+   "fill-color": "#ebe8e2"
   },
   "landuse-industrial": {
-   "fill-color": "#eef1f5"
+   "fill-color": "#ebe8e2"
   },
   "landuse-railway": {
-   "fill-color": "#f3f5f8"
+   "fill-color": "#efede8"
   },
   "landuse-residential": {
-   "fill-color": "#f3f5f8"
+   "fill-color": "#efede8"
   },
   "landuse-school": {
-   "fill-color": "#eef1f5"
+   "fill-color": "#ebe8e2"
   },
   "place-city": {
    "text-color": "#4a525e",
-   "text-halo-color": "#f3f5f8"
+   "text-halo-color": "#efede8"
   },
   "place-city-capital": {
    "text-color": "#4a525e",
-   "text-halo-color": "#f3f5f8"
+   "text-halo-color": "#efede8"
   },
   "place-country-1": {
    "text-color": "#4a525e",
-   "text-halo-color": "#f3f5f8"
+   "text-halo-color": "#efede8"
   },
   "place-country-2": {
    "text-color": "#4a525e",
-   "text-halo-color": "#f3f5f8"
+   "text-halo-color": "#efede8"
   },
   "place-country-3": {
    "text-color": "#4a525e",
-   "text-halo-color": "#f3f5f8"
+   "text-halo-color": "#efede8"
   },
   "place-country-other": {
    "text-color": "#4a525e",
-   "text-halo-color": "#f3f5f8"
+   "text-halo-color": "#efede8"
   },
   "place-other": {
    "text-color": "#4a525e",
-   "text-halo-color": "#f3f5f8"
+   "text-halo-color": "#efede8"
   },
   "place-state": {
    "text-color": "#4a525e",
-   "text-halo-color": "#f3f5f8"
+   "text-halo-color": "#efede8"
   },
   "place-town": {
    "text-color": "#4a525e",
-   "text-halo-color": "#f3f5f8"
+   "text-halo-color": "#efede8"
   },
   "place-village": {
    "text-color": "#4a525e",
-   "text-halo-color": "#f3f5f8"
+   "text-halo-color": "#efede8"
   },
   "poi-level-1": {
    "text-color": [
@@ -893,7 +928,7 @@
     "#7b48c8",
     "#4a525e"
    ],
-   "text-halo-color": "#f3f5f8"
+   "text-halo-color": "#efede8"
   },
   "poi-level-2": {
    "text-color": [
@@ -969,7 +1004,7 @@
     "#7b48c8",
     "#4a525e"
    ],
-   "text-halo-color": "#f3f5f8"
+   "text-halo-color": "#efede8"
   },
   "poi-level-3": {
    "text-color": [
@@ -1045,11 +1080,11 @@
     "#7b48c8",
     "#4a525e"
    ],
-   "text-halo-color": "#f3f5f8"
+   "text-halo-color": "#efede8"
   },
   "poi-railway": {
    "text-color": "#4a525e",
-   "text-halo-color": "#f3f5f8"
+   "text-halo-color": "#efede8"
   },
   "radar-bridge": {
    "line-color": [
@@ -1100,7 +1135,7 @@
    ]
   },
   "radar-divider": {
-   "line-color": "#dce1e7"
+   "line-color": "#dedad3"
   },
   "radar-divider-kerb": {
    "line-color": "#ffffff"
@@ -1161,13 +1196,13 @@
      "has",
      "concrete"
     ],
-    "#dce1e7",
-    "#dce1e7"
+    "#dedad3",
+    "#dedad3"
    ]
   },
   "radar-poi-fuel": {
    "text-color": "#4a525e",
-   "text-halo-color": "#f3f5f8"
+   "text-halo-color": "#efede8"
   },
   "radar-roads": {
    "line-color": [
@@ -1506,46 +1541,51 @@
    ]
   },
   "water": {
-   "fill-color": "#c6daea"
+   "fill-color": "#a9d2ee"
   },
   "water-intermittent": {
-   "fill-color": "#c6daea"
+   "fill-color": "#a9d2ee"
   },
   "water-name-lakeline": {
-   "text-halo-color": "#f3f5f8"
+   "text-halo-color": "#efede8"
   },
   "water-name-other": {
-   "text-halo-color": "#f3f5f8"
+   "text-halo-color": "#efede8"
   },
   "water-offset": {
-   "fill-color": "#c6daea"
+   "fill-color": "#a9d2ee"
   },
   "waterway-name": {
-   "text-halo-color": "#f3f5f8"
+   "text-halo-color": "#efede8"
   },
   "waterway-other": {
-   "line-color": "#c6daea"
+   "line-color": "#a9d2ee"
   },
   "waterway-other-intermittent": {
-   "line-color": "#c6daea"
+   "line-color": "#a9d2ee"
   },
   "waterway-river": {
-   "line-color": "#c6daea"
+   "line-color": "#a9d2ee"
   },
   "waterway-river-intermittent": {
-   "line-color": "#c6daea"
+   "line-color": "#a9d2ee"
   },
   "waterway-stream-canal": {
-   "line-color": "#c6daea"
+   "line-color": "#a9d2ee"
   },
   "waterway-stream-canal-intermittent": {
-   "line-color": "#c6daea"
+   "line-color": "#a9d2ee"
   },
   "waterway_tunnel": {
-   "line-color": "#c6daea"
+   "line-color": "#a9d2ee"
   }
  },
  "light": {
-  "intensity": 0.55
+  "intensity": 0.38,
+  "position": [
+   1.25,
+   210,
+   30
+  ]
  }
 }

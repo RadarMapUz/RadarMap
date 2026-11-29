@@ -49,7 +49,24 @@ nonisolated enum HorizonHaze {
 
     /// Ступени дымки темы: днём — воздух светлее земли, ночью — тёмно-синий
     /// с тонкой светлой полосой у горизонта (город светится в небо).
-    static func stops(daylight: Bool) -> [Stop] {
+    /// `drive3D` — к низу дымка уходит в землю «Вождения 3D» (make_style
+    /// D3_DAY[D3_VARIANT] и ночь 3D, план 29.11, 5.4), а не в обычный фон.
+    /// Земля «Вождения 3D» — копия make_style (test_make_style сверяет).
+    static let drive3DGround = (day: UInt32(0xEFEDE8), night: UInt32(0x0F1215))
+
+    static func stops(daylight: Bool, drive3D: Bool = false) -> [Stop] {
+        if drive3D {
+            if daylight {
+                return [Stop(at: 0, rgb: 0xDDE3EA, alpha: AppConfig.hazeTopAlpha),
+                        Stop(at: 0.35, rgb: 0xE5E7E8, alpha: 0.5),
+                        Stop(at: 0.7, rgb: 0xECEBE7, alpha: 0.14),
+                        Stop(at: 1, rgb: drive3DGround.day, alpha: 0)]
+            }
+            return [Stop(at: 0, rgb: 0x0A0F18, alpha: AppConfig.hazeTopAlpha),
+                    Stop(at: 0.3, rgb: 0x182233, alpha: 0.55),
+                    Stop(at: 0.62, rgb: 0x141B27, alpha: 0.16),
+                    Stop(at: 1, rgb: drive3DGround.night, alpha: 0)]
+        }
         if daylight {
             return [Stop(at: 0, rgb: 0xDCE6F2, alpha: AppConfig.hazeTopAlpha),
                     Stop(at: 0.35, rgb: 0xE4EBF4, alpha: 0.5),

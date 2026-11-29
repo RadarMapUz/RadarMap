@@ -64,6 +64,42 @@ class PaletteRules(unittest.TestCase):
             _, failures = palette_check.measure_drive3d(theme)
             self.assertEqual(failures, [], theme)
 
+    def test_drive3d_brightness_ladder(self):
+        # План 29.11, 5.1: асфальт → улица → дом → земля по ступеням яркости,
+        # парк зелёный, вода не парк — днём и ночью.
+        for theme in ("light", "dark"):
+            p = make_style.drive3d_palette(theme)
+            asphalt = [p[k] for k in palette_check.D3_MARKED_KEYS]
+            _, failures = palette_check.ladder("3D: ", theme, p["bg"], p["building"], asphalt, p["minor"],
+                                               p["park"], p["water"], p["paint"])
+            self.assertEqual(failures, [], theme)
+
+    def test_car_night_brightness_ladder(self):
+        for variant in ("A", "B"):
+            _, failures = palette_check.measure_car("dark", variant)
+            self.assertEqual(failures, [], variant)
+
+    def test_ladder_catches_white_houses_on_white_ground(self):
+        # Палитра 3D до плана 29.11: дом #f7f8fa на фоне #f3f5f8 — 1,03:1, и светлее фона.
+        p = dict(make_style.drive3d_palette("light"), building="#f7f8fa", bg="#f3f5f8")
+        _, failures = palette_check.measure_drive3d("light", p)
+        self.assertIn("3D: дом к земле < 1,10:1", failures)
+        self.assertIn("3D: дом днём светлее земли", failures)
+
+    def test_ladder_catches_graphite_on_graphite_at_night(self):
+        # Ночь 3D до плана 29.11: двор #272c34 к дому #262b33 — 1,01:1.
+        p = dict(make_style.drive3d_palette("dark"), minor="#272c34", building="#262b33")
+        _, failures = palette_check.measure_drive3d("dark", p)
+        self.assertIn("3D: мелкая улица к дому < 1,25:1", failures)
+
+    def test_ladder_catches_a_grey_park_and_water_like_park(self):
+        p = dict(make_style.drive3d_palette("light"), park="#e0e2e0")
+        _, failures = palette_check.measure_drive3d("light", p)
+        self.assertIn("3D: парк не зелёный", failures)
+        p = dict(make_style.drive3d_palette("light"), water=make_style.drive3d_palette("light")["park"])
+        _, failures = palette_check.measure_drive3d("light", p)
+        self.assertIn("3D: вода похожа на парк", failures)
+
     def test_drive3d_rules_catch_night_paint_on_the_threshold(self):
         # Вариант C исследования 42: #c3c9d2 на ленте 47 % — 2,99:1.
         p = dict(make_style.drive3d_palette("dark"), paint="#a9afb8")

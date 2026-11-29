@@ -3,7 +3,7 @@
 MapLibre отвергает стиль ЦЕЛИКОМ из-за одного свойства не того типа слоя —
 экран пуст. Ровно так упал первый прототип: «line-color» у подписи реки.
 """
-import json, os, sys, unittest
+import json, os, re, sys, unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import make_style
 
@@ -609,7 +609,7 @@ class CarStyleTests(unittest.TestCase):
         self.assertEqual(night["radar-trunk-glow"]["line-opacity"], 0)
         self.assertEqual(night["highway-name-major"]["text-color"], "#bfc5ce")
         self.assertEqual(night["place-city"]["text-color"], "#a9afb9")
-        self.assertEqual(night["background"]["background-color"], "#141619")
+        self.assertEqual(night["background"]["background-color"], "#0f1215")
 
     def test_light_variant_has_no_dark_asphalt(self):
         roads = self.car[("light", "B")]["layers"]["radar-roads"]["line-color"]
@@ -638,9 +638,9 @@ class Drive3DStyleTests(unittest.TestCase):
     def test_only_known_properties(self):
         for theme, diff in self.diff.items():
             self.assertLessEqual(set(diff), {"layers", "light"}, theme)
-            self.assertEqual(set(diff.get("light", {})) - {"intensity"}, set(), theme)
+            self.assertEqual(set(diff.get("light", {})) - {"intensity", "position"}, set(), theme)
             for layer_id, props in diff["layers"].items():
-                self.assertLessEqual(set(props), set(make_style.CAR_PROPS), (theme, layer_id))
+                self.assertLessEqual(set(props), set(make_style.D3_PROPS), (theme, layer_id))
 
     def test_grey_asphalt_and_white_paint_and_kerbs(self):
         day = self.diff["light"]["layers"]
@@ -648,14 +648,41 @@ class Drive3DStyleTests(unittest.TestCase):
         self.assertIn("#ffffff", json.dumps(day["radar-roads-case"]["line-color"]))
         self.assertNotIn("radar-markings", day, "разметка днём и так белая")
         night = self.diff["dark"]["layers"]
-        self.assertEqual(night["radar-markings"]["line-color"], "#cbd1d9")
+        self.assertEqual(night["radar-markings"]["line-color"], "#b4bbc5")
 
     def test_low_houses_softer_light(self):
-        for theme, intensity in (("light", 0.55), ("dark", 0.3)):
+        # План 29.11, 5.3: выше (×0,6, до 24 м), свет мягче и выше, днём
+        # чуть прозрачнее; ночью непрозрачные, как в обычном стиле.
+        for theme, intensity in (("light", 0.38), ("dark", 0.25)):
             diff = self.diff[theme]
             height = json.dumps(diff["layers"]["building-3d"]["fill-extrusion-height"])
-            self.assertIn('["min", 15, ["*", 0.45', height, theme)
-            self.assertEqual(diff["light"], {"intensity": intensity}, theme)
+            self.assertIn('["min", 24, ["*", 0.6', height, theme)
+            self.assertEqual(diff["light"], {"intensity": intensity, "position": [1.25, 210, 30]}, theme)
+        self.assertEqual(self.diff["light"]["layers"]["building-3d"]["fill-extrusion-opacity"], 0.9)
+        self.assertNotIn("fill-extrusion-opacity", self.diff["dark"]["layers"]["building-3d"])
+
+    def test_houses_by_use_are_muted(self):
+        # Оттенки назначения вернулись в 3D — пополам с цветом дома.
+        for theme in ("light", "dark"):
+            colour = json.dumps(self.diff[theme]["layers"]["building-3d"]["fill-extrusion-color"])
+            self.assertIn('"match"', colour, theme)
+            p = make_style.D3_PALETTES[theme]
+            for use in make_style.BUILDING_USES:
+                self.assertEqual(p["building_use"][use],
+                                 make_style._mix_hex(make_style.PALETTES[theme]["building_use"][use], p["building"], 0.5))
+
+    def test_day_variants_and_haze_ground(self):
+        # Р6: A «тёплая» по умолчанию, B «холодная» — одной константой; дымка
+        # у горизонта (HorizonHaze.drive3DGround) уходит в землю 3D.
+        self.assertEqual(make_style.D3_VARIANT, "A")
+        self.assertEqual(set(make_style.D3_DAY), {"A", "B"})
+        root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
+        with open(os.path.join(root, "RadarMap", "Models", "HorizonHaze.swift"), encoding="utf-8") as handle:
+            found = re.search(r"drive3DGround = \(day: UInt32\(0x(\w{6})\), night: UInt32\(0x(\w{6})\)\)",
+                              handle.read())
+        self.assertIsNotNone(found)
+        self.assertEqual("#" + found.group(1).lower(), make_style.D3_PALETTES["light"]["bg"])
+        self.assertEqual("#" + found.group(2).lower(), make_style.D3_PALETTES["dark"]["bg"])
 
     def test_night_has_no_trunk_glow(self):
         self.assertEqual(self.diff["dark"]["layers"]["radar-trunk-glow"]["line-opacity"], 0)
@@ -844,15 +871,25 @@ class MergedLayersTests(unittest.TestCase):
 
 
 class CarLaneMarkings(unittest.TestCase):
+    def test_lane_dash_and_width(self):
+        # План 29.11, 7.1: штрих реже и тоньше на 16-м — без ряби в машине.
+        style = make_style.build(make_style.APP_BASE, "light", "full", tileset=make_style.APP_TILESET)
+        layers = {layer["id"]: layer for layer in style["layers"]}
+        self.assertEqual(make_style.CAR_LANE_MARKINGS_FROM, 16.8)
+        self.assertEqual(layers["radar-markings"]["paint"]["line-dasharray"], [4, 10])
+        for layer_id in ("radar-markings", "radar-markings-solid"):
+            self.assertEqual(layers[layer_id]["paint"]["line-width"][3:5], [16, 0.6], layer_id)
+
     def test_car_shows_lanes_at_its_driving_zoom(self):
         # Машина на ходу держит z16,0–17,2 (DriveCamera.carPitched): полосы
-        # видны к 16,7, а не с 17,4, как у телефона.
+        # видны к 17,1, а не с 17,4, как у телефона; раньше 16,8 рябили
+        # (план 29.11, 7.1).
         for theme, variant in (("light", "A"), ("dark", "A"), ("light", "B")):
             diff = make_style.car_overrides(theme, variant)["layers"]
             for layer_id in ("radar-markings", "radar-markings-solid"):
                 ramp = diff[layer_id]["line-opacity"]
                 self.assertEqual(ramp[3], make_style.CAR_LANE_MARKINGS_FROM)
-                self.assertLessEqual(ramp[-2], 16.8, (theme, variant, layer_id))
+                self.assertLessEqual(ramp[-2], 17.1, (theme, variant, layer_id))
                 self.assertEqual(ramp[-1], 1)
 
 

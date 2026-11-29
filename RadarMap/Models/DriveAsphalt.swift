@@ -67,6 +67,8 @@ nonisolated enum DriveAsphalt {
         case "circle-color":         return "circleColor"
         case "icon-color":           return "iconColor"
         case "fill-extrusion-color": return "fillExtrusionColor"
+        // «Вождение 3D» (план 29.11, 5.3): дома днём чуть прозрачнее.
+        case "fill-extrusion-opacity": return "fillExtrusionOpacity"
         default:                     return nil
         }
     }
@@ -88,17 +90,34 @@ nonisolated enum DriveAsphalt {
     }
 
     /// Сила света на объём из разницы («light»: {"intensity": …}); nil — свет
-    /// стиля как есть. Другие ключи света не поддержаны — ошибка файла.
+    /// стиля как есть. Кроме силы — только место источника (`lightPosition`);
+    /// другие ключи света не поддержаны — ошибка файла.
     static func lightIntensity(from data: Data) throws -> Double? {
+        guard let props = try lightProps(from: data), let raw = props["intensity"] else { return nil }
+        guard let number = raw as? NSNumber else { throw Failure.unknownProperty("light.intensity") }
+        return number.doubleValue
+    }
+
+    /// Место источника света [радиус, азимут, полярный угол] («Вождение 3D»:
+    /// свет выше, стена не чернеет); nil — как в стиле.
+    static func lightPosition(from data: Data) throws -> [Double]? {
+        guard let props = try lightProps(from: data), let raw = props["position"] else { return nil }
+        guard let numbers = raw as? [NSNumber], numbers.count == 3 else {
+            throw Failure.unknownProperty("light.position")
+        }
+        return numbers.map(\.doubleValue)
+    }
+
+    private static func lightProps(from data: Data) throws -> [String: Any]? {
         guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw Failure.notAnObject
         }
         guard let light = root["light"] else { return nil }
         guard let props = light as? [String: Any] else { throw Failure.notAnObject }
-        for key in props.keys where key != "intensity" { throw Failure.unknownProperty("light." + key) }
-        guard let raw = props["intensity"] else { return nil }
-        guard let number = raw as? NSNumber else { throw Failure.unknownProperty("light.intensity") }
-        return number.doubleValue
+        for key in props.keys where key != "intensity" && key != "position" {
+            throw Failure.unknownProperty("light." + key)
+        }
+        return props
     }
 
     /// Переход при наложении разницы, с. Первое наложение после загрузки

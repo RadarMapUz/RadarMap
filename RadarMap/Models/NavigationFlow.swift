@@ -25,9 +25,16 @@
 //  на другом. Автостоп (CoreMotion, долгая стоянка в пути) и «я пассажир»
 //  маршрут оставляют: тронулись — автостарт вернёт ведение к той же цели.
 //
+//  Ведение уступлено (Р8, план 29.11): другой навигатор забрал сессию
+//  CarPlay — маршрут остаётся (линия, время), фаза та же, но машина сессию
+//  к этой цели не начинает и манёвры молчат; камеры говорят как всегда.
+//  Водитель вернулся на наш экран, маршрут сняли или цель другая — ведение
+//  снова наше.
+//
 //  Чистая логика; NavigationFlowTests.
 //
 
+import CoreLocation
 import Foundation
 
 nonisolated enum NavigationFlow {
@@ -108,8 +115,66 @@ nonisolated enum NavigationFlow {
     }
 
     /// Вести ли машине (сессия CPNavigationSession, манёвр, ETA): только в
-    /// ведении и не поверх выбора.
-    static func carGuides(phase: Phase, choosing: Bool) -> Bool {
-        phase == .guiding && !choosing
+    /// ведении, не поверх выбора и не после того, как ведение уступлено.
+    static func carGuides(phase: Phase, choosing: Bool, yielded: Bool = false) -> Bool {
+        phase == .guiding && !choosing && !yielded
+    }
+
+    /// Говорить ли манёвры (повороты, «Маршрут перестроен», «Вы прибыли»):
+    /// не говорим, пока ведение уступлено другому навигатору.
+    static func speaksGuidance(yielded: Bool) -> Bool { !yielded }
+
+    /// Ведение уступлено другому навигатору (Р8) — для какой цели. Вернуть
+    /// его может только водитель, открывший наш экран ПОСЛЕ отмены: отмена,
+    /// пришедшая, пока наш экран и так на виду (чужой навигатор запущен с
+    /// телефона или Siri), сама себя не отменяет — иначе мы забрали бы ведение
+    /// назад тут же, как до 20.10 (сценарий D1).
+    struct Yield: Equatable, Sendable {
+        private(set) var destination: Point?
+        /// Водитель уходил с нашего экрана машины после отмены.
+        private(set) var driverLeft = false
+
+        struct Point: Equatable, Sendable {
+            let latitude: Double
+            let longitude: Double
+        }
+
+        /// Уступлено ли ведение к этой цели. Маршрута нет или цель другая — нет.
+        func isYielded(to destination: CLLocationCoordinate2D?) -> Bool {
+            guard let held = self.destination, let destination else { return false }
+            return GeoMath.fastDistance(held.latitude, held.longitude, destination.latitude, destination.longitude)
+                < AppConfig.carPlaySameDestinationMeters
+        }
+
+        /// Система отменила нашу сессию: маршрут остаётся, ведение — чужое.
+        /// - Parameter onOurScreen: наш экран сейчас на экране машины.
+        mutating func systemCancelled(destination: CLLocationCoordinate2D?, onOurScreen: Bool) {
+            self.destination = destination.map { Point(latitude: $0.latitude, longitude: $0.longitude) }
+            driverLeft = destination != nil && !onOurScreen
+        }
+
+        /// Водитель ушёл с нашего экрана машины (другое приложение, главный экран).
+        mutating func leftOurScreen() {
+            if destination != nil { driverLeft = true }
+        }
+
+        /// Водитель открыл наш экран машины: ведение снова наше, если он
+        /// уходил с него после отмены. true — ведение вернулось.
+        @discardableResult
+        mutating func driverReturned() -> Bool {
+            guard destination != nil, driverLeft else { return false }
+            clear()
+            return true
+        }
+
+        /// Маршрут снят или ведёт к другой цели: уступка к прежней цели кончилась.
+        mutating func routeChanged(destination: CLLocationCoordinate2D?) {
+            if !isYielded(to: destination) { clear() }
+        }
+
+        private mutating func clear() {
+            destination = nil
+            driverLeft = false
+        }
     }
 }

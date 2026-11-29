@@ -343,14 +343,17 @@ final class CarPlayGuidance {
     /// экране рисует то, что сессия прислала ПОСЛЕДНИМ (carplay12: на главном
     /// экране «Дом / Работа» при живом маршруте).
     ///
-    /// Навигацию забрала система (другой навигатор) — ведение не возвращается
-    /// само ни здесь, ни при открытии RadarMap: маршрут при такой отмене
-    /// снимается (CarPlaySceneDelegate.mapTemplateDidCancelNavigation), а
-    /// новое ведение — только новым маршрутом по действию водителя. До 20.10
-    /// открытие RadarMap ради «Радар!» забирало ведение у Яндекса.
-    func refresh(reason: String) {
+    /// Навигацию забрала система (другой навигатор) — маршрут остаётся, а
+    /// ведение уступлено (Р8, NavigationFlow.Yield): сессии к этой цели нет,
+    /// манёвры молчат. `driverReturned` — водитель открыл RadarMap на экране
+    /// машины: ведение снова наше, сессия начинается заново к той же цели.
+    func refresh(reason: String, driverReturned: Bool = false) {
         Log.carplay.notice("ведение заново (\(reason, privacy: .public)): маршрут \(self.env.route.isActive, privacy: .public), сессия \(self.session != nil, privacy: .public), манёвр \(self.maneuver != nil, privacy: .public)")
         guard template != nil else { return }
+        if driverReturned, env.guidanceYield.driverReturned() {
+            Log.carplay.notice("водитель вернулся на наш экран — ведение снова наше")
+            RouteLineLog.note("машина", "ведение снова наше — водитель вернулся")
+        }
         sentStepDistance = nil
         sentTripDistance = nil
         if let session, !upcoming.isEmpty {
@@ -376,13 +379,15 @@ final class CarPlayGuidance {
 
     /// Навигацию забрала система: сессии нет, и для ЭТОЙ цели её не
     /// перезапускаем — иначе шаблон и система дрались бы за экран до конца
-    /// маршрута. Новый маршрут (другая цель) начнёт сессию заново.
+    /// маршрута. Маршрут остаётся (Р8): линия и время на карте, манёвры
+    /// молчат. Ведение вернут водитель на нашем экране (`refresh`), снятый
+    /// маршрут или другая цель.
     func systemCancelled() {
+        let destination = tripDestination ?? env.route.destinationCoordinate
         // Сессию закрыла сама система — свои вызовы ей уже не нужны.
         dropSession(.none)
-        cancelledDestination = tripDestination
+        env.guidanceYield.systemCancelled(destination: destination, onOurScreen: isOnScreen)
     }
-    private var cancelledDestination: CLLocationCoordinate2D?
 
     /// Сессию, начатую, пока корень не был на экране машины (подключение в
     /// фоне), начать заново на показанном корне: в фоне хост мог её и не
@@ -503,25 +508,25 @@ final class CarPlayGuidance {
             updateCameraBanner()
             return
         }
-        // Маршрут снят — отмена системы к нему больше не относится: новый
-        // маршрут к той же цели (Siri, «Куда») — это решение водителя.
-        if !route.isActive { cancelledDestination = nil }
+        // Маршрут снят или цель другая — отмена системы к нему больше не
+        // относится: новый маршрут (Siri, «Куда») — это решение водителя.
+        env.guidanceYield.routeChanged(destination: route.isActive ? route.destinationCoordinate : nil)
+        let yielded = env.guidanceYield.isYielded(to: route.destinationCoordinate)
         // Ведём только в поездке (NavigationFlow): маршрут без поездки — это
         // выбор с «Поехали», и на телефоне, и здесь. До 12.10 машина вела по
-        // любому маршруту — после «Стоп» и под «Поехали» на телефоне.
+        // любому маршруту — после «Стоп» и под «Поехали» на телефоне. Ведение
+        // уступлено (Р8) — сессии к этой цели нет, маршрут на карте остаётся.
         let phase = NavigationFlow.phase(hasRoute: route.isActive, isTripActive: env.location.isTripActive)
-        if NavigationFlow.carGuides(phase: phase, choosing: model.isPreviewing),
+        if NavigationFlow.carGuides(phase: phase, choosing: model.isPreviewing, yielded: yielded),
            let destination = route.destinationCoordinate {
-            let cancelledHere = cancelledDestination.map { Self.same($0, destination) } ?? false
             let metadataChanged = Self.metadataNeedsNewSession(
                 hasSession: session != nil, sessionMetadata: sessionMetadata,
                 wanted: env.settings.carPlayNavigationMetadata)
             if metadataChanged {
                 Log.carplay.notice("метаданные приборки переключены (\(self.env.settings.carPlayNavigationMetadata ? "вкл" : "выкл", privacy: .public)) — сессия заново")
             }
-            if !cancelledHere, mayStartSession || session != nil,
+            if mayStartSession || session != nil,
                session == nil || metadataChanged || tripDestination.map({ !Self.same($0, destination) }) ?? true {
-                cancelledDestination = nil
                 start(on: template, to: destination)
             }
             updatePause()

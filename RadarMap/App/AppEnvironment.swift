@@ -158,6 +158,13 @@ final class AppEnvironment {
     /// При подключённой машине открыта телефонная карта (ставит RootView): на
     /// ней панель маршрута, и в машине выбор не дублируем.
     @ObservationIgnored var phoneMapOverride = false
+    /// Ведение уступлено другому навигатору (Р8, NavigationFlow.Yield): линия и
+    /// время остаются, манёвры молчат. Ставит и снимает CarPlayGuidance.
+    @ObservationIgnored var guidanceYield = NavigationFlow.Yield()
+    /// Говорить ли сейчас манёвры к цели маршрута.
+    var speaksGuidance: Bool {
+        NavigationFlow.speaksGuidance(yielded: guidanceYield.isYielded(to: route.destinationCoordinate))
+    }
 
     /// Какие сцены машины подключены: основная и плитки главного экрана.
     @ObservationIgnored private var carPresence = CarPlayPresence()
@@ -978,22 +985,24 @@ final class AppEnvironment {
         }
 
         // Голосовое сопровождение маршрута: перестроение, прибытие, манёвры.
-        route.onRerouted = { [weak alerts] in
-            guard settings.voiceEnabled else { return }
+        // Ведение уступлено другому навигатору (Р8) — молчим о маршруте;
+        // камеры говорят своим путём.
+        route.onRerouted = { [weak alerts, weak self] in
+            guard settings.voiceEnabled, self?.speaksGuidance != false else { return }
             alerts?.speak(String(localized: "Маршрут перестроен"))
         }
         // Объезд пробки: сказать — голосом, решить — касанием (телефон или
         // машина). Маршрут сам не меняется.
-        route.onDetourOffer = { [weak alerts] offer in
-            guard settings.voiceEnabled else { return }
+        route.onDetourOffer = { [weak alerts, weak self] offer in
+            guard settings.voiceEnabled, self?.speaksGuidance != false else { return }
             alerts?.speak(offer.spoken, event: offer.voiceEvent)
         }
-        route.onArrived = { [weak alerts, weak location, weak route] in
+        route.onArrived = { [weak alerts, weak location, weak route, weak self] in
             // Поездка закроется сама, когда встанем у цели или заглушим
             // машину (ArrivalFinish) — до 21.10 она шла дальше, пока не
             // нажмут «Завершить поездку».
             location?.watchArrival(route?.lastArrival)
-            guard settings.voiceEnabled else { return }
+            guard settings.voiceEnabled, self?.speaksGuidance != false else { return }
             alerts?.speak(String(localized: "Вы прибыли"))
         }
         // Выбор варианта по своим поездкам: история читается в момент
@@ -1022,8 +1031,8 @@ final class AppEnvironment {
         }
         // Имена улиц в манёврах — на языке приложения (баннер и голос).
         route.streetNameLanguage = { settings.appLanguage.mapCode }
-        route.onManeuver = { [weak alerts] text, event in
-            guard settings.turnByTurnVoice else { return }
+        route.onManeuver = { [weak alerts, weak self] text, event in
+            guard settings.turnByTurnVoice, self?.speaksGuidance != false else { return }
             alerts?.speak(text, event: event)
         }
         // Совет о ряде без полос OSRM: сколько полос в нашу сторону на подъезде

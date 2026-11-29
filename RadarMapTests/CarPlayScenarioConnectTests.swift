@@ -11,6 +11,7 @@
 //  docs/carplay_test_matrix.md, раздел «Подключение» и «Маршрут».
 //
 
+import CoreLocation
 import XCTest
 @testable import RadarMap
 
@@ -66,9 +67,9 @@ final class CarPlayScenarioConnectTests: XCTestCase {
             return decision
         }
 
-        func guides(route: Bool, trip: Bool) -> Bool {
+        func guides(route: Bool, trip: Bool, yielded: Bool = false) -> Bool {
             NavigationFlow.carGuides(phase: NavigationFlow.phase(hasRoute: route, isTripActive: trip),
-                                     choosing: previewing)
+                                     choosing: previewing, yielded: yielded)
         }
     }
 
@@ -300,26 +301,33 @@ final class CarPlayScenarioConnectTests: XCTestCase {
         XCTAssertFalse(car.previewing, "сам баннер выбор не открывает")
     }
 
-    /// М-12: навигацию забрала система (Яндекс начал своё ведение). Мы
-    /// уступаем: маршрут снят, поездка и камеры остаются; выбор не всплывает,
-    /// сессии нет. Новый маршрут из «Куда» — снова выбор машины и ведение
-    /// только после «Поехали».
-    func testSystemCancelYieldsTheRouteKeepsTheTrip() {
+    /// М-15, М-16: навигацию забрала система (Яндекс начал своё ведение). Р8
+    /// (план 29.11): сессию отдаём, маршрут остаётся — линия и время на карте,
+    /// фаза та же, выбор не всплывает, манёвры молчат. Водитель ушёл к Яндексу
+    /// и вернулся в RadarMap — ведение снова наше. Отмена, пока наш экран на
+    /// виду, назад сама не возвращается (сценарий D1).
+    func testSystemCancelKeepsTheRouteAndQuietsGuidance() {
+        let destination = CLLocationCoordinate2D(latitude: 41.3189, longitude: 69.2712)
         var car = Connection()
         car.rootConfirmed(true)
         car.checkRoot(timedOut: false)
         car.sync(route: true, trip: true, speedKmh: 60)
-        // mapTemplateDidCancelNavigation → env.route.clear()
-        XCTAssertEqual(car.sync(route: false, trip: true, speedKmh: 60), .none)
-        XCTAssertEqual(car.flowPhase, .free)
-        XCTAssertFalse(car.guides(route: false, trip: true), "своё ведение не возвращается само")
-        // Водитель вернулся в RadarMap ради «Радар!» — фаза та же, ничего не
-        // перезапускается (сценарий D1, до 20.10 ведение забиралось у Яндекса).
-        XCTAssertEqual(car.sync(route: false, trip: true, speedKmh: 60), .none)
-        // Новый маршрут стоя через «Куда».
-        car.previewing = true
-        XCTAssertEqual(car.sync(route: true, trip: true, speedKmh: 0), .none)
-        XCTAssertFalse(car.guides(route: true, trip: true))
+        // mapTemplateDidCancelNavigation: маршрут не снимается.
+        var yield = NavigationFlow.Yield()
+        yield.systemCancelled(destination: destination, onOurScreen: false)
+        XCTAssertEqual(car.sync(route: true, trip: true, speedKmh: 60), .none, "выбор не всплывает")
+        XCTAssertEqual(car.flowPhase, .guiding, "фаза на телефоне и в машине та же")
+        XCTAssertFalse(car.guides(route: true, trip: true, yielded: yield.isYielded(to: destination)),
+                       "сессия к этой цели — у другого навигатора")
+        XCTAssertFalse(NavigationFlow.speaksGuidance(yielded: yield.isYielded(to: destination)))
+        // Водитель открыл RadarMap на экране машины.
+        XCTAssertTrue(yield.driverReturned())
+        XCTAssertTrue(car.guides(route: true, trip: true, yielded: yield.isYielded(to: destination)))
+        // Чужой навигатор запущен, пока наш экран на виду: назад — только
+        // после ухода и возврата водителя.
+        yield.systemCancelled(destination: destination, onOurScreen: true)
+        XCTAssertFalse(yield.driverReturned())
+        XCTAssertFalse(car.guides(route: true, trip: true, yielded: yield.isYielded(to: destination)))
     }
 
     /// М-9: прибытие — маршрут снят, поездка ещё идёт: сессии нет, выбор не

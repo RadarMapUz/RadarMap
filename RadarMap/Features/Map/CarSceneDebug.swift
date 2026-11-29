@@ -18,6 +18,7 @@
 #if DEBUG
 import CoreLocation
 import Foundation
+import MapKit
 import os
 
 @MainActor

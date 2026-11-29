@@ -138,9 +138,12 @@ final class DriveCameraBreathTests: XCTestCase {
             XCTAssertEqual(carTarget(35, keep: Cam.Keep(forward: -back, right: 0)), carTarget(35, keep: nil),
                            "позади \(back) м")
         }
-        // Стоя — держится (курса нет, камера бывает сзади и сбоку, 12.10).
-        XCTAssertLessThan(carTarget(0, keep: Cam.Keep(forward: -110, right: 0)).zoom,
+        // Стоя без курса — держится (камера бывает сзади и сбоку, 12.10); с
+        // курсом и машиной внизу (29.11) позади видно десятки метров, и ради
+        // камеры позади кадр не отъезжает.
+        XCTAssertLessThan(carTarget(0, keep: Cam.Keep(forward: 110, right: 0, anyDirection: true)).zoom,
                           carTarget(0, keep: nil).zoom)
+        XCTAssertEqual(carTarget(0, keep: Cam.Keep(forward: -110, right: 0)).zoom, carTarget(0, keep: nil).zoom)
     }
 
     func testSideStreetCameraIsNotKeptWhileMovingButIsStanding() {

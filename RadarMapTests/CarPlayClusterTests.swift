@@ -103,10 +103,10 @@ final class CarPlayClusterTests: XCTestCase {
         XCTAssertFalse(CarPlaySurface.car.alwaysDeclutter)
         XCTAssertNil(CarPlaySurface.car.fixedMeY)
         XCTAssertEqual(CarPlaySurface.car.healthTag, "машина")
-        // Плитка — только взгляд, «я» на своей доле.
+        // Плитка — только взгляд; «я» внизу по своему правилу (tileMeY, 29.11).
         XCTAssertFalse(CarPlaySurface.dashboard.interactive)
         XCTAssertTrue(CarPlaySurface.dashboard.pitchAllowed(performance: .full))
-        XCTAssertEqual(CarPlaySurface.dashboard.fixedMeY, AppConfig.carPlayDashboardMeY)
+        XCTAssertNil(CarPlaySurface.dashboard.fixedMeY)
         XCTAssertEqual(CarPlaySurface.dashboard.healthTag, "плитка")
     }
 

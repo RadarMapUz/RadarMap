@@ -399,16 +399,19 @@ final class DriveCameraTests: XCTestCase {
         return 0.75
     }
 
-    func testCarSitsLowWithAQuarterOfTheFieldBehind() {
+    /// 29.11 (Р1): машина внизу, как у Яндекса (0,91), — 0,86–0,90 окна; позади
+    /// меньше, чем при 0,8 (до 29.11), и меньше, чем до 85.
+    func testCarSitsLowAsInYandex() {
         for w in carWindows {
             for kmh in carSpeeds {
                 let share = Cam.profile(speedKmh: kmh, pitchAllowed: true, screen: .car).carShare
-                let y = CarPlaySurface.carMeY(height: w.height, safeTop: 50, safeBottom: 0, share: share) * w.height
-                let behind = (w.height - y) / (w.height - 50)
-                let wanted: ClosedRange<Double> = w.height >= 470 ? 0.20...0.25 : 0.20...0.30
-                XCTAssertTrue(wanted.contains(behind), "\(w), \(kmh) км/ч: позади \(Int(behind * 100)) % поля")
+                let y = CarPlaySurface.carMeY(height: w.height, safeTop: 50, safeBottom: 0, share: share)
+                let wanted: ClosedRange<Double> = w.height >= 470 ? 0.86...0.90 : 0.855...0.90
+                XCTAssertTrue(wanted.contains(y), "\(w), \(kmh) км/ч: машина на \(y)")
+                let behind = (1 - y) * w.height / (w.height - 50)
                 let before = (w.height - (62 + (w.height - 74) * oldCarShare(kmh))) / (w.height - 50)
-                if kmh < 90 { XCTAssertLessThan(behind, before, "\(w), \(kmh) км/ч: машина ниже прежнего") }
+                XCTAssertLessThan(behind, before, "\(w), \(kmh) км/ч: машина ниже прежнего")
+                XCTAssertLessThan(behind, 0.2, "\(w), \(kmh) км/ч: ниже 0,8 поля")
             }
         }
     }
@@ -419,15 +422,17 @@ final class DriveCameraTests: XCTestCase {
             for kmh in carSpeeds {
                 let share = Cam.profile(speedKmh: kmh, pitchAllowed: true, screen: .car).carShare
                 let y = CarPlaySurface.carMeY(height: w.height, safeTop: 50, safeBottom: 0, share: share)
-                XCTAssertGreaterThanOrEqual((1 - clear.bottom - y) * w.height,
-                                            AppConfig.carPlayMeClearancePoints - 1e-6, "\(w), \(kmh) км/ч")
+                // Низ значка с полями и ростом под наклоном — над полем HUD.
+                XCTAssertLessThanOrEqual(y * w.height + CursorStyle.largestHalfHeight,
+                                         w.height - 12 - AppConfig.carPlayMeBottomGapPoints + 1e-6,
+                                         "\(w), \(kmh) км/ч")
                 let f = Cam.target(speedKmh: kmh, maneuverDistance: nil, pitchAllowed: true, screen: .car,
                                    viewHeight: w.height, latitude: tashkent, clear: clear,
                                    carY: { CarPlaySurface.carMeY(height: w.height, safeTop: 50, safeBottom: 0,
                                                                  share: $0) })
                 XCTAssertGreaterThan(Cam.visibleBehind(zoom: f.zoom, pitchDegrees: f.pitchDegrees, viewHeight: w.height,
-                                                       carY: y, latitude: tashkent, clearBottom: clear.bottom), 0,
-                                     "\(w), \(kmh) км/ч: позади машины есть открытая дорога")
+                                                       carY: y, latitude: tashkent), 0,
+                                     "\(w), \(kmh) км/ч: позади машины видна дорога")
             }
         }
     }

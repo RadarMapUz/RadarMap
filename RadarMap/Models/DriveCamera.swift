@@ -34,8 +34,8 @@
 //  Экран машины — свой профиль (18.10, «при езде нормального вида нет»):
 //  порог полос z17 на всей городской скорости давал на экране машины 106 м
 //  дороги впереди на 40 км/ч и 175 м на 60 — следующий перекрёсток за краем.
-//  В машине впереди видно секунды пути, как у больших навигаторов (261 м на
-//  40 км/ч, 408 м на 60 на экране 382 pt), полосы — стоя, ползком и на
+//  В машине впереди видно секунды пути, как у больших навигаторов (283 м на
+//  40 км/ч, 403 м на 50, 442 м на 60 — с 29.11), полосы — стоя, ползком и на
 //  подъезде к манёвру; телефон не меняется.
 //
 //  Чистая логика, время — параметром; покрыто DriveCameraTests.
@@ -167,8 +167,8 @@ nonisolated enum DriveCamera {
 
     /// Экран машины с наклоном. Стоя и ползком (0–10 км/ч) — лёгкий наклон
     /// `standingPitch` на полосах (z17,2, около 110 м вперёд; сверху — только у
-    /// манёвра, 27.L); дальше — наклон 25.D, как у Яндекса в той же машине; с 30 км/ч впереди 20–25 секунд пути, как у
-    /// Apple и Яндекса на том же экране: на 40 км/ч — 261 м, на 60 — 408 м
+    /// манёвра, 27.L); дальше — наклон 25.D, как у Яндекса в той же машине; с 30 км/ч впереди 20–29 секунд пути, как у
+    /// Apple и Яндекса на том же экране: на 40 км/ч — 283 м, на 50 — 403 м, на 60 — 442 м
     /// (382 pt, расчёт DriveCameraTests). Разметка полос с z17 на ходу в
     /// городе не видна — её возвращает подъезд к манёвру (порог z17.3).
     private static let carPitched: [Knot] = [
@@ -180,7 +180,8 @@ nonisolated enum DriveCamera {
         // ближе, кадр упирался в потолок, и размах в городе выходил за 1,8
         // уровня (DriveCameraBreathTests); 17,3 — порог стрелок у развилки.
         Knot(kmh: 30, pitch: 48, seconds: 22, minZoom: 16.4, maxZoom: 17.3, share: AppConfig.carPlayMeShare),
-        Knot(kmh: 50, pitch: 53, seconds: 25, minZoom: 16.0, maxZoom: 17.2, share: AppConfig.carPlayMeShare),
+        // 29 с, а не 25 (29.11): на 50 км/ч впереди 403 м, а не 347 — как у Яндекса на плитке.
+        Knot(kmh: 50, pitch: 53, seconds: 29, minZoom: 16.0, maxZoom: 17.2, share: AppConfig.carPlayMeShare),
         Knot(kmh: 70, pitch: 55, seconds: 24, minZoom: 15.7, maxZoom: 17.0, share: AppConfig.carPlayMeShare),
         Knot(kmh: 90, pitch: 57, seconds: 22, minZoom: 15.5, maxZoom: 16.8, share: AppConfig.carPlayMeShare),
         Knot(kmh: 110, pitch: 58, seconds: 21, minZoom: 15.3, maxZoom: 16.6, share: AppConfig.carPlayMeShare),
@@ -268,7 +269,8 @@ nonisolated enum DriveCamera {
     ///   - maneuverDistance: метров по маршруту до следующего манёвра, nil — нет.
     ///   - viewHeight: высота вида карты, точки.
     ///   - carY: где машина по высоте вида (0 — верх, 1 — низ) при данной
-    ///     `Profile.carShare` — раскладку экрана знает только вид.
+    ///     доле (`Profile.carShare`, без курса у камеры на экране машины —
+    ///     не ниже `carPlayNoCourseMeShare`) — раскладку экрана знает только вид.
     ///   - keep: что обязано быть в кадре (ближайшая камера) — в любую
     ///     сторону, не только вперёд: стоя курса нет, и камера «136 м» сбоку
     ///     за краем экрана — та же пропажа, что впереди (12.10); дальше
@@ -343,7 +345,17 @@ nonisolated enum DriveCamera {
             }
         }
 
-        let y = carY(profile.carShare)
+        // Машина внизу (экран машины и плитка, 29.11): без курса камера рядом
+        // держится в любую сторону, а позади машины места нет — машина на
+        // прежней доле, пока курса нет; появился курс — плавно вниз (Smoother).
+        var share = profile.carShare
+        if screen == .car, ([keep].compactMap({ $0 }) + alsoKeep).contains(where: {
+            $0.anyDirection && $0.distance.isFinite && $0.distance <= keepAheadMaxMeters
+        }) {
+            share = min(share, AppConfig.carPlayNoCourseMeShare)
+        }
+        let y = carY(share)
+        let lowCar = screen == .car && y >= AppConfig.carPlayLowCarY
         var zoom = zoomShowing(lookahead, pitchDegrees: pitch, viewHeight: viewHeight,
                                carY: y, latitude: latitude, clearTop: clear.top)
         // Пробка: порог полос уступает обзору до её конца, но не мельче `stopFloor`.
@@ -368,9 +380,19 @@ nonisolated enum DriveCamera {
         // Цель и парковки у неё в режиме прибытия (MapDetailPolicy, 29.H) —
         // по тому же правилу и вместе с камерой: из потолков берётся меньший.
         var laneKept = zoom
-        for keep in [keep].compactMap({ $0 }) + alsoKeep
-        where keep.distance.isFinite && keep.distance <= keepAheadMaxMeters
-            && !isPassed(keep, speedKmh: speedKmh) {
+        for original in [keep].compactMap({ $0 }) + alsoKeep
+        where original.distance.isFinite && original.distance <= keepAheadMaxMeters
+            && !isPassed(original, speedKmh: speedKmh) {
+            var keep = original
+            // Машина внизу, курс известен, точка позади: позади видно 18–50 м,
+            // и ради неё карта отъезжала до района (29.11). Держим, только если
+            // она и так в кадре по высоте, — тогда вбок, в строке машины.
+            if lowCar, !keep.anyDirection, keep.forward < 0 {
+                let seen = visibleBehind(zoom: zoom, pitchDegrees: pitch, viewHeight: viewHeight,
+                                         carY: y, latitude: latitude)
+                guard -keep.forward <= seen else { continue }
+                keep = Keep(forward: 0, right: keep.right)
+            }
             func capped(_ clear: Clear) -> Double {
                 max(keepMinZoom(speedKmh: speedKmh),
                     DriveCamera.maxZoom(keeping: keep, pitchDegrees: pitch, viewHeight: viewHeight,
@@ -399,7 +421,7 @@ nonisolated enum DriveCamera {
         // Порог развилки (стрелки полос) старше потолка скорости.
         let maxZoom = max(profile.maxZoom, minZoom)
         return Frame(zoom: min(maxZoom, max(minZoom, zoom)),
-                     pitchDegrees: pitch, carShare: profile.carShare)
+                     pitchDegrees: pitch, carShare: share)
     }
 
     /// Мельче этого масштаба удерживаемая камера кадр не уводит: в городе —

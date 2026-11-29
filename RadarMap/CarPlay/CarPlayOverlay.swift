@@ -111,30 +111,49 @@ struct CarPlayOverlay: View {
     /// баннер и подпись «400 м» у её значка на самой карте. Док — скорость со
     /// знаком; прибытие или призрак — только пока их не рисует сама машина.
     private var dock: some View {
-        let items = CarPlayCameraCue.dock(ownArrival: showsManeuver && isGuiding && env.route.isActive,
+        let ownArrival = showsManeuver && isGuiding && env.route.isActive
+        let bottom = bottomRow
+        // Вторая капсула — правее машины или никак: прибытие не сжимается,
+        // подпись призрака — сжимается.
+        let second = bottom.layout.secondWidth
+        let secondFits = second.map { $0 >= (ownArrival ? AppConfig.carPlayDockEtaWidth : 0) } ?? false
+        let items = CarPlayCameraCue.dock(ownArrival: ownArrival,
                                           hasRoute: env.route.isActive,
                                           hasGhost: env.commuteLive.display != nil,
-                                          fitsSecond: Self.fitsRoute(hudWidth: width))
+                                          fitsSecond: Self.fitsRoute(hudWidth: width) && secondFits)
         return HStack(alignment: .bottom, spacing: 10) {
-            // Плашка улицы (29.F) — по центру свободного места левее дока:
-            // по центру экрана она ложилась на капсулу прибытия.
-            CarStreetSlot(model: street)
-                .frame(maxWidth: .infinity)
+            // Плашка улицы (29.F) — в левом углу (29.11): середина низа —
+            // машине, и улица не шире места левее неё (carDock).
+            CarStreetSlot(model: street, bottom: bottom)
+            Spacer(minLength: 0)
             if items.contains(.arrival) {
                 pill { CarEtaCell() }
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             } else if items.contains(.ghost), let ghost = env.commuteLive.display {
                 // Дорога на работу без маршрута (8.8.3б): прибытие по своим
-                // поездкам — на месте капсулы прибытия маршрута.
-                pill { ghostCell(ghost) }
+                // поездкам — на месте капсулы прибытия маршрута; подпись —
+                // не шире места правее машины.
+                pill { ghostCell(ghost, maxWidth: second.map { CGFloat($0) - 28 - 50 }) }
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             CarSpeedBadge()
         }
         // Левее кнопок карты: HUD уже отступил на безопасную зону и 14 pt,
         // добираем до ширины колонки кнопок и 8 pt воздуха.
-        .padding(.trailing, max(0, buttonInsets.trailing + 8 - safe.trailing - 14))
+        .padding(.trailing, dockTrailingPadding)
         .frame(height: AppConfig.carPlayDockHeight, alignment: .bottom)
+    }
+
+    private var dockTrailingPadding: CGFloat { max(0, buttonInsets.trailing + 8 - safe.trailing - 14) }
+
+    /// Где машина и что рядом с ней влезает: окно — HUD с его полями и
+    /// безопасной зоной, машина — по центру окна (карта под HUD на всё окно).
+    private var bottomRow: CarStreetSlot.Bottom {
+        let window = Double(width + safe.leading + safe.trailing)
+        let leading = Double(safe.leading) + 14
+        let trailing = Double(safe.trailing) + 14 + Double(dockTrailingPadding)
+        let cursorWidth = env.settings.cursorStyle.screenWidth
+        return CarStreetSlot.Bottom(window: window, leading: leading, trailing: trailing, cursorWidth: cursorWidth)
     }
 
     /// Общая подложка капсулы низа: тёмное стекло темы, кромка, тень. Размер —
@@ -174,7 +193,7 @@ struct CarPlayOverlay: View {
 
     /// Призрак: «9:12» крупно, «Работа · +4 мин к обычному» мелко — те же
     /// слова, что на панели поездки телефона (GhostText).
-    private func ghostCell(_ ghost: CommuteLiveService.Display) -> some View {
+    private func ghostCell(_ ghost: CommuteLiveService.Display, maxWidth: CGFloat? = nil) -> some View {
         HStack(spacing: 10) {
             Self.glyphTile(GhostText.symbol(ghost), fill: Theme.quietFill, glyph: Theme.accent)
             VStack(alignment: .leading, spacing: 1) {
@@ -189,7 +208,8 @@ struct CarPlayOverlay: View {
                     .foregroundStyle(GhostText.tint(ghost))
                     .lineLimit(1)
                     .truncationMode(.tail)
-                    .frame(maxWidth: AppConfig.carPlayGhostCaptionMaxWidth, alignment: .leading)
+                    .frame(maxWidth: min(AppConfig.carPlayGhostCaptionMaxWidth, max(0, maxWidth ?? .infinity)),
+                           alignment: .leading)
             }
         }
     }
@@ -237,12 +257,34 @@ struct CarPlayOverlay: View {
 
 }
 
-/// Плашка улицы в доке машины: своя вью — имя читается только здесь.
+/// Плашка улицы в доке машины: своя вью — имя и знак смены лимита у машины
+/// читаются только здесь.
 private struct CarStreetSlot: View {
+    /// Окно и поля низа, точки: от них — место левее машины (CarPlaySurface.carDock).
+    struct Bottom: Equatable {
+        var window, leading, trailing, cursorWidth: Double
+
+        var layout: CarPlaySurface.CarDockLayout { layout(limitBadge: false) }
+
+        func layout(limitBadge: Bool) -> CarPlaySurface.CarDockLayout {
+            CarPlaySurface.carDock(windowWidth: window, hudLeading: leading, dockTrailing: trailing,
+                                   cursorWidth: cursorWidth, limitBadge: limitBadge)
+        }
+    }
+
+    @Environment(AppEnvironment.self) private var env
     let model: CarPlayMapModel?
+    let bottom: Bottom
+
     var body: some View {
-        StreetNamePill(name: model?.streetName, large: true)
-            .padding(.bottom, 6)
+        // Знак «Ограничение 40 через 200 м» стоит левее машины (EngineCarDecor),
+        // под HUD: плашка улицы, пока он есть, уже или уходит.
+        let street = bottom.layout(limitBadge: env.speedLimits.limitAheadCue != nil).streetWidth
+        if let street {
+            StreetNamePill(name: model?.streetName, large: true)
+                .frame(maxWidth: CGFloat(street), alignment: .leading)
+                .padding(.bottom, 6)
+        }
     }
 }
 

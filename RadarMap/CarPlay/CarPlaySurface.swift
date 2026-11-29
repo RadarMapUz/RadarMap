@@ -7,8 +7,9 @@
 //  • Экран машины (`car`) — навигатор: наклон по скорости, жесты шаблона,
 //    дома по настройке, полная частота кадров у камеры и манёвра.
 //  • Плитка главного экрана (`dashboard`) — только взгляд: без жестов, «я»
-//    по своей доле высоты; во «Вождении 3D» — тот же облик, что у машины, с
-//    потолком 45° и упрощением первой на тёплом телефоне (Drive3D.TileLevel).
+//    внизу по центру (tileMeY, 29.11); во «Вождении 3D» — тот же облик, что у
+//    машины, с потолком 52° и упрощением первой на тёплом телефоне
+//    (Drive3D.TileLevel).
 //  • Приборка (`cluster`, 25.H2) — карта под глазами водителя, в окне
 //    кластера рядом со спидометром машины. Она идёт ВТОРОЙ картой на движке
 //    одновременно с экраном машины или плиткой (телефонная карта при
@@ -47,7 +48,7 @@ nonisolated enum CarPlaySurface: Equatable, Sendable {
     }
 
     /// Дома (тумблер «Дома»): на приборке — никогда; на плитке — только во
-    /// «Вождении 3D» (48): там дома низкие (×0,45, ≤ 15 м) и при 45° дорогу не
+    /// «Вождении 3D» (48): там дома низкие (×0,45, ≤ 15 м) и при 52° дорогу не
     /// закрывают; полная высота при 58° закрывала (40J). Тёплый телефон гасит
     /// их видимостью (Drive3D.TileLevel), а не этим флагом: его смена —
     /// перезагрузка стиля.
@@ -60,7 +61,7 @@ nonisolated enum CarPlaySurface: Equatable, Sendable {
     }
 
     /// Потолок наклона: плитка — `carPlayDashboard3DMaxPitch` во «Вождении 3D»
-    /// (48, почему 45° — там же), иначе `carPlayDashboardMaxPitch` (40J);
+    /// (48, почему 52° — там же), иначе `carPlayDashboardMaxPitch` (40J);
     /// остальные — потолок движка.
     func maxPitch(drive3D: Bool) -> Double {
         guard self == .dashboard else { return AppConfig.engineMapPitchDegrees }
@@ -83,10 +84,11 @@ nonisolated enum CarPlaySurface: Equatable, Sendable {
     var attributionOnTop: Bool { self == .dashboard }
 
     /// Незакрытая часть плитки: снизу справа прибор (с 09.11), и камера позади
-    /// или сбоку стоя не должна уходить под него.
-    static func dashboardClear(width: Double, height: Double) -> DriveCamera.Clear {
-        DriveCamera.Clear(bottom: Double(AppConfig.carPlayGaugeKeepReserve) / max(1, height), width: width,
-                          topKeepPoints: DriveCamera.keepMarginPoints)
+    /// или сбоку стоя не должна уходить под него; под прибором — безопасная
+    /// зона плитки.
+    static func dashboardClear(width: Double, height: Double, safeBottom: Double = 0) -> DriveCamera.Clear {
+        DriveCamera.Clear(bottom: (Double(AppConfig.carPlayGaugeKeepReserve) + max(0, safeBottom)) / max(1, height),
+                          width: width, topKeepPoints: DriveCamera.keepMarginPoints)
     }
 
     /// Незакрытая часть экрана машины: сверху бар (безопасная зона), снизу
@@ -99,22 +101,27 @@ nonisolated enum CarPlaySurface: Equatable, Sendable {
                           topKeepPoints: DriveCamera.keepMarginPoints)
     }
 
-    /// Сколько точек снизу окна машины закрыто под «я»: поле HUD и плашка улицы.
+    /// Сколько точек снизу окна машины закрыто: поле HUD и строка плашки улицы
+    /// с доком — по краям; камера позади и сбоку под них не уходит.
     static func carBottomReserve(safeBottom: Double) -> Double {
         max(0, safeBottom) + 12 + AppConfig.carPlayStreetRowPoints
     }
 
     /// Где «я» по высоте окна машины (0 — верх, 1 — низ): доля `share` поля от
-    /// бара до низа, но не ниже строки плашки улицы с запасом на кольцо компаса.
+    /// бара до низа, но низ значка (`cursorHalf` — половина с полями и ростом
+    /// под наклоном) не ниже `carPlayMeBottomGapPoints` над полем HUD. До 29.11
+    /// пол стоял над строкой плашки улицы: она была по центру, теперь — в
+    /// левом углу (carDock), и середина низа — машине.
     static func carMeY(height: Double, safeTop: Double, safeBottom: Double,
-                       share: Double = AppConfig.carPlayMeShare) -> Double {
+                       share: Double = AppConfig.carPlayMeShare,
+                       cursorHalf: Double = CursorStyle.largestHalfHeight) -> Double {
         guard height > 0 else { return AppConfig.mapMeY }
         let top = max(0, safeTop) + 12
         let bottom = height - max(0, safeBottom) - 12
         guard bottom > top else { return AppConfig.mapMeY }
         let wanted = top + (bottom - top) * share
-        let floor = height - carBottomReserve(safeBottom: safeBottom) - AppConfig.carPlayMeClearancePoints
-        // Окно ниже кольца с плашкой: предел поставил бы машину выше середины.
+        let floor = bottom - max(0, cursorHalf) - AppConfig.carPlayMeBottomGapPoints
+        // Совсем низкое окно: предел поставил бы машину выше середины.
         let y = floor > (top + bottom) / 2 ? min(wanted, floor) : wanted
         return y / height
     }
@@ -135,19 +142,12 @@ nonisolated enum CarPlaySurface: Equatable, Sendable {
         return isOnline ? .serverDown(compact: compact) : .noNetwork(compact: compact)
     }
 
-    /// Показать ли название улицы на плитке: узкая — нет, плашка закрыла бы
-    /// дорогу и упёрлась в прибор.
-    static func tileShowsStreet(width: CGFloat, arrivalShown: Bool) -> Bool {
-        width >= (arrivalShown ? AppConfig.carPlayTileStreetWidthWithArrival : AppConfig.carPlayTileStreetWidth)
-    }
-
-    /// «Я» по высоте окна — своя доля; nil — по раскладке экрана машины
-    /// (между баром и доком).
+    /// «Я» по высоте окна — своя доля; nil — по раскладке: экран машины —
+    /// между баром и низом (carMeY), плитка — внизу по центру (tileMeY, 29.11).
     var fixedMeY: Double? {
         switch self {
-        case .car:       nil
-        case .dashboard: AppConfig.carPlayDashboardMeY
-        case .cluster:   AppConfig.carPlayClusterMeY
+        case .car, .dashboard: nil
+        case .cluster:         AppConfig.carPlayClusterMeY
         }
     }
 }

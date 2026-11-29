@@ -3,7 +3,8 @@
 //  RadarMapTests
 //
 //  Плитка главного экрана машины: что на ней показывается и где. Прибор с
-//  09.11 стоит справа внизу, и «держать камеру в кадре» обязан это знать.
+//  09.11 стоит справа внизу, и «держать камеру в кадре» обязан это знать;
+//  машина с 29.11 — внизу по центру, и плашки низа оставляют ей место.
 //
 
 import XCTest
@@ -13,32 +14,49 @@ final class CarPlayTileTests: XCTestCase {
 
     private typealias Cam = DriveCamera
     private let latitude = 41.31
-    private let meY = AppConfig.carPlayDashboardMeY
-    /// Плитки разной формы: узкая высокая, узкая низкая, обычные и широкая.
-    private let tiles: [(w: Double, h: Double)] = [(280, 380), (320, 300), (375, 420), (480, 400)]
+    /// Плитки разной формы: узкая высокая, узкая низкая, обычные, широкая и
+    /// плитка владельца (672×463, снимки 29.11).
+    private let tiles: [(w: Double, h: Double)] = [(280, 380), (320, 300), (375, 420), (480, 400), (672, 463)]
     private let standing = StopView.State(standing: true, maneuverWindow: AppConfig.stopViewManeuverMeters)
 
-    /// Строка центра камеры на плитке, точки сверху.
-    private func row(of keep: Cam.Keep, speedKmh: Double, stop: StopView.State,
-                     clear: Cam.Clear, height: Double) -> Double {
-        let frame = Cam.target(speedKmh: speedKmh, maneuverDistance: nil, pitchAllowed: true,
-                               maxPitch: AppConfig.carPlayDashboard3DMaxPitch, screen: .car, keep: keep,
-                               stop: stop, viewHeight: height, latitude: latitude, clear: clear,
-                               carY: { _ in self.meY })
-        let share = Cam.rowShare(forward: keep.forward, zoom: frame.zoom, pitchDegrees: frame.pitchDegrees,
-                                 viewHeight: height, carY: meY, latitude: latitude)
-        return (0.5 + share) * height
+    /// «Я» на плитке при доле кадра `share` — то же правило, что у карты (tileMeY).
+    private func tileY(_ w: Double, _ h: Double, safeBottom: Double = 0, cursor: CursorStyle = .pickup,
+                       share: Double = AppConfig.carPlayDashboardMeY) -> Double {
+        CarPlaySurface.tileMeY(width: w, height: h, safeLeading: 0, safeTrailing: 0, safeBottom: safeBottom,
+                               cursor: cursor, share: share)
+    }
+
+    private func tileFrame(_ tile: (w: Double, h: Double), keep: Cam.Keep?, speedKmh: Double,
+                           stop: StopView.State = .moving, clear: Cam.Clear? = nil) -> Cam.Frame {
+        Cam.target(speedKmh: speedKmh, maneuverDistance: nil, pitchAllowed: true,
+                   maxPitch: AppConfig.carPlayDashboard3DMaxPitch, screen: .car, keep: keep,
+                   stop: stop, viewHeight: tile.h, latitude: latitude,
+                   clear: clear ?? CarPlaySurface.dashboardClear(width: tile.w, height: tile.h),
+                   carY: { self.tileY(tile.w, tile.h, share: $0) })
+    }
+
+    /// Строка центра точки `forward` метров впереди машины на плитке, точки сверху.
+    private func row(forward: Double, frame: Cam.Frame, tile: (w: Double, h: Double)) -> Double {
+        let share = Cam.rowShare(forward: forward, zoom: frame.zoom, pitchDegrees: frame.pitchDegrees,
+                                 viewHeight: tile.h, carY: tileY(tile.w, tile.h, share: frame.carShare),
+                                 latitude: latitude)
+        return (0.5 + share) * tile.h
     }
 
     /// Верхняя кромка прибора (отступ 10, высота до 49 — стенд на ImageRenderer).
     private func gaugeTop(_ height: Double) -> Double { height - 59 }
 
-    func testCameraBehindWhileStandingStaysAboveTheGauge() {
+    /// Без курса (карта держит поворот, которого мы не знаем) камера рядом
+    /// может быть и позади: машина поднимается на прежнюю долю, и камера
+    /// позади стоя встаёт над прибором, как до 29.11.
+    func testCameraWithoutCourseStaysAboveTheGauge() {
         for tile in tiles {
-            let clear = CarPlaySurface.dashboardClear(width: tile.w, height: tile.h)
-            for keep in [Cam.Keep(forward: -40, right: 0), Cam.Keep(forward: -20, right: 4)] {
-                XCTAssertLessThanOrEqual(row(of: keep, speedKmh: 0, stop: standing, clear: clear, height: tile.h),
-                                         gaugeTop(tile.h), "\(tile), \(keep)")
+            for distance in [20.0, 40] {
+                let keep = Cam.Keep(forward: distance, right: 0, anyDirection: true)
+                let frame = tileFrame(tile, keep: keep, speedKmh: 0, stop: standing)
+                XCTAssertEqual(frame.carShare, AppConfig.carPlayNoCourseMeShare, "\(tile)")
+                XCTAssertLessThanOrEqual(row(forward: -distance, frame: frame, tile: tile), gaugeTop(tile.h),
+                                         "\(tile), позади \(distance) м")
             }
         }
     }
@@ -46,9 +64,47 @@ final class CarPlayTileTests: XCTestCase {
     /// Без запаса камера в 40 м позади вставала под прибор: это и есть дефект.
     func testWithoutTheReserveTheCameraWouldBeUnderTheGauge() {
         let tile = (w: 320.0, h: 300.0)
-        let y = row(of: Cam.Keep(forward: -40, right: 0), speedKmh: 0, stop: standing,
-                    clear: Cam.Clear(width: tile.w), height: tile.h)
-        XCTAssertGreaterThan(y, gaugeTop(tile.h))
+        let keep = Cam.Keep(forward: 40, right: 0, anyDirection: true)
+        let frame = tileFrame(tile, keep: keep, speedKmh: 0, stop: standing, clear: Cam.Clear(width: tile.w))
+        XCTAssertGreaterThan(row(forward: -40, frame: frame, tile: tile), gaugeTop(tile.h))
+    }
+
+    /// Курс известен, камера позади: при машине внизу позади видно десятки
+    /// метров, и ради неё кадр отъезжал до района. Масштаб — как без неё.
+    func testCameraBehindDoesNotZoomOutTheTile() {
+        for tile in tiles where !CarPlaySurface.tileLayout(width: tile.w, height: tile.h).carAboveGauge {
+            for (kmh, stop) in [(0.0, standing), (3.0, standing), (40.0, StopView.State.moving)] {
+                for keep in [Cam.Keep(forward: -40, right: 0), Cam.Keep(forward: -20, right: 4),
+                             Cam.Keep(forward: -120, right: 30)] {
+                    let kept = tileFrame(tile, keep: keep, speedKmh: kmh, stop: stop)
+                    let free = tileFrame(tile, keep: nil, speedKmh: kmh, stop: stop)
+                    XCTAssertGreaterThanOrEqual(kept.zoom, free.zoom - 1e-9, "\(tile), \(kmh) км/ч, \(keep)")
+                    XCTAssertEqual(kept.carShare, AppConfig.carPlayDashboardMeY, "машина остаётся внизу")
+                }
+            }
+        }
+    }
+
+    /// Узкая плитка: машина над прибором, позади место есть — камера позади
+    /// стоя держится, как до 29.11, и встаёт над прибором.
+    func testNarrowTileStillKeepsTheCameraBehindAboveTheGauge() {
+        for tile in tiles where CarPlaySurface.tileLayout(width: tile.w, height: tile.h).carAboveGauge {
+            for keep in [Cam.Keep(forward: -40, right: 0), Cam.Keep(forward: -20, right: 4)] {
+                let frame = tileFrame(tile, keep: keep, speedKmh: 0, stop: standing)
+                XCTAssertLessThanOrEqual(row(forward: keep.forward, frame: frame, tile: tile), gaugeTop(tile.h),
+                                         "\(tile), \(keep)")
+            }
+        }
+    }
+
+    /// Сбоку стоя камера по-прежнему держится («136 м до камеры», 12.10):
+    /// правило «позади» её не трогает.
+    func testCameraBesideWhileStandingIsStillKept() {
+        for tile in tiles {
+            let kept = tileFrame(tile, keep: Cam.Keep(forward: -2, right: 136), speedKmh: 0, stop: standing)
+            let free = tileFrame(tile, keep: nil, speedKmh: 0, stop: standing)
+            XCTAssertLessThan(kept.zoom, free.zoom, "\(tile)")
+        }
     }
 
     func testCameraAheadDoesNotPayForTheGauge() {
@@ -57,7 +113,7 @@ final class CarPlayTileTests: XCTestCase {
                 let frame = { (clear: Cam.Clear) in
                     Cam.target(speedKmh: kmh, maneuverDistance: nil, pitchAllowed: true, maxPitch: 45,
                                screen: .car, keep: keep, viewHeight: tile.h, latitude: self.latitude,
-                               clear: clear, carY: { _ in self.meY })
+                               clear: clear, carY: { self.tileY(tile.w, tile.h, share: $0) })
                 }
                 XCTAssertEqual(frame(CarPlaySurface.dashboardClear(width: tile.w, height: tile.h)),
                                frame(Cam.Clear(width: tile.w, topKeepPoints: Cam.keepMarginPoints)), "\(tile)")
@@ -65,11 +121,127 @@ final class CarPlayTileTests: XCTestCase {
         }
     }
 
-    func testCarStaysAboveTheGauge() {
-        // Значок «я» — до 44 точек; 22 ниже своей строки.
-        for tile in tiles {
-            XCTAssertLessThanOrEqual(tile.h * meY + 22, gaugeTop(tile.h), "\(tile)")
+    /// Прямоугольник значка «я» на плитке, точки: по центру ширины, на tileMeY.
+    private func carRect(_ w: Double, _ h: Double, safeBottom: Double, cursor: CursorStyle) -> CGRect {
+        let y = tileY(w, h, safeBottom: safeBottom, cursor: cursor) * h
+        return CGRect(x: w / 2 - cursor.screenWidth / 2, y: y - cursor.screenHalfHeight,
+                      width: cursor.screenWidth, height: cursor.screenHalfHeight * 2)
+    }
+
+    /// Машина внизу (Р1): на любой плитке значок не под прибором и не под
+    /// улицей — ни по горизонтали, ни по вертикали, — и не ниже безопасной зоны.
+    func testCarIsNeverUnderThePlates() {
+        let shapes = tiles + stride(from: 280.0, through: 700, by: 20).flatMap { w in
+            [300.0, 380, 463].map { (w: w, h: $0) }
         }
+        for tile in shapes {
+            for safeBottom in [0.0, 40] {
+                for cursor in CursorStyle.allCases {
+                    let layout = CarPlaySurface.tileLayout(width: tile.w, height: tile.h, safeBottom: safeBottom,
+                                                           cursorWidth: cursor.screenWidth)
+                    let car = carRect(tile.w, tile.h, safeBottom: safeBottom, cursor: cursor)
+                    let name = "\(tile), низ \(safeBottom), \(cursor)"
+                    XCTAssertLessThanOrEqual(car.maxY, tile.h - safeBottom - AppConfig.carPlayMeBottomGapPoints + 1e-6,
+                                             name)
+                    let inset = AppConfig.carPlayGaugeInset
+                    let gaugeWidth = CarPlaySurface.tileGauge(room: layout.gaugeRoom, extra: false).width
+                    let gauge = CGRect(x: tile.w - inset - min(gaugeWidth, layout.gaugeRoom), y: layout.gaugeTop,
+                                       width: min(gaugeWidth, layout.gaugeRoom), height: AppConfig.carPlayGaugeHeight)
+                    XCTAssertFalse(car.intersects(gauge), "прибор: \(name)")
+                    if let street = layout.streetWidth {
+                        let pill = CGRect(x: inset, y: layout.gaugeTop, width: street,
+                                          height: AppConfig.carPlayGaugeHeight)
+                        XCTAssertFalse(car.intersects(pill), "улица: \(name)")
+                        XCTAssertFalse(pill.intersects(gauge), "улица и прибор: \(name)")
+                    }
+                    if !layout.carAboveGauge {
+                        XCTAssertGreaterThanOrEqual(gauge.minX - car.maxX, AppConfig.carPlayMeSideGapPoints - 1e-6, name)
+                    }
+                }
+            }
+        }
+    }
+
+    /// Плитка владельца и обычная — машина на 0,86–0,90 высоты, как у Яндекса (0,91).
+    func testCarSitsLowOnTheOwnersTile() {
+        for tile in [(w: 672.0, h: 463.0), (w: 480, h: 400), (w: 375, h: 420)] {
+            for cursor in CursorStyle.allCases {
+                let y = tileY(tile.w, tile.h, cursor: cursor)
+                XCTAssertTrue((0.86...0.90).contains(y), "\(tile), \(cursor): \(y)")
+            }
+        }
+        // Системная полоса прибытия, если она в безопасной зоне, — машина над ней.
+        let y = tileY(672, 463, safeBottom: 40) * 463
+        XCTAssertLessThanOrEqual(y + CursorStyle.pickup.screenHalfHeight, 463 - 40 - AppConfig.carPlayMeBottomGapPoints)
+    }
+
+    /// Не хватает места — сначала уходит улица, затем прибор сжимается до
+    /// «скорость + знак», и только на самой узкой машина встаёт над прибором.
+    func testPlatesGiveWayInOrder() {
+        let owner = CarPlaySurface.tileLayout(width: 672, height: 463)
+        XCTAssertNotNil(owner.streetWidth)
+        XCTAssertEqual(CarPlaySurface.tileGauge(room: owner.gaugeRoom, extra: false), .full, "скорость, знак, камера")
+        XCTAssertFalse(owner.carAboveGauge)
+        let medium = CarPlaySurface.tileLayout(width: 480, height: 400)
+        XCTAssertEqual(CarPlaySurface.tileGauge(room: medium.gaugeRoom, extra: false), .compact)
+        XCTAssertFalse(medium.carAboveGauge)
+        let narrow = CarPlaySurface.tileLayout(width: 320, height: 300)
+        XCTAssertNil(narrow.streetWidth)
+        XCTAssertTrue(narrow.carAboveGauge)
+        XCTAssertLessThan(tileY(320, 300), AppConfig.carPlayDashboardMeY, "машина над прибором")
+    }
+
+    /// Р2: при ведении в приборе нет времени в пути — подпись только без маршрута и при месте.
+    func testGaugeExtraOnlyWithRoom() {
+        XCTAssertEqual(CarPlaySurface.tileGauge(room: 400, extra: true), .wide)
+        XCTAssertEqual(CarPlaySurface.tileGauge(room: 400, extra: false), .full)
+        XCTAssertEqual(CarPlaySurface.tileGauge(room: 288, extra: true), .full)
+        XCTAssertEqual(CarPlaySurface.tileGauge(room: 150, extra: true), .compact)
+    }
+
+    /// Наклон плитки (1.6): на 50 км/ч не меньше 45°, во «Вождении 3D» — 52°.
+    func testTilePitchAt50() {
+        for maxPitch in [CarPlaySurface.dashboard.maxPitch(drive3D: false),
+                         CarPlaySurface.dashboard.maxPitch(drive3D: true)] {
+            let frame = Cam.target(speedKmh: 50, maneuverDistance: nil, pitchAllowed: true, maxPitch: maxPitch,
+                                   screen: .car, viewHeight: 463, latitude: latitude,
+                                   clear: CarPlaySurface.dashboardClear(width: 672, height: 463),
+                                   carY: { self.tileY(672, 463, share: $0) })
+            XCTAssertGreaterThanOrEqual(frame.pitchDegrees, 45)
+        }
+        XCTAssertEqual(CarPlaySurface.dashboard.maxPitch(drive3D: true), 52)
+        let hot = Cam.profile(speedKmh: 50, pitchAllowed: CarPlaySurface.dashboard.pitchAllowed(performance: .reduced),
+                              maxPitch: 52, screen: .car)
+        XCTAssertEqual(hot.pitchDegrees, 0, "горячий телефон — плоско")
+    }
+
+    /// Плитка владельца на 50 км/ч: впереди не меньше 400 м (до 29.11 — 347).
+    func testOwnersTileSeesFarAhead() {
+        let frame = tileFrame((672, 463), keep: nil, speedKmh: 50)
+        let ahead = Cam.visibleAhead(zoom: frame.zoom, pitchDegrees: frame.pitchDegrees, viewHeight: 463,
+                                     carY: tileY(672, 463, share: frame.carShare), latitude: latitude)
+        XCTAssertGreaterThanOrEqual(ahead, 400)
+    }
+
+    /// Курс появился — машина плавно уходит вниз, а не прыгает (τ 2 с).
+    func testCarGlidesDownWhenTheCourseArrives() {
+        let tile = (w: 672.0, h: 463.0)
+        let t0 = Date(timeIntervalSince1970: 1_000)
+        var smoother = Cam.Smoother()
+        let noCourse = tileFrame(tile, keep: Cam.Keep(forward: 40, right: 0, anyDirection: true), speedKmh: 0,
+                                 stop: standing)
+        _ = smoother.step(toward: noCourse, at: t0)
+        let course = tileFrame(tile, keep: Cam.Keep(forward: 40, right: 0), speedKmh: 0, stop: standing)
+        XCTAssertEqual(course.carShare, AppConfig.carPlayDashboardMeY)
+        var last = noCourse.carShare
+        for second in 1...12 {
+            let share = smoother.step(toward: course, at: t0.addingTimeInterval(Double(second) * 0.5)).carShare
+            XCTAssertGreaterThanOrEqual(share, last - 1e-9, "вниз, без отскока")
+            XCTAssertLessThanOrEqual(share - last, 0.08, "без прыжка за полсекунды")
+            last = share
+        }
+        XCTAssertEqual(smoother.step(toward: course, at: t0.addingTimeInterval(20)).carShare,
+                       AppConfig.carPlayDashboardMeY, accuracy: 0.005)
     }
 
     func testNoSignalReplacesTheFrozenDistance() {
@@ -89,11 +261,13 @@ final class CarPlayTileTests: XCTestCase {
     }
 
     func testStreetOnlyOnAWideTile() {
-        XCTAssertFalse(CarPlaySurface.tileShowsStreet(width: 280, arrivalShown: false))
-        XCTAssertFalse(CarPlaySurface.tileShowsStreet(width: 375, arrivalShown: false))
-        XCTAssertTrue(CarPlaySurface.tileShowsStreet(width: 480, arrivalShown: false))
-        XCTAssertFalse(CarPlaySurface.tileShowsStreet(width: 480, arrivalShown: true), "прибор с прибытием шире")
-        XCTAssertTrue(CarPlaySurface.tileShowsStreet(width: 640, arrivalShown: true))
+        func street(_ w: Double) -> Double? { CarPlaySurface.tileLayout(width: w, height: 400).streetWidth }
+        XCTAssertNil(street(280))
+        XCTAssertNil(street(375))
+        XCTAssertNotNil(street(480))
+        XCTAssertNotNil(street(672))
+        // Улица не шире места левее машины.
+        XCTAssertLessThanOrEqual(street(672) ?? 0, 336 - CursorStyle.largestWidth / 2 - 12 - 10 + 1e-9)
     }
 
     func testArrivalNeedsRoomForItsLongestText() {
@@ -175,18 +349,21 @@ final class CarPlayTileTests: XCTestCase {
                           clear: CarPlaySurface.carClear(width: width, height: height, safeTop: top, safeBottom: 0,
                                                          side: 60),
                           maxPitch: AppConfig.engineMapPitchDegrees,
-                          carY: { share in (top + 12 + (height - top - 24) * share) / height })
+                          carY: { share in CarPlaySurface.carMeY(height: height, safeTop: top, safeBottom: 0,
+                                                                 share: share) })
     }
 
     private func tileScreen(_ width: Double, _ height: Double) -> KeepScreen {
         KeepScreen(name: "плитка \(Int(width))×\(Int(height))", height: height,
                    clear: CarPlaySurface.dashboardClear(width: width, height: height),
-                   maxPitch: AppConfig.carPlayDashboard3DMaxPitch, carY: { [meY] _ in meY })
+                   maxPitch: AppConfig.carPlayDashboard3DMaxPitch,
+                   carY: { share in self.tileY(width, height, share: share) })
     }
 
     private var keepScreens: [KeepScreen] {
         [carScreen(800, 480), carScreen(940, 471), carScreen(1000, 382),
-         tileScreen(280, 380), tileScreen(375, 420), tileScreen(480, 400), tileScreen(320, 300)]
+         tileScreen(280, 380), tileScreen(375, 420), tileScreen(480, 400), tileScreen(320, 300),
+         tileScreen(672, 463)]
     }
 
     private func keepFrame(_ s: KeepScreen, kmh: Double, forward: Double, turn: Double? = nil,
@@ -253,7 +430,8 @@ final class CarPlayTileTests: XCTestCase {
                     }
                     previous = f.zoom
                     let before = keepFrame(s, kmh: kmh, forward: forward, margin: false)
-                    XCTAssertLessThanOrEqual(before.zoom - f.zoom, 0.3, "запас стоит доли уровня: \(s.name)")
+                    // 0,35, а не 0,3: узкая низкая плитка при 52° (29.11) — 0,32.
+                    XCTAssertLessThanOrEqual(before.zoom - f.zoom, 0.35, "запас стоит доли уровня: \(s.name)")
                 }
             }
         }
@@ -273,6 +451,82 @@ final class CarPlayTileTests: XCTestCase {
                 }
             }
         }
+    }
+
+    // MARK: - Низ экрана машины (29.11)
+
+    /// Окна CarPlay и левый край HUD: без навигации и с системными
+    /// карточками слева (в навигации безопасная зона начинается за ними).
+    private let carWindows: [Double] = [800, 940, 1015, 1280, 1920]
+
+    /// Улица — в левом углу, док — правее машины: середина низа свободна,
+    /// между плашками и значком не меньше 12 pt.
+    func testCarScreenBottomLeavesTheMiddleToTheCar() {
+        for window in carWindows {
+            for leading in [14.0, 260] {
+                for limitBadge in [false, true] {
+                    let trailing = 68.0
+                    let dock = CarPlaySurface.carDock(windowWidth: window, hudLeading: leading,
+                                                      dockTrailing: trailing, limitBadge: limitBadge)
+                    let half = CursorStyle.largestWidth / 2
+                    let name = "\(window), слева \(leading), знак \(limitBadge)"
+                    XCTAssertTrue(dock.speedFits, name)
+                    if let street = dock.streetWidth {
+                        XCTAssertLessThanOrEqual(leading + street, window / 2 - half - 12 + 1e-9, name)
+                        XCTAssertGreaterThanOrEqual(street, AppConfig.carPlayStreetMinWidth)
+                        if limitBadge {
+                            let badgeLeft = window / 2 - Double(AppConfig.limitBadgeGapPoints)
+                                - AppConfig.carPlayLimitBadgeWidth
+                            XCTAssertLessThanOrEqual(leading + street, badgeLeft, "знак лимита открыт: \(name)")
+                        }
+                    }
+                    if let second = dock.secondWidth {
+                        let left = window - trailing - AppConfig.carPlaySpeedBadgeWidth - 10 - second
+                        XCTAssertGreaterThanOrEqual(left, window / 2 + half + 12 - 1e-9, name)
+                    }
+                }
+            }
+        }
+        // Обычный экран без навигации — улица есть; с карточками слева на 800 — уходит.
+        XCTAssertNotNil(CarPlaySurface.carDock(windowWidth: 800, hudLeading: 14, dockTrailing: 68).streetWidth)
+        XCTAssertNil(CarPlaySurface.carDock(windowWidth: 800, hudLeading: 260, dockTrailing: 68).streetWidth)
+    }
+
+    /// Машина на экране машины — на 0,86–0,90 высоты, значок над полем HUD.
+    func testCarScreenCarSitsLow() {
+        for h in [480.0, 471, 382] {
+            for cursor in CursorStyle.allCases {
+                let y = CarPlaySurface.carMeY(height: h, safeTop: 50, safeBottom: 0,
+                                              cursorHalf: cursor.screenHalfHeight)
+                // Низкий экран 382 pt — 0,86 с округлением: низ значка упирается в поле HUD.
+                XCTAssertTrue(((h < 400 ? 0.855 : 0.86)...0.90).contains(y), "\(h), \(cursor): \(y)")
+                XCTAssertLessThanOrEqual(y * h + cursor.screenHalfHeight,
+                                         h - 12 - AppConfig.carPlayMeBottomGapPoints + 1e-6)
+            }
+        }
+    }
+
+    /// Курс известен, камера позади — экран машины тоже не отъезжает ради неё.
+    func testCameraBehindDoesNotZoomOutTheCarScreen() {
+        for s in keepScreens.prefix(3) {
+            for (kmh, stop) in [(0.0, standing), (40.0, StopView.State.moving)] {
+                for keep in [Cam.Keep(forward: -40, right: 0), Cam.Keep(forward: -120, right: 30)] {
+                    func frame(_ keep: Cam.Keep?) -> Cam.Frame {
+                        Cam.target(speedKmh: kmh, maneuverDistance: nil, pitchAllowed: true, maxPitch: s.maxPitch,
+                                   screen: .car, keep: keep, stop: stop, viewHeight: s.height, latitude: latitude,
+                                   clear: s.clear, carY: s.carY)
+                    }
+                    XCTAssertGreaterThanOrEqual(frame(keep).zoom, frame(nil).zoom - 1e-9, "\(s.name), \(kmh) км/ч")
+                }
+            }
+        }
+    }
+
+    /// Значок «я» на экране: с полями и ростом под наклоном.
+    func testCursorScreenSize() {
+        XCTAssertEqual(CursorStyle.pickup.screenHalfHeight, 30 * (1 + AppConfig.engineCursorPitchGrow), accuracy: 1e-9)
+        XCTAssertEqual(CursorStyle.arrow.screenWidth, 46 * (1 + AppConfig.engineCursorPitchGrow), accuracy: 1e-9)
+        XCTAssertEqual(CursorStyle.largestHalfHeight, CursorStyle.pickup.screenHalfHeight, accuracy: 1e-9)
     }
 
     /// Телефон и приборка не меняются: запас в точках включают только

@@ -87,10 +87,12 @@ struct CarPlayEngineLayer: View {
                              familiar: env.location.familiarCameraIDs, from: me, bearing: bearing)
         }
         let width = Double(size.width + safe.leading + safe.trailing)
+        let cursor = env.settings.cursorStyle
         // Верх окна машины — бар с кнопками, низ под «я» — плашка улицы, справа — кнопки карты и док.
         // Приборка: края окна кластера закрывают стрелки приборов машины —
         // это его safe area; камера впереди держится внутри неё.
-        let clear = surface == .dashboard ? CarPlaySurface.dashboardClear(width: width, height: height)
+        let clear = surface == .dashboard
+            ? CarPlaySurface.dashboardClear(width: width, height: height, safeBottom: Double(safe.bottom))
             : surface == .cluster
             ? DriveCamera.Clear(top: Double(safe.top) / max(1, height),
                                 bottom: Double(safe.bottom) / max(1, height),
@@ -138,7 +140,7 @@ struct CarPlayEngineLayer: View {
             stop: stop.state, jamEnd: inputs.jamEnd,
             alsoKeep: inputs.alsoKeep,
             viewHeight: height, latitude: me.latitude, clear: clear,
-            carY: { surface.fixedMeY ?? Self.meY(size: size, safe: safe, share: $0) })
+            carY: { Self.meY(surface: surface, size: size, safe: safe, cursor: cursor, share: $0) })
         let frame = model.cameraSmoother.step(toward: target, at: now)
         #if DEBUG
         DriveFrameLog.note(surface.healthTag, stop: stop.state, maneuver: maneuverDistance, keep: keep,
@@ -155,7 +157,7 @@ struct CarPlayEngineLayer: View {
             // «+/−» сдвигают масштаб на ступень за нажатие поверх динамики.
             spanMeters: DriveCamera.span(zoom: frame.zoom + model.zoomBias, viewHeight: height,
                                          latitude: me.latitude),
-            anchorY: surface.fixedMeY ?? Self.meY(size: size, safe: safe, share: frame.carShare),
+            anchorY: Self.meY(surface: surface, size: size, safe: safe, cursor: cursor, share: frame.carShare),
             pitchDegrees: frame.pitchDegrees,
             daylight: model.isDaylight,
             houses: surface.houses(setting: env.settings.mapHouses, drive3D: drive3D != nil),
@@ -250,9 +252,13 @@ struct CarPlayEngineLayer: View {
             // Значок и камера — по оценке «где машина сейчас» (MarkerPredictor).
             markerMotion: env.location.markerMotion,
             // Плашка улицы и крупные подписи (29.F) — на карте машины и на
-            // широкой плитке; узкой плитке и приборке она закрыла бы дорогу.
+            // плитке, где улице есть место левее машины (tileLayout);
+            // узкой плитке и приборке она закрыла бы дорогу.
             onStreetName: surface == .car
-                || (surface == .dashboard && CarPlaySurface.tileShowsStreet(width: width, arrivalShown: false))
+                || (surface == .dashboard
+                    && CarPlaySurface.tileLayout(width: width, height: height, safeLeading: Double(safe.leading),
+                                                 safeTrailing: Double(safe.trailing), safeBottom: Double(safe.bottom),
+                                                 cursorWidth: cursor.screenWidth).streetWidth != nil)
                 ? { model.streetName = $0 } : nil,
             // Крупнее телефона и свой стиль (40J, CarMapStyle) — экран машины
             // и плитка; приборка — как карта поездки.
@@ -281,11 +287,21 @@ struct CarPlayEngineLayer: View {
             .padding(.vertical, 4)
     }
 
-    /// Где «я» по высоте всего окна — CarPlaySurface.carMeY: окно на всю
-    /// высоту, доля считается от полной высоты с safe area.
-    static func meY(size: CGSize, safe: EdgeInsets, share: Double = AppConfig.carPlayMeShare) -> Double {
-        CarPlaySurface.carMeY(height: Double(size.height + safe.top + safe.bottom), safeTop: Double(safe.top),
-                              safeBottom: Double(safe.bottom), share: share)
+    /// Где «я» по высоте всего окна: приборка — своя доля; экран машины —
+    /// CarPlaySurface.carMeY, плитка — tileMeY (29.11, низ по центру). Окно на
+    /// всю высоту, доля считается от полной высоты с safe area; `share` —
+    /// доля кадра (DriveCamera.Frame.carShare).
+    static func meY(surface: CarPlaySurface, size: CGSize, safe: EdgeInsets, cursor: CursorStyle,
+                    share: Double) -> Double {
+        if let fixed = surface.fixedMeY { return fixed }
+        let height = Double(size.height + safe.top + safe.bottom)
+        if surface == .dashboard {
+            return CarPlaySurface.tileMeY(width: Double(size.width + safe.leading + safe.trailing), height: height,
+                                          safeLeading: Double(safe.leading), safeTrailing: Double(safe.trailing),
+                                          safeBottom: Double(safe.bottom), cursor: cursor, share: share)
+        }
+        return CarPlaySurface.carMeY(height: height, safeTop: Double(safe.top), safeBottom: Double(safe.bottom),
+                                     share: share, cursorHalf: cursor.screenHalfHeight)
     }
 }
 #endif

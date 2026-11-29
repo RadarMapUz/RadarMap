@@ -711,7 +711,7 @@ extension PaletteTests {
     /// Асфальт классов (магистраль, проспект) и разметка «Вождения 3D» —
     /// копия make_style D3_* (test_palette_check сверяет её с генератором).
     private func drive3DSurface(daylight: Bool) -> (asphalt: [UInt32], paint: UInt32) {
-        daylight ? ([0x7E8895, 0x848E9B], 0xFFFFFF) : ([0x3B4049, 0x363D48], 0xCBD1D9)
+        daylight ? ([0x7E8895, 0x848E9B], 0xFFFFFF) : ([0x454B55, 0x3F4754], 0xB4BBC5)
     }
 
     /// Разметка лежит поверх ленты и читается на ней ≥ 3:1 — и ночью (в 42

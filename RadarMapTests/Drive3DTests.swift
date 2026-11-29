@@ -438,6 +438,16 @@ final class Drive3DTests: XCTestCase {
         XCTAssertLessThanOrEqual(tile.cuts, 62)
     }
 
+    /// Машина в 3D кладёт поверх разницы 3D свой пунктир полос, телефон — нет
+    /// (план 29.11, 7.1: у владельца 3D включено, и в машине рябило именно оно).
+    func testCarLanesGoOverThe3DDifferenceOnlyInTheCar() throws {
+        XCTAssertEqual(Drive3D.resources(daylight: true, car: true), ["map_drive3d_light", Drive3D.carLanesResource])
+        XCTAssertEqual(Drive3D.resources(daylight: false, car: false), ["map_drive3d_dark"])
+        let overrides = try DriveAsphalt.overrides(from: try bundled(Drive3D.carLanesResource))
+        XCTAssertTrue(overrides.contains { $0.layer == "radar-markings" && $0.key == "lineDashPattern" })
+        XCTAssertTrue(overrides.allSatisfy { ["lineOpacity", "lineWidth", "lineDashPattern"].contains($0.key) })
+    }
+
     /// Разница в бандле — только известные свойства (иначе KVC уронил бы
     /// приложение) и свет без чужих ключей.
     func testBundledDifferencesParse() throws {

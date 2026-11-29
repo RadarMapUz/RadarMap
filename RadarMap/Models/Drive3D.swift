@@ -57,6 +57,16 @@ nonisolated enum Drive3D {
         daylight ? "map_drive3d_light" : "map_drive3d_dark"
     }
 
+    /// Пунктир полос машины поверх разницы 3D (make_style CAR_LANE_FILE,
+    /// план 29.11, 7.1): порог 16,4, штрих [4,10], 0,6 px на 16-м.
+    static let carLanesResource = "map_car_lanes"
+
+    /// Разницы стиля в 3D по порядку наложения: экран машины и плитка — 3D и
+    /// поверх неё разметка машины; телефон — только 3D, пунктир телефонный.
+    static func resources(daylight: Bool, car: Bool) -> [String] {
+        car ? [resource(daylight: daylight), carLanesResource] : [resource(daylight: daylight)]
+    }
+
     /// Поверхность режима для настройки, поездки и экрана: телефон — только в
     /// поездке, машина и плитка — всегда (машина подключена — едем),
     /// приборка — нет.

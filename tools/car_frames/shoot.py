@@ -11,23 +11,30 @@
 матрицы «поверхность × размер × тема × сцена»: запуск с `-carplayPreview
 [-carplayDashboard] -carplaySize WxH -mapAppearance light|dark -carScene <сцена>
 -logDriveFrame`, ожидание `--settle` секунд, `simctl io screenshot`, строки
-«КАДР» из `log stream`. Итог в <out>:
+«КАДР» из `log show` за время кадра. Перед кадром — чистый старт: из контейнера
+убираются слепок поездки и история (иначе прошлая сцена восстановится и
+склеится с новой поездкой). Итог в <out>:
 
     frames/<поверхность>_<WxH>/<тема>_<сцена>.png   кадр в размере экрана машины
     lines.txt                                        все строки «КАДР»
     sheet.png                                        лист кадров
     compare.png                                      было / стало (с --reference)
 
-и вывод check.py — код выхода скрипта тоже его.
+и вывод check.py. Код выхода 1 — нарушение check.py или кадр без строк «КАДР».
 """
 import argparse
 import datetime
+import glob
 import os
 import plistlib
 import shlex
+import shutil
 import subprocess
 import sys
 import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import check  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
@@ -39,6 +46,19 @@ SCENES = ("stand", "city30", "city50", "road90", "alert", "turn", "noRoute", "yi
 # Эталон для docs/car_frames: половина размера, 256 цветов — до 15 МБ на выпуск.
 REFERENCE_SCALE = 0.5
 REFERENCE_COLORS = 256
+# Строки «КАДР» — уровень notice, он сохраняется и виден `log show`.
+LOG_PREDICATE = 'subsystem == "uz.radarmap.ios" AND category == "location"'
+# Запас окна журнала вокруг кадра, с: часы журнала и наши — одни, но запись в
+# журнал не мгновенна.
+LOG_MARGIN_SECONDS = 3
+SIMCTL_TIMEOUT_SECONDS = 180
+# Слепок поездки (TripStats.newCheckpointURL) и история (TripStore) в Documents:
+# убитая на снимке поездка восстановилась бы записью истории, и следующая сцена
+# склеилась бы с ней (resumePreviousTripIfMerged).
+TRIP_FILES = ("trip_inflight*.json", "trips.json", "trips")
+SURFACE_WORD = {"tile": "плитка", "car": "машина"}
+THEME_WORD = {"day": "день", "night": "ночь"}
+LOG_TIME = "%Y-%m-%d %H:%M:%S"
 
 
 def size_of(text):
@@ -76,25 +96,35 @@ class Runner:
     def __init__(self, udid, dry):
         self.udid = udid
         self.dry = dry
+        self.container = None
 
-    def simctl(self, *args, check=True):
+    def run(self, command, timeout):
+        """Один вызов процесса — (код, stdout, stderr); переопределяют тесты."""
+        result = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
+        return result.returncode, result.stdout, result.stderr
+
+    def simctl(self, *args, check=True, timeout=SIMCTL_TIMEOUT_SECONDS):
         command = ["xcrun", "simctl", *args]
         if self.dry:
             print("  $", shlex.join(command))
             return ""
-        result = subprocess.run(command, capture_output=True, text=True)
-        if check and result.returncode != 0:
-            raise SystemExit(f"simctl {' '.join(args)}: {result.stderr.strip()}")
-        return result.stdout
+        try:
+            code, stdout, stderr = self.run(command, timeout)
+        except subprocess.TimeoutExpired:
+            raise SystemExit(f"simctl {' '.join(args)}: не ответил за {timeout:g} с")
+        if check and code != 0:
+            raise SystemExit(f"simctl {' '.join(args)}: {stderr.strip()}")
+        return stdout
 
-    def log_stream(self, path):
-        command = ["xcrun", "simctl", "spawn", self.udid, "log", "stream", "--level", "info", "--style", "compact",
-                   "--predicate", 'subsystem == "uz.radarmap.ios" AND category == "location"']
-        if self.dry:
-            print("  $", shlex.join(command), ">", path, "&")
-            return None
-        with open(path, "w", encoding="utf-8") as handle:
-            return subprocess.Popen(command, stdout=handle, stderr=subprocess.DEVNULL)
+    def frame_lines(self, start, end):
+        """Строки «КАДР» журнала симулятора за [start, end]."""
+        stdout = self.simctl("spawn", self.udid, "log", "show", "--style", "compact",
+                             "--start", start.strftime(LOG_TIME), "--end", end.strftime(LOG_TIME),
+                             "--predicate", LOG_PREDICATE)
+        return [line for line in stdout.splitlines() if "КАДР " in line]
+
+    def now(self):
+        return datetime.datetime.now()
 
     def wait(self, seconds):
         if self.dry:
@@ -111,11 +141,15 @@ def prepare(runner, app):
     # Позицию даёт сцена (CarSceneDebug); позиция симулятора спорила бы с ней.
     runner.simctl("location", runner.udid, "clear", check=False)
     runner.simctl("terminate", runner.udid, BUNDLE, check=False)
+    # Ключ — Storage.Key.hasCompletedOnboarding (@AppStorage в RootView).
+    runner.simctl("spawn", runner.udid, "defaults", "write", BUNDLE, "hasCompletedOnboarding", "-bool", "true")
     if runner.dry:
-        print("  # онбординг: hasCompletedOnboarding=true в Library/Preferences/uz.radarmap.ios.plist контейнера")
+        print("  # и тот же ключ в Library/Preferences/uz.radarmap.ios.plist контейнера")
         return
-    data = runner.simctl("get_app_container", runner.udid, BUNDLE, "data").strip()
-    folder = os.path.join(data, "Library", "Preferences")
+    runner.container = runner.simctl("get_app_container", runner.udid, BUNDLE, "data").strip()
+    # 20.10: `spawn defaults write` на симуляторе писал мимо контейнера
+    # приложения — ключ ставим и в его plist (приложение остановлено).
+    folder = os.path.join(runner.container, "Library", "Preferences")
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, f"{BUNDLE}.plist")
     prefs = {}
@@ -125,6 +159,23 @@ def prepare(runner, app):
     prefs["hasCompletedOnboarding"] = True
     with open(path, "wb") as handle:
         plistlib.dump(prefs, handle, fmt=plistlib.FMT_BINARY)
+
+
+def clean_trips(runner):
+    """Чистый старт сцены: без слепка поездки и истории прошлых сцен."""
+    if runner.dry:
+        print("  # чистый старт: rm -rf", " ".join(f"<контейнер>/Documents/{p}" for p in TRIP_FILES))
+        return []
+    removed = []
+    documents = os.path.join(runner.container, "Documents")
+    for pattern in TRIP_FILES:
+        for path in glob.glob(os.path.join(documents, pattern)):
+            if os.path.isdir(path):
+                shutil.rmtree(path)
+            else:
+                os.remove(path)
+            removed.append(os.path.basename(path))
+    return removed
 
 
 def crop(png, size):
@@ -145,30 +196,55 @@ def crop(png, size):
     image.resize((w, h), Image.LANCZOS).save(png)
 
 
+def frame_key(surface, size, theme, scene):
+    """Ключ кадра в словах строки «КАДР» — как check.where."""
+    return " ".join((SURFACE_WORD[surface], size, THEME_WORD[theme], scene))
+
+
 def shoot(runner, out, frames, settle):
-    lines = []
+    """Снять кадры; итог — строки «КАДР» и кадры, по которым строк нет."""
+    lines, silent = [], []
     for index, (surface, size, theme, scene) in enumerate(frames, 1):
         print(f"[{index}/{len(frames)}] {surface} {size} {theme} {scene}")
         path = frame_path(out, surface, size, theme, scene)
-        log_path = path[:-4] + ".log"
         if not runner.dry:
             os.makedirs(os.path.dirname(path), exist_ok=True)
-        stream = runner.log_stream(log_path)
-        runner.simctl("launch", "--terminate-running-process", runner.udid, BUNDLE,
-                      *launch_arguments(surface, size, theme, scene))
-        runner.wait(settle)
-        runner.simctl("io", runner.udid, "screenshot", "--type=png", path)
-        runner.simctl("terminate", runner.udid, BUNDLE, check=False)
-        if stream is not None:
-            stream.terminate()
-            stream.wait(timeout=5)
-            with open(log_path, encoding="utf-8", errors="replace") as handle:
-                found = [line.rstrip("\n") for line in handle if "КАДР " in line]
-            if not found:
-                print("  ! строк «КАДР» нет")
-            lines.extend(found)
-            crop(path, size_of(size))
-    return lines
+        clean_trips(runner)
+        start = runner.now() - datetime.timedelta(seconds=LOG_MARGIN_SECONDS)
+        try:
+            runner.simctl("launch", "--terminate-running-process", runner.udid, BUNDLE,
+                          *launch_arguments(surface, size, theme, scene))
+            runner.wait(settle)
+            runner.simctl("io", runner.udid, "screenshot", "--type=png", path)
+        finally:
+            # Упал simctl или прервали — приложение со сценой не остаётся жить.
+            runner.simctl("terminate", runner.udid, BUNDLE, check=False)
+        end = runner.now() + datetime.timedelta(seconds=LOG_MARGIN_SECONDS)
+        found = runner.frame_lines(start, end)
+        if runner.dry:
+            continue
+        with open(path[:-4] + ".log", "w", encoding="utf-8") as handle:
+            handle.write("\n".join(found) + "\n")
+        if not found:
+            print("  ! строк «КАДР» нет")
+            silent.append(frame_key(surface, size, theme, scene))
+        lines.extend(found)
+        crop(path, size_of(size))
+    return lines, silent
+
+
+def verify(lines, frames, silent=(), out=None):
+    """check.py по строкам и сверка: каждый снятый кадр дал строку. 1 — красный."""
+    out = out or sys.stdout
+    code = check.run(lines, out=out)
+    seen = {check.where(fields) for fields in check.frames(lines)}
+    missing = [frame_key(*frame) for frame in frames if frame_key(*frame) not in seen]
+    for key in sorted(set(missing) | set(silent)):
+        print(f"КРАСНЫЙ {key}: строк «КАДР» нет — кадр не проверен", file=out)
+    print(f"Проверено кадров: {len(frames) - len(set(missing))} из {len(frames)}", file=out)
+    if missing or silent:
+        return 1
+    return code
 
 
 def contact_sheet(out, frames, path):
@@ -267,9 +343,8 @@ def main(argv=None):
     print(f"Кадров: {len(frames)}, около {len(frames) * (args.settle + 4) / 60:.1f} мин; итог — {out}")
     runner = Runner(args.udid, args.dry_run)
     prepare(runner, args.app)
-    lines = shoot(runner, out, frames, args.settle)
+    lines, silent = shoot(runner, out, frames, args.settle)
 
-    check_script = os.path.join(HERE, "check.py")
     compare_script = os.path.join(REPO, "tools", "map_matrix", "compare.py")
     lines_path = os.path.join(out, "lines.txt")
     if args.dry_run:
@@ -279,7 +354,7 @@ def main(argv=None):
                                      "--sheet", os.path.join(out, "compare.png")]))
         if args.export_reference:
             print("  # эталон:", args.export_reference)
-        print("  $", shlex.join([sys.executable, check_script, lines_path]))
+        print("  # check.py по", lines_path, "и сверка: каждый из", len(frames), "кадров дал строку")
         return 0
 
     with open(lines_path, "w", encoding="utf-8") as handle:
@@ -295,7 +370,7 @@ def main(argv=None):
                             "--sheet", os.path.join(out, "compare.png")])
         if args.export_reference:
             print("Эталон:", args.export_reference, "—", small_copy(out, args.export_reference), "кадров")
-    return subprocess.run([sys.executable, check_script, lines_path]).returncode
+    return verify(lines, frames, silent)
 
 
 if __name__ == "__main__":

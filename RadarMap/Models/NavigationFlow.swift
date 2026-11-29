@@ -150,6 +150,14 @@ nonisolated enum NavigationFlow {
             since = now
         }
 
+        /// Линию заменили мы сами (перестроение, переход на дорогу водителя):
+        /// уступка переезжает на новую линию с прежним сроком — иначе наше же
+        /// перестроение забирало бы ведение у другого навигатора.
+        mutating func carry(from previous: AnyObject?, to current: AnyObject?) {
+            guard since != nil, let held = route, let previous, held === previous, let current else { return }
+            route = current
+        }
+
         /// Что возвращает ведение: всё это — действие водителя или конец
         /// самой ситуации, а не одна активация нашей сцены.
         enum End: String, Equatable, Sendable {

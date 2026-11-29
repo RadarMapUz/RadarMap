@@ -124,6 +124,27 @@ final class NavigationFlowTests: XCTestCase {
         XCTAssertNil(yield.since, "без маршрута уступать нечего")
     }
 
+    /// Наше перестроение или переход на дорогу водителя — не действие
+    /// водителя: уступка переезжает на новую линию с прежним сроком, иначе мы
+    /// сами забирали бы ведение у другого навигатора.
+    func testOwnRerouteCarriesTheYield() {
+        let old = NSObject(), rerouted = NSObject(), stranger = NSObject()
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        var yield = Flow.Yield()
+        yield.systemCancelled(route: old, now: now)
+        yield.carry(from: stranger, to: rerouted)
+        XCTAssertTrue(yield.isYielded(route: old, routeActive: true, now: now), "чужая замена уступку не трогает")
+        yield.carry(from: old, to: rerouted)
+        XCTAssertTrue(yield.isYielded(route: rerouted, routeActive: true, now: now))
+        XCTAssertFalse(yield.isYielded(route: old, routeActive: true, now: now))
+        XCTAssertFalse(yield.isYielded(route: rerouted, routeActive: true,
+                                       now: now.addingTimeInterval(AppConfig.guidanceYieldMaxSeconds + 1)),
+                       "срок не продлевается")
+        var none = Flow.Yield()
+        none.carry(from: old, to: rerouted)
+        XCTAssertNil(none.since, "без уступки переносить нечего")
+    }
+
     /// Отключение машины, прибытие, старт и конец поездки, снятый маршрут —
     /// ведение снова наше: телефон говорит манёвры и «Вы прибыли».
     func testEveryEndReturnsTheVoice() {

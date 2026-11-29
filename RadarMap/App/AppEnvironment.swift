@@ -1040,6 +1040,10 @@ final class AppEnvironment {
             alerts?.speak(String(localized: "Вы прибыли"))
         }
         route.onCleared = { [weak self] in self?.endGuidanceYield(.routeCleared) }
+        route.onQuietReplace = { [weak self] previous in
+            guard let self else { return }
+            self.guidanceYield.carry(from: previous, to: self.route.polyline)
+        }
         // Выбор варианта по своим поездкам: история читается в момент
         // построения маршрута, а не копится заранее.
         route.personalHistory = { [weak trip, weak self] in

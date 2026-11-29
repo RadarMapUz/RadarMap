@@ -33,10 +33,13 @@ nonisolated struct ChoiceRelabelGate: Equatable, Sendable {
     /// Что применить после пересчёта по поздним данным: новые ярлыки и
     /// вариант, который выбрать. nil — ярлыки заморожены (было касание),
     /// или выбирать не из чего (один вариант, перестроение — без ярлыков).
-    func relabel(_ verdict: RouteChoice.Verdict, variantCount: Int)
-        -> (assessments: [RouteChoice.Assessment], selected: Int)? {
+    /// `moving` — поездка идёт или машина уже тронулась по маршруту: ярлыки
+    /// ещё могут сдвинуться, а выбранный вариант — нет (`selected` nil):
+    /// линия под машиной не меняется на ходу (план 29.11, М5).
+    func relabel(_ verdict: RouteChoice.Verdict, variantCount: Int, moving: Bool = false)
+        -> (assessments: [RouteChoice.Assessment], selected: Int?)? {
         guard !touched, variantCount > 1, verdict.assessments.count == variantCount,
               verdict.assessments.indices.contains(verdict.recommended) else { return nil }
-        return (verdict.assessments, verdict.recommended)
+        return (verdict.assessments, moving ? nil : verdict.recommended)
     }
 }

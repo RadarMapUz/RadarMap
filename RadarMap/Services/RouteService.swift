@@ -758,13 +758,15 @@ final class RouteService {
                 variants[index].trafficLiveDelay = forecast?.liveSeconds
             }
             // Касание могло случиться, пока считали, — проверяем снова.
-            if let verdict, let fresh = choiceGate.relabel(verdict, variantCount: variants.count) {
+            // Поехали или тронулись — выбранный вариант остаётся (план 29.11, М5).
+            let moving = isTripActive?() == true || progressAlong > 0
+            if let verdict, let fresh = choiceGate.relabel(verdict, variantCount: variants.count, moving: moving) {
                 for index in variants.indices where variants[index].assessment != fresh.assessments[index] {
                     variants[index].assessment = fresh.assessments[index]
                 }
-                if fresh.selected != selectedID {
-                    Log.route.notice("варианты: ярлыки по поздним пробкам, выбран \(fresh.selected, privacy: .public)")
-                    selectedID = fresh.selected
+                if let chosen = fresh.selected, chosen != selectedID {
+                    Log.route.notice("варианты: ярлыки по поздним пробкам, выбран \(chosen, privacy: .public)")
+                    selectedID = chosen
                     resetProgress()
                 }
             }

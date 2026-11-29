@@ -1561,6 +1561,55 @@ class StreetMergeTests(unittest.TestCase):
                                build_roads.road_width_meters(3, 0), places=1)
         self.assertFalse(streets[0][5])
 
+    def inferred(self, points, lanes, **kwargs):
+        road = self.road(points, lanes=lanes, **kwargs)
+        return (road[0], road[1] | build_roads.FLAG_LANES_INFERRED) + road[2:]
+
+    def test_tagged_lanes_beat_wider_inference_in_any_order(self):
+        tagged = self.road([(69.25, 41.30), (69.26, 41.30)], lanes=2, tagged=True)
+        inferred = self.inferred([(69.26, 41.30), (69.27, 41.30)], lanes=4)
+        for pieces in ([tagged, inferred], [inferred, tagged]):
+            with self.subTest(first=pieces[0] is tagged):
+                streets = build_roads.merge_streets(pieces)
+                self.assertEqual(len(streets), 1)
+                self.assertAlmostEqual(streets[0][4], build_roads.road_width_meters(3, 2))
+                self.assertTrue(streets[0][5])
+
+    def test_widest_is_taken_within_tagged_only(self):
+        pieces = [self.road([(69.25, 41.30), (69.26, 41.30)], lanes=2, tagged=True),
+                  self.road([(69.26, 41.30), (69.27, 41.30)], lanes=3, tagged=True),
+                  self.inferred([(69.27, 41.30), (69.28, 41.30)], lanes=5)]
+        for order in (pieces, pieces[::-1]):
+            self.assertAlmostEqual(build_roads.street_width(order),
+                                   build_roads.road_width_meters(3, 3))
+
+    def test_inferred_lanes_still_beat_class_default(self):
+        inferred = self.inferred([(69.25, 41.30), (69.26, 41.30)], lanes=2)
+        fallback = self.road([(69.26, 41.30), (69.27, 41.30)])
+        for order in ([inferred, fallback], [fallback, inferred]):
+            self.assertAlmostEqual(build_roads.street_width(order),
+                                   build_roads.road_width_meters(3, 2))
+
+    def test_short_inferred_link_does_not_widen_tagged_continuation(self):
+        # Безымянный съезд у (41.3062589, 69.2999883): кусок 13,2 м с
+        # выведенными 4 полосами расширял продолжение 205,3 м с явными 2 до 15 м.
+        start = (69.2999883, 41.3062589)
+        kx = 111_320 * math.cos(math.radians(start[1]))
+        bearing = math.radians(17.0)
+
+        def along(metres):
+            return (round(start[0] + math.sin(bearing) * metres / kx, 7),
+                    round(start[1] + math.cos(bearing) * metres / 111_320, 7))
+
+        short = self.inferred([along(0), along(13.2)], lanes=4, name="", oneway=True)
+        rest = self.road([along(13.2), along(218.5)], lanes=2, name="", tagged=True,
+                         oneway=True)
+        for pieces in ([short, rest], [rest, short]):
+            with self.subTest(first=pieces[0] is short):
+                streets = build_roads.merge_streets(pieces)
+                self.assertEqual(len(streets), 1)
+                self.assertAlmostEqual(streets[0][4], 7.5)
+
     # --- Устойчивость
 
     def test_width_is_per_ribbon_not_per_name(self):

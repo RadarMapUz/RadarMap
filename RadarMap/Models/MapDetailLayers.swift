@@ -40,6 +40,13 @@ nonisolated enum MapDetailLayers {
     static let carTrees3D = ["radar-tree-3d", "radar-tree-shadow"]
     /// Ориентиры машины — первый ряд основы с фильтром `landmarkLayer`.
     static let landmarkRow = "poi-level-1"
+    /// Подписи улиц основы — их шаг, отступ и ключ раскладки машина меняет (Р5).
+    static let carStreetLabels = ["highway-name-major", "highway-name-minor"]
+    /// Плоские кроны, которые машина продлевает ближе TREE_3D_FROM.
+    static let carCrowns = ["radar-tree", "radar-tree-light"]
+    /// Все слои, чьи свойства (не видимость) машина меняет на смене решения
+    /// (EngineCarScale.Detail). Камер и маршрута здесь нет.
+    static let carDetailLayers = carStreetLabels + [landmarkRow] + carCrowns
 
     /// Ряды значков заведений основы — по порядку важности.
     static let placeRows = ["poi-level-1", "poi-level-2", "poi-level-3", "poi-railway"]

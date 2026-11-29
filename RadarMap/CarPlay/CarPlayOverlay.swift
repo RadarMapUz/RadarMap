@@ -114,30 +114,54 @@ struct CarPlayOverlay: View {
     /// баннер и подпись «400 м» у её значка на самой карте. Док — скорость со
     /// знаком; прибытие или призрак — только пока их не рисует сама машина.
     private var dock: some View {
-        let items = CarPlayCameraCue.dock(ownArrival: showsManeuver && isGuiding && env.route.isActive,
+        let ownArrival = showsManeuver && isGuiding && env.route.isActive
+        let bottom = bottomRow
+        let layout = bottom.layout
+        // Вторая капсула — правее машины или никак: прибытие — целиком или
+        // сжатым, подпись призрака — сжимается.
+        let second = layout.secondWidth
+        let secondFits = ownArrival ? layout.arrival != nil : second != nil
+        let items = CarPlayCameraCue.dock(ownArrival: ownArrival,
                                           hasRoute: env.route.isActive,
                                           hasGhost: env.commuteLive.display != nil,
-                                          fitsSecond: Self.fitsRoute(hudWidth: width))
+                                          fitsSecond: Self.fitsRoute(hudWidth: width) && secondFits)
         return HStack(alignment: .bottom, spacing: 10) {
-            // Плашка улицы (29.F) — по центру свободного места левее дока:
-            // по центру экрана она ложилась на капсулу прибытия.
-            CarStreetSlot(model: street)
-                .frame(maxWidth: .infinity)
+            // Плашка улицы (29.F) — в левом углу (29.11): середина низа —
+            // машине, и улица не шире места левее неё (carDock).
+            CarStreetSlot(model: street, bottom: bottom)
+            Spacer(minLength: 0)
             if items.contains(.arrival) {
-                pill { CarEtaCell() }
+                pill { CarEtaCell(compact: layout.arrival == .compact) }
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             } else if items.contains(.ghost), let ghost = env.commuteLive.display {
                 // Дорога на работу без маршрута (8.8.3б): прибытие по своим
-                // поездкам — на месте капсулы прибытия маршрута.
-                pill { ghostCell(ghost) }
+                // поездкам — на месте капсулы прибытия маршрута; подпись —
+                // не шире места правее машины.
+                pill { ghostCell(ghost, maxWidth: second.map { CGFloat($0) - 28 - 50 }) }
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-            CarSpeedBadge()
+            // Узкое окно: круг скорости меньше или никак — на значок он не ложится.
+            if layout.speed != .hidden {
+                CarSpeedBadge()
+                    .scaleEffect(CGFloat(layout.speed.scale), anchor: .bottomTrailing)
+            }
         }
         // Левее кнопок карты: HUD уже отступил на безопасную зону и 14 pt,
         // добираем до ширины колонки кнопок и 8 pt воздуха.
-        .padding(.trailing, max(0, buttonInsets.trailing + 8 - safe.trailing - 14))
+        .padding(.trailing, dockTrailingPadding)
         .frame(height: AppConfig.carPlayDockHeight, alignment: .bottom)
+    }
+
+    private var dockTrailingPadding: CGFloat { max(0, buttonInsets.trailing + 8 - safe.trailing - 14) }
+
+    /// Где машина и что рядом с ней влезает: окно — HUD с его полями и
+    /// безопасной зоной, машина — по центру окна (карта под HUD на всё окно).
+    private var bottomRow: CarStreetSlot.Bottom {
+        let window = Double(width + safe.leading + safe.trailing)
+        let leading = Double(safe.leading) + 14
+        let trailing = Double(safe.trailing) + 14 + Double(dockTrailingPadding)
+        let cursorWidth = env.settings.cursorStyle.screenWidth
+        return CarStreetSlot.Bottom(window: window, leading: leading, trailing: trailing, cursorWidth: cursorWidth)
     }
 
     /// Общая подложка капсулы низа: тёмное стекло темы, кромка, тень. Размер —
@@ -177,7 +201,7 @@ struct CarPlayOverlay: View {
 
     /// Призрак: «9:12» крупно, «Работа · +4 мин к обычному» мелко — те же
     /// слова, что на панели поездки телефона (GhostText).
-    private func ghostCell(_ ghost: CommuteLiveService.Display) -> some View {
+    private func ghostCell(_ ghost: CommuteLiveService.Display, maxWidth: CGFloat? = nil) -> some View {
         HStack(spacing: 10) {
             Self.glyphTile(GhostText.symbol(ghost), fill: Theme.quietFill, glyph: Theme.accent)
             VStack(alignment: .leading, spacing: 1) {
@@ -192,7 +216,8 @@ struct CarPlayOverlay: View {
                     .foregroundStyle(GhostText.tint(ghost))
                     .lineLimit(1)
                     .truncationMode(.tail)
-                    .frame(maxWidth: AppConfig.carPlayGhostCaptionMaxWidth, alignment: .leading)
+                    .frame(maxWidth: min(AppConfig.carPlayGhostCaptionMaxWidth, max(0, maxWidth ?? .infinity)),
+                           alignment: .leading)
             }
         }
     }
@@ -240,12 +265,34 @@ struct CarPlayOverlay: View {
 
 }
 
-/// Плашка улицы в доке машины: своя вью — имя читается только здесь.
+/// Плашка улицы в доке машины: своя вью — имя и знак смены лимита у машины
+/// читаются только здесь.
 private struct CarStreetSlot: View {
+    /// Окно и поля низа, точки: от них — место левее машины (CarPlaySurface.carDock).
+    struct Bottom: Equatable {
+        var window, leading, trailing, cursorWidth: Double
+
+        var layout: CarPlaySurface.CarDockLayout { layout(limitBadge: false) }
+
+        func layout(limitBadge: Bool) -> CarPlaySurface.CarDockLayout {
+            CarPlaySurface.carDock(windowWidth: window, hudLeading: leading, dockTrailing: trailing,
+                                   cursorWidth: cursorWidth, limitBadge: limitBadge)
+        }
+    }
+
+    @Environment(AppEnvironment.self) private var env
     let model: CarPlayMapModel?
+    let bottom: Bottom
+
     var body: some View {
-        StreetNamePill(name: model?.streetName, large: true)
-            .padding(.bottom, 6)
+        // Знак «Ограничение 40 через 200 м» стоит левее машины (EngineCarDecor),
+        // под HUD: плашка улицы, пока он есть, уже или уходит.
+        let street = bottom.layout(limitBadge: env.speedLimits.limitAheadCue != nil).streetWidth
+        if let street {
+            StreetNamePill(name: model?.streetName, large: true)
+                .frame(maxWidth: CGFloat(street), alignment: .leading)
+                .padding(.bottom, 6)
+        }
     }
 }
 
@@ -339,13 +386,17 @@ private struct CarManeuverDistance: View {
 /// Капсула прибытия: сколько ехать, во сколько и камеры впереди.
 private struct CarEtaCell: View {
     @Environment(AppEnvironment.self) private var env
+    /// Сжатая (окно 800 pt): без значка и камер — время и строка под ним.
+    var compact = false
 
     /// Прибытие. Главное число — СКОЛЬКО ЕХАТЬ: это первый вопрос водителя, и
     /// именно его Apple с Google держат героем. Время прибытия и остаток —
     /// строкой ниже; камеры впереди — значком с числом.
     var body: some View {
         HStack(spacing: 10) {
-            CarPlayOverlay.glyphTile("flag.checkered", fill: Theme.quietFill, glyph: Theme.success)
+            if !compact {
+                CarPlayOverlay.glyphTile("flag.checkered", fill: Theme.quietFill, glyph: Theme.success)
+            }
             VStack(alignment: .leading, spacing: 1) {
                 Text(Formatting.duration(env.route.remainingTime))
                     .font(.denseNumeral(24, .heavy).monospacedDigit())
@@ -355,7 +406,7 @@ private struct CarEtaCell: View {
                     Text(verbatim: "\(env.route.arrivalText) · \(Formatting.distance(env.route.remainingDistance))")
                         .font(.dense(13, .semibold).monospacedDigit())
                         .foregroundStyle(Theme.textSecondary)
-                    if camerasAhead > 0 {
+                    if !compact, camerasAhead > 0 {
                         Label { Text(verbatim: "\(camerasAhead)") } icon: { SymbolIcon(Icon.cameras, size: 13, weight: .bold) }
                             .font(.dense(13, .bold).monospacedDigit())
                             .foregroundStyle(Theme.Types.camera)

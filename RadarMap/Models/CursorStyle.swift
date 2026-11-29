@@ -64,6 +64,21 @@ nonisolated enum CursorStyle: String, CaseIterable, Identifiable, Sendable {
     /// Поля вокруг рамки под тень, точки — у всех значков одни.
     static let padding: CGFloat = 8
 
+    /// Сколько значок занимает на экране с полями — под полным наклоном он
+    /// крупнее (EngineMapView.cursorTransform): по этому месту раскладка
+    /// машины не даёт плашкам лечь на значок (29.11).
+    var screenHalfHeight: Double {
+        Double(frameSize.height / 2 + Self.padding) * (1 + AppConfig.engineCursorPitchGrow)
+    }
+
+    var screenWidth: Double {
+        Double(frameSize.width + 2 * Self.padding) * (1 + AppConfig.engineCursorPitchGrow)
+    }
+
+    /// Самый высокий и самый широкий значок: место по умолчанию не зависит от выбора.
+    static let largestHalfHeight: Double = allCases.map(\.screenHalfHeight).max() ?? 0
+    static let largestWidth: Double = allCases.map(\.screenWidth).max() ?? 0
+
     /// Значки до 3D-машин (10.11) → ближайший новый: выбор водителя не
     /// сбрасывается в стрелку только потому, что старый рисунок убран.
     static let legacy: [String: CursorStyle] = [

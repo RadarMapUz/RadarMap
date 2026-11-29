@@ -34,8 +34,8 @@
 //  Экран машины — свой профиль (18.10, «при езде нормального вида нет»):
 //  порог полос z17 на всей городской скорости давал на экране машины 106 м
 //  дороги впереди на 40 км/ч и 175 м на 60 — следующий перекрёсток за краем.
-//  В машине впереди видно секунды пути, как у больших навигаторов (261 м на
-//  40 км/ч, 408 м на 60 на экране 382 pt), полосы — стоя, ползком и на
+//  В машине впереди видно секунды пути, как у больших навигаторов (283 м на
+//  40 км/ч, 403 м на 50, 442 м на 60 — с 29.11), полосы — стоя, ползком и на
 //  подъезде к манёвру; телефон не меняется.
 //
 //  Чистая логика, время — параметром; покрыто DriveCameraTests.
@@ -107,6 +107,20 @@ nonisolated enum DriveCamera {
         /// верхней кромки метр мельче в разы: от задуманных 28 оставалось 7–9
         /// точек, и значок 38 уходил наполовину под бар (владелец, 09.11).
         var topKeepPoints = 0.0
+        /// Нижние панели в строке машины (29.11): справа — прибор плитки или
+        /// док машины, слева — плашка улицы. Верхняя кромка — доля высоты,
+        /// ширины — точки от своего края; 0 — панели нет. Точка, чей значок с
+        /// запасом заходит в их строки, держится между ними.
+        var cornerTop = 0.0
+        var cornerWidth = 0.0
+        var cornerLeftWidth = 0.0
+
+        /// Заходит ли значок точки в строке `row` (доля ниже центра) в строки
+        /// нижних панелей.
+        func inCorner(row: Double, viewHeight: Double) -> Bool {
+            (cornerWidth > 0 || cornerLeftWidth > 0)
+                && (0.5 + row) * viewHeight + DriveCamera.keepMarginPoints >= cornerTop * viewHeight
+        }
     }
 
     /// Вертикальный угол обзора MapLibre Native (util::DEFAULT_FOV).
@@ -167,8 +181,8 @@ nonisolated enum DriveCamera {
 
     /// Экран машины с наклоном. Стоя и ползком (0–10 км/ч) — лёгкий наклон
     /// `standingPitch` на полосах (z17,2, около 110 м вперёд; сверху — только у
-    /// манёвра, 27.L); дальше — наклон 25.D, как у Яндекса в той же машине; с 30 км/ч впереди 20–25 секунд пути, как у
-    /// Apple и Яндекса на том же экране: на 40 км/ч — 261 м, на 60 — 408 м
+    /// манёвра, 27.L); дальше — наклон 25.D, как у Яндекса в той же машине; с 30 км/ч впереди 20–29 секунд пути, как у
+    /// Apple и Яндекса на том же экране: на 40 км/ч — 283 м, на 50 — 403 м, на 60 — 442 м
     /// (382 pt, расчёт DriveCameraTests). Разметка полос с z17 на ходу в
     /// городе не видна — её возвращает подъезд к манёвру (порог z17.3).
     private static let carPitched: [Knot] = [
@@ -180,7 +194,8 @@ nonisolated enum DriveCamera {
         // ближе, кадр упирался в потолок, и размах в городе выходил за 1,8
         // уровня (DriveCameraBreathTests); 17,3 — порог стрелок у развилки.
         Knot(kmh: 30, pitch: 48, seconds: 22, minZoom: 16.4, maxZoom: 17.3, share: AppConfig.carPlayMeShare),
-        Knot(kmh: 50, pitch: 53, seconds: 25, minZoom: 16.0, maxZoom: 17.2, share: AppConfig.carPlayMeShare),
+        // 29 с, а не 25 (29.11): на 50 км/ч впереди 403 м, а не 347 — как у Яндекса на плитке.
+        Knot(kmh: 50, pitch: 53, seconds: 29, minZoom: 16.0, maxZoom: 17.2, share: AppConfig.carPlayMeShare),
         Knot(kmh: 70, pitch: 55, seconds: 24, minZoom: 15.7, maxZoom: 17.0, share: AppConfig.carPlayMeShare),
         Knot(kmh: 90, pitch: 57, seconds: 22, minZoom: 15.5, maxZoom: 16.8, share: AppConfig.carPlayMeShare),
         Knot(kmh: 110, pitch: 58, seconds: 21, minZoom: 15.3, maxZoom: 16.6, share: AppConfig.carPlayMeShare),
@@ -268,7 +283,8 @@ nonisolated enum DriveCamera {
     ///   - maneuverDistance: метров по маршруту до следующего манёвра, nil — нет.
     ///   - viewHeight: высота вида карты, точки.
     ///   - carY: где машина по высоте вида (0 — верх, 1 — низ) при данной
-    ///     `Profile.carShare` — раскладку экрана знает только вид.
+    ///     доле (`Profile.carShare`, без курса у камеры на экране машины —
+    ///     не ниже `carPlayNoCourseMeShare`) — раскладку экрана знает только вид.
     ///   - keep: что обязано быть в кадре (ближайшая камера) — в любую
     ///     сторону, не только вперёд: стоя курса нет, и камера «136 м» сбоку
     ///     за краем экрана — та же пропажа, что впереди (12.10); дальше
@@ -343,7 +359,17 @@ nonisolated enum DriveCamera {
             }
         }
 
-        let y = carY(profile.carShare)
+        // Машина внизу (экран машины и плитка, 29.11): без курса камера рядом
+        // держится в любую сторону, а позади машины места нет — машина на
+        // прежней доле, пока курса нет; появился курс — плавно вниз (Smoother).
+        var share = profile.carShare
+        if screen == .car, ([keep].compactMap({ $0 }) + alsoKeep).contains(where: {
+            $0.anyDirection && $0.distance.isFinite && $0.distance <= keepAheadMaxMeters
+        }) {
+            share = min(share, AppConfig.carPlayNoCourseMeShare)
+        }
+        let y = carY(share)
+        let lowCar = screen == .car && y >= AppConfig.carPlayLowCarY
         var zoom = zoomShowing(lookahead, pitchDegrees: pitch, viewHeight: viewHeight,
                                carY: y, latitude: latitude, clearTop: clear.top)
         // Пробка: порог полос уступает обзору до её конца, но не мельче `stopFloor`.
@@ -368,9 +394,27 @@ nonisolated enum DriveCamera {
         // Цель и парковки у неё в режиме прибытия (MapDetailPolicy, 29.H) —
         // по тому же правилу и вместе с камерой: из потолков берётся меньший.
         var laneKept = zoom
-        for keep in [keep].compactMap({ $0 }) + alsoKeep
-        where keep.distance.isFinite && keep.distance <= keepAheadMaxMeters
-            && !isPassed(keep, speedKmh: speedKmh) {
+        for original in [keep].compactMap({ $0 }) + alsoKeep
+        where original.distance.isFinite && original.distance <= keepAheadMaxMeters
+            && !isPassed(original, speedKmh: speedKmh) {
+            var keep = original
+            // Машина внизу, курс известен, точка позади: позади видно 18–50 м,
+            // и ради неё карта отъезжала до района (29.11). Держим, только если
+            // она и так в открытой части позади (до нижних плашек), — тогда
+            // вбок, в строке машины; машина в строке плашек — не держим вовсе.
+            // Но точка в строке машины — сбоку, а не позади («136 м до камеры»
+            // стоя, 12.10): не дальше половины значка позади и не меньше 15 м —
+            // держится вбок, между нижними плашками (`Clear.corner…`).
+            if lowCar, !keep.anyDirection, keep.forward < 0 {
+                let beside = max(AppConfig.driveKeepBesideBehindMeters,
+                                 AppConfig.driveKeepBesideIconHalfPoints * metersPerPoint(zoom: zoom, latitude: latitude))
+                if -keep.forward > beside {
+                    let seen = visibleBehind(zoom: zoom, pitchDegrees: pitch, viewHeight: viewHeight,
+                                             carY: y, latitude: latitude, clearBottom: clear.bottom)
+                    guard seen > 0, -keep.forward <= seen else { continue }
+                }
+                keep = Keep(forward: 0, right: keep.right)
+            }
             func capped(_ clear: Clear) -> Double {
                 max(keepMinZoom(speedKmh: speedKmh),
                     DriveCamera.maxZoom(keeping: keep, pitchDegrees: pitch, viewHeight: viewHeight,
@@ -379,15 +423,20 @@ nonisolated enum DriveCamera {
             var cap = capped(clear)
             // Порог полос у развилки запасу значка не уступает: ради него
             // стрелки полос не пропадают — кадр у манёвра как до 09.11.
-            var laneCap = framesManeuver ? capped(Clear(top: clear.top, bottom: clear.bottom, width: clear.width,
-                                                        side: clear.side)) : cap
+            var laneCap = cap
+            if framesManeuver {
+                var lanes = clear
+                lanes.topKeepPoints = 0
+                laneCap = capped(lanes)
+            }
             // Стоим, а точка ПОЗАДИ (её проехали): ради неё вид остановки не
             // уходит мельче своего пола. Позади «я» на экране машины ~25 %
             // высоты, и камера в 40 м сзади уводила кадр к z15,5 — перекрёсток
             // впереди мельчал до района (29.F/29.H, 26.10). Сбоку и впереди
             // точка держится по-прежнему — до минимально нужного отъезда:
             // «136 м до камеры» сбоку стоя обязана быть видна (12.10).
-            if stop.standing, isBehind(keep) {
+            // По исходной точке: схлопнутая вбок (выше) позади уже не числится.
+            if stop.standing, isBehind(original) {
                 cap = max(cap, stopMinZoom(screen))
                 laneCap = max(laneCap, stopMinZoom(screen))
             }
@@ -399,7 +448,7 @@ nonisolated enum DriveCamera {
         // Порог развилки (стрелки полос) старше потолка скорости.
         let maxZoom = max(profile.maxZoom, minZoom)
         return Frame(zoom: min(maxZoom, max(minZoom, zoom)),
-                     pitchDegrees: pitch, carShare: profile.carShare)
+                     pitchDegrees: pitch, carShare: share)
     }
 
     /// Мельче этого масштаба удерживаемая камера кадр не уводит: в городе —
@@ -568,11 +617,19 @@ nonisolated enum DriveCamera {
             // места, чем есть. Строка зависит от масштаба, масштаб — от
             // строки: несколько шагов, каждый только ужимает (отдаление
             // опускает точку к строке машины, где мельче).
+            // Справа в строках нижней панели — только до её левой кромки (29.11).
+            // Строка — на самом мелком масштабе удержания: отдаление опускает
+            // точку к строке машины, и потолок обязан держать и там.
             let right = abs(keep.right)
-            if right > 0, usable > 0 {
+            let lowest = rowShare(forward: keep.forward, zoom: AppConfig.driveKeepMinZoomRoad,
+                                  pitchDegrees: pitchDegrees, viewHeight: viewHeight, carY: carY, latitude: latitude)
+            let corner = keep.right > 0 ? clear.cornerWidth : clear.cornerLeftWidth
+            let room = clear.inCorner(row: lowest, viewHeight: viewHeight)
+                ? min(usable, clear.width / 2 - corner) : usable
+            if right > 0, room > 0 {
                 var scale = 1.0
                 for _ in 0..<5 {
-                    let seen = perPoint * usable * scale
+                    let seen = perPoint * room * scale
                     guard seen > margin else { break }
                     let zoom = reference - log2(right / (seen - margin))
                     cap = min(cap, zoom)

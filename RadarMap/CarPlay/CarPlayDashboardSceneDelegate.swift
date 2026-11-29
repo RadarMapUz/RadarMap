@@ -251,9 +251,20 @@ final class CarPlayDashboardSceneDelegate: UIResponder, CPTemplateApplicationDas
 struct CarPlayDashboardView: View {
     @Environment(AppEnvironment.self) private var env
     let model: CarPlayMapModel
-    /// Ширина плитки — меняется со сменой экрана, не тиком: по ней прибор
-    /// решает, влезает ли прибытие (10.7).
-    @State private var width: CGFloat = 0
+    /// Размер и безопасная зона плитки — меняются со сменой экрана, не тиком:
+    /// по ним низ плитки оставляет место машине (CarPlaySurface.tileLayout).
+    @State private var size: CGSize = .zero
+    @State private var safe = EdgeInsets()
+
+    private var width: CGFloat { size.width }
+
+    /// Низ плитки: машина внизу по центру (29.11), улица левее, прибор правее неё.
+    private var layout: CarPlaySurface.TileLayout {
+        CarPlaySurface.tileLayout(width: Double(size.width + safe.leading + safe.trailing),
+                                  height: Double(size.height + safe.top + safe.bottom),
+                                  safeLeading: Double(safe.leading), safeTrailing: Double(safe.trailing),
+                                  safeBottom: Double(safe.bottom), cursorWidth: env.settings.cursorStyle.screenWidth)
+    }
 
     var body: some View {
         // Прибор справа: слева он сливался с подписями улиц и терялся (владелец, 09.11).
@@ -271,21 +282,25 @@ struct CarPlayDashboardView: View {
             // дистанцию каждого фикса, и плитка, которую никто не видит,
             // пересобиралась бы всю поездку.
             if model.isOnScreen {
+                let bottom = self.layout
                 HStack(alignment: .bottom, spacing: 8) {
-                    if CarPlaySurface.tileShowsStreet(width: width, arrivalShown: env.route.isActive) {
+                    if let street = bottom.streetWidth {
                         TileStreetSlot(model: model)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .frame(maxWidth: CGFloat(street), alignment: .leading)
                     }
-                    CarPlayDashboardGauge(width: width - 20)
+                    Spacer(minLength: 0)
+                    CarPlayDashboardGauge(room: bottom.gaugeRoom)
+                        .frame(maxWidth: CGFloat(max(0, bottom.gaugeRoom)), alignment: .trailing)
                         .layoutPriority(1)
                 }
-                .padding(10)
+                .padding(CGFloat(AppConfig.carPlayGaugeInset))
             }
         }
         .overlay(alignment: .topTrailing) {
             if model.isOnScreen { TileMapStatus(width: width).padding(10) }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+        .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { safe = $0 }
         .environment(\.colorScheme, model.isDaylight ? .light : .dark)
         .onChange(of: env.sunIsUp, initial: true) { _, day in
             model.refreshDaylight(appearance: env.settings.mapAppearance, sunDay: day)
@@ -347,33 +362,20 @@ private struct TileMapStatus: View {
     }
 }
 
-/// Скорость, лимит, ближайшая камера и прибытие — одной плашкой. Отдельная
-/// вью: пер-тиковые чтения пересобирают её, а не плитку с картой.
+/// Скорость, лимит и ближайшая камера — одной плашкой. Отдельная вью:
+/// пер-тиковые чтения пересобирают её, а не плитку с картой.
 ///
 /// Камера — по тому же правилу, что основной док (`carPlayNearestCameraMeters`),
 /// а не только в момент тревоги: на главном экране машины водитель смотрит
 /// мельком, и «до камеры 128 м» в доке рядом с пустой плиткой читалось как
-/// «плитка не видит камер» (12.10). Прибытие — при маршруте: системная плитка
-/// инструкций рядом показывает его не всегда.
+/// «плитка не видит камер» (12.10). Времени в пути и прибытия при ведении нет
+/// (29.11, Р2): их рисует системная полоса внизу плитки, и одно время стояло
+/// дважды; а место правее машины нужно скорости, знаку и камере.
 private struct CarPlayDashboardGauge: View {
     @Environment(AppEnvironment.self) private var env
-    /// Сколько места у прибора. Плитка на узком экране машины — меньше
-    /// 300 pt, и капсула со скоростью, знаком, камерой и прибытием вылезала
-    /// за неё (10.7): прибытие там и так есть в соседней плитке инструкций,
-    /// оно уходит первым.
-    let width: CGFloat
-
-    private var showsArrival: Bool { width <= 0 || width >= AppConfig.carPlayGaugeArrivalWidth }
-
-    /// Минуты до показанного прибытия от минуты на часах — как «N min» в
-    /// системной полосе рядом (ArrivalClock.minutesUntil): «20 мин 22:02»
-    /// рядом с «22:01 · 20 min» читалось двумя разными прибытиями.
-    private var remaining: TimeInterval {
-        let route = env.route
-        guard let arrival = route.arrival else { return route.remainingTime }
-        let minutes = ArrivalClock.minutesUntil(arrival, now: Date())
-        return minutes > 0 ? TimeInterval(minutes * 60) : route.remainingTime
-    }
+    /// Сколько места у прибора правее машины (CarPlaySurface.tileLayout): не
+    /// хватает — сначала уходит подпись, затем камера (TileGauge).
+    let room: Double
 
     private func straight(to camera: Camera) -> Double {
         guard let me = env.location.displayCoordinate ?? env.location.currentCoordinate else { return 0 }
@@ -389,30 +391,21 @@ private struct CarPlayDashboardGauge: View {
             if env.settings.speedLimitsEnabled, let limit = env.speedLimits.currentLimit {
                 SpeedLimitSign(limit: limit, diameter: 32, isAssumed: env.speedLimits.isCurrentLimitAssumed)
             }
-            cameraCell
-            if let line = env.route.buildFlow.state.gaugeLine {
-                // Кнопка плитки может и не перерисоваться: отклик — и здесь,
-                // в уже существующей капсуле, без нового элемента поверх карты.
+            let line = env.route.buildFlow.state.gaugeLine
+            let ghost = env.route.isActive ? nil : env.commuteLive.display
+            let gauge = CarPlaySurface.tileGauge(room: room, extra: line != nil || ghost != nil)
+            // Камера — всегда, кроме сжатого прибора. Кнопка плитки может и не
+            // перерисоваться: отклик «строим» — и здесь, в уже существующей
+            // капсуле, но только при месте под него; иначе — кнопка и голос.
+            if gauge != .compact { cameraCell }
+            if gauge == .wide, let line {
                 Rectangle().fill(Theme.stroke).frame(width: 1, height: 24)
                 Text(verbatim: line)
                     .font(.dense(13, .semibold))
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
-            } else if !showsArrival {
-                EmptyView()
-            } else if env.route.isActive {
-                Rectangle().fill(Theme.stroke).frame(width: 1, height: 24)
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(Formatting.duration(remaining))
-                        .font(.dense(16, .heavy).monospacedDigit())
-                        .foregroundStyle(Theme.textPrimary)
-                        .lineLimit(1)
-                    Text(verbatim: env.route.arrivalText)
-                        .font(.dense(11, .semibold).monospacedDigit())
-                        .foregroundStyle(Theme.textSecondary)
-                }
-            } else if let ghost = env.commuteLive.display {
+            } else if gauge == .wide, let ghost {
                 // Дорога на работу без маршрута (8.8.3б): время прибытия по
                 // своим поездкам и хвост подписи — на плитке тесно для места.
                 Rectangle().fill(Theme.stroke).frame(width: 1, height: 24)

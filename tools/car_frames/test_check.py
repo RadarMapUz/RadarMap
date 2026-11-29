@@ -112,9 +112,10 @@ class CheckTest(unittest.TestCase):
 
     def test_tile_alert_icon_cap(self):
         self.assertEqual(run(line(тревога="25.9"))[0], 0)
-        code, text = run(line(тревога="27.4"))
+        self.assertEqual(run(line(тревога="27.4"))[0], 0, "ромб треноги 0,72 × 38")
+        code, text = run(line(тревога="36.0"))
         self.assertEqual(code, 1, text)
-        self.assertIn("27.4 pt", text)
+        self.assertIn("36.0 pt", text)
         # На экране машины потолок не действует.
         self.assertEqual(run(line(поверхность="машина", низ=None, тревога="30.6"))[0], 0)
 

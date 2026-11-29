@@ -31,8 +31,11 @@ enum MapDetailInput {
     /// - Parameters:
     ///   - standing: стоим — StopView.State.standing (гистерезис 29.D).
     ///   - arriving: прошлое решение было «подъезд к цели» — читается и пишется.
+    ///   - slow: стоим или ползём (MapDetailPolicy.Slow) — машина и плитка.
+    ///   - tile: ступень плитки (Drive3D.TileLevel); остальные — `.full`.
     static func read(_ arriving: inout Bool, env: AppEnvironment, surface: MapDetailPolicy.Surface,
-                     tripActive: Bool, standing: Bool, night: Bool, covered: Bool = false) -> Output {
+                     tripActive: Bool, standing: Bool, night: Bool, covered: Bool = false,
+                     slow: Bool = false, tile: Drive3D.TileLevel = .full) -> Output {
         let route = env.route
         let remaining = route.isActive ? route.remainingDistance : nil
         // Время до цели — только там, где оно решает (ближе потолка): остаток
@@ -45,7 +48,7 @@ enum MapDetailInput {
             remainingMeters: remaining, remainingSeconds: seconds,
             routeMeters: route.selected?.distance ?? 0,
             night: night, hot: env.thermal.mode != .full, covered: covered,
-            fuelLow: nil, wasArriving: arriving)
+            fuelLow: nil, wasArriving: arriving, slow: slow, tile: tile)
         let decision = MapDetailPolicy.decide(context)
         arriving = decision.isArrival
         let marks = MapDetailPlaces.marks(decision, found: env.mapDetail.found)

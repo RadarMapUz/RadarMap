@@ -2366,11 +2366,13 @@ final class RouteService {
         // собственного: улицу и название остановки диктор не записывал.
         let voiceAction = result == phrase && stopName == nil
             ? VoiceEvent.Action(osrmType: type, modifier: m.modifier, exit: m.exit) : nil
+        let street = step.name.trimmingCharacters(in: .whitespaces)
         return RouteStep(distanceAlong: along, text: result, icon: icon,
                          kind: kind, lanes: lanes(of: step),
                          shortText: result == phrase ? nil : phrase,
                          voiceAction: voiceAction,
-                         edge: LaneAdvice.edge(osrmType: type, modifier: m.modifier))
+                         edge: LaneAdvice.edge(osrmType: type, modifier: m.modifier),
+                         street: street.isEmpty || osrmType == "arrive" ? nil : street)
     }
 
     /// Тип OSRM, как его говорим: малое кольцо (`roundabout turn`) OSRM

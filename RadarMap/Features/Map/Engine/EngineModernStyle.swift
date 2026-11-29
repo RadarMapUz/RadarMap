@@ -42,18 +42,18 @@ nonisolated enum EngineModernStyle {
     /// Стиль новой карты. nil — ресурса нет, он битый или в выпуске нет
     /// нужного набора: тогда вызывающий остаётся на прежнем стиле.
     static func json(daylight: Bool, base: URL, release: TileRelease,
-                     houses: Bool, places: Bool = true, driving: Bool = false,
+                     houses: Bool, places: Bool = true, landmarks: Bool = false, driving: Bool = false,
                      offline: OfflineFiles? = nil,
                      labelLanguage: String = "ru", bundle: Bundle = .main) -> String? {
         let key = [String(daylight), base.absoluteString,
                    release.tilesTemplate(base: base, set: "omt") ?? "-",
                    release.tilesTemplate(base: base, set: "mvt") ?? "-",
-                   String(houses), String(places), String(driving),
+                   String(houses), String(places), String(landmarks), String(driving),
                    offline.map { $0.omt.absoluteString + " " + $0.mvt.absoluteString } ?? "-",
                    labelLanguage, bundle.bundlePath].joined(separator: "\u{1F}")
         if let hit = cache.withLock({ $0[key] }) { return hit }
         guard let built = build(daylight: daylight, base: base, release: release, houses: houses,
-                                places: places, driving: driving, offline: offline,
+                                places: places, landmarks: landmarks, driving: driving, offline: offline,
                                 labelLanguage: labelLanguage, bundle: bundle) else { return nil }
         cache.withLock { store in
             if store.count >= AppConfig.engineStyleCacheLimit { store.removeAll() }
@@ -63,7 +63,7 @@ nonisolated enum EngineModernStyle {
     }
 
     private static func build(daylight: Bool, base: URL, release: TileRelease,
-                              houses: Bool, places: Bool, driving: Bool,
+                              houses: Bool, places: Bool, landmarks: Bool, driving: Bool,
                               offline: OfflineFiles?, labelLanguage: String,
                               bundle: Bundle) -> String? {
         guard var style = template(daylight: daylight, base: base, language: labelLanguage, bundle: bundle),
@@ -112,8 +112,13 @@ nonisolated enum EngineModernStyle {
 
         // «Места» — общие POI (кафе, банки, магазины). Заправки и парковки
         // остаются всегда: это то, что водитель ищет на карте.
+        // Машина (Р5, план 29.11): без «Мест», но с ориентирами — первый ряд
+        // только мечеть, больница, торговый центр, скрытый до решения.
         if !places {
-            layers.removeAll { ($0["id"] as? String)?.hasPrefix("poi-level") == true }
+            layers = layers.compactMap { layer in
+                guard let id = layer["id"] as? String, id.hasPrefix("poi-level") else { return layer }
+                return landmarks && id == MapDetailLayers.landmarkRow ? MapDetailLayers.landmarkLayer(layer) : nil
+            }
         }
 
         // В поездке — как у навигаторов: на ходу читают дорогу, а не вывески.

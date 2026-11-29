@@ -88,6 +88,9 @@ struct EngineMapView: UIViewRepresentable {
     var laneFocus: LaneFocus.Step? = nil
     /// Тип ближайшего манёвра — для стрелки на линии (29.G, ManeuverArrow).
     var maneuverKind: ManeuverKind? = nil
+    /// Улица ближайшего манёвра (RouteStep.street): в машине её подпись
+    /// ставится первой (Р5); телефон не читает.
+    var maneuverStreet: String? = nil
     /// Выноска манёвра на карте (29.G, ManeuverCallout) и экран для неё;
     /// nil — выноски нет (машина: ряд полос — в карточке манёвра системы).
     var maneuverCallout: ManeuverCallout.Content? = nil
@@ -108,6 +111,10 @@ struct EngineMapView: UIViewRepresentable {
     var offline: OfflineFiles?
     /// Общие POI на новой карте (тумблер «Места»).
     var places: Bool = true
+    /// Ориентиры при выключенных «Местах» (машина, Р5): первый ряд основы
+    /// только мечетью, больницей и торговым центром (MapDetailLayers.landmarkLayer).
+    /// Постоянен для карты — смена стиль не перезагружает.
+    var landmarks: Bool = false
     /// Режим «в поездке»: без общих POI, номеров домов и подписей дорожек,
     /// дома тише цветом поездки (EngineModernStyle.drivingLayers, map_drive_*).
     var driving: Bool = false
@@ -975,6 +982,7 @@ struct EngineMapView: UIViewRepresentable {
             mapDetail.styleLoaded()
             streetProbe.styleLoaded()
             if let scale = (pending ?? current)?.carScale { EngineCarScale.apply(scale, in: style) }
+            carDetail = EngineCarScale.Detail()
             EngineLaneArrowsOrder.raise(in: style)
             stopDetail.styleLoaded(style)
             maneuverArrow.styleLoaded()
@@ -1097,7 +1105,8 @@ struct EngineMapView: UIViewRepresentable {
             if model.modernStyle, !modernBroken, let release {
                 if let json = EngineModernStyle.json(daylight: model.daylight, base: AppConfig.syncBaseURL,
                                                      release: release, houses: model.houses,
-                                                     places: model.places, driving: false,
+                                                     places: model.places, landmarks: model.landmarks,
+                                                     driving: false,
                                                      offline: model.offline,
                                                      labelLanguage: model.labelLanguage) {
                     modernLoaded = true
@@ -1582,6 +1591,8 @@ struct EngineMapView: UIViewRepresentable {
         /// город не пустеет (в стиле выключены, make_style «building-flat»).
         static let flatHouseLayers = ["building-flat"]
         private var hiddenLayers: Set<String>?
+        /// Подписи улиц и ориентиры машины, как их выставили (Р5).
+        private var carDetail = EngineCarScale.Detail()
         /// Значки заведений стоя (29.D): порядок слоёв и круг у машины.
         private let stopDetail = EngineStopDetail()
         /// Слои горячего телефона показаны (nil — после загрузки стиля).
@@ -1624,6 +1635,9 @@ struct EngineMapView: UIViewRepresentable {
             // на входе в остановку и на сдвиге машины, не на тике. Вне поездки
             // телефона — как было, без круга.
             stopDetail.update(layers: MapDetailLayers.tripPlaceRows(model.detail), car: model.coordinate, in: style)
+            if model.carScale != nil {
+                carDetail.prioritize(street: model.detail.denseLabels ? model.maneuverStreet : nil, in: style)
+            }
         }
 
         private struct LayerKey: Equatable {
@@ -1667,7 +1681,12 @@ struct EngineMapView: UIViewRepresentable {
             // «Вождение 3D» (43): тихий мир — без украшений на ходу и стоя.
             // Без ленты (экран машины, плитка — Р4) блик линии остаётся.
             if drive3DActive(model) { wanted.formUnion(Drive3D.hiddenLayers(ribbon: model.drive3DRibbon)) }
+            // Машина (Р5): плоская зелень — и в «тихом мире» 3D, и на ходу.
+            if model.carStyle != nil { wanted.subtract(MapDetailLayers.carShown(model.detail)) }
             if flat { wanted.formUnion(Self.flatHiddenLayers) }
+            // Плотность подписей улиц и масштаб ориентиров машины — свойствами
+            // слоёв на смене решения (полная ступень плитки, 6.3).
+            if model.carScale != nil { carDetail.update(model.detail, in: style) }
             let hot = model.performance != .full
             let flatHouses = hot || flat
             if wanted != hiddenLayers || hot != hotShown || flatHouses != flatHousesShown {

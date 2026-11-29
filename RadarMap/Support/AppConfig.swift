@@ -4137,6 +4137,27 @@ nonisolated enum AppConfig {
     /// Горячий телефон: не больше стольких значков группы (и коридора).
     static let mapDetailHotLimit = 2
     static let mapDetailHotCorridor = 1
+
+    // MARK: - Карта в машине понятная (Р5, план 29.11, этап 6)
+
+    /// «Стоя и до 10 км/ч» на экране машины и плитке: вход — не быстрее
+    /// этого столько секунд подряд (или стоим по StopView), выход — с этой
+    /// скорости сразу. Между порогами — прежнее: пробка рывками не мигает
+    /// номерами домов.
+    static let carDetailSlowEnterKmh = 10.0
+    static let carDetailSlowEnterSeconds: TimeInterval = 3
+    static let carDetailSlowExitKmh = 16.0
+    /// Подписи улиц в машине: шаг вдоль линии и отступ от соседей, pt. В
+    /// стиле (make_style) 900 / 50 — улица подписана раз-два на экран
+    /// телефона; на плитке это 0–2 названия на весь кадр (снимки 29.11).
+    static let carStreetLabelSpacing: Double = 450
+    static let carStreetLabelPadding: Double = 24
+    /// Ориентиры в машине (мечеть, больница, торговый центр): с какого
+    /// масштаба стоя и ползком, с какого на ходу, и отступ, pt — он и
+    /// держит их «не больше 5–6 на экран» (уступают подписям улиц).
+    static let carLandmarksSlowMinZoom = 14.0
+    static let carLandmarksMovingMinZoom = 16.0
+    static let carLandmarkPadding: Double = 36
     /// Пересчёт значков по пути — через столько метров пройденного маршрута.
     static let mapDetailRefreshMeters: Double = 1_000
     /// Пунктир от конца маршрута к цели: ближе — не рисуем (хвостик у линии

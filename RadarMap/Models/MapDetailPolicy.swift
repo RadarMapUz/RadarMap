@@ -25,8 +25,14 @@
 //    • дальняя дорога (> 100 км) — на карте только ближайшие впереди из
 //      «По пути»;
 //    • без маршрута — заправки рядом, без шума;
-//    • плитка и приборка — только маршрут, флаг цели и камеры; плитка без
-//      маршрута — ещё заправки рядом;
+//    • приборка — только маршрут, флаг цели и камеры;
+//    • экран машины и плитка (Р5, план 29.11, этап 6 — отменяет «в машине
+//      только нужное» и «плитка без подписей»: владелец 29.11 «карта
+//      дешёвая, у Яндекса понятная») — подписи улиц плотнее, зелень и
+//      плоские кроны всегда; стоя и до 10 км/ч — номера домов и ориентиры
+//      (мечеть, больница, торговый центр), на ходу ориентиры с z16; заправки
+//      всегда, остальных заведений и парковок нет. Только на полной ступени
+//      (не горячий телефон, плитка `TileLevel.full`), иначе — как было;
 //    • телефон вне поездки — как было: решение «всё видно».
 //
 //  Камер, событий дороги, маршрута и пробок решение не касается вовсе — у
@@ -100,6 +106,16 @@ nonisolated enum MapDetailPolicy {
         case destination(Int)
     }
 
+    /// Ориентиры основы в машине (`poi-level-1` с фильтром мечеть / больница /
+    /// торговый центр, MapDetailLayers.landmarkLayer).
+    enum Landmarks: Equatable, Sendable {
+        case none
+        /// На ходу: с `carLandmarksMovingMinZoom`.
+        case far
+        /// Стоя и ползком: с `carLandmarksSlowMinZoom`.
+        case all
+    }
+
     /// Цель маршрута.
     enum Destination: Int, Comparable, Sendable {
         case none = 0
@@ -137,6 +153,11 @@ nonisolated enum MapDetailPolicy {
         var fuelLow: Bool?
         /// Прошлое решение было «подъезд к цели» (гистерезис).
         var wasArriving = false
+        /// Стоим или ползём (до `carDetailSlowEnterKmh`, гистерезис `Slow`):
+        /// машина и плитка показывают номера домов и все ориентиры.
+        var slow = false
+        /// Ступень плитки (Drive3D.TileLevel); экран машины — всегда `.full`.
+        var tile: Drive3D.TileLevel = .full
     }
 
     struct Decision: Equatable, Sendable {
@@ -154,6 +175,11 @@ nonisolated enum MapDetailPolicy {
         var destination: Destination
         /// Кадр держит цель и парковки у неё (DriveCamera.Keep).
         var keepDestination: Bool
+        /// Плоские кроны и узор крон на газоне — и на ходу (машина, Р5).
+        var flatTrees = false
+        var landmarks: Landmarks = .none
+        /// Подписи улиц плотнее (carStreetLabelSpacing/Padding) — машина.
+        var denseLabels = false
 
         var isArrival: Bool { mode == .arrival }
 
@@ -170,10 +196,11 @@ nonisolated enum MapDetailPolicy {
         if c.surface == .dashboard || c.surface == .cluster {
             // Плитка без маршрута — заправки рядом, как на экране машины: одним
             // слоем значков, без шума; с маршрутом — только линия и камеры.
-            return Decision(mode: .glance, decor: false, places: .none, houseNumbers: false,
-                            fuel: c.surface == .dashboard && !c.hasRoute ? .nearby : .hidden,
-                            parking: .hidden, corridor: 0, corridorFood: false,
-                            destination: c.hasRoute ? .flag : .none, keepDestination: false)
+            let glance = Decision(mode: .glance, decor: false, places: .none, houseNumbers: false,
+                                  fuel: c.surface == .dashboard && !c.hasRoute ? .nearby : .hidden,
+                                  parking: .hidden, corridor: 0, corridorFood: false,
+                                  destination: c.hasRoute ? .flag : .none, keepDestination: false)
+            return c.surface == .dashboard && carDetail(c) ? tile(glance, c) : glance
         }
         let phone = c.surface == .phone
         let mode = mode(c)
@@ -217,7 +244,84 @@ nonisolated enum MapDetailPolicy {
             d.fuel = .ahead(max(d.fuel.aheadLimit, phone ? AppConfig.mapDetailFuelAheadPhone
                                                           : AppConfig.mapDetailFuelAheadCar))
         }
+        // Экран машины: режим (на ходу, стоя, у цели, трасса) — как был,
+        // поверх — таблица Р5. Заправки там уже всегда: рядом, по пути или
+        // из «По пути».
+        if c.surface == .car, carDetail(c) { d = carTable(d, c) }
         return thinned(d, c)
+    }
+
+    // MARK: - Экран машины и плитка (Р5)
+
+    /// Возвращённое содержимое машины — только на полной ступени: горячий
+    /// телефон и «лёгкая»/«плоская» плитка рисуют как раньше (план 29.11, 6.3).
+    static func carDetail(_ c: Context) -> Bool {
+        !c.hot && c.tile == .full
+    }
+
+    private static func isSlow(_ c: Context) -> Bool { c.slow || c.standing }
+
+    /// Таблица Р5 для экрана машины и плитки: зелень, подписи, ориентиры,
+    /// номера домов стоя. Парковки рядом — нет (у цели — остаются: это режим
+    /// цели, как и «у цели заправки — лишнее»).
+    private static func carTable(_ decision: Decision, _ c: Context) -> Decision {
+        var d = decision
+        let slow = isSlow(c)
+        d.flatTrees = true
+        d.denseLabels = true
+        d.landmarks = slow ? .all : .far
+        if slow { d.houseNumbers = true }
+        if d.parking == .nearby { d.parking = .hidden }
+        return d
+    }
+
+    /// Плитка: по-прежнему «взгляд» (без декора, без цели в кадре), плюс
+    /// таблица Р5; заправки и с маршрутом — стоя рядом, на ходу по пути.
+    private static func tile(_ glance: Decision, _ c: Context) -> Decision {
+        var d = carTable(glance, c)
+        if c.hasRoute {
+            d.fuel = isSlow(c) ? .nearby : .ahead(AppConfig.mapDetailFuelAheadCar)
+        }
+        if c.covered { d.landmarks = .none }
+        return d
+    }
+
+    // MARK: - Стоим или ползём: гистерезис по скорости
+
+    /// «Стоя и до 10 км/ч» для машины и плитки. Вход — не быстрее
+    /// `carDetailSlowEnterKmh` `carDetailSlowEnterSeconds` подряд, или стоим
+    /// (StopView, свой гистерезис); выход — сразу с `carDetailSlowExitKmh`:
+    /// номера домов на разгоне гаснут без задержки, а пробка «рывками» между
+    /// порогами не мигает ими. Скорость неизвестна — прежнее решение.
+    struct Slow: Equatable, Sendable {
+        private(set) var isSlow = false
+        private var belowSince: Date?
+
+        init() {}
+
+        @discardableResult
+        mutating func update(speedKmh: Double?, standing: Bool, at now: Date) -> Bool {
+            if standing {
+                isSlow = true
+                belowSince = nil
+                return true
+            }
+            guard let v = speedKmh, v.isFinite, v >= 0 else { return isSlow }
+            if isSlow {
+                if v >= AppConfig.carDetailSlowExitKmh { isSlow = false; belowSince = nil }
+                return isSlow
+            }
+            guard v <= AppConfig.carDetailSlowEnterKmh else { belowSince = nil; return false }
+            if let since = belowSince, since <= now {
+                if now.timeIntervalSince(since) >= AppConfig.carDetailSlowEnterSeconds {
+                    isSlow = true
+                    belowSince = nil
+                }
+            } else {
+                belowSince = now
+            }
+            return isSlow
+        }
     }
 
     /// Ночь и горячий телефон — реже: ночью мелкие значки на тёмной карте
@@ -237,7 +341,10 @@ nonisolated enum MapDetailPolicy {
             if case .ahead(let n) = d.fuel { d.fuel = .ahead(min(n, AppConfig.mapDetailHotLimit)) }
             if d.corridor > 0 { d.corridor = min(d.corridor, AppConfig.mapDetailHotCorridor) }
         }
-        if c.covered { d.places = .none }
+        if c.covered {
+            d.places = .none
+            d.landmarks = .none
+        }
         return d
     }
 

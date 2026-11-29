@@ -31,6 +31,16 @@ nonisolated enum MapDetailLayers {
         "radar-asphalt-grain",
         "waterway-name",
     ]
+    /// Плоские кроны и узор крон на газоне (Р5): в машине — и на ходу, и в
+    /// «Вождении 3D». Объёмных деревьев и тени крон здесь нет (`carTrees3D`).
+    static let flatTrees = ["trees", "radar-tree", "radar-tree-light"]
+    /// Объёмные деревья и тень кроны — в машине никогда: деревья там только
+    /// плоские. Тень досаженных крон без объёма лежала бы тёмным пятном без
+    /// кроны (make_style: у planted тень с TREE_3D_FROM).
+    static let carTrees3D = ["radar-tree-3d", "radar-tree-shadow"]
+    /// Ориентиры машины — первый ряд основы с фильтром `landmarkLayer`.
+    static let landmarkRow = "poi-level-1"
+
     /// Ряды значков заведений основы — по порядку важности.
     static let placeRows = ["poi-level-1", "poi-level-2", "poi-level-3", "poi-railway"]
     static let houseNumbers = ["housenumber"]
@@ -62,9 +72,15 @@ nonisolated enum MapDetailLayers {
     /// Что ещё спрятать на экране машины. Камер, маршрута, пробок и событий
     /// дороги здесь нет, как и во всём решении.
     static func carHidden(_ d: MapDetailPolicy.Decision) -> Set<String> {
-        var out = Set(carPaths)
+        var out = Set(carPaths).union(carTrees3D)
         if !d.decor { out.formUnion(carMoving) }
         return out
+    }
+
+    /// Что машина показывает поверх «тихого мира» «Вождения 3D» (он гасит
+    /// и плоские кроны): зелень по решению Р5.
+    static func carShown(_ d: MapDetailPolicy.Decision) -> Set<String> {
+        d.flatTrees ? Set(flatTrees) : []
     }
 
     /// Спрятать.
@@ -77,7 +93,9 @@ nonisolated enum MapDetailLayers {
     static func shown(_ d: MapDetailPolicy.Decision, destinationParkingsKnown: Bool = true) -> Set<String> {
         var out = Set<String>()
         if d.decor { out.formUnion(decor) }
+        if d.flatTrees { out.formUnion(flatTrees) }
         out.formUnion(placeRows.prefix(rows(d.places)))
+        if d.landmarks != .none { out.insert(landmarkRow) }
         if d.houseNumbers { out.formUnion(houseNumbers) }
         if d.fuel == .nearby { out.formUnion(fuel) }
         switch d.parking {
@@ -99,6 +117,82 @@ nonisolated enum MapDetailLayers {
     /// там значки как были, без круга у машины.
     static func tripPlaceRows(_ d: MapDetailPolicy.Decision) -> [String] {
         d.mode == .browse ? [] : Array(placeRows.prefix(rows(d.places)))
+    }
+
+    // MARK: - Ориентиры и кроны в стиле машины
+
+    /// Классы основы (OpenMapTiles poi), которые в машине — ориентир:
+    /// мечеть и храм, больница, торговый центр. Школа, банк и салон красоты
+    /// из первого ряда — нет (снимок остановки, 29.H).
+    static let landmarkClasses = ["place_of_worship", "hospital", "mall"]
+    static let landmarkSubclasses = ["mall", "department_store", "mosque", "hospital"]
+
+    /// Первый ряд основы → ориентиры машины: фильтр по классам, отступ
+    /// `carLandmarkPadding` (держит их «не больше 5–6 на экран»), масштаб
+    /// стоя и скрыт до решения — видимость ставит решение, а не шаблон: без
+    /// этого кадр до первого применения показывал бы ряд. Фильтр — в той же
+    /// записи, что у слоя (старая или выражения): смешанную движок не читает.
+    static func landmarkLayer(_ layer: [String: Any]) -> [String: Any] {
+        var own = layer
+        let legacy = layer["filter"].map { !isExpressionFilter($0) } ?? true
+        let only: [Any] = legacy
+            ? ["any", ["in", "class"] + landmarkClasses, ["in", "subclass"] + landmarkSubclasses]
+            : ["any", ["in", ["get", "class"], ["literal", landmarkClasses]],
+               ["in", ["get", "subclass"], ["literal", landmarkSubclasses]]]
+        own["filter"] = layer["filter"].map { ["all", $0, only] as [Any] } ?? only
+        var layout = layer["layout"] as? [String: Any] ?? [:]
+        layout["text-padding"] = AppConfig.carLandmarkPadding
+        layout["icon-padding"] = AppConfig.carLandmarkPadding
+        layout["visibility"] = "none"
+        own["layout"] = layout
+        own["minzoom"] = AppConfig.carLandmarksSlowMinZoom
+        return own
+    }
+
+    /// Фильтр в записи выражений (как isExpressionFilter у MapLibre): старая
+    /// запись — сравнения с ключом строкой («$type», «rank»), `!in`, `!has`, `none`.
+    static func isExpressionFilter(_ filter: Any) -> Bool {
+        if filter is Bool { return true }
+        guard let f = filter as? [Any], let op = f.first as? String else { return false }
+        switch op {
+        case "has":
+            guard f.count >= 2, let key = f[1] as? String else { return f.count >= 2 }
+            return key != "$id" && key != "$type"
+        case "in":
+            return f.count >= 3 && (!(f[1] is String) || f[2] is [Any])
+        case "!in", "!has", "none":
+            return false
+        case "==", "!=", ">", ">=", "<", "<=":
+            return f.count != 3 || f[1] is [Any] || f[2] is [Any]
+        case "any", "all":
+            return f.dropFirst().allSatisfy { $0 is Bool || isExpressionFilter($0) }
+        default:
+            return true
+        }
+    }
+
+    /// Непрозрачность плоской кроны без затухания к объёмной
+    /// (`["interpolate", …, z, v, …]`): хвост после последней ступени с
+    /// наибольшим значением отрезан — в машине объёмных деревьев нет, и
+    /// плоская крона остаётся и ближе TREE_3D_FROM. Не ступени — как было.
+    static func withoutFadeOut(_ expression: Any) -> Any {
+        guard let e = expression as? [Any], e.count >= 5, (e.first as? String) == "interpolate" else {
+            return expression
+        }
+        let stops = Array(e.dropFirst(3))
+        guard stops.count % 2 == 0 else { return expression }
+        let values = stride(from: 1, to: stops.count, by: 2).compactMap { (stops[$0] as? NSNumber)?.doubleValue }
+        guard values.count == stops.count / 2, let top = values.max(),
+              let last = values.lastIndex(of: top), last < values.count - 1 else { return expression }
+        return Array(e.prefix(3)) + Array(stops.prefix((last + 1) * 2))
+    }
+
+    /// Ключ раскладки подписей улиц машины: улица манёвра — 0 (первой),
+    /// остальные — 1. Имя OSRM — это `name` OSM; русское и латинское — на
+    /// случай, если основа подписала улицу ими.
+    static func streetSortKey(_ street: String) -> [Any] {
+        let same: [Any] = ["any"] + ["name", "name:ru", "name:uz", "name:latin"].map { ["==", ["get", $0], street] as [Any] }
+        return ["case", same, 0, 1]
     }
 
     private static func rows(_ places: MapDetailPolicy.Places) -> Int {

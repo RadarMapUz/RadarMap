@@ -159,6 +159,9 @@ struct SettingsView: View {
         case "history": TripHistorySettingsPage()
         case "route": RouteSettingsPage()
         case "map": MapSettingsPage()
+        #if DEBUG && canImport(MapLibre)
+        case "roadpilot": RoadPilotPreview()
+        #endif
         case "places": PlacesSettingsPage()
         case "learning": LearningSettingsPage()
         case "advanced", "battery": AdvancedSettingsPage()

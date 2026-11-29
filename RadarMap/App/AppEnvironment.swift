@@ -159,11 +159,38 @@ final class AppEnvironment {
     /// ней панель маршрута, и в машине выбор не дублируем.
     @ObservationIgnored var phoneMapOverride = false
     /// Ведение уступлено другому навигатору (Р8, NavigationFlow.Yield): линия и
-    /// время остаются, манёвры молчат. Ставит и снимает CarPlayGuidance.
-    @ObservationIgnored var guidanceYield = NavigationFlow.Yield()
-    /// Говорить ли сейчас манёвры к цели маршрута.
-    var speaksGuidance: Bool {
-        NavigationFlow.speaksGuidance(yielded: guidanceYield.isYielded(to: route.destinationCoordinate))
+    /// время остаются, манёвры молчат. Ставит CarPlayGuidance при отмене
+    /// системой; снимают новый маршрут (другой объект линии), отключение
+    /// машины, прибытие, старт и конец поездки и потолок по времени.
+    @ObservationIgnored private var guidanceYield = NavigationFlow.Yield()
+
+    /// Ведение уступлено сейчас (без записи — для тел представлений).
+    var isGuidanceYielded: Bool {
+        guidanceYield.isYielded(route: route.polyline, routeActive: route.isActive, now: Date())
+    }
+
+    /// Ведение уступлено сейчас; уступка к другому или снятому маршруту и
+    /// просроченная — снимается.
+    func guidanceYielded(now: Date = Date()) -> Bool {
+        guidanceYield.settle(route: route.polyline, routeActive: route.isActive, now: now)
+        return guidanceYield.isYielded(route: route.polyline, routeActive: route.isActive, now: now)
+    }
+
+    /// Система отдала навигацию другому навигатору — по текущему маршруту.
+    func yieldGuidance(now: Date = Date()) {
+        guidanceYield.systemCancelled(route: route.polyline, now: now)
+    }
+
+    /// Ведение снова наше (машина отключилась, прибыли, поездка началась или кончилась).
+    func endGuidanceYield(_ reason: NavigationFlow.Yield.End) {
+        guard guidanceYield.end(reason) else { return }
+        RouteLineLog.note("маршрут", "ведение снова наше — \(reason.rawValue)")
+    }
+
+    /// Говорить ли сейчас манёвры, «перестроен», «прибыли» и объезд. Камеры —
+    /// своим путём, их это не касается.
+    func speaksGuidance() -> Bool {
+        NavigationFlow.speaksGuidance(yielded: guidanceYielded())
     }
 
     /// Какие сцены машины подключены: основная и плитки главного экрана.
@@ -186,6 +213,9 @@ final class AppEnvironment {
         guard connected != isCarPlayConnected else { return }
         isCarPlayConnected = connected
         MemoryPressure.isCarPlayConnected = connected
+        // Машины нет — и навигатора, которому уступали, рядом с ней тоже:
+        // телефон снова говорит манёвры.
+        if !connected { endGuidanceYield(.carDisconnected) }
         location.setCarPlayConnected(connected)
         if connected { Storage.set(true, for: .carPlaySeen) }
         carLink.setCarPlay(connected)
@@ -577,6 +607,8 @@ final class AppEnvironment {
         // отметка о треноге впереди и должна доехать.
         location.onTripStateChanged = { [weak self] active in
             guard let self else { return }
+            // Поехали или закончили — решение водителя: ведение снова наше.
+            self.endGuidanceYield(active ? .tripStarted : .tripEnded)
             self.mobile.setTripActive(active)
             self.mirrorControls()
             self.tripStateChangedForReports(active: active)
@@ -988,13 +1020,13 @@ final class AppEnvironment {
         // Ведение уступлено другому навигатору (Р8) — молчим о маршруте;
         // камеры говорят своим путём.
         route.onRerouted = { [weak alerts, weak self] in
-            guard settings.voiceEnabled, self?.speaksGuidance != false else { return }
+            guard settings.voiceEnabled, self?.speaksGuidance() != false else { return }
             alerts?.speak(String(localized: "Маршрут перестроен"))
         }
         // Объезд пробки: сказать — голосом, решить — касанием (телефон или
         // машина). Маршрут сам не меняется.
         route.onDetourOffer = { [weak alerts, weak self] offer in
-            guard settings.voiceEnabled, self?.speaksGuidance != false else { return }
+            guard settings.voiceEnabled, self?.speaksGuidance() != false else { return }
             alerts?.speak(offer.spoken, event: offer.voiceEvent)
         }
         route.onArrived = { [weak alerts, weak location, weak route, weak self] in
@@ -1002,9 +1034,12 @@ final class AppEnvironment {
             // машину (ArrivalFinish) — до 21.10 она шла дальше, пока не
             // нажмут «Завершить поездку».
             location?.watchArrival(route?.lastArrival)
-            guard settings.voiceEnabled, self?.speaksGuidance != false else { return }
+            let speaks = self?.speaksGuidance() != false
+            self?.endGuidanceYield(.arrived)
+            guard settings.voiceEnabled, speaks else { return }
             alerts?.speak(String(localized: "Вы прибыли"))
         }
+        route.onCleared = { [weak self] in self?.endGuidanceYield(.routeCleared) }
         // Выбор варианта по своим поездкам: история читается в момент
         // построения маршрута, а не копится заранее.
         route.personalHistory = { [weak trip, weak self] in
@@ -1032,7 +1067,7 @@ final class AppEnvironment {
         // Имена улиц в манёврах — на языке приложения (баннер и голос).
         route.streetNameLanguage = { settings.appLanguage.mapCode }
         route.onManeuver = { [weak alerts, weak self] text, event in
-            guard settings.turnByTurnVoice, self?.speaksGuidance != false else { return }
+            guard settings.turnByTurnVoice, self?.speaksGuidance() != false else { return }
             alerts?.speak(text, event: event)
         }
         // Совет о ряде без полос OSRM: сколько полос в нашу сторону на подъезде

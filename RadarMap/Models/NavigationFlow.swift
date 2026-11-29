@@ -27,14 +27,13 @@
 //
 //  Ведение уступлено (Р8, план 29.11): другой навигатор забрал сессию
 //  CarPlay — маршрут остаётся (линия, время), фаза та же, но машина сессию
-//  к этой цели не начинает и манёвры молчат; камеры говорят как всегда.
-//  Водитель вернулся на наш экран, маршрут сняли или цель другая — ведение
+//  по этому маршруту не начинает и манёвры молчат; камеры говорят как всегда.
+//  Новый маршрут, поездка, отключение машины, прибытие или полчаса — ведение
 //  снова наше.
 //
 //  Чистая логика; NavigationFlowTests.
 //
 
-import CoreLocation
 import Foundation
 
 nonisolated enum NavigationFlow {
@@ -124,57 +123,60 @@ nonisolated enum NavigationFlow {
     /// не говорим, пока ведение уступлено другому навигатору.
     static func speaksGuidance(yielded: Bool) -> Bool { !yielded }
 
-    /// Ведение уступлено другому навигатору (Р8) — для какой цели. Вернуть
-    /// его может только водитель, открывший наш экран ПОСЛЕ отмены: отмена,
-    /// пришедшая, пока наш экран и так на виду (чужой навигатор запущен с
-    /// телефона или Siri), сама себя не отменяет — иначе мы забрали бы ведение
-    /// назад тут же, как до 20.10 (сценарий D1).
-    struct Yield: Equatable, Sendable {
-        private(set) var destination: Point?
-        /// Водитель уходил с нашего экрана машины после отмены.
-        private(set) var driverLeft = false
+    /// Ведение уступлено другому навигатору (Р8) — для какого маршрута.
+    ///
+    /// Привязка — к самому объекту линии маршрута (слабая ссылка), а не к
+    /// цели: новый маршрут, выбор варианта или перестроение — новый объект, и
+    /// уступка кончилась. Кончается и по `end()` — машина отключилась, маршрут
+    /// снят, прибыли, поездка началась или кончилась, — и сама через
+    /// `guidanceYieldMaxSeconds`. Одна активация нашей сцены ведение назад не
+    /// забирает (сценарий D1): только действие водителя, дающее новый маршрут
+    /// или поездку. Голос камер уступка не трогает никогда.
+    struct Yield {
+        private(set) weak var route: AnyObject?
+        private(set) var since: Date?
 
-        struct Point: Equatable, Sendable {
-            let latitude: Double
-            let longitude: Double
-        }
-
-        /// Уступлено ли ведение к этой цели. Маршрута нет или цель другая — нет.
-        func isYielded(to destination: CLLocationCoordinate2D?) -> Bool {
-            guard let held = self.destination, let destination else { return false }
-            return GeoMath.fastDistance(held.latitude, held.longitude, destination.latitude, destination.longitude)
-                < AppConfig.carPlaySameDestinationMeters
+        /// Уступлено ли ведение по этому маршруту сейчас.
+        func isYielded(route current: AnyObject?, routeActive: Bool, now: Date) -> Bool {
+            guard routeActive, let held = route, let current, held === current, let since else { return false }
+            let age = now.timeIntervalSince(since)
+            return age >= 0 && age < AppConfig.guidanceYieldMaxSeconds
         }
 
         /// Система отменила нашу сессию: маршрут остаётся, ведение — чужое.
-        /// - Parameter onOurScreen: наш экран сейчас на экране машины.
-        mutating func systemCancelled(destination: CLLocationCoordinate2D?, onOurScreen: Bool) {
-            self.destination = destination.map { Point(latitude: $0.latitude, longitude: $0.longitude) }
-            driverLeft = destination != nil && !onOurScreen
+        mutating func systemCancelled(route current: AnyObject?, now: Date) {
+            guard let current else { return end() }
+            route = current
+            since = now
         }
 
-        /// Водитель ушёл с нашего экрана машины (другое приложение, главный экран).
-        mutating func leftOurScreen() {
-            if destination != nil { driverLeft = true }
+        /// Что возвращает ведение: всё это — действие водителя или конец
+        /// самой ситуации, а не одна активация нашей сцены.
+        enum End: String, Equatable, Sendable {
+            case carDisconnected = "машина отключилась"
+            case arrived = "прибыли"
+            case tripStarted = "поездка началась"
+            case tripEnded = "поездка кончилась"
+            case routeCleared = "маршрут снят"
         }
 
-        /// Водитель открыл наш экран машины: ведение снова наше, если он
-        /// уходил с него после отмены. true — ведение вернулось.
+        /// Уступка кончилась: ведение снова наше. true — была уступка.
         @discardableResult
-        mutating func driverReturned() -> Bool {
-            guard destination != nil, driverLeft else { return false }
-            clear()
+        mutating func end(_ reason: End) -> Bool {
+            guard since != nil else { return false }
+            end()
             return true
         }
 
-        /// Маршрут снят или ведёт к другой цели: уступка к прежней цели кончилась.
-        mutating func routeChanged(destination: CLLocationCoordinate2D?) {
-            if !isYielded(to: destination) { clear() }
+        /// Уступка кончилась: ведение снова наше.
+        mutating func end() {
+            route = nil
+            since = nil
         }
 
-        private mutating func clear() {
-            destination = nil
-            driverLeft = false
+        /// Уступка к другому маршруту, снятому маршруту или по старости — сбросить.
+        mutating func settle(route current: AnyObject?, routeActive: Bool, now: Date) {
+            if since != nil, !isYielded(route: current, routeActive: routeActive, now: now) { end() }
         }
     }
 }

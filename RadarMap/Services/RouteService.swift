@@ -322,6 +322,11 @@ final class RouteService {
         didSet { Wiring.assertSingleAssignment(previous: oldValue, current: onArrived,
                                                "RouteService.onArrived") }
     }
+    /// Маршрут снят (`clear`): уступка ведения другому навигатору кончилась.
+    @ObservationIgnored var onCleared: (() -> Void)? {
+        didSet { Wiring.assertSingleAssignment(previous: oldValue, current: onCleared,
+                                               "RouteService.onCleared") }
+    }
     /// Что выбор варианта знает о водителе (треки, камеры с превышением).
     /// nil — выбор по своим поездкам выключен в настройках.
     @ObservationIgnored var personalHistory: (() -> RouteChoice.History?)? {
@@ -1110,6 +1115,7 @@ final class RouteService {
 
     func clear(caller: String = #fileID, line: Int = #line) {
         if isActive { RouteLineLog.note("маршрут", "снят (\(caller):\(line))") }
+        onCleared?()
         closePaceSample()
         choiceBasis = nil
         generation += 1   // rebuild в полёте не должен вернуть линию на карту

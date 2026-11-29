@@ -493,9 +493,6 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         // Ушли с экрана машины: камеры поверх чужого приложения — системными
         // алертами сессии, манёвр и оценки для приборки — заново.
         guidance.isOnScreen = false
-        // Ведение, уступленное другому навигатору, вернётся, когда водитель
-        // откроет наш экран снова (Р8, NavigationFlow.Yield).
-        env.guidanceYield.leftOurScreen()
         closeOfferedPreviewOnLeaving()
         guidance.refresh(reason: "ушли с экрана машины")
         // В фоне приложение могут приостановить, и сторож записал бы паузу
@@ -531,7 +528,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         // Стали видимым экраном машины — значит, мы и владелец.
         Self.activeDelegate = self
         guidance.isOnScreen = true
-        guidance.refresh(reason: "вернулись на экран машины", driverReturned: true)
+        guidance.refresh(reason: "вернулись на экран машины")
         model.isOnScreen = true
         // Бар — заново: что показывает головное устройство после чужого
         // приложения, решаем не мы.

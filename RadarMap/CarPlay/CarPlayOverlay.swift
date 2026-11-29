@@ -48,7 +48,7 @@ struct CarPlayOverlay: View {
             HStack(alignment: .top, spacing: 10) {
                 // Ведение уступлено другому навигатору (Р8): его поворот на
                 // экране машины главнее нашего — линия и время остаются.
-                if showsManeuver, isGuiding, !env.guidanceYield.isYielded(to: env.route.destinationCoordinate),
+                if showsManeuver, isGuiding, !env.isGuidanceYielded,
                    let step = env.route.nextStep {
                     maneuverBanner(step: step)
                 }

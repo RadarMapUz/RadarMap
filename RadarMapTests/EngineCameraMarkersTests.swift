@@ -187,6 +187,25 @@ struct EngineCameraMarkersTests {
         }
     }
 
+    @Test("Множитель значка в машине — свойством точки, с пределом облика; телефон — 1")
+    @MainActor func iconScaleAttribute() {
+        let camera = Camera(id: 1, region: "", city: "", location: "", lat: 41.31, lon: 69.28,
+                            type: CameraType.stationaryCamera.sourceString, violations: [], needsReview: nil,
+                            mobileConfirmed: nil)
+        for (alert, path) in [(1, [1]), (nil, [1]), (nil, [])] as [(Int?, Set<Int>)] {
+            let tier = CameraMarkerLook.tier(id: 1, alert: alert, path: path)
+            let figure = CameraMarkerLook.figure(camera.kind.mapGlyph)
+            let phone = EngineMapView.Coordinator.cameraAttributes(camera, alert: alert, path: path, familiar: [],
+                                                                    daylight: true, limit: nil)
+            #expect(phone["iconScale"] as? Double == 1)
+            let tile = EngineMapView.Coordinator.cameraAttributes(camera, alert: alert, path: path, familiar: [],
+                                                                   daylight: true, limit: nil,
+                                                                   markers: AppConfig.carPlayDashboardMarkerScale)
+            #expect(tile["iconScale"] as? Double
+                    == CameraMarkerLook.iconScale(figure, tier: tier, markers: AppConfig.carPlayDashboardMarkerScale))
+        }
+    }
+
     @Test("Значок каждого глифа во всех обликах рисуется: без картинки тип молча пропадает")
     @MainActor func everyMarkerImageRenders() {
         for glyph in EngineMapView.Coordinator.markerGlyphs {

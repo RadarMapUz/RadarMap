@@ -216,24 +216,6 @@ final class CameraMarkerLookTests: XCTestCase {
         }
     }
 
-    /// `icon-size` значков и пометок: по месту облика, на каждое место из
-    /// badgePlaces — свой множитель, без места — множитель экрана.
-    func testIconSizeExpressionCoversEveryPlace() throws {
-        let markers = AppConfig.carPlayDashboardMarkerScale
-        let expression = Look.iconSizeExpression(markers: markers)
-        XCTAssertEqual(expression.first as? String, "match")
-        XCTAssertEqual(expression.last as? Double, markers)
-        let body = Array(expression.dropFirst(2).dropLast())
-        XCTAssertEqual(body.count, 2 * Look.badgePlaces.count)
-        var sizes: [String: Double] = [:]
-        for i in stride(from: 0, to: body.count, by: 2) {
-            sizes[try XCTUnwrap(body[i] as? String)] = try XCTUnwrap(body[i + 1] as? Double)
-        }
-        XCTAssertEqual(Set(sizes.keys), Set(Look.badgePlaces.map(\.key)), "ключи совпадают с местами пометок")
-        XCTAssertEqual(try XCTUnwrap(sizes[Look.badgePlace(.pin, tier: .alert)]), markers)
-        XCTAssertGreaterThan(try XCTUnwrap(sizes[Look.badgePlace(.pin, tier: .calm)]), markers, "точка — по пределу")
-    }
-
     // MARK: - Пометки
 
     func testBadges() {

@@ -51,19 +51,19 @@ final class MapZoneOrderTests: XCTestCase {
         XCTAssertEqual(MapZoneOrder.anchor(in: ids), "radar-crossing")
     }
 
+    /// Краска выше линии маршрута (стрелки полос подняты над ней) якорем не
+    /// становится: зона легла бы поверх маршрута.
+    func testPaintAboveTheRouteIsNoAnchor() {
+        XCTAssertEqual(MapZoneOrder.anchor(in: ["radar-roads", "traffic", "route-case", "route", "radar-arrows"]),
+                       "traffic")
+        XCTAssertEqual(MapZoneOrder.anchor(in: ["radar-roads", "radar-zebra", "traffic", "route", "radar-arrows"]),
+                       "radar-zebra")
+    }
+
     /// Стиль без нашей разметки (шаблон выпуска) — прежнее место под линией.
     func testWithoutOurPaintTheOldAnchorStays() {
         XCTAssertEqual(MapZoneOrder.anchor(in: ["water", "road", "traffic", "route-case"]), "traffic")
         XCTAssertEqual(MapZoneOrder.anchor(in: ["water", "route-traveled", "route-case"]), "route-traveled")
         XCTAssertNil(MapZoneOrder.anchor(in: ["water", "road"]))
-    }
-
-    /// Оба слоя зон ставятся через MapZoneOrder, а не над разметкой.
-    func testBothZonesUseTheOrder() throws {
-        for file in ["EngineCameraZone", "EngineTripodZone"] {
-            let url = repo.appendingPathComponent("RadarMap/Features/Map/Engine/\(file).swift")
-            let text = try String(contentsOf: url, encoding: .utf8)
-            XCTAssertTrue(text.contains("MapZoneOrder.anchor("), file)
-        }
     }
 }

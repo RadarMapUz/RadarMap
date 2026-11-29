@@ -1106,7 +1106,8 @@ final class RouteService {
         if !choiceGate.touched { choiceGate.touch() }
     }
 
-    func clear() {
+    func clear(caller: String = #fileID, line: Int = #line) {
+        if isActive { RouteLineLog.note("маршрут", "снят (\(caller):\(line))") }
         closePaceSample()
         choiceBasis = nil
         generation += 1   // rebuild в полёте не должен вернуть линию на карту
@@ -1287,6 +1288,7 @@ final class RouteService {
 
         isRebuilding = true
         isRerouting = true
+        RouteLineLog.note("маршрут", "перестроение начато, отклонение \(Int(deviation)) м")
         let name = destinationName
         let gen = generation
         let via = stop   // ещё не заехали — объезд всё равно через остановку
@@ -1313,11 +1315,13 @@ final class RouteService {
                 }
             } catch {
                 rerouteGate.noteFailure()
+                RouteLineLog.note("маршрут", "перестроение не удалось")
                 Log.route.error("перестроение маршрута не удалось (\(self.rerouteGate.failures, privacy: .public)-й раз): \(error.localizedDescription, privacy: .public) — остаёмся на старой линии")
                 return
             }
             guard gen == generation else { return }   // маршрут успели сбросить/заменить
             rerouteGate.noteSuccess()
+            RouteLineLog.note("маршрут", own == nil ? "перестроено движком" : "перестроено своей дорогой")
             myRoadInUse = own == nil ? nil : ownPlan
             await apply(built, name: name, destination: destination,
                         cameras: cameras, gen: gen, history: nil,

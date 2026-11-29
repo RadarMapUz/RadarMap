@@ -124,7 +124,11 @@ final class EngineRouteLine {
     // MARK: - Жизненный цикл
 
     /// Новый стиль: источники пусты, слои новые — всё заново на ближайшем применении.
+    /// Карта для журнала «ЛИНИЯ» (EngineMapView.healthTag).
+    private var tag = "телефон"
+
     func styleLoaded() {
+        if line != nil { RouteLineLog.note(tag, "стиль перезагружен — линия стёрта до подготовки") }
         cancel()
         initialized = false
         replacing = false
@@ -178,6 +182,7 @@ final class EngineRouteLine {
             daylight = routeDaylight
             colours = RouteCut.Colours(daylight: routeDaylight)
         }
+        tag = model.healthTag ?? "телефон"
         let fixMoved = fixAlong != model.routeProgress
         fixAlong = model.routeProgress
         if !initialized || routeObject !== model.routeObject {
@@ -186,6 +191,7 @@ final class EngineRouteLine {
             cancel()
             trafficRevision = model.trafficRevision
             guard model.route.count >= 2 else {
+                if line != nil { RouteLineLog.note(tag, "очищено — маршрута нет") }
                 forgetRoute()
                 // Прежний маршрут уходит целиком: источники с поколением
                 // (окно, остаток) ключей не ведут, поэтому — без сравнения.
@@ -201,6 +207,7 @@ final class EngineRouteLine {
             // Другая линия (вариант, перестроение): прежняя стоит на карте,
             // пока новая не посчитана, — без кадров вовсе без маршрута.
             replacing = true
+            RouteLineLog.note(tag, line == nil ? "новая линия — подготовка" : "замена линии — прежняя стоит")
             prepare(model.route, snapshot: model.trafficSnapshot, reuse: nil, in: view)
             return
         }
@@ -242,6 +249,7 @@ final class EngineRouteLine {
             let frame = await EngineMapPresentation.prepareCut(route, reuse: reuse, traffic: snapshot)
             guard !Task.isCancelled, let self, let view, self.generation == token else { return }
             let fresh = reuse == nil
+            if fresh { RouteLineLog.note(self.tag, "линия записана") }
             if fresh { self.forgetRoute() }
             self.index = frame.index
             self.line = frame.line

@@ -326,6 +326,7 @@ final class EngineDriveRibbon {
     /// Карта ушла на другой маршрут: свои источники — пустые, общая запись
     /// прежнего маршрута — без этой карты.
     private func routeChanged(in style: MLNStyle) {
+        if shown { RouteLineLog.note(tag, "лента сброшена — маршрут сменился") }
         cancel()
         if let entry { share.leave(entry, user: me) }
         entry = nil
@@ -848,6 +849,7 @@ final class EngineDriveRibbon {
     /// с 15-го, стрелки на линии — тоже с 15,5-го (у ленты свои шевроны).
     /// Спрятать: всё как было.
     private func show(_ on: Bool, in style: MLNStyle) {
+        if shown != on { RouteLineLog.note(tag, on ? "лента показана, линия гаснет" : "лента скрыта, линия видна") }
         shown = on
         for role in Self.roles where role != "chevrons" {
             for bridge in [false, true] { style.layer(withIdentifier: Self.layerID(role, bridge: bridge))?.isVisible = on }

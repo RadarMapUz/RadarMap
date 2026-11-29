@@ -28,11 +28,18 @@ final class RouteLookTests: XCTestCase {
         XCTAssertTrue(look.state.lineFaded)
     }
 
-    func testLineFadesByTimeoutWhenTheEngineNeverConfirms() {
+    /// Движок ленту не подтвердил — линия не гаснет по времени: видны обе,
+    /// пока не придёт подтверждение или машина не выйдет к концу ленты.
+    func testWithoutConfirmationBothStayVisible() {
         var look = RouteLook()
         look.step(input(car: 100, now: 0))
-        XCTAssertEqual(look.step(input(car: 100, now: AppConfig.routeLookConfirmSeconds - 0.01)), .rising)
-        XCTAssertEqual(look.step(input(car: 100, now: AppConfig.routeLookConfirmSeconds)), .ribbon)
+        XCTAssertEqual(look.step(input(car: 100, now: 0.6)), .rising)
+        XCTAssertEqual(look.step(input(car: 400, now: 30)), .rising, "полминуты без подтверждения — обе видны")
+        XCTAssertFalse(look.state.lineFaded)
+        XCTAssertEqual(look.step(input(car: 891, now: 40)), .line, "к концу ленты — линия")
+        look = RouteLook()
+        look.step(input(car: 100, now: 0))
+        XCTAssertEqual(look.step(input(car: 200, drawn: true, now: 30)), .ribbon, "подтвердил — линия гаснет")
     }
 
     /// Гистерезис у конца прощупанного: гаснет на −10 м, возвращается с −40 м.

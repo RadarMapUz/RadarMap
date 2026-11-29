@@ -340,7 +340,8 @@ final class EngineDriveRibbon {
         let ribbon = entry?.ribbon
         let written = ribbon?.isReady == true && writtenVersion == entry?.version
         var drawn = false
-        if look.state == .rising, now - drawnProbedAt >= AppConfig.routeCutProbeSeconds {
+        let probeEvery = now - look.since < 1 ? AppConfig.routeCutProbeSeconds : AppConfig.routeLookSlowProbeSeconds
+        if look.state == .rising, now - drawnProbedAt >= probeEvery {
             drawnProbedAt = now
             drawn = ribbonDrawn(in: style)
         }

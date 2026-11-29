@@ -10,7 +10,8 @@
 //  очищалась раньше, чем возвращалась линия.
 //
 //  Три вида: линия; «подъём» — лента записана и видна, линия ещё горит, пока
-//  движок не покажет ленту (или не выйдет время); лента — линия с 15-го
+//  движок не подтвердит, что ленту рисует (без подтверждения — обе, сколько
+//  угодно: лишняя линия поверх ленты лучше пустоты); лента — линия с 15-го
 //  погашена. Возврат к ленте — дальше `showBack` от её конца, уход — на
 //  `hide`, и не раньше `dwell` в виде; ленты в источнике нет — линия сразу.
 //  Время приходит параметром.
@@ -72,8 +73,7 @@ nonisolated struct RouteLook: Equatable, Sendable {
     static func next(_ state: State, since: TimeInterval, _ input: Input,
                      showBack: Double = AppConfig.routeLookShowBackMeters,
                      hide: Double = AppConfig.drive3DTailOverlapMeters,
-                     dwell: TimeInterval = AppConfig.routeLookMinDwellSeconds,
-                     confirm: TimeInterval = AppConfig.routeLookConfirmSeconds) -> State {
+                     dwell: TimeInterval = AppConfig.routeLookMinDwellSeconds) -> State {
         // Ленты нет (сменился маршрут, не готова, не записана) — линия без
         // ожидания: иначе на карте не было бы ничего.
         guard input.written else { return .line }
@@ -85,9 +85,10 @@ nonisolated struct RouteLook: Equatable, Sendable {
                                               overlap: max(hide, showBack))
             return returns && held >= dwell ? .rising : .line
         case .rising:
-            // Линия ещё горит: уйти к ней можно без провала.
+            // Линия ещё горит: уйти к ней можно без провала. Гаснет она только
+            // по подтверждению движка — не по времени.
             guard keeps else { return .line }
-            return input.drawn || held >= confirm ? .ribbon : .rising
+            return input.drawn ? .ribbon : .rising
         case .ribbon:
             // За концом ленты хвост лёг бы позади машины — линия без ожидания.
             if input.car >= input.verifiedEnd { return .line }

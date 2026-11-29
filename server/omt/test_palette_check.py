@@ -74,6 +74,14 @@ class PaletteRules(unittest.TestCase):
                                                p["park"], p["water"], p["paint"])
             self.assertEqual(failures, [], theme)
 
+    def test_both_day_variants_pass_every_3d_rule(self):
+        # Р6: владелец выбирает между A и B — каждый обязан пройти все правила
+        # 3D, не только действующий по умолчанию.
+        for variant in make_style.D3_DAY:
+            p = dict(make_style.PALETTES["light"], **make_style._d3_day(variant))
+            _, failures = palette_check.measure_drive3d("light", p)
+            self.assertEqual(failures, [], variant)
+
     def test_car_night_brightness_ladder(self):
         for variant in ("A", "B"):
             _, failures = palette_check.measure_car("dark", variant)

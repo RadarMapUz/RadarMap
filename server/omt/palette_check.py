@@ -526,6 +526,8 @@ LADDER_HOUSE_GROUND_MIN = 1.10
 LADDER_PARK_GROUND_MIN = 1.15
 LADDER_PAINT_MIN = 1.8
 LADDER_PARK_HUE = (120, 170)
+# Ночью зелёный темнее: у светлоты 13–15 (L*) насыщенность выше ~12 уже
+# светится на графите, поэтому порог ночью ниже, чем днём.
 LADDER_PARK_CHROMA_MIN = {"light": 15, "dark": 9}
 LADDER_WATER_PARK_DE_MIN = 20
 

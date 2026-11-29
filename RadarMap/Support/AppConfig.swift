@@ -3038,6 +3038,11 @@ nonisolated enum AppConfig {
     /// Дальше камеру видно, когда до неё доедем, — лучше так, чем район.
     static let driveKeepMinZoomTown = 15.5
     static let driveKeepMinZoomRoad = 15.0
+    /// Машина внизу (29.11): точка позади не дальше этого — в строке машины,
+    /// «сбоку», и держится вбок (12.10, «136 м до камеры»); или половины
+    /// значка камеры (38 pt) в метрах, если она длиннее.
+    static let driveKeepBesideBehindMeters = 15.0
+    static let driveKeepBesideIconHalfPoints = 19.0
     static let driveKeepTownKmh = 30.0
     static let driveKeepRoadKmh = 60.0
     /// Быстрее этого камера ПОЗАДИ или в стороне (уже проехали, а «ближайшей»

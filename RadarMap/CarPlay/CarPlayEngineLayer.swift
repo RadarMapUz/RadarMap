@@ -88,12 +88,21 @@ struct CarPlayEngineLayer: View {
         }
         let width = Double(size.width + safe.leading + safe.trailing)
         let cursor = env.settings.cursorStyle
+        // Док и плашка улицы в строке машины (29.11) — по той же раскладке, что
+        // HUD (CarPlayOverlay): камера сбоку держится между ними. Вторая капсула
+        // дока — призрак дороги на работу без маршрута.
+        let carCorners = CarPlaySurface.carCorners(
+            windowWidth: width, hudLeading: Double(safe.leading) + 14,
+            dockTrailing: Double(max(safe.trailing + 14, model.mapButtonInsets.trailing + 8)),
+            cursorWidth: cursor.screenWidth,
+            secondShown: !env.route.isActive && env.commuteLive.display != nil)
         // Верх окна машины — бар с кнопками, низ под «я» — плашка улицы, справа — кнопки карты и док.
         // Приборка: края окна кластера закрывают стрелки приборов машины —
         // это его safe area; камера впереди держится внутри неё.
         let clear = surface == .dashboard
-            ? CarPlaySurface.dashboardClear(width: width, height: height, safeTrailing: Double(safe.trailing),
-                                            safeBottom: Double(safe.bottom), cursorWidth: cursor.screenWidth)
+            ? CarPlaySurface.dashboardClear(width: width, height: height, safeLeading: Double(safe.leading),
+                                            safeTrailing: Double(safe.trailing), safeBottom: Double(safe.bottom),
+                                            cursorWidth: cursor.screenWidth)
             : surface == .cluster
             ? DriveCamera.Clear(top: Double(safe.top) / max(1, height),
                                 bottom: Double(safe.bottom) / max(1, height),
@@ -101,7 +110,8 @@ struct CarPlayEngineLayer: View {
                                 side: Double(max(safe.leading, safe.trailing)) + AppConfig.engineKeepSidePoints)
             : CarPlaySurface.carClear(width: width, height: height, safeTop: Double(safe.top),
                                       safeBottom: Double(safe.bottom),
-                                      side: Double(max(safe.leading, safe.trailing, model.mapButtonInsets.trailing)))
+                                      side: Double(max(safe.leading, safe.trailing, model.mapButtonInsets.trailing)),
+                                      dock: carCorners.dock, street: carCorners.street)
         // Вид на остановке (29.D): на светофоре в машине развилка в 200 м
         // была за краем экрана (105 м обзора стоя). Машина подключена —
         // значит едем: вид работает и без начатой поездки.

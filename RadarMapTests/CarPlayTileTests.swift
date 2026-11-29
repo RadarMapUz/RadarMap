@@ -105,8 +105,8 @@ final class CarPlayTileTests: XCTestCase {
             let clear = CarPlaySurface.dashboardClear(width: tile.w, height: tile.h)
             let gaugeLeft = tile.w - clear.cornerWidth
             for (kmh, stop) in [(0.0, standing), (20.0, StopView.State.moving)] {
-                for forward in [0.0, 5, 15] {
-                    for right in [30.0, 60, 120, 200] {
+                for forward in [-12.0, -2, 0, 5, 15] {
+                    for right in [-120.0, -60, 30, 60, 120, 200] {
                         let keep = Cam.Keep(forward: forward, right: right)
                         // Сбоку на ходу камера не держится вовсе (её проехали).
                         guard !Cam.isPassed(keep, speedKmh: kmh) else { continue }
@@ -121,7 +121,12 @@ final class CarPlayTileTests: XCTestCase {
                         let x = tile.w / 2 + right / perPoint
                         let name = "\(tile), \(kmh) км/ч, \(forward)/\(right) м"
                         if y + Cam.keepMarginPoints >= layout.gaugeTop {
-                            XCTAssertLessThanOrEqual(x + Cam.keepMarginPoints, gaugeLeft + 0.5, name)
+                            if right > 0 {
+                                XCTAssertLessThanOrEqual(x + Cam.keepMarginPoints, gaugeLeft + 0.5, "прибор: \(name)")
+                            } else {
+                                XCTAssertGreaterThanOrEqual(x - Cam.keepMarginPoints, clear.cornerLeftWidth - 0.5,
+                                                            "улица: \(name)")
+                            }
                         }
                     }
                 }
@@ -142,12 +147,42 @@ final class CarPlayTileTests: XCTestCase {
 
     /// Сбоку стоя камера по-прежнему держится («136 м до камеры», 12.10):
     /// правило «позади» её не трогает.
+    /// И чуть позади — в строке машины, — тоже сбоку: машина внизу этого не отменяет.
     func testCameraBesideWhileStandingIsStillKept() {
         for tile in tiles {
-            let kept = tileFrame(tile, keep: Cam.Keep(forward: 2, right: 136), speedKmh: 0, stop: standing)
-            let free = tileFrame(tile, keep: nil, speedKmh: 0, stop: standing)
-            XCTAssertLessThan(kept.zoom, free.zoom, "\(tile)")
+            for keep in [Cam.Keep(forward: 2, right: 136), Cam.Keep(forward: -2, right: 136),
+                         Cam.Keep(forward: -12, right: 120)] {
+                let kept = tileFrame(tile, keep: keep, speedKmh: 0, stop: standing)
+                let free = tileFrame(tile, keep: nil, speedKmh: 0, stop: standing)
+                XCTAssertLessThan(kept.zoom, free.zoom, "\(tile), \(keep)")
+            }
         }
+        for s in keepScreens.prefix(3) {
+            for keep in [Cam.Keep(forward: -2, right: 136), Cam.Keep(forward: -12, right: 120)] {
+                func frame(_ keep: Cam.Keep?) -> Cam.Frame {
+                    Cam.target(speedKmh: 0, maneuverDistance: nil, pitchAllowed: true, maxPitch: s.maxPitch,
+                               screen: .car, keep: keep, stop: standing, viewHeight: s.height, latitude: latitude,
+                               clear: s.clear, carY: s.carY)
+                }
+                XCTAssertLessThan(frame(keep).zoom, frame(nil).zoom, "\(s.name), \(keep)")
+            }
+        }
+        // Экран машины с доком и плашкой улицы в строке машины — так же.
+        let corners = CarPlaySurface.carCorners(windowWidth: 940, hudLeading: 14, dockTrailing: 68, secondShown: true)
+        let clear = CarPlaySurface.carClear(width: 940, height: 471, safeTop: 50, safeBottom: 0, side: 60,
+                                            dock: corners.dock, street: corners.street)
+        XCTAssertGreaterThan(clear.cornerWidth, 0)
+        XCTAssertGreaterThan(clear.cornerLeftWidth, 0)
+        func carFrame(_ keep: Cam.Keep?) -> Cam.Frame {
+            Cam.target(speedKmh: 0, maneuverDistance: nil, pitchAllowed: true, screen: .car, keep: keep,
+                       stop: standing, viewHeight: 471, latitude: latitude, clear: clear,
+                       carY: { CarPlaySurface.carMeY(height: 471, safeTop: 50, safeBottom: 0, share: $0) })
+        }
+        XCTAssertLessThan(carFrame(Cam.Keep(forward: -2, right: 136)).zoom, carFrame(nil).zoom)
+        // Дальше строки машины позади — уже позади: не держится.
+        let tile = (w: 672.0, h: 463.0)
+        XCTAssertEqual(tileFrame(tile, keep: Cam.Keep(forward: -40, right: 120), speedKmh: 0, stop: standing),
+                       tileFrame(tile, keep: nil, speedKmh: 0, stop: standing))
     }
 
     func testCameraAheadDoesNotPayForTheGauge() {

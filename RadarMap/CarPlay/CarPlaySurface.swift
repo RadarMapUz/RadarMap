@@ -87,26 +87,48 @@ nonisolated enum CarPlaySurface: Equatable, Sendable {
     /// или сбоку стоя не должна уходить под него; под прибором — безопасная
     /// зона плитки. С 29.11 машина стоит в строке прибора, и камера сбоку от
     /// неё держится левее прибора (`cornerTop`/`cornerWidth`, по tileLayout).
-    static func dashboardClear(width: Double, height: Double, safeTrailing: Double = 0, safeBottom: Double = 0,
+    static func dashboardClear(width: Double, height: Double, safeLeading: Double = 0, safeTrailing: Double = 0,
+                               safeBottom: Double = 0,
                                cursorWidth: Double = CursorStyle.largestWidth) -> DriveCamera.Clear {
-        let layout = tileLayout(width: width, height: height, safeTrailing: safeTrailing, safeBottom: safeBottom,
-                                cursorWidth: cursorWidth)
+        let layout = tileLayout(width: width, height: height, safeLeading: safeLeading, safeTrailing: safeTrailing,
+                                safeBottom: safeBottom, cursorWidth: cursorWidth)
         // Самый широкий прибор, что влезает (с подписью без маршрута).
         let gauge = min(layout.gaugeRoom, tileGauge(room: layout.gaugeRoom, extra: true).width)
         return DriveCamera.Clear(bottom: (Double(AppConfig.carPlayGaugeKeepReserve) + max(0, safeBottom)) / max(1, height),
                                  width: width, topKeepPoints: DriveCamera.keepMarginPoints,
                                  cornerTop: layout.gaugeTop / max(1, height),
-                                 cornerWidth: max(0, safeTrailing) + AppConfig.carPlayGaugeInset + max(0, gauge))
+                                 cornerWidth: max(0, safeTrailing) + AppConfig.carPlayGaugeInset + max(0, gauge),
+                                 cornerLeftWidth: layout.streetWidth.map {
+                                     max(0, safeLeading) + AppConfig.carPlayGaugeInset + $0
+                                 } ?? 0)
     }
 
     /// Незакрытая часть экрана машины: сверху бар (безопасная зона), снизу
     /// строка плашки улицы, сбоку кнопки карты.
+    /// С 29.11 машина в строке дока и плашки улицы: `dock` и `street` —
+    /// сколько точек от правого и левого края окна они занимают (carDock);
+    /// камера сбоку держится между ними.
     static func carClear(width: Double, height: Double, safeTop: Double, safeBottom: Double,
-                         side: Double) -> DriveCamera.Clear {
+                         side: Double, dock: Double = 0, street: Double = 0) -> DriveCamera.Clear {
         DriveCamera.Clear(top: safeTop / max(1, height),
                           bottom: carBottomReserve(safeBottom: safeBottom) / max(1, height),
                           width: width, side: side + AppConfig.engineKeepSidePoints,
-                          topKeepPoints: DriveCamera.keepMarginPoints)
+                          topKeepPoints: DriveCamera.keepMarginPoints,
+                          cornerTop: (height - max(0, safeBottom) - 12 - Double(AppConfig.carPlayDockHeight))
+                              / max(1, height),
+                          cornerWidth: max(0, dock), cornerLeftWidth: max(0, street))
+    }
+
+    /// Сколько низа окна машины занимают док и плашка улицы (для carClear):
+    /// по той же раскладке, что HUD; вторая капсула — только когда она есть.
+    static func carCorners(windowWidth: Double, hudLeading: Double, dockTrailing: Double,
+                           cursorWidth: Double = CursorStyle.largestWidth,
+                           secondShown: Bool) -> (dock: Double, street: Double) {
+        let layout = carDock(windowWidth: windowWidth, hudLeading: hudLeading, dockTrailing: dockTrailing,
+                             cursorWidth: cursorWidth)
+        var dock = dockTrailing + AppConfig.carPlaySpeedBadgeWidth * layout.speed.scale
+        if secondShown, let second = layout.secondWidth { dock += 10 + second }
+        return (dock, layout.streetWidth.map { hudLeading + $0 } ?? 0)
     }
 
     /// Сколько точек снизу окна машины закрыто: поле HUD и строка плашки улицы

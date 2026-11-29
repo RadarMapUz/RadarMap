@@ -107,17 +107,19 @@ nonisolated enum DriveCamera {
         /// верхней кромки метр мельче в разы: от задуманных 28 оставалось 7–9
         /// точек, и значок 38 уходил наполовину под бар (владелец, 09.11).
         var topKeepPoints = 0.0
-        /// Нижняя правая панель в строке машины (прибор плитки, 29.11): её
-        /// верхняя кромка — доля высоты, ширина — точки от правого края; 0 —
-        /// панели нет. Точка справа, чей значок с запасом заходит в её строки,
-        /// держится левее её кромки.
+        /// Нижние панели в строке машины (29.11): справа — прибор плитки или
+        /// док машины, слева — плашка улицы. Верхняя кромка — доля высоты,
+        /// ширины — точки от своего края; 0 — панели нет. Точка, чей значок с
+        /// запасом заходит в их строки, держится между ними.
         var cornerTop = 0.0
         var cornerWidth = 0.0
+        var cornerLeftWidth = 0.0
 
         /// Заходит ли значок точки в строке `row` (доля ниже центра) в строки
-        /// нижней правой панели.
+        /// нижних панелей.
         func inCorner(row: Double, viewHeight: Double) -> Bool {
-            cornerWidth > 0 && (0.5 + row) * viewHeight + DriveCamera.keepMarginPoints >= cornerTop * viewHeight
+            (cornerWidth > 0 || cornerLeftWidth > 0)
+                && (0.5 + row) * viewHeight + DriveCamera.keepMarginPoints >= cornerTop * viewHeight
         }
     }
 
@@ -400,10 +402,17 @@ nonisolated enum DriveCamera {
             // и ради неё карта отъезжала до района (29.11). Держим, только если
             // она и так в открытой части позади (до нижних плашек), — тогда
             // вбок, в строке машины; машина в строке плашек — не держим вовсе.
+            // Но точка в строке машины — сбоку, а не позади («136 м до камеры»
+            // стоя, 12.10): не дальше половины значка позади и не меньше 15 м —
+            // держится вбок, между нижними плашками (`Clear.corner…`).
             if lowCar, !keep.anyDirection, keep.forward < 0 {
-                let seen = visibleBehind(zoom: zoom, pitchDegrees: pitch, viewHeight: viewHeight,
-                                         carY: y, latitude: latitude, clearBottom: clear.bottom)
-                guard seen > 0, -keep.forward <= seen else { continue }
+                let beside = max(AppConfig.driveKeepBesideBehindMeters,
+                                 AppConfig.driveKeepBesideIconHalfPoints * metersPerPoint(zoom: zoom, latitude: latitude))
+                if -keep.forward > beside {
+                    let seen = visibleBehind(zoom: zoom, pitchDegrees: pitch, viewHeight: viewHeight,
+                                             carY: y, latitude: latitude, clearBottom: clear.bottom)
+                    guard seen > 0, -keep.forward <= seen else { continue }
+                }
                 keep = Keep(forward: 0, right: keep.right)
             }
             func capped(_ clear: Clear) -> Double {
@@ -614,8 +623,9 @@ nonisolated enum DriveCamera {
             let right = abs(keep.right)
             let lowest = rowShare(forward: keep.forward, zoom: AppConfig.driveKeepMinZoomRoad,
                                   pitchDegrees: pitchDegrees, viewHeight: viewHeight, carY: carY, latitude: latitude)
-            let room = keep.right > 0 && clear.inCorner(row: lowest, viewHeight: viewHeight)
-                ? min(usable, clear.width / 2 - clear.cornerWidth) : usable
+            let corner = keep.right > 0 ? clear.cornerWidth : clear.cornerLeftWidth
+            let room = clear.inCorner(row: lowest, viewHeight: viewHeight)
+                ? min(usable, clear.width / 2 - corner) : usable
             if right > 0, room > 0 {
                 var scale = 1.0
                 for _ in 0..<5 {

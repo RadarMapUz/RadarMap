@@ -265,6 +265,23 @@ extension CarPlaySceneDelegate {
         }
     }
 
+    /// Маршрут тихо перешёл на дорогу водителя (3.6) — «Едем вашей дорогой»
+    /// баннером, без голоса: в машине это та же одна спокойная строка.
+    func observeCalmNote() {
+        let session = session
+        withObservationTracking {
+            _ = env.route.calmNote
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self, self.session == session else { return }
+                if let text = self.env.route.calmText(now: Date()), Self.activeDelegate === self, self.model.isOnScreen {
+                    self.showToast(text)
+                }
+                self.observeCalmNote()
+            }
+        }
+    }
+
     /// Поездка сохранилась — итог одной строкой, пока машина стоит и экран
     /// наш (CarPlayTripSummary). Подробности — на телефоне.
     func observeTripSaved() {

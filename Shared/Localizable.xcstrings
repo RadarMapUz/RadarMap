@@ -41430,6 +41430,78 @@
           }
         }
       }
+    },
+    "Моя дорога · %lld поездок": {
+      "localizations": {
+        "ru": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Моя дорога · %lld поездка"
+                }
+              },
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Моя дорога · %lld поездки"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Моя дорога · %lld поездок"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Моя дорога · %lld поездки"
+                }
+              }
+            }
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mening yoʻlim · %lld ta safar"
+          }
+        }
+      }
+    },
+    "На вашей дороге пробка: +%@": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "На вашей дороге пробка: +%@"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sizning yoʻlingizda tirbandlik: +%@"
+          }
+        }
+      }
+    },
+    "Едем вашей дорогой": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Едем вашей дорогой"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sizning yoʻlingizdan ketyapmiz"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

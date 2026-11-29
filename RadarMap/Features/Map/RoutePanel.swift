@@ -46,6 +46,14 @@ struct RoutePanel: View {
                         .liftedBackground(Theme.surface, in: Capsule())
                         .contentTransition(.opacity)
                 }
+            } else if !env.location.isTripActive, let line = Self.builtLine(route.selected) {
+                // Один вариант (без выбора, 3.1): откуда он — одной строкой.
+                Text(line)
+                    .font(.dense(12, .medium))
+                    .foregroundStyle(Theme.textSecondary)
+                    .lineLimit(1)
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    .liftedBackground(Theme.surface, in: Capsule())
             }
 
             // Маршрут по своему графу трасс (12б.10): без запретов поворотов и
@@ -432,14 +440,39 @@ struct RoutePanel: View {
                 break
             }
         }
+        // Своя дорога уступила из-за пробки на ней (3.3) — так и сказать.
+        if let jam = a.ownRoadJam { parts.append(ownRoadJamText(jam)) }
         // Разница тех чисел, что на карточках (с личным темпом).
         let extra = variant.shownTime - fastest.shownTime
         if variant.id != fastest.id, extra >= 60 {
             parts.append(String(format: String(localized: "+%@ к быстрому"), Formatting.duration(extra)))
         }
         guard !parts.isEmpty else { return nil }
-        let head = a.labels.first.map { title($0, variant) }
+        let head = a.labels.first.map { label in
+            label == .myRoad ? a.myRoad.map(myRoadTitle) ?? title(label, variant) : title(label, variant)
+        }
         return ([head].compactMap { $0 } + parts).joined(separator: " · ")
+    }
+
+    /// «Моя дорога · 12 поездок» (3.9): откуда ярлык — числом.
+    static func myRoadTitle(_ mine: RouteChoice.Personal) -> String {
+        String(localized: "Моя дорога · \(mine.trips) поездок")
+    }
+
+    /// «На вашей дороге пробка: +12 мин» (3.3).
+    static func ownRoadJamText(_ jam: TimeInterval) -> String {
+        String(format: String(localized: "На вашей дороге пробка: +%@"),
+               Formatting.unbreakable(Formatting.duration(jam)))
+    }
+
+    /// Одна строка после построения без выбора (кнопки Дом/Работа в машине,
+    /// «Куда едем?», 3.9): своя дорога — откуда она, быстрый вместо неё —
+    /// почему. nil — сказать нечего.
+    static func builtLine(_ variant: RouteService.Variant?) -> String? {
+        guard let variant else { return nil }
+        if let jam = variant.assessment.ownRoadJam { return ownRoadJamText(jam) }
+        guard variant.assessment.labels.contains(.myRoad), let mine = variant.assessment.myRoad else { return nil }
+        return myRoadTitle(mine)
     }
 
     /// «Так вы ездите домой — обычно 39 мин»: время по своим поездкам этого

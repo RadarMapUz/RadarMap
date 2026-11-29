@@ -1058,11 +1058,19 @@ final class AppEnvironment {
                   let ends = self.commuteEnds,
                   let direction = MyRoad.direction(destination: destination, home: ends.home, work: ends.work)
             else { return nil }
-            var plan = MyRoad.plan(variants: self.commuteProfiles.book[direction], direction: direction,
-                                   source: source, destination: destination, home: ends.home, work: ends.work)
-            // Та же поправка журнала, что у призрака в пути (24.2).
-            plan?.bias = CommuteAccuracy.biasFactor(self.commuteProfiles.accuracy, direction: direction)
-            return plan
+            // Только пути этого направления и первым — которым ездят в этот
+            // час (3.2). Нет своей дороги — причина в журнал (3.4).
+            switch MyRoad.attempt(variants: self.commuteProfiles.book[direction], direction: direction,
+                                  source: source, destination: destination, home: ends.home, work: ends.work,
+                                  now: Date()) {
+            case .success(var plan):
+                // Та же поправка журнала, что у призрака в пути (24.2).
+                plan.bias = CommuteAccuracy.biasFactor(self.commuteProfiles.accuracy, direction: direction)
+                return plan
+            case .failure(let refusal):
+                Log.route.notice("своя дорога: нет — \(refusal.logText, privacy: .public)")
+                return nil
+            }
         }
         // Имена улиц в манёврах — на языке приложения (баннер и голос).
         route.streetNameLanguage = { settings.appLanguage.mapCode }

@@ -89,7 +89,20 @@ nonisolated struct RerouteGate {
     mutating func note(deviation: CLLocationDistance, now: Date,
                        limit: CLLocationDistance = AppConfig.rerouteDeviationMeters,
                        drift: CLLocationDistance? = nil,
-                       heading: Heading? = nil) -> Bool {
+                       heading: Heading? = nil,
+                       pause: TimeInterval = AppConfig.rerouteCooldownSeconds) -> Bool {
+        observe(deviation: deviation, limit: limit, drift: drift, heading: heading)
+            && fire(now: now, pause: pause)
+    }
+
+    /// Первая половина `note`: счёт фиксов. true — съезд подтверждён (ещё
+    /// без кулдауна): так его видит и правило против цикла (3.8), которому
+    /// надо знать момент ухода, а не момент перестроения.
+    @discardableResult
+    mutating func observe(deviation: CLLocationDistance,
+                          limit: CLLocationDistance = AppConfig.rerouteDeviationMeters,
+                          drift: CLLocationDistance? = nil,
+                          heading: Heading? = nil) -> Bool {
         offRouteTicks = deviation > limit ? offRouteTicks + 1 : 0
         driftTicks = drift.map { deviation > $0 } == true ? driftTicks + 1 : 0
         if let heading, heading.against {
@@ -99,13 +112,22 @@ nonisolated struct RerouteGate {
         } else {
             wrongWayTicks = 0
         }
-        let cooldown = AppConfig.rerouteCooldownSeconds * pow(2, Double(min(failures, 4)))
-        guard offRouteTicks >= AppConfig.rerouteConfirmTicks || driftTicks >= AppConfig.rerouteDriftTicks
-                || isWrongWay,
-              now.timeIntervalSince(lastRebuildAt) > cooldown else { return false }
+        return isConfirmedOff
+    }
+
+    /// Вторая половина: пора ли перестраивать. Кулдаун — пауза против цикла
+    /// (`pause`, RouteAdoption.LoopGuard) или бэкофф неудач, что дольше.
+    mutating func fire(now: Date, pause: TimeInterval = AppConfig.rerouteCooldownSeconds) -> Bool {
+        let backoff = AppConfig.rerouteCooldownSeconds * pow(2, Double(min(failures, 4)))
+        guard isConfirmedOff, now.timeIntervalSince(lastRebuildAt) > max(pause, backoff) else { return false }
         resetTicks()
         lastRebuildAt = now
         return true
+    }
+
+    /// Съезд подтверждён по одному из трёх правил.
+    var isConfirmedOff: Bool {
+        offRouteTicks >= AppConfig.rerouteConfirmTicks || driftTicks >= AppConfig.rerouteDriftTicks || isWrongWay
     }
 
     mutating func noteFailure() { failures += 1 }

@@ -289,6 +289,7 @@ struct CarPlayMapScreen: View {
             // MobileCameraService на каждом фиксе (не во вью), сам вопрос в
             // машине — шаблоном (CarPlayAlerts), а не рисованием.
         }
+        .driveFrameSpace()
         // Тема HUD — та же, что у подложки, из одной точки (model.isDaylight):
         // токены Theme адаптивные и иначе брали бы тему окна машины.
         .environment(\.colorScheme, model.isDaylight ? .light : .dark)

@@ -488,6 +488,10 @@ extension MapScreen {
                 if let target = env.route.destinationCoordinate { env.mapDetail.seedDemoParkings(around: target) }
             }
         }
+        // Кадры экрана машины (этап А плана 29.11): неподвижная сцена.
+        if CarSceneDebug.scene != nil {
+            Task { await CarSceneDebug.run(env: env) { buildRoute(to: $0, name: "Сцена кадра") } }
+        }
         if args.contains("-demoRoute") {
             Task {
                 await Task.pause(seconds: 2)

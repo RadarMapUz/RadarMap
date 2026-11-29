@@ -277,21 +277,14 @@ struct RootView: View {
 #if DEBUG
 extension RootView {
     /// `-carplayDashboard` — плитка главного экрана машины вместо экрана
-    /// машины (29.H: снимки «плитка — только маршрут и камеры»).
+    /// машины, целиком: карта, прибор, плашка улицы — та же вью, что в сцене
+    /// плитки (этап А плана 29.11; до него здесь был только слой карты).
     @ViewBuilder var carPlayPreviewSurface: some View {
-        #if canImport(MapLibre)
         if ProcessInfo.processInfo.arguments.contains("-carplayDashboard") {
-            CarPlayEngineLayer(model: carPlayPreviewModel, surface: .dashboard)
-                // Тему экрану машины ставит CarPlayMapScreen; плитке без него — здесь.
-                .onAppear {
-                    carPlayPreviewModel.refreshDaylight(appearance: env.settings.mapAppearance, sunDay: env.sunIsUp)
-                }
+            CarPlayDashboardView(model: carPlayPreviewModel)
         } else {
             CarPlayMapScreen(model: carPlayPreviewModel)
         }
-        #else
-        CarPlayMapScreen(model: carPlayPreviewModel)
-        #endif
     }
 
     /// Размер экрана машины для предпросмотра (`-carplaySize WxH`).

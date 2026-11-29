@@ -249,6 +249,12 @@ struct EngineMapView: UIViewRepresentable {
     /// Лента маршрута в «Вождении 3D»: false — только палитра (экран машины и
     /// плитка — Р4, Drive3D.ribbon(surface:)).
     var drive3DRibbon = true
+    #if DEBUG
+    /// Экспериментальный слой доступен только на экране сверки (RoadPilotPreview).
+    var roadPilot: RoadPilotFrame? = nil
+    var roadPilotDirectory: URL? = nil
+    var roadPilotOpacity: Double = AppConfig.roadPilotOpacity
+    #endif
 
     func makeUIView(context: Context) -> MLNMapView {
         // Сторож тайлов — ДО первой карты: движок начинает качать сразу, и
@@ -397,6 +403,9 @@ struct EngineMapView: UIViewRepresentable {
         private static var cursorCache: [CursorStyle: UIImage] = [:]
         /// Какой значок сейчас лежит в стиле под именем "radar-user".
         private var lastCursor: CursorStyle?
+        #if DEBUG
+        private var roadPilotShown = false
+        #endif
         private let performanceLog = OSLog(subsystem: "uz.radarmap", category: "MapPerformance")
         fileprivate var lastCameraModel: EngineMapView?
         private var browsing = false
@@ -1250,6 +1259,12 @@ struct EngineMapView: UIViewRepresentable {
                 return
             }
             pending = nil
+            #if DEBUG
+            if model.roadPilot != nil || roadPilotShown, let style = view.style {
+                roadPilotShown = RoadPilotOverlay.apply(model.roadPilot, directory: model.roadPilotDirectory,
+                                                        opacity: model.roadPilotOpacity, to: style)
+            }
+            #endif
             if lastCursor != model.cursorStyle {
                 installCursor(model.cursorStyle)
             }

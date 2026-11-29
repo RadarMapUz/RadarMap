@@ -1941,14 +1941,15 @@ def street_key(road):
 def street_width(pieces):
     """Одна ширина на улицу.
 
-    Измеренная побеждает классовую, и из измеренных берётся НАИБОЛЬШАЯ:
+    Явный тег побеждает вывод по соседям, а тот — классовую оценку.
+    Внутри выбранного источника берётся НАИБОЛЬШАЯ ширина:
     проспект не сужается на треть посреди квартала. Замерено на живом кадре —
     у всех восьми улиц центра в одном кадре по две-три разные ширины, и
     рисовались они пятнадцатью кусками встык.
     """
-    measured = [p for p in pieces
-                if p[1] & (FLAG_LANES_TAGGED | FLAG_LANES_INFERRED) and lanes_of(p[1])]
-    source = measured or pieces
+    tagged = [p for p in pieces if p[1] & FLAG_LANES_TAGGED and lanes_of(p[1])]
+    inferred = [p for p in pieces if p[1] & FLAG_LANES_INFERRED and lanes_of(p[1])]
+    source = tagged or inferred or pieces
     return max(road_width_meters(p[0], lanes_of(p[1])) for p in source)
 
 

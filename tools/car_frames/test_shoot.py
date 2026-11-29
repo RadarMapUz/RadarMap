@@ -91,6 +91,16 @@ class ShootTest(unittest.TestCase):
         self.assertEqual(shoot.verify([GOOD], self.frames, out=report), 1)
         self.assertIn("ночь city50: строк «КАДР» нет", report.getvalue())
 
+    def test_lines_with_another_key_stay_out_of_the_frame(self):
+        # Ночной кадр: хвост дневного (запас окна) и стартовая строка до темы.
+        tail = LOG_PREFIX + GOOD
+        early = LOG_PREFIX + line(тема="день", курс="0", meY="0.614")
+        night = LOG_PREFIX + line(тема="ночь")
+        runner = FakeRunner(logs=[[LOG_PREFIX + GOOD], [tail, early, night]])
+        lines, silent = quiet(shoot.shoot, runner, self.out, self.frames, settle=25)
+        self.assertEqual(lines, [LOG_PREFIX + GOOD, night])
+        self.assertEqual(silent, [])
+
     def test_app_is_terminated_when_screenshot_fails(self):
         runner = FakeRunner(fail="screenshot")
         with self.assertRaises(SystemExit):

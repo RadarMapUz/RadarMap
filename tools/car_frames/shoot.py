@@ -201,6 +201,15 @@ def frame_key(surface, size, theme, scene):
     return " ".join((SURFACE_WORD[surface], size, THEME_WORD[theme], scene))
 
 
+def own_lines(found, surface, size, theme, scene):
+    """Строки этого кадра. Запас окна журнала захватывает хвост прошлого
+    кадра, а первая строка пишется до того, как сцена применила тему: строка
+    с чужим ключом, последней попав под чужой кадр, подменила бы его проверку."""
+    key = frame_key(surface, size, theme, scene)
+    return [text for text in found
+            if (fields := check.parse(text)) is None or check.where(fields) == key]
+
+
 def shoot(runner, out, frames, settle):
     """Снять кадры; итог — строки «КАДР» и кадры, по которым строк нет."""
     lines, silent = [], []
@@ -220,7 +229,7 @@ def shoot(runner, out, frames, settle):
             # Упал simctl или прервали — приложение со сценой не остаётся жить.
             runner.simctl("terminate", runner.udid, BUNDLE, check=False)
         end = runner.now() + datetime.timedelta(seconds=LOG_MARGIN_SECONDS)
-        found = runner.frame_lines(start, end)
+        found = own_lines(runner.frame_lines(start, end), surface, size, theme, scene)
         if runner.dry:
             continue
         with open(path[:-4] + ".log", "w", encoding="utf-8") as handle:

@@ -7,8 +7,9 @@
 //  `-carplayPreview [-carplayDashboard] -carplaySize WxH -logDriveFrame`,
 //  снимает tools/car_frames/shoot.py. Что за сцена — CarScene; здесь фиксы.
 //
-//  Фиксы идут тем же путём, что от CLLocationManager (делегат), как у
-//  StopDriveDebug: фильтр, гейты, маршрут и тревога видят их как настоящие —
+//  Фиксы идут тем же конвейером, что от CLLocationManager (handleFix — то,
+//  что делегат зовёт после перехода на главный поток): фильтр, гейты,
+//  маршрут и тревога видят их как настоящие —
 //  тревога `alert` настоящая, не нарисованная. Машина стоит на месте со
 //  скоростью сцены; значок между фиксами вперёд не уезжает (скорость у
 //  MarkerPredictor — ноль), поэтому кадр повторяем. Позицию симулятора
@@ -105,7 +106,10 @@ enum CarSceneDebug {
         let fix = CLLocation(coordinate: point, altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 5,
                              course: moving ? course : -1, courseAccuracy: moving ? 5 : -1,
                              speed: speedKmh / 3.6, speedAccuracy: 1, timestamp: Date())
-        env.location.locationManager(env.location.manager, didUpdateLocations: [fix])
+        // Сразу в конвейер фикса, без перехода делегата через Task: иначе
+        // скорость значка обнулялась раньше, чем фикс её записывал, и стрелка
+        // уезжала на ~40 м вперёд среза линии («хвост» под машиной).
+        env.location.handleFix(LocationFilter.Fix(fix))
         // Значок не уезжает вперёд между фиксами: машина сцены стоит.
         if env.location.markerMotion?.speedMps != 0 { env.location.markerMotion?.speedMps = 0 }
     }

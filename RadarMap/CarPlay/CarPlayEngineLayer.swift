@@ -123,12 +123,6 @@ struct CarPlayEngineLayer: View {
         // камеры. «Стоим» — тот же гистерезис, что у кадра остановки
         // (StopView): окрестность и кадр меняются одним моментом. Приборка —
         // «на ходу» всегда.
-        let detail = MapDetailInput.read(&model.detailArriving, env: env, surface: MapDetailPolicy.Surface(surface),
-                                         tripActive: true,
-                                         standing: !surface.alwaysDeclutter && stop.state.standing,
-                                         night: !model.isDaylight)
-        // У цели кадр держит и её, и ближайшие парковки — вместе с камерой.
-        let arrivalKeep = detail.keepPoints.map { DriveCamera.Keep.offset(from: me, to: $0, bearing: bearing) }
         // «Вождение 3D» и ступень плитки (48): плитка упрощается первой — на
         // тёплом телефоне рисует как горячая, на горячем — плоско и без ленты.
         let drive3D = Drive3D.surface(enabled: env.settings.drive3D, car: surface)
@@ -136,6 +130,16 @@ struct CarPlayEngineLayer: View {
         let tile = surface == .dashboard
             ? Drive3D.tileLevel(performance: env.thermal.mode, warm: env.thermal.isWarm, lowPower: lowPower)
             : .full
+        // Р5 (план 29.11): стоя и до 10 км/ч — номера домов и все ориентиры;
+        // возвращённое — только на полной ступени плитки.
+        let standing = !surface.alwaysDeclutter && stop.state.standing
+        let slow = model.detailSlow.update(speedKmh: env.location.speedKmh, standing: standing, at: now)
+        let detail = MapDetailInput.read(&model.detailArriving, env: env, surface: MapDetailPolicy.Surface(surface),
+                                         tripActive: true, standing: standing,
+                                         night: !model.isDaylight,
+                                         slow: !surface.alwaysDeclutter && slow, tile: tile)
+        // У цели кадр держит и её, и ближайшие парковки — вместе с камерой.
+        let arrivalKeep = detail.keepPoints.map { DriveCamera.Keep.offset(from: me, to: $0, bearing: bearing) }
         let performance = surface == .dashboard
             ? Drive3D.tilePerformance(tile, mode: env.thermal.mode) : env.thermal.mode
         // Профиль экрана машины: впереди секунды пути, а не 100 м разметки
@@ -200,6 +204,7 @@ struct CarPlayEngineLayer: View {
             // Стрелка манёвра на линии (29.G) — и в машине; выноски полос нет:
             // ряд полос там в карточке манёвра системы (laneRow).
             maneuverKind: env.route.nextStep?.kind,
+            maneuverStreet: env.route.nextStep?.street,
             recenterToken: model.recenterRequests,
             modernStyle: true,
             performance: performance,
@@ -211,6 +216,9 @@ struct CarPlayEngineLayer: View {
             zoomDelta: model.zoomDelta,
             offline: offlineFiles,
             places: false,
+            // Ориентиры (мечеть, больница, торговый центр) — экран машины и
+            // плитка, по решению (Р5); приборке — нет.
+            landmarks: surface != .cluster,
             // Режим «в поездке» всегда: без кафе, номеров домов и подписей
             // дорожек — экран машины читают боковым зрением.
             driving: true,

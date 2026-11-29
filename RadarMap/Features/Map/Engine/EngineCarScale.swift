@@ -6,7 +6,9 @@
 //  к размерам стиля, раз на загрузку стиля (MapScale). С 40J — и щиты трасс,
 //  подписи мест и заправок (CarMapStyle.Scale: машина и плитка). С этапа 4
 //  плана 29.11 — значки камер (мельче, Р7), подпись расстояния и линия
-//  маршрута плитки. Телефон не трогается.
+//  маршрута плитки. С этапа 6 (Р5) — плотнее подписи улиц, ориентиры по
+//  скорости и плоские кроны ближе z16,8 — по решению, с возвратом. Телефон
+//  не трогается.
 //
 
 #if canImport(MapLibre)
@@ -18,12 +20,15 @@ import UIKit
 enum EngineCarScale {
 
     /// Подписи улиц основы — их кегль 12 на z16 рассчитан на телефон в руке.
-    static let labelLayers = ["highway-name-major", "highway-name-minor"]
-    /// Мелкие подписи основы: номера трасс, места, имя заправки (10–11,5 pt).
+    static let labelLayers = MapDetailLayers.carStreetLabels
+    /// Мелкие подписи основы: номера трасс, места, имя заправки, ориентиры
+    /// машины (10–12 pt).
     static let smallLabelLayers = ["highway-shield", "place-other", "place-village", "place-town",
-                                   "place-city", "place-city-capital", "radar-poi-fuel"]
-    /// Номер трассы стоит внутри щита: щит растёт вместе с цифрами.
-    static let shieldLayers = ["highway-shield"]
+                                   "place-city", "place-city-capital", "radar-poi-fuel",
+                                   MapDetailLayers.landmarkRow]
+    /// Значки, растущие с мелкими подписями: номер трассы стоит внутри щита,
+    /// значок ориентира — над своей подписью.
+    static let shieldLayers = ["highway-shield", MapDetailLayers.landmarkRow]
     /// Слои линии маршрута — все вместе, пары окна и остатка одной ширины
     /// (иначе на стыке ступенька).
     static let routeLayers = ["route-traveled", "route-glow", "route-near-glow", "route-case", "route-near-case",
@@ -84,6 +89,81 @@ enum EngineCarScale {
             label.textHaloWidth = NSExpression(forConstantValue: look.halo)
         } else {
             label.isVisible = false
+        }
+    }
+
+    /// Подписи улиц, ориентиры и плоские кроны машины по решению (Р5):
+    /// свойства слоёв, не перезагрузка стиля, и только на смене — каждая смена
+    /// шага подписей заново раскладывает их по загруженным тайлам. Исходные
+    /// значения хранятся и возвращаются, когда решение их снимает (горячий
+    /// телефон, «лёгкая» и «плоская» плитка — как до Р5).
+    struct Detail {
+        /// Исходные шаг и отступ подписей из стиля (nil — в шаблоне не было).
+        private var labelBase: [String: (spacing: NSExpression?, padding: NSExpression?)] = [:]
+        /// Исходные непрозрачность и потолок масштаба плоских крон.
+        private var crownBase: [String: (opacity: NSExpression?, maxZoom: Float)] = [:]
+        private var dense: Bool?
+        private var far: Bool?
+        private var crowns: Bool?
+        /// Улица манёвра, чья подпись сейчас первая; `.some(nil)` — никакая.
+        private var street: String??
+
+        mutating func update(_ d: MapDetailPolicy.Decision, in style: MLNStyle) {
+            if d.denseLabels != dense {
+                dense = d.denseLabels
+                for id in EngineCarScale.labelLayers {
+                    guard let layer = style.layer(withIdentifier: id) as? MLNSymbolStyleLayer else { continue }
+                    let spacing: NSExpression? = layer.symbolSpacing
+                    let padding: NSExpression? = layer.textPadding
+                    let original = labelBase[id] ?? (spacing: spacing, padding: padding)
+                    labelBase[id] = original
+                    layer.symbolSpacing = d.denseLabels
+                        ? NSExpression(forConstantValue: AppConfig.carStreetLabelSpacing) : original.spacing
+                    layer.textPadding = d.denseLabels
+                        ? NSExpression(forConstantValue: AppConfig.carStreetLabelPadding) : original.padding
+                }
+            }
+            // Плоская крона — и ближе TREE_3D_FROM: объёмных деревьев в машине
+            // нет (MapDetailLayers.carTrees3D), а без этого с z17,1 — экран
+            // машины в городе — деревья пропадали совсем.
+            if d.flatTrees != crowns {
+                crowns = d.flatTrees
+                for id in MapDetailLayers.carCrowns {
+                    guard let layer = style.layer(withIdentifier: id) as? MLNCircleStyleLayer else { continue }
+                    let opacity: NSExpression? = layer.circleOpacity
+                    let original = crownBase[id] ?? (opacity: opacity, maxZoom: layer.maximumZoomLevel)
+                    crownBase[id] = original
+                    if d.flatTrees {
+                        layer.maximumZoomLevel = 24
+                        layer.circleOpacity = original.opacity.map {
+                            NSExpression(mglJSONObject: MapDetailLayers.withoutFadeOut($0.mgl_jsonExpressionObject))
+                        }
+                    } else {
+                        layer.maximumZoomLevel = original.maxZoom
+                        layer.circleOpacity = original.opacity
+                    }
+                }
+            }
+            let landmarksFar = d.landmarks == .far
+            if landmarksFar != far {
+                far = landmarksFar
+                style.layer(withIdentifier: MapDetailLayers.landmarkRow)?.minimumZoomLevel =
+                    Float(landmarksFar ? AppConfig.carLandmarksMovingMinZoom : AppConfig.carLandmarksSlowMinZoom)
+            }
+        }
+
+        /// Подпись улицы манёвра раскладывается первой (symbol-sort-key):
+        /// при нехватке места уступают соседние. Только на смене манёвра.
+        mutating func prioritize(street name: String?, in style: MLNStyle) {
+            guard street != .some(name) else { return }
+            let untouched = street == nil
+            street = .some(name)
+            if untouched, name == nil { return }
+            // nil — ключ снят, порядок как в стиле.
+            let key = name.map { NSExpression(mglJSONObject: MapDetailLayers.streetSortKey($0)) }
+            for id in EngineCarScale.labelLayers {
+                (style.layer(withIdentifier: id) as? MLNSymbolStyleLayer)?.symbolSortKey = key
+            }
         }
     }
 

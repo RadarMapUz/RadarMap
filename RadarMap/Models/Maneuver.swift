@@ -198,6 +198,16 @@ nonisolated struct RouteStep: Equatable, Sendable {
     var approachLanes: Int? = nil
     /// Откуда `lanes`: OSRM или слой полос. При пустом ряде смысла не имеет.
     var laneSource: LaneSource = .osrm
+    /// Улица после манёвра — имя OSM, как его отдал OSRM (не для голоса):
+    /// по нему подпись этой улицы в машине ставится первой (Р5). nil — нет.
+    var street: String? = nil
+
+    /// Улица для `street`: имя шага OSRM без крайних пробелов; у прибытия и
+    /// пустого имени — nil.
+    static func street(osrmName: String, type: String) -> String? {
+        let name = osrmName.trimmingCharacters(in: .whitespaces)
+        return name.isEmpty || type == "arrive" ? nil : name
+    }
 
     /// В какой ряд встать: полосы (OSRM или слой), иначе край при
     /// многополосном подъезде.

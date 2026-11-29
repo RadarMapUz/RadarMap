@@ -2370,7 +2370,8 @@ final class RouteService {
                          kind: kind, lanes: lanes(of: step),
                          shortText: result == phrase ? nil : phrase,
                          voiceAction: voiceAction,
-                         edge: LaneAdvice.edge(osrmType: type, modifier: m.modifier))
+                         edge: LaneAdvice.edge(osrmType: type, modifier: m.modifier),
+                         street: RouteStep.street(osrmName: step.name, type: osrmType))
     }
 
     /// Тип OSRM, как его говорим: малое кольцо (`roundabout turn`) OSRM

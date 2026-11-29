@@ -353,13 +353,18 @@ final class CarPlayTileTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(AppConfig.carPlayGaugeArrivalWidth, 329)
     }
 
-    func testFuelOnTheTileOnlyWithoutARoute() {
-        func decide(_ surface: MapDetailPolicy.Surface, route: Bool) -> MapDetailPolicy.Decision {
-            MapDetailPolicy.decide(MapDetailPolicy.Context(surface: surface, tripActive: true, standing: false,
-                                                           hasRoute: route))
+    func testFuelOnTheTile() {
+        func decide(_ surface: MapDetailPolicy.Surface, route: Bool,
+                    level: Drive3D.TileLevel = .full) -> MapDetailPolicy.Decision {
+            var c = MapDetailPolicy.Context(surface: surface, tripActive: true, standing: false, hasRoute: route)
+            c.tile = level
+            return MapDetailPolicy.decide(c)
         }
         XCTAssertEqual(decide(.dashboard, route: false).fuel, .nearby)
-        XCTAssertEqual(decide(.dashboard, route: true).fuel, .hidden)
+        // Р5 (план 29.11): заправки на плитке всегда — с маршрутом по пути;
+        // на «лёгкой» ступени — как раньше, только линия и камеры.
+        XCTAssertEqual(decide(.dashboard, route: true).fuel, .ahead(AppConfig.mapDetailFuelAheadCar))
+        XCTAssertEqual(decide(.dashboard, route: true, level: .lite).fuel, .hidden)
         XCTAssertEqual(decide(.cluster, route: false).fuel, .hidden)
     }
 

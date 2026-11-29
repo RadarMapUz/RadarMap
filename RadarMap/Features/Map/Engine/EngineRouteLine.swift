@@ -97,6 +97,7 @@ final class EngineRouteLine {
     /// пробки, манёвр).
     private var lastPose: (coordinate: CLLocationCoordinate2D, course: Double, speed: Double)?
     private var colours = RouteCut.Colours(daylight: true)
+    private var lightCasing = false
     private var daylight: Bool?
     /// Окно, по которому режет краска (его данные уже показаны движком).
     private var window: RouteCut.Window?
@@ -231,9 +232,12 @@ final class EngineRouteLine {
     /// - Parameter routeDaylight: тема линии — в поездке ночная и днём (29.B,
     ///   DriveAsphalt.routeDaylight): светлое тело на тёмном асфальте поездки.
     func update(_ model: EngineMapView, routeDaylight: Bool, in view: MLNMapView) {
-        if daylight != routeDaylight {
+        // Экран машины и плитка — светлая кайма (Р4, план 29.11).
+        let lightCasing = model.carStyle != nil
+        if daylight != routeDaylight || self.lightCasing != lightCasing {
             daylight = routeDaylight
-            colours = RouteCut.Colours(daylight: routeDaylight)
+            self.lightCasing = lightCasing
+            colours = RouteCut.Colours(daylight: routeDaylight, lightCasing: lightCasing)
         }
         tag = model.healthTag ?? "телефон"
         let fixMoved = fixAlong != model.routeProgress

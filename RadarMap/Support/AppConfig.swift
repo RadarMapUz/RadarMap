@@ -4219,6 +4219,33 @@ nonisolated enum AppConfig {
     static let carPlayDashboard3DMaxPitch: Double = 52
     static let carPlayDashboardLabelScale: Double = 1.15
 
+    // MARK: - Значки и линия маршрута в машине (план 29.11, этап 4, Р4 и Р7)
+
+    /// Линия маршрута на плитке толще телефонной (Р4): маршрут в машине —
+    /// линия с пробками и стрелками, а не лента; экран машины — carPlayRouteWidthScale.
+    static let carPlayDashboardRouteWidthScale: Double = 1.2
+    /// Значки камер (Р7): у Яндекса камера ≈ 19 pt, у нас тревога была 36 pt
+    /// с остриём, ореолом 52 и подписью 15 pt. Плитка — 0,72, экран машины —
+    /// 0,85, телефон и приборка — как в стиле.
+    static let carPlayMarkerScale: Double = 0.85
+    static let carPlayDashboardMarkerScale: Double = 0.72
+    /// Нижний предел стороны значка с глифом, pt (голова булавки, ромб,
+    /// треугольник): мельче глиф не читается. План говорил 24, но тогда
+    /// тревога на плитке осталась бы 24, а булавка на пути выросла бы до неё
+    /// же — ярусы слились бы; 20 держит и глиф, и порядок.
+    static let carMarkerGlyphMinPoints: Double = 20
+    /// Нижний предел точки спокойной камеры, pt (Р7: 9 на плитке): точка не
+    /// исчезает на любом экране.
+    static let carMarkerDotMinPoints: Double = 9
+    /// Подпись «400 м» у тревожной камеры на экране машины: была 15 pt с
+    /// ореолом 2,2 — подпись весила больше самой камеры. На плитке её нет:
+    /// число уже в приборе.
+    static let carPlayCameraLabelSize: Double = 13
+    static let carPlayCameraLabelHalo: Double = 1.6
+    /// Светлая кайма линии маршрута в машине (Р4, «как у Яндекса»): тёмная
+    /// кайма телефона на тёмном асфальте машины сливалась с дорогой.
+    static let carPlayRouteCasing: (day: UInt32, night: UInt32) = (0xFFFFFF, 0xE3EAF4)
+
     // MARK: - Вождение 3D: лента маршрута во всю сторону (LanePath, 43)
 
     /// Шаг станций ленты вдоль маршрута, м: ширина меняется плавно, а

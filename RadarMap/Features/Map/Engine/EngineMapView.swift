@@ -1487,8 +1487,11 @@ struct EngineMapView: UIViewRepresentable {
                                traffic: routeLine.trafficPieces, trafficVersion: routeLine.trafficVersion,
                                routeDaylight: routeDaylight, in: view)
             laneFocusLayers.update(model, routeDaylight: routeDaylight, in: view)
-            cameraZone.update(model.cameraZone, daylight: model.daylight, in: view)
-            tripodZone.update(model.tripodZone, daylight: model.daylight, hot: model.performance != .full, in: view)
+            // Зоны не уже каймы линии маршрута — в машине она толще (EngineCarScale).
+            let routeScale = model.carScale?.route ?? 1
+            cameraZone.update(model.cameraZone, daylight: model.daylight, routeScale: routeScale, in: view)
+            tripodZone.update(model.tripodZone, daylight: model.daylight, hot: model.performance != .full,
+                              routeScale: routeScale, in: view)
             mapDetail.update(EngineMapDetail.Content(
                 marks: model.detailMarks,
                 halo: model.detail.destination == .arrival ? model.destination : nil,
@@ -1661,7 +1664,8 @@ struct EngineMapView: UIViewRepresentable {
             // одностороннего — только стоя (MapDetailLayers.carHidden).
             if model.carStyle != nil { wanted.formUnion(MapDetailLayers.carHidden(model.detail)) }
             // «Вождение 3D» (43): тихий мир — без украшений на ходу и стоя.
-            if drive3DActive(model) { wanted.formUnion(Drive3D.hiddenLayers) }
+            // Без ленты (экран машины, плитка — Р4) блик линии остаётся.
+            if drive3DActive(model) { wanted.formUnion(Drive3D.hiddenLayers(ribbon: model.drive3DRibbon)) }
             if flat { wanted.formUnion(Self.flatHiddenLayers) }
             let hot = model.performance != .full
             let flatHouses = hot || flat

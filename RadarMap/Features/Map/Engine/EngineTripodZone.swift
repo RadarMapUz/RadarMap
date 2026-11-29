@@ -7,11 +7,12 @@
 //  рисовать решает TripodZone (чистая логика); здесь — слои и запись
 //  источника.
 //
-//  Штриховка лежит ПОД каймой и телом линии маршрута: маршрут остаётся
-//  синим и читаемым, штрих виден по бокам от него (пол ширины — кайма
-//  маршрута + 12 точек), а кайма линии на участке краснеет. Красное поверх
-//  синего давало грязный фиолет (снимки этапа 1). Без маршрута штриховка
-//  лежит на проезжей части целиком.
+//  Штриховка лежит сразу над полотном дороги — ПОД краской на асфальте, под
+//  лентой «Вождения 3D» и линией маршрута (MapZoneOrder, план 29.11, 4.4):
+//  «зебра» белая, маршрут синий и читаемый, штрих виден по бокам от него
+//  (пол ширины — кайма маршрута своей толщины + 12 точек), а кайма линии на
+//  участке краснеет. Красное поверх синего давало грязный фиолет (снимки
+//  этапа 1). Без маршрута штриховка лежит на проезжей части целиком.
 //
 //  Картинки штриховки — под своими именами (`radar-tripod-hatch…`): в
 //  спрайте выпуска есть «hatch», и он перезаписал бы одноимённую.
@@ -55,19 +56,34 @@ final class EngineTripodZone {
     private var wrote = false
     private var written: TripodZone.Band?
     private var paintedDaylight: Bool?
+    /// Толщина линии маршрута, под которую посчитаны ширины (nil — не ставились).
+    private var widthScale: Double?
 
     func styleLoaded() {
         installed = false
         wrote = false
         written = nil
         paintedDaylight = nil
+        widthScale = nil
     }
 
-    func update(_ band: TripodZone.Band?, daylight: Bool, hot: Bool, in view: MLNMapView) {
+    /// - Parameter routeScale: толщина линии маршрута на этом экране
+    ///   (CarMapStyle.Scale.route): штрих не уже её каймы, красная кайма
+    ///   участка — её толщины.
+    func update(_ band: TripodZone.Band?, daylight: Bool, hot: Bool, routeScale: Double = 1, in view: MLNMapView) {
         guard let style = view.style else { return }
         if !installed { install(in: style, hot: hot) }
         guard let source = style.source(withIdentifier: Self.sourceID) as? MLNShapeSource,
               let limits = style.source(withIdentifier: Self.limitSourceID) as? MLNShapeSource else { return }
+        if widthScale != routeScale {
+            widthScale = routeScale
+            let width = NSExpression(mglJSONObject: Self.widthExpression(routeScale: routeScale))
+            for id in [Self.hatchLayerID, Self.calmLayerID, Self.flatLayerID] {
+                (style.layer(withIdentifier: id) as? MLNLineStyleLayer)?.lineWidth = width
+            }
+            (style.layer(withIdentifier: Self.caseLayerID) as? MLNLineStyleLayer)?.lineWidth =
+                NSExpression(mglJSONObject: MapScale.scaled(EngineMapStyle.routeWidth(extra: 3), by: routeScale))
+        }
         if paintedDaylight != daylight {
             paintedDaylight = daylight
             paint(style, daylight: daylight)
@@ -129,7 +145,7 @@ final class EngineTripodZone {
             layer.minimumZoomLevel = Float(AppConfig.tripodZoneMinZoom)
             layer.lineCap = NSExpression(forConstantValue: "butt")
             layer.lineJoin = NSExpression(forConstantValue: "round")
-            layer.lineWidth = NSExpression(mglJSONObject: Self.widthExpression())
+            layer.lineWidth = NSExpression(mglJSONObject: Self.widthExpression(routeScale: 1))
             layer.lineOffset = NSExpression(mglJSONObject: Self.offsetExpression())
             return layer
         }
@@ -171,9 +187,12 @@ final class EngineTripodZone {
         sign.iconOpacity = NSExpression(mglJSONObject: weak)
         sign.textOpacity = NSExpression(mglJSONObject: weak)
 
-        // Под каймой маршрута (над его свечением), кайма участка — под телом линии.
+        // Под краской на асфальте, лентой и линией маршрута (MapZoneOrder);
+        // кайма участка — под телом линии.
+        let anchor = MapZoneOrder.anchor(in: style.layers.map(\.identifier), ribbon: EngineDriveRibbon.layerIDs)
+            .flatMap { style.layer(withIdentifier: $0) }
         for layer in [calm, hatch, flat] {
-            if let anchor = style.layer(withIdentifier: "route-case") {
+            if let anchor {
                 style.insertLayer(layer, below: anchor)
             } else {
                 style.addLayer(layer)
@@ -213,19 +232,19 @@ final class EngineTripodZone {
 
     /// Не уже каймы линии маршрута плюс по 6 точек с каждой стороны: штрих
     /// виден по бокам линии и в машине на z16, где проезжая часть уже линии.
-    private static func floor(zoom: Double) -> Double {
+    private static func floor(zoom: Double, routeScale: Double) -> Double {
         let stops: [(Double, Double)] = [(11, 9), (15, 10), (17, 14), (19, 19), (20, 22)]
-        guard zoom > stops[0].0 else { return stops[0].1 + 12 }
+        guard zoom > stops[0].0 else { return stops[0].1 * routeScale + 12 }
         for (a, b) in zip(stops, stops.dropFirst()) where zoom <= b.0 {
-            return a.1 + (b.1 - a.1) * (zoom - a.0) / (b.0 - a.0) + 12
+            return (a.1 + (b.1 - a.1) * (zoom - a.0) / (b.0 - a.0)) * routeScale + 12
         }
-        return stops[stops.count - 1].1 + 12
+        return stops[stops.count - 1].1 * routeScale + 12
     }
 
-    private static func widthExpression() -> [Any] {
+    private static func widthExpression(routeScale: Double) -> [Any] {
         var out: [Any] = ["interpolate", ["exponential", 2], ["zoom"]]
         for zoom in zooms {
-            out += [zoom, ["max", ["*", ["get", "w"], pow(2, zoom)], floor(zoom: zoom)]]
+            out += [zoom, ["max", ["*", ["get", "w"], pow(2, zoom)], floor(zoom: zoom, routeScale: routeScale)]]
         }
         return out
     }

@@ -107,7 +107,51 @@ final class CarMapStyleTests: XCTestCase {
         XCTAssertGreaterThan(car.streets, tile.streets)
         XCTAssertGreaterThan(tile.streets, 1)
         XCTAssertGreaterThan(car.route, 1.3, "маршрут не ниткой на проспекте")
-        XCTAssertEqual(tile.route, 1)
+        // Р4 (план 29.11): маршрут в машине — линия, на плитке тоже толще телефонной.
+        XCTAssertEqual(tile.route, AppConfig.carPlayDashboardRouteWidthScale)
+        XCTAssertGreaterThan(tile.route, 1)
+        XCTAssertLessThan(tile.route, car.route)
+    }
+
+    /// Р7: значки камер — мельче телефонных, плитка мельче экрана машины;
+    /// телефон и приборка — как в стиле (масштаба у них нет).
+    func testMarkersShrinkByScreen() throws {
+        let car = try XCTUnwrap(CarMapStyle.scale(for: .car))
+        let tile = try XCTUnwrap(CarMapStyle.scale(for: .dashboard))
+        XCTAssertEqual(car.markers, 0.85)
+        XCTAssertEqual(tile.markers, 0.72)
+        XCTAssertLessThan(tile.markers, car.markers)
+        XCTAssertLessThan(car.markers, 1)
+        XCTAssertNil(CarMapStyle.scale(for: .cluster), "приборка — карта поездки, значки как на телефоне")
+    }
+
+    /// Подпись «400 м»: экран машины — 13 pt с ореолом 1,6 (было 15 и 2,2);
+    /// плитка — без подписи, число в приборе; приборка — как была.
+    func testCameraLabelSmallerOnTheCarAndGoneFromTheTile() throws {
+        let label = try XCTUnwrap(CarMapStyle.scale(for: .car)?.cameraLabel)
+        XCTAssertEqual(label.size, 13)
+        XCTAssertEqual(label.halo, 1.6)
+        XCTAssertNil(try XCTUnwrap(CarMapStyle.scale(for: .dashboard)).cameraLabel)
+        XCTAssertTrue(CarMapStyle.showsCameraLabel(on: .car))
+        XCTAssertFalse(CarMapStyle.showsCameraLabel(on: .dashboard))
+        XCTAssertTrue(CarMapStyle.showsCameraLabel(on: .cluster))
+    }
+
+    /// Р4: светлая кайма линии в машине — светлее тела и отделяет его в обе
+    /// темы; окно у машины (RouteCut) красит ту же кайму.
+    func testLightRouteCasing() {
+        for daylight in [true, false] {
+            let casing = CarMapStyle.routeCasing(daylight: daylight)
+            let body = daylight ? RouteColors.body.day : RouteColors.body.night
+            XCTAssertGreaterThan(Self.luminance(casing), Self.luminance(body), "\(daylight)")
+            XCTAssertGreaterThanOrEqual(Self.contrast(casing, body), 2, "\(daylight)")
+            XCTAssertGreaterThan(Self.deltaE(casing, 0xD93025), 40, "кайма не красная")
+            let window = RouteCut.Colours(daylight: daylight, lightCasing: true).casing
+            XCTAssertEqual(window, RouteCut.Colour(hex: casing))
+            XCTAssertEqual(RouteCut.Colours(daylight: daylight).casing,
+                           RouteCut.Colour(hex: daylight ? RouteColors.casing.day : RouteColors.casing.night),
+                           "телефон — прежняя кайма")
+        }
     }
 
     func testDashboardTileIsLowAndHouseless() {

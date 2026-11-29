@@ -601,6 +601,12 @@ nonisolated enum EngineMapStyle {
     /// С этого масштаба камера — значок, ниже — точка (camera-dot).
     static let cameraIconMinZoom = 14.5
 
+    /// Сдвиг ореола булавки к её голове: на обзоре (точка) — без сдвига.
+    /// Экран машины пересобирает его со своим подъёмом (EngineCarScale).
+    static func pinHaloTranslate(lift: Double) -> [Any] {
+        ["step", ["zoom"], ["literal", [0, 0]], cameraIconMinZoom, ["literal", [0, -lift]]]
+    }
+
     /// Камеры и «я» — над всем, в обоих стилях.
     static func markerLayers(label: String, halo: String) -> [[String: Any]] {
         var out: [[String: Any]] = []
@@ -651,7 +657,7 @@ nonisolated enum EngineMapStyle {
         // pinHeadLift. Сдвиг — в точках экрана: булавка не ложится с наклоном.
         let alertOn: [Any] = ["==", ["get", "alert"], true]
         let pinned: [Any] = ["==", ["coalesce", ["get", "anchor"], "center"], "bottom"]
-        let haloPaint: [String: Any] = ["circle-radius": 26,
+        let haloPaint: [String: Any] = ["circle-radius": CameraMarkerLook.haloRadius,
                                         "circle-color": RouteColors.hex(CameraMarkerLook.alertRGB),
                                         "circle-opacity": 0.18,
                                         "circle-pitch-alignment": "viewport"]
@@ -662,8 +668,7 @@ nonisolated enum EngineMapStyle {
         ])
         // Ниже z14.5 вместо булавки — точка (camera-dot): ореол — на ней.
         var pinHalo = haloPaint
-        pinHalo["circle-translate"] = ["step", ["zoom"], ["literal", [0, 0]], cameraIconMinZoom,
-                                       ["literal", [0, -CameraMarkerLook.pinHeadLift(side: CameraMarkerLook.pinAlertSide)]]]
+        pinHalo["circle-translate"] = pinHaloTranslate(lift: CameraMarkerLook.pinHeadLift(side: CameraMarkerLook.pinAlertSide))
         pinHalo["circle-translate-anchor"] = "viewport"
         out.append([
             "id": "camera-halo-pin", "type": "circle", "source": "cameras",

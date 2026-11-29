@@ -85,23 +85,52 @@ nonisolated enum CarMapStyle: String, CaseIterable, Sendable {
     }
 
     /// Множители размеров стиля: подписи улиц, мелкие подписи (щиты трасс,
-    /// места, заправки) и линия маршрута.
+    /// места, заправки), линия маршрута и значки камер (Р7, план 29.11).
     struct Scale: Equatable, Sendable {
         var streets: Double
         var small: Double
         var route: Double
+        /// Значки камер, их пометки, точка обзора и ореол тревоги
+        /// (CameraMarkerLook.iconScale: с нижним пределом глифа и точки).
+        var markers: Double
+        /// Подпись «400 м» у тревожной камеры; nil — не показывается.
+        var cameraLabel: CameraLabel?
+    }
+
+    /// Кегль и ореол подписи расстояния у камеры, pt.
+    struct CameraLabel: Equatable, Sendable {
+        var size: Double
+        var halo: Double
     }
 
     /// Экран машины — крупнее телефона, плитка — чуть крупнее; приборка — как в стиле.
+    /// Значки камер — наоборот, мельче телефонных (Р7): экран машины 0,85,
+    /// плитка 0,72; подпись расстояния на экране машины меньше, на плитке её
+    /// нет — число в приборе.
     static func scale(for surface: CarPlaySurface) -> Scale? {
         switch surface {
         case .car:
             Scale(streets: AppConfig.carPlayLabelScale, small: AppConfig.carPlaySmallLabelScale,
-                  route: AppConfig.carPlayRouteWidthScale)
+                  route: AppConfig.carPlayRouteWidthScale, markers: AppConfig.carPlayMarkerScale,
+                  cameraLabel: CameraLabel(size: AppConfig.carPlayCameraLabelSize,
+                                           halo: AppConfig.carPlayCameraLabelHalo))
         case .dashboard:
-            Scale(streets: AppConfig.carPlayDashboardLabelScale, small: AppConfig.carPlayDashboardLabelScale, route: 1)
+            Scale(streets: AppConfig.carPlayDashboardLabelScale, small: AppConfig.carPlayDashboardLabelScale,
+                  route: AppConfig.carPlayDashboardRouteWidthScale, markers: AppConfig.carPlayDashboardMarkerScale,
+                  cameraLabel: nil)
         case .cluster:
             nil
         }
+    }
+
+    /// Показывать ли подпись «400 м» у камеры на этой поверхности: плитка —
+    /// нет (число уже в приборе), остальные — как раньше.
+    static func showsCameraLabel(on surface: CarPlaySurface) -> Bool {
+        scale(for: surface).map { $0.cameraLabel != nil } ?? true
+    }
+
+    /// Светлая кайма линии маршрута (Р4) — на экране машины и плитке.
+    static func routeCasing(daylight: Bool) -> UInt32 {
+        daylight ? AppConfig.carPlayRouteCasing.day : AppConfig.carPlayRouteCasing.night
     }
 }

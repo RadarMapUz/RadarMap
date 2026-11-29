@@ -32,8 +32,8 @@ final class EngineDriveAsphalt {
     /// Разобранные разницы по имени ресурса: файл читается один раз на процесс.
     private static var cache: [String: Difference] = [:]
 
-    /// Какая разница лежит на стиле (nil — никакая).
-    private var appliedResource: String?
+    /// Какие разницы лежат на стиле, по порядку наложения (пусто — никакие).
+    private var appliedResources: [String] = []
     /// Прежние выражения: слой, ключ KVC, значение.
     private var originals: [(layer: String, key: String, value: NSExpression?)] = []
     /// Прежняя сила света на объём (nil — свет не трогали).
@@ -50,7 +50,7 @@ final class EngineDriveAsphalt {
     /// Новый стиль: в нём всё обычное, запомненное — от прежнего.
     func styleLoaded() {
         fresh = true
-        appliedResource = nil
+        appliedResources = []
         originals = []
         originalLight = nil
         originalLightPosition = nil
@@ -63,17 +63,19 @@ final class EngineDriveAsphalt {
     /// пробки — темой карты (асфальт днём светлый), без свечения.
     func update(active: Bool, daylight: Bool, car: CarMapStyle? = nil, drive3D: Bool = false, in style: MLNStyle) {
         let threeD = active && drive3D
-        let wanted = active ? (threeD ? Drive3D.resource(daylight: daylight)
-            : car?.resource(daylight: daylight) ?? DriveAsphalt.resource(daylight: daylight)) : nil
+        // В 3D машина кладёт поверх разницы 3D свой пунктир полос (Drive3D.resources).
+        let wanted: [String] = active ? (threeD ? Drive3D.resources(daylight: daylight, car: car != nil)
+            : [car?.resource(daylight: daylight) ?? DriveAsphalt.resource(daylight: daylight)]) : []
         let seconds = DriveAsphalt.transitionSeconds(firstAfterStyleLoad: fresh)
         fresh = false
-        if wanted != appliedResource {
+        if wanted != appliedResources {
             restore(in: style)
-            appliedResource = wanted
-            if let wanted {
+            appliedResources = wanted
+            for (index, resource) in wanted.enumerated() {
                 // Подпись камеры в машине — цветами 40J и в 3D: светлый текст на
-                // ореоле асфальта читается и на сером.
-                apply(resource: wanted, cameraLabel: car?.cameraLabel(daylight: daylight, active: active),
+                // ореоле асфальта читается и на сером. Один раз, с первой разницей.
+                apply(resource: resource,
+                      cameraLabel: index == 0 ? car?.cameraLabel(daylight: daylight, active: active) : nil,
                       seconds: seconds, in: style)
             }
         }
@@ -110,9 +112,9 @@ final class EngineDriveAsphalt {
         return parsed
     }
 
+    /// Кладёт разницу поверх уже лежащих: прежние значения копятся в `originals`.
     private func apply(resource: String, cameraLabel: (text: UInt32, halo: UInt32)?, seconds: TimeInterval,
                        in style: MLNStyle) {
-        originals = []
         let transition = NSValue(mlnTransition: MLNTransition(duration: seconds, delay: 0))
         let difference = Self.difference(resource)
         var items: [(String, String, NSExpression)] = []
@@ -143,12 +145,12 @@ final class EngineDriveAsphalt {
             // Свет — тем же переходом, что слои: иначе объём менял освещение
             // скачком посреди плавной перекраски.
             if let intensity = difference.light {
-                originalLight = light.intensity
+                if originalLight == nil { originalLight = light.intensity }
                 light.intensityTransition = MLNTransition(duration: seconds, delay: 0)
                 light.intensity = NSExpression(forConstantValue: intensity)
             }
             if let position = difference.lightPosition {
-                originalLightPosition = light.position
+                if originalLightPosition == nil { originalLightPosition = light.position }
                 light.positionTransition = MLNTransition(duration: seconds, delay: 0)
                 light.position = NSExpression(forConstantValue: NSValue(mlnSphericalPosition:
                     MLNSphericalPositionMake(position[0], position[1], position[2])))
@@ -166,7 +168,8 @@ final class EngineDriveAsphalt {
     }
 
     private func restore(in style: MLNStyle) {
-        for item in originals {
+        // С конца: свойство, которое правили две разницы, возвращается к значению стиля.
+        for item in originals.reversed() {
             guard let layer = style.layer(withIdentifier: item.layer) else { continue }
             layer.setValue(item.value, forKey: item.key)
         }

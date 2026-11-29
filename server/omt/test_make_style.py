@@ -889,6 +889,27 @@ class CarLaneMarkings(unittest.TestCase):
                 self.assertEqual(diff[layer_id]["line-width"][3:5], [16, 0.6], (theme, variant, layer_id))
         self.assertNotIn("radar-markings", make_style.drive3d_overrides("light")["layers"])
 
+    def test_car_in_3d_gets_car_lanes_phone_keeps_its_own(self):
+        # У владельца «Вождение 3D» включено: машина + 3D — порог 16,4, [4,10],
+        # 0,6 (второй файл поверх разницы 3D); телефон + 3D — [3,7], 0,8.
+        lanes = make_style.car_lanes_overrides()["layers"]
+        self.assertEqual(lanes["radar-markings"]["line-dasharray"], ["literal", [4, 10]])
+        for layer_id in ("radar-markings", "radar-markings-solid"):
+            self.assertEqual(lanes[layer_id]["line-width"][3:5], [16, 0.6], layer_id)
+            self.assertEqual(lanes[layer_id]["line-opacity"][3], 16.4, layer_id)
+        self.assertLessEqual({p for props in lanes.values() for p in props}, set(make_style.CAR_LANE_PROPS))
+        phone = {l["id"]: l for l in make_style.build(make_style.APP_BASE, "light", "full",
+                                                     tileset=make_style.APP_TILESET,
+                                                     palette=make_style.drive3d_palette("light"))["layers"]}
+        self.assertEqual(phone["radar-markings"]["paint"]["line-dasharray"], [3, 7])
+        self.assertEqual(phone["radar-markings"]["paint"]["line-width"][3:5], [16, 0.8])
+        d3 = make_style.drive3d_overrides("dark")["layers"]
+        for layer_id in lanes:
+            self.assertFalse(set(d3.get(layer_id, {})) & set(make_style.CAR_LANE_PROPS), layer_id)
+        root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
+        with open(os.path.join(root, "RadarMap", "Models", "Drive3D.swift"), encoding="utf-8") as handle:
+            self.assertIn('"' + make_style.CAR_LANE_FILE[:-len(".json")] + '"', handle.read())
+
     def test_car_shows_lanes_at_its_driving_zoom(self):
         # Машина на ходу держит z16,0–17,2 (DriveCamera.carPitched): полосы
         # видны к 16,7, а не с 17,4, как у телефона.

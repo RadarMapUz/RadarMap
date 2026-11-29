@@ -1333,6 +1333,32 @@ D3_PALETTES = {
         light=dict(PALETTES["dark"]["light"], intensity=0.25, position=D3_LIGHT_POSITION),
         label="#8a93a0", halo="#0f1215", trunk_glow_opacity=0, bridge_shadow="rgba(0,0,0,0.5)"),
 }
+# Разметка машины поверх разницы 3D (план 29.11, 7.1): в «Вождении 3D»
+# экран машины и плитка кладут разницу 3D, а не машины, — пунктир полос
+# машины (порог, штрих, ширина) идёт вторым небольшим файлом поверх неё
+# (Drive3D.resources). Телефон в 3D — без него, с телефонным пунктиром.
+CAR_LANE_FILE = "map_car_lanes.json"
+CAR_LANE_PROPS = ("line-opacity", "line-width", "line-dasharray")
+
+
+def car_lanes_overrides(theme="light"):
+    """{"layers": {слой: {свойство: значение}}} — только свойства разметки
+    машины; от темы не зависят (цвет краски остаётся у разницы 3D)."""
+    def layers(palette):
+        return build(APP_BASE, theme, "full", tileset=APP_TILESET, palette=palette)["layers"]
+    lanes = {"lane_from": CAR_LANE_MARKINGS_FROM, **CAR_LANES}
+    normal, car = layers(PALETTES[theme]), layers(dict(PALETTES[theme], **lanes))
+    if [l["id"] for l in normal] != [l["id"] for l in car]:
+        raise ValueError("разметка машины поменяла состав слоёв")
+    out = {}
+    for a, b in zip(normal, car):
+        for prop in CAR_LANE_PROPS:
+            was, now = a.get("paint", {}).get(prop), b.get("paint", {}).get(prop)
+            if now != was and now is not None:
+                out.setdefault(a["id"], {})[prop] = ["literal", now] if prop == "line-dasharray" else now
+    return {"layers": out}
+
+
 # Лента маршрута «Вождения 3D» — те же числа, что Drive3D.ribbon (Swift):
 # заливка насыщенным синим (не смесью с асфальтом: смесь серела и у владельца
 # читалась ночью грязной), кант и его непрозрачность. Ночью — насыщенно и без
@@ -1904,6 +1930,7 @@ def app_styles():
     # «Вождение 3D» (43): телефон в поездке и машина — одна разница.
     for name, theme in D3_FILES:
         out[name] = json.dumps(drive3d_overrides(theme), ensure_ascii=False, sort_keys=True, indent=1) + "\n"
+    out[CAR_LANE_FILE] = json.dumps(car_lanes_overrides(), ensure_ascii=False, sort_keys=True, indent=1) + "\n"
     return out
 
 

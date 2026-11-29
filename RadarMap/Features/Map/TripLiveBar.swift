@@ -169,6 +169,14 @@ struct TripLiveBar: View {
     /// Цвет цифры — `textPrimary`, не `success` (33H3, 28.10): зелёный в
     /// приложении значит «в лимите, чисто», а время поездки и прибытия —
     /// нейтральный факт. Зелёный таймер читался оценкой, которой нет.
+    /// «24 мин · 12 км» под временем прибытия.
+    private var remainingLine: some View {
+        Text(verbatim: "\(Formatting.duration(env.route.remainingTime)) · \(Formatting.distance(env.route.remainingDistance))")
+            .font(.dense(12, .medium).monospacedDigit())
+            .foregroundStyle(Theme.textSecondary)
+            .liveNumber()
+    }
+
     @ViewBuilder
     private var summary: some View {
         let route = env.route
@@ -179,10 +187,24 @@ struct TripLiveBar: View {
                     .font(.denseNumeral(22, .heavy).monospacedDigit())
                     .foregroundStyle(Theme.textPrimary)
                     .contentTransition(.numericText())
-                Text(verbatim: "\(Formatting.duration(route.remainingTime)) · \(Formatting.distance(route.remainingDistance))")
-                    .font(.dense(12, .medium).monospacedDigit())
-                    .foregroundStyle(Theme.textSecondary)
-                    .liveNumber()
+                // «Едем вашей дорогой» (3.6) — на секунды после тихого перехода
+                // вместо остатка. Гаснет по сроку сам: расписание из одной
+                // даты — одна перерисовка в момент `until`, без фиксов и без
+                // работы на каждом кадре.
+                if let calm = route.calmNote, calm.until > Date() {
+                    TimelineView(.explicit([calm.until])) { context in
+                        if context.date < calm.until {
+                            Text(verbatim: calm.text)
+                                .font(.dense(12, .medium))
+                                .foregroundStyle(Theme.textSecondary)
+                                .lineLimit(1)
+                        } else {
+                            remainingLine
+                        }
+                    }
+                } else {
+                    remainingLine
+                }
             } else if let ghost = env.commuteLive.display {
                 // Дорога на работу без маршрута (этап 8): прибытие по своим
                 // прошлым поездкам. Меняется раз в минуту — numericText можно.

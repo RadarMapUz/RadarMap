@@ -340,6 +340,44 @@ final class RouteService {
     /// перестроение ведёт через оставшиеся опорные точки. Действует, пока
     /// выбран вариант с ярлыком «Моя дорога».
     @ObservationIgnored private var myRoadInUse: MyRoad.Plan?
+    /// План своей дороги этого маршрута (3.6, 3.7): пути направления для
+    /// перехода на дорогу водителя и для перестроения ею. Живёт до прибытия
+    /// или нового маршрута — отказ перестроения его не стирает.
+    @ObservationIgnored private var myRoadIntent: MyRoad.Plan?
+    /// Ведём своей дорогой (выбрана, принята или перестроена ею) — перестроение
+    /// сначала пробует её (3.7).
+    @ObservationIgnored private var myRoadSticky = false
+    /// Неудачных перестроений своей дорогой за маршрут (`myRoadRerouteMaxFailures`).
+    @ObservationIgnored private var myRoadRerouteFailures = 0
+    /// Все варианты построения (3.6): не выбрасываются первым перестроением —
+    /// машина, поехавшая другим посчитанным путём, переходит на него молча.
+    @ObservationIgnored private var adoptionPool: [PoolEntry] = []
+    /// `variants` — ещё те, что в пуле (id варианта = индекс пула), а не
+    /// линия перестроения.
+    @ObservationIgnored private var poolIsShown = false
+    @ObservationIgnored private var adoptionFrame: CommuteProfile.Frame?
+    @ObservationIgnored private var adoptionCandidates: [RouteAdoption.Candidate] = []
+    @ObservationIgnored private var adoptionTracker = RouteAdoption.Tracker()
+    /// Пауза перестроений против цикла (3.8).
+    @ObservationIgnored private var rerouteLoop = RouteAdoption.LoopGuard()
+    /// Когда последний раз просили новую линию на ходу (перестроение или свой
+    /// путь профиля) — второй такой запрос не раньше паузы `rerouteLoop`.
+    @ObservationIgnored private var lineRequestAt: Date = .distantPast
+    /// «Едем вашей дорогой» — одна спокойная строка после тихого перехода
+    /// (3.6), вместо голоса «маршрут перестроен».
+    struct CalmNote: Equatable {
+        let id: Int
+        let text: String
+        let until: Date
+    }
+    private(set) var calmNote: CalmNote?
+    @ObservationIgnored private var calmCounter = 0
+
+    private struct PoolEntry {
+        let built: BuiltVariant
+        /// Вариант — своя дорога (через опорные точки или движка по ней).
+        let mine: Bool
+    }
     /// Язык названий улиц в манёврах (`AppLanguage.mapCode`). Спрашиваем в
     /// момент построения: OSRM отдаёт имя узбекской латиницей, и в русской
     /// версии его надо переписать (см. StreetName). nil — как в русской.
@@ -970,9 +1008,11 @@ final class RouteService {
         // него: успеет — ярлыки («Быстрый») и время вариантов посчитаны по нему
         // сразу; не успеет — время досчитает конец сборки (TrafficArrivalGate).
         prefetchProfile?()
-        // Своя дорога (24.4) — только при выборе из вариантов: запрос через
-        // её опорные точки идёт рядом с обычным, а не после него.
-        let plan = alternatives ? myRoadPlan?(source, destination) : nil
+        // Своя дорога (24.4) — при любом построении к дому или работе (3.1):
+        // плитка, «Куда едем?», «Куда» на ходу и Siri строят без выбора, и
+        // там она тем более нужна. Запрос через её опорные точки идёт рядом
+        // с обычным, а не после него.
+        let plan = myRoadPlan?(source, destination)
         // Отдельной задачей: «Отмена» обрывает запросы, а не ждёт их таймаута.
         let work = Task { () throws -> ([BuiltVariant], BuiltVariant?) in
             async let engine = calculate(from: source, via: nil, to: destination,
@@ -993,10 +1033,17 @@ final class RouteService {
             // остаётся, и перестроение по ней обязано помнить заезд.
             stop = nil
             myRoadInUse = merged.index == nil ? nil : plan
+            // Без выбора (3.1): решает тот же выбор, показан один — своя
+            // дорога или быстрый, если на ней пробка (3.3); второй хранится
+            // рядом для перехода на дорогу водителя (3.6).
             await apply(merged.variants, name: name, destination: destination,
-                        cameras: cameras, gen: gen, history: personalHistory?(),
-                        myRoad: merged.index.flatMap { index in plan.map { (index, $0) } })
-            return buildFlow.isCurrent(attempt) && gen == generation ? .built : abandonedOutcome
+                        cameras: cameras, gen: gen,
+                        history: personalHistory?().map { RouteChoice.narrowed($0, to: plan?.direction) },
+                        myRoad: merged.index.flatMap { index in plan.map { (index, $0) } },
+                        showOnlyRecommended: !alternatives)
+            guard buildFlow.isCurrent(attempt), gen == generation else { return abandonedOutcome }
+            resetAdoption(pool: merged.variants, mine: merged.index, plan: plan)
+            return .built
         } catch RouteError.serverUnreachable {
             let shown = failBuild(attempt, .network,
                                   message: String(localized: "Нет связи с сервером маршрутов — проверьте интернет"))
@@ -1095,9 +1142,12 @@ final class RouteService {
     func selectVariant(_ id: Int) {
         // Выбор водителя — даже того же варианта: ярлыки больше не двигаются.
         choiceGate.touch()
-        guard id != selectedID, variants.contains(where: { $0.id == id }) else { return }
+        guard id != selectedID, let chosen = variants.first(where: { $0.id == id }) else { return }
         selectedID = id
+        // Выбрал сам — своей дорогой или нет, так и перестраиваемся (3.7).
+        myRoadSticky = chosen.assessment.myRoad != nil
         resetProgress()
+        rebuildAdoptionCandidates()
     }
 
     /// Водитель коснулся панели выбора (жест по карточкам) или поехал:
@@ -1121,6 +1171,16 @@ final class RouteService {
         destinationCoordinate = nil
         stop = nil
         myRoadInUse = nil
+        myRoadIntent = nil
+        myRoadSticky = false
+        myRoadRerouteFailures = 0
+        adoptionPool = []
+        poolIsShown = false
+        adoptionFrame = nil
+        adoptionCandidates = []
+        rerouteLoop.reset()
+        lineRequestAt = .distantPast
+        calmNote = nil
         errorMessage = nil
         selectedCumulative = []
         rerouteGate.reset()
@@ -1167,6 +1227,7 @@ final class RouteService {
         approachLanesByStep = [:]
         approachMissedAt = [:]
         segmentHint = 0
+        adoptionTracker.reset()
         // Задержка пробками — с варианта (посчитана при построении); дальше
         // её ведёт refreshTrafficDelay по ходу и по новым наборам. Живые и
         // обычные врозь (объезд меряется только живыми); смешанное время
@@ -1272,14 +1333,33 @@ final class RouteService {
             isOffRoute = deviation > AppConfig.rerouteDeviationMeters || rerouteGate.isWrongWay
             return
         }
+        // Машина едет другой посчитанной дорогой (вариант этого построения
+        // или свой путь из профиля) — тихо переходим на неё, а не
+        // перестраиваем (3.6). Дёшево: считается, только пока мы дальше
+        // `routeAdoptLeaveMeters` от линии.
+        if !variant.isOffline, stop == nil, isRoutingEnabled,
+           let adopted = noteAdoption(coordinate: coordinate, course: course, deviation: deviation),
+           adopt(adopted, at: coordinate, course: course, cameras: cameras) {
+            return
+        }
+        let now = Date()
         let rerouteLimit = variant.isOffline ? AppConfig.offlineRouteRerouteMeters
                                              : AppConfig.rerouteDeviationMeters
-        let rebuild = rerouteGate.note(
-            deviation: deviation, now: Date(), limit: rerouteLimit,
-            drift: variant.isOffline ? nil : RerouteGate.driftLimit(accuracy: accuracy),
+        let driftLimit = variant.isOffline ? nil : RerouteGate.driftLimit(accuracy: accuracy)
+        let confirmed = rerouteGate.observe(
+            deviation: deviation, limit: rerouteLimit, drift: driftLimit,
             heading: variant.isOffline ? nil : Self.routeHeading(along: along, segment: segmentHint,
                                                                  pts: variant.points,
                                                                  course: course, speedKmh: speedKmh))
+        // Ушли с новой линии сразу после перестроения — пауза до следующего
+        // растёт (3.8); три минуты на линии — снова обычная.
+        rerouteLoop.note(onLine: deviation <= (driftLimit ?? rerouteLimit), confirmedOff: confirmed, now: now)
+        // Машина уже у другой посчитанной линии и правило перехода копит
+        // фиксы — перестроение ждёт его: съезд на 150 м подтверждается за три
+        // фикса, переход — за четыре, и известный вариант перестраивался бы.
+        let holding = adoptionTracker.candidateID != nil
+        let rebuild = confirmed && !holding && rerouteGate.fire(now: now, pause: rerouteLoop.pause)
+        if rebuild { lineRequestAt = now }
         // Едем навстречу линии — остаток «по маршруту» до камер значит не
         // больше, чем после съезда: камеры за спиной заслоняли бы настоящую
         // впереди (S7). Пока перестраиваемся, его и так не берут.
@@ -1292,9 +1372,11 @@ final class RouteService {
         let name = destinationName
         let gen = generation
         let via = stop   // ещё не заехали — объезд всё равно через остановку
-        // Ехали своей дорогой — и перестраиваемся ею (24.4).
-        let ownPlan = via == nil && variant.assessment.myRoad != nil
-            ? myRoadInUse.flatMap { MyRoad.remaining($0, from: coordinate, course: course) } : nil
+        // Ехали своей дорогой — и перестраиваемся ею (24.4), а признак
+        // переживает отказы: сдаёмся после `myRoadRerouteMaxFailures` (3.7).
+        let ownPlan = via == nil ? ownReroutePlan(from: coordinate, course: course) : nil
+        if via == nil, myRoadSticky, ownPlan == nil { noteOwnRerouteFailure("от линии далеко или точек не осталось") }
+        Log.route.notice("перестроение: съезд \(Int(deviation), privacy: .public) м, пауза \(Int(self.rerouteLoop.pause), privacy: .public) с, своей дорогой \(ownPlan != nil, privacy: .public)")
         Task {
             defer {
                 isRebuilding = false
@@ -1304,6 +1386,7 @@ final class RouteService {
             let built: [BuiltVariant]
             let heading = course >= 0 ? course : nil
             let own = await rerouteMyRoad(ownPlan, from: coordinate, to: destination, heading: heading)
+            if ownPlan != nil, own == nil { noteOwnRerouteFailure("сервер отказал или вышла петля") }
             do {
                 // Курс — чтобы новый маршрут шёл туда, куда машина едет, а не
                 // начинался с разворота за спиной (см. rerouteBearingRangeDegrees).
@@ -1323,19 +1406,55 @@ final class RouteService {
             rerouteGate.noteSuccess()
             RouteLineLog.note("маршрут", own == nil ? "перестроено движком" : "перестроено своей дорогой")
             myRoadInUse = own == nil ? nil : ownPlan
+            if own != nil { myRoadSticky = true }
             await apply(built, name: name, destination: destination,
                         cameras: cameras, gen: gen, history: nil,
                         myRoad: own == nil ? nil : ownPlan.map { (0, $0) })
+            guard gen == generation else { return }
+            poolIsShown = false
+            rerouteLoop.rebuilt(at: Date())
+            rebuildAdoptionCandidates()
             onRerouted?()
         }
+    }
+
+    /// Первый манёвр впереди `along` (с запасом `maneuverAheadSlackMeters`):
+    /// пройденные — никогда не «следующий», и голос до них не доходит.
+    nonisolated static func firstStepAhead(_ steps: [RouteStep], along: CLLocationDistance) -> Int? {
+        steps.firstIndex { $0.distanceAlong > along + AppConfig.maneuverAheadSlackMeters }
+    }
+
+    /// Где машина на линии, принятой посреди пути (3.6): полный перебор, а не
+    /// окно вокруг старта — вариант построен от старта маршрута, машина может
+    /// быть в километрах от него.
+    nonisolated static func seat(_ p: MKMapPoint, onto pts: [MKMapPoint], cum: [CLLocationDistance],
+                                 course: CLLocationDirection = -1)
+        -> (along: CLLocationDistance, deviation: CLLocationDistance, segment: Int) {
+        var hint = 0
+        let found = project(p, onto: pts, cum: cum, hint: &hint, course: course, forceFullScan: true)
+        return (found.along, found.deviation, hint)
+    }
+
+    /// Сразу после тихого перехода: прогресс — с места машины, следующий
+    /// манёвр — впереди неё (без голоса), остаток и пробки — от неё, а не с
+    /// нуля до следующего фикса.
+    private func seatProgress(at coordinate: CLLocationCoordinate2D, course: CLLocationDirection) {
+        guard let variant = selected else { return }
+        if selectedCumulative.count != variant.points.count {
+            selectedCumulative = Self.cumulative(of: variant.points)
+        }
+        let seated = Self.seat(MKMapPoint(coordinate), onto: variant.points, cum: selectedCumulative, course: course)
+        segmentHint = seated.segment
+        progressAlong = seated.along
+        updateManeuvers(variant: variant, along: seated.along, announce: false)
+        // Пометка «тот же набор пробок» — пересчёт по пройденному пути.
+        refreshTrafficDelay(revision: trafficRevisionSeen)
     }
 
     private func updateManeuvers(variant: Variant, along: CLLocationDistance, announce: Bool,
                                  speedKmh: Double = 0, cameraHolds: Bool = false) {
         // Первый манёвр впереди (с запасом, чтобы не «перескакивал» на повороте).
-        let index = variant.steps.firstIndex(where: {
-            $0.distanceAlong > along + AppConfig.maneuverAheadSlackMeters
-        })
+        let index = Self.firstStepAhead(variant.steps, along: along)
         updateLaneNotice(variant: variant, along: along,
                          before: index.map { variant.steps[$0].distanceAlong } ?? .infinity)
         guard let index else {
@@ -1740,12 +1859,174 @@ final class RouteService {
         else { return nil }
         let path = mine.points.map(\.coordinate)
         let distance = mine.distance
-        guard await offMain({ MyRoad.accepts(distance: distance, path: path, plan: plan) }) else {
-            Log.route.notice("перестроение своей дорогой отброшено: \(Int(distance), privacy: .public) м против \(Int(plan.lineLength + plan.startOffset), privacy: .public) м — ведёт движок")
+        if let refusal = await offMain({ MyRoad.acceptance(distance: distance, path: path, plan: plan) }) {
+            Log.route.notice("перестроение своей дорогой отброшено: \(refusal.logText, privacy: .public) (\(Int(distance), privacy: .public) м против \(Int(plan.lineLength + plan.startOffset), privacy: .public) м) — ведёт движок")
             return nil
         }
         Log.route.notice("перестроение своей дорогой: точек \(plan.via.count, privacy: .public)")
         return mine
+    }
+
+    // MARK: - Дорога водителя (3.6–3.8)
+
+    /// Новый маршрут: пул вариантов построения, путь своей дороги и счёт
+    /// отказов — с нуля. Вызывается после `apply` построения.
+    private func resetAdoption(pool built: [BuiltVariant], mine: Int?, plan: MyRoad.Plan?) {
+        adoptionPool = built.enumerated().filter { $0.element.points.count >= 2 && !$0.element.offline }
+            .map { PoolEntry(built: $0.element, mine: $0.offset == mine) }
+        // Пул — ровно то, что показали: иначе id варианта ≠ индекс пула.
+        poolIsShown = adoptionPool.count == built.count
+        myRoadIntent = plan
+        myRoadSticky = selected?.assessment.myRoad != nil
+        myRoadRerouteFailures = 0
+        rerouteLoop.reset()
+        adoptionFrame = (selected?.points.first?.coordinate).map { CommuteProfile.Frame(latitude: $0.latitude) }
+        rebuildAdoptionCandidates()
+    }
+
+    /// Кандидаты перехода: варианты пула (кроме показанного, если он из пула)
+    /// и пути своей дороги направления. Id ≥ 0 — индекс пула, < 0 — путь
+    /// профиля номер −id − 1.
+    private func rebuildAdoptionCandidates() {
+        adoptionTracker.reset()
+        guard let frame = adoptionFrame else {
+            adoptionCandidates = []
+            return
+        }
+        var candidates: [RouteAdoption.Candidate] = []
+        for (index, entry) in adoptionPool.enumerated() where !(poolIsShown && index == selectedID) {
+            candidates.append(RouteAdoption.Candidate(id: index, coordinates: entry.built.points.map(\.coordinate),
+                                                      frame: frame))
+        }
+        for (index, line) in (myRoadIntent?.lines ?? []).enumerated() {
+            candidates.append(RouteAdoption.Candidate(id: -index - 1, coordinates: line.coordinates, frame: frame))
+        }
+        adoptionCandidates = candidates
+    }
+
+    /// Фикс для правила перехода; id — машина доказанно на этой линии.
+    private func noteAdoption(coordinate: CLLocationCoordinate2D, course: CLLocationDirection,
+                              deviation: CLLocationDistance) -> Int? {
+        guard let frame = adoptionFrame, !adoptionCandidates.isEmpty else { return nil }
+        let fix = RouteAdoption.Fix(point: frame.xy(coordinate.latitude, coordinate.longitude),
+                                    course: course, deviation: deviation)
+        return adoptionTracker.note(fix, candidates: adoptionCandidates)
+    }
+
+    /// Тихий переход на дорогу водителя: посчитанный вариант — выбрать (или
+    /// положить заново, если набор уже сменило перестроение), путь профиля —
+    /// маршрут через его оставшиеся опорные точки от машины. Без голоса
+    /// «маршрут перестроен» — одна спокойная строка.
+    /// false — перейти нельзя (путь отсюда не строится, пауза): решает
+    /// обычное перестроение.
+    private func adopt(_ id: Int, at coordinate: CLLocationCoordinate2D, course: CLLocationDirection,
+                       cameras: [Camera]) -> Bool {
+        guard let destination = destinationCoordinate else { return false }
+        let gen = generation
+        let name = destinationName
+        if id >= 0, adoptionPool.indices.contains(id) {
+            let entry = adoptionPool[id]
+            if poolIsShown, variants.contains(where: { $0.id == id }) {
+                myRoadSticky = entry.mine
+                myRoadInUse = entry.mine ? myRoadIntent : nil
+                Log.route.notice("дорога водителя: перехожу на вариант \(id, privacy: .public) без перестроения")
+                selectedID = id
+                resetProgress()
+                seatProgress(at: coordinate, course: course)
+                rebuildAdoptionCandidates()
+                noteCalm()
+                return true
+            }
+            // Время своей дороги — от машины. План от старта построения дал бы
+            // время всего пути: отсюда его нет — не переходим, решает
+            // обычное перестроение.
+            var plan: MyRoad.Plan?
+            if entry.mine {
+                guard let fresh = myRoadIntent.flatMap({ MyRoad.replan($0, from: coordinate) }) else {
+                    Log.route.notice("дорога водителя: вариант \(id, privacy: .public) — своя дорога отсюда не считается, жду перестроения")
+                    return false
+                }
+                plan = fresh
+            }
+            myRoadSticky = entry.mine
+            myRoadInUse = plan
+            Log.route.notice("дорога водителя: возвращаю вариант \(id, privacy: .public) построения без запроса")
+            isRebuilding = true
+            Task {
+                defer { isRebuilding = false }
+                await apply([entry.built], name: name, destination: destination, cameras: cameras, gen: gen,
+                            history: nil, myRoad: plan.map { (0, $0) })
+                guard gen == generation else { return }
+                poolIsShown = false
+                seatProgress(at: coordinate, course: course)
+                rebuildAdoptionCandidates()
+                noteCalm()
+            }
+            return true
+        }
+        let index = -id - 1
+        // Путь профиля — это запрос и новая линия: не чаще паузы перестроений,
+        // иначе своя дорога через опорные точки, легшая чуть в стороне от
+        // того, чем едет водитель, перезапрашивалась бы по кругу (3.8).
+        let now = Date()
+        guard now.timeIntervalSince(lineRequestAt) > rerouteLoop.pause else {
+            Log.route.notice("дорога водителя: свой путь \(index, privacy: .public) — пауза после прошлого запроса")
+            return false
+        }
+        guard let intent = myRoadIntent, intent.lines.indices.contains(index),
+              let plan = MyRoad.replan(intent, along: intent.lines[index].id, from: coordinate) else {
+            Log.route.notice("дорога водителя: свой путь \(index, privacy: .public) отсюда не построить — ждём обычного перестроения")
+            return false
+        }
+        Log.route.notice("дорога водителя: еду своим путём \(index, privacy: .public), точек \(plan.via.count, privacy: .public)")
+        lineRequestAt = now
+        isRebuilding = true
+        Task {
+            defer { isRebuilding = false }
+            let heading = course >= 0 ? course : nil
+            guard let own = await rerouteMyRoad(plan, from: coordinate, to: destination, heading: heading),
+                  gen == generation else { return }
+            myRoadInUse = plan
+            myRoadSticky = true
+            await apply([own], name: name, destination: destination, cameras: cameras, gen: gen,
+                        history: nil, myRoad: (0, plan))
+            guard gen == generation else { return }
+            poolIsShown = false
+            rerouteLoop.rebuilt(at: Date())
+            rebuildAdoptionCandidates()
+            noteCalm()
+        }
+        return true
+    }
+
+    /// План перестроения своей дорогой (3.7): ведём ею и не сдались — через
+    /// оставшиеся впереди опорные точки, иначе план заново от машины по
+    /// любому пути направления (до `myRoadStartMeters` от линии). nil — движок.
+    private func ownReroutePlan(from coordinate: CLLocationCoordinate2D, course: CLLocationDirection) -> MyRoad.Plan? {
+        guard myRoadSticky, myRoadRerouteFailures < AppConfig.myRoadRerouteMaxFailures else { return nil }
+        if let inUse = myRoadInUse, let rest = MyRoad.remaining(inUse, from: coordinate, course: course) {
+            return rest
+        }
+        return myRoadIntent.flatMap { MyRoad.replan($0, preferring: myRoadInUse?.variant.id, from: coordinate) }
+    }
+
+    private func noteOwnRerouteFailure(_ reason: String) {
+        myRoadRerouteFailures += 1
+        let left = AppConfig.myRoadRerouteMaxFailures - myRoadRerouteFailures
+        Log.route.notice("перестроение своей дорогой не вышло (\(reason, privacy: .public)), попыток осталось \(max(0, left), privacy: .public)")
+        if left <= 0 { myRoadSticky = false }
+    }
+
+    private func noteCalm() {
+        calmCounter += 1
+        calmNote = CalmNote(id: calmCounter, text: String(localized: "Едем вашей дорогой"),
+                            until: Date().addingTimeInterval(AppConfig.routeCalmNoteSeconds))
+    }
+
+    /// Строка, пока она не устарела (`now` — параметром для вью).
+    func calmText(now: Date) -> String? {
+        guard let calmNote, calmNote.until > now else { return nil }
+        return calmNote.text
     }
 
     /// Варианты движка вместе со своей дорогой: вариант движка, который и
@@ -1753,16 +2034,19 @@ final class RouteService {
     /// точки — если он та же дорога, а не петля, — встаёт на место самого
     /// долгого. Без сети (свой граф трасс) — без своей дороги: там нет и
     /// выбора вариантов.
-    nonisolated private static func merge(_ built: [BuiltVariant], mine: BuiltVariant?,
-                                          plan: MyRoad.Plan?) -> (variants: [BuiltVariant], index: Int?) {
+    nonisolated static func merge(_ built: [BuiltVariant], mine: BuiltVariant?,
+                                  plan: MyRoad.Plan?) -> (variants: [BuiltVariant], index: Int?) {
         guard let plan, !built.contains(where: \.offline) else { return (built, nil) }
         if let match = MyRoad.matching(built.map { $0.points.map(\.coordinate) }, plan: plan) {
             Log.route.notice("своя дорога: вариант движка \(match, privacy: .public) уже по ней")
             return (built, match)
         }
-        guard let mine else { return (built, nil) }
-        guard MyRoad.accepts(distance: mine.distance, path: mine.points.map(\.coordinate), plan: plan) else {
-            Log.route.notice("своя дорога отброшена: \(Int(mine.distance), privacy: .public) м против линии \(Int(plan.lineLength + plan.startOffset), privacy: .public) м")
+        guard let mine else {
+            Log.route.notice("своя дорога: маршрут через опорные точки не пришёл — «Быстрый» без неё")
+            return (built, nil)
+        }
+        if let refusal = MyRoad.acceptance(distance: mine.distance, path: mine.points.map(\.coordinate), plan: plan) {
+            Log.route.notice("своя дорога отброшена: \(refusal.logText, privacy: .public) (\(Int(mine.distance), privacy: .public) м против линии \(Int(plan.lineLength + plan.startOffset), privacy: .public) м) — «Быстрый» без неё")
             return (built, nil)
         }
         var variants = built
@@ -2196,7 +2480,8 @@ final class RouteService {
     private func apply(_ built: [BuiltVariant], name: String,
                        destination: CLLocationCoordinate2D, cameras: [Camera],
                        gen: Int, history: RouteChoice.History?,
-                       myRoad: (index: Int, plan: MyRoad.Plan)? = nil) async {
+                       myRoad: (index: Int, plan: MyRoad.Plan)? = nil,
+                       showOnlyRecommended: Bool = false) async {
         // Камеры по коридору каждого варианта считаем ВНЕ главного потока —
         // длинные маршруты не должны дёргать UI даже на старых устройствах.
         let inputs = built.filter { $0.points.count >= 2 }
@@ -2240,8 +2525,12 @@ final class RouteService {
             // Своя дорога — со временем по своим поездкам этого часа (24.4).
             let personal = mine.map { mine -> RouteChoice.Personal in
                 let estimate = MyRoad.estimate(mine.plan, now: eventsNow, snapshot: traffic)
-                return RouteChoice.Personal(direction: mine.plan.direction, trips: mine.plan.trips,
-                                            seconds: estimate?.seconds, jamSeconds: estimate?.jamSeconds ?? 0)
+                var personal = RouteChoice.Personal(direction: mine.plan.direction, trips: mine.plan.trips,
+                                                    seconds: estimate?.seconds, jamSeconds: estimate?.jamSeconds ?? 0)
+                // Подтверждённая медленная часть (3.3) — только живые пробки:
+                // толпа сверх своего обычного или живая часть задержки пути.
+                personal.liveJamSeconds = max(estimate?.jamSeconds ?? 0, forecasts[mine.index]?.liveSeconds ?? 0)
+                return personal
             }
             let choiceInputs = inputs.indices.map { index in
                 RouteChoice.Input(path: inputs[index].points.map(\.coordinate),
@@ -2302,6 +2591,12 @@ final class RouteService {
                            timeline: variant.timeline)
         }
         selectedID = verdict.recommended
+        // Без выбора (3.1) на экране один вариант — рекомендованный; прочие
+        // остаются в пуле перехода на дорогу водителя (3.6).
+        if showOnlyRecommended, variants.count > 1 {
+            variants = variants.filter { $0.id == verdict.recommended }
+            Log.route.notice("без выбора: показан вариант \(verdict.recommended, privacy: .public) из \(inputs.count, privacy: .public)\(verdict.assessments[verdict.recommended].myRoad != nil ? " — своя дорога" : "", privacy: .public)")
+        }
         // Новый набор: ярлыки могут подвинуться за поздними пробками, пока
         // водитель не коснулся выбора (ChoiceRelabelGate, решение 28.10).
         choiceBasis = (choiceInputs, history)
@@ -2593,6 +2888,8 @@ final class RouteService {
         await apply(merged.variants, name: name, destination: destination, cameras: cameras, gen: gen,
                     history: personalHistory?() ?? RouteChoice.History(tracks: [], overspeedCameraIDs: []),
                     myRoad: merged.index.map { ($0, plan) })
+        guard gen == generation else { return }
+        resetAdoption(pool: merged.variants, mine: merged.index, plan: plan)
     }
 
     /// Тестовый хук (37): маршрут по готовой линии без сети — тот же `apply`,
@@ -2819,7 +3116,8 @@ final class RouteService {
                                     cum: [CLLocationDistance],
                                     hint: inout Int,
                                     allowFullScan: Bool = true,
-                                    course: CLLocationDirection = -1)
+                                    course: CLLocationDirection = -1,
+                                    forceFullScan: Bool = false)
     -> (along: CLLocationDistance, deviation: CLLocationDistance) {
         let n = pts.count
         guard n >= 2, cum.count == n else { return (0, .greatestFiniteMagnitude) }
@@ -2863,7 +3161,7 @@ final class RouteService {
         // Далеко от окна — полный перебор: так маршрут ловится заново после
         // объезда. Курс участвует и здесь, иначе перебор сам и притягивал бы
         // точку на обратную ветку.
-        if deviation > 200, allowFullScan {
+        if forceFullScan || (deviation > 200 && allowFullScan) {
             (index, t, deviation) = scan(0..<(n - 1))
         }
         hint = index

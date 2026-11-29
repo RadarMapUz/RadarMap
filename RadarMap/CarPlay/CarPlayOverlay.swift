@@ -51,6 +51,7 @@ struct CarPlayOverlay: View {
                 if showsManeuver, isGuiding, !env.isGuidanceYielded,
                    let step = env.route.nextStep {
                     maneuverBanner(step: step)
+                        .driveFrameProbe("манёвр", surface: CarPlaySurface.car.healthTag)
                 }
                 // Камеры наверху нет: до 11.10 тут стоял второй баннер той же
                 // камеры, что и в углу снизу, — одна цифра дважды на экране.
@@ -132,18 +133,21 @@ struct CarPlayOverlay: View {
             Spacer(minLength: 0)
             if items.contains(.arrival) {
                 pill { CarEtaCell(compact: layout.arrival == .compact) }
+                    .driveFrameProbe("капсула", surface: CarPlaySurface.car.healthTag)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             } else if items.contains(.ghost), let ghost = env.commuteLive.display {
                 // Дорога на работу без маршрута (8.8.3б): прибытие по своим
                 // поездкам — на месте капсулы прибытия маршрута; подпись —
                 // не шире места правее машины.
                 pill { ghostCell(ghost, maxWidth: second.map { CGFloat($0) - 28 - 50 }) }
+                    .driveFrameProbe("капсула", surface: CarPlaySurface.car.healthTag)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             // Узкое окно: круг скорости меньше или никак — на значок он не ложится.
             if layout.speed != .hidden {
                 CarSpeedBadge()
                     .scaleEffect(CGFloat(layout.speed.scale), anchor: .bottomTrailing)
+                    .driveFrameProbe("скорость", surface: CarPlaySurface.car.healthTag)
             }
         }
         // Левее кнопок карты: HUD уже отступил на безопасную зону и 14 pt,
@@ -290,6 +294,7 @@ private struct CarStreetSlot: View {
         let street = bottom.layout(limitBadge: env.speedLimits.limitAheadCue != nil).streetWidth
         if let street {
             StreetNamePill(name: model?.streetName, large: true)
+                .driveFrameProbe("улица", surface: CarPlaySurface.car.healthTag)
                 .frame(maxWidth: CGFloat(street), alignment: .leading)
                 .padding(.bottom, 6)
         }

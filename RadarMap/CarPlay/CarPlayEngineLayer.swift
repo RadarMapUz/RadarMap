@@ -157,11 +157,15 @@ struct CarPlayEngineLayer: View {
             viewHeight: height, latitude: me.latitude, clear: clear,
             carY: { Self.meY(surface: surface, size: size, safe: safe, cursor: cursor, share: $0) })
         let frame = model.cameraSmoother.step(toward: target, at: now)
+        let cue = CarPlayCameraCue.current(env.location)
+        let ribbon = drive3D.map { Drive3D.ribbon(surface: $0) } ?? false
         #if DEBUG
         DriveFrameLog.note(surface.healthTag, stop: stop.state, maneuver: maneuverDistance, keep: keep,
-                           also: arrivalKeep.count, target: target, frame: frame, bias: model.zoomBias)
+                           also: arrivalKeep.count, target: target, frame: frame, bias: model.zoomBias) {
+            frameShot(me: me, size: size, safe: safe, cursor: cursor, frame: frame, clear: clear,
+                      courseKnown: course >= 0, alertID: cue.mapAlertID, ribbon: ribbon)
+        }
         #endif
-        let cue = CarPlayCameraCue.current(env.location)
         let carStyle = CarMapStyle.style(for: surface)
         let cameraLine = env.cameraOnLine
         let offlineFiles: OfflineFiles? = env.network.isMapOnline
@@ -288,8 +292,47 @@ struct CarPlayEngineLayer: View {
             // масштаба машины; плитка с 48 — тоже, по своему бюджету. Маршрут
             // в машине — линией, без ленты (Р4, 29.11); приборка — карта поездки.
             drive3D: drive3D,
-            drive3DRibbon: drive3D.map { Drive3D.ribbon(surface: $0) } ?? false)
+            drive3DRibbon: ribbon)
     }
+
+    #if DEBUG
+    /// Кадр целиком для строки «КАДР» (этап А плана 29.11): те же формулы,
+    /// по которым карта ставит «я» и масштаб, — не измерение картинки.
+    private func frameShot(me: CLLocationCoordinate2D, size: CGSize, safe: EdgeInsets, cursor: CursorStyle,
+                           frame: DriveCamera.Frame, clear: DriveCamera.Clear, courseKnown: Bool,
+                           alertID: Int?, ribbon: Bool) -> DriveFrameLine.Shot {
+        let width = Double(size.width + safe.leading + safe.trailing)
+        let height = Double(size.height + safe.top + safe.bottom)
+        let meY = Self.meY(surface: surface, size: size, safe: safe, cursor: cursor, share: frame.carShare)
+        let ahead = DriveCamera.visibleAhead(zoom: frame.zoom + model.zoomBias, pitchDegrees: frame.pitchDegrees,
+                                             viewHeight: height, carY: meY, latitude: me.latitude,
+                                             clearTop: clear.top)
+        let alertCamera = alertID.flatMap { id in
+            env.location.displayNearestCamera.flatMap { $0.id == id ? $0 : nil }
+                ?? env.cameras.cameras.first { $0.id == id }
+        }
+        let alertSide = alertCamera.map {
+            CameraMarkerLook.shownSide(CameraMarkerLook.figure(CameraGlyph(symbol: $0.kind.symbolName) ?? .camera),
+                                       tier: .alert, markers: CarMapStyle.scale(for: surface)?.markers ?? 1)
+        }
+        let tile = surface == .dashboard
+            ? CarPlaySurface.tileLayout(width: width, height: height, safeLeading: Double(safe.leading),
+                                        safeTrailing: Double(safe.trailing), safeBottom: Double(safe.bottom),
+                                        cursorWidth: cursor.screenWidth)
+            : nil
+        return DriveFrameLine.Shot(
+            scene: CarSceneDebug.scene?.rawValue, size: CGSize(width: width, height: height),
+            daylight: model.isDaylight, speedKmh: env.location.speedKmh, courseKnown: courseKnown,
+            meY: meY, pitch: frame.pitchDegrees, ahead: ahead, alertSide: alertSide,
+            routeActive: env.route.isActive,
+            line: env.route.isActive && !env.route.routeCoordinates.isEmpty, ribbon: ribbon,
+            carAboveGauge: tile?.carAboveGauge,
+            me: DriveFrameLine.me(width: width, height: height, meY: meY, cursorWidth: cursor.screenWidth,
+                                  cursorHalfHeight: cursor.screenHalfHeight),
+            panels: DriveFrameLog.panels(surface: surface.healthTag,
+                                         offset: CGPoint(x: safe.leading, y: safe.top)))
+    }
+    #endif
 
     /// Новая карта (вернулись из музыки, из схемы) стартует со слежения —
     /// модель обязана сказать то же: иначе после давней панорамы «+/−» шли

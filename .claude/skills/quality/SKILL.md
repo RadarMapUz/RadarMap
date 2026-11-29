@@ -174,6 +174,21 @@ grep -rhno '"-[a-zA-Z]*"' RadarMap | grep -o '"-[a-zA-Z]*"' | sort -u | tr -d '"
 Скриншоты смотреть глазами, не только exit code: половина регрессий этого раздела —
 «кнопка есть, но белым по белому».
 
+### Кадры экрана машины — перед каждым `testflight/*`
+
+Собрать DEBUG в Xcode (`mcp__xcode__BuildProject`), затем на своём симуляторе по UDID:
+
+```bash
+python3 tools/car_frames/shoot.py --udid <UDID> --app <DerivedData>/…/Debug-iphonesimulator/RadarMap.app \
+  --reference docs/car_frames/<прошлый выпуск>
+```
+
+Скрипт снимает матрицу плитка/экран машины × размеры × день/ночь × сцены `-carScene`
+и сам вызывает `tools/car_frames/check.py` — **код выхода не 0 = выпуск не идёт**, строка
+«КРАСНЫЙ …» говорит, что и где. `sheet.png` и `compare.png` (было / стало) — владельцу.
+После выпуска — эталон: тот же прогон с `--export-reference docs/car_frames/<версия>`
+(порядок — `docs/car_frames/README.md`).
+
 ## 7. Финал
 
 - Каждый фикс из ревью — с тестом, если логика чистая (в `RadarMapTests`, XCTest);

@@ -4409,4 +4409,28 @@ nonisolated enum AppConfig {
     /// Запись общей ленты без карт живёт столько (или до нового маршрута):
     /// переключение плитки и экрана машины — секунды, возврат из музыки — десятки.
     static let drive3DShareKeepSeconds: CFTimeInterval = 45
+
+    // MARK: - Кадры экрана машины (DEBUG `-carScene`, этап А плана 29.11)
+
+    /// Место сцен по умолчанию — Навои × Рашидов: многополосный перекрёсток
+    /// с камерами рядом, на нём видны и полосы, и плашки.
+    static let carScenePlace = CLLocationCoordinate2D(latitude: 41.3189, longitude: 69.2712)
+    /// Курс сцены без маршрута, градусы (на маршруте курс — по его линии).
+    static let carSceneCourse: Double = 90
+    /// Цель маршрута сцен — та же, что у `-demoRoute`.
+    static let carSceneDestination = CLLocationCoordinate2D(latitude: 41.3260, longitude: 69.2810)
+    /// `alert`: камера впереди на таком расстоянии.
+    static let carSceneCameraMeters: Double = 150
+    /// `turn`: манёвр впереди на таком расстоянии.
+    static let carSceneManeuverMeters: Double = 120
+    /// Позади машины до прошлого манёвра — не меньше: иначе ближайшим станет он.
+    static let carSceneManeuverGapMeters: Double = 20
+    /// Сцены с маршрутом стоят чуть дальше его начала: у первой точки линии
+    /// курса ещё нет.
+    static let carSceneRouteStartMeters: Double = 30
+    /// Подъезд к точке сцены — шагами не длиннее (фикс в секунду): длиннее
+    /// фильтр сочтёт перелётом (maxPlausibleSpeedMps).
+    static let carSceneStepMeters: Double = 60
+    /// Камера сцены `alert` — не дальше от места.
+    static let carSceneCameraSearchMeters: Double = 3000
 }

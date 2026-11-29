@@ -295,6 +295,38 @@ final class RouteChoiceTests: XCTestCase {
         XCTAssertEqual(RouteChoice.decide([input(line(5000), minutes: 60), long], history: nil).recommended, 1)
     }
 
+    func testFamiliarStillComesBeforeFastestWhenMyRoadIsJammed() {
+        // Своя дорога проиграла пробке, а знакомый путь дольше быстрого на
+        // 2 мин (в пределах max(3 мин, 10 %)) — первым знакомый, и строки о
+        // пробке нет: рекомендован не быстрый.
+        let history = RouteChoice.History(tracks: Array(repeating: track(5000, north: 600), count: 4),
+                                          overspeedCameraIDs: [])
+        var mine = input(line(5000, north: 300), minutes: 45)
+        mine.personal = personal(minutes: 42, liveJam: 12 * 60)
+        let verdict = RouteChoice.decide([input(line(5000), minutes: 30), mine,
+                                          input(line(5000, north: 600), minutes: 32)], history: history)
+        XCTAssertTrue(verdict.assessments[2].labels.contains(.familiar))
+        XCTAssertEqual(verdict.recommended, 2)
+        XCTAssertTrue(verdict.assessments.allSatisfy { $0.ownRoadJam == nil })
+        // Знакомый дорогой (+10 мин) — быстрый, с объяснением.
+        let expensive = RouteChoice.decide([input(line(5000), minutes: 30), mine,
+                                            input(line(5000, north: 600), minutes: 40)], history: history)
+        XCTAssertEqual(expensive.recommended, 0)
+        XCTAssertEqual(expensive.assessments[0].ownRoadJam, 12 * 60)
+    }
+
+    func testJamNoteOnlyWhenTheFastestReplacesMyRoad() {
+        // Быстрый перекрыт — первым встаёт чистый третий: это замена по другой
+        // причине, «На вашей дороге пробка» не пишем.
+        var blocked = input(line(5000), minutes: 30)
+        blocked.closures = 1
+        var mine = input(line(5000, north: 300), minutes: 45)
+        mine.personal = personal(minutes: 42, liveJam: 12 * 60)
+        let verdict = RouteChoice.decide([blocked, mine, input(line(5000, north: 900), minutes: 33)], history: nil)
+        XCTAssertEqual(verdict.recommended, 2)
+        XCTAssertTrue(verdict.assessments.allSatisfy { $0.ownRoadJam == nil })
+    }
+
     func testTinyJamDoesNotExplainABigGap() {
         // Минута пробки не объясняет пятнадцати минут разницы.
         var mine = input(line(5000, north: 300), minutes: 45)

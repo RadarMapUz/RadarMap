@@ -442,13 +442,23 @@ final class MyRoadTests: XCTestCase {
         XCTAssertLessThan(there, AppConfig.commuteRouteOverlap)
     }
 
-    func testWideAvenueThirtyFiveMetresOffIsStillMyRoad() {
-        // Маршрут по дублёру проспекта в 35 м от своей линии: при допуске 30 м
-        // своя дорога отбрасывалась, коридор профиля дороги — 40 (3.4).
+    func testWideAvenueAxisThirtyTwoMetresOffIsStillMyRoad() {
+        // Ось проезжей части OSRM в 32 м от своей линии (трек по GPS на
+        // широком проспекте): при допуске 30 м своя дорога отбрасывалась (3.4).
         let line = path([(0, 0), (4000, 0), (4000, 4000)])
-        let service = path([(0, 0), (0, 35), (3965, 35), (3965, 4000), (4000, 4000)])
-        XCTAssertTrue(MyRoad.accepts(distance: length(service), path: service, plan: plan(line)))
-        XCTAssertLessThan(MyRoad.overlap(service, with: line, tolerance: 30), AppConfig.commuteRouteOverlap)
+        let axis = path([(0, 0), (0, 32), (3968, 32), (3968, 4000), (4000, 4000)])
+        XCTAssertTrue(MyRoad.accepts(distance: length(axis), path: axis, plan: plan(line)))
+        XCTAssertLessThan(MyRoad.overlap(axis, with: line, tolerance: 30), AppConfig.commuteRouteOverlap)
+    }
+
+    func testServiceRoadFortyMetresAwaySameCourseIsNotMyRoad() {
+        // Дублёр в 40–45 м тем же курсом — другая проезжая часть, не своя дорога.
+        let line = path([(0, 0), (4000, 0), (4000, 4000)])
+        for offset in [40.0, 45.0] {
+            let service = path([(0, 0), (0, offset), (4000 - offset, offset), (4000 - offset, 4000), (4000, 4000)])
+            XCTAssertFalse(MyRoad.accepts(distance: length(service), path: service, plan: plan(line)), "\(offset) м")
+            XCTAssertNil(MyRoad.matching([service], plan: plan(line)), "\(offset) м")
+        }
     }
 
     // MARK: - План заново от машины (3.6, 3.7)

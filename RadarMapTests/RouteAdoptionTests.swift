@@ -9,6 +9,7 @@
 //
 
 import CoreLocation
+import MapKit
 import simd
 import XCTest
 @testable import RadarMap
@@ -181,5 +182,39 @@ final class RouteAdoptionTests: XCTestCase {
         XCTAssertLessThan(damped.count * 3, plain.count, "\(damped)")
         let gaps = zip(damped, damped.dropFirst()).map { $1 - $0 }
         XCTAssertGreaterThanOrEqual(gaps.max() ?? 0, AppConfig.rerouteLoopMaxPauseSeconds)
+    }
+    // MARK: - После перехода (ревью: прогресс, манёвры, остаток)
+
+    /// Вариант построения от старта маршрута: 10 км на восток, точки через
+    /// 100 м, повороты на 2, 5 и 8 км. Машина приняла его на шестом километре.
+    func testAdoptedVariantSeatsAtTheCarNotAtItsStart() {
+        let lat = 41.30, k = 111_320 * cos(41.30 * .pi / 180)
+        func at(_ x: Double, _ y: Double = 0) -> CLLocationCoordinate2D {
+            CLLocationCoordinate2D(latitude: lat + y / 111_320, longitude: 69.20 + x / k)
+        }
+        let points = stride(from: 0.0, through: 10_000, by: 100).map { MKMapPoint(at($0)) }
+        let cumulative = RouteService.cumulative(of: points)
+        let seated = RouteService.seat(MKMapPoint(at(6000, 8)), onto: points, cum: cumulative, course: 90)
+        // (b) прогресс — у машины сразу, а не 0 до следующего фикса: окно
+        // вокруг старта линии её бы не нашло.
+        XCTAssertEqual(seated.along, 6000, accuracy: 30)
+        XCTAssertLessThan(seated.deviation, 15)
+        var hint = 0
+        let windowed = RouteService.project(MKMapPoint(at(6000, 8)), onto: points, cum: cumulative, hint: &hint,
+                                            allowFullScan: false, course: 90)
+        XCTAssertGreaterThan(windowed.deviation, 1000, "без полного перебора машину ищут у старта")
+        // (a) пройденные манёвры — не «следующий»: голос до них не дойдёт.
+        let steps = [2000.0, 5000, 8000, 10_000].map {
+            RouteStep(distanceAlong: $0, text: "", icon: "arrow.up", kind: $0 == 10_000 ? .arrive : .left)
+        }
+        XCTAssertEqual(RouteService.firstStepAhead(steps, along: seated.along), 2)
+        XCTAssertNil(RouteService.firstStepAhead(steps, along: 10_000))
+        // (c) остаток — от машины: 4 км из 10, время графа — его доля.
+        let variant = RouteService.Variant(id: 0, points: points,
+                                           polyline: MKPolyline(points: points, count: points.count),
+                                           distance: cumulative.last ?? 0, travelTime: 1200, cameras: [], steps: steps)
+        let remaining = variant.distance - seated.along
+        XCTAssertEqual(remaining, 4000, accuracy: 40)
+        XCTAssertEqual(RouteService.graphRemaining(variant, remainingDistance: remaining), 480, accuracy: 10)
     }
 }

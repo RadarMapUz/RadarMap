@@ -224,10 +224,13 @@ nonisolated enum RouteChoice {
             } else {
                 recommended = mine
             }
-        } else if let familiar = labels.firstIndex(where: { $0.contains(.familiar) }) {
-            if isAffordable(time: inputs[familiar].travelTime, against: base.travelTime) {
-                recommended = familiar
-            }
+        }
+        // Своей нет или она в пробке — знакомый, если он недорог (и это не
+        // та же своя дорога, только что проигравшая).
+        if mine == nil || ownLost != nil,
+           let familiar = labels.indices.first(where: { labels[$0].contains(.familiar) && $0 != mine }),
+           isAffordable(time: inputs[familiar].travelTime, against: base.travelTime) {
+            recommended = familiar
         }
         // Проще (29.E): ничего личного не выбрано, а вариант без пары
         // разворотов и левых через встречку дольше быстрого на минуту —
@@ -237,6 +240,9 @@ nonisolated enum RouteChoice {
            isSimplerWorthIt(time: inputs[simpler].travelTime, against: base.travelTime) {
             recommended = simpler
         }
+        // Быстрый — именно потому, что своя дорога проиграла пробке: только
+        // тогда это и говорим (не когда первым встал знакомый или «Проще»).
+        let fastestForJam = ownLost != nil && recommended == fastest
         // На пути перекрытие — первым не предлагаем: быстрейший из чистых.
         // Все перекрыты — оставляем как есть, ярлык скажет сам.
         if inputs[recommended].closures > 0,
@@ -244,7 +250,7 @@ nonisolated enum RouteChoice {
             .min(by: { inputs[$0].travelTime < inputs[$1].travelTime }) {
             recommended = clean
         }
-        if let ownLost, recommended != mine { result[recommended].ownRoadJam = ownLost }
+        if fastestForJam, recommended == fastest, let ownLost { result[fastest].ownRoadJam = ownLost }
         return Verdict(assessments: result, recommended: recommended)
     }
 

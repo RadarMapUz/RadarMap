@@ -1414,12 +1414,43 @@ final class RouteService {
         }
     }
 
+    /// Первый манёвр впереди `along` (с запасом `maneuverAheadSlackMeters`):
+    /// пройденные — никогда не «следующий», и голос до них не доходит.
+    nonisolated static func firstStepAhead(_ steps: [RouteStep], along: CLLocationDistance) -> Int? {
+        steps.firstIndex { $0.distanceAlong > along + AppConfig.maneuverAheadSlackMeters }
+    }
+
+    /// Где машина на линии, принятой посреди пути (3.6): полный перебор, а не
+    /// окно вокруг старта — вариант построен от старта маршрута, машина может
+    /// быть в километрах от него.
+    nonisolated static func seat(_ p: MKMapPoint, onto pts: [MKMapPoint], cum: [CLLocationDistance],
+                                 course: CLLocationDirection = -1)
+        -> (along: CLLocationDistance, deviation: CLLocationDistance, segment: Int) {
+        var hint = 0
+        let found = project(p, onto: pts, cum: cum, hint: &hint, course: course, forceFullScan: true)
+        return (found.along, found.deviation, hint)
+    }
+
+    /// Сразу после тихого перехода: прогресс — с места машины, следующий
+    /// манёвр — впереди неё (без голоса), остаток и пробки — от неё, а не с
+    /// нуля до следующего фикса.
+    private func seatProgress(at coordinate: CLLocationCoordinate2D, course: CLLocationDirection) {
+        guard let variant = selected else { return }
+        if selectedCumulative.count != variant.points.count {
+            selectedCumulative = Self.cumulative(of: variant.points)
+        }
+        let seated = Self.seat(MKMapPoint(coordinate), onto: variant.points, cum: selectedCumulative, course: course)
+        segmentHint = seated.segment
+        progressAlong = seated.along
+        updateManeuvers(variant: variant, along: seated.along, announce: false)
+        // Пометка «тот же набор пробок» — пересчёт по пройденному пути.
+        refreshTrafficDelay(revision: trafficRevisionSeen)
+    }
+
     private func updateManeuvers(variant: Variant, along: CLLocationDistance, announce: Bool,
                                  speedKmh: Double = 0, cameraHolds: Bool = false) {
         // Первый манёвр впереди (с запасом, чтобы не «перескакивал» на повороте).
-        let index = variant.steps.firstIndex(where: {
-            $0.distanceAlong > along + AppConfig.maneuverAheadSlackMeters
-        })
+        let index = Self.firstStepAhead(variant.steps, along: along)
         updateLaneNotice(variant: variant, along: along,
                          before: index.map { variant.steps[$0].distanceAlong } ?? .infinity)
         guard let index else {
@@ -1891,20 +1922,31 @@ final class RouteService {
         let name = destinationName
         if id >= 0, adoptionPool.indices.contains(id) {
             let entry = adoptionPool[id]
-            myRoadSticky = entry.mine
-            myRoadInUse = entry.mine ? myRoadIntent : nil
             if poolIsShown, variants.contains(where: { $0.id == id }) {
+                myRoadSticky = entry.mine
+                myRoadInUse = entry.mine ? myRoadIntent : nil
                 Log.route.notice("дорога водителя: перехожу на вариант \(id, privacy: .public) без перестроения")
                 selectedID = id
                 resetProgress()
+                seatProgress(at: coordinate, course: course)
                 rebuildAdoptionCandidates()
                 noteCalm()
                 return true
             }
+            // Время своей дороги — от машины. План от старта построения дал бы
+            // время всего пути: отсюда его нет — не переходим, решает
+            // обычное перестроение.
+            var plan: MyRoad.Plan?
+            if entry.mine {
+                guard let fresh = myRoadIntent.flatMap({ MyRoad.replan($0, from: coordinate) }) else {
+                    Log.route.notice("дорога водителя: вариант \(id, privacy: .public) — своя дорога отсюда не считается, жду перестроения")
+                    return false
+                }
+                plan = fresh
+            }
+            myRoadSticky = entry.mine
+            myRoadInUse = plan
             Log.route.notice("дорога водителя: возвращаю вариант \(id, privacy: .public) построения без запроса")
-            // Время своей дороги — от машины, а не от старта построения.
-            let plan = entry.mine
-                ? myRoadIntent.flatMap { MyRoad.replan($0, from: coordinate) ?? $0 } : nil
             isRebuilding = true
             Task {
                 defer { isRebuilding = false }
@@ -1912,6 +1954,7 @@ final class RouteService {
                             history: nil, myRoad: plan.map { (0, $0) })
                 guard gen == generation else { return }
                 poolIsShown = false
+                seatProgress(at: coordinate, course: course)
                 rebuildAdoptionCandidates()
                 noteCalm()
             }
@@ -3069,7 +3112,8 @@ final class RouteService {
                                     cum: [CLLocationDistance],
                                     hint: inout Int,
                                     allowFullScan: Bool = true,
-                                    course: CLLocationDirection = -1)
+                                    course: CLLocationDirection = -1,
+                                    forceFullScan: Bool = false)
     -> (along: CLLocationDistance, deviation: CLLocationDistance) {
         let n = pts.count
         guard n >= 2, cum.count == n else { return (0, .greatestFiniteMagnitude) }
@@ -3113,7 +3157,7 @@ final class RouteService {
         // Далеко от окна — полный перебор: так маршрут ловится заново после
         // объезда. Курс участвует и здесь, иначе перебор сам и притягивал бы
         // точку на обратную ветку.
-        if deviation > 200, allowFullScan {
+        if forceFullScan || (deviation > 200 && allowFullScan) {
             (index, t, deviation) = scan(0..<(n - 1))
         }
         hint = index

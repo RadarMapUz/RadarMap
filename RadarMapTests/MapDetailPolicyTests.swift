@@ -474,6 +474,19 @@ final class MapDetailPolicyTests: XCTestCase {
         XCTAssertEqual((cameras?["layout"] as? [String: Any])?["icon-allow-overlap"] as? Bool, true)
     }
 
+    func testCarDetailTouchesOnlyLabelsLandmarksAndCrowns() {
+        // EngineCarScale.Detail меняет свойства этих слоёв на смене решения:
+        // камер, маршрута, событий дороги и пробок среди них нет.
+        XCTAssertEqual(Set(MapDetailLayers.carDetailLayers),
+                       ["highway-name-major", "highway-name-minor", "poi-level-1", "radar-tree", "radar-tree-light"])
+        for id in MapDetailLayers.carDetailLayers {
+            XCTAssertFalse(id.hasPrefix("camera") || id.hasPrefix("route") || id.hasPrefix("traffic"), id)
+            XCTAssertFalse(["road-events", "marks", "radar-camera-zone", "user-location"].contains(id), id)
+        }
+        XCTAssertTrue(Set(MapDetailLayers.carCrowns).isSubset(of: Set(MapDetailLayers.flatTrees)))
+        XCTAssertTrue(Set(MapDetailLayers.carCrowns).isDisjoint(with: MapDetailLayers.carTrees3D))
+    }
+
     func testLandmarkLayerFilterAndPadding() {
         let legacy: [String: Any] = ["id": "poi-level-1", "minzoom": 14,
                                      "filter": ["all", ["==", "$type", "Point"], ["<=", "rank", 14]],

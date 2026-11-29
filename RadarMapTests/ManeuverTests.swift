@@ -235,4 +235,16 @@ final class ManeuverTests: XCTestCase {
         XCTAssertLessThan(withStreet?.shortText?.count ?? 0, withStreet?.text.count ?? 0)
         XCTAssertNil(step("turn", "left")?.shortText, "улицы нет — короткая фраза не нужна")
     }
+
+    // MARK: - Улица манёвра для подписи в машине (Р5)
+
+    func testStreetIsTheRawOSRMName() {
+        XCTAssertEqual(RouteStep.street(osrmName: "Amir Temur shoh ko'chasi", type: "turn"), "Amir Temur shoh ko'chasi")
+        XCTAssertEqual(RouteStep.street(osrmName: "  Navoiy  ", type: "turn"), "Navoiy", "крайние пробелы — прочь")
+        XCTAssertNil(RouteStep.street(osrmName: "", type: "turn"), "без имени — улицы нет")
+        XCTAssertNil(RouteStep.street(osrmName: "   ", type: "turn"))
+        XCTAssertNil(RouteStep.street(osrmName: "Navoiy", type: "arrive"), "прибытие — не улица манёвра")
+        XCTAssertEqual(step("turn", "left", name: " Beruniy ")?.street, "Beruniy")
+        XCTAssertNil(step("turn", "left")?.street)
+    }
 }

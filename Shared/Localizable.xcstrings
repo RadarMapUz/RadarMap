@@ -41502,6 +41502,310 @@
           }
         }
       }
+    },
+    "Пилот дорог": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пилот дорог"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yoʻllar sinovi"
+          }
+        }
+      }
+    },
+    "Пилот дорог · черновик": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пилот дорог · черновик"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yoʻllar sinovi · qoralama"
+          }
+        }
+      }
+    },
+    "Загрузка каталога дорог": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Загрузка каталога дорог"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yoʻl katalogi yuklanmoqda"
+          }
+        }
+      }
+    },
+    "Каталог дорог недоступен": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Каталог дорог недоступен"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yoʻl katalogi mavjud emas"
+          }
+        }
+      }
+    },
+    "Снимков пилота нет": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Снимков пилота нет"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sinov tasvirlari yoʻq"
+          }
+        }
+      }
+    },
+    "Положите road-pilot-catalog.json и PNG-снимки в папку %@. В проект снимки не входят.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Положите road-pilot-catalog.json и PNG-снимки в папку %@. В проект снимки не входят."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "road-pilot-catalog.json va PNG tasvirlarni %@ papkasiga joylang. Tasvirlar loyihaga kirmaydi."
+          }
+        }
+      }
+    },
+    "Черновик · привязка приблизительная": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Черновик · привязка приблизительная"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Qoralama · joylashuv taxminiy"
+          }
+        }
+      }
+    },
+    "Кадр %lld из %lld": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Кадр %lld из %lld"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld-kadr, jami %lld"
+          }
+        }
+      }
+    },
+    "Кадр %lld": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Кадр %lld"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kadr %lld"
+          }
+        }
+      }
+    },
+    "Снимка этого кадра нет в папке": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Снимка этого кадра нет в папке"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu kadr tasviri papkada yoʻq"
+          }
+        }
+      }
+    },
+    "Есть признаки незагруженных участков": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Есть признаки незагруженных участков"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yuklanmagan qismlar belgilari mavjud"
+          }
+        }
+      }
+    },
+    "Повторный снимок · проверьте привязку": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Повторный снимок · проверьте привязку"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Takroriy tasvir · joylashuvini tekshiring"
+          }
+        }
+      }
+    },
+    "На этом кадре алгоритм пропустил дороги.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "На этом кадре алгоритм пропустил дороги."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu kadrda algoritm yoʻllarni aniqlamadi."
+          }
+        }
+      }
+    },
+    "Черновой слой": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Черновой слой"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Qoralama qatlam"
+          }
+        }
+      }
+    },
+    "Прозрачность слоя": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Прозрачность слоя"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Qatlam shaffofligi"
+          }
+        }
+      }
+    },
+    "Источник снимков: Яндекс Карты. Геометрия и типы линий не подтверждены.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Источник снимков: Яндекс Карты. Геометрия и типы линий не подтверждены."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tasvirlar manbasi: Yandex Xaritalar. Geometriya va chiziq turlari tasdiqlanmagan."
+          }
+        }
+      }
+    },
+    "Голубой — полотно, розовый — кандидаты разметки. Это алгоритм по цвету, не обученная ML-модель.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Голубой — полотно, розовый — кандидаты разметки. Это алгоритм по цвету, не обученная ML-модель."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moviy — yoʻl qoplamasi, pushti — chiziq nomzodlari. Bu rangga asoslangan algoritm, oʻqitilgan ML modeli emas."
+          }
+        }
+      }
+    },
+    "Все снимки карты": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Все снимки карты"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Barcha xarita tasvirlari"
+          }
+        }
+      }
+    },
+    "Номер, ID или координаты": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Номер, ID или координаты"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raqam, ID yoki koordinatalar"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -9,6 +9,7 @@
 //
 
 import Foundation
+import os
 
 nonisolated enum RouteLineLog {
     static func note(_ map: String, _ event: String) {

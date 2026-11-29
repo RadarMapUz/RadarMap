@@ -979,4 +979,28 @@ final class PerformanceBudgetTests: XCTestCase {
         // (−Onone; в релизе ~0,05 с) — потолок втрое выше.
         XCTAssertLessThan(total, .seconds(2), "лента 3D дорожает: \(total)")
     }
+    /// Проверка перехода на дорогу водителя (3.6) — на каждом фиксе вне
+    /// линии: пять кандидатов по 25 км (варианты построения и пути профиля),
+    /// машина внутри рамки каждого, но ни на одном. Без рамок кусков это был
+    /// перебор 12 500 отрезков — ~4 мс на фикс в отладочной сборке.
+    func testRouteAdoptionBudget() {
+        // Петляющие линии на 6 км в ширину: рамка каждой накрывает машину.
+        let candidates = (0..<5).map { k in
+            RouteAdoption.Candidate(id: k, points: (0...2500).map { i in
+                SIMD2(Double(i) * 10, 3000 * sin(Double(i) / 400 + Double(k)))
+            })
+        }
+        var tracker = RouteAdoption.Tracker()
+        let clock = ContinuousClock()
+        let start = clock.now
+        for i in 0..<300 {
+            let fix = RouteAdoption.Fix(point: SIMD2(1000 + Double(i) * 15, -3020), course: 0, deviation: 200)
+            _ = tracker.note(fix, candidates: candidates)
+        }
+        let total = clock.now - start
+        XCTAssertTrue(candidates.allSatisfy { $0.contains(SIMD2(1000, -3020)) }, "худший случай — внутри рамок")
+        // 300 фиксов: ~0,03 с в отладочной сборке на маке (−Onone), ~0,1 мс на
+        // фикс, и то лишь пока машина вне линии. Потолок — с запасом на CI.
+        XCTAssertLessThan(total, .seconds(0.5), "проверка перехода дорожает: \(total)")
+    }
 }

@@ -211,6 +211,11 @@ final class CarPlayDashboardSceneDelegate: UIResponder, CPTemplateApplicationDas
             case .busy, .cancelled:
                 break
             case .built:
+                // Откуда вариант — строкой в баннере основного экрана машины
+                // (3.9): своих баннеров у плитки нет.
+                if let line = RoutePanel.builtLine(env.route.selected) {
+                    CarPlaySceneDelegate.activeDelegate?.showToast(line)
+                }
                 // Манёвр плитка покажет сама (сессия); итог — голосом.
                 guard env.settings.voiceEnabled else { break }
                 env.alerts.speak(String(format: String(localized: "Маршрут построен: %@"),

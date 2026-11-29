@@ -17,6 +17,7 @@
 
 #if DEBUG
 import CoreLocation
+import Foundation
 import os
 
 @MainActor

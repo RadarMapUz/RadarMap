@@ -309,6 +309,16 @@ final class RouteService {
     /// `apply` идёт: варианты ещё старые (или их нет), новые запишутся в конце.
     @ObservationIgnored private var isApplying = false
 
+    /// Линию заменили мы сами, без действия водителя (перестроение, тихий
+    /// переход на его дорогу): уступка ведения другому навигатору (Р8)
+    /// переезжает на новую линию, а не снимается.
+    /// Прежняя линия на время тихой замены (перестроение, переход) — до записи
+    /// новой в `apply`.
+    @ObservationIgnored private var quietPrevious: AnyObject?
+    @ObservationIgnored var onQuietReplace: ((AnyObject?) -> Void)? {
+        didSet { Wiring.assertSingleAssignment(previous: oldValue, current: onQuietReplace,
+                                               "RouteService.onQuietReplace") }
+    }
     @ObservationIgnored var onRerouted: (() -> Void)? {
         didSet { Wiring.assertSingleAssignment(previous: oldValue, current: onRerouted,
                                                "RouteService.onRerouted") }
@@ -321,6 +331,11 @@ final class RouteService {
     @ObservationIgnored var onArrived: (() -> Void)? {
         didSet { Wiring.assertSingleAssignment(previous: oldValue, current: onArrived,
                                                "RouteService.onArrived") }
+    }
+    /// Маршрут снят (`clear`): уступка ведения другому навигатору кончилась.
+    @ObservationIgnored var onCleared: (() -> Void)? {
+        didSet { Wiring.assertSingleAssignment(previous: oldValue, current: onCleared,
+                                               "RouteService.onCleared") }
     }
     /// Что выбор варианта знает о водителе (треки, камеры с превышением).
     /// nil — выбор по своим поездкам выключен в настройках.
@@ -796,13 +811,15 @@ final class RouteService {
                 variants[index].trafficLiveDelay = forecast?.liveSeconds
             }
             // Касание могло случиться, пока считали, — проверяем снова.
-            if let verdict, let fresh = choiceGate.relabel(verdict, variantCount: variants.count) {
+            // Поехали или тронулись — выбранный вариант остаётся (план 29.11, М5).
+            let moving = isTripActive?() == true || progressAlong > 0
+            if let verdict, let fresh = choiceGate.relabel(verdict, variantCount: variants.count, moving: moving) {
                 for index in variants.indices where variants[index].assessment != fresh.assessments[index] {
                     variants[index].assessment = fresh.assessments[index]
                 }
-                if fresh.selected != selectedID {
-                    Log.route.notice("варианты: ярлыки по поздним пробкам, выбран \(fresh.selected, privacy: .public)")
-                    selectedID = fresh.selected
+                if let chosen = fresh.selected, chosen != selectedID {
+                    Log.route.notice("варианты: ярлыки по поздним пробкам, выбран \(chosen, privacy: .public)")
+                    selectedID = chosen
                     resetProgress()
                 }
             }
@@ -1158,6 +1175,8 @@ final class RouteService {
 
     func clear(caller: String = #fileID, line: Int = #line) {
         if isActive { RouteLineLog.note("маршрут", "снят (\(caller):\(line))") }
+        onCleared?()
+        quietPrevious = nil
         closePaceSample()
         choiceBasis = nil
         generation += 1   // rebuild в полёте не должен вернуть линию на карту
@@ -1404,9 +1423,11 @@ final class RouteService {
             }
             guard gen == generation else { return }   // маршрут успели сбросить/заменить
             rerouteGate.noteSuccess()
+            let previous: AnyObject? = polyline
             RouteLineLog.note("маршрут", own == nil ? "перестроено движком" : "перестроено своей дорогой")
             myRoadInUse = own == nil ? nil : ownPlan
             if own != nil { myRoadSticky = true }
+            quietPrevious = previous
             await apply(built, name: name, destination: destination,
                         cameras: cameras, gen: gen, history: nil,
                         myRoad: own == nil ? nil : ownPlan.map { (0, $0) })
@@ -1924,6 +1945,7 @@ final class RouteService {
         guard let destination = destinationCoordinate else { return false }
         let gen = generation
         let name = destinationName
+        let previous: AnyObject? = polyline
         if id >= 0, adoptionPool.indices.contains(id) {
             let entry = adoptionPool[id]
             if poolIsShown, variants.contains(where: { $0.id == id }) {
@@ -1934,7 +1956,7 @@ final class RouteService {
                 resetProgress()
                 seatProgress(at: coordinate, course: course)
                 rebuildAdoptionCandidates()
-                noteCalm()
+                noteCalm(replacing: previous)
                 return true
             }
             // Время своей дороги — от машины. План от старта построения дал бы
@@ -1954,13 +1976,14 @@ final class RouteService {
             isRebuilding = true
             Task {
                 defer { isRebuilding = false }
+                quietPrevious = previous
                 await apply([entry.built], name: name, destination: destination, cameras: cameras, gen: gen,
                             history: nil, myRoad: plan.map { (0, $0) })
                 guard gen == generation else { return }
                 poolIsShown = false
                 seatProgress(at: coordinate, course: course)
                 rebuildAdoptionCandidates()
-                noteCalm()
+                noteCalm(replacing: nil)
             }
             return true
         }
@@ -1988,13 +2011,14 @@ final class RouteService {
                   gen == generation else { return }
             myRoadInUse = plan
             myRoadSticky = true
+            quietPrevious = previous
             await apply([own], name: name, destination: destination, cameras: cameras, gen: gen,
                         history: nil, myRoad: (0, plan))
             guard gen == generation else { return }
             poolIsShown = false
             rerouteLoop.rebuilt(at: Date())
             rebuildAdoptionCandidates()
-            noteCalm()
+            noteCalm(replacing: nil)
         }
         return true
     }
@@ -2017,7 +2041,8 @@ final class RouteService {
         if left <= 0 { myRoadSticky = false }
     }
 
-    private func noteCalm() {
+    private func noteCalm(replacing previous: AnyObject?) {
+        if let previous { onQuietReplace?(previous) }
         calmCounter += 1
         calmNote = CalmNote(id: calmCounter, text: String(localized: "Едем вашей дорогой"),
                             until: Date().addingTimeInterval(AppConfig.routeCalmNoteSeconds))
@@ -2596,6 +2621,12 @@ final class RouteService {
         if showOnlyRecommended, variants.count > 1 {
             variants = variants.filter { $0.id == verdict.recommended }
             Log.route.notice("без выбора: показан вариант \(verdict.recommended, privacy: .public) из \(inputs.count, privacy: .public)\(verdict.assessments[verdict.recommended].myRoad != nil ? " — своя дорога" : "", privacy: .public)")
+        }
+        // Линию заменили мы сами — уступка ведения переезжает в том же ходе,
+        // до того как её увидят машина и голос (иначе settle снял бы её).
+        if let previous = quietPrevious {
+            quietPrevious = nil
+            onQuietReplace?(previous)
         }
         // Новый набор: ярлыки могут подвинуться за поздними пробками, пока
         // водитель не коснулся выбора (ChoiceRelabelGate, решение 28.10).

@@ -25,6 +25,12 @@
 //  на другом. Автостоп (CoreMotion, долгая стоянка в пути) и «я пассажир»
 //  маршрут оставляют: тронулись — автостарт вернёт ведение к той же цели.
 //
+//  Ведение уступлено (Р8, план 29.11): другой навигатор забрал сессию
+//  CarPlay — маршрут остаётся (линия, время), фаза та же, но машина сессию
+//  по этому маршруту не начинает и манёвры молчат; камеры говорят как всегда.
+//  Новый маршрут, поездка, отключение машины, прибытие или полчаса — ведение
+//  снова наше.
+//
 //  Чистая логика; NavigationFlowTests.
 //
 
@@ -108,8 +114,77 @@ nonisolated enum NavigationFlow {
     }
 
     /// Вести ли машине (сессия CPNavigationSession, манёвр, ETA): только в
-    /// ведении и не поверх выбора.
-    static func carGuides(phase: Phase, choosing: Bool) -> Bool {
-        phase == .guiding && !choosing
+    /// ведении, не поверх выбора и не после того, как ведение уступлено.
+    static func carGuides(phase: Phase, choosing: Bool, yielded: Bool = false) -> Bool {
+        phase == .guiding && !choosing && !yielded
+    }
+
+    /// Говорить ли манёвры (повороты, «Маршрут перестроен», «Вы прибыли»):
+    /// не говорим, пока ведение уступлено другому навигатору.
+    static func speaksGuidance(yielded: Bool) -> Bool { !yielded }
+
+    /// Ведение уступлено другому навигатору (Р8) — для какого маршрута.
+    ///
+    /// Привязка — к самому объекту линии маршрута (слабая ссылка), а не к
+    /// цели: новый маршрут, выбор варианта или перестроение — новый объект, и
+    /// уступка кончилась. Кончается и по `end()` — машина отключилась, маршрут
+    /// снят, прибыли, поездка началась или кончилась, — и сама через
+    /// `guidanceYieldMaxSeconds`. Одна активация нашей сцены ведение назад не
+    /// забирает (сценарий D1): только действие водителя, дающее новый маршрут
+    /// или поездку. Голос камер уступка не трогает никогда.
+    struct Yield {
+        private(set) weak var route: AnyObject?
+        private(set) var since: Date?
+
+        /// Уступлено ли ведение по этому маршруту сейчас.
+        func isYielded(route current: AnyObject?, routeActive: Bool, now: Date) -> Bool {
+            guard routeActive, let held = route, let current, held === current, let since else { return false }
+            let age = now.timeIntervalSince(since)
+            return age >= 0 && age < AppConfig.guidanceYieldMaxSeconds
+        }
+
+        /// Система отменила нашу сессию: маршрут остаётся, ведение — чужое.
+        mutating func systemCancelled(route current: AnyObject?, now: Date) {
+            guard let current else { return end() }
+            route = current
+            since = now
+        }
+
+        /// Линию заменили мы сами (перестроение, переход на дорогу водителя):
+        /// уступка переезжает на новую линию с прежним сроком — иначе наше же
+        /// перестроение забирало бы ведение у другого навигатора.
+        mutating func carry(from previous: AnyObject?, to current: AnyObject?) {
+            guard since != nil, let held = route, let previous, held === previous, let current else { return }
+            route = current
+        }
+
+        /// Что возвращает ведение: всё это — действие водителя или конец
+        /// самой ситуации, а не одна активация нашей сцены.
+        enum End: String, Equatable, Sendable {
+            case carDisconnected = "машина отключилась"
+            case arrived = "прибыли"
+            case tripStarted = "поездка началась"
+            case tripEnded = "поездка кончилась"
+            case routeCleared = "маршрут снят"
+        }
+
+        /// Уступка кончилась: ведение снова наше. true — была уступка.
+        @discardableResult
+        mutating func end(_ reason: End) -> Bool {
+            guard since != nil else { return false }
+            end()
+            return true
+        }
+
+        /// Уступка кончилась: ведение снова наше.
+        mutating func end() {
+            route = nil
+            since = nil
+        }
+
+        /// Уступка к другому маршруту, снятому маршруту или по старости — сбросить.
+        mutating func settle(route current: AnyObject?, routeActive: Bool, now: Date) {
+            if since != nil, !isYielded(route: current, routeActive: routeActive, now: now) { end() }
+        }
     }
 }

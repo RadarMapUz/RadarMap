@@ -46,6 +46,18 @@ final class ChoiceRelabelGateTests: XCTestCase {
         XCTAssertNotNil(gate.relabel(late, variantCount: 2))
     }
 
+    /// Поехали или тронулись (план 29.11, М5): ярлыки ещё двигаются, а
+    /// выбранный вариант — линия под машиной — нет.
+    func testMovingKeepsTheSelectedVariant() throws {
+        let late = RouteChoice.decide([input(minutes: 34), input(minutes: 27)], history: nil)
+        var gate = ChoiceRelabelGate()
+        gate.shown()
+        let fresh = try XCTUnwrap(gate.relabel(late, variantCount: 2, moving: true))
+        XCTAssertNil(fresh.selected, "на ходу вариант не меняется")
+        XCTAssertTrue(fresh.assessments[1].labels.contains(.fastest), "ярлык «Быстрый» переезжает")
+        XCTAssertEqual(try XCTUnwrap(gate.relabel(late, variantCount: 2, moving: false)).selected, 1)
+    }
+
     func testNothingToRelabelWithOneVariantOrAMismatch() {
         var gate = ChoiceRelabelGate()
         gate.shown()

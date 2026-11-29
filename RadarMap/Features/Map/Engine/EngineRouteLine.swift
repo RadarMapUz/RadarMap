@@ -19,6 +19,12 @@
 //  начала старого остатка. Ни разрыва линии, ни двойной полупрозрачной
 //  середины на стыке.
 //
+//  Подготовленная линия (индекс, срез, стрелки, пробки) переживает
+//  перезагрузку стиля и делится между картами процесса (план 29.11, 2.1 и
+//  2.6): новый стиль (день ↔ ночь, офлайн, «Места») и новая карта (плитка
+//  при возврате на экран) пишут источники в первом же применении из
+//  готового — до 29.11 линии не было до конца асинхронной подготовки.
+//
 //  Только картинка — ни оповещения, ни прогресс маршрута отсюда не читают.
 //
 
@@ -26,6 +32,35 @@
 import MapKit
 import MapLibre
 import os
+
+/// Последняя подготовленная линия процесса — новая карта того же маршрута
+/// (плитка, вернувшаяся на экран; экран машины после музыки) рисует её сразу.
+/// Маршрута нет (снят) — обнуляется: сверка по объекту линии и так не дала
+/// бы чужой, но держать снятый маршрут в памяти незачем.
+@MainActor
+private enum PreparedRouteShare {
+    static var route: MKPolyline?
+    static var frame: EngineMapPresentation.CutFrame?
+    static var trafficRevision = -1
+
+    static func prepared(for route: MKPolyline?) -> (frame: EngineMapPresentation.CutFrame, trafficRevision: Int)? {
+        guard let route, let held = self.route, held === route, let frame else { return nil }
+        return (frame, trafficRevision)
+    }
+
+    static func store(_ frame: EngineMapPresentation.CutFrame, route: MKPolyline?, trafficRevision: Int) {
+        guard let route else { return }
+        self.route = route
+        self.frame = frame
+        self.trafficRevision = trafficRevision
+    }
+
+    static func forget() {
+        route = nil
+        frame = nil
+        trafficRevision = -1
+    }
+}
 
 final class EngineRouteLine {
 
@@ -48,6 +83,10 @@ final class EngineRouteLine {
     private var generation = 0
     /// Считается новая линия: на карте пока прежняя, её срез не ведём.
     private var replacing = false
+    /// Для какого маршрута подготовлены `index`/`line`/`arrows`/`traffic`.
+    private var preparedFor: MKPolyline?
+    /// В полёте пересчёт одних пробок: отменён — пробки посчитать заново.
+    private var reusePending = false
 
     // MARK: Срез и окно
 
@@ -127,8 +166,10 @@ final class EngineRouteLine {
     /// Карта для журнала «ЛИНИЯ» (EngineMapView.healthTag).
     private var tag = "телефон"
 
+    /// Подготовленная линия остаётся: ближайшее применение пишет её в
+    /// новые источники сразу, без новой подготовки (2.1).
     func styleLoaded() {
-        if line != nil { RouteLineLog.note(tag, "стиль перезагружен — линия стёрта до подготовки") }
+        if line != nil { RouteLineLog.note(tag, "стиль перезагружен — линия из готового") }
         cancel()
         initialized = false
         replacing = false
@@ -136,11 +177,16 @@ final class EngineRouteLine {
         layers = nil
         arrowLayer = nil
         connector = nil
-        resetCut()
+        resetSources()
     }
 
     func cancel() {
         task?.cancel()
+        task = nil
+        if reusePending {
+            reusePending = false
+            trafficRevision = -1
+        }
         generation += 1
     }
 
@@ -152,6 +198,7 @@ final class EngineRouteLine {
     /// Данные прежнего маршрута; источники остаются до записи новых.
     private func forgetRoute() {
         replacing = false
+        preparedFor = nil
         index = nil
         line = nil
         arrows = []
@@ -163,6 +210,12 @@ final class EngineRouteLine {
 
     private func resetCut() {
         tracker.reset()
+        resetSources()
+    }
+
+    /// Что лежит в источниках — новый стиль их опустошил; срез под машиной
+    /// (тот же маршрут) остаётся.
+    private func resetSources() {
         window = nil
         handoff = nil
         farStart = 0
@@ -186,12 +239,14 @@ final class EngineRouteLine {
         let fixMoved = fixAlong != model.routeProgress
         fixAlong = model.routeProgress
         if !initialized || routeObject !== model.routeObject {
+            let restyled = !initialized
             initialized = true
             routeObject = model.routeObject
             cancel()
-            trafficRevision = model.trafficRevision
             guard model.route.count >= 2 else {
                 if line != nil { RouteLineLog.note(tag, "очищено — маршрута нет") }
+                trafficRevision = model.trafficRevision
+                PreparedRouteShare.forget()
                 forgetRoute()
                 // Прежний маршрут уходит целиком: источники с поколением
                 // (окно, остаток) ключей не ведут, поэтому — без сравнения.
@@ -204,17 +259,37 @@ final class EngineRouteLine {
                 applyPaint(.clear, in: view)
                 return
             }
-            // Другая линия (вариант, перестроение): прежняя стоит на карте,
-            // пока новая не посчитана, — без кадров вовсе без маршрута.
-            replacing = true
-            RouteLineLog.note(tag, line == nil ? "новая линия — подготовка" : "замена линии — прежняя стоит")
-            prepare(model.route, snapshot: model.trafficSnapshot, reuse: nil, in: view)
-            return
+            // Значка в этой карте ещё не было (новая карта, первое применение) —
+            // срез и окно у машины считаются от точки модели, а не ждут кадра.
+            if lastPose == nil, model.showsPosition {
+                lastPose = (model.coordinate, model.courseDegrees, max(0, model.markerMotion?.speedMps ?? 0))
+            }
+            if let routeObject = model.routeObject, preparedFor === routeObject, line != nil {
+                // Тот же маршрут, новый стиль: линия из готового, сразу.
+                drawPrepared(in: view)
+            } else if let shared = PreparedRouteShare.prepared(for: model.routeObject) {
+                // Маршрут уже подготовила другая карта (или эта до сноса):
+                // новая карта рисует его в первом же применении (2.6).
+                RouteLineLog.note(tag, "линия взята готовой")
+                adopt(shared.frame, route: model.routeObject, in: view)
+                trafficRevision = shared.trafficRevision
+            } else {
+                // Стиль сменился посреди замены: прежняя линия стоит, пока
+                // новая не посчитана (её источники новый стиль опустошил).
+                if restyled, line != nil { drawPrepared(in: view) }
+                // Другая линия (вариант, перестроение): прежняя стоит на карте,
+                // пока новая не посчитана, — без кадров вовсе без маршрута.
+                replacing = true
+                RouteLineLog.note(tag, line == nil ? "новая линия — подготовка" : "замена линии — прежняя стоит")
+                prepare(model.route, snapshot: model.trafficSnapshot, reuse: nil,
+                        revision: model.trafficRevision, in: view)
+                return
+            }
         }
         guard !replacing else { return }
         if model.trafficRevision != trafficRevision, let index, let line {
-            trafficRevision = model.trafficRevision
-            prepare(model.route, snapshot: model.trafficSnapshot, reuse: (index, line, arrows), in: view)
+            prepare(model.route, snapshot: model.trafficSnapshot, reuse: (index, line, arrows),
+                    revision: model.trafficRevision, in: view)
         }
         let range = EngineMapPresentation.maneuverRange(at: model.maneuverAlong, progress: model.routeProgress)
         if range != maneuver {
@@ -240,35 +315,59 @@ final class EngineRouteLine {
     }
 
     /// Индекс, линия среза, стрелки и пробки — вне главного потока.
+    /// - Parameter revision: ревизия пробок, по которой считаем.
     private func prepare(_ route: [CLLocationCoordinate2D], snapshot: TrafficSnapshot?,
                          reuse: (EngineMapPresentation.RouteIndex, RouteCut.Line, [RouteCut.Arrow])?,
-                         in view: MLNMapView) {
+                         revision: Int, in view: MLNMapView) {
         cancel()
+        trafficRevision = revision
+        reusePending = reuse != nil
         let token = generation
+        let target = routeObject
         task = Task { [weak self, weak view] in
             let frame = await EngineMapPresentation.prepareCut(route, reuse: reuse, traffic: snapshot)
             guard !Task.isCancelled, let self, let view, self.generation == token else { return }
+            self.task = nil
+            self.reusePending = false
             let fresh = reuse == nil
-            if fresh { RouteLineLog.note(self.tag, "линия записана") }
-            if fresh { self.forgetRoute() }
-            self.index = frame.index
-            self.line = frame.line
-            self.arrows = frame.arrows
-            self.traffic = frame.traffic
-            self.trafficGeneration += 1
             if fresh {
-                self.setLine(frame.index.coordinates, source: "traveled", in: view)
-                self.writeArrows(in: view)
+                RouteLineLog.note(self.tag, "линия записана")
+                self.adopt(frame, route: target, in: view)
             } else {
+                self.traffic = frame.traffic
+                self.trafficGeneration += 1
                 self.writeFarTraffic(in: view)
+                self.frame(in: view)
             }
-            self.frame(in: view)
-            // Окна нет (нет ещё значка, линия короче окна): прежняя линия не остаётся.
-            if fresh, self.window == nil {
-                for name in ["route", "maneuver", "route-traffic", EngineMapStyle.routeNearSource] {
-                    self.setShape(nil, source: name, in: view)
-                    self.lineKeys[name] = [0]
-                }
+            if target === PreparedRouteShare.route || fresh {
+                PreparedRouteShare.store(frame, route: target, trafficRevision: revision)
+            }
+        }
+    }
+
+    /// Готовая линия маршрута `route` — в эту карту: данные и источники сразу.
+    private func adopt(_ frame: EngineMapPresentation.CutFrame, route: MKPolyline?, in view: MLNMapView) {
+        forgetRoute()
+        preparedFor = route
+        index = frame.index
+        line = frame.line
+        arrows = frame.arrows
+        traffic = frame.traffic
+        trafficGeneration += 1
+        drawPrepared(in: view)
+    }
+
+    /// Источники из подготовленного: бледная линия, стрелки, окно и остаток
+    /// (если значок уже стоит). Окна нет — прежняя линия не остаётся.
+    private func drawPrepared(in view: MLNMapView) {
+        guard let index else { return }
+        setLine(index.coordinates, source: "traveled", in: view)
+        writeArrows(in: view)
+        frame(in: view)
+        if window == nil {
+            for name in ["route", "maneuver", "route-traffic", EngineMapStyle.routeNearSource] {
+                setShape(nil, source: name, in: view)
+                lineKeys[name] = [0]
             }
         }
     }

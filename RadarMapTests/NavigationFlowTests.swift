@@ -6,6 +6,7 @@
 //  телефоне — выбор и в машине, ведение — только в поездке.
 //
 
+import Foundation
 import XCTest
 @testable import RadarMap
 
@@ -89,6 +90,101 @@ final class NavigationFlowTests: XCTestCase {
         XCTAssertEqual(Flow.carChoice(from: .choosing, to: .choosing, showing: false, building: false), .none)
         XCTAssertEqual(Flow.carChoice(from: .guiding, to: .guiding, showing: false, building: false), .none)
         XCTAssertEqual(Flow.carChoice(from: .free, to: .free, showing: false, building: false), .none)
+    }
+
+    /// Р8 (план 29.11): другой навигатор забрал сессию — маршрут и фаза те же
+    /// (ведение), но машина по этому маршруту не ведёт и манёвры молчат.
+    func testSystemCancelKeepsTheRouteAndQuietsGuidance() {
+        let route = NSObject()
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        var yield = Flow.Yield()
+        XCTAssertFalse(yield.isYielded(route: route, routeActive: true, now: start))
+        yield.systemCancelled(route: route, now: start)
+        XCTAssertTrue(yield.isYielded(route: route, routeActive: true, now: start))
+        XCTAssertEqual(Flow.phase(hasRoute: true, isTripActive: true), .guiding, "отмена фазу не трогает")
+        XCTAssertFalse(Flow.carGuides(phase: .guiding, choosing: false, yielded: true), "сессию не начинаем")
+        XCTAssertFalse(Flow.speaksGuidance(yielded: true), "манёвры молчат")
+        XCTAssertTrue(Flow.speaksGuidance(yielded: false))
+    }
+
+    /// Новый маршрут к той же цели (перестроение, вариант, «Куда») — другой
+    /// объект линии: не уступлен. Снятый маршрут — тоже.
+    func testNewRouteToTheSameDestinationIsNotYielded() {
+        let old = NSObject(), fresh = NSObject()
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        var yield = Flow.Yield()
+        yield.systemCancelled(route: old, now: now)
+        XCTAssertFalse(yield.isYielded(route: fresh, routeActive: true, now: now))
+        yield.settle(route: fresh, routeActive: true, now: now)
+        XCTAssertFalse(yield.isYielded(route: old, routeActive: true, now: now), "уступка снята, а не отложена")
+        yield.systemCancelled(route: old, now: now)
+        XCTAssertFalse(yield.isYielded(route: old, routeActive: false, now: now), "маршрут снят")
+        XCTAssertFalse(yield.isYielded(route: nil, routeActive: true, now: now))
+        yield.systemCancelled(route: nil, now: now)
+        XCTAssertNil(yield.since, "без маршрута уступать нечего")
+    }
+
+    /// Наше перестроение или переход на дорогу водителя — не действие
+    /// водителя: уступка переезжает на новую линию с прежним сроком, иначе мы
+    /// сами забирали бы ведение у другого навигатора.
+    func testOwnRerouteCarriesTheYield() {
+        let old = NSObject(), rerouted = NSObject(), stranger = NSObject()
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        var yield = Flow.Yield()
+        yield.systemCancelled(route: old, now: now)
+        yield.carry(from: stranger, to: rerouted)
+        XCTAssertTrue(yield.isYielded(route: old, routeActive: true, now: now), "чужая замена уступку не трогает")
+        yield.carry(from: old, to: rerouted)
+        XCTAssertTrue(yield.isYielded(route: rerouted, routeActive: true, now: now))
+        XCTAssertFalse(yield.isYielded(route: old, routeActive: true, now: now))
+        XCTAssertFalse(yield.isYielded(route: rerouted, routeActive: true,
+                                       now: now.addingTimeInterval(AppConfig.guidanceYieldMaxSeconds + 1)),
+                       "срок не продлевается")
+        var none = Flow.Yield()
+        none.carry(from: old, to: rerouted)
+        XCTAssertNil(none.since, "без уступки переносить нечего")
+    }
+
+    /// Отключение машины, прибытие, старт и конец поездки, снятый маршрут —
+    /// ведение снова наше: телефон говорит манёвры и «Вы прибыли».
+    func testEveryEndReturnsTheVoice() {
+        let route = NSObject()
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let ends: [Flow.Yield.End] = [.carDisconnected, .arrived, .tripStarted, .tripEnded, .routeCleared]
+        for end in ends {
+            var yield = Flow.Yield()
+            yield.systemCancelled(route: route, now: now)
+            XCTAssertTrue(yield.end(end), "\(end)")
+            XCTAssertFalse(yield.isYielded(route: route, routeActive: true, now: now), "\(end)")
+            XCTAssertTrue(Flow.speaksGuidance(yielded: yield.isYielded(route: route, routeActive: true, now: now)))
+            XCTAssertFalse(yield.end(end), "второй раз снимать нечего")
+        }
+    }
+
+    /// Забытая уступка не глушит манёвры дольше получаса.
+    func testYieldExpires() {
+        let route = NSObject()
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        var yield = Flow.Yield()
+        yield.systemCancelled(route: route, now: start)
+        let almost = start.addingTimeInterval(AppConfig.guidanceYieldMaxSeconds - 1)
+        XCTAssertTrue(yield.isYielded(route: route, routeActive: true, now: almost))
+        let late = start.addingTimeInterval(AppConfig.guidanceYieldMaxSeconds)
+        XCTAssertFalse(yield.isYielded(route: route, routeActive: true, now: late))
+        yield.settle(route: route, routeActive: true, now: late)
+        XCTAssertNil(yield.since)
+    }
+
+    /// Ушедший маршрут (объект освобождён) уступленным не остаётся: ссылка слабая.
+    func testReleasedRouteIsNotYielded() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        var yield = Flow.Yield()
+        do {
+            let route = NSObject()
+            yield.systemCancelled(route: route, now: now)
+        }
+        XCTAssertNil(yield.route)
+        XCTAssertFalse(yield.isYielded(route: NSObject(), routeActive: true, now: now))
     }
 
     func testCarOwnBuildIsNotInterrupted() {

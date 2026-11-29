@@ -416,7 +416,10 @@ final class DriveCameraTests: XCTestCase {
         }
     }
 
-    func testCarStaysAboveTheBottomRowWithClearance() {
+    /// Машина стоит в строке плашек (29.11): позади неё до нижних плашек
+    /// открытой дороги нет — только полоса HUD до края окна, — и камеру позади
+    /// при известном курсе кадр не держит.
+    func testCarSitsInTheBottomRowAndTheCameraBehindIsNotKept() {
         for w in carWindows {
             let clear = CarPlaySurface.carClear(width: w.width, height: w.height, safeTop: 50, safeBottom: 0, side: 60)
             for kmh in carSpeeds {
@@ -430,9 +433,18 @@ final class DriveCameraTests: XCTestCase {
                                    viewHeight: w.height, latitude: tashkent, clear: clear,
                                    carY: { CarPlaySurface.carMeY(height: w.height, safeTop: 50, safeBottom: 0,
                                                                  share: $0) })
+                XCTAssertEqual(Cam.visibleBehind(zoom: f.zoom, pitchDegrees: f.pitchDegrees, viewHeight: w.height,
+                                                 carY: y, latitude: tashkent, clearBottom: clear.bottom), 0,
+                               "\(w), \(kmh) км/ч: позади до плашек открытого нет")
                 XCTAssertGreaterThan(Cam.visibleBehind(zoom: f.zoom, pitchDegrees: f.pitchDegrees, viewHeight: w.height,
                                                        carY: y, latitude: tashkent), 0,
-                                     "\(w), \(kmh) км/ч: позади машины видна дорога")
+                                     "\(w), \(kmh) км/ч: полоса HUD под машиной")
+                let kept = Cam.target(speedKmh: kmh, maneuverDistance: nil, pitchAllowed: true, screen: .car,
+                                      keep: Cam.Keep(forward: -30, right: 5),
+                                      viewHeight: w.height, latitude: tashkent, clear: clear,
+                                      carY: { CarPlaySurface.carMeY(height: w.height, safeTop: 50, safeBottom: 0,
+                                                                    share: $0) })
+                XCTAssertEqual(kept, f, "\(w), \(kmh) км/ч: камера позади кадр не трогает")
             }
         }
     }

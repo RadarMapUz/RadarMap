@@ -120,8 +120,33 @@ extension CarPlaySurface {
         var streetWidth: Double?
         /// Ширина под вторую капсулу дока (призрак, прибытие), точки; nil — её нет.
         var secondWidth: Double?
-        /// Круг скорости правее машины влезает.
-        var speedFits: Bool
+        /// Круг скорости правее машины: целиком, уменьшенный или никак.
+        var speed: Speed
+
+        /// Капсула прибытия: целиком (значок, время, «22:01 · 12,8 км», камеры)
+        /// или сжатая (время и строка под ним); nil — не влезает.
+        var arrival: Arrival? {
+            guard let secondWidth else { return nil }
+            if secondWidth >= AppConfig.carPlayDockEtaWidth { return .full }
+            return secondWidth >= AppConfig.carPlayDockEtaCompactWidth ? .compact : nil
+        }
+    }
+
+    enum Speed: Equatable, Sendable {
+        case full, compact, hidden
+
+        /// Во сколько раз уменьшен круг.
+        var scale: Double {
+            switch self {
+            case .full:    1
+            case .compact: AppConfig.carPlaySpeedBadgeCompactScale
+            case .hidden:  0
+            }
+        }
+    }
+
+    enum Arrival: Equatable, Sendable {
+        case full, compact
     }
 
     /// - Parameters:
@@ -141,9 +166,13 @@ extension CarPlaySurface {
             : center - band
         let street = leftEdge - hudLeading
         let right = windowWidth - dockTrailing - (center + band)
-        let second = right - AppConfig.carPlaySpeedBadgeWidth - 10
+        let badge = AppConfig.carPlaySpeedBadgeWidth
+        // Узкое окно (~400 pt и уже): круг скорости иначе лёг бы на значок.
+        let speed: Speed = right >= badge ? .full
+            : right >= badge * AppConfig.carPlaySpeedBadgeCompactScale ? .compact : .hidden
+        let second = right - badge - 10
         return CarDockLayout(streetWidth: street >= AppConfig.carPlayStreetMinWidth ? street : nil,
-                             secondWidth: second >= AppConfig.carPlayDockSecondMinWidth ? second : nil,
-                             speedFits: right >= AppConfig.carPlaySpeedBadgeWidth)
+                             secondWidth: speed == .full && second >= AppConfig.carPlayDockSecondMinWidth ? second : nil,
+                             speed: speed)
     }
 }

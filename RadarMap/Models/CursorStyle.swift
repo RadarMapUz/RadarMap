@@ -76,8 +76,8 @@ nonisolated enum CursorStyle: String, CaseIterable, Identifiable, Sendable {
     }
 
     /// Самый высокий и самый широкий значок: место по умолчанию не зависит от выбора.
-    static var largestHalfHeight: Double { allCases.map(\.screenHalfHeight).max() ?? 0 }
-    static var largestWidth: Double { allCases.map(\.screenWidth).max() ?? 0 }
+    static let largestHalfHeight: Double = allCases.map(\.screenHalfHeight).max() ?? 0
+    static let largestWidth: Double = allCases.map(\.screenWidth).max() ?? 0
 
     /// Значки до 3D-машин (10.11) → ближайший новый: выбор водителя не
     /// сбрасывается в стрелку только потому, что старый рисунок убран.

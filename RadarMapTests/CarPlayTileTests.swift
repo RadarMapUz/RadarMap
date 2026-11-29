@@ -97,11 +97,54 @@ final class CarPlayTileTests: XCTestCase {
         }
     }
 
+    /// Машина в строке прибора (29.11): камера сбоку справа держится левее
+    /// прибора — её значок с запасом не заходит под него.
+    func testCameraBesideTheCarStaysLeftOfTheGauge() {
+        for tile in tiles where !CarPlaySurface.tileLayout(width: tile.w, height: tile.h).carAboveGauge {
+            let layout = CarPlaySurface.tileLayout(width: tile.w, height: tile.h)
+            let clear = CarPlaySurface.dashboardClear(width: tile.w, height: tile.h)
+            let gaugeLeft = tile.w - clear.cornerWidth
+            for (kmh, stop) in [(0.0, standing), (20.0, StopView.State.moving)] {
+                for forward in [0.0, 5, 15] {
+                    for right in [30.0, 60, 120, 200] {
+                        let keep = Cam.Keep(forward: forward, right: right)
+                        // Сбоку на ходу камера не держится вовсе (её проехали).
+                        guard !Cam.isPassed(keep, speedKmh: kmh) else { continue }
+                        let frame = tileFrame(tile, keep: keep, speedKmh: kmh, stop: stop)
+                        guard frame.zoom > Cam.keepMinZoom(speedKmh: kmh) + 1e-9 else { continue }
+                        let share = Cam.rowShare(forward: forward, zoom: frame.zoom, pitchDegrees: frame.pitchDegrees,
+                                                 viewHeight: tile.h, carY: tileY(tile.w, tile.h, share: frame.carShare),
+                                                 latitude: latitude)
+                        let y = (0.5 + share) * tile.h
+                        let perPoint = Cam.metersPerPoint(zoom: frame.zoom, latitude: latitude)
+                            * Cam.lateralScale(share: share, pitchDegrees: frame.pitchDegrees)
+                        let x = tile.w / 2 + right / perPoint
+                        let name = "\(tile), \(kmh) км/ч, \(forward)/\(right) м"
+                        if y + Cam.keepMarginPoints >= layout.gaugeTop {
+                            XCTAssertLessThanOrEqual(x + Cam.keepMarginPoints, gaugeLeft + 0.5, name)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Без углового резерва камера сбоку ложилась под прибор — это и есть дефект.
+    func testWithoutTheCornerTheCameraWouldBeUnderTheGauge() {
+        let tile = (w: 672.0, h: 463.0)
+        var bare = CarPlaySurface.dashboardClear(width: tile.w, height: tile.h)
+        bare.cornerWidth = 0
+        let keep = Cam.Keep(forward: 0, right: 120)
+        let with = tileFrame(tile, keep: keep, speedKmh: 0, stop: standing)
+        let without = tileFrame(tile, keep: keep, speedKmh: 0, stop: standing, clear: bare)
+        XCTAssertLessThan(with.zoom, without.zoom, "резерв уводит кадр мельче — камера левее прибора")
+    }
+
     /// Сбоку стоя камера по-прежнему держится («136 м до камеры», 12.10):
     /// правило «позади» её не трогает.
     func testCameraBesideWhileStandingIsStillKept() {
         for tile in tiles {
-            let kept = tileFrame(tile, keep: Cam.Keep(forward: -2, right: 136), speedKmh: 0, stop: standing)
+            let kept = tileFrame(tile, keep: Cam.Keep(forward: 2, right: 136), speedKmh: 0, stop: standing)
             let free = tileFrame(tile, keep: nil, speedKmh: 0, stop: standing)
             XCTAssertLessThan(kept.zoom, free.zoom, "\(tile)")
         }
@@ -430,8 +473,9 @@ final class CarPlayTileTests: XCTestCase {
                     }
                     previous = f.zoom
                     let before = keepFrame(s, kmh: kmh, forward: forward, margin: false)
-                    // 0,35, а не 0,3: узкая низкая плитка при 52° (29.11) — 0,32.
-                    XCTAssertLessThanOrEqual(before.zoom - f.zoom, 0.35, "запас стоит доли уровня: \(s.name)")
+                    // Узкая низкая плитка 320×300 при 52° (29.11) — 0,32, остальные — в пределах 0,3.
+                    let limit = s.name == "плитка 320×300" ? 0.35 : 0.3
+                    XCTAssertLessThanOrEqual(before.zoom - f.zoom, limit, "запас стоит доли уровня: \(s.name)")
                 }
             }
         }
@@ -470,7 +514,7 @@ final class CarPlayTileTests: XCTestCase {
                                                       dockTrailing: trailing, limitBadge: limitBadge)
                     let half = CursorStyle.largestWidth / 2
                     let name = "\(window), слева \(leading), знак \(limitBadge)"
-                    XCTAssertTrue(dock.speedFits, name)
+                    XCTAssertEqual(dock.speed, .full, name)
                     if let street = dock.streetWidth {
                         XCTAssertLessThanOrEqual(leading + street, window / 2 - half - 12 + 1e-9, name)
                         XCTAssertGreaterThanOrEqual(street, AppConfig.carPlayStreetMinWidth)
@@ -487,9 +531,28 @@ final class CarPlayTileTests: XCTestCase {
                 }
             }
         }
+        // Окно 800 с широкой колонкой кнопок: прибытие — хотя бы сжатое.
+        let narrowButtons = CarPlaySurface.carDock(windowWidth: 800, hudLeading: 14, dockTrailing: 76)
+        XCTAssertNotNil(narrowButtons.arrival)
+        XCTAssertEqual(CarPlaySurface.carDock(windowWidth: 1280, hudLeading: 14, dockTrailing: 76).arrival, .full)
         // Обычный экран без навигации — улица есть; с карточками слева на 800 — уходит.
         XCTAssertNotNil(CarPlaySurface.carDock(windowWidth: 800, hudLeading: 14, dockTrailing: 68).streetWidth)
         XCTAssertNil(CarPlaySurface.carDock(windowWidth: 800, hudLeading: 260, dockTrailing: 68).streetWidth)
+    }
+
+    /// Узкое окно: круг скорости меньше или никак, но не на значке.
+    func testSpeedBadgeNeverLandsOnTheCar() {
+        for window in stride(from: 300.0, through: 900, by: 20) {
+            let trailing = 68.0
+            let dock = CarPlaySurface.carDock(windowWidth: window, hudLeading: 14, dockTrailing: trailing)
+            let carRight = window / 2 + CursorStyle.largestWidth / 2 + AppConfig.carPlayMeSideGapPoints
+            let badgeLeft = window - trailing - AppConfig.carPlaySpeedBadgeWidth * dock.speed.scale
+            if dock.speed != .hidden { XCTAssertGreaterThanOrEqual(badgeLeft, carRight - 1e-9, "\(window)") }
+            if dock.speed != .full { XCTAssertNil(dock.secondWidth, "\(window)") }
+        }
+        XCTAssertEqual(CarPlaySurface.carDock(windowWidth: 380, hudLeading: 14, dockTrailing: 68).speed, .compact)
+        XCTAssertEqual(CarPlaySurface.carDock(windowWidth: 320, hudLeading: 14, dockTrailing: 68).speed, .hidden)
+        XCTAssertEqual(CarPlaySurface.carDock(windowWidth: 800, hudLeading: 14, dockTrailing: 68).speed, .full)
     }
 
     /// Машина на экране машины — на 0,86–0,90 высоты, значок над полем HUD.

@@ -107,6 +107,18 @@ nonisolated enum DriveCamera {
         /// верхней кромки метр мельче в разы: от задуманных 28 оставалось 7–9
         /// точек, и значок 38 уходил наполовину под бар (владелец, 09.11).
         var topKeepPoints = 0.0
+        /// Нижняя правая панель в строке машины (прибор плитки, 29.11): её
+        /// верхняя кромка — доля высоты, ширина — точки от правого края; 0 —
+        /// панели нет. Точка справа, чей значок с запасом заходит в её строки,
+        /// держится левее её кромки.
+        var cornerTop = 0.0
+        var cornerWidth = 0.0
+
+        /// Заходит ли значок точки в строке `row` (доля ниже центра) в строки
+        /// нижней правой панели.
+        func inCorner(row: Double, viewHeight: Double) -> Bool {
+            cornerWidth > 0 && (0.5 + row) * viewHeight + DriveCamera.keepMarginPoints >= cornerTop * viewHeight
+        }
     }
 
     /// Вертикальный угол обзора MapLibre Native (util::DEFAULT_FOV).
@@ -386,11 +398,12 @@ nonisolated enum DriveCamera {
             var keep = original
             // Машина внизу, курс известен, точка позади: позади видно 18–50 м,
             // и ради неё карта отъезжала до района (29.11). Держим, только если
-            // она и так в кадре по высоте, — тогда вбок, в строке машины.
+            // она и так в открытой части позади (до нижних плашек), — тогда
+            // вбок, в строке машины; машина в строке плашек — не держим вовсе.
             if lowCar, !keep.anyDirection, keep.forward < 0 {
                 let seen = visibleBehind(zoom: zoom, pitchDegrees: pitch, viewHeight: viewHeight,
-                                         carY: y, latitude: latitude)
-                guard -keep.forward <= seen else { continue }
+                                         carY: y, latitude: latitude, clearBottom: clear.bottom)
+                guard seen > 0, -keep.forward <= seen else { continue }
                 keep = Keep(forward: 0, right: keep.right)
             }
             func capped(_ clear: Clear) -> Double {
@@ -401,15 +414,20 @@ nonisolated enum DriveCamera {
             var cap = capped(clear)
             // Порог полос у развилки запасу значка не уступает: ради него
             // стрелки полос не пропадают — кадр у манёвра как до 09.11.
-            var laneCap = framesManeuver ? capped(Clear(top: clear.top, bottom: clear.bottom, width: clear.width,
-                                                        side: clear.side)) : cap
+            var laneCap = cap
+            if framesManeuver {
+                var lanes = clear
+                lanes.topKeepPoints = 0
+                laneCap = capped(lanes)
+            }
             // Стоим, а точка ПОЗАДИ (её проехали): ради неё вид остановки не
             // уходит мельче своего пола. Позади «я» на экране машины ~25 %
             // высоты, и камера в 40 м сзади уводила кадр к z15,5 — перекрёсток
             // впереди мельчал до района (29.F/29.H, 26.10). Сбоку и впереди
             // точка держится по-прежнему — до минимально нужного отъезда:
             // «136 м до камеры» сбоку стоя обязана быть видна (12.10).
-            if stop.standing, isBehind(keep) {
+            // По исходной точке: схлопнутая вбок (выше) позади уже не числится.
+            if stop.standing, isBehind(original) {
                 cap = max(cap, stopMinZoom(screen))
                 laneCap = max(laneCap, stopMinZoom(screen))
             }
@@ -590,11 +608,18 @@ nonisolated enum DriveCamera {
             // места, чем есть. Строка зависит от масштаба, масштаб — от
             // строки: несколько шагов, каждый только ужимает (отдаление
             // опускает точку к строке машины, где мельче).
+            // Справа в строках нижней панели — только до её левой кромки (29.11).
+            // Строка — на самом мелком масштабе удержания: отдаление опускает
+            // точку к строке машины, и потолок обязан держать и там.
             let right = abs(keep.right)
-            if right > 0, usable > 0 {
+            let lowest = rowShare(forward: keep.forward, zoom: AppConfig.driveKeepMinZoomRoad,
+                                  pitchDegrees: pitchDegrees, viewHeight: viewHeight, carY: carY, latitude: latitude)
+            let room = keep.right > 0 && clear.inCorner(row: lowest, viewHeight: viewHeight)
+                ? min(usable, clear.width / 2 - clear.cornerWidth) : usable
+            if right > 0, room > 0 {
                 var scale = 1.0
                 for _ in 0..<5 {
-                    let seen = perPoint * usable * scale
+                    let seen = perPoint * room * scale
                     guard seen > margin else { break }
                     let zoom = reference - log2(right / (seen - margin))
                     cap = min(cap, zoom)

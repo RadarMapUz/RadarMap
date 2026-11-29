@@ -92,7 +92,8 @@ struct CarPlayEngineLayer: View {
         // Приборка: края окна кластера закрывают стрелки приборов машины —
         // это его safe area; камера впереди держится внутри неё.
         let clear = surface == .dashboard
-            ? CarPlaySurface.dashboardClear(width: width, height: height, safeBottom: Double(safe.bottom))
+            ? CarPlaySurface.dashboardClear(width: width, height: height, safeTrailing: Double(safe.trailing),
+                                            safeBottom: Double(safe.bottom), cursorWidth: cursor.screenWidth)
             : surface == .cluster
             ? DriveCamera.Clear(top: Double(safe.top) / max(1, height),
                                 bottom: Double(safe.bottom) / max(1, height),
@@ -291,8 +292,8 @@ struct CarPlayEngineLayer: View {
     /// CarPlaySurface.carMeY, плитка — tileMeY (29.11, низ по центру). Окно на
     /// всю высоту, доля считается от полной высоты с safe area; `share` —
     /// доля кадра (DriveCamera.Frame.carShare).
-    static func meY(surface: CarPlaySurface, size: CGSize, safe: EdgeInsets, cursor: CursorStyle,
-                    share: Double) -> Double {
+    static func meY(surface: CarPlaySurface = .car, size: CGSize, safe: EdgeInsets, cursor: CursorStyle = .arrow,
+                    share: Double = AppConfig.carPlayMeShare) -> Double {
         if let fixed = surface.fixedMeY { return fixed }
         let height = Double(size.height + safe.top + safe.bottom)
         if surface == .dashboard {

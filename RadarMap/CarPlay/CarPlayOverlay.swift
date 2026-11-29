@@ -113,10 +113,11 @@ struct CarPlayOverlay: View {
     private var dock: some View {
         let ownArrival = showsManeuver && isGuiding && env.route.isActive
         let bottom = bottomRow
-        // Вторая капсула — правее машины или никак: прибытие не сжимается,
-        // подпись призрака — сжимается.
-        let second = bottom.layout.secondWidth
-        let secondFits = second.map { $0 >= (ownArrival ? AppConfig.carPlayDockEtaWidth : 0) } ?? false
+        let layout = bottom.layout
+        // Вторая капсула — правее машины или никак: прибытие — целиком или
+        // сжатым, подпись призрака — сжимается.
+        let second = layout.secondWidth
+        let secondFits = ownArrival ? layout.arrival != nil : second != nil
         let items = CarPlayCameraCue.dock(ownArrival: ownArrival,
                                           hasRoute: env.route.isActive,
                                           hasGhost: env.commuteLive.display != nil,
@@ -127,7 +128,7 @@ struct CarPlayOverlay: View {
             CarStreetSlot(model: street, bottom: bottom)
             Spacer(minLength: 0)
             if items.contains(.arrival) {
-                pill { CarEtaCell() }
+                pill { CarEtaCell(compact: layout.arrival == .compact) }
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             } else if items.contains(.ghost), let ghost = env.commuteLive.display {
                 // Дорога на работу без маршрута (8.8.3б): прибытие по своим
@@ -136,7 +137,11 @@ struct CarPlayOverlay: View {
                 pill { ghostCell(ghost, maxWidth: second.map { CGFloat($0) - 28 - 50 }) }
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-            CarSpeedBadge()
+            // Узкое окно: круг скорости меньше или никак — на значок он не ложится.
+            if layout.speed != .hidden {
+                CarSpeedBadge()
+                    .scaleEffect(CGFloat(layout.speed.scale), anchor: .bottomTrailing)
+            }
         }
         // Левее кнопок карты: HUD уже отступил на безопасную зону и 14 pt,
         // добираем до ширины колонки кнопок и 8 pt воздуха.
@@ -378,13 +383,17 @@ private struct CarManeuverDistance: View {
 /// Капсула прибытия: сколько ехать, во сколько и камеры впереди.
 private struct CarEtaCell: View {
     @Environment(AppEnvironment.self) private var env
+    /// Сжатая (окно 800 pt): без значка и камер — время и строка под ним.
+    var compact = false
 
     /// Прибытие. Главное число — СКОЛЬКО ЕХАТЬ: это первый вопрос водителя, и
     /// именно его Apple с Google держат героем. Время прибытия и остаток —
     /// строкой ниже; камеры впереди — значком с числом.
     var body: some View {
         HStack(spacing: 10) {
-            CarPlayOverlay.glyphTile("flag.checkered", fill: Theme.quietFill, glyph: Theme.success)
+            if !compact {
+                CarPlayOverlay.glyphTile("flag.checkered", fill: Theme.quietFill, glyph: Theme.success)
+            }
             VStack(alignment: .leading, spacing: 1) {
                 Text(Formatting.duration(env.route.remainingTime))
                     .font(.denseNumeral(24, .heavy).monospacedDigit())
@@ -394,7 +403,7 @@ private struct CarEtaCell: View {
                     Text(verbatim: "\(env.route.arrivalText) · \(Formatting.distance(env.route.remainingDistance))")
                         .font(.dense(13, .semibold).monospacedDigit())
                         .foregroundStyle(Theme.textSecondary)
-                    if camerasAhead > 0 {
+                    if !compact, camerasAhead > 0 {
                         Label { Text(verbatim: "\(camerasAhead)") } icon: { SymbolIcon(Icon.cameras, size: 13, weight: .bold) }
                             .font(.dense(13, .bold).monospacedDigit())
                             .foregroundStyle(Theme.Types.camera)

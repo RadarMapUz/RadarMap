@@ -85,10 +85,18 @@ nonisolated enum CarPlaySurface: Equatable, Sendable {
 
     /// Незакрытая часть плитки: снизу справа прибор (с 09.11), и камера позади
     /// или сбоку стоя не должна уходить под него; под прибором — безопасная
-    /// зона плитки.
-    static func dashboardClear(width: Double, height: Double, safeBottom: Double = 0) -> DriveCamera.Clear {
-        DriveCamera.Clear(bottom: (Double(AppConfig.carPlayGaugeKeepReserve) + max(0, safeBottom)) / max(1, height),
-                          width: width, topKeepPoints: DriveCamera.keepMarginPoints)
+    /// зона плитки. С 29.11 машина стоит в строке прибора, и камера сбоку от
+    /// неё держится левее прибора (`cornerTop`/`cornerWidth`, по tileLayout).
+    static func dashboardClear(width: Double, height: Double, safeTrailing: Double = 0, safeBottom: Double = 0,
+                               cursorWidth: Double = CursorStyle.largestWidth) -> DriveCamera.Clear {
+        let layout = tileLayout(width: width, height: height, safeTrailing: safeTrailing, safeBottom: safeBottom,
+                                cursorWidth: cursorWidth)
+        // Самый широкий прибор, что влезает (с подписью без маршрута).
+        let gauge = min(layout.gaugeRoom, tileGauge(room: layout.gaugeRoom, extra: true).width)
+        return DriveCamera.Clear(bottom: (Double(AppConfig.carPlayGaugeKeepReserve) + max(0, safeBottom)) / max(1, height),
+                                 width: width, topKeepPoints: DriveCamera.keepMarginPoints,
+                                 cornerTop: layout.gaugeTop / max(1, height),
+                                 cornerWidth: max(0, safeTrailing) + AppConfig.carPlayGaugeInset + max(0, gauge))
     }
 
     /// Незакрытая часть экрана машины: сверху бар (безопасная зона), снизу

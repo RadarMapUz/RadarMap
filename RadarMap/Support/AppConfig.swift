@@ -2628,10 +2628,14 @@ nonisolated enum AppConfig {
     /// подпись). Уже `carPlayDockSecondMinWidth` капсула не встаёт правее
     /// машины и уходит.
     static let carPlaySpeedBadgeWidth: Double = 94
-    static let carPlayDockSecondMinWidth: Double = 190
-    /// Капсула прибытия («1 ч 20 мин», «22:01 · 12,8 км» и камеры) не сжимается —
-    /// встаёт только при таком месте.
+    /// Круг скорости, которому правее машины не хватает места, — уменьшенный.
+    static let carPlaySpeedBadgeCompactScale: Double = 0.75
+    /// 170: на окне 800 pt с кнопками карты правее машины остаётся 180–190.
+    static let carPlayDockSecondMinWidth: Double = 170
+    /// Капсула прибытия целиком («1 ч 20 мин», значок, «22:01 · 12,8 км» и
+    /// камеры) — от такого места; сжатая (без значка и камер) — от второго.
     static let carPlayDockEtaWidth: Double = 250
+    static let carPlayDockEtaCompactWidth: Double = 170
     /// Знак смены лимита у машины (LimitAheadBadge: капсула 30 pt, текст «200 м»,
     /// знак 26, поля 6) — ширина с запасом: плашка улицы его не закрывает.
     static let carPlayLimitBadgeWidth: Double = 96

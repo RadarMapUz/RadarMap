@@ -389,11 +389,11 @@ private struct CarPlayDashboardGauge: View {
             let line = env.route.buildFlow.state.gaugeLine
             let ghost = env.route.isActive ? nil : env.commuteLive.display
             let gauge = CarPlaySurface.tileGauge(room: room, extra: line != nil || ghost != nil)
-            // Кнопка плитки может и не перерисоваться: отклик «строим» — и
-            // здесь, в уже существующей капсуле; без места под него — на месте
-            // камеры, сжатый прибор — только голосом.
-            if gauge == .wide || (gauge == .full && line == nil) { cameraCell }
-            if gauge != .compact, let line {
+            // Камера — всегда, кроме сжатого прибора. Кнопка плитки может и не
+            // перерисоваться: отклик «строим» — и здесь, в уже существующей
+            // капсуле, но только при месте под него; иначе — кнопка и голос.
+            if gauge != .compact { cameraCell }
+            if gauge == .wide, let line {
                 Rectangle().fill(Theme.stroke).frame(width: 1, height: 24)
                 Text(verbatim: line)
                     .font(.dense(13, .semibold))

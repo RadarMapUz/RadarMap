@@ -2627,8 +2627,8 @@ final class RouteService {
                        showOnlyRecommended: Bool = false) async {
         // Камеры по коридору каждого варианта считаем ВНЕ главного потока —
         // длинные маршруты не должны дёргать UI даже на старых устройствах.
-        let inputs = built.filter { $0.points.count >= 2 }
-        guard !inputs.isEmpty else { return }
+        let pool = built.filter { $0.points.count >= 2 }
+        guard !pool.isEmpty else { return }
         isApplying = true
         defer { isApplying = false }
         let traffic = trafficSnapshot?()
@@ -2637,7 +2637,7 @@ final class RouteService {
         // Обычные пробки часа (27.E) — файлы из памяти; каких нет — попросить,
         // время вариантов досчитает typicalTrafficArrived.
         let neededTypical = TrafficForecast.buckets(departure: eventsNow,
-                                                    travelTime: inputs.map(\.travelTime).max() ?? 0)
+                                                    travelTime: pool.map(\.travelTime).max() ?? 0)
         let typicalFiles = typicalFiles(neededTypical)
         if typicalFiles.count < neededTypical.count { prefetchTypical?(neededTypical) }
         let profile = trafficProfile?()
@@ -2645,12 +2645,12 @@ final class RouteService {
         // Своя дорога — только когда её план передан: при выборе вариантов
         // (если «Учитывать мои поездки» включено) и при перестроении своей
         // дорогой — там ярлык и время по своей истории сохраняются.
-        let mine = myRoad.flatMap { inputs.indices.contains($0.index) ? $0 : nil }
+        let mine = myRoad.flatMap { pool.indices.contains($0.index) ? $0 : nil }
 
         // Там же — выбор варианта по своим поездкам: сравнение с сотней
         // треков стоит десятки миллисекунд, главному потоку они не нужны.
-        let (variantCameras, verdict, trafficForecasts, variantSpots, choiceInputs) = await offMain {
-            let found = inputs.map { variant -> [RouteCamera] in
+        let (variantCameras, verdict, trafficForecasts, variantSpots, choiceInputs, admission) = await offMain {
+            let found = pool.map { variant -> [RouteCamera] in
                 var bbox = MKMapRect.null
                 for p in variant.points { bbox = bbox.union(MKMapRect(origin: p, size: MKMapSize())) }
                 let centerLat = variant.points[variant.points.count / 2].coordinate.latitude
@@ -2660,7 +2660,7 @@ final class RouteService {
             // Пробки — к каждому варианту: «Быстрый» выбирается по времени
             // с пробками, а не по пустым дорогам графа. Живые — на ближние
             // полчаса пути, дальше и без них — обычные для часа (27.E).
-            let forecasts = inputs.map { variant in
+            let forecasts = pool.map { variant in
                 Self.variantDelay(points: variant.points.map(\.coordinate), travelTime: variant.travelTime,
                                   now: eventsNow, live: traffic, profile: profile, typical: typicalFiles)
             }
@@ -2675,25 +2675,49 @@ final class RouteService {
                 personal.liveJamSeconds = max(estimate?.jamSeconds ?? 0, forecasts[mine.index]?.liveSeconds ?? 0)
                 return personal
             }
-            let choiceInputs = inputs.indices.map { index in
-                RouteChoice.Input(path: inputs[index].points.map(\.coordinate),
-                                  distance: inputs[index].distance,
-                                  travelTime: inputs[index].travelTime + (delays[index] ?? 0),
+            let all = pool.indices.map { index in
+                RouteChoice.Input(path: pool[index].points.map(\.coordinate),
+                                  distance: pool[index].distance,
+                                  travelTime: pool[index].travelTime + (delays[index] ?? 0),
                                   // Только свои (29.E): встречная камера проспекта
                                   // не делает путь «камерным».
                                   cameraIDs: found[index].filter { !$0.provenOncoming }.map(\.camera.id),
-                                  hardManeuvers: RouteChoice.hardManeuvers(inputs[index].steps),
-                                  closures: RoadEventRules.closures(on: inputs[index].points.map(\.coordinate),
+                                  hardManeuvers: RouteChoice.hardManeuvers(pool[index].steps),
+                                  closures: RoadEventRules.closures(on: pool[index].points.map(\.coordinate),
                                                                     events: events, now: eventsNow),
                                   personal: index == mine?.index ? personal : nil)
             }
-            let choice = RouteChoice.decide(choiceInputs, history: history)
+            // Допуск и фронт Парето (М3): вариант, который нечем объяснить, не показываем.
+            let familiarity = pool.count > 1
+                ? history.map { RouteChoice.familiarity(of: all.map(\.path), history: $0) } : nil
+            let admission = AlternativeFilter.filter(pool.indices.map { index in
+                AlternativeFilter.Candidate(
+                    path: all[index].path, travelTime: all[index].travelTime,
+                    hardManeuvers: all[index].hardManeuvers,
+                    uturns: pool[index].steps.filter { $0.kind == .uturn }.map(\.distanceAlong),
+                    cameras: all[index].cameraIDs.count,
+                    overspeedCameras: history.map { all[index].cameraIDs.filter($0.overspeedCameraIDs.contains).count } ?? 0,
+                    familiarShare: familiarity?[index].share ?? 0,
+                    closures: all[index].closures,
+                    isPersonal: all[index].personal != nil)
+            })
+            let kept = admission.kept
+            let choiceInputs = kept.map { all[$0] }
+            let choice = RouteChoice.decide(choiceInputs, history: history,
+                                            familiarity: familiarity.map { known in kept.map { known[$0] } })
             // Где рисовать камеры на линии — тем же проходом, раз на маршрут.
-            let spots = inputs.indices.map { index in
-                CameraOnLine.routeSpots(points: inputs[index].points,
+            let spots = kept.map { index in
+                CameraOnLine.routeSpots(points: pool[index].points,
                                         cameras: found[index].map { ($0.camera, $0.distanceAlong) })
             }
-            return (found, choice, forecasts, spots, choiceInputs)
+            return (kept.map { found[$0] }, choice, kept.map { forecasts[$0] }, spots, choiceInputs, admission)
+        }
+
+        let inputs = admission.kept.map { pool[$0] }
+        if !admission.refused.isEmpty {
+            let reasons = admission.refused.keys.sorted()
+                .map { "\($0): \(admission.refused[$0]?.logText ?? "")" }.joined(separator: "; ")
+            Log.route.notice("варианты: показано \(inputs.count, privacy: .public) из \(pool.count, privacy: .public) — \(reasons, privacy: .public)")
         }
 
         // Второй раз, и это не дублирование проверки у вызывающего: тот

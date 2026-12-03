@@ -1830,9 +1830,8 @@ nonisolated enum AppConfig {
         return syncBaseURL.appendingPathComponent("osrm")
     }()
     /// Сколько альтернатив просить у OSRM (29.E). `alternatives=true` — это
-    /// одна альтернатива, и выбор из трёх плашек не случался никогда. CH на
-    /// сервере всё равно отдаёт не больше одной (число принимает без
-    /// ошибки), MLD — до трёх: параметр готов к переходу графа.
+    /// одна альтернатива, и выбор из трёх плашек не случался никогда. Прод
+    /// на MLD — отдаёт до трёх; что показать, решает AlternativeFilter.
     nonisolated static let osrmAlternatives = 3
     /// Прибыть к цели с её стороны (OSRM `approaches=curb`, 29.E): цель
     /// через проспект — это разворот, который навигатор обязан был сделать
@@ -2170,6 +2169,29 @@ nonisolated enum AppConfig {
     nonisolated static let myRoadRerouteSkipMeters: CLLocationDistance = 300
     /// …или она позади по курсу больше чем на столько градусов.
     nonisolated static let myRoadRerouteBehindDegrees: Double = 100
+
+    // MARK: - Альтернативы с проверкой (AlternativeFilter, М3)
+
+    /// Общая с лучшим (и с любым допущенным) часть — не больше этой доли длины варианта.
+    nonisolated static let routeAltMaxSharedShare = 0.7
+    /// Время варианта — не больше лучшего × множитель + добавка.
+    nonisolated static let routeAltTimeFactor = 1.25
+    nonisolated static let routeAltTimeExtraSeconds: TimeInterval = 120
+    /// «Моя дорога» — выбор водителя, допуск мягче.
+    nonisolated static let routeAltPersonalTimeFactor = 1.4
+    nonisolated static let routeAltPersonalTimeExtraSeconds: TimeInterval = 480
+    /// Шаг точек пути и буфер общей части: 20 м — шум GPS-линии и полоса, но не параллельная улица.
+    nonisolated static let routeAltSampleMeters: Double = 15
+    nonisolated static let routeAltBufferMeters: Double = 20
+    /// Крюк: отличающийся кусок от 200 м до 3 км длиннее прямой между его концами больше чем в 1,6 раза.
+    nonisolated static let routeAltDetourMaxRatio = 1.6
+    nonisolated static let routeAltDetourMinPieceMeters: Double = 200
+    nonisolated static let routeAltDetourMaxPieceMeters: Double = 3000
+    /// Разворот ближе этого к старту или цели — не «посреди пути».
+    nonisolated static let routeAltUturnEdgeMeters: Double = 300
+    /// Допуск фронта Парето: время и сложные манёвры.
+    nonisolated static let routeAltParetoTimeSlackSeconds: TimeInterval = 60
+    nonisolated static let routeAltParetoManeuverSlack = 1
 
     // MARK: - Дорога водителя вместо перестроения (RouteAdoption, 3.6–3.8)
 

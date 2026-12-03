@@ -3079,6 +3079,9 @@ nonisolated enum AppConfig {
     static let searchWeightHint = 4.0
     /// Необязательное слово запроса («проспект») есть и в имени.
     static let searchWeightOptionalWord = 0.5
+    /// Перекрёсток на запрос с одним именем улицы: ниже самих улиц (больше
+    /// разницы точного и начала слова и всей близости).
+    static let searchCrossingSingleNamePenalty = 3.0
     /// d₀ близости exp(−d/d₀): в городе и вне его.
     static let searchProximityCityMeters = 5_000.0
     static let searchProximityOutsideMeters = 30_000.0

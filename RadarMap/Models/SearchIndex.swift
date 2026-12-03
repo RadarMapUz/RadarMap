@@ -586,7 +586,11 @@ nonisolated struct SearchIndex: Sendable {
                         }
                     }
                     let (extra, distance) = place(book.addresses[pick].point, type: .street, hinted: query.wantsStreet)
-                    rows.append(Scored(item: (index, pick, candidate), score: candidate.score + extra,
+                    // Перекрёсток — ответ на два имени («Навои Абая»); на одно
+                    // («Навои») первыми идут сами улицы.
+                    let crossing = street.kind == .crossing && query.required.count < 2
+                        ? AppConfig.searchCrossingSingleNamePenalty : 0
+                    rows.append(Scored(item: (index, pick, candidate), score: candidate.score + extra - crossing,
                                        distance: distance, order: index))
                 }
                 var ranked = Ranked(rows, by: Scored.less)

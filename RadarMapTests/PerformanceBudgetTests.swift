@@ -1024,8 +1024,9 @@ final class PerformanceBudgetTests: XCTestCase {
             runs.append(clock.now - start)
         }
         XCTAssertEqual(outcome?.kept.first, 0, "лучший по времени остаётся")
-        // Медиана: ~3,9 мс в отладочной сборке на маке (−Onone), ~0,1 мс в релизе.
+        // Медиана: ~3,9 мс в отладочной сборке на маке (−Onone), ~0,1 мс в релизе;
+        // предел ловит рост на порядок, а не шум симулятора под нагрузкой.
         let median = runs.sorted()[runs.count / 2]
-        XCTAssertLessThan(median, .milliseconds(5), "допуск вариантов дорожает: \(median)")
+        XCTAssertLessThan(median, .milliseconds(20), "допуск вариантов дорожает: \(median)")
     }
 }

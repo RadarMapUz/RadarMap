@@ -4008,6 +4008,8 @@ nonisolated enum AppConfig {
     static let weatherTodayReplaceMeters: CLLocationDistance = 3_000
     /// …или прошло столько (явление могло начаться или кончиться).
     static let weatherTodayReplaceSeconds: TimeInterval = 5 * 60
+    /// «Сегодня гололёд» утром (Р2) — за столько до обычного выезда на работу, мин.
+    static let weatherMorningLeadMinutes = 30
 
     // MARK: - Метан на АГНКС (CngRules, 12б.4)
 

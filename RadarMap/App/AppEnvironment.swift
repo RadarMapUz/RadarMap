@@ -669,6 +669,8 @@ final class AppEnvironment {
             // кончили поездку — план заново (машину переставили во дворе —
             // напоминание вернётся).
             self.refreshDepartureReminders(tripEdge: true)
+            // Погода утром: поехали — сегодняшнее снять, кончили — заново.
+            self.refreshWeatherMorning()
             // Обслуживание: в поездке поставленное снять, после — машина стоит.
             self.refreshMaintenanceReminders(moment: .parked)
             self.refreshTrafficWanted()
@@ -840,6 +842,7 @@ final class AppEnvironment {
         roadWeather.isOnline = { [weak network] in network?.isOnline ?? false }
         weatherToday.allowedByConfig = { [weak config] in config?.current.isWeatherTodayEnabled ?? true }
         weatherToday.isOnline = { [weak network] in network?.isOnline ?? false }
+        weatherToday.onRefreshed = { [weak self] in self?.refreshWeatherMorning() }
         // «Обычно по водителям» — под теми же выключателями, что пробки.
         typicalTraffic.isAllowed = { [weak traffic] in traffic?.isShown ?? false }
         typicalTraffic.isOnline = { [weak network] in network?.isOnline ?? false }
@@ -1679,6 +1682,7 @@ final class AppEnvironment {
         defer {
             refreshDepartureEstimates()
             refreshDepartureReminders()
+            refreshWeatherMorning()
             refreshCrowdUsual()
         }
         // Журнал копит концы поездок 45 дней — история держит только 50
@@ -1991,6 +1995,45 @@ final class AppEnvironment {
             scheduledReminders = notifications.canNotify ? plan : nil
             notifications.scheduleDepartureReminders(plan, now: now, deliveredToday: deliveredToday)
         }
+    }
+
+    /// Последнее отданное центру уведомлений «Погода утром»; внешний nil —
+    /// с запуска ещё не решали (первое решение применяется всегда).
+    @ObservationIgnored private var weatherMorningSent: NotificationService.WeatherMorningNote??
+
+    /// «Сегодня гололёд» за 30 минут до обычного выезда на работу (план 03.12,
+    /// Р2). Без сервера: пересчёт при каждом приёме файла погоды, смене
+    /// распорядка и на краях поездки. Время выезда и Дом — с телефона и
+    /// никуда не уходят.
+    func refreshWeatherMorning(now: Date = Date()) {
+        // История или разрешение ещё не прочитаны — «не знаем»: поставленное
+        // не трогаем (то же правило, что у «Выезжайте раньше»).
+        guard trip.isLoaded, commuteProfiles.isLoaded,
+              notifications.authorizationStatus != .notDetermined else { return }
+        let note: NotificationService.WeatherMorningNote?
+        if settings.weatherMorning, weatherToday.isEnabled, notifications.canNotify,
+           let home = commuteEnds?.home,
+           let summary = commute.first(where: { $0.direction == .toWork }),
+           let minute = summary.usualDepartureMinute {
+            // Файла ещё нет или он старый — тоже «не знаем».
+            guard let snapshot = weatherToday.snapshot,
+                  WeatherToday.hazardsFresh(snapshot, now: now) else { return }
+            let skipToday = location.isTripActive || Calendar.current.isDate(summary.last.departure, inSameDayAs: now)
+            note = WeatherToday.nearest(snapshot.points, to: home)
+                .flatMap { WeatherToday.morning(windows: $0.windows, departureMinute: minute,
+                                                drive: summary.usual ?? 0, now: now, skipToday: skipToday) }
+                .map { NotificationService.WeatherMorningNote(
+                    fire: $0.fire, title: $0.window.title(now: $0.fire),
+                    body: $0.window.morningBody(at: $0.fire, generated: snapshot.generated)) }
+        } else {
+            note = nil
+        }
+        if case .some(let sent) = weatherMorningSent, sent == note { return }
+        weatherMorningSent = .some(note)
+        if let note {
+            Log.app.info("погода утром: уведомление на \(note.fire, privacy: .private)")
+        }
+        notifications.scheduleWeatherMorning(note)
     }
 
     #if DEBUG

@@ -42558,6 +42558,70 @@
           }
         }
       }
+    },
+    "выезжайте чуть раньше": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "выезжайте чуть раньше"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "biroz ertaroq yoʻlga chiqing"
+          }
+        }
+      }
+    },
+    "включите ближний свет": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "включите ближний свет"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "yaqin chiroqlarni yoqing"
+          }
+        }
+      }
+    },
+    "Погода утром": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Погода утром"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ertalabki ob-havo"
+          }
+        }
+      }
+    },
+    "«Погода утром» — уведомление за 30 минут до обычного выезда на работу, если в дороге застанет гололёд, снег, туман или другое явление. Время выезда приложение узнаёт из ваших поездок и никуда не отправляет; пока оно не выучено, уведомлений нет.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Погода утром» — уведомление за 30 минут до обычного выезда на работу, если в дороге застанет гололёд, снег, туман или другое явление. Время выезда приложение узнаёт из ваших поездок и никуда не отправляет; пока оно не выучено, уведомлений нет."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Ertalabki ob-havo» — ishga odatdagi chiqishingizdan 30 daqiqa oldin bildirishnoma, agar yoʻlda yaxmalak, qor, tuman yoki boshqa hodisa kutilsa. Chiqish vaqtini ilova safarlaringizdan oʻrganadi va hech qayerga yubormaydi; u oʻrganilmaguncha bildirishnoma kelmaydi."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

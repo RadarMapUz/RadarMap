@@ -179,6 +179,108 @@ final class WeatherTodayTests: XCTestCase {
         XCTAssertEqual(W.tone(.wind), .warning)
     }
 
+    // MARK: - Утром до выезда (Р2)
+
+    private let calendar = Calendar.current
+    private let anyDay: (Date) -> Bool = { _ in true }
+
+    /// Понедельник, 11 января 2027, в `hour:minute` по часам телефона.
+    private func monday(_ hour: Int, _ minute: Int = 0, plusDays: Int = 0) -> Date {
+        calendar.date(from: DateComponents(year: 2027, month: 1, day: 11 + plusDays, hour: hour, minute: minute))!
+    }
+
+    private func spell(_ hazard: W.Hazard, _ from: Date, _ to: Date, level: Int = 1) -> W.Window {
+        W.Window(hazard: hazard, level: level, from: from, to: to)
+    }
+
+    /// Выезд в 8:00, в пути 30 мин.
+    private func morning(_ windows: [W.Window], now: Date, skipToday: Bool = false,
+                         isWorkday: ((Date) -> Bool)? = nil) -> W.Morning? {
+        W.morning(windows: windows, departureMinute: 8 * 60, drive: 30 * 60, now: now, skipToday: skipToday,
+                  calendar: calendar, isWorkday: isWorkday ?? anyDay)
+    }
+
+    func testIceAtDepartureNotifiesHalfHourBefore() {
+        let ice = spell(.ice, monday(5), monday(10))
+        let m = morning([ice], now: monday(6))
+        XCTAssertEqual(m?.fire, monday(7, 30))
+        XCTAssertEqual(m?.departure, monday(8))
+        XCTAssertEqual(m?.window, ice)
+    }
+
+    func testHazardAfterArrivalIsSilent() {
+        XCTAssertNil(morning([spell(.fog, monday(8, 40), monday(11))], now: monday(6)))
+    }
+
+    func testHazardStartingOnTheWayCounts() {
+        XCTAssertEqual(morning([spell(.snow, monday(8, 15), monday(12))], now: monday(6))?.window.hazard, .snow)
+    }
+
+    func testHazardOverBeforeDepartureIsSilent() {
+        XCTAssertNil(morning([spell(.ice, monday(4), monday(7, 50))], now: monday(6)))
+        XCTAssertNil(morning([spell(.ice, monday(4), monday(8))], now: monday(6)), "кончилось ровно к выезду")
+    }
+
+    func testDeparturePassedLooksAtTomorrowOnly() {
+        let today = spell(.ice, monday(5), monday(10))
+        XCTAssertNil(morning([today], now: monday(9)), "сегодняшний гололёд после выезда — молчим")
+        let tomorrow = spell(.fog, monday(6, plusDays: 1), monday(9, plusDays: 1))
+        XCTAssertEqual(morning([today, tomorrow], now: monday(9))?.fire, monday(7, 30, plusDays: 1))
+    }
+
+    /// Уведомлять сегодня поздно (7:45 при выезде в 8:00) — значит, речь о завтра.
+    func testFireTimePassedMeansTomorrow() {
+        XCTAssertNil(morning([spell(.ice, monday(5), monday(10))], now: monday(7, 45)))
+    }
+
+    func testAlreadyDrivingSkipsToday() {
+        let today = spell(.ice, monday(5), monday(10))
+        XCTAssertNil(morning([today], now: monday(6), skipToday: true))
+        let tomorrow = spell(.ice, monday(5, plusDays: 1), monday(10, plusDays: 1))
+        XCTAssertEqual(morning([today, tomorrow], now: monday(6), skipToday: true)?.departure, monday(8, plusDays: 1))
+    }
+
+    /// Ближайший выезд ясный — завтрашний гололёд не ставим раньше времени:
+    /// после сегодняшнего выезда пересчёт поставит его сам.
+    func testClearNearestDepartureIsSilent() {
+        let tomorrow = spell(.ice, monday(5, plusDays: 1), monday(10, plusDays: 1))
+        XCTAssertNil(morning([tomorrow], now: monday(6)))
+    }
+
+    func testDaysOffAreSkipped() {
+        let weekend: (Date) -> Bool = { [calendar] in !calendar.isDateInWeekend($0) }
+        let saturday = spell(.ice, monday(5, plusDays: 5), monday(10, plusDays: 5))
+        let sunday = spell(.ice, monday(5, plusDays: 6), monday(10, plusDays: 6))
+        XCTAssertNil(morning([saturday, sunday], now: monday(6, plusDays: 5), isWorkday: weekend))
+        // Пятница вечером — суббота выходная: на неё не ставим.
+        XCTAssertNil(morning([saturday], now: monday(20, plusDays: 4), isWorkday: weekend))
+    }
+
+    func testWorstWindowAtDepartureWins() {
+        let wind = spell(.wind, monday(7), monday(9))
+        let ice = spell(.ice, monday(5), monday(10), level: 2)
+        XCTAssertEqual(morning([wind, ice], now: monday(6))?.window.hazard, .ice)
+    }
+
+    func testFreshnessOfHazards() {
+        let snap = { (age: TimeInterval) in W.Snapshot(generated: self.now.addingTimeInterval(-age), points: []) }
+        XCTAssertTrue(W.hazardsFresh(snap(3600), now: now))
+        XCTAssertFalse(W.hazardsFresh(snap(3 * 3600), now: now))
+        XCTAssertFalse(W.hazardsFresh(snap(-3 * 3600), now: now), "файл из будущего — не верим")
+    }
+
+    func testMorningText() {
+        let ice = spell(.ice, monday(5), monday(10))
+        XCTAssertEqual(ice.title(now: monday(7, 30)), String(localized: "Сегодня гололёд"))
+        let body = ice.morningBody(at: monday(7, 30), generated: monday(6))
+        XCTAssertEqual(body, String(format: String(localized: "до %@"), Formatting.clock(monday(10)))
+                       + " · " + String(localized: "выезжайте чуть раньше"))
+        for hazard in W.Hazard.allCases {
+            XCTAssertFalse(spell(hazard, monday(5), monday(10)).morningBody(at: monday(7, 30), generated: monday(6))
+                .isEmpty, "\(hazard)")
+        }
+    }
+
     /// Каждая строка модели — в каталоге с ru и uz (каталог читается из исходников).
     func testEveryTextHasRussianAndUzbek() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()

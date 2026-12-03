@@ -24,7 +24,13 @@
 //  что маршрут-петля, возвращающийся по той же улице обратно, на обратной
 //  ветке попутен — и правило молчит.
 //
-//  Чистая логика — RerouteGateTests.
+//  Четвёртый (М6, 04.12.2026) — критерий Вальда на ходу (OffRouteSPRT): боковое
+//  отклонение и курс фикс за фиксом, параллельная улица в 30 м — за 3–4 фикса.
+//  Прежние три правила остаются страховкой: 150 м — не дольше трёх фиксов на
+//  любой скорости; снос 50 м решает там, где Вальд молчит (ниже 20 км/ч, плохой
+//  фикс); навстречу — как было.
+//
+//  Чистая логика — RerouteGateTests, OffRouteSPRTTests.
 //
 
 import CoreLocation
@@ -40,6 +46,8 @@ nonisolated struct RerouteGate {
     private var wrongWayFrom: CLLocationDistance = 0
     private var wrongWayAlong: CLLocationDistance = 0
     private var lastRebuildAt: Date = .distantPast
+    /// Критерий Вальда (М6); копит только с `motion` — маршрут по сети на ходу.
+    private(set) var sprt = OffRouteSPRT()
     /// Подряд неудачных перестроений.
     private(set) var failures = 0
 
@@ -86,12 +94,16 @@ nonisolated struct RerouteGate {
     /// этого правила (маршрут без сети: его прямые подъезды и так далеко).
     ///
     /// `heading` — ход по линии (20.9), nil — без правила «навстречу».
+    ///
+    /// `motion` — точность, скорость и ошибка курса для критерия Вальда (М6),
+    /// nil — без него (маршрут без сети: его прямые подъезды далеко от улиц).
     mutating func note(deviation: CLLocationDistance, now: Date,
                        limit: CLLocationDistance = AppConfig.rerouteDeviationMeters,
                        drift: CLLocationDistance? = nil,
                        heading: Heading? = nil,
+                       motion: OffRouteSPRT.Motion? = nil,
                        pause: TimeInterval = AppConfig.rerouteCooldownSeconds) -> Bool {
-        observe(deviation: deviation, limit: limit, drift: drift, heading: heading)
+        observe(deviation: deviation, limit: limit, drift: drift, heading: heading, motion: motion)
             && fire(now: now, pause: pause)
     }
 
@@ -102,7 +114,9 @@ nonisolated struct RerouteGate {
     mutating func observe(deviation: CLLocationDistance,
                           limit: CLLocationDistance = AppConfig.rerouteDeviationMeters,
                           drift: CLLocationDistance? = nil,
-                          heading: Heading? = nil) -> Bool {
+                          heading: Heading? = nil,
+                          motion: OffRouteSPRT.Motion? = nil) -> Bool {
+        if let motion { sprt.note(deviation: deviation, motion: motion) }
         offRouteTicks = deviation > limit ? offRouteTicks + 1 : 0
         driftTicks = drift.map { deviation > $0 } == true ? driftTicks + 1 : 0
         if let heading, heading.against {
@@ -125,9 +139,10 @@ nonisolated struct RerouteGate {
         return true
     }
 
-    /// Съезд подтверждён по одному из трёх правил.
+    /// Съезд подтверждён по одному из четырёх правил.
     var isConfirmedOff: Bool {
         offRouteTicks >= AppConfig.rerouteConfirmTicks || driftTicks >= AppConfig.rerouteDriftTicks || isWrongWay
+            || sprt.isOff
     }
 
     mutating func noteFailure() { failures += 1 }
@@ -144,11 +159,29 @@ nonisolated struct RerouteGate {
             + RoadCorridor.accuracyAllowance(LocationGates.accuracyOrPoorest(accuracy))
     }
 
+    /// Ошибка курса к ветке линии для критерия Вальда: курс достоверен
+    /// (LocationFilter, ≥ 0) и ветка есть, иначе nil — курс в сумму не идёт.
+    static func courseError(course: CLLocationDirection, routeCourse: CLLocationDirection?) -> Double? {
+        guard course >= 0, course.isFinite, let routeCourse, routeCourse >= 0, routeCourse.isFinite else { return nil }
+        return GeoMath.angleDifference(course, routeCourse)
+    }
+
+    /// Менять ли линию на перестроенную: только если она быстрее возврата на
+    /// прежнюю (`back` — через точку старой линии впереди) хотя бы на
+    /// max(`rerouteSwitchMinGainSeconds`, `rerouteSwitchMinGainShare`).
+    /// Возврата нет (не построился, не спрашивали) — новая.
+    static func switchesLine(newTime: TimeInterval, backTime: TimeInterval?) -> Bool {
+        guard let backTime, backTime.isFinite, newTime.isFinite else { return true }
+        let gain = max(AppConfig.rerouteSwitchMinGainSeconds, AppConfig.rerouteSwitchMinGainShare * backTime)
+        return backTime - newTime >= gain
+    }
+
     /// Новый маршрут или сброс прогресса: счёт съезда — с нуля.
     mutating func resetTicks() {
         offRouteTicks = 0
         driftTicks = 0
         wrongWayTicks = 0
+        sprt.reset()
     }
     /// Маршрут снят: и неудачи с нуля.
     mutating func reset() {

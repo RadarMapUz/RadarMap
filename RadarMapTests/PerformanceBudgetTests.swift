@@ -884,6 +884,53 @@ final class PerformanceBudgetTests: XCTestCase {
         XCTAssertLessThan(each, .milliseconds(3), "время по рёбрам на 3 000 отрезков: \(each)")
     }
 
+    /// «Выехать позже» (М5): три варианта по 3 000 отрезков на один новый t₀ —
+    /// рёбра наборов найдены заранее (`Matches`), проход — только смесь слотов.
+    func testDepartureTimeBudget() {
+        let routes = (0..<3).map { variant in
+            let points = (0...3_000).map { i in
+                CLLocationCoordinate2D(latitude: 41.25 + Double(i) * 0.0009,
+                                       longitude: 69.20 + Double(variant) * 0.01 + Double(i % 7) * 0.00001)
+            }
+            let lengths = (0..<3_000).map { i in
+                GeoMath.fastDistance(points[i].latitude, points[i].longitude,
+                                     points[i + 1].latitude, points[i + 1].longitude)
+            }
+            return EdgeSpeedModel.Route(points: points, distances: lengths, durations: lengths.map { $0 / 14 },
+                                        duration: lengths.reduce(0, +) / 14 + 600)!
+        }
+        let monday = TypicalTraffic.tashkent.date(from: DateComponents(year: 2026, month: 10, day: 26, hour: 17))!
+        let live = TrafficSnapshot(generated: monday, edges: (0..<1_000).map { i in
+            let a = routes[0].points[i], b = routes[0].points[i + 1]
+            return TrafficEdge(a: a, b: b, level: 2, kmh: 20, modelKmh: 50)
+        })
+        let city: [[Any]] = routes.flatMap { route in
+            (0..<2_000).map { i -> [Any] in
+                [route.points[i].latitude, route.points[i].longitude,
+                 route.points[i + 1].latitude, route.points[i + 1].longitude, 50, [[17, 25], [18, 30]]]
+            }
+        }
+        let object: [String: Any] = ["v": 1, "generated": monday.timeIntervalSince1970, "edges": city]
+        let profile = TrafficProfile.decode(try! JSONSerialization.data(withJSONObject: object))!
+        let sources = EdgeSpeedModel.Sources(live: live, profile: profile)
+        let matches = routes.map { EdgeSpeedModel.matches($0, sources: sources) }
+        let departure = monday.addingTimeInterval(30 * 60)
+        let clock = ContinuousClock()
+        var total = 0.0
+        var each = Duration.seconds(1)
+        for _ in 0..<10 {
+            let start = clock.now
+            for (route, found) in zip(routes, matches) {
+                total += EdgeSpeedModel.estimate(route, departure: departure, now: monday, sources: sources,
+                                                 matches: found).seconds
+            }
+            each = min(each, clock.now - start)
+        }
+        XCTAssertGreaterThan(total, 0)
+        // План М5 — ≤ 5 мс; замер 04.12 (macOS, -Onone): 4,6 мс, без `Matches` — около 7,5.
+        XCTAssertLessThan(each, .milliseconds(5), "три варианта на новый выезд: \(each)")
+    }
+
     /// Срез линии под значком (27.A): на КАЖДОМ кадре стрелки (до 30 в
     /// секунду всю поездку) — проекция точки, краска окна с пробками и
     /// манёвром, выражение line-gradient и порог стрелок. Обязан быть

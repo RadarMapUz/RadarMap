@@ -71,6 +71,7 @@ struct RoutePanel: View {
         }
         .motionAnimation(Motion.standard, value: route.selectedID)
         .motionAnimation(Motion.standard, value: env.location.isTripActive)
+        .motionAnimation(Motion.standard, value: route.departureLine)
     }
 
     // MARK: - Сводка и «Поехали»
@@ -120,6 +121,10 @@ struct RoutePanel: View {
                     // через остановку.
                     if let stop = route.stop {
                         stopRow(stop.name)
+                            .padding(.top, 4)
+                    }
+                    if let line = route.departureLine {
+                        departureRow(line)
                             .padding(.top, 4)
                     }
                 }
@@ -214,6 +219,28 @@ struct RoutePanel: View {
         }
     }
 
+    /// «Если выехать в 18:00 — 42 мин» (М5): справка, вариант она не меняет.
+    private func departureRow(_ line: String) -> some View {
+        HStack(spacing: 6) {
+            Label(line, systemImage: "clock")
+                .font(.dense(12, .semibold).monospacedDigit())
+                .foregroundStyle(Theme.textSecondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            Button { env.route.planDeparture(inMinutes: nil) } label: {
+                Image(systemName: "xmark")
+                    .font(.dense(10, .bold))
+                    .foregroundStyle(Theme.textSecondary)
+                    .frame(width: 20, height: 20)
+                    .background(Theme.background, in: Circle())
+                    .tapTarget()
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text("Убрать время выезда"))
+        }
+        .transition(.opacity)
+    }
+
     /// Камеры на маршруте — числом под значком, высотой с «Поехали». Нет
     /// камер — зелёный значок и 0, как раньше.
     private var camerasPlate: some View {
@@ -239,8 +266,23 @@ struct RoutePanel: View {
     /// выглядели выключенными и сжимали камеры в две строки.
     @ViewBuilder private var moreMenu: some View {
         let canShare = onShareArrival != nil && env.etaShare.isAvailable && !env.etaShare.isSharing
-        if onShowAlongRoute != nil || canShare {
+        let canPlan = !env.route.variants.isEmpty && !env.location.isTripActive
+        if onShowAlongRoute != nil || canShare || canPlan {
             Menu {
+                if canPlan {
+                    Menu {
+                        ForEach(AppConfig.departureOffsetsMinutes, id: \.self) { minutes in
+                            Button(DepartureTime.offsetTitle(minutes)) {
+                                env.route.planDeparture(inMinutes: minutes)
+                            }
+                        }
+                        if env.route.departurePlan != nil {
+                            Button("Сейчас") { env.route.planDeparture(inMinutes: nil) }
+                        }
+                    } label: {
+                        Label("Выехать позже", systemImage: "clock")
+                    }
+                }
                 if let onShowAlongRoute {
                     Button(action: onShowAlongRoute) {
                         Label("По пути", systemImage: AlongRouteText.symbol(env.settings.vehicleEnergy))

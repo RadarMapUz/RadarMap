@@ -17,6 +17,11 @@
 //  1e-5° так же, как сервер пишет now.json (round(x, 5)), направленно u→v.
 //  Нет точного совпадения — прежнее правило места и курса (≤ 18 м, ≤ 35°).
 //
+//  Опорная берётся по часу недели в момент проезда ребра (t₀ + накопленное
+//  время), а не по часу выезда (М5): путь 7:40–8:20 во второй половине едет
+//  по слоту 8:00. «Выехать в…» — тот же проход с другим t₀; рёбра наборов от
+//  t₀ не зависят и ищутся один раз (`Matches`).
+//
 //  Чистая логика, время — параметром; покрыто EdgeSpeedModelTests.
 //
 
@@ -139,9 +144,44 @@ nonisolated enum EdgeSpeedModel {
         let liveByPlace: Int
     }
 
+    /// Номера рёбер профиля и живого набора по отрезкам маршрута, -1 — нет.
+    /// Годны только для тех же `Sources`, с которыми найдены.
+    struct Matches: Sendable {
+        let profile: [Int32]
+        let live: [Int32]
+        let liveByKey: [Bool]
+    }
+
+    static func matches(_ route: Route, sources: Sources) -> Matches {
+        let count = route.lengths.count
+        var profile = [Int32](repeating: -1, count: count)
+        var live = [Int32](repeating: -1, count: count)
+        var liveByKey = [Bool](repeating: false, count: count)
+        for i in 0..<count {
+            if let snapshot = sources.profile?.snapshot, let hit = lookup(route, snapshot, i) {
+                profile[i] = Int32(hit.index)
+            }
+            if let snapshot = sources.live, let hit = lookup(route, snapshot, i) {
+                live[i] = Int32(hit.index)
+                liveByKey[i] = hit.byKey
+            }
+        }
+        return Matches(profile: profile, live: live, liveByKey: liveByKey)
+    }
+
+    /// Ребро набора под отрезком `i`: по паре узлов, иначе по месту и курсу.
+    private static func lookup(_ route: Route, _ snapshot: TrafficSnapshot, _ i: Int) -> (index: Int, byKey: Bool)? {
+        if let index = snapshot.index(of: route.keys[i]) { return (index, true) }
+        let p = route.points[i], q = route.points[i + 1]
+        let middle = CLLocationCoordinate2D(latitude: (p.latitude + q.latitude) / 2,
+                                            longitude: (p.longitude + q.longitude) / 2)
+        return snapshot.matchingIndex(at: middle, course: GeoMath.bearing(from: p, to: q)).map { ($0, false) }
+    }
+
     /// Время пути от отрезка `start` (его доля `rest`) до конца, выезд `departure`.
+    /// `matches` — найденные заранее рёбра тех же `sources` (несколько t₀ подряд).
     static func estimate(_ route: Route, start: Int = 0, rest: Double = 1, departure: Date, now: Date,
-                         sources: Sources) -> Estimate {
+                         sources: Sources, matches: Matches? = nil) -> Estimate {
         let k = AppConfig.edgeReferenceWeight
         let live = sources.live
         let liveAge = live.map { now.timeIntervalSince($0.generated) } ?? 0
@@ -166,13 +206,21 @@ nonisolated enum EdgeSpeedModel {
             typicalCache = (until, file)
             return file
         }
+        let cached = matches.flatMap { $0.profile.count == route.lengths.count ? $0 : nil }
+        let cachedProfile = cached?.profile, cachedLive = cached?.live, cachedByKey = cached?.liveByKey
         func lookup(_ snapshot: TrafficSnapshot, _ i: Int, byKey: inout Bool) -> Int? {
-            if let index = snapshot.index(of: route.keys[i]) { byKey = true; return index }
-            byKey = false
-            let p = route.points[i], q = route.points[i + 1]
-            let middle = CLLocationCoordinate2D(latitude: (p.latitude + q.latitude) / 2,
-                                                longitude: (p.longitude + q.longitude) / 2)
-            return snapshot.matchingIndex(at: middle, course: GeoMath.bearing(from: p, to: q))
+            guard let hit = Self.lookup(route, snapshot, i) else { return nil }
+            byKey = hit.byKey
+            return hit.index
+        }
+        func profileIndex(_ profile: TrafficProfile, _ i: Int) -> Int? {
+            guard let cachedProfile else { var key = false; return lookup(profile.snapshot, i, byKey: &key) }
+            return cachedProfile[i] >= 0 ? Int(cachedProfile[i]) : nil
+        }
+        func liveIndex(_ live: TrafficSnapshot, _ i: Int, byKey: inout Bool) -> Int? {
+            guard let cachedLive, let cachedByKey else { return lookup(live, i, byKey: &byKey) }
+            byKey = cachedByKey[i]
+            return cachedLive[i] >= 0 ? Int(cachedLive[i]) : nil
         }
 
         var elapsed = 0.0, seconds = 0.0, paced = 0.0, graph = 0.0, liveDelta = 0.0
@@ -180,10 +228,13 @@ nonisolated enum EdgeSpeedModel {
         var usedReference = false
         let nodeShare = route.totalGraph > 0 ? route.nodeSeconds / route.totalGraph : 0
         let first = max(0, start)
-        for i in first..<route.lengths.count {
+        let lengths = route.lengths, graphSeconds = route.graphSeconds
+        let profile = sources.profile
+        let minSpeed = AppConfig.edgeMinKmh / 3.6, minWeight = AppConfig.edgeLiveMinWeight
+        for i in first..<lengths.count {
             let share = i == first ? min(max(rest, 0), 1) : 1
-            let length = route.lengths[i] * share
-            let g = route.graphSeconds[i] * share
+            let length = lengths[i] * share
+            let g = graphSeconds[i] * share
             graph += g
             guard length > 0.5, g > 0 else {
                 seconds += g; paced += g; elapsed += g * (1 + nodeShare)
@@ -193,24 +244,25 @@ nonisolated enum EdgeSpeedModel {
             let graphSpeed = length / g
             var reference = graphSpeed
             var key = false
-            if let profile = sources.profile {
+            if let profile {
                 usedReference = true
-                if let index = lookup(profile.snapshot, i, byKey: &key) {
+                if let index = profileIndex(profile, i) {
                     reference = profile.speed(edge: index, mix: mix(at: moment)) / 3.6
                 }
             } else if !sources.typical.isEmpty, let file = typicalFile(at: Date(timeIntervalSince1970: moment)) {
                 usedReference = true
                 if let index = lookup(file, i, byKey: &key) { reference = file.edges[index].kmh / 3.6 }
             }
-            reference = min(max(reference, AppConfig.edgeMinKmh / 3.6), graphSpeed)
+            reference = min(max(reference, minSpeed), graphSpeed)
             var weight = 0.0, observed: Double?
             if let live {
                 let ahead = moment - nowT
                 if moment <= horizon { liveSpan += length }
-                let n = liveWeight(age: liveAge + max(0, ahead))
-                if n >= AppConfig.edgeLiveMinWeight, let index = lookup(live, i, byKey: &key) {
+                let mayMatch = cachedLive.map { $0[i] >= 0 } ?? true
+                let n = mayMatch ? liveWeight(age: liveAge + max(0, ahead)) : 0
+                if n >= minWeight, let index = liveIndex(live, i, byKey: &key) {
                     weight = n
-                    observed = max(live.edges[index].kmh, AppConfig.edgeMinKmh) / 3.6
+                    observed = max(live.edges[index].kmh / 3.6, minSpeed)
                     if key { byKey += 1 } else { byPlace += 1 }
                     if moment <= horizon { liveMeasured += length }
                 }

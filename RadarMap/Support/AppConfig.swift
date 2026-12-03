@@ -934,6 +934,10 @@ nonisolated enum AppConfig {
     nonisolated static let edgeLiveMinWeight = 0.01
     /// Нижний предел скорости ребра, км/ч: «0 км/ч» из набора — не бесконечное время.
     nonisolated static let edgeMinKmh = 3.0
+    /// «Выехать позже» в выборе вариантов (М5): через сколько минут, по порядку меню.
+    nonisolated static let departureOffsetsMinutes = [15, 30, 60]
+    /// Посчитанные «Выехать позже» годны столько: дальше «в 18:00» уже не через 15 мин, с.
+    nonisolated static let departurePlanReuseSeconds: TimeInterval = 60
     /// profile.json старше — «нет данных»: сервер переписывает его раз в
     /// сутки, 36 ч — сутки и запас на сбой одной ночной пересборки, с.
     nonisolated static let trafficProfileMaxAgeSeconds: TimeInterval = 36 * 3600

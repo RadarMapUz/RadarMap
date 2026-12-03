@@ -151,6 +151,99 @@ final class EdgeSpeedModelTests: XCTestCase {
         XCTAssertEqual(estimate.seconds, (r.totalGraph + 20) * 0.75, accuracy: 0.5)
     }
 
+    // MARK: - Час недели в момент проезда (М5)
+
+    /// Среда 2 декабря 2026, Ташкент: будний день, не праздник.
+    private func tashkent(_ hour: Int, _ minute: Int) -> Date {
+        TypicalTraffic.tashkent.date(from: DateComponents(year: 2026, month: 12, day: 2, hour: hour, minute: minute))!
+    }
+
+    /// Профиль на каждом отрезке: км/ч по часу суток этого дня.
+    private func profile(on route: EdgeSpeedModel.Route, kmhByHour: [Int: Double]) -> TrafficProfile {
+        let edges = route.keys.indices.map { i in
+            TrafficEdge(a: route.points[i], b: route.points[i + 1], level: 1, kmh: 36, modelKmh: 36)
+        }
+        let slots = kmhByHour.reduce(into: [Int: Double]()) { out, pair in
+            out[TrafficProfile.weekSlot(tashkent(pair.key, 0))] = pair.value
+        }
+        return TrafficProfile(generated: tashkent(0, 0), snapshot: TrafficSnapshot(generated: tashkent(0, 0), edges: edges),
+                              slots: Array(repeating: slots, count: edges.count))
+    }
+
+    func testReferenceSlotIsTakenWhenTheCarReachesTheEdge() {
+        // 90 рёбер по 100 м, выезд 7:40, в 7 — 20 км/ч, с 8 — 12 км/ч: путь около 40 мин.
+        let r = route(edges: 90)
+        let p = profile(on: r, kmhByHour: [7: 20, 8: 12, 9: 12])
+        let departure = tashkent(7, 40)
+        let estimate = EdgeSpeedModel.estimate(r, departure: departure, now: departure, sources: .init(profile: p))
+        XCTAssertEqual(estimate.seconds, 40 * 60, accuracy: 5 * 60)
+
+        // Проход по рёбрам с накоплением времени: слот на каждый момент проезда.
+        var t = 0.0
+        for i in r.lengths.indices {
+            let kmh = p.speed(edge: i, mix: TrafficProfile.mix(at: departure.addingTimeInterval(t)))
+            t += r.lengths[i] / (kmh / 3.6)
+        }
+        XCTAssertEqual(estimate.seconds, t, accuracy: 0.5)
+
+        // «Весь путь по слоту выезда»: смесь 7:40 на каждом ребре — быстрее.
+        let atDeparture = p.speed(edge: 0, mix: TrafficProfile.mix(at: departure))
+        let frozen = r.totalLength / (atDeparture / 3.6)
+        XCTAssertGreaterThan(estimate.seconds - frozen, 60, "вторая половина пути едет по слоту 8:00")
+
+        // Последнее ребро проезжаем после 8:00 — ровно 12 км/ч.
+        let last = r.lengths.count - 1
+        let tail = EdgeSpeedModel.estimate(r, start: last, departure: departure.addingTimeInterval(t - 30),
+                                           now: departure, sources: .init(profile: p))
+        XCTAssertEqual(tail.seconds, r.lengths[last] / (12 / 3.6), accuracy: 0.01)
+    }
+
+    func testFlatProfileDoesNotDependOnDeparture() {
+        let r = route(edges: 90)
+        let p = profile(on: r, kmhByHour: [7: 20, 8: 20, 9: 20, 17: 20, 18: 20, 19: 20])
+        let morning = EdgeSpeedModel.estimate(r, departure: tashkent(7, 40), now: tashkent(7, 40),
+                                              sources: .init(profile: p))
+        let evening = EdgeSpeedModel.estimate(r, departure: tashkent(18, 0), now: tashkent(7, 40),
+                                              sources: .init(profile: p))
+        XCTAssertEqual(morning.seconds, r.totalLength / (20 / 3.6), accuracy: 0.01)
+        XCTAssertEqual(morning.seconds, evening.seconds, accuracy: 1e-9)
+    }
+
+    func testWithoutProfileDepartureChangesNothing() {
+        let r = route(edges: 90, nodeSeconds: 40)
+        let now = tashkent(7, 40)
+        let times = [0.0, 15, 30, 60, 10 * 60].map { minutes in
+            EdgeSpeedModel.estimate(r, departure: now.addingTimeInterval(minutes * 60), now: now, sources: .init()).seconds
+        }
+        for time in times { XCTAssertEqual(time, r.totalGraph + 40, accuracy: 1e-9) }
+    }
+
+    func testMatchesGiveTheSameTimeAsLookups() {
+        // Ключи и место: половина живых рёбер сдвинута на 2 м — найдутся по месту.
+        let r = route(edges: 40)
+        let p = profile(on: r, kmhByHour: [7: 20, 8: 12])
+        let edges = r.keys.indices.map { i in
+            let shift = i % 2 == 0 ? 0.00002 : 0
+            return TrafficEdge(a: CLLocationCoordinate2D(latitude: r.points[i].latitude,
+                                                         longitude: r.points[i].longitude + shift),
+                               b: CLLocationCoordinate2D(latitude: r.points[i + 1].latitude,
+                                                         longitude: r.points[i + 1].longitude + shift),
+                               level: 3, kmh: 8, modelKmh: 36)
+        }
+        let now = tashkent(7, 40)
+        let sources = EdgeSpeedModel.Sources(live: TrafficSnapshot(generated: now, edges: edges), profile: p)
+        let matches = EdgeSpeedModel.matches(r, sources: sources)
+        for minutes in [0.0, 15, 30, 60] {
+            let departure = now.addingTimeInterval(minutes * 60)
+            let plain = EdgeSpeedModel.estimate(r, departure: departure, now: now, sources: sources)
+            let cached = EdgeSpeedModel.estimate(r, departure: departure, now: now, sources: sources, matches: matches)
+            XCTAssertEqual(plain, cached)
+        }
+        let first = EdgeSpeedModel.estimate(r, departure: now, now: now, sources: sources, matches: matches)
+        XCTAssertGreaterThan(first.liveByKey, 0)
+        XCTAssertGreaterThan(first.liveByPlace, 0)
+    }
+
     func testAnnotationsMustMatchTheGeometry() {
         let points = [north(0), north(100), north(200)]
         XCTAssertNil(EdgeSpeedModel.Route(points: points, distances: [100], durations: [10], duration: 10))

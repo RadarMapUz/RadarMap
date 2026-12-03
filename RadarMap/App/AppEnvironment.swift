@@ -477,6 +477,12 @@ final class AppEnvironment {
         netScheduler.modeChanged()
         if active {
             prepareStartLinkKey()
+            // Индекс своего поиска — заранее и с низким приоритетом: на
+            // телефоне сборка дольше секунды, и первое открытие листа без
+            // прогрева показывало бы пустой свой список.
+            searchIndexes.prewarm(roads: roads) { [weak self] in
+                self?.location.currentCoordinate ?? self?.settings.place(for: .home)?.coordinate
+            }
             // Автоэконом: заряд мог упасть, пока экран был погашен (12.3).
             thermal.refreshBattery()
             // Ожидание склейки у близких могло выйти, пока приложение спало.

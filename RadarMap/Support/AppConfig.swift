@@ -3076,6 +3076,10 @@ nonisolated enum AppConfig {
     static let searchAppleTimeoutSeconds = 3.0
     /// Строк в одном списке и сколько из них свои оставляют Apple.
     static let searchListLimit = 20
+    /// Прогрев индекса поиска без фикса и без «Дома»: столько проверок через
+    /// столько секунд (минута), дальше индекс соберёт само открытие листа.
+    static let searchPrewarmFixChecks = 12
+    static let searchPrewarmFixIntervalSeconds = 5.0
     static let searchAppleSlots = 6
 
     // MARK: - Мои места: выбор точки на карте

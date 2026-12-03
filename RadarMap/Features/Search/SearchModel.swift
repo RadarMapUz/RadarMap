@@ -103,6 +103,8 @@ final class SearchModel {
     private(set) var answered = false
 
     private var cell: SearchIndexStore.Cell?
+    /// Файлы клетки, пока индекс ещё строится: быстрый поиск по началу слова.
+    private var files: SearchIndexStore.Files?
     private var ownTask: Task<Void, Never>?
     private var appleTask: Task<Void, Never>?
     /// Поколение запроса (правило 12): ответ старого запроса не применяем.
@@ -152,6 +154,10 @@ final class SearchModel {
         origin = center
         self.personal = personal
         self.online = online
+        // Прогрев обычно успевает; не успел — сначала прежний быстрый поиск
+        // по файлам, потом индекс.
+        files = await store.files(for: center, roads: roads)
+        refreshOwn()
         cell = await store.cell(for: center, roads: roads)
         refreshOwn()
     }
@@ -163,16 +169,31 @@ final class SearchModel {
         let current = generation
         ownTask?.cancel()
         let text = query
-        guard let index = cell?.index, SearchIndex.fold(text).count >= 2 else {
+        guard SearchIndex.fold(text).count >= 2, cell != nil || files != nil else {
             own = .empty
             return
         }
-        let origin = origin, personal = personal
+        let index = cell?.index, files = files, origin = origin, personal = personal
         ownTask = Task { [weak self] in
-            let answer = await SearchIndex.find(index, text, near: origin, personal: personal)
+            let answer: SearchIndex.Answer
+            if let index {
+                answer = await SearchIndex.find(index, text, near: origin, personal: personal)
+            } else {
+                answer = await offMain { SearchModel.quickAnswer(text, files: files, near: origin) }
+            }
             guard let self, !Task.isCancelled, current == self.generation else { return }
             self.own = answer
         }
+    }
+
+    /// Пока индекс строится — прежний поиск по началу слова, места первыми,
+    /// как было до индекса: ответ сразу, а не пустой список.
+    private nonisolated static func quickAnswer(_ text: String, files: SearchIndexStore.Files?,
+                                                near: CLLocationCoordinate2D?) -> SearchIndex.Answer {
+        let addresses = files?.book?.lookup(text, near: near) ?? []
+        let venues = files?.venues?.search(text, near: near) ?? []
+        return SearchIndex.Answer(addresses: addresses, venues: venues, venuesFirst: true,
+                                  rows: venues.map(SearchIndex.Row.venue) + addresses.map(SearchIndex.Row.address))
     }
 
     /// Apple — после паузы ввода и не дольше потолка: каждая буква в сеть
@@ -259,7 +280,7 @@ final class SearchModel {
         category = kind
         categoryResults = []
         categoryLoading = true
-        let venues = cell?.venues, near = near ?? origin
+        let venues = cell?.files.venues ?? files?.venues, near = near ?? origin
         categoryTask = Task { [weak self] in
             // «По пути» — проекция каждого заведения на линию маршрута: на
             // междугороднем маршруте это десятки миллионов операций, не для main.

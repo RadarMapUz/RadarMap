@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <title>МетеоПредупреждения</title>
+  <link rel="alternate" href="https://meteoalert.meteoinfo.ru/uzbekistan/cap-feed/ru/atom.xml" />
+  <author>
+    <name>Узгидромет</name>
+    <email>uzhymet@meteo.uz</email>
+  </author>
+  <subtitle>Гидрометеорологические предупреждения</subtitle>
+  <id>https://meteoalert.meteoinfo.ru/uzbekistan/cap-feed/ru/atom.xml</id>
+  <rights>public domain</rights>
+  <updated>2026-11-06T04:26:01Z</updated>
+  <dc:date>2026-11-06T04:26:01Z</dc:date>
+  <dc:rights>public domain</dc:rights>
+  <entry>
+    <title>Дождь</title>
+    <link rel="alternate" href="https://meteoalert.meteoinfo.ru/uzbekistan/cap-feed/ru/20261102065441-0034887.xml" />
+    <link rel="related" type="application/cap+xml" href="https://meteoalert.meteoinfo.ru/uzbekistan/cap-feed/ru/20261102065441-0034887.xml" />
+    <author>
+      <name>Узгидромет</name>
+      <email>uzhymet@meteo.uz</email>
+    </author>
+    <id>https://meteoalert.meteoinfo.ru/uzbekistan/cap-feed/ru/20261102065441-0034887.xml</id>
+    <updated>2026-11-06T04:26:01Z</updated>
+    <published>2026-11-06T04:26:01Z</published>
+    <summary type="text">Республика Каракалпакстан: Дождь (уровень опасности 1 из 3)</summary>
+    <dc:date>2026-11-06T04:26:01Z</dc:date>
+  </entry>
+  <entry>
+    <title>Дождь</title>
+    <link rel="alternate" href="https://meteoalert.meteoinfo.ru/uzbekistan/cap-feed/ru/20261104032017-0034898.xml" />
+    <link rel="related" type="application/cap+xml" href="https://meteoalert.meteoinfo.ru/uzbekistan/cap-feed/ru/20261104032017-0034898.xml" />
+    <author>
+      <name>Узгидромет</name>
+      <email>uzhymet@meteo.uz</email>
+    </author>
+    <id>https://meteoalert.meteoinfo.ru/uzbekistan/cap-feed/ru/20261104032017-0034898.xml</id>
+    <updated>2026-11-06T04:26:01Z</updated>
+    <published>2026-11-06T04:26:01Z</published>
+    <summary type="text">Навоийская область (предгорные районы): Дождь (уровень опасности 1 из 3)</summary>
+    <dc:date>2026-11-06T04:26:01Z</dc:date>
+  </entry>
+  <entry>
+    <title>Дождь</title>
+    <link rel="alternate" href="https://meteoalert.meteoinfo.ru/uzbekistan/cap-feed/ru/20261104032027-0034899.xml" />
+    <link rel="related" type="application/cap+xml" href="https://meteoalert.meteoinfo.ru/uzbekistan/cap-feed/ru/20261104032027-0034899.xml" />
+    <author>
+      <name>Узгидромет</name>
+      <email>uzhymet@meteo.uz</email>
+    </author>
+    <id>https://meteoalert.meteoinfo.ru/uzbekistan/cap-feed/ru/20261104032027-0034899.xml</id>
+    <updated>2026-11-06T04:26:01Z</updated>
+    <published>2026-11-06T04:26:01Z</published>
+    <summary type="text">Наманганская область (предгорные и горные районы): Дождь (уровень опасности 1 из 3)</summary>
+    <dc:date>2026-11-06T04:26:01Z</dc:date>
+  </entry>
+  <entry>
+    <title>Дождь</title>
+    <link rel="alternate" href="https://meteoalert.meteoinfo.ru/uzbekistan/cap-feed/ru/20261104032036-0034900.xml" />
+    <link rel="related" type="application/cap+xml" href="https://meteoalert.meteoinfo.ru/uzbekistan/cap-feed/ru/20261104032036-0034900.xml" />
+    <author>
+      <name>Узгидромет</name>
+      <email>uzhymet@meteo.uz</email>
+    </author>
+    <id>https://meteoalert.meteoinfo.ru/uzbekistan/cap-feed/ru/20261104032036-0034900.xml</id>
+    <updated>2026-11-06T04:26:01Z</updated>
+    <published>2026-11-06T04:26:01Z</published>
+    <summary type="text">Андижанская область (предгорные и горные районы): Дождь (уровень опасности 1 из 3)</summary>
+    <dc:date>2026-11-06T04:26:01Z</dc:date>
+  </entry>
+  <entry>
+    <title>Дождь</title>
+    <link rel="alternate" href="https://meteoalert.meteoinfo.ru/uzbekistan/cap-feed/ru/20261104032239-0034906.xml" />
+    <link rel="related" type="application/cap+xml" href="https://meteoalert.meteoinfo.ru/uzbekistan/cap-feed/ru/20261104032239-0034906.xml" />
+    <author>
+      <name>Узгидромет</name>
+      <email>uzhymet@meteo.uz</email>
+    </author>
+    <id>https://meteoalert.meteoinfo.ru/uzbekistan/cap-feed/ru/20261104032239-0034906.xml</id>
+    <updated>2026-11-06T04:26:01Z</updated>
+    <published>2026-11-06T04:26:01Z</published>
+    <summary type="text">Навоийская область (предгорные районы): Дождь (уровень опасности 1 из 3)</summary>
+    <dc:date>2026-11-06T04:26:01Z</dc:date>
+  </entry>
+  <entry>
+    <title>Дождь</title>
+    <link rel="alternate" href="https://meteoalert.meteoinfo.ru/uzbekistan/cap-feed/ru/20261104032250-0034908.xml" />
+    <link rel="related" type="application/cap+xml" href="https://meteoalert.meteoinfo.ru/uzbekistan/cap-feed/ru/20261104032250-0034908.xml" />
+    <author>
+      <name>Узгидромет</name>
+      <email>uzhymet@meteo.uz</email>
+    </author>
+    <id>https://meteoalert.meteoinfo.ru/uzbekistan/cap-feed/ru/20261104032250-0034908.xml</id>
+    <updated>2026-11-06T04:26:01Z</updated>
+    <published>2026-11-06T04:26:01Z</published>
+    <summary type="text">Наманганская область (предгорные и горные районы): Дождь (уровень опасности 1 из 3)</summary>
+    <dc:date>2026-11-06T04:26:01Z</dc:date>
+  </entry>
+  <entry>
+    <title>Дождь</title>
+    <link rel="alternate" href="https://meteoalert.meteoinfo.ru/uzbekistan/cap-feed/ru/20261104032309-0034911.xml" />
+    <link rel="related" type="application/cap+xml" href="https://meteoalert.meteoinfo.ru/uzbekistan/cap-feed/ru/20261104032309-0034911.xml" />
+    <author>
+      <name>Узгидромет</name>
+      <email>uzhymet@meteo.uz</email>
+    </author>
+    <id>https://meteoalert.meteoinfo.ru/uzbekistan/cap-feed/ru/20261104032309-0034911.xml</id>
+    <updated>2026-11-06T04:26:01Z</updated>
+    <published>2026-11-06T04:26:01Z</published>
+    <summary type="text">Андижанская область (предгорные и горные районы): Дождь (уровень опасности 1 из 3)</summary>
+    <dc:date>2026-11-06T04:26:01Z</dc:date>
+  </entry>
+</feed>

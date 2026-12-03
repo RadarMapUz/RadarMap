@@ -20,6 +20,8 @@
 */2 * * * * /usr/bin/python3 /opt/radarmap/api/traffic_build.py >> /var/log/radarmap-traffic.log 2>&1
 # Предупреждения Узгидромета: CAP-лента → /radarmap/weather/alerts.json (build_weather_alerts.py). Лента пропала — файл не трогается и стареет сам. Выкладка — по слову владельца.
 11,41 * * * * /usr/bin/python3 /opt/radarmap/api/build_weather_alerts.py >> /var/log/radarmap-weather-alerts.log 2>&1
+# Погода главного экрана: open-meteo + alerts.json → /radarmap/weather/today.json (build_weather_today.py, точки — weather_today_points.json + точки трасс). Выкладка — по слову владельца.
+5,35 * * * * /usr/bin/python3 /opt/radarmap/api/build_weather_today.py >> /var/log/radarmap-weather-today.log 2>&1
 # Telegram-канал: подтверждённые треноги и посты по городам (telegram_publish.py). ВКЛЮЧИТЬ ПОСЛЕ СОЗДАНИЯ КАНАЛА:
 # завести канал, сделать бота его администратором, положить /opt/radarmap/telegram.conf (token=, chat_id=@канал) и раскомментировать.
 # Без конфига скрипт выходит с кодом 0 — строку можно включить и раньше, он просто молчит.

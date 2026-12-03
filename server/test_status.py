@@ -212,6 +212,17 @@ class SilentDeathTests(Base):
         self.web.put("weather/alerts.json", b"<html>")
         self.assertEqual(st.check_weather_alerts(self.ctx())["state"], st.WARN)
 
+    def test_weather_today_states(self):
+        self.assertEqual(st.check_weather_today(self.ctx())["state"], st.IDLE)
+        self.web.put("weather/today.json", json.dumps({"gen": NOW - 1800, "points": [{"hazards": [{}]}, {}]}).encode())
+        result = st.check_weather_today(self.ctx())
+        self.assertEqual(result["state"], st.OK)
+        self.assertIn("с явлениями: 1", result["summary"])
+        self.web.put("weather/today.json", json.dumps({"gen": NOW - 3 * 3600, "points": []}).encode())
+        self.assertEqual(st.check_weather_today(self.ctx())["state"], st.WARN)
+        self.web.put("weather/today.json", b"<html>")
+        self.assertEqual(st.check_weather_today(self.ctx())["state"], st.WARN)
+
     def test_failed_roads_build_is_visible_even_while_index_is_fresh(self):
         with open(self.log, "w") as f:
             f.write("=== 2026-09-20T04:17:02+05:00 обновление дорог ===\n--- 2/4\nok\n"

@@ -3825,6 +3825,30 @@ nonisolated enum AppConfig {
     /// показывается (как у погоды на перевале), с.
     nonisolated static let carPlayJamMinSeconds: TimeInterval = 3
 
+    // MARK: - Погода главного экрана (WeatherToday, план 03.12, этап 3)
+
+    /// weather/today.json пересобирается раз в 30 минут — так же и читаем (с ETag).
+    static let weatherTodayRefreshInterval: TimeInterval = 30 * 60
+    static let weatherTodayRetrySeconds: TimeInterval = 5 * 60
+    /// Ближайшая точка дальше — данных нет: точки — областные центры и трассы.
+    static let weatherTodayMaxDistance: CLLocationDistance = 60_000
+    /// Файл старше — без явлений: сервер переписывает его минимум раз в час.
+    static let weatherTodayHazardMaxAge: TimeInterval = 2 * 3600
+    /// Старше — нет и температуры.
+    static let weatherTodayTemperatureMaxAge: TimeInterval = 3 * 3600
+    /// Окно, дошедшее до края суточного прогноза (≥ 23 ч от сборки), — без «до».
+    static let weatherTodayOpenEndedSeconds: TimeInterval = 23 * 3600
+    /// Голос при старте поездки — только о явлении, что идёт или начнётся в эти часы.
+    static let weatherTodaySpeakLeadSeconds: TimeInterval = 3 * 3600
+    /// Карточка в поездке и баннер в машине висят столько, если не закрыли.
+    static let weatherTodayTripCardSeconds: TimeInterval = 15
+    /// Фраза при старте ждёт освободившегося от камеры голоса не дольше, с.
+    static let weatherTodayTripWaitSeconds: TimeInterval = 10 * 60
+    /// Ближайшая точка пересчитывается, когда отъехали на столько…
+    static let weatherTodayReplaceMeters: CLLocationDistance = 3_000
+    /// …или прошло столько (явление могло начаться или кончиться).
+    static let weatherTodayReplaceSeconds: TimeInterval = 5 * 60
+
     // MARK: - Метан на АГНКС (CngRules, 12б.4)
 
     /// Заведение из своего файла и точка сервера — одна станция, если ближе.

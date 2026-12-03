@@ -119,6 +119,15 @@ enum Theme {
     nonisolated static let dangerUIColor = adaptiveUIColor(WidgetPalette.danger)
     /// Норма: в лимите, чисто, выполнено.
     static let success = adaptive(WidgetPalette.success)
+    /// Погода-холод (гололёд, снег, мороз): бирюзово-голубой, не синий
+    /// интерфейса и не красный камеры; ≥ 4,5:1 и на поверхности, и на своей плашке.
+    static let weatherCold = adaptive(0x0B7285, 0x5ED1EA)
+    /// Плашка под значком погоды — тон значка на поверхности (днём 14 %, ночью 18 %).
+    static func weatherPlate(_ tone: Color) -> Color {
+        Color(uiColor: UIColor { traits in
+            UIColor(tone).resolvedColor(with: traits).withAlphaComponent(traits.userInterfaceStyle == .dark ? 0.18 : 0.14)
+        })
+    }
 
     // MARK: - Маршрут и манёвр
     //

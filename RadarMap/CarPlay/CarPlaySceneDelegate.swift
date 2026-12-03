@@ -45,6 +45,8 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     var confirmBannerID: Int?
     /// Погода на перевале впереди (19.2) — свой баннер в общей очереди.
     let roadWeatherBanner = CarPlayRoadWeatherBanner()
+    /// «Сегодня гололёд» при старте поездки — ниже всего, кроме подтверждений.
+    let weatherTodayBanner = CarPlayWeatherTodayBanner()
     /// «Впереди пробка: +6 мин» (27.E) — баннером в общей очереди.
     let jamBanner = CarPlayJamBanner()
     /// Вопрос, который истёк или закрыт без ответа: это «Пропустить», и
@@ -215,6 +217,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         observeDetour()
         observeBuild()
         observeRoadWeather()
+        observeWeatherToday()
         observeJam()
         observeTripSaved()
         observeCalmNote()
@@ -284,6 +287,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         detourAlertID = nil
         buildBanner.reset()
         roadWeatherBanner.reset()
+        weatherTodayBanner.reset()
         jamBanner.reset()
         // Глобальное состояние гасит только владелец экрана: запоздавший
         // didDisconnect старой сцены, пришедший после didConnect новой,

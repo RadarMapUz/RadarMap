@@ -157,6 +157,14 @@ extension MapScreen {
                 env.roadWeather.seedDemo()
             }
         }
+        // Погода главного экрана: гололёд в точке телефона — чип и карточка.
+        if args.contains("-demoWeatherToday") {
+            Task {
+                await Task.pause(seconds: 3)
+                env.weatherToday.seedDemo(at: env.location.currentCoordinate
+                                          ?? CLLocationCoordinate2D(latitude: 41.3111, longitude: 69.2797))
+            }
+        }
         // Дорога на работу и домой: четыре недели будней поверх истории.
         if args.contains("-demoCommutes") {
             Task {

@@ -41806,6 +41806,486 @@
           }
         }
       }
+    },
+    "Сегодня гололёд": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сегодня гололёд"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bugun yoʻlda yaxmalak"
+          }
+        }
+      }
+    },
+    "Завтра гололёд": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Завтра гололёд"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ertaga yoʻlda yaxmalak"
+          }
+        }
+      }
+    },
+    "Снегопад": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Снегопад"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Qor yogʻmoqda"
+          }
+        }
+      }
+    },
+    "Утром туман": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Утром туман"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ertalab tuman"
+          }
+        }
+      }
+    },
+    "Вечером туман": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вечером туман"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kechqurun tuman"
+          }
+        }
+      }
+    },
+    "Ночью туман": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ночью туман"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tunda tuman"
+          }
+        }
+      }
+    },
+    "Туман": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Туман"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tuman"
+          }
+        }
+      }
+    },
+    "Гроза": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Гроза"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Momaqaldiroq"
+          }
+        }
+      }
+    },
+    "Пыльная буря": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пыльная буря"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chang boʻroni"
+          }
+        }
+      }
+    },
+    "Сильный ветер": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сильный ветер"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kuchli shamol"
+          }
+        }
+      }
+    },
+    "Ливень": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ливень"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jala"
+          }
+        }
+      }
+    },
+    "Мороз %@": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Мороз %@"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sovuq %@"
+          }
+        }
+      }
+    },
+    "Мороз": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Мороз"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sovuq"
+          }
+        }
+      }
+    },
+    "Жара %@": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Жара %@"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jazirama %@"
+          }
+        }
+      }
+    },
+    "Жара": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Жара"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jazirama"
+          }
+        }
+      }
+    },
+    "видимость %@": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "видимость %@"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "koʻrinish %@"
+          }
+        }
+      }
+    },
+    "тормозной путь длиннее": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "тормозной путь длиннее"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "tormozlash masofasi uzunroq"
+          }
+        }
+      }
+    },
+    "держите дистанцию": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "держите дистанцию"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "masofani saqlang"
+          }
+        }
+      }
+    },
+    "порывы до %@": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "порывы до %@"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "shamol %@ gacha"
+          }
+        }
+      }
+    },
+    "%@ м/с": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ м/с"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ m/s"
+          }
+        }
+      }
+    },
+    "на дорогах вода": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "на дорогах вода"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "yoʻllarda suv"
+          }
+        }
+      }
+    },
+    "прогрейте машину": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "прогрейте машину"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "mashinani isitib oling"
+          }
+        }
+      }
+    },
+    "проверьте давление в шинах": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "проверьте давление в шинах"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "shinalar bosimini tekshiring"
+          }
+        }
+      }
+    },
+    "Узгидромет": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Узгидромет"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Oʻzgidromet"
+          }
+        }
+      }
+    },
+    "Погода: %@": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Погода: %@"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ob-havo: %@"
+          }
+        }
+      }
+    },
+    "Погода на дороге": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Погода на дороге"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yoʻldagi ob-havo"
+          }
+        }
+      }
+    },
+    "Погода": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Погода"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ob-havo"
+          }
+        }
+      }
+    },
+    "На главном экране — значок и температура ближайшего города или трассы. Если сегодня гололёд, снегопад, туман, сильный ветер, ливень, пыльная буря, жара или мороз — карточка один раз в день и одна спокойная фраза при старте поездки.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "На главном экране — значок и температура ближайшего города или трассы. Если сегодня гололёд, снегопад, туман, сильный ветер, ливень, пыльная буря, жара или мороз — карточка один раз в день и одна спокойная фраза при старте поездки."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bosh ekranda — eng yaqin shahar yoki trassaning belgisi va harorati. Bugun yaxmalak, qor, tuman, kuchli shamol, jala, chang boʻroni, jazirama yoki sovuq boʻlsa — kuniga bir marta kartochka va safar boshida bitta xotirjam ibora."
+          }
+        }
+      }
+    },
+    "Гололёд считается по температуре дороги, осадкам и точке росы. Официальное предупреждение Узгидромета важнее расчёта и подписано его именем.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Гололёд считается по температуре дороги, осадкам и точке росы. Официальное предупреждение Узгидромета важнее расчёта и подписано его именем."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yaxmalak yoʻl harorati, yogʻingarchilik va shudring nuqtasi boʻyicha hisoblanadi. Oʻzgidrometning rasmiy ogohlantirishi hisobdan ustun va uning nomi bilan koʻrsatiladi."
+          }
+        }
+      }
+    },
+    "Прогноз, а не факт: о камерах приложение предупреждает всегда, с погодой или без.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Прогноз, а не факт: о камерах приложение предупреждает всегда, с погодой или без."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu prognoz, fakt emas: ilova kameralar haqida har doim ogohlantiradi, ob-havodan qatʼi nazar."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

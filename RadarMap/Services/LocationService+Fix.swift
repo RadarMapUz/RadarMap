@@ -386,6 +386,7 @@ extension LocationService {
             // Погода на перевале впереди (19.2) — тем же правилом: камера
             // первой, погода ждёт, пока её проедем.
             announceRoadWeatherIfNeeded(from: coordinate)
+            announceWeatherTodayIfNeeded(from: coordinate)
             // Прижим КАРТИНКИ к оси дороги — тем же RoadHit, что нашёл лимит,
             // без второго запроса. Строго после speedLimits.update и строго
             // только для отображения (см. RoadSnapper): гейты выше уже

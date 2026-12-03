@@ -170,6 +170,10 @@ final class RouteService {
     private(set) var variants: [Variant] = [] { didSet { selectedCumulative = [] } }
     private(set) var selectedID = 0 { didSet { selectedCumulative = [] } }
     private(set) var destinationName: String = ""
+    /// «Выехать позже» (М5): выбранный выезд и время вариантов к нему.
+    private(set) var departurePlan: DeparturePlan?
+    /// Поздний расчёт не возвращает справку, которую уже сменили или убрали.
+    @ObservationIgnored private var departureGeneration = 0
     private(set) var destinationCoordinate: CLLocationCoordinate2D?
 
     /// Остановка по пути — АЗС, кафе — между машиной и целью.
@@ -799,6 +803,78 @@ final class RouteService {
         recomputeVariantTraffic(now: now)
     }
 
+    // MARK: - Выехать позже (М5)
+
+    /// Время вариантов при выезде позже — справка под выбором; выбор
+    /// варианта и ярлыки решает «сейчас». Считается сразу на все пункты меню
+    /// (рёбра наборов ищутся один раз), так что смена пункта мгновенна. Линии
+    /// держим сильной ссылкой: с перестроенным маршрутом они не совпадут.
+    struct DeparturePlan {
+        let computed: Date
+        let lines: [MKPolyline]
+        let offsets: [Int]
+        /// По пункту меню — время каждого варианта, с.
+        let seconds: [[TimeInterval]]
+        var chosen: Int
+
+        var departure: Date { computed.addingTimeInterval(TimeInterval(offsets[chosen]) * 60) }
+    }
+
+    /// «Если выехать в 18:00 — 42 мин» для выбранного варианта.
+    var departureLine: String? {
+        guard let plan = departurePlan, let selected,
+              let index = plan.lines.firstIndex(where: { $0 === selected.polyline }) else { return nil }
+        return DepartureTime.text(departure: plan.departure, seconds: plan.seconds[plan.chosen][index])
+    }
+
+    /// nil — «сейчас»: справку убрать.
+    func planDeparture(inMinutes minutes: Int?, now: Date = Date()) {
+        let offsets = AppConfig.departureOffsetsMinutes
+        departureGeneration &+= 1
+        let generation = departureGeneration
+        guard let minutes, let chosen = offsets.firstIndex(of: minutes), !variants.isEmpty else {
+            departurePlan = nil
+            return
+        }
+        let lines = variants.map(\.polyline)
+        if var plan = departurePlan, plan.lines.count == lines.count, zip(plan.lines, lines).allSatisfy({ $0 === $1 }),
+           now.timeIntervalSince(plan.computed) < AppConfig.departurePlanReuseSeconds {
+            plan.chosen = chosen
+            departurePlan = plan
+            return
+        }
+        let departures = DepartureTime.departures(now: now, offsets: offsets)
+        let live = trafficSnapshot?()
+        let profile = trafficProfile?()
+        let longest = variants.map(\.travelTime).max() ?? 0
+        let files = typicalFiles(departures.reduce(into: Set<TypicalTraffic.Bucket>()) {
+            $0.formUnion(TrafficForecast.buckets(departure: $1, travelTime: longest))
+        })
+        let inputs = variants.map { (points: $0.points, travelTime: $0.travelTime, edges: $0.edges,
+                                     paceFactor: $0.paceFactor) }
+        Task {
+            let byVariant = await offMain { () -> [[TimeInterval]] in
+                let sources = Self.modelSources(now: now, live: live, profile: profile, typical: files)
+                return inputs.map { input in
+                    let coordinates = input.points.map(\.coordinate)
+                    let matches = input.edges.map { EdgeSpeedModel.matches($0, sources: sources) }
+                    return departures.map { departure in
+                        let time = Self.variantTime(points: coordinates, travelTime: input.travelTime,
+                                                    edges: input.edges, now: now, departure: departure,
+                                                    matches: matches, live: live, profile: profile, typical: files)
+                        return DepartureTime.shown(travelTime: input.travelTime, delay: time.delay?.seconds,
+                                                   paceShare: time.paceShare, paceFactor: input.paceFactor)
+                    }
+                }
+            }
+            guard generation == departureGeneration, variants.count == lines.count,
+                  zip(variants, lines).allSatisfy({ $0.polyline === $1 }) else { return }
+            let seconds = offsets.indices.map { offset in byVariant.map { $0[offset] } }
+            departurePlan = DeparturePlan(computed: now, lines: lines, offsets: offsets, seconds: seconds,
+                                          chosen: chosen)
+        }
+    }
+
     /// Пришёл новый now.json, пока варианты ещё выбирают (до «Поехали»):
     /// время вариантов — по нему, ярлыки — до касания панели (решение 28.10).
     /// В пути остаток ведёт `refreshTrafficDelay`, варианты не трогаем.
@@ -882,13 +958,15 @@ final class RouteService {
     /// Задержка пробками варианта: во времени по профилю часа недели (33C),
     /// когда он есть, иначе прежний прогноз по живым и файлам «обычно» (27.E).
     nonisolated static func variantDelay(points: [CLLocationCoordinate2D], travelTime: TimeInterval, now: Date,
+                                         departure: Date? = nil,
                                          live: TrafficSnapshot?, profile: TrafficProfile?,
                                          typical: [TypicalTraffic.Bucket: TrafficSnapshot]) -> TrafficForecast.Delay? {
-        if profile != nil, let ahead = TrafficTimeAhead.delay(along: points, baseTime: travelTime, departure: now,
+        let departure = departure ?? now
+        if profile != nil, let ahead = TrafficTimeAhead.delay(along: points, baseTime: travelTime, departure: departure,
                                                               now: now, live: live, profile: profile) {
             return TrafficForecast.claimable(ahead)
         }
-        return TrafficForecast.claimable(TrafficForecast.delay(along: points, baseTime: travelTime, departure: now,
+        return TrafficForecast.claimable(TrafficForecast.delay(along: points, baseTime: travelTime, departure: departure,
                                                                now: now, live: live, typical: { typical[$0] }))
     }
 
@@ -900,12 +978,15 @@ final class RouteService {
 
     /// Время варианта по модели рёбер (М1, EdgeSpeedModel), когда OSRM дал
     /// аннотации; без них — прежняя задержка поверх графа (`variantDelay`).
+    /// `departure` — выезд позже «сейчас» (М5, «Выехать в…»), по умолчанию сейчас.
     nonisolated static func variantTime(points: [CLLocationCoordinate2D], travelTime: TimeInterval,
-                                        edges: EdgeSpeedModel.Route?, now: Date,
+                                        edges: EdgeSpeedModel.Route?, now: Date, departure: Date? = nil,
+                                        matches: EdgeSpeedModel.Matches? = nil,
                                         live: TrafficSnapshot?, profile: TrafficProfile?,
                                         typical: [TypicalTraffic.Bucket: TrafficSnapshot]) -> VariantTime {
-        guard let edges, let model = modelTime(edges, now: now, live: live, profile: profile, typical: typical) else {
-            return VariantTime(delay: variantDelay(points: points, travelTime: travelTime, now: now,
+        guard let edges, let model = modelTime(edges, now: now, departure: departure, matches: matches,
+                                               live: live, profile: profile, typical: typical) else {
+            return VariantTime(delay: variantDelay(points: points, travelTime: travelTime, now: now, departure: departure,
                                                    live: live, profile: profile, typical: typical))
         }
         return VariantTime(delay: TrafficForecast.claimable(model.delay(graph: travelTime)),
@@ -915,15 +996,22 @@ final class RouteService {
     /// Модель рёбер по свежим наборам от отрезка `start`; nil — данных нет
     /// (время тогда графовое: модель без источников с ним совпадает).
     nonisolated static func modelTime(_ edges: EdgeSpeedModel.Route, start: Int = 0, rest: Double = 1, now: Date,
+                                      departure: Date? = nil, matches: EdgeSpeedModel.Matches? = nil,
                                       live: TrafficSnapshot?, profile: TrafficProfile?,
                                       typical: [TypicalTraffic.Bucket: TrafficSnapshot]) -> EdgeSpeedModel.Estimate? {
-        let sources = EdgeSpeedModel.Sources(live: live.flatMap { $0.isFresh(now: now) ? $0 : nil },
-                                             profile: profile.flatMap { $0.isFresh(now: now) ? $0 : nil },
-                                             typical: typical)
+        let sources = modelSources(now: now, live: live, profile: profile, typical: typical)
         guard sources.live != nil || sources.profile != nil || !sources.typical.isEmpty else { return nil }
-        let estimate = EdgeSpeedModel.estimate(edges, start: start, rest: rest, departure: now, now: now,
-                                               sources: sources)
+        let estimate = EdgeSpeedModel.estimate(edges, start: start, rest: rest, departure: departure ?? now, now: now,
+                                               sources: sources, matches: matches)
         return estimate.usedLive || estimate.usedReference ? estimate : nil
+    }
+
+    /// Свежие наборы для модели рёбер: устаревший — как его нет.
+    nonisolated static func modelSources(now: Date, live: TrafficSnapshot?, profile: TrafficProfile?,
+                                         typical: [TypicalTraffic.Bucket: TrafficSnapshot]) -> EdgeSpeedModel.Sources {
+        EdgeSpeedModel.Sources(live: live.flatMap { $0.isFresh(now: now) ? $0 : nil },
+                               profile: profile.flatMap { $0.isFresh(now: now) ? $0 : nil },
+                               typical: typical)
     }
 
     /// Остаток задержки сразу после выбора варианта, до первого фикса:
@@ -1268,6 +1356,8 @@ final class RouteService {
         cancelBuildWork = nil
         resetDetour()
         variants = []
+        departurePlan = nil
+        departureGeneration &+= 1
         selectedID = 0
         destinationName = ""
         destinationCoordinate = nil

@@ -69,6 +69,9 @@ nonisolated struct RemoteConfig: Codable, Equatable, Sendable {
         /// рубильник на случай, если в наборе окажется ошибка. Нет поля —
         /// включено. Камеры не трогает (правило 20): это подсказка о ряде.
         var laneOverlay: Bool?
+        /// Погода главного экрана (план 03.12, этап 3): загрузка, чип, карточка
+        /// и фраза при старте поездки. Нет поля — включено.
+        var weatherToday: Bool?
     }
 
     /// Значения сборки: то, к чему мы возвращаемся всегда, когда пульту нельзя верить.
@@ -83,6 +86,7 @@ nonisolated struct RemoteConfig: Codable, Equatable, Sendable {
     var isEtaShareEnabled: Bool { features?.etaShare ?? true }
     var isRoadWeatherEnabled: Bool { features?.roadWeather ?? true }
     var isLaneOverlayEnabled: Bool { features?.laneOverlay ?? true }
+    var isWeatherTodayEnabled: Bool { features?.weatherToday ?? true }
 
     /// Интервал опроса с зажимом в разумные границы: присланные 0 или 86400 —
     /// это не «настройка», а испорченный файл.

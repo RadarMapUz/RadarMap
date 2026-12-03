@@ -182,6 +182,21 @@ struct AlertExtrasPage: View {
             }
 
             Section {
+                Toggle("Погода на дороге", isOn: $settings.weatherToday)
+                    .onChange(of: settings.weatherToday) { _, _ in
+                        Task { await env.weatherToday.refresh() }
+                    }
+                SettingsExplainer([
+                    "На главном экране — значок и температура ближайшего города или трассы. Если сегодня гололёд, снегопад, туман, сильный ветер, ливень, пыльная буря, жара или мороз — карточка один раз в день и одна спокойная фраза при старте поездки.",
+                    "Гололёд считается по температуре дороги, осадкам и точке росы. Официальное предупреждение Узгидромета важнее расчёта и подписано его именем.",
+                ])
+            } header: {
+                Text("Погода")
+            } footer: {
+                Text("Прогноз, а не факт: о камерах приложение предупреждает всегда, с погодой или без.")
+            }
+
+            Section {
                 Toggle("Погода на перевалах", isOn: $settings.roadWeatherAlerts)
                     .onChange(of: settings.roadWeatherAlerts) { _, _ in
                         Task { await env.roadWeather.refresh() }

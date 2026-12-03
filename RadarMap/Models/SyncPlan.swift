@@ -53,7 +53,7 @@ nonisolated enum SyncPlan {
         // «отправлю позже» уходит и после поездки, с телефоном в кармане.
         case reports
         // Попутные частые: нужны тому, кто смотрит или едет.
-        case roadWeather, trafficProfile, cng, offlineRoute, etaShare
+        case roadWeather, weatherToday, trafficProfile, cng, offlineRoute, etaShare
         // Попутные редкие файлы.
         case remoteConfig, cameraDB, hotspots, speedLimits, roads, laneOverlay, offlineGraph
 
@@ -63,7 +63,7 @@ nonisolated enum SyncPlan {
         /// поездки её не будим.
         var needsAudience: Bool {
             switch self {
-            case .roadWeather, .trafficProfile, .cng, .offlineRoute, .etaShare: true
+            case .roadWeather, .weatherToday, .trafficProfile, .cng, .offlineRoute, .etaShare: true
             default: false
             }
         }

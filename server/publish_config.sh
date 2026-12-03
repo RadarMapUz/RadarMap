@@ -14,7 +14,7 @@
 #   message             {title, body, until}  — объявление на карте (until: unix-время)
 #   mobilePollInterval  180        — интервал опроса радаров, 60…3600
 #   features            {routing, mobileReports, metrics, traffic, etaShare, roadWeather,
-#                        laneOverlay, bot}
+#                        laneOverlay, weatherWarnings, bot}
 #                                  — что временно выключено (RemoteConfig.Features;
 #                                    bot — Telegram-бот: «что рядом», метан, трансляция,
 #                                    перевалы и город; отметки через бота работают всегда)
@@ -79,8 +79,9 @@ if not isinstance(features, dict):
 # laneOverlay — рубильник слоя полос (docs/lanes_overlay_contract.md, 20.8):
 # сборка, которая о нём ещё не знает, ключ просто пропустит.
 # bot — читает только Telegram-бот (bot_near.Pult): приложение ключ пропускает.
+# weatherWarnings — рубильник предупреждений Узгидромета (build_weather_alerts.py).
 unknown = set(features) - {"routing", "mobileReports", "metrics", "traffic", "etaShare",
-                           "roadWeather", "laneOverlay", "bot"}
+                           "roadWeather", "laneOverlay", "weatherWarnings", "bot"}
 if unknown:
     sys.exit(f"неизвестные features: {', '.join(sorted(unknown))}")
 for name, value in features.items():

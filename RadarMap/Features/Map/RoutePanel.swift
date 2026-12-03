@@ -94,7 +94,7 @@ struct RoutePanel: View {
                     Text(verbatim: route.etaText)
                         .font(.denseNumeral(30, .heavy))
                         .foregroundStyle(route.trafficNote == nil ? Theme.textPrimary
-                                         : Self.trafficTint(route.trafficDelay))
+                                         : Self.trafficTint(route.trafficTintDelay))
                         .lineLimit(1)
                         .contentTransition(.numericText())
                     // Подпись пробок не влезла в строку (SE, «обычно +12 мин в
@@ -161,7 +161,7 @@ struct RoutePanel: View {
     }
 
     private func trafficNoteText(_ note: String) -> some View {
-        Text(verbatim: note).foregroundStyle(Self.trafficTint(env.route.trafficDelay))
+        Text(verbatim: note).foregroundStyle(Self.trafficTint(env.route.trafficTintDelay))
     }
 
     /// Строка «Перед дальней дорогой» — видна сразу, а не в «…»: на трассе без
@@ -286,7 +286,7 @@ struct RoutePanel: View {
     /// на карте — по ней карточку и линию связывает глаз.
     private func variantChip(_ variant: RouteService.Variant, labeled: Bool, traffic: Bool) -> some View {
         let isSelected = variant.id == env.route.selectedID
-        let delay = variant.shownTrafficDelay ?? 0
+        let delay = variant.trafficTintDelay ?? 0
         let line = Self.trafficLine(variant)
         return Button {
             if let onSelectVariant {
@@ -326,7 +326,7 @@ struct RoutePanel: View {
                         .labelStyle(.titleAndIcon)
                         .font(.dense(11, .bold))
                         .foregroundStyle(isSelected ? Theme.onAccentFillSecondary
-                                         : Self.trafficTint(variant.shownTrafficDelay))
+                                         : Self.trafficTint(variant.trafficTintDelay))
                         .lineLimit(1)
                         .minimumScaleFactor(0.75)
                         .opacity(line == nil ? 0 : 1)

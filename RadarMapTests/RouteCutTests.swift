@@ -206,6 +206,17 @@ final class RouteCutTests: XCTestCase {
         XCTAssertEqual(passed.maneuver, [RouteCut.Stop(at: 0, colour: .clear)])
     }
 
+    /// «Обычно в этот час» (6.3) в окне у машины — бледным, не цветом живой пробки.
+    func testUsualPieceIsPaleInTheWindow() {
+        let window = RouteCut.Window(start: 0, end: 256)
+        let usual = RouteTraffic.Piece(level: 3, coordinates: [], from: 128, to: 192, usual: true)
+        let paint = RouteCut.paint(window: window, cut: 64, drawEnd: 256, traffic: [usual],
+                                   maneuver: nil, colours: colours)
+        XCTAssertEqual(paint.body[2], RouteCut.Stop(at: 0.5, colour: colours.usualJam))
+        XCTAssertNotEqual(colours.usualJam, colours.jam)
+        XCTAssertNotEqual(colours.usualSlow, colours.slow)
+    }
+
     func testCutPastTheWindowPaintsNothing() {
         let paint = RouteCut.paint(window: RouteCut.Window(start: 0, end: 256), cut: 300, drawEnd: 256,
                                    traffic: [], maneuver: nil, colours: colours)

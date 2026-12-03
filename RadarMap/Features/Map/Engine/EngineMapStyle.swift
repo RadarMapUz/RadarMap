@@ -529,12 +529,12 @@ nonisolated enum EngineMapStyle {
         // В окне пробки — частью краски тела (те же уровни, та же мера места).
         out.append(nearLayer(near.body, width: routeWidth(extra: 0)))
         // Пробка на нашей стороне — цветом самой линии (RouteTraffic: место и
-        // направление, как у времени в пути). Свободно — линия синяя.
+        // направление, как у времени в пути). Свободно и «нет данных» — линия
+        // синяя; «обычно в этот час» — бледнее (6.3).
         out.append([
             "id": "route-traffic", "type": "line", "source": "route-traffic",
             "layout": round,
-            "paint": ["line-color": ["match", ["get", "level"], 3, colour(RouteColors.jam),
-                                     colour(RouteColors.slow)],
+            "paint": ["line-color": RouteColors.trafficLine(daylight: daylight),
                       "line-width": routeWidth(extra: 0)],
         ])
         out.append([

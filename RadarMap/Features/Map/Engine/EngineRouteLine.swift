@@ -285,14 +285,15 @@ final class EngineRouteLine {
                 // пока новая не посчитана, — без кадров вовсе без маршрута.
                 replacing = true
                 RouteLineLog.note(tag, line == nil ? "новая линия — подготовка" : "замена линии — прежняя стоит")
-                prepare(model.route, snapshot: model.trafficSnapshot, reuse: nil,
+                prepare(model.route, snapshot: model.trafficSnapshot, usual: model.trafficUsual, reuse: nil,
                         revision: model.trafficRevision, in: view)
                 return
             }
         }
         guard !replacing else { return }
         if model.trafficRevision != trafficRevision, let index, let line {
-            prepare(model.route, snapshot: model.trafficSnapshot, reuse: (index, line, arrows),
+            prepare(model.route, snapshot: model.trafficSnapshot, usual: model.trafficUsual,
+                    reuse: (index, line, arrows),
                     revision: model.trafficRevision, in: view)
         }
         let range = EngineMapPresentation.maneuverRange(at: model.maneuverAlong, progress: model.routeProgress)
@@ -320,7 +321,7 @@ final class EngineRouteLine {
 
     /// Индекс, линия среза, стрелки и пробки — вне главного потока.
     /// - Parameter revision: ревизия пробок, по которой считаем.
-    private func prepare(_ route: [CLLocationCoordinate2D], snapshot: TrafficSnapshot?,
+    private func prepare(_ route: [CLLocationCoordinate2D], snapshot: TrafficSnapshot?, usual: TrafficSnapshot?,
                          reuse: (EngineMapPresentation.RouteIndex, RouteCut.Line, [RouteCut.Arrow])?,
                          revision: Int, in view: MLNMapView) {
         cancel()
@@ -329,7 +330,7 @@ final class EngineRouteLine {
         let token = generation
         let target = routeObject
         task = Task { [weak self, weak view] in
-            let frame = await EngineMapPresentation.prepareCut(route, reuse: reuse, traffic: snapshot)
+            let frame = await EngineMapPresentation.prepareCut(route, reuse: reuse, traffic: snapshot, usual: usual)
             guard !Task.isCancelled, let self, let view, self.generation == token else { return }
             self.task = nil
             self.reusePending = false
@@ -563,7 +564,7 @@ final class EngineRouteLine {
             var coordinates = index.slice(from: max(piece.from, start), to: piece.to)
             guard coordinates.count >= 2 else { return nil }
             let line = MLNPolylineFeature(coordinates: &coordinates, count: UInt(coordinates.count))
-            line.attributes = ["level": piece.level]
+            line.attributes = ["level": piece.level, "usual": piece.usual ? 1 : 0]
             return line
         }
         setShape(lines.isEmpty ? nil : MLNShapeCollectionFeature(shapes: lines), source: "route-traffic", in: view)

@@ -974,6 +974,11 @@ nonisolated enum AppConfig {
     /// Пробка на линии маршрута (RouteTraffic): участок короче этого не
     /// перекрашивает линию — одиночное ребро на перекрёстке мигало бы пятном.
     nonisolated static let routeTrafficMinMeters: CLLocationDistance = 40
+    /// Доля маршрута под живыми рёбрами, с которой линия красится как до 6.3
+    /// (только живые), и ниже которой — только «стоим» и бледное «обычно», а
+    /// время прибытия без цвета пробок (docs/traffic_coverage_2026-12-04.md).
+    nonisolated static let routeTrafficFullCoverage = 0.6
+    nonisolated static let routeTrafficPartialCoverage = 0.2
     /// Задержку пробками на остатке маршрута пересчитываем раз на столько
     /// метров (и на каждом новом наборе пробок), а не на каждом фиксе.
     static let routeTrafficRecomputeMeters: CLLocationDistance = 300

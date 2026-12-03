@@ -50,7 +50,8 @@ nonisolated enum EngineMapPresentation {
         let index: RouteIndex
         let line: RouteCut.Line
         let arrows: [RouteCut.Arrow]
-        /// Пробки на линии (RouteTraffic): пусто — данных нет или свободно.
+        /// Пробки на линии (RouteTraffic, правило покрытия 6.3): пусто —
+        /// данных нет или свободно.
         let traffic: [RouteTraffic.Piece]
     }
 
@@ -58,16 +59,16 @@ nonisolated enum EngineMapPresentation {
     /// пересчитываются только пробки.
     @concurrent static func prepareCut(_ coordinates: [CLLocationCoordinate2D],
                                        reuse: (RouteIndex, RouteCut.Line, [RouteCut.Arrow])? = nil,
-                                       traffic: TrafficSnapshot? = nil) async -> CutFrame {
+                                       traffic: TrafficSnapshot? = nil,
+                                       usual: TrafficSnapshot? = nil) async -> CutFrame {
         let log = OSLog(subsystem: "uz.radarmap", category: "MapPerformance")
         os_signpost(.begin, log: log, name: "Route preparation")
         defer { os_signpost(.end, log: log, name: "Route preparation") }
         let index = reuse?.0 ?? RouteIndex(coordinates)
         let line = reuse?.1 ?? RouteCut.Line(coordinates)
         let arrows = reuse?.2 ?? RouteCut.arrows(line)
-        let pieces = traffic.map {
-            RouteTraffic.pieces(along: coordinates, snapshot: $0, cumulative: line.cumulative)
-        } ?? []
+        let pieces = RouteTraffic.linePieces(along: coordinates, live: traffic, usual: usual,
+                                             cumulative: line.cumulative).pieces
         return CutFrame(index: index, line: line, arrows: arrows, traffic: pieces)
     }
 

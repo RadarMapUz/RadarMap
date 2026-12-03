@@ -49,6 +49,12 @@ final class TrafficService {
     private(set) var cityScore: TrafficCityScore.Score?
     /// Рёбра «обычно в это время» от TrafficProfileService (`setUsual`).
     @ObservationIgnored private var usual: [TrafficProfile.UsualEdge] = []
+    /// Те же рёбра с сеткой поиска — бледный цвет линии маршрута там, где
+    /// живых данных нет (RouteTraffic, 6.3). nil — набора нет.
+    private(set) var usualSnapshot: TrafficSnapshot?
+    /// Растёт с каждым `usualSnapshot`: карта пересчитывает пробки своей линии.
+    private(set) var usualRevision = 0
+    @ObservationIgnored private var usualGeneration = 0
     @ObservationIgnored private var linesGeneration = 0
 
     @ObservationIgnored private var probes = TrafficProbes()
@@ -264,6 +270,29 @@ final class TrafficService {
         guard edges != usual else { return }
         usual = edges
         rebuildLines()
+        rebuildUsualSnapshot()
+    }
+
+    private func rebuildUsualSnapshot() {
+        usualGeneration &+= 1
+        let generation = usualGeneration
+        let edges = usual
+        guard !edges.isEmpty else {
+            if usualSnapshot != nil { usualSnapshot = nil; usualRevision &+= 1 }
+            return
+        }
+        Task {
+            let built = await Self.searchable(usual: edges)
+            guard generation == usualGeneration else { return }
+            usualSnapshot = built
+            usualRevision &+= 1
+        }
+    }
+
+    @concurrent
+    private static func searchable(usual: [TrafficProfile.UsualEdge]) async -> TrafficSnapshot {
+        TrafficSnapshot(generated: Date(), edges: TrafficLines.edges(usual: usual),
+                        cellDegrees: TrafficProfile.cellDegrees, linked: false)
     }
 
     /// Линии карты из живых рёбер и «обычно» — вне главного потока. Живое
@@ -318,6 +347,7 @@ final class TrafficService {
     /// Сервер и профиль показ не перебивают.
     func seedFixture(live: [TrafficEdge], usual: [TrafficProfile.UsualEdge]) {
         self.usual = usual
+        rebuildUsualSnapshot()
         demoPinned = true
         apply(TrafficSnapshot(generated: Date(), edges: live))
         Log.network.info("пробки: показ из фикстуры, живых \(live.count, privacy: .public), обычно \(usual.count, privacy: .public)")

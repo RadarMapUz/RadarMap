@@ -208,9 +208,7 @@ final class EngineDriveAsphalt {
             ("route-maneuver", colour(RouteColors.maneuver)),
             ("route-core", NSExpression(forConstantValue: UIColor.white.withAlphaComponent(
                 daylight ? RouteColors.coreAlpha.day : RouteColors.coreAlpha.night))),
-            ("route-traffic", NSExpression(mglJSONObject: [
-                "match", ["get", "level"], 3, RouteColors.pick(RouteColors.jam, daylight: daylight),
-                RouteColors.pick(RouteColors.slow, daylight: daylight)])),
+            ("route-traffic", NSExpression(mglJSONObject: RouteColors.trafficLine(daylight: daylight))),
         ]
         for (id, value) in lines {
             (style.layer(withIdentifier: id) as? MLNLineStyleLayer)?.lineColor = value

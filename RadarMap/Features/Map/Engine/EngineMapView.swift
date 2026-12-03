@@ -153,6 +153,9 @@ struct EngineMapView: UIViewRepresentable {
     /// Тот же набор пробок с сеткой поиска — для цвета САМОЙ линии маршрута
     /// (RouteTraffic, 25.D). nil — линия одного цвета (Theme.route).
     var trafficSnapshot: TrafficSnapshot?
+    /// «Обычно в этот час» с сеткой поиска — бледный цвет линии там, где
+    /// живых данных нет (RouteTraffic, 6.3). Его смена входит в `trafficRevision`.
+    var trafficUsual: TrafficSnapshot? = nil
     /// Язык подписей новой карты («ru» / «uz»). Меняется только с языком
     /// приложения, а тот применяется после перезапуска — перезагрузка стиля
     /// ради него не нужна.

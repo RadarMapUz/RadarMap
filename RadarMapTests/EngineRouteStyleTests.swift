@@ -84,6 +84,10 @@ struct EngineRouteStyleTests {
         #expect(text.contains(RouteColors.pick(RouteColors.jam, daylight: daylight)))
         #expect(text.contains(RouteColors.pick(RouteColors.slow, daylight: daylight)))
         #expect(!text.contains(RouteColors.pick(RouteColors.free, daylight: daylight)))
+        // «Обычно в этот час» (6.3) — бледнее, своим цветом, и тоже не «свободно».
+        #expect(text.contains(RouteColors.pick(RouteColors.usualJam, daylight: daylight)))
+        #expect(text.contains(RouteColors.pick(RouteColors.usualSlow, daylight: daylight)))
+        #expect(!text.contains(RouteColors.pick(TrafficPalette.usual(RouteColors.free), daylight: daylight)))
     }
 
     @Test("Стрелки — точками на линии, вне раскладки; позади среза скрыты фильтром")

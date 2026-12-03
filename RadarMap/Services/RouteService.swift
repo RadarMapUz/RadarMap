@@ -78,6 +78,9 @@ final class RouteService {
         /// «обычно». По ней подпись решает, «из-за пробок» это или «обычно в
         /// это время» (решение 28.10).
         var trafficLiveDelay: TimeInterval?
+        /// Доля пути под измеренными рёбрами свежего now.json
+        /// (TrafficForecast.Delay.liveMeasuredShare); nil — пробки не считались.
+        var trafficLiveCoverage: Double? = nil
         /// Личный темп (33E) для класса дороги варианта: показанное время —
         /// время графа × темп + пробки (решение 28.10: одно время везде —
         /// крупная цифра, флажок, остаток, машина, «Поделиться прибытием»).
@@ -124,6 +127,11 @@ final class RouteService {
                 return trafficDelay
             }
             return mine.jamSeconds
+        }
+        /// Задержка для ЦВЕТА времени (6.3, Е.4): при покрытии пути живыми
+        /// данными ниже порога цвета нет — «обычно» там по догадке модели.
+        var trafficTintDelay: TimeInterval? {
+            RouteTraffic.tintsTime(liveCoverage: trafficLiveCoverage) ? shownTrafficDelay : nil
         }
         /// «+12 мин из-за пробок» / «без пробок»; nil — данных нет. У своей
         /// дороги «без пробок» не говорим: в её «обычно» пробки этого часа есть.
@@ -518,6 +526,8 @@ final class RouteService {
     var etaText: String { selected?.etaText ?? "" }
     var trafficNote: String? { selected?.trafficNote }
     var trafficDelay: TimeInterval? { selected?.shownTrafficDelay }
+    /// Задержка для цвета времени выбранного варианта (Variant.trafficTintDelay).
+    var trafficTintDelay: TimeInterval? { selected?.trafficTintDelay }
 
     // MARK: - Индекс камер маршрута
 
@@ -849,10 +859,12 @@ final class RouteService {
                 if variants[index].paceShare != times[index].paceShare { variants[index].paceShare = times[index].paceShare }
                 guard forecast?.seconds != variants[index].trafficDelay
                         || forecast?.source != variants[index].trafficSource
-                        || forecast?.liveSeconds != variants[index].trafficLiveDelay else { continue }
+                        || forecast?.liveSeconds != variants[index].trafficLiveDelay
+                        || forecast?.liveMeasuredShare != variants[index].trafficLiveCoverage else { continue }
                 variants[index].trafficDelay = forecast?.seconds
                 variants[index].trafficSource = forecast?.source
                 variants[index].trafficLiveDelay = forecast?.liveSeconds
+                variants[index].trafficLiveCoverage = forecast?.liveMeasuredShare
             }
             // Касание могло случиться, пока считали, — проверяем снова.
             // Поехали или тронулись — выбранный вариант остаётся (план 29.11, М5).
@@ -2929,6 +2941,7 @@ final class RouteService {
                            trafficDelay: trafficForecasts[index].delay?.seconds,
                            trafficSource: trafficForecasts[index].delay?.source,
                            trafficLiveDelay: trafficForecasts[index].delay?.liveSeconds,
+                           trafficLiveCoverage: trafficForecasts[index].delay?.liveMeasuredShare,
                            paceFactor: paceFactor?(PersonalPace.roadClass(distance: variant.distance,
                                                                           travelTime: variant.travelTime)) ?? 1,
                            cameraSpots: variantSpots[index],

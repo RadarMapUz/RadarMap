@@ -577,7 +577,7 @@ extension CarPlaySceneDelegate {
         let now = Date()
         let arrival = variant.id == env.route.selectedID ? env.route.arrival : nil
         let target = arrival ?? ArrivalClock.rounded(ArrivalClock.raw(now: now, remaining: variant.shownTime))
-        let tone = CarPlayTripPreview.timeColor(trafficDelay: variant.shownTrafficDelay)
+        let tone = CarPlayTripPreview.timeColor(trafficDelay: variant.trafficTintDelay)
         // Та же минута, путь и цвет — не слать: каждая отправка перерисовывает
         // карточку на головном устройстве.
         let key = "\(variant.id)|\(target.timeIntervalSince1970)|\(Int(variant.distance))|\(tone)"

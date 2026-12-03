@@ -822,6 +822,18 @@ nonisolated enum RouteColors {
     static var free: Pair { TrafficPalette.active.free }
     static var slow: Pair { TrafficPalette.active.slow }
     static var jam: Pair { TrafficPalette.active.jam }
+    /// «Обычно в этот час» на линии (6.3) — тот же бледный цвет, что у
+    /// «обычно» на улицах.
+    static var usualSlow: Pair { TrafficPalette.usual(slow) }
+    static var usualJam: Pair { TrafficPalette.usual(jam) }
+
+    /// Цвет куска пробок на линии по признакам `level` (2/3) и `usual` (1 —
+    /// «обычно»). «Свободно» здесь нет: свободно и «нет данных» — линия синяя.
+    static func trafficLine(daylight: Bool) -> [Any] {
+        ["case", ["==", ["get", "usual"], 1],
+         ["match", ["get", "level"], 3, pick(usualJam, daylight: daylight), pick(usualSlow, daylight: daylight)],
+         ["match", ["get", "level"], 3, pick(jam, daylight: daylight), pick(slow, daylight: daylight)]]
+    }
     /// Другие варианты маршрута при выборе (27.D): тот же синий род, но
     /// бледнее и без насыщенности — выбранный остаётся главным предметом
     /// карты, а другой вариант всё равно читается на асфальте любого класса

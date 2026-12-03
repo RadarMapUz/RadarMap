@@ -648,6 +648,7 @@ final class EngineDriveRibbon {
                                          chunk: chunk, chunkUntil: chunkUntil) {
                 let shape = polygon(piece.ring, kind: "traffic", piece: piece, version: entry.version)
                 shape.attributes["level"] = jam.level
+                shape.attributes["usual"] = jam.usual ? 1 : 0
                 shapes.append(shape)
             }
         }
@@ -859,9 +860,7 @@ final class EngineDriveRibbon {
         paintedRouteDaylight = routeDaylight
         let ribbon = Drive3D.ribbon(daylight: daylight)
         let fill = NSExpression(forConstantValue: Theme.rgb(ribbon.fill))
-        let traffic = NSExpression(mglJSONObject: [
-            "match", ["get", "level"], 3, RouteColors.pick(RouteColors.jam, daylight: daylight),
-            RouteColors.pick(RouteColors.slow, daylight: daylight)])
+        let traffic = NSExpression(mglJSONObject: RouteColors.trafficLine(daylight: daylight))
         // Кант — 0,5–1,2 точки, проступает с 15,5-го (у горизонта два канта в
         // жилу не сливаются); ночью — еле заметный.
         let edgeOpacity = NSExpression(mglJSONObject: ["interpolate", ["linear"], ["zoom"],

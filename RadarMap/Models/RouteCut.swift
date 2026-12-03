@@ -215,7 +215,7 @@ nonisolated enum RouteCut {
 
     /// Цвета линии темы — те же числа RouteColors, что у остатка линии.
     struct Colours: Equatable, Sendable {
-        var casing, body, slow, jam, maneuver, core: Colour
+        var casing, body, slow, jam, usualSlow, usualJam, maneuver, core: Colour
 
         /// - Parameter lightCasing: светлая кайма машины (Р4, CarMapStyle.routeCasing).
         init(daylight: Bool, lightCasing: Bool = false) {
@@ -224,6 +224,8 @@ nonisolated enum RouteCut {
             body = pick(RouteColors.body)
             slow = pick(RouteColors.slow)
             jam = pick(RouteColors.jam)
+            usualSlow = pick(RouteColors.usualSlow)
+            usualJam = pick(RouteColors.usualJam)
             maneuver = Colour(hex: daylight ? RouteColors.maneuver.day : RouteColors.maneuver.night)
             core = Colour(r: 255, g: 255, b: 255,
                           a: daylight ? RouteColors.coreAlpha.day : RouteColors.coreAlpha.night)
@@ -279,7 +281,9 @@ nonisolated enum RouteCut {
             let lo = max(piece.from, cursor)
             if lo > cursor { body.append((cursor, lo, colours.body)) }
             let hi = min(piece.to, to)
-            if hi > lo { body.append((lo, hi, piece.level >= 3 ? colours.jam : colours.slow)) }
+            let colour = piece.usual ? (piece.level >= 3 ? colours.usualJam : colours.usualSlow)
+                : (piece.level >= 3 ? colours.jam : colours.slow)
+            if hi > lo { body.append((lo, hi, colour)) }
             cursor = max(cursor, hi)
         }
         if cursor < to { body.append((cursor, to, colours.body)) }

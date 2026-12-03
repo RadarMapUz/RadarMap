@@ -727,6 +727,34 @@ final class PerformanceBudgetTests: XCTestCase {
         XCTAssertLessThan(total, .milliseconds(500), "пробки на линии деградировали: \(total)")
     }
 
+    /// Линия по правилу покрытия (6.3): малое покрытие живыми спрашивает ещё и
+    /// «обычно» на каждом шаге — тот же порядок величины, что без него.
+    func testRouteTrafficCoverageBudget() {
+        let route = (0..<3_000).map { i in
+            CLLocationCoordinate2D(latitude: 41.25 + Double(i) * 0.00009,
+                                   longitude: 69.20 + Double(i % 200) * 0.00002)
+        }
+        let live = TrafficSnapshot(generated: Date(), edges: (0..<100).map { i -> TrafficEdge in
+            let a = route[(i * 29) % (route.count - 1)], b = route[(i * 29) % (route.count - 1) + 1]
+            return TrafficEdge(a: a, b: b, level: 1 + i % 3, kmh: 15, modelKmh: 50)
+        })
+        let usual = TrafficSnapshot(generated: Date(), edges: (0..<20_000).map { i -> TrafficEdge in
+            let k = i % (route.count - 1)
+            let shift = Double(i / (route.count - 1)) * 0.001
+            let a = route[k], b = route[k + 1]
+            return TrafficEdge(a: CLLocationCoordinate2D(latitude: a.latitude, longitude: a.longitude + shift),
+                               b: CLLocationCoordinate2D(latitude: b.latitude, longitude: b.longitude + shift),
+                               level: 2 + i % 2, kmh: 15, modelKmh: 50, source: .usual)
+        }, cellDegrees: TrafficProfile.cellDegrees, linked: false)
+        let clock = ContinuousClock()
+        let start = clock.now
+        var pieces = 0
+        for _ in 0..<5 { pieces += RouteTraffic.linePieces(along: route, live: live, usual: usual).pieces.count }
+        let total = clock.now - start
+        XCTAssertGreaterThan(pieces, 0)
+        XCTAssertLessThan(total, .milliseconds(800), "пробки на линии по покрытию деградировали: \(total)")
+    }
+
     /// «Впереди пробка» (JamAhead): раз в 10 с всю поездку, на главном потоке.
     /// Индекс узлов строится один раз на снимок, а сам поиск идёт по цепочке
     /// от своего ребра — не перебором всех рёбер города.

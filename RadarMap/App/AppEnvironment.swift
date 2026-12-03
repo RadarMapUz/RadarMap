@@ -1044,7 +1044,7 @@ final class AppEnvironment {
             let speaks = self?.speaksGuidance() != false
             self?.endGuidanceYield(.arrived)
             guard settings.voiceEnabled, speaks else { return }
-            alerts?.speak(String(localized: "Вы прибыли"))
+            alerts?.speak(ArrivalDoor.phrase(route?.lastArrival?.doorSide))
         }
         route.onCleared = { [weak self] in self?.endGuidanceYield(.routeCleared) }
         route.onQuietReplace = { [weak self] previous in

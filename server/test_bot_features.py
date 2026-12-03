@@ -600,13 +600,23 @@ class PerevalTest(Stand):
     def test_status_text_and_buttons(self):
         self.hazard()
         reply = self.text("/pereval")
-        self.assertEqual(reply["text"], "⛰ Перевалы:\nПеревал Камчик: гололёд, туман до 15:00, −4 °C\n"
+        self.assertEqual(reply["text"], "⛰ Перевалы:\nПеревал Камчик: 🧊 гололёд, 🌫 туман до 15:00, −4 °C\n"
                                         "Перевал Тахтакарача: сейчас спокойно, 5 °C")
         self.assertEqual(self.buttons(reply), ["ps:kamchik", "ps:takhtakaracha"])
         uz = self.text("/pereval", user=OTHER, lang="uz")["text"]
-        self.assertIn("Qamchiq dovoni: 15:00 gacha yaxmalak, tuman, −4 °C", uz)
+        self.assertIn("Qamchiq dovoni: 15:00 gacha 🧊 yaxmalak, 🌫 tuman, −4 °C", uz)
         self.write_weather([pass_point("k1", "kamchik", ("fog",))], generated=NOW - 3 * 3600)
         self.assertIn("свежих данных нет", self.text("/pereval")["text"])
+
+    def test_every_hazard_has_an_icon_and_both_names(self):
+        """Значок в каждой строке /pereval: у каждого вида явления — свой и названия ru/uz."""
+        for kind in bot_near.HAZARD_ORDER:
+            self.assertTrue(bot_texts.HAZARD_ICONS.get(kind), kind)
+            for lang in ("ru", "uz"):
+                self.assertTrue(bot_texts.HAZARD_NAMES[lang].get(kind), (lang, kind))
+        self.write_weather([pass_point("k1", "kamchik", ("dust", "rain_heavy", "storm"), until=NOW + 3600, t=30)])
+        self.assertIn("Перевал Камчик: ⛈ гроза, 🌪 пыльная буря, 🌧 ливень до 14:00, 30 °C",
+                      self.text("/pereval")["text"])
 
     def test_subscription_alerts_on_appear_and_on_clear_once(self):
         self.assertEqual(self.tap("ps:kamchik")["text"],
@@ -620,8 +630,8 @@ class PerevalTest(Stand):
         self.assertEqual(pusher.pass_step(NOW), 0, "первое наблюдение — только запомнить")
         self.hazard()
         self.assertEqual(pusher.pass_step(NOW + 300), 2, "обоим подписчикам, каждому на своём языке")
-        self.assertEqual(outbox(), ["⚠️ Перевал Камчик: гололёд, туман до 15:00, −4 °C. Осторожно на подъёме.",
-                                    "⚠️ Qamchiq dovoni: 15:00 gacha yaxmalak, tuman, −4 °C. "
+        self.assertEqual(outbox(), ["⚠️ Перевал Камчик: 🧊 гололёд, 🌫 туман до 15:00, −4 °C. Осторожно на подъёме.",
+                                    "⚠️ Qamchiq dovoni: 15:00 gacha 🧊 yaxmalak, 🌫 tuman, −4 °C. "
                                     "Koʻtarilishda ehtiyot boʻling."])
         self.assertEqual(pusher.pass_step(NOW + 600), 0, "та же опасность — молчим")
         self.calm()

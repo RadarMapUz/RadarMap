@@ -1003,4 +1003,29 @@ final class PerformanceBudgetTests: XCTestCase {
         // фикс, и то лишь пока машина вне линии. Потолок — с запасом на CI.
         XCTAssertLessThan(total, .seconds(0.5), "проверка перехода дорожает: \(total)")
     }
+
+    /// Допуск вариантов маршрута (М3) — раз на построение: четыре варианта
+    /// по 2000 точек (~20 км), три сравниваются с лучшим, потом фронт.
+    func testAlternativeFilterBudget() {
+        let lonMeters = 111_320 * cos(41.30 * .pi / 180)
+        let candidates = (0..<4).map { k in
+            AlternativeFilter.Candidate(path: (0..<2000).map { i in
+                let north = k == 0 ? 0 : Double(k) * 400 * sin(Double(i) / 300)
+                return CLLocationCoordinate2D(latitude: 41.30 + north / 111_320,
+                                              longitude: 69.20 + Double(i) * 10 / lonMeters)
+            }, travelTime: 1500 + Double(k) * 30, hardManeuvers: 4 - k, cameras: k)
+        }
+        let clock = ContinuousClock()
+        var runs: [Duration] = []
+        var outcome: AlternativeFilter.Outcome?
+        for _ in 0..<9 {
+            let start = clock.now
+            outcome = AlternativeFilter.filter(candidates)
+            runs.append(clock.now - start)
+        }
+        XCTAssertEqual(outcome?.kept.first, 0, "лучший по времени остаётся")
+        // Медиана: ~3,9 мс в отладочной сборке на маке (−Onone), ~0,1 мс в релизе.
+        let median = runs.sorted()[runs.count / 2]
+        XCTAssertLessThan(median, .milliseconds(5), "допуск вариантов дорожает: \(median)")
+    }
 }

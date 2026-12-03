@@ -123,7 +123,9 @@ nonisolated enum RouteChoice {
 
     // MARK: - Решение
 
-    static func decide(_ inputs: [Input], history: History?) -> Verdict {
+    /// `familiarity` — уже посчитанная знакомость тех же путей (AlternativeFilter
+    /// считал её для фронта); nil или не той длины — считаем здесь.
+    static func decide(_ inputs: [Input], history: History?, familiarity known: [Familiarity]? = nil) -> Verdict {
         guard inputs.count > 1 else {
             // Один вариант — выбирать не из чего, но о перекрытии сказать надо.
             return Verdict(assessments: inputs.map { input in
@@ -138,10 +140,8 @@ nonisolated enum RouteChoice {
         var result = inputs.map { Assessment(hardManeuvers: $0.hardManeuvers, closures: $0.closures) }
 
         if let history {
-            let lines = history.commuteLines.filter { $0.trips > 0 && $0.line.count >= 2 }
-            let familiarity = familiarity(of: inputs.map(\.path),
-                                          tracks: history.tracks + lines.map(flatTrack),
-                                          weights: history.tracks.map { _ in 1 } + lines.map(\.trips))
+            let familiarity = known.flatMap { $0.count == inputs.count ? $0 : nil }
+                ?? familiarity(of: inputs.map(\.path), history: history)
             for index in inputs.indices {
                 result[index].familiarShare = familiarity[index].share
                 result[index].familiarTrips = familiarity[index].trips
@@ -364,6 +364,13 @@ nonisolated enum RouteChoice {
     struct Familiarity: Equatable, Sendable {
         var share: Double
         var trips: Int
+    }
+
+    /// Знакомость путей по всей истории: треки и линии своего пути весом в поездки.
+    static func familiarity(of paths: [[CLLocationCoordinate2D]], history: History) -> [Familiarity] {
+        let lines = history.commuteLines.filter { $0.trips > 0 && $0.line.count >= 2 }
+        return familiarity(of: paths, tracks: history.tracks + lines.map(flatTrack),
+                           weights: history.tracks.map { _ in 1 } + lines.map(\.trips))
     }
 
     /// Насколько каждый путь совпадает с прошлыми треками.

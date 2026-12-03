@@ -943,12 +943,22 @@ final class MobileCameraService {
         // «Отправлю позже» говорим, только если отметка ДЕЙСТВИТЕЛЬНО легла в
         // очередь. Отказ сервера туда не кладётся — обещать доставку было бы
         // враньём, а водитель на него рассчитывает и второй раз не отметит.
-        if case .failed(let why) = result, why.isWorthRetrying,
-           pending.contains(where: { $0.at == touchedAt }) { return .queued(why) }
+        let queued = pending.contains(where: { $0.at == touchedAt })
+        if kind == .tripod || kind == .radar, queued || !result.isFailure {
+            onTripodSeen?(coordinate, touchedAt)
+        }
+        if case .failed(let why) = result, why.isWorthRetrying, queued { return .queued(why) }
         // Считаем только дошедшую отметку: отказ — не отметка. Из очереди её
         // посчитает flushPending, когда дойдёт.
         if result == .created || result == .confirmed { onReportSent?() }
         return .sent(result)
+    }
+
+    /// Водитель сам видел треногу (отметил или ответил «стоит») — своя память
+    /// мест (TripodMemoryStore).
+    @ObservationIgnored var onTripodSeen: ((CLLocationCoordinate2D, Date) -> Void)? {
+        didSet { Wiring.assertSingleAssignment(previous: oldValue, current: onTripodSeen,
+                                               "MobileCameraService.onTripodSeen") }
     }
 
     @ObservationIgnored private var isReporting = false
@@ -1117,6 +1127,9 @@ final class MobileCameraService {
         pendingConfirm = nil
         pendingConfirmAt = nil
         guard let stillThere else { return }
+        if stillThere, camera.kind == .tripod || camera.kind == .mobileRadar {
+            onTripodSeen?(camera.coordinate, passedAt)
+        }
         // origin="pass" — голос после реального проезда: сервер хранит пометку,
         // модератор в админке отличает его от тапа в карточке с дивана.
         Task { await vote(cameraID: camera.id, stillThere: stillThere, origin: "pass",

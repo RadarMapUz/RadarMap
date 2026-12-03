@@ -3,41 +3,36 @@
 //  RadarMap
 //
 //  Значок камеры в приложении — стиль A «Монета» (29.C): глиф и основа из
-//  Shared/CameraGlyph, цвета типа из Theme. Любое место, где показывается
-//  тип камеры (HUD, оповещение, карточка, списки, онбординг, CarPlay, растры
-//  движка), берёт значок отсюда — до 29.C каждый экран рисовал свой круг с
-//  SF Symbol, и рядом стояли значки разного рода.
+//  Shared/CameraGlyph, цвета — по правилам варианта C (CameraEmblem, 93).
+//  Любое место, где показывается тип камеры (HUD, оповещение, карточка,
+//  списки, онбординг, CarPlay, растры движка), берёт значок отсюда — до 29.C
+//  каждый экран рисовал свой круг с SF Symbol, и рядом стояли значки разного
+//  рода.
 //
 
 import SwiftUI
 import UIKit
 
 extension CameraType {
-    /// Значок типа: все камеры — один (29.C2, владелец 26.10: «все камеры —
-    /// одна иконка, они вроде все радары»); тип остаётся словом.
+    /// Значок типа: стационарные камеры — один (29.C2, владелец 26.10: «все
+    /// камеры — одна иконка»); тренога и передвижной радар — свои глифы на
+    /// янтарном ромбе (90 на карте, 93 везде: «только треногу по-другому
+    /// нужно отмечать»). Тип остаётся словом.
     nonisolated var glyph: CameraGlyph {
         switch self {
-        case .stationaryCamera, .stationaryRadar, .intelligentRadar, .mobileRadar, .tripod:
+        case .stationaryCamera, .stationaryRadar, .intelligentRadar:
             return .camera
-        case .dpsPost:  return .post
-        case .accident: return .accident
-        case .other:    return .other
-        }
-    }
-
-    /// Значок типа НА КАРТЕ (90, вариант C «Точка», владелец 13.11): тренога и
-    /// передвижной радар — свои глифы на янтарном ромбе, остальное — как
-    /// `glyph`. Вне карты (HUD, оповещение, CarPlay-баннер) пока `glyph`.
-    nonisolated var mapGlyph: CameraGlyph {
-        switch self {
         case .tripod:      return .tripod
         case .mobileRadar: return .mobileRadar
-        default:           return glyph
+        case .dpsPost:     return .post
+        case .accident:    return .accident
+        case .other:       return .other
         }
     }
 }
 
-/// Значок камеры: красный круг камеры (у поста и ДТП — свои), белый кант, глиф.
+/// Значок камеры по правилам C: стационарная — графит, тренога и передвижной
+/// радар — янтарный ромб, пост и ДТП — свои; `alert` — красный значок тревоги.
 struct CameraIcon: View, Equatable {
     let kind: CameraType
     let side: CGFloat
@@ -45,9 +40,13 @@ struct CameraIcon: View, Equatable {
     var shadow = false
     /// Неподтверждённая отметка водителей — пунктирный кант.
     var dashedRim = false
+    /// Идёт оповещение об этой камере.
+    var alert = false
 
     var body: some View {
-        CameraCoinView(glyph: kind.glyph, fill: kind.tint, ink: kind.glyphTint,
+        CameraCoinView(glyph: kind.glyph,
+                       fill: alert ? kind.alertTint : kind.tint,
+                       ink: alert ? kind.alertGlyphTint : kind.glyphTint,
                        side: side, shadow: shadow, dashedRim: dashedRim)
     }
 }
@@ -81,17 +80,19 @@ struct SymbolIcon: View {
 /// `CameraIcon`, другим холстом.
 enum CameraIconArt {
 
-    /// Значок стороной `side`, с полем `pad` вокруг круга (под тень).
+    /// Значок стороной `side`, с полем `pad` вокруг круга (под тень); ромб
+    /// отметки водителей получает ещё своё поле (`CameraCoin.overflow`).
     /// `fill`/`ink` nil — цвета самого значка (`CameraGlyph.fillRGB`/`inkRGB`).
     nonisolated static func image(_ glyph: CameraGlyph, side: CGFloat, fill: UInt32? = nil, ink: UInt32? = nil,
                                   rim: UInt32 = 0xFFFFFF, shadow: Bool, pad: CGFloat = 0,
                                   scale: CGFloat = 0) -> UIImage {
         let format = UIGraphicsImageRendererFormat.preferred()
         if scale > 0 { format.scale = scale }
-        let full = side + 2 * pad
+        let room = pad + CameraCoin.overflow(glyph, side: side)
+        let full = side + 2 * room
         return UIGraphicsImageRenderer(size: CGSize(width: full, height: full), format: format).image { context in
             CameraCoin.draw(glyph, in: context.cgContext,
-                            disc: CGRect(x: pad, y: pad, width: side, height: side),
+                            disc: CGRect(x: room, y: room, width: side, height: side),
                             fill: Theme.rgb(fill ?? glyph.fillRGB).cgColor,
                             ink: Theme.rgb(ink ?? glyph.inkRGB).cgColor,
                             rim: Theme.rgb(rim).cgColor, shadow: shadow)

@@ -133,21 +133,21 @@ struct SpeedHUDView: View {
         .frame(width: 74)
     }
 
-    /// Цвет значка по БЛИЗОСТИ, а не по типу камеры. Красный кружок при камере в
-    /// десяти километрах читается как тревога, хотя ехать до неё двадцать минут:
-    /// далеко — спокойный серый, на подходе — приглушённый цвет типа, в зоне
-    /// оповещения — полный цвет со свечением.
-    /// Значок поверх `proximityTint`: на цвете типа — его glyphTint (тёмный на
-    /// светлом радаре), на сером «далеко» — контрастный фону темы.
+    /// Цвет значка по БЛИЗОСТИ и правилам C (93). Красный — только в зоне
+    /// оповещения (`alertTint`), на подходе — облик типа (графит камеры,
+    /// янтарный ромб треноги), далеко — спокойный серый: красный кружок при
+    /// камере в десяти километрах читается как тревога, хотя ехать до неё
+    /// двадцать минут. Форму (ромб у отметки водителей) держит глиф.
     /// Одно правило цвета на HUD и на чип камеры в навигации: камера не может
     /// быть «далёкой» в одном месте экрана и «тревожной» в другом.
     static func proximityGlyph(_ distance: Double, _ camera: Camera, radius: Double) -> Color {
-        distance <= radius * 3 ? camera.kind.glyphTint : Theme.background
+        if distance <= radius { return camera.kind.alertGlyphTint }
+        return distance <= radius * 3 ? camera.kind.glyphTint : Theme.background
     }
 
     static func proximityTint(_ distance: Double, _ camera: Camera, radius: Double) -> Color {
-        if distance <= radius { return camera.kind.tint }
-        if distance <= radius * 3 { return camera.kind.tint.opacity(0.5) }
+        if distance <= radius { return camera.kind.alertTint }
+        if distance <= radius * 3 { return camera.kind.tint }
         return Theme.textTertiary
     }
 

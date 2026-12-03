@@ -198,6 +198,9 @@ struct EngineMapView: UIViewRepresentable {
     var hotspots: [CLLocationCoordinate2D] = []
     /// Подпись зоны того же индекса: «чаще вечером» (82); пусто — без подписи.
     var hotspotLabels: [String] = []
+    /// Серые ромбы мест треног (план 03.12, этап 4): рисуются всегда, в движении
+    /// и на горячем телефоне тоже — скрываются только круг зоны и подпись.
+    var tripodPlaces: [TripodPlace] = []
     /// Перенести центр в точку (счётчик, как у остальных команд): нужно
     /// крестику постановки камеры, который встаёт на точку долгого тапа.
     var centerCommand: Int = 0
@@ -212,6 +215,8 @@ struct EngineMapView: UIViewRepresentable {
     var onSelectCamera: (Camera) -> Void = { _ in }
     /// Касание линии пробок (33H): лист «Пробка · 2,4 км · 12 км/ч · +7 мин».
     var onSelectTraffic: (TrafficTap) -> Void = { _ in }
+    /// Касание серого ромба места треноги.
+    var onSelectTripodPlace: (TripodPlace) -> Void = { _ in }
     /// Долгий тап по карте — координата под пальцем.
     var onLongPress: (CLLocationCoordinate2D) -> Void = { _ in }
     /// Видимая область после каждого движения карты — для крестика
@@ -824,6 +829,7 @@ struct EngineMapView: UIViewRepresentable {
                 CameraMarkerLook.rasters(glyph).map { CameraMarkerLook.imageBase(glyph) + $0.suffix }
             }
                 + [CameraMarkerLook.ghostBadge, CameraMarkerLook.ownBadge]
+                + CameraMarkerLook.placeRasters.map { CameraMarkerLook.placeImageBase + $0.suffix }
         }
 
         private func installCameraIcons(in style: MLNStyle) {
@@ -845,6 +851,10 @@ struct EngineMapView: UIViewRepresentable {
             }
             style.setImage(Self.badgeIcon(fill: MapIconColors.ghost, text: "?"), forName: CameraMarkerLook.ghostBadge)
             style.setImage(Self.badgeIcon(fill: MapIconColors.success, text: nil), forName: CameraMarkerLook.ownBadge)
+            for look in CameraMarkerLook.placeRasters {
+                style.setImage(CameraIconArt.marker(.tripod, look: look),
+                               forName: CameraMarkerLook.placeImageBase + look.suffix)
+            }
             // Светофор — минималистично (владелец, 12.10: «красиво, по-другому,
             // задевает камеры»): маленькая графитовая капсула с тремя светлыми
             // точками, без красно-жёлто-зелёных огней — фазу тайл всё равно не
@@ -1017,6 +1027,7 @@ struct EngineMapView: UIViewRepresentable {
             // пропадали, пока что-то в них не менялось).
             lastMarksKey = []
             lastHotspotsKey = -1
+            lastTripodPlacesKey = -1
             shownCameraLabel = nil
             cameraLabelWritten = false
             lastRoadEventsKey = -1
@@ -1071,6 +1082,8 @@ struct EngineMapView: UIViewRepresentable {
             let nearest = cachedCameras.filter { lift[$0.id] != nil }.min { distance($0) < distance($1) }
             if let nearest {
                 current.onSelectCamera(nearest)
+            } else if let place = tripodPlaceTap(at: point, in: view) {
+                current.onSelectTripodPlace(place)
             } else if let id = routeVariants.variant(at: point, in: view), id != current.selectedVariantID {
                 // Касание линии или подписи другого варианта — выбор (27.D).
                 current.onSelectVariant(id)
@@ -1079,6 +1092,42 @@ struct EngineMapView: UIViewRepresentable {
                 // маршрута главнее: они проверены выше.
                 current.onSelectTraffic(tap)
             }
+        }
+
+        private var lastTripodPlacesKey: Int = -1
+
+        /// Серые ромбы мест треног: источник пишется только на смене мест или темы.
+        private func updateTripodPlaces(_ places: [TripodPlace], daylight: Bool, in view: MLNMapView) {
+            var hasher = Hasher()
+            hasher.combine(places)
+            hasher.combine(daylight)
+            let key = hasher.finalize()
+            guard key != lastTripodPlacesKey,
+                  let source = view.style?.source(withIdentifier: "tripod-places") as? MLNShapeSource else { return }
+            lastTripodPlacesKey = key
+            let icon = CameraMarkerLook.placeIcon(daylight: daylight)
+            let dot = CameraMarkerLook.placeDot(daylight: daylight)
+            let points = places.map { place -> MLNPointFeature in
+                let point = MLNPointFeature()
+                point.coordinate = place.coordinate
+                point.attributes = ["icon": icon, "dot": dot, "key": NSNumber(value: place.key)]
+                return point
+            }
+            source.shape = MLNShapeCollectionFeature(shapes: points)
+        }
+
+        /// Серый ромб места под пальцем (44 pt) — ближайший.
+        private func tripodPlaceTap(at point: CGPoint, in view: MLNMapView) -> TripodPlace? {
+            guard let current, !current.tripodPlaces.isEmpty else { return nil }
+            let rect = CGRect(x: point.x - 22, y: point.y - 22, width: 44, height: 44)
+            let keys = Set(view.visibleFeatures(in: rect, styleLayerIdentifiers: [EngineMapStyle.tripodPlaceLayerID])
+                .compactMap { ($0.attribute(forKey: "key") as? NSNumber)?.int64Value })
+            guard !keys.isEmpty else { return nil }
+            func distance(_ place: TripodPlace) -> CGFloat {
+                let at = view.convert(place.coordinate, toPointTo: view)
+                return hypot(at.x - point.x, at.y - point.y)
+            }
+            return current.tripodPlaces.filter { keys.contains($0.key) }.min { distance($0) < distance($1) }
         }
 
         /// Ближайшая к пальцу линия пробок в квадрате касания (44 pt).
@@ -2020,6 +2069,7 @@ struct EngineMapView: UIViewRepresentable {
                 (view.style?.source(withIdentifier: "hotspots") as? MLNShapeSource)?.shape =
                     MLNShapeCollectionFeature(shapes: zones)
             }
+            updateTripodPlaces(model.tripodPlaces, daylight: model.daylight, in: view)
             if model.centerCommand != lastCenterCommand {
                 lastCenterCommand = model.centerCommand
                 lastAim = model.aimPoint
@@ -2393,7 +2443,7 @@ struct EngineMapView: UIViewRepresentable {
                                      own: Set<Int> = [], daylight: Bool, limit: Int?,
                                      markers: Double = 1) -> [String: Any] {
             let tier = CameraMarkerLook.tier(id: camera.id, alert: alert, path: path)
-            let glyph = camera.kind.mapGlyph
+            let glyph = camera.kind.glyph
             let figure = CameraMarkerLook.figure(glyph)
             let isFamiliar = familiar.contains(camera.id)
             // Свежесть (82): приглушена и неподтверждённая, и та, о которой сказали «Уже нет».

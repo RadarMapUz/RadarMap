@@ -218,7 +218,7 @@ struct CameraDetailSheet: View {
             ForEach(camera.localizedViolations, id: \.self) { violation in
                 HStack(alignment: .top, spacing: 10) {
                     Circle()
-                        .fill(camera.kind.tint)
+                        .fill(Theme.textTertiary)
                         .frame(width: 6, height: 6)
                         .padding(.top, 8)
                     Text(violation.capitalizedFirst)

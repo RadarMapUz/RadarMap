@@ -36,6 +36,8 @@ final class MapState {
     var selectedCamera: Camera?          // открытый попап детали
     /// Касание линии пробок — лист о ней (33H).
     var selectedTraffic: TrafficTap?
+    /// Касание серого ромба места треноги — короткий лист о месте.
+    var selectedTripodPlace: TripodPlace?
     /// Лист «Пробки»: легенда и балл города (касание чипа балла, 33H).
     var showTrafficLegend = false
     var highlightedID: Int?              // подсвеченный маркер на карте

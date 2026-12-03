@@ -57,17 +57,17 @@ nonisolated enum CameraMarkerLook {
 
     /// Графит спокойной камеры — днём тёмный на светлой карте, ночью светлый
     /// на тёмной. Кант — наоборот.
-    static let neutralDay = "#3D4652"
-    static let neutralNight = "#AEB6C2"
-    static let neutralDayRGB: UInt32 = 0x3D4652
-    static let neutralNightRGB: UInt32 = 0xAEB6C2
+    static let neutralDayRGB: UInt32 = CameraEmblem.graphiteDay
+    static let neutralNightRGB: UInt32 = CameraEmblem.graphiteBare
+    static let neutralDay = hex(neutralDayRGB)
+    static let neutralNight = hex(neutralNightRGB)
     /// Кант точки ночью: белый кант на тёмной карте горел бы ярче тревоги.
     static let calmNightInkRGB: UInt32 = WidgetPalette.alertSurface
     /// Булавка камеры на пути ночью — светлая с белым кантом и тёмным глифом
     /// (план 03.12, 5.4): тёмный графит #2B323B на ночной карте пропадал.
     static let pathNightRGB: UInt32 = 0xE3E7ED
     /// Тревога — красный камеры.
-    static let alertRGB: UInt32 = CameraGlyph.camera.fillRGB
+    static let alertRGB: UInt32 = CameraEmblem.alertRGB
     /// Своя камера вне пути: днём — заливка «нормы», ночью — её светлая пара.
     static let ownDayRGB: UInt32 = WidgetPalette.successFill.light
     static let ownNightRGB: UInt32 = WidgetPalette.success.dark
@@ -92,6 +92,10 @@ nonisolated enum CameraMarkerLook {
         var outer: UInt32?
         /// Пунктирный кант — неподтверждённая отметка водителей.
         var dashed = false
+        /// Без глифа — точка-ромб места треноги на обзоре.
+        var plain = false
+        /// Своя толщина канта (pt); nil — по форме.
+        var rimPoints: Double?
     }
 
     static let dotSide: Double = 11
@@ -203,6 +207,40 @@ nonisolated enum CameraMarkerLook {
             ]
         }
     }
+
+    // MARK: - Место треноги (план 03.12, этап 4)
+
+    /// «Здесь часто ставят треногу»: пустой серый ромб с глифом треноги. Ромб —
+    /// тренога, диск — камера; янтарный — стоит сейчас, серый — ставят часто.
+    /// Пустой (заливка цвета панели) — чтобы не спорить ни с графитовой точкой
+    /// спокойной камеры, ни с янтарём живой треноги.
+    static let placeSide: Double = 24
+    static let placeDotSide: Double = 11
+    /// Серый канта и глифа днём — ≥ 3:1 к любому полотну дневной карты.
+    static let placeDayRGB: UInt32 = 0x5F6874
+    /// Ночью светлее — ≥ 3:1 к ночной магистрали.
+    static let placeNightRGB: UInt32 = 0xC3CAD3
+    static let placeFillDayRGB: UInt32 = 0xFFFFFF
+    static let placeFillNightRGB: UInt32 = 0x22262D
+
+    /// Облики места: значок и точка, день и ночь (имя = основа + suffix).
+    static var placeRasters: [Raster] {
+        [
+            Raster(suffix: "-d", shape: .diamond, side: placeSide, fill: placeFillDayRGB, ink: placeDayRGB,
+                   rim: placeDayRGB, rimPoints: 2),
+            Raster(suffix: "-n", shape: .diamond, side: placeSide, fill: placeFillNightRGB, ink: placeNightRGB,
+                   rim: placeNightRGB, rimPoints: 2),
+            Raster(suffix: "-dot-d", shape: .diamond, side: placeDotSide, fill: placeFillDayRGB, ink: placeDayRGB,
+                   rim: placeDayRGB, plain: true, rimPoints: 1.8),
+            Raster(suffix: "-dot-n", shape: .diamond, side: placeDotSide, fill: placeFillNightRGB, ink: placeNightRGB,
+                   rim: placeNightRGB, plain: true, rimPoints: 1.8),
+        ]
+    }
+
+    static let placeImageBase = "radar-tripod-place"
+
+    static func placeIcon(daylight: Bool) -> String { placeImageBase + (daylight ? "-d" : "-n") }
+    static func placeDot(daylight: Bool) -> String { placeImageBase + (daylight ? "-dot-d" : "-dot-n") }
 
     static let ghostBadge = "radar-badge-ghost"
     static let ownBadge = "radar-badge-own"

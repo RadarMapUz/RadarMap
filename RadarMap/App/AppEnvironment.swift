@@ -99,6 +99,8 @@ final class AppEnvironment {
     /// радар снова и снова. Не камеры и не отметки — память, поэтому и живут
     /// отдельным сервисом с недельным обновлением и своим тихим тоном.
     let hotspots = HotspotService()
+    /// Своя память мест треног: где водитель сам дважды в разные дни видел треногу.
+    let tripodMemory = TripodMemoryStore()
     /// Обезличенная статистика использования: без неё неизвестно даже, сколько
     /// людей выдаёт геолокацию «Всегда» — а без неё не работает половина продукта.
     let usage: UsageStatsService
@@ -683,6 +685,10 @@ final class AppEnvironment {
         // что из неё выводится, пересчитывается по этому сигналу, а не один
         // раз на старте сцены.
         mobile.onReportSent = { [weak usage] in usage?.noteReport() }
+        mobile.onTripodSeen = { [weak self] coordinate, date in
+            guard let self, self.settings.tripodHints else { return }
+            self.tripodMemory.note(coordinate, at: date)
+        }
         // Счётчик оповещений уходил на сервер вечным нулём: метод существовал,
         // а звать его было некому. Главная цифра воронки — «сколько раз в день
         // приложение реально предупредило» — была ложью.
@@ -1305,7 +1311,7 @@ final class AppEnvironment {
         roads.start()         // дорожные тайлы: индекс локально сразу, сервер раз в трое суток
         // Горячие точки треног: кэш поднят в init. Настройка выключена — не
         // тянем вовсе и чистим то, что уже лежит.
-        if !settings.tripodHints { hotspots.clear() }
+        if !settings.tripodHints { hotspots.clear(); tripodMemory.clear() }
         metrics.start()       // MetricKit: суточные отчёты о батарее/крашах
         // Окно активации (36B): пульт первым, дальше разом всё, чей срок
         // подошёл, — база камер и правки, треноги, слой полос, граф трасс,

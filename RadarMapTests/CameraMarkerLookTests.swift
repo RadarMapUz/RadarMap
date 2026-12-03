@@ -57,19 +57,19 @@ final class CameraMarkerLookTests: XCTestCase {
     func testStationaryAreOneMarkTripodIsAnotherShape() {
         let stationary: [CameraType] = [.stationaryCamera, .stationaryRadar, .intelligentRadar]
         for kind in stationary {
-            XCTAssertEqual(kind.mapGlyph, .camera, kind.symbolName)
-            XCTAssertEqual(Look.figure(kind.mapGlyph), .pin)
+            XCTAssertEqual(kind.glyph, .camera, kind.symbolName)
+            XCTAssertEqual(Look.figure(kind.glyph), .pin)
             for tier in [Look.Tier.calm, .path, .alert] {
-                XCTAssertEqual(Look.icon(glyph: kind.mapGlyph, tier: tier, daylight: true),
+                XCTAssertEqual(Look.icon(glyph: kind.glyph, tier: tier, daylight: true),
                                Look.icon(glyph: .camera, tier: tier, daylight: true))
             }
         }
         for kind in [CameraType.tripod, .mobileRadar] {
-            XCTAssertEqual(Look.figure(kind.mapGlyph), .diamond, kind.symbolName)
+            XCTAssertEqual(Look.figure(kind.glyph), .diamond, kind.symbolName)
         }
-        XCTAssertNotEqual(CameraType.tripod.mapGlyph, CameraType.mobileRadar.mapGlyph, "глиф говорит, что это")
-        XCTAssertEqual(Look.figure(CameraType.accident.mapGlyph), .triangle)
-        XCTAssertEqual(Look.figure(CameraType.dpsPost.mapGlyph), .pin)
+        XCTAssertNotEqual(CameraType.tripod.glyph, CameraType.mobileRadar.glyph, "глиф говорит, что это")
+        XCTAssertEqual(Look.figure(CameraType.accident.glyph), .triangle)
+        XCTAssertEqual(Look.figure(CameraType.dpsPost.glyph), .pin)
         // Ромб ни в одном облике не совпадает формой с точкой или булавкой.
         let pinShapes = Set(Look.rasters(.camera).map(\.shape))
         let liveShapes = Set(Look.rasters(.tripod).map(\.shape))
@@ -316,6 +316,65 @@ final class CameraMarkerLookTests: XCTestCase {
             XCTAssertLessThanOrEqual(side, Look.shownSide(.pin, tier: .path, markers: markers) + 1e-9)
         }
         XCTAssertGreaterThanOrEqual(AppConfig.carCalmGlyphMinZoom, EngineMapStyle.cameraIconMinZoom)
+    }
+
+    // MARK: - Место треноги (план 03.12, этап 4)
+
+    /// Серый ромб места отличим от спокойной камеры ФОРМОЙ (ромб против точки)
+    /// и заливкой (пустой против графитовой), от живой треноги — цветом:
+    /// серый без оттенка против янтаря, и светлотой — при дейтеранопии.
+    func testPlaceDiamondDiffersFromCalmCameraAndLiveTripod() throws {
+        for daylight in [true, false] {
+            let theme = daylight ? "-d" : "-n"
+            let place = try XCTUnwrap(Look.placeRasters.first { $0.suffix == theme })
+            let dot = try XCTUnwrap(Look.placeRasters.first { $0.suffix == "-dot" + theme })
+            let calm = try XCTUnwrap(Look.rasters(.camera).first { $0.suffix == "-calm" + theme })
+            let live = try XCTUnwrap(Look.rasters(.tripod).first { $0.suffix == theme })
+            XCTAssertEqual(place.shape, .diamond)
+            XCTAssertEqual(dot.shape, .diamond, "и на обзоре ромб, не точка")
+            XCTAssertNotEqual(place.shape, calm.shape)
+            XCTAssertGreaterThanOrEqual(contrast(place.fill, calm.fill), 3, "пустой против графита \(theme)")
+            for rgb in [place.fill, place.rim, place.ink] {
+                XCTAssertLessThanOrEqual(chroma(rgb), 0x18, "серый без оттенка \(theme)")
+            }
+            XCTAssertGreaterThan(chroma(live.fill), 0x80, "живая — янтарь")
+            XCTAssertGreaterThanOrEqual(contrast(place.fill, live.fill), 1.5, "светлота при дейтеранопии \(theme)")
+            XCTAssertNotEqual(Look.placeIcon(daylight: daylight), Look.icon(glyph: .tripod, tier: .calm, daylight: daylight))
+        }
+    }
+
+    /// Кант ромба места ≥ 3:1 к любому полотну своей темы, глиф на заливке ≥ 4,5:1.
+    func testPlaceDiamondIsVisibleOnEveryGround() throws {
+        let grounds: [(daylight: Bool, name: String, rgb: UInt32)] = [
+            (true, "земля", 0xF2F3F5), (true, "дорога", 0xFFFFFF), (true, "магистраль", 0xFFE2A8),
+            (true, "парк", 0xCDEAC0), (true, "вода", 0xA9D5F7), (true, "дом", 0xE4E6EA),
+            (true, "3D земля", 0xEFEDE8), (true, "3D дом", 0xE6E0D7), (true, "3D парк", 0xCCE3BC),
+            (false, "земля", 0x16181C), (false, "дорога", 0x40454F), (false, "магистраль", 0x626874),
+            (false, "парк", 0x16271E), (false, "вода", 0x172A40), (false, "дом", 0x24272E),
+            (false, "машина", 0x0F1215), (false, "3D дом", 0x1A1D23), (false, "3D асфальт", 0x3F4754),
+        ]
+        for raster in Look.placeRasters {
+            let daylight = raster.suffix.hasSuffix("-d")
+            for (day, name, ground) in grounds where day == daylight {
+                XCTAssertGreaterThanOrEqual(contrast(raster.rim, ground), 3, "\(raster.suffix) на «\(name)»")
+            }
+            if !raster.plain {
+                XCTAssertGreaterThanOrEqual(contrast(raster.fill, raster.ink), 4.5, raster.suffix)
+            }
+        }
+    }
+
+    func testPlaceImagesAreInTheStyleNames() {
+        let names = Set(Look.placeRasters.map { Look.placeImageBase + $0.suffix })
+        for daylight in [true, false] {
+            XCTAssertTrue(names.contains(Look.placeIcon(daylight: daylight)))
+            XCTAssertTrue(names.contains(Look.placeDot(daylight: daylight)))
+        }
+    }
+
+    private func chroma(_ rgb: UInt32) -> UInt32 {
+        let r = (rgb >> 16) & 0xFF, g = (rgb >> 8) & 0xFF, b = rgb & 0xFF
+        return max(r, g, b) - min(r, g, b)
     }
 
     private func contrast(_ a: UInt32, _ b: UInt32) -> Double {

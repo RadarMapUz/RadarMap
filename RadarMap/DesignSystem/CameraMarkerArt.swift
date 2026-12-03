@@ -19,6 +19,7 @@ nonisolated enum CameraMarkerArt {
     static let shadowPad: CGFloat = CameraCoin.shadowPad
 
     static func rimWidth(_ look: Raster) -> CGFloat {
+        if let points = look.rimPoints { return CGFloat(points) }
         switch look.shape {
         case .dot, .disc: return 1.6
         case .pin:      return max(2, look.side * 0.08)
@@ -87,8 +88,10 @@ nonisolated enum CameraMarkerArt {
             } else {
                 filled(shape, fill: look.fill, rim: look.rim, rimWidth: rim, outer: look.outer, in: cg)
             }
-            let inner = rect.insetBy(dx: side * 0.14, dy: side * 0.14)
-            glyph.draw(in: cg, rect: inner, ink: color(look.ink))
+            if !look.plain {
+                let inner = rect.insetBy(dx: side * 0.14, dy: side * 0.14)
+                glyph.draw(in: cg, rect: inner, ink: color(look.ink))
+            }
         case .triangle:
             let rect = CGRect(x: size.width / 2 - side / 2, y: size.height / 2 - side / 2, width: side, height: side)
             filled(triangle(in: rect.insetBy(dx: -side * 0.06, dy: -side * 0.06), radius: side * 0.12),
@@ -174,19 +177,11 @@ nonisolated enum CameraMarkerArt {
     }
 
     static func diamond(in rect: CGRect, radius: CGFloat) -> CGPath {
-        rounded([CGPoint(x: rect.midX, y: rect.minY), CGPoint(x: rect.maxX, y: rect.midY),
-                 CGPoint(x: rect.midX, y: rect.maxY), CGPoint(x: rect.minX, y: rect.midY)], radius: radius)
+        CameraCoin.diamond(in: rect, radius: radius)
     }
 
     private static func rounded(_ points: [CGPoint], radius: CGFloat) -> CGPath {
-        let path = CGMutablePath()
-        let n = points.count
-        path.move(to: CGPoint(x: (points[0].x + points[n - 1].x) / 2, y: (points[0].y + points[n - 1].y) / 2))
-        for i in 0..<n {
-            path.addArc(tangent1End: points[i], tangent2End: points[(i + 1) % n], radius: radius)
-        }
-        path.closeSubpath()
-        return path
+        CameraCoin.rounded(points, radius: radius)
     }
 
     private static func exclamation(in rect: CGRect, ink: UInt32, cg: CGContext) {

@@ -12,8 +12,9 @@
 //  картинка рисуется один раз.
 //
 //  Знак — тот же, что на телефоне (`SpeedLimitSign`): белый круг, красная
-//  обводка, чёрная цифра. Значок типа — тот же диск, что у камеры на карте
-//  (`CameraType.tint`, белое кольцо, глиф `glyphTint`).
+//  обводка, чёрная цифра. Значок типа — тот же значок тревоги, что у камеры
+//  на карте и на экране оповещения телефона (93): красный круг камеры или
+//  красный ромб треноги и передвижного радара, белое кольцо, белый глиф.
 //
 
 import SwiftUI
@@ -54,7 +55,8 @@ enum CarPlayBannerArt {
 
     // MARK: - Значок типа
 
-    /// Диск цвета типа с белым кольцом и глифом — маркер камеры на карте.
+    /// Значок тревоги с белым кольцом и глифом — как маркер камеры в
+    /// оповещении на карте: баннер есть только пока камера в радиусе.
     static func typeDisc(_ type: CameraType, diameter: CGFloat,
                          scale: CGFloat = AppConfig.carPlaySymbolScale) -> UIImage {
         render(CGSize(width: diameter, height: diameter), scale: scale) { _ in
@@ -63,13 +65,17 @@ enum CarPlayBannerArt {
     }
 
     private static func drawTypeDisc(_ type: CameraType, in rect: CGRect) {
-        let diameter = min(rect.width, rect.height)
+        // Ромб выходит за рамку своего круга — уменьшаем рамку, чтобы он
+        // целиком вошёл в картинку системы.
+        let room = min(rect.width, rect.height)
+        let diameter = room / (1 + 2 * CameraCoin.overflow(type.glyph, side: 1))
         let circle = CGRect(x: rect.midX - diameter / 2, y: rect.midY - diameter / 2,
                             width: diameter, height: diameter)
         // Значок «Монета» (29.C) — тот же, что на карте и телефоне.
         guard let cg = UIGraphicsGetCurrentContext() else { return }
         CameraCoin.draw(type.glyph, in: cg, disc: circle,
-                        fill: Theme.rgb(type.glyph.fillRGB).cgColor, ink: Theme.rgb(type.glyph.inkRGB).cgColor,
+                        fill: Theme.rgb(CameraEmblem.fill(type.glyph, alert: true, dark: false)).cgColor,
+                        ink: Theme.rgb(CameraEmblem.ink(type.glyph, alert: true)).cgColor,
                         rim: UIColor.white.cgColor, shadow: false)
     }
 
@@ -82,7 +88,7 @@ enum CarPlayBannerArt {
     }
 
     /// Картинка над кнопками: знак ограничения (или значок типа) и полоса
-    /// приближения цвета типа. `onDark` — тема баннера (тема машины): от
+    /// приближения красным тревоги. `onDark` — тема баннера (тема машины): от
     /// неё зависит дорожка полосы, чтобы пустая часть была видна и там, и там.
     static func alertImage(_ art: CarPlayCameraBannerLook.Art, type: CameraType, size: CGSize,
                            onDark: Bool, scale: CGFloat = AppConfig.carPlaySymbolScale) -> UIImage {
@@ -103,7 +109,7 @@ enum CarPlayBannerArt {
             // Пустой полосы не бывает: баннер есть — камера уже в радиусе.
             let filled = CGRect(x: track.minX, y: track.minY,
                                 width: max(barHeight, track.width * share), height: barHeight)
-            UIColor(type.tint).setFill()
+            Theme.rgb(CameraEmblem.fill(type.glyph, alert: true, dark: false)).setFill()
             UIBezierPath(roundedRect: filled, cornerRadius: barHeight / 2).fill()
         }
     }

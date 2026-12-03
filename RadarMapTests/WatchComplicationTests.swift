@@ -335,10 +335,10 @@ final class WatchComplicationTests: XCTestCase {
     private let types: [CameraType] = [.stationaryCamera, .stationaryRadar, .intelligentRadar,
                                        .mobileRadar, .tripod, .dpsPost, .accident, .other("x")]
 
-    /// Диск камеры на циферблате — цвет её маркера на карте (Theme.Types).
+    /// Диск камеры на циферблате — цвет её значка в приложении (CameraType.tint).
     func testCameraDiscIsTheMapMarkerColour() {
-        // С 29.C — все восемь: заливка значка одна (CameraGlyph.fillRGB), и
-        // ДТП на маркере — постоянный красный опасности.
+        // С 93 — правила C (CameraEmblem): стационарная — графит, тренога и
+        // радар — янтарь, ДТП — постоянный красный опасности.
         for type in types {
             XCTAssertEqual(WidgetPalette.cameraFill(symbol: type.symbolName), hex(type.tint, .light),
                            "\(type.symbolName) разошёлся с Theme.Types")
@@ -354,9 +354,12 @@ final class WatchComplicationTests: XCTestCase {
         }
     }
 
-    /// Красный на циферблате — только камера: «нет поездки» синий, «камер
-    /// рядом нет» зелёный, неизвестная точка — графит, не красный и не синий.
+    /// Красный на циферблате — не у спокойной камеры (с 93 красный значит
+    /// тревогу): «нет поездки» синий, «камер рядом нет» зелёный, камера —
+    /// графит, неизвестная точка — свой графит, не красный и не синий.
     func testOnlyACameraIsRed() {
+        XCTAssertNotEqual(WidgetPalette.cameraFill(symbol: CameraType.stationaryCamera.symbolName),
+                          CameraEmblem.alertRGB)
         let red = WidgetPalette.cameraFill(symbol: CameraType.stationaryCamera.symbolName)
         XCTAssertNotEqual(WidgetPalette.accentFill.dark, red)
         XCTAssertNotEqual(WidgetPalette.successFill.dark, red)

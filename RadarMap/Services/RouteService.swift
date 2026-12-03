@@ -2208,7 +2208,7 @@ final class RouteService {
             Log.route.error("OSRM: код \(response.code, privacy: .public), маршрутов нет")
             return nil
         }
-        let variants = routes.prefix(3).compactMap { route -> BuiltVariant? in
+        let variants = routes.prefix(3).enumerated().compactMap { variantIndex, route -> BuiltVariant? in
             guard route.geometry.coordinates.count >= 2 else { return nil }
             let path = route.geometry.coordinates.map {
                 CLLocationCoordinate2D(latitude: $0[1], longitude: $0[0])
@@ -2227,6 +2227,7 @@ final class RouteService {
             var probes = LaneProbeCollector(path: path)
             var stopAlong: CLLocationDistance?
             var position = 0
+            var journal: [String] = []
             for (legIndex, leg) in route.legs.enumerated() {
                 let isLast = legIndex == route.legs.count - 1
                 var currentName: String?
@@ -2245,11 +2246,14 @@ final class RouteService {
                                              stopName: isLast ? nil : stopName,
                                              currentName: currentName, bend: bend)
                     currentName = step.name
+                    journal.append(stepLogLine(position, step, built: built))
                     probes.add(step, at: along, built: built, index: steps.count)
                     if let built { steps.append(built) }
                     notices += laneNotices(step, at: along, isManeuver: built != nil)
                 }
             }
+            Log.route.notice("шаги OSRM, вариант \(variantIndex, privacy: .public): \(journal.count, privacy: .public), \(Int(route.distance), privacy: .public) м")
+            for line in journal { Log.route.notice("\(line, privacy: .public)") }
             return BuiltVariant(points: points, distance: route.distance,
                                 travelTime: route.duration, steps: steps, laneNotices: notices,
                                 laneProbes: probes.probes, stopAlong: stopAlong,
@@ -2292,6 +2296,14 @@ final class RouteService {
             let exit: Int?
             /// [lon, lat] точки манёвра — начало шага.
             var location: [Double]? = nil
+            var bearingBefore: Double? = nil
+            var bearingAfter: Double? = nil
+
+            enum CodingKeys: String, CodingKey {
+                case type, modifier, exit, location
+                case bearingBefore = "bearing_before"
+                case bearingAfter = "bearing_after"
+            }
         }
         nonisolated struct Intersection: Decodable {
             let lanes: [Lane]?
@@ -2299,6 +2311,16 @@ final class RouteService {
             var bearings: [Int]? = nil
             /// [lon, lat] перекрёстка.
             var location: [Double]? = nil
+            var entry: [Bool]? = nil
+            /// Номера в `bearings`: дорога подъезда и выхода.
+            var inIndex: Int? = nil
+            var outIndex: Int? = nil
+
+            enum CodingKeys: String, CodingKey {
+                case lanes, bearings, location, entry
+                case inIndex = "in"
+                case outIndex = "out"
+            }
         }
         nonisolated struct Lane: Decodable {
             let valid: Bool?
@@ -2322,11 +2344,20 @@ final class RouteService {
                                          bend: TurnBend.Measure? = nil) -> RouteStep? {
         let m = step.maneuver
         let osrmType = spokenType(m.type)
-        // «Остаёмся на дороге», а линия на перекрёстке ломается (29.E,
-        // TurnBend): говорим как поворот — и в голосе, и в крае ряда.
-        let bendTurn = TurnBend.voices(type: osrmType, modifier: m.modifier, bend: bend,
-                                       roads: step.intersections?.first?.bearings?.count ?? 0)
-        let type = bendTurn ? "turn" : osrmType
+        let sameName = sameStreet(step.name, currentName)
+        let ruled: (type: String, modifier: String)?
+        switch ManeuverRule.decide(type: osrmType, modifier: m.modifier, node: maneuverNode(step),
+                                   sameName: sameName, lineBend: bend?.wide) {
+        case .silent:                     return nil
+        case .announce(let grade, let side): ruled = ManeuverRule.osrmWords(grade, side)
+        case .engine:                     ruled = nil
+        }
+        // Узла в ответе нет: «остаёмся на дороге», а линия на перекрёстке
+        // ломается (29.E, TurnBend) — говорим как поворот.
+        let bendTurn = ruled == nil && TurnBend.voices(type: osrmType, modifier: m.modifier, bend: bend,
+                                                       roads: step.intersections?.first?.bearings?.count ?? 0)
+        let type = ruled?.type ?? (bendTurn ? "turn" : osrmType)
+        let modifier = ruled?.modifier ?? m.modifier
         var text: String?
         var icon = "arrow.up"
 
@@ -2343,9 +2374,9 @@ final class RouteService {
             }
         }
 
-        switch osrmType {
+        switch ruled?.type ?? osrmType {
         case "turn", "end of road":
-            if let (phrase, symbol) = turnPhrase(m.modifier) { text = phrase; icon = symbol }
+            if let (phrase, symbol) = turnPhrase(modifier) { text = phrase; icon = symbol }
         case "continue":
             // `continue` у OSRM значит «ОСТАВАЙТЕСЬ на своей дороге», а
             // modifier описывает, куда эта дорога изгибается. Стоял он в одной
@@ -2365,7 +2396,7 @@ final class RouteService {
             // Смена названия молчит — кроме того же излома на перекрёстке.
             if bendTurn, let (phrase, symbol) = turnPhrase(m.modifier) { text = phrase; icon = symbol }
         case "fork":
-            switch m.modifier {
+            switch modifier {
             case "left", "slight left":
                 text = String(localized: "держитесь левее"); icon = "arrow.up.left"
             case "right", "slight right":
@@ -2403,13 +2434,13 @@ final class RouteService {
         // Разворот на той же улице: улицу не называем — водитель на ней и
         // стоит, «на улицу Беруни» звучит как поворот куда-то ещё.
         let uturnInPlace = m.modifier == "uturn" && ["turn", "continue", "end of road"].contains(osrmType)
-            && sameStreet(step.name, currentName)
+            && sameName
         if uturnInPlace { text = String(localized: "развернитесь") }
         guard var result = text else { return nil }
         let phrase = result
         // Излом на своей же улице: улицу не называем — «налево на улицу
         // Сеул», когда мы и так на Сеуле, звучит как поворот куда-то ещё.
-        let bendInPlace = bendTurn && sameStreet(step.name, currentName)
+        let bendInPlace = (bendTurn || ruled != nil) && sameName
         if !step.name.isEmpty, osrmType != "arrive", !uturnInPlace, !bendInPlace {
             // «на улицу Беруни», а не «на Beruniy shoh ko'chasi»: фраза просит
             // винительный падеж.
@@ -2422,16 +2453,16 @@ final class RouteService {
         // на перекрёстке), а геометрия поворота — только от модификатора.
         let kind: ManeuverKind = osrmType == "arrive" ? .arrive
             : osrmType == "roundabout" || osrmType == "rotary" ? .roundabout
-            : ManeuverKind.fromOSRM(modifier: m.modifier)
+            : ManeuverKind.fromOSRM(modifier: modifier)
         // Тип команды для записанного голоса — только у фразы без имени
         // собственного: улицу и название остановки диктор не записывал.
         let voiceAction = result == phrase && stopName == nil
-            ? VoiceEvent.Action(osrmType: type, modifier: m.modifier, exit: m.exit) : nil
+            ? VoiceEvent.Action(osrmType: type, modifier: modifier, exit: m.exit) : nil
         return RouteStep(distanceAlong: along, text: result, icon: icon,
                          kind: kind, lanes: lanes(of: step),
                          shortText: result == phrase ? nil : phrase,
                          voiceAction: voiceAction,
-                         edge: LaneAdvice.edge(osrmType: type, modifier: m.modifier),
+                         edge: LaneAdvice.edge(osrmType: type, modifier: modifier),
                          street: RouteStep.street(osrmName: step.name, type: osrmType))
     }
 
@@ -2457,9 +2488,34 @@ final class RouteService {
     /// пробелов. Пустое имя — не улица: «развернитесь» без доказательства
     /// не говорим (тогда фраза прежняя).
     nonisolated static func sameStreet(_ name: String, _ other: String?) -> Bool {
-        let a = name.trimmingCharacters(in: .whitespaces).lowercased()
+        func folded(_ text: String) -> String {
+            StreetName.normalizeApostrophes(text).trimmingCharacters(in: .whitespaces).lowercased()
+        }
+        let a = folded(name)
         guard !a.isEmpty, let other else { return false }
-        return a == other.trimmingCharacters(in: .whitespaces).lowercased()
+        return a == folded(other)
+    }
+
+    /// Узел манёвра для ManeuverRule — первый перекрёсток шага.
+    nonisolated static func maneuverNode(_ step: OSRMResponse.Step) -> ManeuverRule.Node? {
+        guard let first = step.intersections?.first else { return nil }
+        return ManeuverRule.node(bearingBefore: step.maneuver.bearingBefore,
+                                 bearingAfter: step.maneuver.bearingAfter,
+                                 bearings: first.bearings, entry: first.entry,
+                                 inIndex: first.inIndex, outIndex: first.outIndex)
+    }
+
+    /// Строка журнала на шаг OSRM (М0): без координат.
+    nonisolated static func stepLogLine(_ index: Int, _ step: OSRMResponse.Step, built: RouteStep?) -> String {
+        let m = step.maneuver
+        let first = step.intersections?.first
+        let roads = first?.bearings?.count ?? 0
+        let open = first?.entry?.filter { $0 }.count ?? roads
+        func course(_ value: Double?) -> String { value.map { String(Int($0.rounded())) } ?? "-" }
+        let name = step.name.isEmpty ? "-" : step.name
+        return "шаг \(index): \(m.type) \(m.modifier ?? "-") «\(name)» \(Int(step.distance.rounded())) м, "
+            + "курс \(course(m.bearingBefore))→\(course(m.bearingAfter)), дорог \(roads), въезд \(open) → "
+            + (built.map { "«\($0.text)»" } ?? "молчим")
     }
 
     /// Полосы на подходе к манёвру.

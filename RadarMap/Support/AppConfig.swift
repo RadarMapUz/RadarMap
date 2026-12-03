@@ -2063,6 +2063,15 @@ nonisolated enum AppConfig {
     nonisolated static let turnBendWideMeters: Double = 150
     nonisolated static let turnBendWideMinDegrees: Double = 45
 
+    // MARK: - Манёвр по геометрии узла (ManeuverRule, М2 плана 03.12)
+
+    /// Очевидный выход: отклонение < 25°, а самый прямой соперник круче хотя бы на 35°.
+    nonisolated static let maneuverObviousMaxDegrees: Double = 25
+    nonisolated static let maneuverRivalMarginDegrees: Double = 35
+    /// Классы по углу: до 25° «держитесь», до 60° «плавно», до 135° «поверните», дальше «круто».
+    nonisolated static let maneuverSlightMaxDegrees: Double = 60
+    nonisolated static let maneuverTurnMaxDegrees: Double = 135
+
     // MARK: - «Моя дорога» (MyRoad, 24.4)
 
     /// Цель — дом или работа, если ближе этого к сохранённому или выученному

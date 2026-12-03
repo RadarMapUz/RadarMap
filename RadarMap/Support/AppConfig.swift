@@ -4105,6 +4105,20 @@ nonisolated enum AppConfig {
     static let offlineGraphMaxBytes = 16_000_000
     /// Индекс графа перепроверяется не чаще (файл меняется раз в месяц).
     static let offlineGraphIndexInterval: TimeInterval = 7 * 86_400
+    /// Потолок файла ориентиров ALT (OfflineLandmarks): 16 ориентиров на
+    /// ~100 тыс. развилок — около 7 МБ.
+    static let offlineLandmarksMaxBytes = 16_000_000
+    /// Цена разворота и левого поворота через главную в офлайн-маршруте, с —
+    /// те же, что в профиле сервера (server/osrm/car_radarmap.lua:
+    /// u_turn_penalty, left_turn_major_seconds, left_turn_min_degrees).
+    nonisolated static let offlineUturnSeconds: TimeInterval = 40
+    nonisolated static let offlineLeftTurnMajorSeconds: TimeInterval = 35
+    nonisolated static let offlineLeftTurnMinDegrees: Double = 40
+    /// Отклонение от прямого, с которого поворот в узле — разворот.
+    nonisolated static let offlineUturnDegrees: Double = 160
+    /// На сколько метров по дороге брать курс в развилке: куски упрощённой
+    /// линии по 10 м дают шум в угле.
+    nonisolated static let offlineTurnBearingMeters: Double = 30
 
     // MARK: - Слой полос (LaneOverlay, 20.8; docs/lanes_overlay_contract.md)
 

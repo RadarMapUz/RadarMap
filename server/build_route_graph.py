@@ -45,14 +45,23 @@ motorway односторонние и без oneway=yes. Ошибка тут д
 Подпись ставит владелец у себя (publish_route_graph.sh); этот скрипт ничего
 не подписывает и никуда не ходит.
 
+ОРИЕНТИРЫ ALT (М7 плана 03.12) — второй файл индекса, route_graph.<sha16>.alt
+(формат 2): 16 ориентиров «самый далёкий от выбранных» и время от каждого до
+всех развилок и обратно (Дейкстра по тем же весам, что у телефона). Телефон
+ищет по ним двунаправленным ALT; старые сборки берут из индекса только файл
+формата 1 и второй не замечают. Раскладка — OfflineLandmarks.swift.
+
     python3 build_route_graph.py --input roads.geojsonl --out-dir stage/
     python3 build_route_graph.py --verify stage/     # ворота перед подписью
 """
 import argparse
 import gzip
 import hashlib
+import heapq
 import json
+import math
 import os
+import struct
 import sys
 import time
 from collections import Counter
@@ -89,6 +98,27 @@ NAME_PREFIX = "route_graph"
 PUBLISHED_DIR = "routes"
 # 64 бита sha в имени — как у лимитов: случайно не совпадут, а в логах читаемо.
 NAME_SHA_CHARS = 16
+
+# Ориентиры ALT (М7 плана 03.12) — необязательный второй файл индекса
+# (route_graph.<sha16>.alt, формат 2): старые сборки берут из индекса только
+# файл формата 1 и его не видят. Раскладка — OfflineLandmarks.swift.
+LANDMARKS_FORMAT = 2
+LANDMARKS = 16
+# Файл ориентиров больше этой доли графа — берём LANDMARKS_FALLBACK.
+LANDMARKS_MAX_SHARE = 0.5
+LANDMARKS_FALLBACK = 8
+# Секунд в единице UInt16: потолок 131 070 с (36 ч) — с запасом на страну.
+LANDMARK_UNIT = 2
+LANDMARK_UNKNOWN = 0xFFFF
+LANDMARK_MAGIC = b"RMAL"
+LANDMARK_VERSION = 1
+LANDMARK_HEADER = 24
+LANDMARKS_SUFFIX = "alt"
+# Типичная скорость класса — как OfflineRouteGraph.speedKmh: веса обязаны
+# совпасть с телефонными, иначе оценка перестанет быть нижней границей.
+SPEED_KMH = {1: 90, 2: 80, 3: 65, 4: 50}
+DEFAULT_SPEED_KMH = 40
+METERS_PER_DEGREE = 111_320
 
 # Ворота перед подписью. Верх — с запасом ниже AppConfig.offlineGraphMaxBytes
 # (16 МБ): файл больше телефон отвергнет, и узнали бы мы это от пользователей.
@@ -289,21 +319,213 @@ def published_name(sha):
     return "%s.%s.json" % (NAME_PREFIX, sha[:NAME_SHA_CHARS])
 
 
-def build_payload(data, version):
-    """Индекс: {format, version, files: [{format, name, sha256, bytes}]}."""
+def landmarks_name(sha):
+    """route_graph.<sha16>.alt — тот же префикс: телефон чистит старые копии по нему."""
+    return "%s.%s.%s" % (NAME_PREFIX, sha[:NAME_SHA_CHARS], LANDMARKS_SUFFIX)
+
+
+def build_payload(data, version, landmarks=None):
+    """Индекс: {format, version, files: [{format, name, sha256, bytes}]}.
+
+    Файл ориентиров — вторым элементом, если он есть.
+    """
     if not isinstance(version, int) or isinstance(version, bool) or version <= 0:
         raise ValueError("версия графа должна быть целым > 0, а не %r" % (version,))
     sha = sha256_hex(data)
-    return {
-        "format": INDEX_FORMAT,
-        "version": version,
-        "files": [{
-            "format": DATA_FORMAT,
-            "name": published_name(sha),
-            "sha256": sha,
-            "bytes": len(data),
-        }],
-    }
+    files = [{
+        "format": DATA_FORMAT,
+        "name": published_name(sha),
+        "sha256": sha,
+        "bytes": len(data),
+    }]
+    if landmarks is not None:
+        extra = sha256_hex(landmarks)
+        files.append({
+            "format": LANDMARKS_FORMAT,
+            "name": landmarks_name(extra),
+            "sha256": extra,
+            "bytes": len(landmarks),
+        })
+    return {"format": INDEX_FORMAT, "version": version, "files": files}
+
+
+# --- Ориентиры ALT -----------------------------------------------------------
+
+def fast_distance(a_lat, a_lon, b_lat, b_lon):
+    """GeoMath.fastDistance телефона — та же формула, те же метры."""
+    d_lat = (b_lat - a_lat) * METERS_PER_DEGREE
+    d_lon = (b_lon - a_lon) * METERS_PER_DEGREE * math.cos(a_lat * math.pi / 180)
+    return math.sqrt(d_lat * d_lat + d_lon * d_lon)
+
+
+def decode_flat(flat):
+    """[lat0, lon0, dlat, dlon, …] → [(ilat, ilon)]."""
+    points = [(flat[0], flat[1])]
+    for i in range(2, len(flat), 2):
+        points.append((points[-1][0] + flat[i], points[-1][1] + flat[i + 1]))
+    return points
+
+
+def phone_graph(doc):
+    """Граф ровно как OfflineRouteGraph.build: номер узла — порядок первого
+    появления точки, ребро — соседние точки, одностороннее и кольцо — по ходу.
+
+    → (координаты [(ilat, ilon)], исходящие [[(к, с)]], входящие [[(от, с)]]).
+    """
+    index, coords, out, inc = {}, [], [], []
+
+    def node(point):
+        found = index.get(point)
+        if found is None:
+            found = index[point] = len(coords)
+            coords.append(point)
+            out.append([])
+            inc.append([])
+        return found
+
+    for code, flags, flat in doc["roads"]:
+        points = decode_flat(flat)
+        if len(points) < 2:
+            continue
+        speed = SPEED_KMH.get(code, DEFAULT_SPEED_KMH) / 3.6
+        oneway = flags & (FLAG_ONEWAY | FLAG_RING)
+        previous, previous_point = node(points[0]), points[0]
+        for point in points[1:]:
+            current = node(point)
+            if current == previous:
+                continue
+            meters = fast_distance(previous_point[0] / build_roads.SCALE, previous_point[1] / build_roads.SCALE,
+                                   point[0] / build_roads.SCALE, point[1] / build_roads.SCALE)
+            seconds = meters / speed
+            out[previous].append((current, seconds))
+            inc[current].append((previous, seconds))
+            if not oneway:
+                out[current].append((previous, seconds))
+                inc[previous].append((current, seconds))
+            previous, previous_point = current, point
+    return coords, out, inc
+
+
+def anchors_of(out, inc):
+    """Якоря — узлы не из середины цепочки: не два соседа или смена
+    односторонности на узле (то же правило проверяет телефон)."""
+    anchors = []
+    for v in range(len(out)):
+        ahead = {to for to, _ in out[v]}
+        behind = {source for source, _ in inc[v]}
+        near = ahead | behind
+        if not near:
+            continue
+        if len(near) != 2:
+            anchors.append(v)
+            continue
+        a, b = sorted(near)
+        if (a in behind, a in ahead) != (b in ahead, b in behind):
+            anchors.append(v)
+    return anchors
+
+
+def dijkstra(adjacency, source):
+    """Время от узла до всех по списку смежности; недостижимые — inf."""
+    cost = [math.inf] * len(adjacency)
+    cost[source] = 0.0
+    heap = [(0.0, source)]
+    while heap:
+        value, u = heapq.heappop(heap)
+        if value > cost[u]:
+            continue
+        for w, seconds in adjacency[u]:
+            candidate = value + seconds
+            if candidate < cost[w]:
+                cost[w] = candidate
+                heapq.heappush(heap, (candidate, w))
+    return cost
+
+
+def choose_landmarks(out, anchors, count):
+    """«Самый далёкий»: первый — дальний от якоря 0, каждый следующий —
+    с наибольшим расстоянием до ближайшего из выбранных. → [(узел, d(L,·))]."""
+    chosen = []
+    nearest = dijkstra(out, anchors[0])
+    while len(chosen) < count:
+        taken = {node for node, _ in chosen}
+        pick, far = None, -1.0
+        for anchor in anchors:
+            value = nearest[anchor]
+            if value != math.inf and value > far and anchor not in taken:
+                pick, far = anchor, value
+        if pick is None:
+            break
+        ahead = dijkstra(out, pick)
+        chosen.append((pick, ahead))
+        if len(chosen) == 1:
+            nearest = ahead
+        else:
+            nearest = [min(x, y) for x, y in zip(nearest, ahead)]
+    return chosen
+
+
+def landmark_units(seconds, unit=LANDMARK_UNIT):
+    if seconds == math.inf:
+        return LANDMARK_UNKNOWN
+    return min(LANDMARK_UNKNOWN - 1, int(seconds // unit))
+
+
+def coordinate_hash(coords, anchors):
+    """FNV-1a 32 по (Int32 LE широта, долгота) якорей — OfflineLandmarks.coordinateHash."""
+    value = 2166136261
+    for anchor in anchors:
+        for raw in struct.pack("<ii", coords[anchor][0], coords[anchor][1]):
+            value = ((value ^ raw) * 16777619) & 0xFFFFFFFF
+    return value
+
+
+def landmark_count(anchor_total, graph_bytes):
+    """16 ориентиров, а если файл выйдет больше половины графа — 8."""
+    full = LANDMARK_HEADER + anchor_total * 4 * (1 + LANDMARKS)
+    return LANDMARKS if full <= LANDMARKS_MAX_SHARE * graph_bytes else LANDMARKS_FALLBACK
+
+
+def build_landmarks(doc, graph_bytes=None, count=None):
+    """Документ графа → (байты файла ориентиров, статистика)."""
+    coords, out, inc = phone_graph(doc)
+    anchors = anchors_of(out, inc)
+    if not anchors:
+        raise ValueError("в графе нет развилок — ориентиры не из чего выбирать")
+    if count is None:
+        count = landmark_count(len(anchors), graph_bytes) if graph_bytes else LANDMARKS
+    chosen = choose_landmarks(out, anchors, count)
+    backward = [dijkstra(inc, node) for node, _ in chosen]
+    k = len(chosen)
+    header = LANDMARK_MAGIC + struct.pack("<HHIIIHH", LANDMARK_VERSION, k, len(coords), len(anchors),
+                                          coordinate_hash(coords, anchors), LANDMARK_UNIT, 0)
+    body = [struct.pack("<%dI" % len(anchors), *anchors)]
+    for rows in ([ahead for _, ahead in chosen], backward):
+        values = [landmark_units(rows[j][anchor]) for anchor in anchors for j in range(k)]
+        body.append(struct.pack("<%dH" % len(values), *values))
+    data = header + b"".join(body)
+    return data, {"nodes": len(coords), "anchors": len(anchors), "landmarks": k,
+                  "chosen": [node for node, _ in chosen]}
+
+
+def check_landmarks(data, graph_data):
+    """Ворота файла ориентиров: шапка, размер, число узлов и якоря — от этого графа."""
+    if len(data) < LANDMARK_HEADER or data[:4] != LANDMARK_MAGIC:
+        raise ValueError("ориентиры: не та шапка")
+    version, k, nodes, total, digest, unit, _ = struct.unpack("<HHIIIHH", data[4:LANDMARK_HEADER])
+    if version != LANDMARK_VERSION or not 1 <= k <= LANDMARKS or unit <= 0:
+        raise ValueError("ориентиры: версия %d, K %d, единица %d" % (version, k, unit))
+    if len(data) != LANDMARK_HEADER + total * 4 * (1 + k):
+        raise ValueError("ориентиры: размер не сходится с шапкой")
+    coords, _out, _inc = phone_graph(json.loads(graph_data))
+    if nodes != len(coords):
+        raise ValueError("ориентиры: узлов %d, в графе %d" % (nodes, len(coords)))
+    anchors = list(struct.unpack("<%dI" % total, data[LANDMARK_HEADER:LANDMARK_HEADER + total * 4]))
+    if any(b <= a for a, b in zip(anchors, anchors[1:])) or (anchors and anchors[-1] >= nodes):
+        raise ValueError("ориентиры: якоря не по возрастанию или вне графа")
+    if coordinate_hash(coords, anchors) != digest:
+        raise ValueError("ориентиры: координаты якорей не от этого графа")
+    return k, total
 
 
 def encode_payload(payload):
@@ -312,11 +534,14 @@ def encode_payload(payload):
                       ensure_ascii=False).encode("utf-8")
 
 
-def write_stage(out_dir, data, payload):
-    """Файл под именем с хэшем + index_payload.json — то, что поедет на сервер."""
+def write_stage(out_dir, data, payload, landmarks=None):
+    """Файлы под именами с хэшем + index_payload.json — то, что поедет на сервер."""
     os.makedirs(out_dir, exist_ok=True)
     with open(os.path.join(out_dir, payload["files"][0]["name"]), "wb") as handle:
         handle.write(data)
+    if landmarks is not None:
+        with open(os.path.join(out_dir, payload["files"][1]["name"]), "wb") as handle:
+            handle.write(landmarks)
     with open(os.path.join(out_dir, "index_payload.json"), "wb") as handle:
         handle.write(encode_payload(payload))
 
@@ -377,8 +602,8 @@ def verify_stage(stage_dir, **gates):
     if not isinstance(version, int) or isinstance(version, bool) or version <= 0:
         raise ValueError("версия %r" % (version,))
     files = payload.get("files")
-    if not isinstance(files, list) or len(files) != 1:
-        raise ValueError("в индексе не один файл")
+    if not isinstance(files, list) or len(files) not in (1, 2):
+        raise ValueError("в индексе не один-два файла")
     entry = files[0]
     if sorted(entry) != ["bytes", "format", "name", "sha256"] or entry["format"] != DATA_FORMAT:
         raise ValueError("запись файла не по контракту: %r" % entry)
@@ -389,6 +614,17 @@ def verify_stage(stage_dir, **gates):
     if entry["name"] != published_name(entry["sha256"]):
         raise ValueError("имя %s не от его sha" % entry["name"])
     ways = check_graph(data, **gates)
+    if len(files) == 2:
+        extra = files[1]
+        if sorted(extra) != ["bytes", "format", "name", "sha256"] or extra["format"] != LANDMARKS_FORMAT:
+            raise ValueError("запись ориентиров не по контракту: %r" % extra)
+        with open(os.path.join(stage_dir, extra["name"]), "rb") as handle:
+            landmarks = handle.read()
+        if extra["bytes"] != len(landmarks) or extra["sha256"] != sha256_hex(landmarks):
+            raise ValueError("ориентиры не сошлись с индексом по sha или размеру")
+        if extra["name"] != landmarks_name(extra["sha256"]):
+            raise ValueError("имя %s не от его sha" % extra["name"])
+        check_landmarks(landmarks, data)
     return payload, ways
 
 
@@ -399,6 +635,9 @@ def main(argv=None):
     parser.add_argument("--version", type=int, default=None,
                         help="версия данных в индексе (по умолчанию unix-время сборки)")
     parser.add_argument("--simplify-meters", type=float, default=SIMPLIFY_METERS)
+    parser.add_argument("--landmarks", type=int, default=None,
+                        help="ориентиров ALT (по умолчанию %d, или %d при большом файле; 0 — без них)"
+                        % (LANDMARKS, LANDMARKS_FALLBACK))
     parser.add_argument("--verify", metavar="STAGE",
                         help="только ворота: проверить каталог сборки перед подписью")
     args = parser.parse_args(argv)
@@ -422,13 +661,17 @@ def main(argv=None):
     doc, stats = build_graph(ways, tolerance_degrees(args.simplify_meters))
     data = encode_graph(doc)
     version = args.version if args.version is not None else int(time.time())
+    landmarks, landmark_stats = None, None
     try:
         check_graph(data)
-        payload = build_payload(data, version)
+        if args.landmarks != 0:
+            landmarks, landmark_stats = build_landmarks(doc, len(data), args.landmarks)
+            check_landmarks(landmarks, data)
+        payload = build_payload(data, version, landmarks)
     except ValueError as error:
         print("НЕ ПОДПИСЫВАТЬ: %s" % error)
         return 1
-    write_stage(args.out_dir, data, payload)
+    write_stage(args.out_dir, data, payload, landmarks)
 
     entry = payload["files"][0]
     print("граф трасс: %s" % entry["name"])
@@ -442,6 +685,10 @@ def main(argv=None):
     print("  %d байт (%.2f МБ), gzip %.2f МБ, версия %d, %.0f с" % (
         entry["bytes"], entry["bytes"] / 1e6, len(gzip.compress(data, 9)) / 1e6,
         version, time.time() - started))
+    if landmark_stats:
+        print("  ориентиры: %d на %d якорей из %d узлов, %.2f МБ, gzip %.2f МБ" % (
+            landmark_stats["landmarks"], landmark_stats["anchors"], landmark_stats["nodes"],
+            len(landmarks) / 1e6, len(gzip.compress(landmarks, 9)) / 1e6))
     return 0
 
 

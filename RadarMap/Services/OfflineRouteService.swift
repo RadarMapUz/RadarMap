@@ -35,15 +35,30 @@ nonisolated struct RouteGraphManifest: Decodable, Sendable, Equatable {
 
     static let indexFormat = 1
     static let dataFormat = 1
+    /// Ориентиры ALT (OfflineLandmarks) — необязательный второй файл: старые
+    /// сборки берут из индекса только `dataFormat` и его не замечают.
+    static let landmarksFormat = 2
 
     /// Файл, который умеем читать, если индекс в порядке; nil — не верить.
     var usableFile: File? {
         guard format == Self.indexFormat, version > 0,
               let file = files.first(where: { $0.format == Self.dataFormat }),
-              LimitsManifest.isSafeName(file.name), !file.name.contains("/"),
-              file.sha256.count == 64, file.sha256.allSatisfy({ $0.isHexDigit && !$0.isUppercase }),
-              (1...AppConfig.offlineGraphMaxBytes).contains(file.bytes) else { return nil }
+              Self.isSafe(file, maxBytes: AppConfig.offlineGraphMaxBytes) else { return nil }
         return file
+    }
+
+    /// Файл ориентиров; nil — его нет или индекс не в порядке (тогда поиск —
+    /// прежний A*).
+    var landmarksFile: File? {
+        guard usableFile != nil, let file = files.first(where: { $0.format == Self.landmarksFormat }),
+              Self.isSafe(file, maxBytes: AppConfig.offlineLandmarksMaxBytes) else { return nil }
+        return file
+    }
+
+    private static func isSafe(_ file: File, maxBytes: Int) -> Bool {
+        LimitsManifest.isSafeName(file.name) && !file.name.contains("/")
+            && file.sha256.count == 64 && file.sha256.allSatisfy({ $0.isHexDigit && !$0.isUppercase })
+            && (1...maxBytes).contains(file.bytes)
     }
 }
 
@@ -123,9 +138,34 @@ final class OfflineRouteService {
             Log.route.error("граф трасс: файл не сошёлся с индексом — без маршрута без сети")
             return nil
         }
-        let graph = OfflineRouteGraph.build(lines)
-        Log.route.notice("граф трасс: \(graph.nodeCount, privacy: .public) узлов")
+        var graph = OfflineRouteGraph.build(lines)
+        if let extra = manifest.landmarksFile {
+            graph.landmarks = readLandmarks(extra, directory: directory, graph: graph)
+        }
+        Log.route.notice("граф трасс: \(graph.nodeCount, privacy: .public) узлов, ориентиров \(graph.landmarks?.count ?? 0, privacy: .public)")
         return graph
+    }
+
+    /// Ориентиры не сошлись — маршрут всё равно строится, прежним A*.
+    nonisolated private static func readLandmarks(_ file: RouteGraphManifest.File, directory: URL,
+                                                  graph: OfflineRouteGraph) -> OfflineLandmarks? {
+        let bytes: Data
+        do {
+            bytes = try Data(contentsOf: directory.appendingPathComponent(file.name))
+        } catch {
+            Log.route.error("граф трасс: файла ориентиров нет — \(error.localizedDescription, privacy: .public)")
+            return nil
+        }
+        guard bytes.count == file.bytes, RoadTiles.sha256Hex(of: bytes) == file.sha256 else {
+            Log.route.error("граф трасс: ориентиры не сошлись с индексом — поиск без них")
+            return nil
+        }
+        do {
+            return try OfflineLandmarks.decode(bytes, graph: graph)
+        } catch {
+            Log.route.error("граф трасс: ориентиры не к этому графу (\(String(describing: error), privacy: .public)) — поиск без них")
+            return nil
+        }
     }
 
     // MARK: - Скачивание
@@ -184,12 +224,13 @@ final class OfflineRouteService {
                 Log.route.error("граф трасс: индекс сервера не прошёл проверку — не применяем")
                 return
             }
-            let target = directory.appendingPathComponent(file.name)
             if !haveGraph { pendingBytes = file.bytes }
-            if !FileManager.default.fileExists(atPath: target.path) {
-                let data = try await api.getData("routes/" + file.name)
-                guard data.count == file.bytes, RoadTiles.sha256Hex(of: data) == file.sha256 else {
-                    Log.route.error("граф трасс: файл не сошёлся с индексом — не применяем")
+            for wanted in [file] + [manifest.landmarksFile].compactMap({ $0 }) {
+                let target = directory.appendingPathComponent(wanted.name)
+                guard !FileManager.default.fileExists(atPath: target.path) else { continue }
+                let data = try await api.getData("routes/" + wanted.name)
+                guard data.count == wanted.bytes, RoadTiles.sha256Hex(of: data) == wanted.sha256 else {
+                    Log.route.error("граф трасс: файл \(wanted.name, privacy: .public) не сошёлся с индексом — не применяем")
                     return
                 }
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -197,7 +238,7 @@ final class OfflineRouteService {
             }
             try raw.write(to: envelopeURL, options: .atomic)
             pendingBytes = nil
-            removeStale(keeping: file.name)
+            removeStale(keeping: Set([file.name] + [manifest.landmarksFile?.name].compactMap { $0 }))
             graph = nil   // следующий маршрут без сети соберёт новый
             loading = nil
             graphGeneration += 1
@@ -207,10 +248,10 @@ final class OfflineRouteService {
         }
     }
 
-    private func removeStale(keeping name: String) {
+    private func removeStale(keeping names: Set<String>) {
         // Каталога нет — чистить нечего.
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
-        for stale in names where stale.hasPrefix("route_graph.") && stale != name {
+        let present = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+        for stale in present where stale.hasPrefix("route_graph.") && !names.contains(stale) {
             do {
                 try FileManager.default.removeItem(at: directory.appendingPathComponent(stale))
             } catch {

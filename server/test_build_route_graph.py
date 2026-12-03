@@ -13,6 +13,7 @@ import json
 import os
 import re
 import shutil
+import struct
 import tempfile
 import unittest
 
@@ -353,3 +354,110 @@ class CliTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def grid_doc(size=6, step=1000, oneway_row=None):
+    """Сетка size×size из горизонтальных и вертикальных линий (целые 1e-5°)."""
+    roads = []
+    base_lat, base_lon = 4_100_000, 6_900_000
+    for row in range(size):
+        points = [(base_lat + row * step, base_lon + col * step) for col in range(size)]
+        flags = brg.FLAG_ONEWAY if row == oneway_row else 0
+        code = 1 + row % 4
+        roads.append([code, flags, brg.encoded(points)])
+    for col in range(size):
+        points = [(base_lat + row * step, base_lon + col * step) for row in range(size)]
+        roads.append([2 + col % 3, 0, brg.encoded(points)])
+    return {"version": 1, "roads": roads}
+
+
+def read_landmarks(data):
+    _magic, version, k, nodes, total, digest, unit, _ = struct.unpack("<4sHHIIIHH", data[:24])
+    anchors = struct.unpack("<%dI" % total, data[24:24 + total * 4])
+    table = 24 + total * 4
+    forward = struct.unpack("<%dH" % (total * k), data[table:table + total * k * 2])
+    backward = struct.unpack("<%dH" % (total * k), data[table + total * k * 2:])
+    return k, nodes, anchors, unit, forward, backward
+
+
+class LandmarkTest(unittest.TestCase):
+    def setUp(self):
+        self.doc = grid_doc(oneway_row=2)
+        self.data = brg.encode_graph(self.doc)
+
+    def test_phone_graph_numbers_nodes_by_first_appearance(self):
+        coords, out, inc = brg.phone_graph(self.doc)
+        self.assertEqual(len(coords), 36)
+        self.assertEqual(coords[0], (4_100_000, 6_900_000))
+        self.assertEqual(coords[1], (4_100_000, 6_901_000))
+        # Одностороннее по ряду 2: из (2,1) в (2,0) не едем.
+        a, b = coords.index((4_102_000, 6_900_000)), coords.index((4_102_000, 6_901_000))
+        self.assertIn(b, [to for to, _ in out[a]])
+        self.assertNotIn(a, [to for to, _ in out[b]])
+        self.assertEqual(sum(len(x) for x in out), sum(len(x) for x in inc))
+
+    def test_distances_agree_with_dijkstra(self):
+        landmarks, stats = brg.build_landmarks(self.doc, count=4)
+        k, nodes, anchors, unit, forward, backward = read_landmarks(landmarks)
+        self.assertEqual((k, nodes, unit), (4, 36, brg.LANDMARK_UNIT))
+        coords, out, inc = brg.phone_graph(self.doc)
+        for j, landmark in enumerate(stats["chosen"]):
+            ahead, behind = brg.dijkstra(out, landmark), brg.dijkstra(inc, landmark)
+            for i, anchor in enumerate(anchors):
+                self.assertEqual(forward[i * k + j], int(ahead[anchor] // unit))
+                self.assertEqual(backward[i * k + j], int(behind[anchor] // unit))
+                # d(v, L) — это d(L, v) по обратному графу: прямой Дейкстрой из узла.
+                self.assertAlmostEqual(behind[anchor], brg.dijkstra(out, anchor)[landmark], places=6)
+
+    def test_farthest_choice(self):
+        _, stats = brg.build_landmarks(self.doc, count=4)
+        chosen = stats["chosen"]
+        self.assertEqual(len(set(chosen)), 4)
+        _coords, out, inc = brg.phone_graph(self.doc)
+        anchors = brg.anchors_of(out, inc)
+        first = brg.dijkstra(out, anchors[0])
+        self.assertEqual(first[chosen[0]], max(first[a] for a in anchors))
+        # Второй — самый далёкий от первого.
+        from_first = brg.dijkstra(out, chosen[0])
+        self.assertEqual(from_first[chosen[1]], max(from_first[a] for a in anchors if a != chosen[0]))
+
+    def test_middle_of_a_road_is_not_an_anchor(self):
+        doc = {"version": 1, "roads": [[2, 0, brg.encoded([(4_100_000, 6_900_000), (4_100_000, 6_900_500),
+                                                            (4_100_000, 6_901_000)])],
+                                       [3, 0, brg.encoded([(4_100_000, 6_901_000), (4_101_000, 6_901_000)])],
+                                       [3, 0, brg.encoded([(4_100_000, 6_901_000), (4_099_000, 6_901_000)])]]}
+        coords, out, inc = brg.phone_graph(doc)
+        anchors = brg.anchors_of(out, inc)
+        self.assertNotIn(coords.index((4_100_000, 6_900_500)), anchors)
+        self.assertIn(coords.index((4_100_000, 6_901_000)), anchors)
+
+    def test_size_falls_back_to_eight(self):
+        self.assertEqual(brg.landmark_count(1000, 10_000_000), 16)
+        self.assertEqual(brg.landmark_count(100_000, 10_000_000), 8)
+
+    def test_stage_with_landmarks_verifies_and_old_contract_kept(self):
+        landmarks, _ = brg.build_landmarks(self.doc, count=4)
+        payload = brg.build_payload(self.data, 7, landmarks)
+        self.assertEqual(payload["files"][0]["format"], 1, "файл графа — первым, как ждут старые сборки")
+        extra = payload["files"][1]
+        self.assertEqual(extra["format"], brg.LANDMARKS_FORMAT)
+        self.assertRegex(extra["name"], CLIENT_NAME)
+        self.assertTrue(extra["name"].startswith("route_graph."))
+        stage = tempfile.mkdtemp()
+        try:
+            brg.write_stage(stage, self.data, payload, landmarks)
+            brg.verify_stage(stage, **SMALL)
+            with open(os.path.join(stage, extra["name"]), "r+b") as handle:
+                handle.seek(30)
+                handle.write(b"\xff")
+            with self.assertRaises(ValueError):
+                brg.verify_stage(stage, **SMALL)
+        finally:
+            shutil.rmtree(stage, ignore_errors=True)
+
+    def test_landmarks_of_another_graph_refused(self):
+        landmarks, _ = brg.build_landmarks(self.doc, count=4)
+        other = brg.encode_graph(grid_doc(size=6, step=1001))
+        with self.assertRaises(ValueError):
+            brg.check_landmarks(landmarks, other)
+        self.assertEqual(brg.check_landmarks(landmarks, self.data)[0], 4)

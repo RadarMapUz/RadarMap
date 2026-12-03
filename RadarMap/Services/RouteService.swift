@@ -1936,11 +1936,29 @@ final class RouteService {
             // Сервер только что не ответил — повтор замены не раньше своего срока.
             offlineReplaceAttemptAt = Date()
             Log.route.notice("маршрут без сети: свой граф трасс, \(Int(path.distance / 1000), privacy: .public) км")
-            let arrive = RouteStep(distanceAlong: path.distance, text: String(localized: "Вы на месте"),
-                                   icon: "flag.checkered", kind: .arrive)
+            let steps = Self.offlineSteps(path, language: streetNameLanguage?() ?? "ru")
             return [BuiltVariant(points: path.points.map(MKMapPoint.init), distance: path.distance,
-                                 travelTime: path.travelTime, steps: [arrive], offline: true)]
+                                 travelTime: path.travelTime, steps: steps, offline: true)]
         }
+    }
+
+    /// Шаги офлайн-маршрута: развилки графа идут через то же правило, что и
+    /// шаги OSRM (ManeuverRule, М2) — «прямо» с геометрией узла; разворот — словом.
+    nonisolated static func offlineSteps(_ path: OfflineRouteGraph.Path, language: String) -> [RouteStep] {
+        var steps: [RouteStep] = []
+        for turn in path.turns {
+            let uturn = abs(ManeuverRule.signed(turn.bearingAfter - turn.bearingBefore)) >= AppConfig.offlineUturnDegrees
+            let maneuver = OSRMResponse.Maneuver(type: uturn ? "continue" : "turn", modifier: uturn ? "uturn" : "straight",
+                                                 exit: nil, bearingBefore: turn.bearingBefore,
+                                                 bearingAfter: turn.bearingAfter)
+            let node = OSRMResponse.Intersection(lanes: nil, bearings: turn.bearings, entry: turn.entry,
+                                                 inIndex: turn.inIndex, outIndex: turn.outIndex)
+            let step = OSRMResponse.Step(distance: 0, name: "", maneuver: maneuver, intersections: [node])
+            if let built = maneuverStep(step, at: turn.along, language: language) { steps.append(built) }
+        }
+        steps.append(RouteStep(distanceAlong: path.distance, text: String(localized: "Вы на месте"),
+                               icon: "flag.checkered", kind: .arrive))
+        return steps
     }
 
     /// Сеть вернулась, а маршрут построен без неё — молча заменить серверным

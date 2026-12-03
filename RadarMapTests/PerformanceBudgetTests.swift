@@ -315,6 +315,32 @@ final class PerformanceBudgetTests: XCTestCase {
                           "600 проекций на 10k-маршрут: \(elapsed)")
     }
 
+    // MARK: - Маршрут без сети (ALT, М7 плана 03.12)
+
+    /// Маршрут через граф ~50 тыс. узлов с ориентирами: сам ALT — ≤ 50 мс
+    /// даже в отладочной сборке (замер −Onone на маке: 30 мс худшая пара).
+    /// С ценой поворотов сетка — худший случай: между углами тысячи равных
+    /// «лесенок», и каждая платит за левые повороты, которых оценка не знает
+    /// (замер 120 мс); на трассах страны поворотов на порядок меньше.
+    /// Ориентиры приходят готовыми с сервера, их сборка в замер не входит.
+    func testOfflineRouteBudget() throws {
+        var graph = OfflineRouteGraphTests.syntheticGrid(n: 80, sub: 4, seed: 11)
+        XCTAssertGreaterThan(graph.nodeCount, 45_000)
+        graph.landmarks = try XCTUnwrap(OfflineLandmarks.build(graph: graph, count: 16))
+        let clock = ContinuousClock()
+        var worst = Duration.zero, worstTurns = Duration.zero
+        for (s, t) in [(0, 6399), (79, 6320), (3240, 40), (6399, 0), (1234, 5678)] {
+            var start = clock.now
+            XCTAssertNotNil(graph.route(from: Int32(s), to: Int32(t), turnCosts: false))
+            worst = max(worst, clock.now - start)
+            start = clock.now
+            XCTAssertNotNil(graph.route(from: Int32(s), to: Int32(t)))
+            worstTurns = max(worstTurns, clock.now - start)
+        }
+        XCTAssertLessThan(worst, .milliseconds(50), "ALT на ~50 тыс. узлов: \(worst)")
+        XCTAssertLessThan(worstTurns, .milliseconds(300), "ALT с ценой поворотов на сетке: \(worstTurns)")
+    }
+
     // MARK: - Камеры на линии маршрута (CameraOnLine, 27.B)
 
     /// Точки камер на линии — раз на построение (вне главного потока), а на

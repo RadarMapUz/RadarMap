@@ -63,7 +63,7 @@ struct NearestCameraReadout: View {
                     let angle = CameraDirection.arrowAngle(relativeBearing: rel)
                     Image(systemName: "arrowtriangle.up.fill")
                         .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(camera.kind.tint)
+                        .foregroundStyle(alerting ? camera.kind.alertTint : Theme.textSecondary)
                         .offset(y: -27)
                         .rotationEffect(.degrees(angle))
                         .motionAnimation(.easeOut(duration: 0.3), value: Int(angle / 10))

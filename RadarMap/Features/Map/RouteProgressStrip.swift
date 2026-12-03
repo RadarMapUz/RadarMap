@@ -66,6 +66,16 @@ struct RouteProgressStripGate: View {
         var cameras: Int
     }
 
+    /// Камера, о которой идёт оповещение, — по тому же признаку, что красит
+    /// цифру HUD (NearestCameraReadout.isAlerting).
+    private var alertID: Int? {
+        let location = env.location
+        guard let camera = location.displayNearestCamera, let distance = location.displayDistanceToNearest,
+              NearestCameraReadout.isAlerting(distance: distance, radius: location.effectiveAlertRadius,
+                                              positionCoarse: location.isPositionCoarse) else { return nil }
+        return camera.id
+    }
+
     var body: some View {
         let key = Key(route: env.route.polyline.map(ObjectIdentifier.init),
                       traffic: env.traffic.revision * 2 + (env.traffic.isShown ? 1 : 0),
@@ -74,7 +84,8 @@ struct RouteProgressStripGate: View {
         RouteProgressStrip(layout: state.layout,
                            progress: RouteProgressBar.step(progress, height: Double(width),
                                                            points: AppConfig.routeStripStepPoints),
-                           width: Double(width))
+                           width: Double(width),
+                           alertID: alertID)
             .equatable()
             .frame(maxWidth: .infinity)
             .frame(height: AppConfig.routeStripHeight)
@@ -101,6 +112,8 @@ struct RouteProgressStrip: View, Equatable {
     /// Доля пройденного, уже округлённая до шага.
     let progress: Double
     let width: Double
+    /// Камера в оповещении — её отметка красная.
+    var alertID: Int?
 
     private var track: CGFloat { AppConfig.routeStripTrackHeight }
 
@@ -123,9 +136,12 @@ struct RouteProgressStrip: View, Equatable {
             ForEach(RouteProgressBar.thinned(layout.cameras,
                                              minGap: Double(AppConfig.routeStripCameraSize) / max(1, width)),
                     id: \.id) { mark in
-                Circle()
-                    .fill(Color(uiColor: Theme.rgb(mark.kind.markerRGB)))
-                    .overlay(Circle().strokeBorder(.white, lineWidth: 1.5))
+                // Правила C (93): стационарная — графит, тренога и радар —
+                // янтарный ромб, красный — только у камеры в оповещении.
+                let shape = StripMark(diamond: mark.kind.glyph.isLiveMark)
+                shape
+                    .fill(mark.id == alertID ? mark.kind.alertTint : mark.kind.tint)
+                    .overlay(shape.stroke(.white, style: StrokeStyle(lineWidth: 1.5, lineJoin: .round)))
                     .frame(width: AppConfig.routeStripCameraSize, height: AppConfig.routeStripCameraSize)
                     .opacity(mark.fraction < progress ? 0.45 : 1)
                     .offset(x: CGFloat(mark.fraction) * w - AppConfig.routeStripCameraSize / 2)
@@ -155,6 +171,18 @@ struct RouteProgressStrip: View, Equatable {
         }
     }
 
+}
+
+/// Отметка камеры на полосе: круг, у отметки водителей — ромб.
+private struct StripMark: Shape {
+    let diamond: Bool
+
+    func path(in rect: CGRect) -> Path {
+        guard diamond else { return Path(ellipseIn: rect) }
+        // Ромб чуть шире круга той же рамки, как значок (CameraCoin.diamondSpan).
+        let grow = rect.width * (CameraCoin.diamondSpan - 1) / 2
+        return Path(CameraCoin.diamond(in: rect.insetBy(dx: -grow, dy: -grow), radius: rect.width * 0.12))
+    }
 }
 
 /// Треугольник «я» носом вправо (по ходу полосы).

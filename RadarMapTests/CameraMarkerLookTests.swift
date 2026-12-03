@@ -57,19 +57,19 @@ final class CameraMarkerLookTests: XCTestCase {
     func testStationaryAreOneMarkTripodIsAnotherShape() {
         let stationary: [CameraType] = [.stationaryCamera, .stationaryRadar, .intelligentRadar]
         for kind in stationary {
-            XCTAssertEqual(kind.mapGlyph, .camera, kind.symbolName)
-            XCTAssertEqual(Look.figure(kind.mapGlyph), .pin)
+            XCTAssertEqual(kind.glyph, .camera, kind.symbolName)
+            XCTAssertEqual(Look.figure(kind.glyph), .pin)
             for tier in [Look.Tier.calm, .path, .alert] {
-                XCTAssertEqual(Look.icon(glyph: kind.mapGlyph, tier: tier, daylight: true),
+                XCTAssertEqual(Look.icon(glyph: kind.glyph, tier: tier, daylight: true),
                                Look.icon(glyph: .camera, tier: tier, daylight: true))
             }
         }
         for kind in [CameraType.tripod, .mobileRadar] {
-            XCTAssertEqual(Look.figure(kind.mapGlyph), .diamond, kind.symbolName)
+            XCTAssertEqual(Look.figure(kind.glyph), .diamond, kind.symbolName)
         }
-        XCTAssertNotEqual(CameraType.tripod.mapGlyph, CameraType.mobileRadar.mapGlyph, "глиф говорит, что это")
-        XCTAssertEqual(Look.figure(CameraType.accident.mapGlyph), .triangle)
-        XCTAssertEqual(Look.figure(CameraType.dpsPost.mapGlyph), .pin)
+        XCTAssertNotEqual(CameraType.tripod.glyph, CameraType.mobileRadar.glyph, "глиф говорит, что это")
+        XCTAssertEqual(Look.figure(CameraType.accident.glyph), .triangle)
+        XCTAssertEqual(Look.figure(CameraType.dpsPost.glyph), .pin)
         // Ромб ни в одном облике не совпадает формой с точкой или булавкой.
         let pinShapes = Set(Look.rasters(.camera).map(\.shape))
         let liveShapes = Set(Look.rasters(.tripod).map(\.shape))

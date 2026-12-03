@@ -757,10 +757,10 @@ extension PaletteTests {
     /// (ромб против точки и булавки), а не только цветом: при дейтеранопии
     /// и боковым зрением на ходу красный и янтарь сближаются, форма — нет.
     func testMapFiguresCarryTheKindNotOnlyTheColour() {
-        let camera = CameraMarkerLook.figure(CameraType.stationaryCamera.mapGlyph)
+        let camera = CameraMarkerLook.figure(CameraType.stationaryCamera.glyph)
         for kind in [CameraType.tripod, .mobileRadar] {
-            XCTAssertNotEqual(CameraMarkerLook.figure(kind.mapGlyph), camera, kind.symbolName)
-            XCTAssertNotEqual(CameraMarkerLook.figure(kind.mapGlyph), CameraMarkerLook.figure(CameraType.accident.mapGlyph))
+            XCTAssertNotEqual(CameraMarkerLook.figure(kind.glyph), camera, kind.symbolName)
+            XCTAssertNotEqual(CameraMarkerLook.figure(kind.glyph), CameraMarkerLook.figure(CameraType.accident.glyph))
         }
         // И цвет держит отличие даже при дейтеранопии.
         inBothThemes { theme in

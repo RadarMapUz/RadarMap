@@ -2381,7 +2381,7 @@ struct EngineMapView: UIViewRepresentable {
                                      own: Set<Int> = [], daylight: Bool, limit: Int?,
                                      markers: Double = 1) -> [String: Any] {
             let tier = CameraMarkerLook.tier(id: camera.id, alert: alert, path: path)
-            let glyph = camera.kind.mapGlyph
+            let glyph = camera.kind.glyph
             let figure = CameraMarkerLook.figure(glyph)
             let isFamiliar = familiar.contains(camera.id)
             // Свежесть (82): приглушена и неподтверждённая, и та, о которой сказали «Уже нет».

@@ -311,15 +311,13 @@ enum Theme {
     // MARK: - Типы камер
     //
     // Маркер — цветной круг с белым кантом (читается на любой подложке).
-    // С 29.C2 (владелец, 26.10: «все камеры — одна иконка, они вроде все
-    // радары») у всех камер — стационарной, радара, интеллектуальной,
-    // передвижного радара и треноги — один значок и один красный; свои цвет
-    // и глиф только у того, что не камера: пост ДПС, ДТП, «прочее». Значок
-    // на каждом круге — белый, не ниже 4,5:1. Цвет типа — не цвет состояния:
-    // тревогу несёт ореол и размер маркера, а не его заливка.
+    // Стационарные камеры — один значок (29.C2); тренога и передвижной радар
+    // — янтарный ромб (90, 93); свои цвет и глиф у поста ДПС, ДТП и «прочего».
+    // Глиф на заливке — не ниже 4,5:1. Красный камеры (`camera`) с 93 вне
+    // карты значит тревогу: спокойная камера — графит (CameraType.tint).
 
     enum Types {
-        /// Камера любого типа (Shared/CameraGlyph.fillRGB).
+        /// Красный камеры — тревога (Shared/CameraGlyph.fillRGB).
         static let camera      = Color(uiColor: rgb(CameraGlyph.camera.fillRGB))
         /// Пост ДПС.
         static let post        = Color(uiColor: rgb(CameraGlyph.post.fillRGB))
@@ -329,8 +327,8 @@ enum Theme {
         static let accident    = Color(uiColor: rgb(CameraGlyph.accident.fillRGB))
         /// Неизвестный тип — графит потемнее поста, белый глиф 6:1.
         static let other       = Color(uiColor: rgb(CameraGlyph.other.fillRGB))
-        /// Тренога и передвижной радар на карте (90, вариант C) — янтарный
-        /// ромб с тёмным глифом. Не `Theme.action`: жёлтый кнопки — одно действие.
+        /// Тренога и передвижной радар (90, 93, вариант C) — янтарный ромб с
+        /// тёмным глифом. Не `Theme.action`: жёлтый кнопки — одно действие.
         static let live        = Color(uiColor: rgb(CameraGlyph.tripod.fillRGB))
         /// Кольцо маркера.
         static let ring        = Color.white
@@ -671,19 +669,24 @@ extension CameraType {
     /// (EngineMapStyle.typeHex) и растры значков (CameraIconArt).
     nonisolated var markerRGB: UInt32 { glyph.fillRGB }
 
-    /// Заливка значка: одна у всех камер (красный камеры), своя у поста и ДТП.
+    /// Заливка значка вне тревоги — правила варианта C (CameraEmblem, 93):
+    /// стационарная камера — графит (день/ночь, как булавка на карте),
+    /// тренога и передвижной радар — янтарь, пост и ДТП — свои. Красный камеры
+    /// — только в тревоге (`alertTint`): до 93 он был у всех камер и вне карты,
+    /// и красный перестал значить «опасность рядом».
     var tint: Color {
-        switch glyph {
-        case .camera:   return Theme.Types.camera
-        case .post:     return Theme.Types.post
-        case .accident: return Theme.Types.accident
-        case .other:    return Theme.Types.other
-        case .tripod, .mobileRadar: return Theme.Types.live
-        }
+        Theme.adaptive(CameraEmblem.fill(glyph, alert: false, dark: false),
+                       CameraEmblem.fill(glyph, alert: false, dark: true))
     }
 
-    /// Цвет значка НА заливке типа: белый на тёмных, тёмный на янтаре (≥ 4,5:1).
-    var glyphTint: Color { Color(uiColor: Theme.rgb(glyph.inkRGB)) }
+    /// Цвет значка НА заливке `tint`: белый на тёмных, тёмный на янтаре (≥ 4,5:1).
+    var glyphTint: Color { Color(uiColor: Theme.rgb(CameraEmblem.ink(glyph, alert: false))) }
+
+    /// Заливка значка в тревоге: красный камеры, у ДТП — свой красный.
+    var alertTint: Color { Color(uiColor: Theme.rgb(CameraEmblem.fill(glyph, alert: true, dark: false))) }
+
+    /// Глиф на `alertTint` — белый.
+    var alertGlyphTint: Color { Color(uiColor: Theme.rgb(CameraEmblem.ink(glyph, alert: true))) }
 }
 
 /// Палитра пробок на карте (33H) ЧИСЛАМИ — стиль движка, растры указателей и

@@ -194,7 +194,7 @@ struct EngineCameraMarkersTests {
                             mobileConfirmed: nil)
         for (alert, path) in [(1, [1]), (nil, [1]), (nil, [])] as [(Int?, Set<Int>)] {
             let tier = CameraMarkerLook.tier(id: 1, alert: alert, path: path)
-            let figure = CameraMarkerLook.figure(camera.kind.mapGlyph)
+            let figure = CameraMarkerLook.figure(camera.kind.glyph)
             let phone = EngineMapView.Coordinator.cameraAttributes(camera, alert: alert, path: path, familiar: [],
                                                                     daylight: true, limit: nil)
             #expect(phone["iconScale"] as? Double == 1)

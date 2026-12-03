@@ -2,13 +2,13 @@
 //  CameraGlyphTests.swift
 //  RadarMapTests
 //
-//  Значок камеры «Монета» (29.C): один источник глифа и цвета на все
-//  поверхности. Тесты держат то, что глазами не проверить на каждом билде:
-//  строка типа переводится в глиф без потерь (иначе Live Activity и часы
-//  молча нарисуют «прочее»), глиф не вылезает за сетку, линия на мелком
-//  значке не тоньше 1,5 pt, глиф читается на своей заливке, глифы типов
-//  различимы силуэтом, а цвет типа — одно число на приложение, движок и
-//  виджеты.
+//  Значок камеры «Монета» (29.C; ромб у треноги и радара — 93): один
+//  источник глифа и цвета на все поверхности. Тесты держат то, что глазами
+//  не проверить на каждом билде: строка типа переводится в глиф без потерь
+//  (иначе Live Activity и часы молча нарисуют «прочее»), глиф не вылезает за
+//  сетку, линия на мелком значке не тоньше 1,5 pt, глиф читается на своей
+//  заливке, глифы типов различимы силуэтом, а цвет — одно правило на
+//  приложение, движок и виджеты.
 //
 
 import XCTest
@@ -25,40 +25,38 @@ final class CameraGlyphTests: XCTestCase {
         for kind in kinds {
             XCTAssertEqual(CameraGlyph(symbol: kind.symbolName), kind.glyph, kind.symbolName)
         }
-        // Тренога и передвижной радар (90) — свои глифы пока только на карте.
-        XCTAssertEqual(Set(kinds.map(\.glyph)).union(kinds.map(\.mapGlyph)), Set(CameraGlyph.allCases),
-                       "у каждого глифа есть тип")
+        XCTAssertEqual(Set(kinds.map(\.glyph)), Set(CameraGlyph.allCases), "у каждого глифа есть тип")
         // Состояния Live Activity — не камеры: им свой символ, не «прочее».
         XCTAssertNil(CameraGlyph(symbol: "checkmark.shield.fill"))
         XCTAssertNil(CameraGlyph(symbol: "location.slash.fill"))
         XCTAssertNil(CameraGlyph(symbol: nil))
     }
 
-    /// Владелец, 26.10 (29.C2): «все камеры — одна иконка, они вроде все
-    /// радары». Всё, что меряет скорость или фиксирует нарушения, — один глиф
-    /// и один цвет; отдельно — только не камеры: пост ДПС, ДТП, «прочее».
+    /// Владелец, 26.10 (29.C2): «все камеры — одна иконка». С 90/93 («только
+    /// треногу по-другому нужно отмечать») стационарные — один глиф и один
+    /// цвет везде, тренога и передвижной радар — свои глифы на ромбе, и на
+    /// карте, и вне её; отдельно — пост ДПС, ДТП, «прочее».
     func testEveryCameraTypeIsOneIcon() {
-        let cameras: [CameraType] = [.stationaryCamera, .stationaryRadar, .intelligentRadar, .mobileRadar, .tripod]
-        for kind in cameras {
+        let stationary: [CameraType] = [.stationaryCamera, .stationaryRadar, .intelligentRadar]
+        for kind in stationary {
             XCTAssertEqual(kind.glyph, .camera, kind.symbolName)
             XCTAssertEqual(kind.markerRGB, CameraType.stationaryCamera.markerRGB, kind.symbolName)
-            XCTAssertEqual(hex(kind.tint), hex(Theme.Types.camera), kind.symbolName)
-        }
-        // На карте (90, владелец 13.11: «только треногу по-другому нужно
-        // отмечать») стационарные — одна картинка, тренога и радар — свои.
-        for kind in [CameraType.stationaryCamera, .stationaryRadar, .intelligentRadar] {
-            XCTAssertEqual(CameraMarkerLook.icon(glyph: kind.mapGlyph, tier: .path, daylight: true),
+            XCTAssertEqual(hex(kind.tint), hex(CameraType.stationaryCamera.tint), kind.symbolName)
+            XCTAssertEqual(CameraMarkerLook.icon(glyph: kind.glyph, tier: .path, daylight: true),
                            CameraMarkerLook.icon(glyph: .camera, tier: .path, daylight: true))
         }
+        XCTAssertEqual(CameraType.tripod.glyph, .tripod)
+        XCTAssertEqual(CameraType.mobileRadar.glyph, .mobileRadar)
         for kind in [CameraType.mobileRadar, .tripod] {
-            XCTAssertNotEqual(CameraMarkerLook.icon(glyph: kind.mapGlyph, tier: .path, daylight: true),
+            XCTAssertTrue(kind.glyph.isLiveMark, kind.symbolName)
+            XCTAssertNotEqual(CameraMarkerLook.icon(glyph: kind.glyph, tier: .path, daylight: true),
                               CameraMarkerLook.icon(glyph: .camera, tier: .path, daylight: true))
         }
         XCTAssertEqual(CameraType.dpsPost.glyph, .post)
         XCTAssertEqual(CameraType.accident.glyph, .accident)
         XCTAssertEqual(CameraType.other("x").glyph, .other)
-        // Тип остаётся словом: значок один, названия — разные.
-        XCTAssertEqual(Set(cameras.map(\.displayName)).count, cameras.count)
+        // Тип остаётся словом: у стационарных значок один, названия — разные.
+        XCTAssertEqual(Set(stationary.map(\.displayName)).count, stationary.count)
     }
 
     func testEveryGlyphStaysOnItsGrid() {
@@ -92,14 +90,16 @@ final class CameraGlyphTests: XCTestCase {
         }
     }
 
-    /// Цвет типа — одно число на SwiftUI, стиль движка и виджеты/часы.
+    /// Цвет типа — одно число на стиль движка; облик вне карты — одно правило
+    /// (CameraEmblem) на SwiftUI и виджеты/часы.
     func testTypeColourIsOneSource() {
         for kind in kinds {
             XCTAssertEqual(kind.markerRGB, kind.glyph.fillRGB)
             XCTAssertEqual(EngineMapStyle.typeHex(kind), String(format: "#%06X", kind.glyph.fillRGB))
-            XCTAssertEqual(WidgetPalette.cameraFill(symbol: kind.symbolName), kind.glyph.fillRGB)
-            XCTAssertEqual(WidgetPalette.cameraGlyph(symbol: kind.symbolName), kind.glyph.inkRGB)
-            XCTAssertEqual(hex(kind.tint), kind.glyph.fillRGB, "\(kind.symbolName): Theme разошёлся с глифом")
+            let calm = CameraEmblem.fill(kind.glyph, alert: false, dark: false)
+            XCTAssertEqual(WidgetPalette.cameraFill(symbol: kind.symbolName), calm)
+            XCTAssertEqual(WidgetPalette.cameraGlyph(symbol: kind.symbolName), CameraEmblem.ink(kind.glyph, alert: false))
+            XCTAssertEqual(hex(kind.tint), calm, "\(kind.symbolName): Theme разошёлся с CameraEmblem")
         }
     }
 

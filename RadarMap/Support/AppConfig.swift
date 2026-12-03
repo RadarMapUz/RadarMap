@@ -1908,6 +1908,22 @@ nonisolated enum AppConfig {
     /// фикс не попал в малый радиус, а маршрут выполнен.
     static let arrivalPassedRemainingMeters: CLLocationDistance = 80
     static let arrivalPassedRadiusMeters: CLLocationDistance = 250
+    /// У цели мимо линии (подъехали двором) — прибытие только не быстрее
+    /// этого и столько фиксов подряд: соседняя улица на 40 км/ч и одиночный
+    /// скачок GPS не завершают (план 03.12, 2.3).
+    static let arrivalOffLineMaxKmh: Double = 20
+    static let arrivalOffLineFixes = 2
+    /// У цели по линии — курс машины не дальше этого от линии там, где
+    /// машина, и на подъезде к цели: встречная сторона перед близким
+    /// разворотом не завершает (2.4).
+    static let arrivalCourseToleranceDegrees: CLLocationDirection = 60
+    /// Линия кончилась дальше этого от выбранной точки — после прибытия флаг
+    /// и пунктир остаются, пока не встанем у цели или не уедем на
+    /// `arrivalDoorLeaveMeters` (2.5). Ближе `arrivalDoorSideDeadDegrees` к
+    /// курсу или против него — стороны цели не называем.
+    static let arrivalDoorGapMeters: CLLocationDistance = 60
+    static let arrivalDoorLeaveMeters: CLLocationDistance = 300
+    static let arrivalDoorSideDeadDegrees: Double = 20
     /// Прибытие на последних километрах (ArrivalTail, 25.F): ближе
     /// `arrivalTailFromMeters` остаток времени не меньше остатка по средней
     /// скорости за `arrivalTailPaceWindowSeconds`; вес поправки растёт до 1 к
@@ -1919,9 +1935,12 @@ nonisolated enum AppConfig {
     nonisolated static let arrivalTailPaceWindowSeconds: TimeInterval = 120
     nonisolated static let arrivalTailPaceMinSeconds: TimeInterval = 45
     nonisolated static let arrivalTailPaceFloorKmh: Double = 12
-    /// Поездку закончили у цели (не доехав до радиуса) — маршрут убираем,
+    /// Поездку закончили рукой у цели (не доехав до радиуса) — прибытие,
     /// если до цели или по линии осталось меньше этого.
     static let arrivalOnTripEndMeters: CLLocationDistance = 400
+    /// Автоконец поездки (CoreMotion, обрыв связи с машиной) — прибытие,
+    /// только если по линии осталось не больше этого (план 03.12, 2.2).
+    static let arrivalOnTripEndAlongMeters: CLLocationDistance = 150
     /// Приехали к цели и стоим столько — поездка закрывается сама
     /// (ArrivalFinish). Полторы минуты: дольше красного светофора у самой
     /// цели; ожидание пассажира дольше этого склейка вернёт в ту же поездку.
@@ -2043,6 +2062,15 @@ nonisolated enum AppConfig {
     /// водитель едет прямо. Ложная команда хуже молчания.
     nonisolated static let turnBendWideMeters: Double = 150
     nonisolated static let turnBendWideMinDegrees: Double = 45
+
+    // MARK: - Манёвр по геометрии узла (ManeuverRule, М2 плана 03.12)
+
+    /// Очевидный выход: отклонение < 25°, а самый прямой соперник круче хотя бы на 35°.
+    nonisolated static let maneuverObviousMaxDegrees: Double = 25
+    nonisolated static let maneuverRivalMarginDegrees: Double = 35
+    /// Классы по углу: до 25° «держитесь», до 60° «плавно», до 135° «поверните», дальше «круто».
+    nonisolated static let maneuverSlightMaxDegrees: Double = 60
+    nonisolated static let maneuverTurnMaxDegrees: Double = 135
 
     // MARK: - «Моя дорога» (MyRoad, 24.4)
 
@@ -3873,6 +3901,30 @@ nonisolated enum AppConfig {
     /// Вернувшийся после камеры баннер пробки с остатком меньше этого не
     /// показывается (как у погоды на перевале), с.
     nonisolated static let carPlayJamMinSeconds: TimeInterval = 3
+
+    // MARK: - Погода главного экрана (WeatherToday, план 03.12, этап 3)
+
+    /// weather/today.json пересобирается раз в 30 минут — так же и читаем (с ETag).
+    static let weatherTodayRefreshInterval: TimeInterval = 30 * 60
+    static let weatherTodayRetrySeconds: TimeInterval = 5 * 60
+    /// Ближайшая точка дальше — данных нет: точки — областные центры и трассы.
+    static let weatherTodayMaxDistance: CLLocationDistance = 60_000
+    /// Файл старше — без явлений: сервер переписывает его минимум раз в час.
+    static let weatherTodayHazardMaxAge: TimeInterval = 2 * 3600
+    /// Старше — нет и температуры.
+    static let weatherTodayTemperatureMaxAge: TimeInterval = 3 * 3600
+    /// Окно, дошедшее до края суточного прогноза (≥ 23 ч от сборки), — без «до».
+    static let weatherTodayOpenEndedSeconds: TimeInterval = 23 * 3600
+    /// Голос при старте поездки — только о явлении, что идёт или начнётся в эти часы.
+    static let weatherTodaySpeakLeadSeconds: TimeInterval = 3 * 3600
+    /// Карточка в поездке и баннер в машине висят столько, если не закрыли.
+    static let weatherTodayTripCardSeconds: TimeInterval = 15
+    /// Фраза при старте ждёт освободившегося от камеры голоса не дольше, с.
+    static let weatherTodayTripWaitSeconds: TimeInterval = 10 * 60
+    /// Ближайшая точка пересчитывается, когда отъехали на столько…
+    static let weatherTodayReplaceMeters: CLLocationDistance = 3_000
+    /// …или прошло столько (явление могло начаться или кончиться).
+    static let weatherTodayReplaceSeconds: TimeInterval = 5 * 60
 
     // MARK: - Метан на АГНКС (CngRules, 12б.4)
 

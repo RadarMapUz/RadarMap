@@ -208,6 +208,26 @@ extension CarPlaySceneDelegate {
                                onDark: model.carIsDark ?? !model.isDaylight)
     }
 
+    /// Погода сегодня (этап 3 плана 03.12): баннер при старте поездки.
+    func observeWeatherToday() {
+        let session = session
+        withObservationTracking {
+            _ = env.weatherToday.carBanner
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self, self.session == session else { return }
+                self.syncWeatherTodayBanner()
+                self.observeWeatherToday()
+            }
+        }
+    }
+
+    func syncWeatherTodayBanner() {
+        guard let banners else { return }
+        weatherTodayBanner.sync(env.weatherToday.carBanner, banners: banners,
+                                onDark: model.carIsDark ?? !model.isDaylight)
+    }
+
     /// Пробка впереди без маршрута (27.E): тот же JamAhead, что голос.
     func observeJam() {
         let session = session
@@ -235,6 +255,7 @@ extension CarPlaySceneDelegate {
         syncDetourAlert()
         syncJamBanner()
         syncRoadWeatherBanner()
+        syncWeatherTodayBanner()
         // «Отметка · Отменить», вытесненная камерой, — пока окно открыто.
         syncReportBanner()
         presentPendingConfirmIfNeeded()
@@ -257,6 +278,7 @@ extension CarPlaySceneDelegate {
         if alert === choiceOfferAlert { choiceOfferAlert = nil }
         buildBanner.forget(alert)
         roadWeatherBanner.forget(alert)
+        weatherTodayBanner.forget(alert)
         jamBanner.forget(alert)
         if alert === reportBanner {
             reportBanner = nil

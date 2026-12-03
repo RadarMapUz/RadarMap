@@ -79,6 +79,7 @@ final class LocationService: NSObject {
     /// Погода на перевалах (19.2): ставит AppEnvironment. Голос — ниже камеры
     /// (LocationService+RoadWeather).
     @ObservationIgnored weak var roadWeather: RoadWeatherService?
+    @ObservationIgnored weak var weatherToday: WeatherTodayService?
     /// CoreMotion: «телефон стоит» — сторож сигнала не объявляет потерю.
     @ObservationIgnored weak var motion: MotionService?
 

@@ -52,11 +52,16 @@ enum MapDetailInput {
         let decision = MapDetailPolicy.decide(context)
         arriving = decision.isArrival
         let marks = MapDetailPlaces.marks(decision, found: env.mapDetail.found)
-        let destination = decision.destination >= .flag ? route.destinationCoordinate : nil
+        var destination = decision.destination >= .flag ? route.destinationCoordinate : nil
         var approach: [CLLocationCoordinate2D]?
         var keep: [CLLocationCoordinate2D] = []
         if decision.destination == .arrival, let destination {
             approach = MapDetailPlaces.approach(routeEnd: route.routeCoordinates.last, destination: destination)
+        }
+        // Маршрут выполнен, а линия до цели не довела — флаг и пунктир до двери (ArrivalDoor).
+        if !route.isActive, let door = route.arrivalDoor {
+            destination = door.destination
+            approach = MapDetailPlaces.approach(routeEnd: door.routeEnd, destination: door.destination)
         }
         if decision.keepDestination, let destination {
             keep = [destination] + marks.filter { $0.kind == .parking }.prefix(2).map(\.coordinate)

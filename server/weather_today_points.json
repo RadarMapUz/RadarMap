@@ -1,0 +1,249 @@
+{
+ "v": 1,
+ "about": "Точки погоды главного экрана: областные центры, крупные города и районы Ташкента. Точки трасс берутся из road_weather_points.json и добавляются к этим. Координата — центр города или района.",
+ "points": [
+  {
+   "id": "nukus",
+   "name": {
+    "ru": "Нукус",
+    "uz": "Nukus"
+   },
+   "lat": 42.4619,
+   "lon": 59.6003
+  },
+  {
+   "id": "urgench",
+   "name": {
+    "ru": "Ургенч",
+    "uz": "Urganch"
+   },
+   "lat": 41.55,
+   "lon": 60.6333
+  },
+  {
+   "id": "bukhara",
+   "name": {
+    "ru": "Бухара",
+    "uz": "Buxoro"
+   },
+   "lat": 39.7747,
+   "lon": 64.4286
+  },
+  {
+   "id": "navoi",
+   "name": {
+    "ru": "Навои",
+    "uz": "Navoiy"
+   },
+   "lat": 40.0844,
+   "lon": 65.3792
+  },
+  {
+   "id": "samarkand",
+   "name": {
+    "ru": "Самарканд",
+    "uz": "Samarqand"
+   },
+   "lat": 39.6542,
+   "lon": 66.9597
+  },
+  {
+   "id": "karshi",
+   "name": {
+    "ru": "Карши",
+    "uz": "Qarshi"
+   },
+   "lat": 38.8606,
+   "lon": 65.7891
+  },
+  {
+   "id": "termez",
+   "name": {
+    "ru": "Термез",
+    "uz": "Termiz"
+   },
+   "lat": 37.2242,
+   "lon": 67.2783
+  },
+  {
+   "id": "jizzakh",
+   "name": {
+    "ru": "Джизак",
+    "uz": "Jizzax"
+   },
+   "lat": 40.1158,
+   "lon": 67.8422
+  },
+  {
+   "id": "gulistan",
+   "name": {
+    "ru": "Гулистан",
+    "uz": "Guliston"
+   },
+   "lat": 40.4897,
+   "lon": 68.7842
+  },
+  {
+   "id": "nurafshon",
+   "name": {
+    "ru": "Нурафшан",
+    "uz": "Nurafshon"
+   },
+   "lat": 41.0383,
+   "lon": 69.36
+  },
+  {
+   "id": "namangan",
+   "name": {
+    "ru": "Наманган",
+    "uz": "Namangan"
+   },
+   "lat": 40.9983,
+   "lon": 71.6726
+  },
+  {
+   "id": "andijan",
+   "name": {
+    "ru": "Андижан",
+    "uz": "Andijon"
+   },
+   "lat": 40.7821,
+   "lon": 72.3442
+  },
+  {
+   "id": "fergana",
+   "name": {
+    "ru": "Фергана",
+    "uz": "Fargʻona"
+   },
+   "lat": 40.3864,
+   "lon": 71.7864
+  },
+  {
+   "id": "kokand",
+   "name": {
+    "ru": "Коканд",
+    "uz": "Qoʻqon"
+   },
+   "lat": 40.5286,
+   "lon": 70.9425
+  },
+  {
+   "id": "chirchiq",
+   "name": {
+    "ru": "Чирчик",
+    "uz": "Chirchiq"
+   },
+   "lat": 41.4689,
+   "lon": 69.5822
+  },
+  {
+   "id": "tash-bektemir",
+   "name": {
+    "ru": "Бектемир",
+    "uz": "Bektemir"
+   },
+   "lat": 41.209,
+   "lon": 69.334
+  },
+  {
+   "id": "tash-chilonzor",
+   "name": {
+    "ru": "Чиланзар",
+    "uz": "Chilonzor"
+   },
+   "lat": 41.2756,
+   "lon": 69.2034
+  },
+  {
+   "id": "tash-mirobod",
+   "name": {
+    "ru": "Мирабад",
+    "uz": "Mirobod"
+   },
+   "lat": 41.293,
+   "lon": 69.283
+  },
+  {
+   "id": "tash-mirzo-ulugbek",
+   "name": {
+    "ru": "Мирзо-Улугбек",
+    "uz": "Mirzo Ulugʻbek"
+   },
+   "lat": 41.34,
+   "lon": 69.335
+  },
+  {
+   "id": "tash-olmazor",
+   "name": {
+    "ru": "Алмазар",
+    "uz": "Olmazor"
+   },
+   "lat": 41.351,
+   "lon": 69.219
+  },
+  {
+   "id": "tash-sergeli",
+   "name": {
+    "ru": "Сергели",
+    "uz": "Sergeli"
+   },
+   "lat": 41.227,
+   "lon": 69.219
+  },
+  {
+   "id": "tash-shayxontohur",
+   "name": {
+    "ru": "Шайхантахур",
+    "uz": "Shayxontohur"
+   },
+   "lat": 41.326,
+   "lon": 69.238
+  },
+  {
+   "id": "tash-uchtepa",
+   "name": {
+    "ru": "Учтепа",
+    "uz": "Uchtepa"
+   },
+   "lat": 41.29,
+   "lon": 69.17
+  },
+  {
+   "id": "tash-yakkasaroy",
+   "name": {
+    "ru": "Яккасарай",
+    "uz": "Yakkasaroy"
+   },
+   "lat": 41.29,
+   "lon": 69.25
+  },
+  {
+   "id": "tash-yashnobod",
+   "name": {
+    "ru": "Яшнабад",
+    "uz": "Yashnobod"
+   },
+   "lat": 41.293,
+   "lon": 69.34
+  },
+  {
+   "id": "tash-yunusobod",
+   "name": {
+    "ru": "Юнусабад",
+    "uz": "Yunusobod"
+   },
+   "lat": 41.364,
+   "lon": 69.287
+  },
+  {
+   "id": "tash-yangihayot",
+   "name": {
+    "ru": "Янгихаёт",
+    "uz": "Yangihayot"
+   },
+   "lat": 41.2,
+   "lon": 69.19
+  }
+ ]
+}

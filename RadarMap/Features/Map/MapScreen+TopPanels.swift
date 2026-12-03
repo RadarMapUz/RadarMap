@@ -122,8 +122,22 @@ extension MapScreen {
                 if SpeedHUDView.showsSpeed(isTripActive: env.location.isTripActive,
                                            isProbablyDriving: env.location.isProbablyDriving) {
                     hudGestures(SpeedHUDView(secondary: true))
+                    // В поездке погода — только при явлении, строкой под HUD.
+                    if env.weatherToday.isEnabled, env.weatherToday.showsChip {
+                        WeatherTodayChip()
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 } else {
-                    hudGestures(IdleCameraChip())
+                    HStack(alignment: .top, spacing: 8) {
+                        hudGestures(IdleCameraChip())
+                        if env.weatherToday.isEnabled, env.weatherToday.showsChip {
+                            WeatherTodayChip()
+                        }
+                    }
+                }
+                // «Сегодня гололёд» — раз в день, после «Понятно» остаётся чип.
+                if env.weatherToday.isEnabled, env.weatherToday.card != nil {
+                    WeatherTodayCard()
                 }
             }
             // Разовые подсказки по жестам и экономии — по одной, не простынёй.

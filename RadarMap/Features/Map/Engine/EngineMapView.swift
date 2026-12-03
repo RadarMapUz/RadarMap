@@ -1519,7 +1519,7 @@ struct EngineMapView: UIViewRepresentable {
             mapDetail.update(EngineMapDetail.Content(
                 marks: model.detailMarks,
                 halo: model.detail.destination == .arrival ? model.destination : nil,
-                approach: model.detail.destination == .arrival ? model.destinationApproach : nil),
+                approach: model.destinationApproach),
                 daylight: model.daylight, in: view)
             haze.update(pitchDegrees: view.camera.pitch, daylight: model.daylight, drive3D: drive3DActive(model),
                         hidden: hazeHidden(model), in: view)

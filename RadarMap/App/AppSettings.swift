@@ -678,6 +678,12 @@ final class AppSettings {
         didSet { store.set(!roadWeatherAlerts, forKey: Keys.roadWeatherOff) }
     }
 
+    /// Погода главного экрана (план 03.12, этап 3): чип, карточка «Сегодня
+    /// гололёд» и фраза при старте поездки. Хранится инвертированно.
+    var weatherToday: Bool {
+        didSet { store.set(!weatherToday, forKey: Keys.weatherTodayOff) }
+    }
+
     /// Профиль оповещений. Записывает нижележащие `voiceMode`/`alertMode`,
     /// поэтому остальной код о нём знать не обязан (см. AlertProfile).
     var alertProfile: AlertProfile {
@@ -883,6 +889,7 @@ final class AppSettings {
         static let trafficHidden = "trafficHidden"
         static let trafficContributionOff = "trafficContributionOff"
         static let roadWeatherOff = "roadWeatherOff"
+        static let weatherTodayOff = "weatherTodayOff"
         static let maintenanceRemindersOff = "maintenanceRemindersOff"
         static let alertProfile = "alertProfile"
         static let lockScreenPrivate = "lockScreenPrivate"
@@ -1021,6 +1028,7 @@ final class AppSettings {
         trafficShown = !store.bool(forKey: Keys.trafficHidden)
         trafficContribution = !store.bool(forKey: Keys.trafficContributionOff)
         roadWeatherAlerts = !store.bool(forKey: Keys.roadWeatherOff)
+        weatherToday = !store.bool(forKey: Keys.weatherTodayOff)
         maintenanceReminders = !store.bool(forKey: Keys.maintenanceRemindersOff)
         // Переезд со старой версии: профиля ещё нет — выводим его из того, что
         // человек уже выбрал, чтобы ни одна привычка не сменилась молча.
@@ -1210,7 +1218,7 @@ extension AppSettings {
         Keys.mapZoomButtons: .bool,
         Keys.cursorStyle: .string, Keys.alertMode: .string, Keys.alertProfile: .string,
         Keys.usageStats: .bool, Keys.trafficHidden: .bool, Keys.trafficContributionOff: .bool,
-        Keys.roadWeatherOff: .bool, Keys.maintenanceRemindersOff: .bool,
+        Keys.roadWeatherOff: .bool, Keys.weatherTodayOff: .bool, Keys.maintenanceRemindersOff: .bool,
         Keys.lockScreenPrivate: .bool,
     ]
 
@@ -1295,6 +1303,7 @@ extension AppSettings {
         case (Keys.trafficHidden, .bool(let v)): trafficShown = !v
         case (Keys.trafficContributionOff, .bool(let v)): trafficContribution = !v
         case (Keys.roadWeatherOff, .bool(let v)): roadWeatherAlerts = !v
+        case (Keys.weatherTodayOff, .bool(let v)): weatherToday = !v
         case (Keys.maintenanceRemindersOff, .bool(let v)): maintenanceReminders = !v
         default:
             Log.app.notice("настройка \(key, privacy: .public) из iCloud не применена: ключ или вид неизвестен")

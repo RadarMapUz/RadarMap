@@ -117,6 +117,9 @@ final class AppEnvironment {
     /// Погода на перевалах (19.2): файл сервера по open-meteo, одна фраза и
     /// баннер о снеге или тумане впереди. На оповещения о камерах не влияет.
     let roadWeather: RoadWeatherService
+    /// Погода главного экрана (план 03.12, этап 3): чип, «Сегодня гололёд»,
+    /// фраза при старте поездки. На оповещения о камерах не влияет.
+    let weatherToday: WeatherTodayService
     /// Один такт сети на всё приложение (36B): службы своих таймеров не
     /// держат, план — SyncPlan, исполнитель — здесь.
     @ObservationIgnored let netScheduler = NetScheduler()
@@ -321,6 +324,7 @@ final class AppEnvironment {
             if !self.mobile.isEnabled { disabled.formUnion([.mobile, .reports]) }
             if !self.traffic.isSyncWanted { disabled.insert(.traffic) }
             if !self.roadWeather.isEnabled { disabled.insert(.roadWeather) }
+            if !self.weatherToday.isEnabled { disabled.insert(.weatherToday) }
             if !self.traffic.isShown { disabled.insert(.trafficProfile) }
             if !self.cng.isActive { disabled.insert(.cng) }
             if !self.settings.tripodHints { disabled.insert(.hotspots) }
@@ -362,6 +366,11 @@ final class AppEnvironment {
             return true
         }, isDue: { [weak roadWeather] in roadWeather?.isFetchDue ?? false },
            whenDisabled: { [weak roadWeather] in roadWeather?.clearIfDisabled() }))
+        scheduler.register(.weatherToday, .init(run: { [weak weatherToday] in
+            await weatherToday?.refresh()
+            return true
+        }, isDue: { [weak weatherToday] in weatherToday?.isFetchDue ?? false },
+           whenDisabled: { [weak weatherToday] in weatherToday?.clearIfDisabled() }))
         scheduler.register(.trafficProfile, .init(run: { [weak trafficProfile, weak route] in
             guard let trafficProfile else { return true }
             if await trafficProfile.refreshIfDue() {
@@ -520,6 +529,7 @@ final class AppEnvironment {
         self.usage = UsageStatsService(settings: settings)
         self.traffic = TrafficService(settings: settings)
         self.roadWeather = RoadWeatherService(settings: settings)
+        self.weatherToday = WeatherTodayService(settings: settings)
         self.settings = settings
         self.cameras = cameras
         self.notifications = notifications
@@ -573,6 +583,7 @@ final class AppEnvironment {
         self.location.speedLimits = speedLimits
         self.location.hotspots = hotspots
         self.location.roadWeather = roadWeather
+        self.location.weatherToday = weatherToday
         self.location.watchBridge = watchBridge
         // «Отметить» с часов (9.3) — та же дверь, что у плашки; «Отменить» — 8 с.
         reports.mobile = mobile
@@ -638,6 +649,7 @@ final class AppEnvironment {
             // Поехали — выбор сделан: ярлыки вариантов больше не двигаются.
             if active { self.route.noteChoiceTouched() }
             if active { self.roadWeather.tripStarted() } else { self.roadWeather.tripEnded() }
+            if active { self.weatherToday.tripStarted() } else { self.weatherToday.tripEnded() }
             self.commuteGhostPending = active
             if active { self.tryStartCommuteGhost() } else { self.commuteLive.stop() }
             if active {
@@ -820,6 +832,8 @@ final class AppEnvironment {
         // Погода на перевалах: пульт (`features.roadWeather`) и сеть.
         roadWeather.allowedByConfig = { [weak config] in config?.current.isRoadWeatherEnabled ?? true }
         roadWeather.isOnline = { [weak network] in network?.isOnline ?? false }
+        weatherToday.allowedByConfig = { [weak config] in config?.current.isWeatherTodayEnabled ?? true }
+        weatherToday.isOnline = { [weak network] in network?.isOnline ?? false }
         // «Обычно по водителям» — под теми же выключателями, что пробки.
         typicalTraffic.isAllowed = { [weak traffic] in traffic?.isShown ?? false }
         typicalTraffic.isOnline = { [weak network] in network?.isOnline ?? false }
@@ -1052,7 +1066,7 @@ final class AppEnvironment {
             let speaks = self?.speaksGuidance() != false
             self?.endGuidanceYield(.arrived)
             guard settings.voiceEnabled, speaks else { return }
-            alerts?.speak(String(localized: "Вы прибыли"))
+            alerts?.speak(ArrivalDoor.phrase(route?.lastArrival?.doorSide))
         }
         route.onCleared = { [weak self] in self?.endGuidanceYield(.routeCleared) }
         route.onQuietReplace = { [weak self] previous in

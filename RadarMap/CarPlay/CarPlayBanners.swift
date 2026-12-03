@@ -24,6 +24,9 @@ nonisolated enum CarPlayBannerPolicy {
 
     /// Вид баннера — по возрастанию важности.
     enum Kind: Int, Comparable, Sendable, CustomStringConvertible {
+        /// «Сегодня гололёд» при старте поездки — прогноз на день, а не дорога
+        /// впереди: уступает всему, даже «Поездка началась», и вернётся, пока не истёк.
+        case weatherToday
         /// Подтверждение действия («Поездка началась»): опоздавшее не нужно.
         case info
         /// «Куда едем?» — предложение, которое можно и не показать.
@@ -51,12 +54,15 @@ nonisolated enum CarPlayBannerPolicy {
 
         /// Не показанный или вытесненный баннер этого вида владелец покажет
         /// снова, когда экран освободится; остальные забываются.
-        var comesBack: Bool { self == .question || self == .roadWeather || self == .jam || self == .detour }
+        var comesBack: Bool {
+            self == .weatherToday || self == .question || self == .roadWeather || self == .jam || self == .detour
+        }
 
         var description: String {
             switch self {
             case .info:       return "подтверждение"
             case .suggestion: return "предложение"
+            case .weatherToday: return "погода сегодня"
             case .question:   return "вопрос"
             case .roadWeather: return "погода на перевале"
             case .jam:        return "пробка впереди"

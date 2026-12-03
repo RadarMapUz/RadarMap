@@ -210,9 +210,18 @@ final class RouteService {
         /// Точка цели: маршрут к этому моменту уже снят, а поездке надо
         /// знать, стоим ли мы у цели (ArrivalFinish).
         var destination: ArrivalFinish.Point? = nil
+        /// Сторона цели, когда линия кончилась далеко от неё (ArrivalDoor).
+        var doorSide: ArrivalDoor.Side? = nil
     }
     private(set) var lastArrival: ArrivalSummary?
     func dismissArrival() { lastArrival = nil }
+    /// Флаг и пунктир до цели после прибытия, если линия до неё не довела.
+    private(set) var arrivalDoor: ArrivalDoor?
+    @ObservationIgnored private var arrivalWatch = ArrivalReached.Watch()
+    /// Последний фикс глазами прибытия — для строки журнала о снятии маршрута.
+    @ObservationIgnored private var lastArrivalFix: (fix: ArrivalReached.Fix, accuracy: CLLocationAccuracy?,
+                                                     coordinate: CLLocationCoordinate2D)?
+    @ObservationIgnored private var arriving = false
 
     /// Голосовые события — подключаются в AppEnvironment.
     /// Пульт: маршруты строит наш OSRM, и его падение — единственная беда,
@@ -1021,6 +1030,7 @@ final class RouteService {
         resetDetour()
 
         lastArrival = nil   // новый маршрут — карточка прошлого прибытия неактуальна
+        arrivalDoor = nil
         // Профиль часа недели (33C) — параллельно с запросом OSRM, а не после
         // него: успеет — ярлыки («Быстрый») и время вариантов посчитаны по нему
         // сразу; не успеет — время досчитает конец сборки (TrafficArrivalGate).
@@ -1174,7 +1184,10 @@ final class RouteService {
     }
 
     func clear(caller: String = #fileID, line: Int = #line) {
-        if isActive { RouteLineLog.note("маршрут", "снят (\(caller):\(line))") }
+        if isActive {
+            RouteLineLog.note("маршрут", "снят (\(caller):\(line))")
+            if !arriving { logRouteEnd("ручной (\(caller):\(line))", destinationDistance: nil) }
+        }
         onCleared?()
         quietPrevious = nil
         closePaceSample()
@@ -1203,30 +1216,67 @@ final class RouteService {
         errorMessage = nil
         selectedCumulative = []
         rerouteGate.reset()
+        lastArrivalFix = nil
+        arrivalDoor = nil
         resetProgress()
     }
 
-    /// Поездка завершена рядом с целью — маршрут выполнен, убираем его сами.
-    /// (Пользователь припарковался и вышел: линия не должна висеть на карте.)
-    func finishIfNearDestination(coordinate: CLLocationCoordinate2D?) {
+    /// Поездка завершена при живом маршруте: у цели — маршрут выполнен
+    /// (припарковались и вышли), автоконец вдали от финиша линии — маршрут
+    /// остаётся, ведение продолжится, когда поедем (ArrivalReached.onTripEnd).
+    func finishIfNearDestination(coordinate: CLLocationCoordinate2D?, end: NavigationFlow.TripEnd) {
         guard isActive, let destination = destinationCoordinate else { return }
         let destinationDistance = coordinate.map {
             MKMapPoint($0).distance(to: MKMapPoint(destination))
         } ?? .greatestFiniteMagnitude
-        if remainingDistance < AppConfig.arrivalOnTripEndMeters
-            || destinationDistance < AppConfig.arrivalOnTripEndMeters {
-            arrive()
+        if let branch = ArrivalReached.onTripEnd(end, remainingAlong: remainingDistance,
+                                                 destinationDistance: destinationDistance) {
+            arrive(branch, destinationDistance: destinationDistance, here: coordinate, course: -1)
+        } else if end == .auto {
+            logRouteEnd("автоконец поездки — маршрут оставлен", destinationDistance: destinationDistance,
+                        removed: false)
         }
     }
 
-    private func arrive() {
+    private func arrive(_ branch: ArrivalReached.Branch, destinationDistance: CLLocationDistance,
+                        here: CLLocationCoordinate2D?, course: CLLocationDirection) {
+        logRouteEnd(branch.rawValue, destinationDistance: destinationDistance)
         closePaceSample()
+        let door = arrivalDoorAfter(here: here, course: course)
         lastArrival = ArrivalSummary(name: destinationName, at: Date(),
                                      destination: destinationCoordinate.map {
                                          ArrivalFinish.Point(lat: $0.latitude, lon: $0.longitude)
-                                     })
+                                     },
+                                     doorSide: door?.side)
+        arriving = true
         clear()
+        arriving = false
+        arrivalDoor = door
         onArrived?()
+    }
+
+    /// Хвост до двери: курс машины, без него — направление конца линии.
+    private func arrivalDoorAfter(here: CLLocationCoordinate2D?, course: CLLocationDirection) -> ArrivalDoor? {
+        guard let variant = selected, let destination = destinationCoordinate,
+              let end = variant.points.last else { return nil }
+        let lineEnd = course >= 0 && course.isFinite ? course
+            : Self.segmentCourse(variant.points, at: variant.points.count - 2)
+        return ArrivalDoor.make(routeEnd: end.coordinate, destination: destination,
+                                here: here ?? lastArrivalFix?.coordinate, course: lineEnd)
+    }
+
+    /// Одна строка о снятии маршрута: ветка, до цели, остаток, отклонение,
+    /// скорость, точность — без координат.
+    private func logRouteEnd(_ reason: String, destinationDistance: CLLocationDistance?, removed: Bool = true) {
+        func meters(_ value: Double?) -> String {
+            guard let value, value.isFinite, value < 1e7 else { return "—" }
+            return "\(Int(value.rounded())) м"
+        }
+        let last = lastArrivalFix
+        let distance = destinationDistance ?? last?.fix.destinationDistance
+        let speed = last.map { "\(Int($0.fix.speedKmh.rounded())) км/ч" } ?? "—"
+        let course = last.map { $0.fix.course >= 0 ? "\(Int($0.fix.course))°" : "нет" } ?? "—"
+        Log.route.notice("\(removed ? "маршрут снят" : "маршрут не снят", privacy: .public): \(reason, privacy: .public); до цели \(meters(distance), privacy: .public), остаток \(meters(self.remainingDistance), privacy: .public), отклонение \(meters(last?.fix.deviation), privacy: .public), \(speed, privacy: .public), курс \(course, privacy: .public), точность \(meters(last?.accuracy), privacy: .public)")
     }
 
     private func resetProgress() {
@@ -1239,6 +1289,7 @@ final class RouteService {
         laneNotice = nil
         laneNoticeDistance = 0
         rerouteGate.resetTicks()
+        arrivalWatch.reset()
         isOffRoute = false
         announcedStage = [:]
         laneAdviceSaid = []
@@ -1273,6 +1324,7 @@ final class RouteService {
         // Прибытие — на каждом фиксе, на любом выходе отсюда (и после
         // прибытия: маршрут снят — часов нет).
         defer { refreshArrival() }
+        if let door = arrivalDoor, !door.keeps(here: coordinate, speedKmh: speedKmh) { arrivalDoor = nil }
         // Перестроение — не повод замирать: до прихода новой линии ведём по
         // старой (76), без второго перестроения поверх первого.
         guard let variant = selected, !isBuilding,
@@ -1309,10 +1361,19 @@ final class RouteService {
 
         // Прибытие: у самой цели и по линии осталось мало ИЛИ проехали финиш по
         // маршруту (ArrivalReached).
-        let destinationDistance = point.distance(to: MKMapPoint(destination))
-        if ArrivalReached.isReached(destinationDistance: destinationDistance,
-                                    remainingAlong: variant.distance - along, deviation: deviation) {
-            arrive()
+        let destinationPoint = MKMapPoint(destination)
+        let destinationDistance = point.distance(to: destinationPoint)
+        var fix = ArrivalReached.Fix(destinationDistance: destinationDistance,
+                                     remainingAlong: variant.distance - along, deviation: deviation,
+                                     speedKmh: speedKmh, course: course)
+        // Направления линии нужны только у самой цели — не на каждом тике трассы.
+        if destinationDistance <= AppConfig.arrivalRadiusMeters, deviation <= AppConfig.rerouteDriftMeters {
+            fix.lineCourse = Self.segmentCourse(variant.points, at: segmentHint)
+            fix.approachCourse = ArrivalReached.approachCourse(variant.points, destination: destinationPoint)
+        }
+        lastArrivalFix = (fix, accuracy, coordinate)
+        if let branch = arrivalWatch.observe(fix) {
+            arrive(branch, destinationDistance: destinationDistance, here: coordinate, course: course)
             return
         }
 
@@ -2147,7 +2208,7 @@ final class RouteService {
             Log.route.error("OSRM: код \(response.code, privacy: .public), маршрутов нет")
             return nil
         }
-        let variants = routes.prefix(3).compactMap { route -> BuiltVariant? in
+        let variants = routes.prefix(3).enumerated().compactMap { variantIndex, route -> BuiltVariant? in
             guard route.geometry.coordinates.count >= 2 else { return nil }
             let path = route.geometry.coordinates.map {
                 CLLocationCoordinate2D(latitude: $0[1], longitude: $0[0])
@@ -2166,6 +2227,7 @@ final class RouteService {
             var probes = LaneProbeCollector(path: path)
             var stopAlong: CLLocationDistance?
             var position = 0
+            var journal: [String] = []
             for (legIndex, leg) in route.legs.enumerated() {
                 let isLast = legIndex == route.legs.count - 1
                 var currentName: String?
@@ -2184,11 +2246,14 @@ final class RouteService {
                                              stopName: isLast ? nil : stopName,
                                              currentName: currentName, bend: bend)
                     currentName = step.name
+                    journal.append(stepLogLine(position, step, built: built))
                     probes.add(step, at: along, built: built, index: steps.count)
                     if let built { steps.append(built) }
                     notices += laneNotices(step, at: along, isManeuver: built != nil)
                 }
             }
+            Log.route.notice("шаги OSRM, вариант \(variantIndex, privacy: .public): \(journal.count, privacy: .public), \(Int(route.distance), privacy: .public) м")
+            for line in journal { Log.route.notice("\(line, privacy: .public)") }
             return BuiltVariant(points: points, distance: route.distance,
                                 travelTime: route.duration, steps: steps, laneNotices: notices,
                                 laneProbes: probes.probes, stopAlong: stopAlong,
@@ -2231,6 +2296,14 @@ final class RouteService {
             let exit: Int?
             /// [lon, lat] точки манёвра — начало шага.
             var location: [Double]? = nil
+            var bearingBefore: Double? = nil
+            var bearingAfter: Double? = nil
+
+            enum CodingKeys: String, CodingKey {
+                case type, modifier, exit, location
+                case bearingBefore = "bearing_before"
+                case bearingAfter = "bearing_after"
+            }
         }
         nonisolated struct Intersection: Decodable {
             let lanes: [Lane]?
@@ -2238,6 +2311,16 @@ final class RouteService {
             var bearings: [Int]? = nil
             /// [lon, lat] перекрёстка.
             var location: [Double]? = nil
+            var entry: [Bool]? = nil
+            /// Номера в `bearings`: дорога подъезда и выхода.
+            var inIndex: Int? = nil
+            var outIndex: Int? = nil
+
+            enum CodingKeys: String, CodingKey {
+                case lanes, bearings, location, entry
+                case inIndex = "in"
+                case outIndex = "out"
+            }
         }
         nonisolated struct Lane: Decodable {
             let valid: Bool?
@@ -2261,11 +2344,20 @@ final class RouteService {
                                          bend: TurnBend.Measure? = nil) -> RouteStep? {
         let m = step.maneuver
         let osrmType = spokenType(m.type)
-        // «Остаёмся на дороге», а линия на перекрёстке ломается (29.E,
-        // TurnBend): говорим как поворот — и в голосе, и в крае ряда.
-        let bendTurn = TurnBend.voices(type: osrmType, modifier: m.modifier, bend: bend,
-                                       roads: step.intersections?.first?.bearings?.count ?? 0)
-        let type = bendTurn ? "turn" : osrmType
+        let sameName = sameStreet(step.name, currentName)
+        let ruled: (type: String, modifier: String)?
+        switch ManeuverRule.decide(type: osrmType, modifier: m.modifier, node: maneuverNode(step),
+                                   sameName: sameName, lineBend: bend?.wide) {
+        case .silent:                     return nil
+        case .announce(let grade, let side): ruled = ManeuverRule.osrmWords(grade, side)
+        case .engine:                     ruled = nil
+        }
+        // Узла в ответе нет: «остаёмся на дороге», а линия на перекрёстке
+        // ломается (29.E, TurnBend) — говорим как поворот.
+        let bendTurn = ruled == nil && TurnBend.voices(type: osrmType, modifier: m.modifier, bend: bend,
+                                                       roads: step.intersections?.first?.bearings?.count ?? 0)
+        let type = ruled?.type ?? (bendTurn ? "turn" : osrmType)
+        let modifier = ruled?.modifier ?? m.modifier
         var text: String?
         var icon = "arrow.up"
 
@@ -2282,9 +2374,9 @@ final class RouteService {
             }
         }
 
-        switch osrmType {
+        switch ruled?.type ?? osrmType {
         case "turn", "end of road":
-            if let (phrase, symbol) = turnPhrase(m.modifier) { text = phrase; icon = symbol }
+            if let (phrase, symbol) = turnPhrase(modifier) { text = phrase; icon = symbol }
         case "continue":
             // `continue` у OSRM значит «ОСТАВАЙТЕСЬ на своей дороге», а
             // modifier описывает, куда эта дорога изгибается. Стоял он в одной
@@ -2304,7 +2396,7 @@ final class RouteService {
             // Смена названия молчит — кроме того же излома на перекрёстке.
             if bendTurn, let (phrase, symbol) = turnPhrase(m.modifier) { text = phrase; icon = symbol }
         case "fork":
-            switch m.modifier {
+            switch modifier {
             case "left", "slight left":
                 text = String(localized: "держитесь левее"); icon = "arrow.up.left"
             case "right", "slight right":
@@ -2342,13 +2434,13 @@ final class RouteService {
         // Разворот на той же улице: улицу не называем — водитель на ней и
         // стоит, «на улицу Беруни» звучит как поворот куда-то ещё.
         let uturnInPlace = m.modifier == "uturn" && ["turn", "continue", "end of road"].contains(osrmType)
-            && sameStreet(step.name, currentName)
+            && sameName
         if uturnInPlace { text = String(localized: "развернитесь") }
         guard var result = text else { return nil }
         let phrase = result
         // Излом на своей же улице: улицу не называем — «налево на улицу
         // Сеул», когда мы и так на Сеуле, звучит как поворот куда-то ещё.
-        let bendInPlace = bendTurn && sameStreet(step.name, currentName)
+        let bendInPlace = (bendTurn || ruled != nil) && sameName
         if !step.name.isEmpty, osrmType != "arrive", !uturnInPlace, !bendInPlace {
             // «на улицу Беруни», а не «на Beruniy shoh ko'chasi»: фраза просит
             // винительный падеж.
@@ -2361,16 +2453,16 @@ final class RouteService {
         // на перекрёстке), а геометрия поворота — только от модификатора.
         let kind: ManeuverKind = osrmType == "arrive" ? .arrive
             : osrmType == "roundabout" || osrmType == "rotary" ? .roundabout
-            : ManeuverKind.fromOSRM(modifier: m.modifier)
+            : ManeuverKind.fromOSRM(modifier: modifier)
         // Тип команды для записанного голоса — только у фразы без имени
         // собственного: улицу и название остановки диктор не записывал.
         let voiceAction = result == phrase && stopName == nil
-            ? VoiceEvent.Action(osrmType: type, modifier: m.modifier, exit: m.exit) : nil
+            ? VoiceEvent.Action(osrmType: type, modifier: modifier, exit: m.exit) : nil
         return RouteStep(distanceAlong: along, text: result, icon: icon,
                          kind: kind, lanes: lanes(of: step),
                          shortText: result == phrase ? nil : phrase,
                          voiceAction: voiceAction,
-                         edge: LaneAdvice.edge(osrmType: type, modifier: m.modifier),
+                         edge: LaneAdvice.edge(osrmType: type, modifier: modifier),
                          street: RouteStep.street(osrmName: step.name, type: osrmType))
     }
 
@@ -2396,9 +2488,34 @@ final class RouteService {
     /// пробелов. Пустое имя — не улица: «развернитесь» без доказательства
     /// не говорим (тогда фраза прежняя).
     nonisolated static func sameStreet(_ name: String, _ other: String?) -> Bool {
-        let a = name.trimmingCharacters(in: .whitespaces).lowercased()
+        func folded(_ text: String) -> String {
+            StreetName.normalizeApostrophes(text).trimmingCharacters(in: .whitespaces).lowercased()
+        }
+        let a = folded(name)
         guard !a.isEmpty, let other else { return false }
-        return a == other.trimmingCharacters(in: .whitespaces).lowercased()
+        return a == folded(other)
+    }
+
+    /// Узел манёвра для ManeuverRule — первый перекрёсток шага.
+    nonisolated static func maneuverNode(_ step: OSRMResponse.Step) -> ManeuverRule.Node? {
+        guard let first = step.intersections?.first else { return nil }
+        return ManeuverRule.node(bearingBefore: step.maneuver.bearingBefore,
+                                 bearingAfter: step.maneuver.bearingAfter,
+                                 bearings: first.bearings, entry: first.entry,
+                                 inIndex: first.inIndex, outIndex: first.outIndex)
+    }
+
+    /// Строка журнала на шаг OSRM (М0): без координат.
+    nonisolated static func stepLogLine(_ index: Int, _ step: OSRMResponse.Step, built: RouteStep?) -> String {
+        let m = step.maneuver
+        let first = step.intersections?.first
+        let roads = first?.bearings?.count ?? 0
+        let open = first?.entry?.filter { $0 }.count ?? roads
+        func course(_ value: Double?) -> String { value.map { String(Int($0.rounded())) } ?? "-" }
+        let name = step.name.isEmpty ? "-" : step.name
+        return "шаг \(index): \(m.type) \(m.modifier ?? "-") «\(name)» \(Int(step.distance.rounded())) м, "
+            + "курс \(course(m.bearingBefore))→\(course(m.bearingAfter)), дорог \(roads), въезд \(open) → "
+            + (built.map { "«\($0.text)»" } ?? "молчим")
     }
 
     /// Полосы на подходе к манёвру.

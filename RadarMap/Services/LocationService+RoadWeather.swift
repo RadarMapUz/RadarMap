@@ -37,4 +37,15 @@ extension LocationService {
         guard let notice, settings.voiceEnabled else { return }
         alerts.speak(notice.spoken)
     }
+
+    /// Погода главного экрана: ближайшая точка — по любому фиксу, фраза — одна
+    /// при старте поездки, после камеры и никогда вместо неё.
+    func announceWeatherTodayIfNeeded(from coordinate: CLLocationCoordinate2D) {
+        guard let weatherToday else { return }
+        weatherToday.place(coordinate)
+        guard isTripActive,
+              let phrase = weatherToday.tripNotice(cameraBusy: isCameraBusyForRoadNotes),
+              settings.voiceEnabled else { return }
+        alerts.speak(phrase)
+    }
 }

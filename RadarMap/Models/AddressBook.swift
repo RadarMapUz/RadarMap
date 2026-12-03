@@ -39,6 +39,9 @@ nonisolated struct Address: Sendable, Equatable, Identifiable {
     /// Это вся улица, а не дом (ответ на запрос без номера).
     var isStreet: Bool { house.isEmpty }
 
+    /// Перекрёсток двух улиц («Навои × Абая», файл улиц клетки).
+    var isCrossing: Bool { house.isEmpty && street.contains(AddressBook.crossingSeparator) }
+
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.street == rhs.street && lhs.house == rhs.house
             && lhs.point.latitude == rhs.point.latitude
@@ -60,6 +63,17 @@ nonisolated struct AddressBook: Sendable {
         return "\(row)_\(column)_a"
     }
 
+    /// Ключ файла улиц и перекрёстков клетки (набор «u», server/search_streets.py):
+    /// улицы без домов с адресом и перекрёстки. Старые сборки его не просят.
+    static func streetsKey(for coordinate: CLLocationCoordinate2D) -> String {
+        let row = Int(floor((coordinate.latitude + 90) / cellDegrees))
+        let column = Int(floor((coordinate.longitude + 180) / cellDegrees))
+        return "\(row)_\(column)_u"
+    }
+
+    /// Разделитель имён перекрёстка — как в server/search_streets.CROSS.
+    static let crossingSeparator = " × "
+
     let addresses: [Address]
 
     /// Улица и её дома (подряд в `addresses`). Слова названия сведены ОДИН
@@ -76,9 +90,23 @@ nonisolated struct AddressBook: Sendable {
         /// поля `a`/`o` клетки, их ищет SearchIndex. Пусто у старых файлов.
         var aliases: [String] = []
         var oldNames: [String] = []
+        /// Откуда запись: улица с домами (файл адресов), улица без домов или
+        /// перекрёсток (файл улиц). У двух последних один «дом» — точка без номера.
+        var kind: Kind = .houses
+        /// Класс дороги из OSM (1 — магистраль … 6 — жилая), у улиц файла улиц.
+        var roadClass: Int?
+
+        enum Kind: Sendable { case houses, road, crossing }
     }
 
     let streets: [Street]
+
+    /// Улица или перекрёсток из файла улиц клетки — уже разобранные (слова
+    /// сведены при разборе, вне главного потока).
+    struct Extra: Sendable {
+        let street: Street
+        let point: CLLocationCoordinate2D
+    }
 
     /// `names` — имена улиц из файла клетки (`a`/`o`) по основному имени.
     init(addresses: [Address], names: [String: (aliases: [String], old: [String])] = [:]) {
@@ -95,6 +123,74 @@ nonisolated struct AddressBook: Sendable {
             start = end
         }
         self.streets = streets
+    }
+
+    private init(addresses: [Address], streets: [Street]) {
+        self.addresses = addresses
+        self.streets = streets
+    }
+
+    /// Книга вместе с улицами без домов и перекрёстками: каждая — одна запись
+    /// без номера дома в конце `addresses`, диапазоны прежних улиц не сдвигаются.
+    func adding(_ extras: [Extra]) -> AddressBook {
+        guard !extras.isEmpty else { return self }
+        var addresses = self.addresses, streets = self.streets
+        addresses.reserveCapacity(addresses.count + extras.count)
+        streets.reserveCapacity(streets.count + extras.count)
+        for extra in extras {
+            let street = Street(name: extra.street.name, tokens: extra.street.tokens,
+                                houses: addresses.count..<addresses.count + 1, houseKeys: [""],
+                                aliases: extra.street.aliases, oldNames: extra.street.oldNames,
+                                kind: extra.street.kind, roadClass: extra.street.roadClass)
+            addresses.append(Address(street: street.name, house: "", point: extra.point))
+            streets.append(street)
+        }
+        return AddressBook(addresses: addresses, streets: streets)
+    }
+
+    /// Разобрать файл улиц клетки (набор «u»). nil — файл не наш; запись без
+    /// имени или с битой точкой пропускается.
+    static func decodeExtras(_ data: Data) -> [Extra]? {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              root["streets"] != nil || root["crossings"] != nil else { return nil }
+        var out: [Extra] = []
+        for street in root["streets"] as? [[String: Any]] ?? [] {
+            guard let name = street["n"] as? String, !name.isEmpty,
+                  let point = decodePoint(street["p"]) else { continue }
+            out.append(extra(name, point: point, aliases: street["a"] as? [String] ?? [],
+                             oldNames: street["o"] as? [String] ?? [], kind: .road,
+                             roadClass: (street["c"] as? NSNumber)?.intValue))
+        }
+        // Перекрёсток — пара номеров в таблице имён: [основное, русское?].
+        if let crossings = root["crossings"] as? [String: Any],
+           let table = crossings["names"] as? [[String]], let rows = crossings["at"] as? [[NSNumber]] {
+            for row in rows where row.count == 4 {
+                let one = row[0].intValue, two = row[1].intValue
+                guard table.indices.contains(one), table.indices.contains(two),
+                      let first = table[one].first, let second = table[two].first,
+                      let point = decodePoint([row[2], row[3]]) else { continue }
+                let name = first + crossingSeparator + second
+                let other = (table[one].dropFirst().first ?? first) + crossingSeparator
+                    + (table[two].dropFirst().first ?? second)
+                out.append(extra(name, point: point, aliases: other == name ? [] : [other],
+                                 oldNames: [], kind: .crossing, roadClass: nil))
+            }
+        }
+        return out
+    }
+
+    private static func decodePoint(_ value: Any?) -> CLLocationCoordinate2D? {
+        guard let pair = value as? [NSNumber], pair.count == 2 else { return nil }
+        let point = CLLocationCoordinate2D(latitude: pair[0].doubleValue / RoadTiles.scale,
+                                           longitude: pair[1].doubleValue / RoadTiles.scale)
+        return CLLocationCoordinate2DIsValid(point) ? point : nil
+    }
+
+    private static func extra(_ name: String, point: CLLocationCoordinate2D, aliases: [String],
+                              oldNames: [String], kind: Street.Kind, roadClass: Int?) -> Extra {
+        Extra(street: Street(name: name, tokens: streetTokens(name), houses: 0..<1, houseKeys: [""],
+                             aliases: aliases, oldNames: oldNames, kind: kind, roadClass: roadClass),
+              point: point)
     }
 
     /// Разобрать файл клетки. nil — файл не наш или битый: ответ «адресов
@@ -371,7 +467,8 @@ nonisolated struct AddressBook: Sendable {
     func nearest(to point: CLLocationCoordinate2D, within maxMeters: Double) -> Address? {
         var best: Address?
         var bestDistance = maxMeters
-        for address in addresses {
+        // Точка улицы без домов или перекрёстка — не адрес места под булавкой.
+        for address in addresses where !address.house.isEmpty {
             let distance = GeoMath.fastDistance(point.latitude, point.longitude,
                                                 address.point.latitude, address.point.longitude)
             // Строгое «меньше»: из двух равноудалённых побеждает первый по

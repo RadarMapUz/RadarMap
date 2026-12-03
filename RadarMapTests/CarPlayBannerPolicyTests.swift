@@ -16,13 +16,13 @@ final class CarPlayBannerPolicyTests: XCTestCase {
     private typealias P = CarPlayBannerPolicy
 
     func testEmptyScreenShowsAnything() {
-        for kind in [P.Kind.info, .suggestion, .question, .roadWeather, .jam, .detour, .camera] {
+        for kind in [P.Kind.weatherToday, .info, .suggestion, .question, .roadWeather, .jam, .detour, .camera] {
             XCTAssertEqual(P.decide(showing: nil, incoming: kind), .present)
         }
     }
 
     func testCameraAlwaysWins() {
-        for showing in [P.Kind.info, .suggestion, .question, .roadWeather, .jam, .detour, .camera] {
+        for showing in [P.Kind.weatherToday, .info, .suggestion, .question, .roadWeather, .jam, .detour, .camera] {
             XCTAssertEqual(P.decide(showing: showing, incoming: .camera), .replace, "поверх «\(showing)»")
         }
     }
@@ -121,5 +121,14 @@ final class CarPlayBannerPolicyTests: XCTestCase {
         XCTAssertTrue(jam.bannerTitle.contains(Formatting.unbreakable(Formatting.duration(360))), jam.bannerTitle)
         XCTAssertTrue(jam.bannerSubtitle.contains(Formatting.distance(1200)), jam.bannerSubtitle)
         XCTAssertTrue(jam.bannerSubtitle.contains(Formatting.distance(300)), jam.bannerSubtitle)
+    }
+
+    func testWeatherTodayYieldsToEverythingAndComesBack() {
+        // «Сегодня гололёд» выходит при старте поездки — рядом с «Поездка началась».
+        XCTAssertEqual(P.decide(showing: .info, incoming: .weatherToday), .wait)
+        XCTAssertEqual(P.decide(showing: .weatherToday, incoming: .info), .replace)
+        XCTAssertEqual(P.decide(showing: .weatherToday, incoming: .camera), .replace)
+        XCTAssertEqual(P.decide(showing: .roadWeather, incoming: .weatherToday), .wait)
+        XCTAssertTrue(P.Kind.weatherToday.comesBack)
     }
 }

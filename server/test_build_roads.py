@@ -4074,9 +4074,11 @@ class VenueTests(unittest.TestCase):
         self.assertEqual(build_roads.venue_kind({"amenity": "fuel", "fuel:cng": "yes", "fuel:octane_95": "yes"}),
                          build_roads.VENUE_CNG)
         self.assertEqual(build_roads.venue_kind({"amenity": "fuel", "name": "Uzbekneftegaz"}), 1)
-        # Коды не пересекаются с гостиницей (11).
-        self.assertEqual(sorted({c for c, _, _ in build_roads.VENUE_KINDS} | {build_roads.VENUE_CNG, build_roads.VENUE_LPG}),
-                         list(range(1, 14)))
+        # Коды не пересекаются: 1–13 заведения, 14 метро, 15 место, 16–22 ориентиры (7.3).
+        codes = {c for c, _, _ in build_roads.VENUE_KINDS} | {build_roads.VENUE_CNG, build_roads.VENUE_LPG,
+                                                               build_roads.VENUE_METRO, build_roads.VENUE_PLACE,
+                                                               build_roads.VENUE_STATION, build_roads.VENUE_AIRPORT}
+        self.assertEqual(sorted(codes), list(range(1, 23)))
 
     def test_russian_name_first_then_name_then_brand(self):
         path = self.write([

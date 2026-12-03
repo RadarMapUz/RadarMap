@@ -42,6 +42,9 @@ CURRENT_KEYS = ("name", "name:ru", "name:uz", "name:uz-Cyrl", "name:uz-Latn",
 # Семейства с языковым хвостом (`alt_name:ru`): язык решает письменность.
 CURRENT_FAMILIES = ("alt_name", "official_name", "short_name", "loc_name")
 OLD_FAMILIES = ("old_name",)
+# Бренд — в другие имена заведения: «Korzinka» ищут по бренду, даже когда в
+# name записан адрес или «Супермаркет №12».
+BRAND_KEYS = ("brand", "brand:ru", "brand:uz", "brand:uz-Cyrl", "brand:uz-Latn", "brand:en")
 
 MAX_ALIASES = 6
 MAX_OLD = 6
@@ -52,7 +55,7 @@ MAX_NAME_CHARS = 60
 STREET_TYPE_WORDS = {
     "ulitsa", "ul", "kuchasi", "kachasi", "kucha", "kacha", "street", "st",
     "praspekt", "pr", "shah", "avenue", "prezd", "praezd", "pereulak", "per",
-    "tupik", "shasse", "yuli", "yali", "berk", "atish", "tar",
+    "tupik", "shasse", "yuli", "yali", "berk", "atish", "utish", "tar",
 }
 
 _APOSTROPHES = "'‘’ʻʼ`´ʹ"
@@ -148,16 +151,24 @@ def _keys_of(properties, families, exact=()):
     return keys
 
 
-def names_from(properties, display, parenthetical=False):
+def names_from(properties, display, parenthetical=False, brands=False, inside_current=False):
     """Теги объекта → (другие нынешние имена, старые имена), без повторов
-    основного имени `display` и друг друга (по `fold`)."""
+    основного имени `display` и друг друга (по `fold`).
+
+    `brands` — добавить бренд (заведения); `inside_current` — скобки имени
+    места («Богкуча (Ц-27)») дают нынешнее имя, а не старое, как у метро."""
     current, old = [], []
-    for key in _keys_of(properties, CURRENT_FAMILIES, CURRENT_KEYS):
+    exact = [k for k in CURRENT_KEYS if k in properties]
+    keys = exact + ([k for k in BRAND_KEYS if k in properties] if brands else []) + [
+        k for k in _keys_of(properties, CURRENT_FAMILIES) if k not in exact]
+    for key in keys:
         for value in split_values(properties.get(key)):
-            if parenthetical:
-                value, inside = split_parenthetical(value)
+            if parenthetical or inside_current:
+                base, inside = split_parenthetical(value)
                 if inside:
-                    old.append(inside)
+                    (current if inside_current else old).append(inside)
+                    if parenthetical:
+                        value = base
             current.append(value)
     for key in _keys_of(properties, OLD_FAMILIES, ("old_name",)):
         old.extend(split_values(properties.get(key)))
@@ -198,11 +209,46 @@ def is_metro(properties):
 # district — районы города (туманы): в OSM у Ташкента это узлы со всеми
 # именами («Алмазарский район», «Olmazor tumani», old_name). На карту они не
 # идут (build_roads.PLACE_RANKS их не знает) — только в поиск.
-PLACE_KINDS = {"city", "town", "village", "hamlet", "suburb", "neighbourhood", "district"}
+PLACE_KINDS = {"city", "town", "village", "hamlet", "suburb", "quarter", "neighbourhood", "district"}
 
 
 def is_place(properties):
     return properties.get("place") in PLACE_KINDS
+
+
+# Местность для поиска (вид 15): массивы и ЖК (landuse=residential с именем —
+# «Кукча махалля», «ЖК Стабмул Сити»), районы (admin_level 6 — туман, 8 —
+# махалля/посёлок в выгрузке Ташкента), 9/10 — махалли там, где они размечены
+# границей. Области (4) и страна — не местность.
+LOCALITY_ADMIN_LEVELS = {"6", "8", "9", "10"}
+
+
+def is_locality(properties):
+    if is_place(properties):
+        return True
+    if not (properties.get("name") or "").strip():
+        return False
+    if properties.get("landuse") == "residential":
+        return True
+    return (properties.get("boundary") == "administrative"
+            and str(properties.get("admin_level") or "") in LOCALITY_ADMIN_LEVELS)
+
+
+# Справочник страны: город и посёлок — всегда, кишлак — от двух тысяч жителей
+# (население размечено у немногих, остальные кишлаки ищутся в своей клетке).
+COUNTRY_MIN_POPULATION = 2000
+
+
+def population(properties):
+    digits = "".join(c for c in str(properties.get("population") or "") if c.isdigit())
+    return int(digits) if digits else None
+
+
+def is_country_place(properties):
+    kind = properties.get("place")
+    if kind in ("city", "town"):
+        return True
+    return kind == "village" and (population(properties) or 0) >= COUNTRY_MIN_POPULATION
 
 
 # --- Имена улиц из дорог ----------------------------------------------------

@@ -60,12 +60,13 @@ final class CameraEmblemTests: XCTestCase {
         XCTAssertEqual(CameraEmblem.fill(.accident, alert: true, dark: false), CameraGlyph.accident.fillRGB)
     }
 
-    /// Стационарные — один облик вне карты: один глиф, одна заливка — та же,
-    /// что булавка на карте днём и ночью.
+    /// Стационарные — один облик вне карты: один глиф, одна заливка. Днём — как
+    /// булавка на карте; ночью вне карты тёмный графит с белым кантом на тёмной
+    /// панели, а булавка на ночной карте светлая (план 03.12, 5.4).
     func testStationaryAreOneGraphiteMark() {
         for kind in [CameraType.stationaryCamera, .stationaryRadar, .intelligentRadar] {
             XCTAssertEqual(CameraEmblem.fill(kind.glyph, alert: false, dark: false), CameraMarkerLook.neutralDayRGB)
-            XCTAssertEqual(CameraEmblem.fill(kind.glyph, alert: false, dark: true), CameraMarkerLook.pathNightRGB)
+            XCTAssertEqual(CameraEmblem.fill(kind.glyph, alert: false, dark: true), CameraEmblem.graphiteNight)
             XCTAssertFalse(kind.glyph.isLiveMark)
         }
     }

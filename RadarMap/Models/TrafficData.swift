@@ -101,6 +101,20 @@ nonisolated struct TrafficSnapshot: Sendable {
             for (index, edge) in edges.enumerated() { leaving[Self.node(edge.a), default: []].append(Int32(index)) }
         }
         self.leaving = leaving
+        var byKey: [EdgeSpeedModel.Key: Int32] = [:]
+        byKey.reserveCapacity(edges.count)
+        for (index, edge) in edges.enumerated() {
+            let key = EdgeSpeedModel.key(edge.a, edge.b)
+            if byKey[key] == nil { byKey[key] = Int32(index) }
+        }
+        self.byKey = byKey
+    }
+
+    /// Ребро по паре узлов (EdgeSpeedModel, М1): точное совпадение, направленно.
+    private let byKey: [EdgeSpeedModel.Key: Int32]
+
+    func index(of key: EdgeSpeedModel.Key) -> Int? {
+        byKey[key].map(Int.init)
     }
 
     private static func node(_ c: CLLocationCoordinate2D) -> Int64 {
@@ -269,13 +283,22 @@ nonisolated struct TrafficSnapshot: Sendable {
     func matchingIndex(at point: CLLocationCoordinate2D, course: Double,
                        within limit: Double = AppConfig.trafficMatchMeters) -> Int? {
         var best: (index: Int, distance: Double)?
-        for key in Self.cells(point, point, cell: cellDegrees) {
-            for index in grid[key] ?? [] where
-                GeoMath.angleDifference(bearings[Int(index)], course) <= AppConfig.trafficMatchDegrees {
-                let edge = edges[Int(index)]
-                let distance = Self.distance(point, toSegment: edge.a, edge.b)
-                guard distance <= limit else { continue }
-                if best == nil || distance < best!.distance { best = (Int(index), distance) }
+        // Ячейки — как в `cells`, без массива: запасной поиск модели рёбер идёт на каждый отрезок.
+        let pad = 0.0003
+        let x0 = Int64(((point.longitude - pad) / cellDegrees).rounded(.down))
+        let x1 = Int64(((point.longitude + pad) / cellDegrees).rounded(.down))
+        let y0 = Int64(((point.latitude - pad) / cellDegrees).rounded(.down))
+        let y1 = Int64(((point.latitude + pad) / cellDegrees).rounded(.down))
+        for x in x0...x1 {
+            for y in y0...y1 {
+                guard let list = grid[x << 32 | (y & 0xFFFF_FFFF)] else { continue }
+                for index in list where
+                    GeoMath.angleDifference(bearings[Int(index)], course) <= AppConfig.trafficMatchDegrees {
+                    let edge = edges[Int(index)]
+                    let distance = Self.distance(point, toSegment: edge.a, edge.b)
+                    guard distance <= limit else { continue }
+                    if best == nil || distance < best!.distance { best = (Int(index), distance) }
+                }
             }
         }
         return best?.index

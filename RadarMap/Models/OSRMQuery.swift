@@ -49,6 +49,7 @@ nonisolated enum OSRMQuery {
         if let approaches = approaches(count: count, passThrough: 0, legacy: legacy) {
             items.append(URLQueryItem(name: "approaches", value: approaches))
         }
+        if !legacy { items.append(annotations) }
         return items
     }
 
@@ -80,8 +81,14 @@ nonisolated enum OSRMQuery {
         if let approaches = approaches(count: count, passThrough: via.count, legacy: legacy) {
             items.append(URLQueryItem(name: "approaches", value: approaches))
         }
+        if !legacy { items.append(annotations) }
         return items
     }
+
+    /// Длина и время графа по каждому ребру (М1, EdgeSpeedModel); скорость —
+    /// их частное, узлы — не нужны: ребро ищется по координатам геометрии.
+    /// Прежний запрос — без них: время тогда графовое целиком.
+    private static let annotations = URLQueryItem(name: "annotations", value: "duration,distance")
 
     /// Повторить ли прежним запросом: сервер ОТВЕТИЛ отказом (4xx — не принял
     /// параметр, не нашёл подъезд с нужной стороны). 5xx и обрыв связи — нет:

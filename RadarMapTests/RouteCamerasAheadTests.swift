@@ -34,4 +34,18 @@ final class RouteCamerasAheadTests: XCTestCase {
         XCTAssertEqual(RouteCamerasAhead.list(cameras, progress: 0, limit: 2).map(\.camera.id), [1, 2])
         XCTAssertTrue(RouteCamerasAhead.list(cameras, progress: 0, limit: 0).isEmpty)
     }
+
+    /// Док машины и прибор плитки (Д.2) считают одним правилом: впереди и только свои.
+    func testCountIsTheListWithoutOncoming() {
+        var oncoming = RouteService.RouteCamera(camera: camera(4), distanceAlong: 2_000)
+        oncoming.provenOncoming = true
+        let cameras = [RouteService.RouteCamera(camera: camera(1), distanceAlong: 800),
+                       RouteService.RouteCamera(camera: camera(2), distanceAlong: 1_200),
+                       RouteService.RouteCamera(camera: camera(3), distanceAlong: 3_400), oncoming]
+        XCTAssertEqual(RouteCamerasAhead.count(cameras, progress: 1_000), 2, "встречная и проеханная не в счёт")
+        for progress in [0.0, 800, 1_000, 3_400, 5_000] {
+            XCTAssertEqual(RouteCamerasAhead.count(cameras, progress: progress),
+                           RouteCamerasAhead.list(cameras, progress: progress).count, "\(progress)")
+        }
+    }
 }

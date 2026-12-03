@@ -54,7 +54,7 @@ struct CarPlayDashboardView: View {
                             .frame(maxWidth: CGFloat(street), alignment: .leading)
                     }
                     Spacer(minLength: 0)
-                    CarPlayDashboardGauge(room: bottom.gaugeRoom)
+                    CarPlayDashboardGauge(layout: bottom)
                         .driveFrameProbe("прибор", surface: CarPlaySurface.dashboard.healthTag)
                         .frame(maxWidth: CGFloat(max(0, bottom.gaugeRoom)), alignment: .trailing)
                         .layoutPriority(1)
@@ -143,9 +143,9 @@ private struct TileMapStatus: View {
 /// дважды; а место правее машины нужно скорости, знаку и камере.
 private struct CarPlayDashboardGauge: View {
     @Environment(AppEnvironment.self) private var env
-    /// Сколько места у прибора правее машины (CarPlaySurface.tileLayout): не
-    /// хватает — сначала уходит подпись, затем камера (TileGauge).
-    let room: Double
+    /// Низ плитки (CarPlaySurface.tileLayout): не хватает места — сначала
+    /// уходят подпись и счётчик камер впереди, затем камера (TileGauge).
+    let layout: CarPlaySurface.TileLayout
 
     private func straight(to camera: Camera) -> Double {
         guard let me = env.location.displayCoordinate ?? env.location.currentCoordinate else { return 0 }
@@ -163,11 +163,12 @@ private struct CarPlayDashboardGauge: View {
             }
             let line = env.route.buildFlow.state.gaugeLine
             let ghost = env.route.isActive ? nil : env.commuteLive.display
-            let gauge = CarPlaySurface.tileGauge(room: room, extra: line != nil || ghost != nil)
+            let gauge = CarPlaySurface.tileGauge(room: layout.gaugeRoom, extra: line != nil || ghost != nil)
             // Камера — всегда, кроме сжатого прибора. Кнопка плитки может и не
             // перерисоваться: отклик «строим» — и здесь, в уже существующей
             // капсуле, но только при месте под него; иначе — кнопка и голос.
             if gauge != .compact { cameraCell }
+            if env.route.isActive, layout.fitsCamerasAhead(gauge) { CarPlayTileCamerasAhead() }
             if gauge == .wide, let line {
                 Rectangle().fill(Theme.stroke).frame(width: 1, height: 24)
                 Text(verbatim: line)
@@ -221,6 +222,27 @@ private struct CarPlayDashboardGauge: View {
             }
         case .hidden:
             EmptyView()
+        }
+    }
+}
+
+/// «Камер впереди N» в приборе плитки — то же число и тот же вид, что в доке
+/// экрана машины (RouteCamerasAhead.count). Своя вью: прогресс по маршруту
+/// меняется каждый фикс.
+private struct CarPlayTileCamerasAhead: View {
+    @Environment(AppEnvironment.self) private var env
+
+    var body: some View {
+        let count = RouteCamerasAhead.count(env.route.camerasOnRoute, progress: env.route.progressAlong)
+        if count > 0 {
+            Label { Text(verbatim: "\(count)") } icon: { SymbolIcon(Icon.cameras, size: 14, weight: .bold) }
+                .font(.dense(16, .bold).monospacedDigit())
+                .foregroundStyle(Theme.Types.camera)
+                .labelStyle(.titleAndIcon)
+                .lineLimit(1)
+                .fixedSize()
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(String(format: String(localized: "Камер впереди: %lld"), count)))
         }
     }
 }

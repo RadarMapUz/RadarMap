@@ -97,7 +97,8 @@ struct CarPlayEngineLayer: View {
             windowWidth: width, hudLeading: Double(safe.leading) + 14,
             dockTrailing: Double(max(safe.trailing + 14, model.mapButtonInsets.trailing + 8)),
             cursorWidth: cursor.screenWidth,
-            secondShown: !env.route.isActive && env.commuteLive.display != nil)
+            secondShown: !env.route.isActive && env.commuteLive.display != nil,
+            weatherShown: env.weatherToday.liveHazard != nil)
         // Верх окна машины — бар с кнопками, низ под «я» — плашка улицы, справа — кнопки карты и док.
         // Приборка: края окна кластера закрывают стрелки приборов машины —
         // это его safe area; камера впереди держится внутри неё.

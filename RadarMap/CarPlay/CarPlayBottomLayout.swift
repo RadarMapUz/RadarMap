@@ -47,6 +47,21 @@ extension CarPlaySurface {
         var carAboveGauge: Bool
         /// Верхняя кромка прибора, точки от верха плитки.
         var gaugeTop: Double
+
+        /// Влезает ли «камер впереди N» в прибор `gauge` (план 29.11, Д.3):
+        /// уходит раньше расстояния до камеры, и только правее машины — узкую
+        /// плитку, где машина над прибором, он не расширяет.
+        func fitsCamerasAhead(_ gauge: TileGauge) -> Bool {
+            !carAboveGauge && gauge != .compact && gaugeRoom >= gauge.width + AppConfig.carPlayGaugeAheadWidth
+        }
+
+        /// Самый широкий прибор, что влезает, со счётчиком камер, если влезает и он.
+        var widestGaugeWidth: Double {
+            [true, false].map { extra in
+                let gauge = CarPlaySurface.tileGauge(room: gaugeRoom, extra: extra)
+                return gauge.width + (fitsCamerasAhead(gauge) ? AppConfig.carPlayGaugeAheadWidth : 0)
+            }.max() ?? 0
+        }
     }
 
     /// Какой прибор влезает в `room`; `extra` — есть подпись без маршрута.
@@ -135,6 +150,24 @@ extension CarPlaySurface {
         var secondWidth: Double?
         /// Круг скорости правее машины: целиком, уменьшенный или никак.
         var speed: Speed
+        /// Место правее машины до кнопок карты, точки.
+        var room: Double = 0
+
+        /// Влезает ли значок явления погоды (план 03.12, 3.6) — низший приоритет
+        /// дока: только в остаток после круга скорости и второй капсулы шириной `second`.
+        func fitsWeather(second: Double?) -> Bool {
+            guard speed == .full else { return false }
+            let used = AppConfig.carPlaySpeedBadgeWidth + (second.map { $0 + 10 } ?? 0)
+            return room - used >= AppConfig.carPlayDockWeatherWidth
+        }
+
+        /// Сколько займёт вторая капсула: прибытие — по своей ступени, призрак — всё место.
+        func secondUsed(arrival shown: Bool, ghost: Bool) -> Double? {
+            if shown, let arrival {
+                return arrival == .full ? AppConfig.carPlayDockEtaWidth : AppConfig.carPlayDockEtaCompactWidth
+            }
+            return ghost ? secondWidth : nil
+        }
 
         /// Капсула прибытия: целиком (значок, время, «22:01 · 12,8 км», камеры)
         /// или сжатая (время и строка под ним); nil — не влезает.
@@ -186,6 +219,6 @@ extension CarPlaySurface {
         let second = right - badge - 10
         return CarDockLayout(streetWidth: street >= AppConfig.carPlayStreetMinWidth ? street : nil,
                              secondWidth: speed == .full && second >= AppConfig.carPlayDockSecondMinWidth ? second : nil,
-                             speed: speed)
+                             speed: speed, room: right)
     }
 }

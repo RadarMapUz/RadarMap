@@ -55,6 +55,11 @@ final class WeatherTodayService {
 
     @ObservationIgnored var allowedByConfig: () -> Bool = { true }
     @ObservationIgnored var isOnline: () -> Bool = { true }
+    /// Сменилось главное явление — снимок виджета (3.7). Вешает AppEnvironment.
+    @ObservationIgnored var onHazardChanged: (() -> Void)? {
+        didSet { Wiring.assertSingleAssignment(previous: oldValue, current: onHazardChanged,
+                                               "WeatherTodayService.onHazardChanged") }
+    }
 
     init(settings: AppSettings) {
         self.settings = settings
@@ -82,6 +87,14 @@ final class WeatherTodayService {
               now.timeIntervalSince(generated) <= AppConfig.weatherTodayTemperatureMaxAge else { return false }
         let hazard = reading.main.map { $0.to > now && isHazardFresh(now: now) } ?? false
         return isTripActive ? hazard : (reading.temperature != nil || hazard)
+    }
+
+    /// Явление, пока оно не кончилось и файл свежий, — для дока машины и
+    /// виджета (3.6, 3.7): «Понятно» прячет карточку, а не само явление.
+    var liveHazard: WeatherToday.Window? {
+        let now = Date()
+        guard isEnabled, let main = reading?.main, main.to > now, isHazardFresh(now: now) else { return nil }
+        return main
     }
 
     /// Пересчёт идёт по фиксам и загрузкам; на экране без них явление
@@ -122,7 +135,7 @@ final class WeatherTodayService {
     private func forget() {
         snapshot = nil
         etag = nil
-        reading = nil
+        setReading(nil)
         hideTripCard()
     }
 
@@ -148,7 +161,7 @@ final class WeatherTodayService {
             etag = fresh.etag
             guard let decoded = fresh.snapshot else {
                 snapshot = nil
-                reading = nil
+                setReading(nil)
                 Log.network.notice("погода главного экрана: файл не того вида")
                 return
             }
@@ -186,13 +199,20 @@ final class WeatherTodayService {
         recompute(now: now)
     }
 
+    private func setReading(_ next: WeatherToday.Reading?) {
+        guard next != reading else { return }
+        let hazardChanged = next?.main != reading?.main
+        reading = next
+        if hazardChanged { onHazardChanged?() }
+    }
+
     private func recompute(now: Date) {
         guard isEnabled, let snapshot, let position else {
-            if reading != nil { reading = nil }
+            setReading(nil)
             return
         }
         let next = WeatherToday.reading(snapshot, at: position, now: now)
-        if next != reading { reading = next }
+        setReading(next)
     }
 
     // MARK: - Поездка

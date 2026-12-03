@@ -173,6 +173,39 @@ final class TileReleaseTests: XCTestCase {
         XCTAssertTrue(ids.contains("camera-icons"))
     }
 
+    /// План 03.12, 6.1: заслонки линии маршрута раскладываются раньше подписей
+    /// улиц (движок идёт с верхнего слоя), светофоры — раньше заслонок.
+    func testRouteGuardIsPlacedBeforeStreetLabels() throws {
+        for daylight in [true, false] {
+            let layers = try XCTUnwrap(try modernStyle(daylight: daylight)["layers"] as? [[String: Any]])
+            let ids = layers.compactMap { $0["id"] as? String }
+            let streets = try XCTUnwrap(ids.lastIndex { $0.hasPrefix("highway-name") || $0 == "highway-shield" })
+            for item in EngineModernStyle.routeGuardLayers {
+                let at = try XCTUnwrap(ids.firstIndex(of: item.id))
+                XCTAssertGreaterThan(at, streets, "\(item.id) выше подписей улиц")
+                let layer = layers[at], layout = try XCTUnwrap(layer["layout"] as? [String: Any])
+                XCTAssertEqual(layer["source"] as? String, item.source)
+                XCTAssertEqual(layout["symbol-placement"] as? String, "line")
+                XCTAssertEqual(layout["icon-image"] as? String, EngineModernStyle.routeGuardImage)
+                XCTAssertEqual(layout["icon-ignore-placement"] as? Bool, false, "занимает место")
+                XCTAssertEqual(layout["icon-allow-overlap"] as? Bool, true, "цепочка без разрывов")
+                XCTAssertNil((layer["paint"] as? [String: Any])?["icon-opacity"], "непрозрачность 0 не раскладывается")
+            }
+            let guardTop = try XCTUnwrap(ids.firstIndex(of: EngineModernStyle.routeGuardLayers[1].id))
+            let route = try XCTUnwrap(ids.firstIndex(of: "route"))
+            for signal in EngineModernStyle.signalLayers {
+                let at = try XCTUnwrap(ids.firstIndex(of: signal))
+                XCTAssertGreaterThan(at, guardTop, "\(signal) раньше заслонки")
+                XCTAssertGreaterThan(at, route, "\(signal) над линией маршрута")
+            }
+            let night = layers.first { $0["id"] as? String == "radar-signal-icon" }?["layout"] as? [String: Any]
+            XCTAssertEqual(night?["icon-image"] as? String,
+                           daylight ? EngineModernStyle.trafficLightImage : EngineModernStyle.trafficLightNightImage)
+            XCTAssertLessThan(try XCTUnwrap(ids.firstIndex(of: EngineModernStyle.routeGuardLayers[0].id)),
+                              try XCTUnwrap(ids.firstIndex(of: "camera-icons")), "камеры раскладываются раньше")
+        }
+    }
+
     func testLabelsFollowAppLanguage() throws {
         // Подпись — одно имя на языке приложения; узбекская версия берёт
         // name:uz, а без него — местное name (make_style.NAME).

@@ -290,6 +290,34 @@ final class CameraMarkerLookTests: XCTestCase {
         }
     }
 
+    // MARK: - Спокойная камера в машине вблизи (план 03.12, 5.4)
+
+    /// С z15 в машине спокойная камера — диск с глифом: имя есть среди
+    /// растров, глиф читается, диск не мельче предела глифа и не крупнее
+    /// булавки «на пути» — ярусы не сливаются.
+    func testCalmCameraInTheCarCarriesItsGlyph() throws {
+        for glyph in [CameraGlyph.camera, .post, .other] {
+            for daylight in [true, false] {
+                for own in [false, true] {
+                    let name = try XCTUnwrap(Look.nearIcon(glyph: glyph, tier: .calm, daylight: daylight, own: own))
+                    let suffix = String(name.dropFirst(Look.imageBase(glyph).count))
+                    let disc = try XCTUnwrap(Look.rasters(glyph).first { $0.suffix == suffix }, name)
+                    XCTAssertEqual(disc.shape, .disc, name)
+                    XCTAssertGreaterThanOrEqual(contrast(disc.fill, disc.ink), 4.5, name)
+                }
+            }
+            XCTAssertNil(Look.nearIcon(glyph: glyph, tier: .path, daylight: true))
+            XCTAssertNil(Look.nearIcon(glyph: glyph, tier: .alert, daylight: false))
+        }
+        XCTAssertNil(Look.nearIcon(glyph: .tripod, tier: .calm, daylight: true), "ромб и так с глифом")
+        for markers in [AppConfig.carPlayMarkerScale, AppConfig.carPlayDashboardMarkerScale] {
+            let side = Look.calmGlyphSide * Look.nearIconScale(markers: markers)
+            XCTAssertGreaterThanOrEqual(side, AppConfig.carMarkerGlyphMinPoints - 1e-9)
+            XCTAssertLessThanOrEqual(side, Look.shownSide(.pin, tier: .path, markers: markers) + 1e-9)
+        }
+        XCTAssertGreaterThanOrEqual(AppConfig.carCalmGlyphMinZoom, EngineMapStyle.cameraIconMinZoom)
+    }
+
     private func contrast(_ a: UInt32, _ b: UInt32) -> Double {
         func lum(_ hex: UInt32) -> Double {
             func c(_ v: UInt32) -> Double {

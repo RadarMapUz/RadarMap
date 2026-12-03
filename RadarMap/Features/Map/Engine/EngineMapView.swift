@@ -786,17 +786,26 @@ struct EngineMapView: UIViewRepresentable {
             }
         }
 
-        /// Значок светофора: капсула 10×20 pt, графит с белой кромкой, три точки.
-        static func trafficLightIcon() -> UIImage {
-            UIGraphicsImageRenderer(size: CGSize(width: 10, height: 20)).image { _ in
+        /// Заслонка вдоль линии маршрута — прозрачная: место в раскладке без
+        /// картинки (непрозрачность 0 движок не раскладывает вовсе).
+        static func routeGuardIcon() -> UIImage {
+            let side = AppConfig.routeLabelGuardPoints
+            return UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { _ in }
+        }
+
+        /// Значок светофора: капсула 10×20 pt, три точки; днём графит с белой
+        /// кромкой, ночью светлый корпус с графитовыми точками (MapIconColors.signal).
+        static func trafficLightIcon(daylight: Bool = true) -> UIImage {
+            let look = MapIconColors.signal(daylight: daylight)
+            return UIGraphicsImageRenderer(size: CGSize(width: 10, height: 20)).image { _ in
                 let shell = UIBezierPath(roundedRect: CGRect(x: 0.75, y: 0.75, width: 8.5, height: 18.5),
                                          cornerRadius: 4.25)
-                Theme.rgb(MapIconColors.graphite).setFill()
+                Theme.rgb(look.body).setFill()
                 shell.fill()
-                UIColor.white.withAlphaComponent(0.9).setStroke()
+                Theme.rgb(look.rim).withAlphaComponent(0.9).setStroke()
                 shell.lineWidth = 1.2
                 shell.stroke()
-                Theme.rgb(MapIconColors.signalDot).setFill()
+                Theme.rgb(look.dot).setFill()
                 for y in [3.6, 8.3, 13.0] {
                     UIBezierPath(ovalIn: CGRect(x: 3.2, y: y, width: 3.6, height: 3.6)).fill()
                 }
@@ -847,6 +856,8 @@ struct EngineMapView: UIViewRepresentable {
             let signal = Self.trafficLightIcon()
             style.setImage(signal, forName: "radar-signal")
             style.setImage(signal, forName: EngineModernStyle.trafficLightImage)
+            style.setImage(Self.trafficLightIcon(daylight: false), forName: EngineModernStyle.trafficLightNightImage)
+            style.setImage(Self.routeGuardIcon(), forName: EngineModernStyle.routeGuardImage)
             let stop = UIGraphicsImageRenderer(size: CGSize(width: 26, height: 26)).image { _ in
                 UIImage(systemName: "octagon.fill")?.withTintColor(
                     Theme.rgb(MapIconColors.stopSign), renderingMode: .alwaysOriginal)
@@ -923,7 +934,8 @@ struct EngineMapView: UIViewRepresentable {
                     }
                 }
             }
-            let names = chevrons + ["radar-signal", EngineModernStyle.trafficLightImage, "radar-stop", "radar-flag",
+            let names = chevrons + ["radar-signal", EngineModernStyle.trafficLightImage,
+                         EngineModernStyle.trafficLightNightImage, EngineModernStyle.routeGuardImage, "radar-stop", "radar-flag",
                          "radar-pin", "radar-parked", "radar-closure", "radar-roadwork",
                          EngineMapStyle.routeArrowImage(daylight: true), EngineMapStyle.routeArrowImage(daylight: false)]
                 + EnginePlaceIcons.all.map(\.name)
@@ -2387,7 +2399,7 @@ struct EngineMapView: UIViewRepresentable {
             // Свежесть (82): приглушена и неподтверждённая, и та, о которой сказали «Уже нет».
             let faded = camera.mobileFresh.map(TripodFreshness.isFaded) ?? camera.isUnconfirmedMobile
             let ghost = CameraMarkerLook.isGhost(unconfirmed: faded, own: own.contains(camera.id))
-            return ["id": camera.id, "alert": tier == .alert, "tier": tier.rawValue,
+            var out: [String: Any] = ["id": camera.id, "alert": tier == .alert, "tier": tier.rawValue,
                     "sort": CameraMarkerLook.sortKey(tier, figure: figure),
                     "color": CameraMarkerLook.dotColor(glyph: glyph, tier: tier, daylight: daylight, own: isFamiliar),
                     "icon": CameraMarkerLook.icon(glyph: glyph, tier: tier, daylight: daylight,
@@ -2401,6 +2413,15 @@ struct EngineMapView: UIViewRepresentable {
                     "limit": limit.map(String.init) ?? "",
                     "fresh": camera.mobileFresh.map(TripodFreshness.mapLabel) ?? "",
                     "unconfirmed": ghost]
+            // Машина: вблизи спокойная — диск с глифом (EngineCarScale), кант обзорной точки — по теме.
+            if markers < 1 {
+                out["rim"] = CameraMarkerLook.hex(daylight ? 0xFFFFFF : CameraMarkerLook.calmNightInkRGB)
+                if let near = CameraMarkerLook.nearIcon(glyph: glyph, tier: tier, daylight: daylight, own: isFamiliar) {
+                    out["near"] = near
+                    out["nearScale"] = CameraMarkerLook.nearIconScale(markers: markers)
+                }
+            }
+            return out
         }
 
         static func cameraFeatures(_ cameras: [Camera], alert: Int?, path: Set<Int> = [],

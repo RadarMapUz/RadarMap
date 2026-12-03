@@ -9,8 +9,8 @@
 //  передвижного радара был один значок «Монета», а камера на пути краснела —
 //  маршрут по проспекту становился красной цепочкой. Теперь:
 //    * стационарные (камера, радар, интеллектуальная) — один облик:
-//      вне пути — точка 11 pt без глифа, на пути — графитовая булавка с
-//      глифом камеры, тревога — красная булавка с ореолом;
+//      вне пути — точка 11 pt без глифа (в машине с z15 — диск с глифом), на
+//      пути — булавка с глифом камеры (ночью светлая), тревога — красная с ореолом;
 //    * тренога и передвижной радар — янтарный ромб в полный размер всегда:
 //      точка возникла только что, и правила у неё другие (`isSudden`);
 //    * пост ДПС — та же точка и булавка цвета поста, ДТП — красный треугольник;
@@ -63,8 +63,9 @@ nonisolated enum CameraMarkerLook {
     static let neutralNightRGB: UInt32 = 0xAEB6C2
     /// Кант точки ночью: белый кант на тёмной карте горел бы ярче тревоги.
     static let calmNightInkRGB: UInt32 = WidgetPalette.alertSurface
-    /// Булавка камеры на пути ночью — тёмный графит с белым кантом.
-    static let pathNightRGB: UInt32 = 0x2B323B
+    /// Булавка камеры на пути ночью — светлая с белым кантом и тёмным глифом
+    /// (план 03.12, 5.4): тёмный графит #2B323B на ночной карте пропадал.
+    static let pathNightRGB: UInt32 = 0xE3E7ED
     /// Тревога — красный камеры.
     static let alertRGB: UInt32 = CameraGlyph.camera.fillRGB
     /// Своя камера вне пути: днём — заливка «нормы», ночью — её светлая пара.
@@ -78,7 +79,8 @@ nonisolated enum CameraMarkerLook {
 
     /// Облик значка: рисует CameraIconArt.marker (CameraMarkerArt).
     struct Raster: Equatable, Sendable {
-        enum Shape: Equatable, Sendable { case dot, pin, diamond, triangle }
+        /// `disc` — точка с глифом (спокойная камера в машине вблизи).
+        enum Shape: Equatable, Sendable { case dot, disc, pin, diamond, triangle }
         let suffix: String
         let shape: Shape
         /// Сторона (pt): диаметр точки, головы булавки, ромба, треугольника.
@@ -93,6 +95,8 @@ nonisolated enum CameraMarkerLook {
     }
 
     static let dotSide: Double = 11
+    /// Диск спокойной камеры с глифом в машине — по нижнему пределу глифа.
+    static let calmGlyphSide: Double = AppConfig.carMarkerGlyphMinPoints
     static let pinSide: Double = 28
     static let pinAlertSide: Double = 36
     static let diamondSide: Double = 30
@@ -159,6 +163,7 @@ nonisolated enum CameraMarkerLook {
             let calmNight = glyph == .camera ? neutralNightRGB : 0x8A96A3
             let pathDay = glyph == .camera ? neutralDayRGB : glyph.fillRGB
             let pathNight = glyph == .camera ? pathNightRGB : glyph.fillRGB
+            let pathNightInk = glyph == .camera ? calmNightInkRGB : white
             return [
                 Raster(suffix: "-calm-d", shape: .dot, side: dotSide, fill: calmDay, ink: white, rim: white),
                 Raster(suffix: "-calm-n", shape: .dot, side: dotSide, fill: calmNight, ink: calmNightInkRGB,
@@ -167,7 +172,13 @@ nonisolated enum CameraMarkerLook {
                 Raster(suffix: "-own-n", shape: .dot, side: dotSide, fill: ownNightRGB, ink: calmNightInkRGB,
                        rim: calmNightInkRGB),
                 Raster(suffix: "-d", shape: .pin, side: pinSide, fill: pathDay, ink: white, rim: white),
-                Raster(suffix: "-n", shape: .pin, side: pinSide, fill: pathNight, ink: white, rim: white),
+                Raster(suffix: "-calm-g-d", shape: .disc, side: calmGlyphSide, fill: calmDay, ink: white, rim: white),
+                Raster(suffix: "-calm-g-n", shape: .disc, side: calmGlyphSide, fill: calmNight, ink: calmNightInkRGB,
+                       rim: calmNightInkRGB),
+                Raster(suffix: "-own-g-d", shape: .disc, side: calmGlyphSide, fill: ownDayRGB, ink: white, rim: white),
+                Raster(suffix: "-own-g-n", shape: .disc, side: calmGlyphSide, fill: ownNightRGB, ink: calmNightInkRGB,
+                       rim: calmNightInkRGB),
+                Raster(suffix: "-n", shape: .pin, side: pinSide, fill: pathNight, ink: pathNightInk, rim: white),
                 Raster(suffix: "-alert", shape: .pin, side: pinAlertSide, fill: alertRGB, ink: white, rim: white),
             ]
         case .diamond:
@@ -243,6 +254,18 @@ nonisolated enum CameraMarkerLook {
         case (.triangle, .calm):  return "-calm"
         case (.triangle, .path):  return ""
         }
+    }
+
+    /// Облик спокойной камеры вблизи в машине (с carCalmGlyphMinZoom): диск с
+    /// глифом вместо точки; nil — облик тот же, что `icon`.
+    static func nearIcon(glyph: CameraGlyph, tier: Tier, daylight: Bool, own: Bool = false) -> String? {
+        guard figure(glyph) == .pin, tier == .calm else { return nil }
+        return imageBase(glyph) + (own ? "-own-g" : "-calm-g") + (daylight ? "-d" : "-n")
+    }
+
+    /// Множитель диска с глифом: не мельче предела глифа, не крупнее телефона.
+    static func nearIconScale(markers: Double) -> Double {
+        min(1, max(markers, AppConfig.carMarkerGlyphMinPoints / calmGlyphSide))
     }
 
     /// Якорь значка: булавка стоит остриём на точке камеры, остальное — центром.

@@ -49,10 +49,31 @@ enum EngineCarScale {
             }
         }
         applyMarkers(scale, in: style)
+        applyRoadSigns(in: style)
         guard scale.route != 1 else { return }
         for id in routeLayers {
             guard let layer = style.layer(withIdentifier: id) as? MLNLineStyleLayer else { continue }
             layer.lineWidth = scaled(layer.lineWidth, by: scale.route)
+        }
+        // Заслонка подписей — шириной с линию машины, цепочка без зазоров.
+        for item in EngineModernStyle.routeGuardLayers {
+            guard let layer = style.layer(withIdentifier: item.id) as? MLNSymbolStyleLayer else { continue }
+            layer.iconScale = scaled(layer.iconScale, by: scale.route)
+            layer.symbolSpacing = scaled(layer.symbolSpacing, by: scale.route)
+        }
+    }
+
+    /// Стрелки полос и светофоры машины (план 03.12, 6.2 и 5.4): камера на
+    /// 30–50 км/ч держит z16,0–17,3 — стрелки с carLaneArrowsMinZoom (их
+    /// размер по полосе и там — make_style.arrow_size), значок узла раньше,
+    /// светофор крупнее телефонного.
+    private static func applyRoadSigns(in style: MLNStyle) {
+        style.layer(withIdentifier: EngineLaneArrowsOrder.prefix)?.minimumZoomLevel =
+            Float(AppConfig.carLaneArrowsMinZoom)
+        style.layer(withIdentifier: "radar-signal-node")?.minimumZoomLevel = Float(AppConfig.carSignalNodeMinZoom)
+        for id in EngineModernStyle.signalLayers {
+            guard let layer = style.layer(withIdentifier: id) as? MLNSymbolStyleLayer else { continue }
+            layer.iconScale = scaled(layer.iconScale, by: AppConfig.carSignalScale)
         }
     }
 
@@ -71,6 +92,21 @@ enum EngineCarScale {
             }
             if let dot = style.layer(withIdentifier: "camera-dot") as? MLNCircleStyleLayer {
                 dot.circleRadius = scaled(dot.circleRadius, by: scale.markers, floor: AppConfig.carMarkerDotRadiusMinPoints)
+                // Спокойная точка обзора — непрозрачная и с кантом по теме, не серое пятно (5.4).
+                let calm: [Any] = ["==", ["get", "tier"], "calm"]
+                dot.circleOpacity = NSExpression(mglJSONObject: ["case", ["get", "unconfirmed"], 0.55, 1])
+                dot.circleStrokeWidth = NSExpression(mglJSONObject: ["case", ["get", "alert"], 3, calm,
+                                                                     AppConfig.carCalmDotStrokePoints, 1.8])
+                dot.circleStrokeColor = NSExpression(mglJSONObject: ["case", calm,
+                                                                     ["coalesce", ["get", "rim"], "#FFFFFF"], "#FFFFFF"])
+            }
+            // С carCalmGlyphMinZoom спокойная камера — диск с глифом (свойства near, nearScale).
+            if let icons = style.layer(withIdentifier: "camera-icons") as? MLNSymbolStyleLayer {
+                let zoom = AppConfig.carCalmGlyphMinZoom
+                icons.iconImageName = NSExpression(mglJSONObject: ["step", ["zoom"], ["get", "icon"], zoom,
+                                                                   ["coalesce", ["get", "near"], ["get", "icon"]]])
+                icons.iconScale = NSExpression(mglJSONObject: ["step", ["zoom"], ["get", "iconScale"], zoom,
+                                                               ["coalesce", ["get", "nearScale"], ["get", "iconScale"]]])
             }
             let round = CameraMarkerLook.halo(.diamond, markers: scale.markers)
             (style.layer(withIdentifier: "camera-halo") as? MLNCircleStyleLayer)?.circleRadius =

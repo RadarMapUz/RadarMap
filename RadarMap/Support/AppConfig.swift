@@ -2396,6 +2396,8 @@ nonisolated enum AppConfig {
     /// безопасной зоны.
     static let carPlayGaugeHeight: Double = 49
     static let carPlayGaugeInset: Double = 10
+    /// Зазор подписи данных над строкой низа плитки, pt.
+    static let carPlayAttributionGap: Double = 6
     /// Сколько снизу плитки занимает прибор для «держать камеру в кадре»:
     /// отступ 10 и высота до 49, минус запас `DriveCamera.keepMarginPoints`
     /// сверх половины значка — значок встаёт вплотную над прибором. Прибор
@@ -4280,6 +4282,24 @@ nonisolated enum AppConfig {
     /// Радиус обзорной точки камеры (ниже z14,5) на экране машины — не
     /// меньше, pt: на плитке ×0,72 спокойная точка z12 стала бы 2 pt.
     static let carMarkerDotRadiusMinPoints: Double = 3
+    /// С этого зума спокойная камера в машине — диск с глифом, ниже — точка
+    /// с кантом (план 03.12, 5.4: серое пятно без глифа не читалось камерой).
+    static let carCalmGlyphMinZoom: Double = 15
+    /// Кант обзорной точки спокойной камеры в машине (ниже z14,5), pt.
+    static let carCalmDotStrokePoints: Double = 1.2
+
+    // MARK: - Полосы, светофоры, подписи и атрибуция в машине (план 03.12, этап 6)
+
+    /// Стрелки полос в машине — с этого зума (make_style.CAR_ARROWS_FROM):
+    /// машина на 30–50 км/ч держит z16,0–17,3, у телефона стрелки с 17.
+    static let carLaneArrowsMinZoom: Double = 16.4
+    /// Значок светофора на узле в машине — с этого зума (телефон — с 16).
+    static let carSignalNodeMinZoom: Double = 15.5
+    /// Светофор в машине крупнее телефонного.
+    static let carSignalScale: Double = 1.2
+    /// Сторона прозрачного значка-заслонки вдоль линии маршрута, pt: подписи
+    /// улиц основы обходят линию (EngineModernStyle.routeLabelGuard).
+    static let routeLabelGuardPoints: Double = 10
     /// Подпись «400 м» у тревожной камеры на экране машины: была 15 pt с
     /// ореолом 2,2 — подпись весила больше самой камеры. На плитке её нет:
     /// число уже в приборе.

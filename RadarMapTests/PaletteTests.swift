@@ -781,4 +781,35 @@ extension PaletteTests {
         XCTAssertEqual(MapIconColors.live, CameraGlyph.tripod.fillRGB)
         XCTAssertEqual(MapIconColors.live, CameraGlyph.mobileRadar.fillRGB)
     }
+
+    /// Ночные полотна карты (make_style: телефон, машина N1, «Вождение 3D»).
+    private var nightGrounds: [(String, UInt32)] {
+        [("земля", 0x16181C), ("дорога", 0x40454F), ("магистраль", 0x626874), ("машина: земля", 0x0F1215),
+         ("машина: асфальт", 0x3D424C), ("машина: магистраль", 0x504B43), ("3D асфальт", 0x3F4754)]
+    }
+
+    /// План 03.12, 5.4: камера на пути ночью — светлая булавка (≥ 3:1 к любому
+    /// ночному полотну), тёмный глиф на ней ≥ 4,5:1; кант белый.
+    func testPathPinStandsOutAtNight() throws {
+        let pin = try XCTUnwrap(CameraMarkerLook.rasters(.camera).first { $0.suffix == "-n" })
+        for (name, ground) in nightGrounds {
+            XCTAssertGreaterThanOrEqual(contrast(rgb(pin.fill), rgb(ground)), 3, "булавка на «\(name)»")
+        }
+        XCTAssertGreaterThanOrEqual(contrast(rgb(pin.ink), rgb(pin.fill)), 4.5, "глиф на булавке")
+        XCTAssertEqual(pin.rim, 0xFFFFFF)
+        XCTAssertNotEqual(pin.fill, 0x2B323B, "тёмная булавка на тёмной карте пропадала")
+    }
+
+    /// Светофор ночью — светлый корпус (≥ 3:1 к ночной карте), огни на нём
+    /// ≥ 3:1; днём — прежний графит.
+    func testTrafficLightIsVisibleInBothThemes() {
+        let night = MapIconColors.signal(daylight: false), day = MapIconColors.signal(daylight: true)
+        for (name, ground) in nightGrounds {
+            XCTAssertGreaterThanOrEqual(contrast(rgb(night.body), rgb(ground)), 3, "светофор на «\(name)»")
+        }
+        XCTAssertGreaterThanOrEqual(contrast(rgb(night.dot), rgb(night.body)), 3, "огни ночью")
+        XCTAssertEqual(day.body, MapIconColors.graphite)
+        XCTAssertGreaterThanOrEqual(contrast(rgb(day.dot), rgb(day.body)), 3, "огни днём")
+        XCTAssertNotEqual(EngineModernStyle.trafficLightImage, EngineModernStyle.trafficLightNightImage)
+    }
 }

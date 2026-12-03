@@ -839,6 +839,14 @@ nonisolated enum MapIconColors {
     static let graphite: UInt32 = 0x3B4047
     /// Светлые огни на капсуле светофора.
     static let signalDot: UInt32 = 0xD9DEE6
+    /// Тёмная кромка ночного светофора — отделяет светлый корпус от светлой зебры.
+    static let signalNightRim: UInt32 = WidgetPalette.alertSurface
+
+    /// Светофор по теме: днём графит с белой кромкой и светлыми огнями, ночью
+    /// наоборот — графит на ночной карте пропадал (план 03.12, 5.4).
+    static func signal(daylight: Bool) -> (body: UInt32, rim: UInt32, dot: UInt32) {
+        daylight ? (graphite, 0xFFFFFF, signalDot) : (signalDot, signalNightRim, graphite)
+    }
     /// «STOP» — приглушённый красный знака, на ΔE 32 от красного камеры:
     /// дорожный знак на карте не должен читаться камерой.
     static let stopSign: UInt32 = 0xA33B38

@@ -129,7 +129,7 @@ nonisolated enum EngineModernStyle {
         // приходит с сервера ПОСЛЕ загрузки стиля и перезаписывает её обратно
         // (снимки 12.10 — огни остались цветными). Своё имя спрайту не
         // перебить.
-        layers = layers.map(Self.ownTrafficLight)
+        layers = layers.map { Self.ownTrafficLight($0, daylight: daylight) }
         // АЗС и парковка — значками приложения (EnginePlaceIcons, план 4.7).
         layers = layers.map(Self.ownPlaceIcons)
 
@@ -140,6 +140,7 @@ nonisolated enum EngineModernStyle {
             $0["type"] as? String == "symbol" && $0["source"] as? String == "openmaptiles"
         } ?? layers.count
         layers.insert(contentsOf: EngineMapStyle.routeLayers(daylight: daylight), at: labels)
+        layers = withRouteLabelGuard(layers)
 
         layers += EngineMapStyle.markerLayers(label: daylight ? Self.labelHex.day : Self.labelHex.night,
                                               halo: daylight ? Self.haloHex.day : Self.haloHex.night)
@@ -224,18 +225,69 @@ nonisolated enum EngineModernStyle {
     }
 
     static let trafficLightImage = "radar-traffic-light"
+    /// Ночью — светлый корпус (план 03.12, 5.4): графит на тёмной карте пропадал.
+    static let trafficLightNightImage = "radar-traffic-light-n"
 
-    static func ownTrafficLight(_ layer: [String: Any]) -> [String: Any] {
+    static func ownTrafficLight(_ layer: [String: Any], daylight: Bool = true) -> [String: Any] {
         guard var layout = layer["layout"] as? [String: Any],
               layout["icon-image"] as? String == "traffic-light" else { return layer }
         var own = layer
-        layout["icon-image"] = trafficLightImage
+        layout["icon-image"] = daylight ? trafficLightImage : trafficLightNightImage
         // Значок должен занимать место в collision index: иначе соседние
         // светофоры накладываются друг на друга на дальнем масштабе.
         layout["icon-allow-overlap"] = false
         layout["icon-ignore-placement"] = false
         own["layout"] = layout
         return own
+    }
+
+    // MARK: - Подписи не на линии маршрута (план 03.12, 6.1)
+
+    static let routeGuardImage = "radar-route-guard"
+    /// Заслонки на обоих источниках линии: остаток и окно у машины (RouteCut).
+    static let routeGuardLayers = [(id: "route-label-guard", source: "route"),
+                                   (id: "route-near-label-guard", source: EngineMapStyle.routeNearSource)]
+    static let signalLayers = ["radar-signal-icon", "radar-signal-node"]
+
+    /// Прозрачные значки вдоль линии маршрута шириной с линию и каймой. Движок
+    /// раскладывает символы сверху вниз по слоям (Placement::placeLayers идёт
+    /// с конца списка), поэтому заслонки стоят над подписями улиц: те ставятся
+    /// позже и обходят линию, как обходят значок камеры. Сами заслонки не
+    /// уступают никому (allow-overlap: соседние в цепочке касаются друг друга).
+    static func routeLabelGuard(id: String, source: String) -> [String: Any] {
+        let side = AppConfig.routeLabelGuardPoints
+        let width = EngineMapStyle.routeWidth(extra: 3)
+        var size: [Any] = Array(width.prefix(3))
+        var spacing: [Any] = Array(width.prefix(3))
+        for pair in stride(from: 3, to: width.count - 1, by: 2) {
+            guard let zoom = (width[pair] as? NSNumber)?.doubleValue,
+                  let points = (width[pair + 1] as? NSNumber)?.doubleValue else { continue }
+            size += [zoom, points / side]
+            spacing += [zoom, points]
+        }
+        return ["id": id, "type": "symbol", "source": source, "minzoom": 13,
+                "layout": ["symbol-placement": "line", "symbol-spacing": spacing,
+                           "icon-image": routeGuardImage, "icon-size": size,
+                           "icon-rotation-alignment": "map",
+                           "icon-allow-overlap": true, "icon-ignore-placement": false,
+                           "icon-padding": 0]]
+    }
+
+    /// Заслонки — сразу над последним слоем подписей улиц; светофоры — над
+    /// заслонками: раскладываются раньше и не прячутся под линией маршрута.
+    static func withRouteLabelGuard(_ layers: [[String: Any]]) -> [[String: Any]] {
+        var out = layers
+        let signals = out.filter { signalLayers.contains($0["id"] as? String ?? "") }
+        out.removeAll { signalLayers.contains($0["id"] as? String ?? "") }
+        let streets = out.lastIndex {
+            let id = $0["id"] as? String ?? ""
+            return id.hasPrefix("highway-name") || id == "highway-shield"
+        }
+        let routeTop = out.lastIndex { ($0["source"] as? String).map(liveSources.contains) ?? false }
+        guard let after = streets ?? routeTop else { return layers }
+        let guards = routeGuardLayers.map { routeLabelGuard(id: $0.id, source: $0.source) }
+        out.insert(contentsOf: guards + signals, at: after + 1)
+        return out
     }
 
     static func ownPlaceIcons(_ layer: [String: Any]) -> [String: Any] {

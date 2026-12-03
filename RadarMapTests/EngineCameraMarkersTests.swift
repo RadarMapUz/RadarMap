@@ -206,6 +206,30 @@ struct EngineCameraMarkersTests {
         }
     }
 
+    @Test("Машина: спокойная камера несёт облик вблизи и кант по теме, телефон — нет")
+    @MainActor func carCalmNearIcon() {
+        let camera = Camera(id: 1, region: "", city: "", location: "", lat: 41.31, lon: 69.28,
+                            type: CameraType.stationaryCamera.sourceString, violations: [], needsReview: nil,
+                            mobileConfirmed: nil)
+        let registered = Set(EngineMapView.Coordinator.cameraImageNames)
+        for daylight in [true, false] {
+            let car = EngineMapView.Coordinator.cameraAttributes(camera, alert: nil, path: [], familiar: [],
+                                                                  daylight: daylight, limit: nil,
+                                                                  markers: AppConfig.carPlayMarkerScale)
+            let near = car["near"] as? String ?? ""
+            #expect(registered.contains(near), "облика «\(near)» нет в стиле")
+            #expect(car["nearScale"] as? Double == CameraMarkerLook.nearIconScale(markers: AppConfig.carPlayMarkerScale))
+            #expect(car["rim"] as? String == (daylight ? "#FFFFFF" : CameraMarkerLook.hex(CameraMarkerLook.calmNightInkRGB)))
+            let path = EngineMapView.Coordinator.cameraAttributes(camera, alert: nil, path: [1], familiar: [],
+                                                                   daylight: daylight, limit: nil,
+                                                                   markers: AppConfig.carPlayMarkerScale)
+            #expect(path["near"] == nil)
+            let phone = EngineMapView.Coordinator.cameraAttributes(camera, alert: nil, path: [], familiar: [],
+                                                                    daylight: daylight, limit: nil)
+            #expect(phone["near"] == nil && phone["rim"] == nil)
+        }
+    }
+
     @Test("Значок каждого глифа во всех обликах рисуется: без картинки тип молча пропадает")
     @MainActor func everyMarkerImageRenders() {
         for glyph in EngineMapView.Coordinator.markerGlyphs {

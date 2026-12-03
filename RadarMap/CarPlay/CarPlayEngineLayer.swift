@@ -35,7 +35,9 @@ struct CarPlayEngineLayer: View {
             GeometryReader { geo in
                 map(me: me, size: geo.size, safe: geo.safeAreaInsets)
                     .ignoresSafeArea()
-                    .overlay(alignment: surface.attributionOnTop ? .topLeading : .bottomTrailing) { attribution }
+                    .overlay(alignment: surface.attributionAtLeading ? .bottomLeading : .bottomTrailing) {
+                        attribution.padding(.bottom, attributionLift(size: geo.size, safe: geo.safeAreaInsets))
+                    }
             }
             .onAppear(perform: adopt)
         } else {
@@ -344,6 +346,15 @@ struct CarPlayEngineLayer: View {
     /// Подпись данных: пять секунд при показе карты, затем тает
     /// (MapAttribution). Нажать кнопку атрибуции в машине нельзя — поэтому
     /// текстом.
+    private func attributionLift(size: CGSize, safe: EdgeInsets) -> CGFloat {
+        guard surface == .dashboard else { return 0 }
+        let bottom = CarPlaySurface.tileAttributionBottom(
+            width: Double(size.width + safe.leading + safe.trailing), height: Double(size.height + safe.top + safe.bottom),
+            safeLeading: Double(safe.leading), safeTrailing: Double(safe.trailing), safeBottom: Double(safe.bottom),
+            cursorWidth: env.settings.cursorStyle.screenWidth)
+        return CGFloat(bottom) - 4
+    }
+
     private var attribution: some View {
         MapAttribution(interactive: false)
             .padding(.horizontal, 6)

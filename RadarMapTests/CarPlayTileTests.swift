@@ -333,9 +333,20 @@ final class CarPlayTileTests: XCTestCase {
                                        straight: 4000), .hidden)
     }
 
-    func testAttributionLeavesTheGaugeCorner() {
-        XCTAssertTrue(CarPlaySurface.dashboard.attributionOnTop)
-        XCTAssertFalse(CarPlaySurface.car.attributionOnTop)
+    /// План 03.12, 6.4: на плитке подпись внизу слева — не под карточкой
+    /// манёвра сверху и не под прибором справа; над улицей, если та есть.
+    func testAttributionLeavesTheGaugeAndManeuverCorners() {
+        XCTAssertTrue(CarPlaySurface.dashboard.attributionAtLeading)
+        XCTAssertFalse(CarPlaySurface.car.attributionAtLeading)
+        let row = AppConfig.carPlayGaugeInset + AppConfig.carPlayGaugeHeight
+        XCTAssertNotNil(CarPlaySurface.tileLayout(width: 800, height: 400).streetWidth)
+        XCTAssertGreaterThan(CarPlaySurface.tileAttributionBottom(width: 800, height: 400), row, "над улицей")
+        XCTAssertNil(CarPlaySurface.tileLayout(width: 375, height: 400).streetWidth)
+        XCTAssertFalse(CarPlaySurface.tileLayout(width: 375, height: 400).carAboveGauge)
+        XCTAssertEqual(CarPlaySurface.tileAttributionBottom(width: 375, height: 400), AppConfig.carPlayGaugeInset,
+                       "угол свободен — у края")
+        XCTAssertGreaterThan(CarPlaySurface.tileAttributionBottom(width: 320, height: 300), row,
+                             "узкая плитка: строка низа на всю ширину — над ней")
     }
 
     func testStreetOnlyOnAWideTile() {

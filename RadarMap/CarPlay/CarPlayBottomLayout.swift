@@ -84,6 +84,19 @@ extension CarPlaySurface {
                           carAboveGauge: true, gaugeTop: gaugeTop)
     }
 
+    /// Нижний отступ подписи данных на плитке (её левый нижний угол), точки от
+    /// края безопасной зоны: над строкой низа, если слева в ней улица или
+    /// прибор на всю ширину; угол свободен — у самого края.
+    static func tileAttributionBottom(width: Double, height: Double, safeLeading: Double = 0,
+                                      safeTrailing: Double = 0, safeBottom: Double = 0,
+                                      cursorWidth: Double = CursorStyle.largestWidth) -> Double {
+        let layout = tileLayout(width: width, height: height, safeLeading: safeLeading, safeTrailing: safeTrailing,
+                                safeBottom: safeBottom, cursorWidth: cursorWidth)
+        let edge = AppConfig.carPlayGaugeInset
+        guard layout.streetWidth != nil || layout.carAboveGauge else { return edge }
+        return edge + AppConfig.carPlayGaugeHeight + AppConfig.carPlayAttributionGap
+    }
+
     /// Где «я» на плитке (0 — верх, 1 — низ): доля `share` высоты, но низ
     /// значка (`cursorHalf` — половина с полями и ростом под наклоном) не ниже
     /// безопасной зоны — при ведении система рисует там свою полосу прибытия,

@@ -20,7 +20,7 @@ nonisolated enum CameraMarkerArt {
 
     static func rimWidth(_ look: Raster) -> CGFloat {
         switch look.shape {
-        case .dot:      return 1.6
+        case .dot, .disc: return 1.6
         case .pin:      return max(2, look.side * 0.08)
         case .diamond:  return max(1.6, look.side * 0.06)
         case .triangle: return max(2, look.side * 0.08)
@@ -35,7 +35,7 @@ nonisolated enum CameraMarkerArt {
         let side = CGFloat(look.side), rim = rimWidth(look)
         let size: CGSize
         switch look.shape {
-        case .dot:
+        case .dot, .disc:
             size = CGSize(width: side + 2 * shadowPad, height: side + 2 * shadowPad)
         case .pin:
             let width = side + 2 * (rim + shadowPad)
@@ -55,7 +55,7 @@ nonisolated enum CameraMarkerArt {
         let size = canvas(look)
         let side = CGFloat(look.side), rim = rimWidth(look)
         switch look.shape {
-        case .dot:
+        case .dot, .disc:
             let disc = CGRect(x: (size.width - side) / 2, y: (size.height - side) / 2, width: side, height: side)
             cg.saveGState()
             cg.setShadow(offset: CGSize(width: 0, height: 1), blur: 2, color: CGColor(gray: 0, alpha: 0.3))
@@ -64,6 +64,11 @@ nonisolated enum CameraMarkerArt {
             cg.restoreGState()
             cg.setFillColor(color(look.fill))
             cg.fillEllipse(in: disc.insetBy(dx: rim, dy: rim))
+            if look.shape == .disc {
+                let s = side * 0.6
+                glyph.draw(in: cg, rect: CGRect(x: disc.midX - s / 2, y: disc.midY - s / 2, width: s, height: s),
+                           ink: color(look.ink))
+            }
         case .pin:
             // Голова — по центру, остриё (с кантом) — ровно на нижнем крае.
             let head = CGRect(x: (size.width - side) / 2,

@@ -11771,7 +11771,7 @@
    "layout": {
     "line-cap": "butt"
    },
-   "minzoom": 16.4,
+   "minzoom": 16.0,
    "paint": {
     "line-color": "#ffffff",
     "line-opacity": [
@@ -11782,7 +11782,7 @@
      [
       "zoom"
      ],
-     16.4,
+     16.0,
      0,
      17,
      0,
@@ -11837,7 +11837,7 @@
    "layout": {
     "line-cap": "butt"
    },
-   "minzoom": 16.4,
+   "minzoom": 16.0,
    "paint": {
     "line-color": "#ffffff",
     "line-dasharray": [
@@ -11852,7 +11852,7 @@
      [
       "zoom"
      ],
-     16.4,
+     16.0,
      0,
      17,
      0,
@@ -12132,6 +12132,23 @@
      ],
      [
       "zoom"
+     ],
+     16.4,
+     [
+      "case",
+      [
+       "has",
+       "lw"
+      ],
+      [
+       "*",
+       [
+        "get",
+        "lw"
+       ],
+       0.07350397987435046
+      ],
+      0.3628646754625456
      ],
      17,
      [
@@ -13023,7 +13040,7 @@
    "layout": {
     "line-cap": "butt"
    },
-   "minzoom": 16.4,
+   "minzoom": 16.0,
    "paint": {
     "line-color": "#ffffff",
     "line-opacity": [
@@ -13034,7 +13051,7 @@
      [
       "zoom"
      ],
-     16.4,
+     16.0,
      0,
      17,
      0,
@@ -13086,7 +13103,7 @@
    "layout": {
     "line-cap": "butt"
    },
-   "minzoom": 16.4,
+   "minzoom": 16.0,
    "paint": {
     "line-color": "#ffffff",
     "line-dasharray": [
@@ -13101,7 +13118,7 @@
      [
       "zoom"
      ],
-     16.4,
+     16.0,
      0,
      17,
      0,

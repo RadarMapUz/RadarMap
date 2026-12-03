@@ -896,7 +896,7 @@ class CarLaneMarkings(unittest.TestCase):
         self.assertEqual(lanes["radar-markings"]["line-dasharray"], ["literal", [4, 10]])
         for layer_id in ("radar-markings", "radar-markings-solid"):
             self.assertEqual(lanes[layer_id]["line-width"][3:5], [16, 0.6], layer_id)
-            self.assertEqual(lanes[layer_id]["line-opacity"][3], 16.4, layer_id)
+            self.assertEqual(lanes[layer_id]["line-opacity"][3], 16.0, layer_id)
         self.assertLessEqual({p for props in lanes.values() for p in props}, set(make_style.CAR_LANE_PROPS))
         phone = {l["id"]: l for l in make_style.build(make_style.APP_BASE, "light", "full",
                                                      tileset=make_style.APP_TILESET,
@@ -920,6 +920,30 @@ class CarLaneMarkings(unittest.TestCase):
                 self.assertEqual(ramp[3], make_style.CAR_LANE_MARKINGS_FROM)
                 self.assertLessEqual(ramp[-2], 16.8, (theme, variant, layer_id))
                 self.assertEqual(ramp[-1], 1)
+
+    def test_car_lanes_fade_and_thicken_smoothly_from_16(self):
+        # План 03.12, 6.2: разметка машины с 16,0, к 16,5 — полная и 1,0 px;
+        # без скачка: прозрачность и толщина — интерполяцией, не ступенью.
+        diff = make_style.car_overrides("dark", "A")["layers"]
+        for layer_id in ("radar-markings", "radar-markings-solid"):
+            opacity, width = diff[layer_id]["line-opacity"], diff[layer_id]["line-width"]
+            self.assertEqual(opacity[:3], ["interpolate", ["linear"], ["zoom"]], layer_id)
+            self.assertEqual(opacity[3:], [16.0, 0, make_style.CAR_LANE_FULL, 1], layer_id)
+            self.assertEqual(width[0], "interpolate", layer_id)
+            self.assertEqual(width[3:7], [16, 0.6, 16.5, 1.0], layer_id)
+            self.assertEqual(width[-2:], [20, 3], layer_id)
+
+    def test_lane_arrows_keep_lane_width_from_car_zoom(self):
+        # Стрелки машины с 16,4: размер и там по ширине полосы, у телефона с 17 — как был.
+        size = {l["id"]: l for l in self.car_style()["layers"]}["radar-arrows"]["layout"]["icon-size"]
+        self.assertEqual(size[3], make_style.CAR_ARROWS_FROM)
+        fit = size[4][2]
+        self.assertAlmostEqual(fit[2], make_style.ARROW_LANE_SHARE * 2 ** make_style.CAR_ARROWS_FROM
+                               * make_style.M / make_style.ARROW_ICON_POINTS)
+        self.assertEqual(size[5], 17)
+
+    def car_style(self):
+        return make_style.build(make_style.APP_BASE, "dark", "full", tileset=make_style.APP_TILESET)
 
 
 if __name__ == "__main__":

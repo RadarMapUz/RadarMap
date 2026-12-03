@@ -273,7 +273,12 @@ LANE_MARKINGS_FROM = 17
 # и с порога 17 полосы там почти не появлялись. Палитра машины несёт свой порог
 # (lane_from) — разница машины меняет только прозрачность; слой с этого зума,
 # у телефона он прозрачен до LANE_MARKINGS_FROM.
-CAR_LANE_MARKINGS_FROM = 16.4
+CAR_LANE_MARKINGS_FROM = 16.0
+# Машина на 30–50 км/ч держит z16,0–17,3 (план 03.12, 6.2): разметка с 16,0,
+# проявляется и толстеет до CAR_LANE_FULL плавно — скачок на 16 рябил.
+CAR_LANE_FULL = 16.5
+# Стрелки полос машины — с этого зума (EngineCarScale, AppConfig.carLaneArrowsMinZoom).
+CAR_ARROWS_FROM = 16.4
 # Штрих и ширина линии полос: телефон — [3,7] и 0,8 px на 16-м. В машине
 # (план 29.11, 7.1) пунктир каждой полосы широкого проспекта с 16,4 рябил —
 # реже и тоньше, но с того же порога: на городской скорости машина держит
@@ -283,16 +288,20 @@ LANE_DASH = [3, 7]
 LANE_WIDTH_16 = 0.8
 CAR_LANE_DASH = [4, 10]
 CAR_LANE_WIDTH_16 = 0.6
+CAR_LANE_WIDTH_FULL = 1.0
 
 
 def lane_width(p):
+    if "lane_width_full" in p:
+        return ["interpolate", ["exponential", 2], ["zoom"], 16, p.get("lane_width_16", LANE_WIDTH_16),
+                p.get("lane_full", CAR_LANE_FULL), p["lane_width_full"], 20, 3]
     return ["interpolate", ["exponential", 2], ["zoom"], 16, p.get("lane_width_16", LANE_WIDTH_16), 20, 3]
 
 
 def lane_opacity(p):
     start = p.get("lane_from", LANE_MARKINGS_FROM)
     if start <= CAR_LANE_MARKINGS_FROM:
-        return ["interpolate", ["linear"], ["zoom"], start, 0, start + 0.3, 1]
+        return ["interpolate", ["linear"], ["zoom"], start, 0, p.get("lane_full", start + 0.3), 1]
     return ["interpolate", ["linear"], ["zoom"], CAR_LANE_MARKINGS_FROM, 0, start, 0, start + 0.4, 1]
 
 # Парковка «P» — с квартала, а не с района: на 14,5–16 их было 8–10 на экран,
@@ -373,7 +382,8 @@ def arrow_size():
     def stop(z, legacy):
         fit = ["*", ["get", "lw"], ARROW_LANE_SHARE * (2 ** z) * M / ARROW_ICON_POINTS]
         return ["case", ["has", "lw"], fit, legacy]
-    return ["interpolate", ["exponential", 2], ["zoom"], 17, stop(17, 0.55), 20, stop(20, 2.2)]
+    return ["interpolate", ["exponential", 2], ["zoom"], CAR_ARROWS_FROM, stop(CAR_ARROWS_FROM, 0.55 / 2 ** (17 - CAR_ARROWS_FROM)),
+            17, stop(17, 0.55), 20, stop(20, 2.2)]
 
 
 def street_halo(p):
@@ -1126,7 +1136,8 @@ CAR_WARM_TRUNK = "#504b43"
 
 
 # Пунктир полос машины — в каждой её палитре (день A и B, ночь N1).
-CAR_LANES = {"lane_dash": CAR_LANE_DASH, "lane_width_16": CAR_LANE_WIDTH_16}
+CAR_LANES = {"lane_dash": CAR_LANE_DASH, "lane_width_16": CAR_LANE_WIDTH_16,
+             "lane_width_full": CAR_LANE_WIDTH_FULL, "lane_full": CAR_LANE_FULL}
 
 
 def _uses(colour):

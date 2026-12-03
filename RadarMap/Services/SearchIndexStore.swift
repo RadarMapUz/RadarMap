@@ -49,7 +49,9 @@ final class SearchIndexStore {
         if let loading, loading.key == key { return await loading.task.value }
         let task = Task { () -> Files? in
             let book = await roads.addressBook(for: coordinate)
-            let venues = await roads.venueBook(for: coordinate)
+            // Клетка не опубликована — хотя бы справочник страны (7.4).
+            var venues = await roads.venueBook(for: coordinate)
+            if venues == nil { venues = await roads.countryBook() }
             return book == nil && venues == nil ? nil : Files(book: book, venues: venues)
         }
         loading = (key, task)

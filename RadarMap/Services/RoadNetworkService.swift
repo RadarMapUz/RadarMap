@@ -512,8 +512,16 @@ final class RoadNetworkService {
     /// индексу): по ней SearchIndexStore понимает, что собранный индекс устарел.
     func searchFilesVersion(for coordinate: CLLocationCoordinate2D) -> String {
         let tiles = index?.tiles
-        return [AddressBook.key(for: coordinate), VenueBook.key(for: coordinate)]
+        return [AddressBook.key(for: coordinate), AddressBook.streetsKey(for: coordinate),
+                VenueBook.key(for: coordinate), VenueBook.countryKey]
             .map { tiles?[$0]?.sha256 ?? "-" }.joined(separator: "|")
+    }
+
+    /// Справочник страны сам по себе — поиску вне опубликованной клетки:
+    /// «Самарканд» находится и там, где своего файла заведений нет.
+    func countryBook() async -> VenueBook? {
+        await loadCountry()
+        return country
     }
 
     /// Заведения клетки (АЗС, парковки…) — тем же путём, что адреса.

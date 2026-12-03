@@ -126,6 +126,7 @@ final class RoadNetworkService {
         Task {
             await loadLocalIndex()
             localLoaded = true
+            await loadCountry()
             await refreshIndexIfNeeded()
         }
     }
@@ -276,8 +277,11 @@ final class RoadNetworkService {
             loaded.removeAll()
             broken.removeAll()
             snapshotKeys.removeAll()
+            country = nil
+            countryAsked = false
         }
         collectGarbage(keeping: fresh)
+        await loadCountry()
     }
 
     /// Убрать с диска файлы, которых больше нет в индексе.
@@ -492,14 +496,45 @@ final class RoadNetworkService {
     /// сошёлся по подписи. Честный пустой ответ здесь лучше половины списка:
     /// поиск после него уходит к Apple, а не показывает неполный город как
     /// полный.
+    ///
+    /// Вместе с файлом улиц клетки (7.1): улицы без домов с адресом и
+    /// перекрёстки — записями без номера дома. Нет адресов, но есть улицы —
+    /// книга из одних улиц; нет файла улиц (старый индекс) — как раньше.
     func addressBook(for coordinate: CLLocationCoordinate2D) async -> AddressBook? {
-        await cellFile(key: AddressBook.key(for: coordinate), what: "адреса", decode: AddressBook.decode)
+        let book = await cellFile(key: AddressBook.key(for: coordinate), what: "адреса", decode: AddressBook.decode)
+        guard let extras = await cellFile(key: AddressBook.streetsKey(for: coordinate), what: "улицы",
+                                          decode: AddressBook.decodeExtras), !extras.isEmpty else { return book }
+        let base = book ?? AddressBook(addresses: [])
+        return await Task.detached(priority: .utility) { base.adding(extras) }.value
     }
 
     /// Заведения клетки (АЗС, парковки…) — тем же путём, что адреса.
+    ///
+    /// Со справочником страны (7.4), если он уже на телефоне: города и
+    /// крупные объекты других клеток. Только к существующей клетке — «клетки
+    /// нет» для коридора маршрута и вопроса о метане значит «качать», а не
+    /// «пусто».
     func venueBook(for coordinate: CLLocationCoordinate2D, allowDownload: Bool = true) async -> VenueBook? {
-        await cellFile(key: VenueBook.key(for: coordinate), what: "заведения", decode: VenueBook.decode,
-                       allowDownload: allowDownload)
+        let cell = VenueBook.key(for: coordinate)
+        if allowDownload { await loadCountry() }
+        guard let book = await cellFile(key: cell, what: "заведения", decode: VenueBook.decode,
+                                        allowDownload: allowDownload) else { return nil }
+        guard let country else { return book }
+        return await Task.detached(priority: .utility) { book.adding(country: country, cell: cell) }.value
+    }
+
+    /// Справочник страны в памяти: читается один раз на индекс.
+    @ObservationIgnored private var country: VenueBook?
+    @ObservationIgnored private var countryAsked = false
+
+    /// Забрать справочник страны (с диска, иначе с сервера) — один раз на
+    /// индекс: ~70 КБ, без него «Самарканд» без сети не находится.
+    func loadCountry() async {
+        guard !countryAsked, index != nil else { return }
+        countryAsked = true
+        country = await cellFile(key: VenueBook.countryKey, what: "справочник страны", decode: VenueBook.decode)
+        // Сети не было — попробуем при следующем индексе или запуске поиска.
+        if country == nil { countryAsked = false }
     }
 
     /// Размер файла заведений клетки по подписанному индексу. nil — клетки в
@@ -528,9 +563,10 @@ final class RoadNetworkService {
             await Task.pause(seconds: 0.2)
             waited += 1
         }
+        await loadCountry()
         for center in centers {
             guard connectivity?.isOnline ?? true else { return }
-            for key in [AddressBook.key(for: center), VenueBook.key(for: center)] {
+            for key in [AddressBook.key(for: center), AddressBook.streetsKey(for: center), VenueBook.key(for: center)] {
                 _ = await cellFile(key: key, what: "файл поиска области", decode: { _ in true })
             }
         }

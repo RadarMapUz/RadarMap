@@ -114,28 +114,29 @@ nonisolated enum AlternativeFilter {
         return Outcome(kept: admitted.filter { refused[$0] == nil }.sorted(), refused: refused)
     }
 
-    /// `a` не хуже `b` ни по одной оси (время и манёвры — с допуском) и
-    /// лучше хотя бы по одной сверх допуска — так взаимного «бьёт» не бывает.
+    /// `a` не хуже `b` ни по одной оси (время и манёвры — с допуском) и лучше
+    /// сверх допуска хотя бы по ДВУМ: вариант, который только медленнее, —
+    /// честная альтернатива и остаётся; взаимного «бьёт» не бывает.
     static func beats(_ a: Candidate, _ b: Candidate) -> Bool {
         let slack = AppConfig.routeAltParetoTimeSlackSeconds
         guard a.travelTime <= b.travelTime + slack, a.cameras <= b.cameras,
               a.familiarShare >= b.familiarShare, a.closures <= b.closures,
               a.overspeedCameras <= b.overspeedCameras else { return false }
-        var better = a.travelTime < b.travelTime - slack || a.cameras < b.cameras
-            || a.familiarShare > b.familiarShare || a.closures < b.closures
-            || a.overspeedCameras < b.overspeedCameras
+        var axes = [a.travelTime < b.travelTime - slack, a.cameras < b.cameras,
+                    a.familiarShare > b.familiarShare, a.closures < b.closures,
+                    a.overspeedCameras < b.overspeedCameras].filter { $0 }.count
         switch (a.hardManeuvers, b.hardManeuvers) {
         case let (x?, y?):
             let maneuverSlack = AppConfig.routeAltParetoManeuverSlack
             guard x <= y + maneuverSlack else { return false }
-            better = better || x < y - maneuverSlack
+            if x < y - maneuverSlack { axes += 1 }
         case (nil, nil):
             break
         default:
             // Сложность одного неизвестна — превосходство не доказано.
             return false
         }
-        return better
+        return axes >= 2
     }
 
     /// Локальная оптимальность без графа: на каждом отличающемся от лучшего

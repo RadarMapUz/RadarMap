@@ -116,10 +116,14 @@ final class AlternativeFilterTests: XCTestCase {
     }
 
     func testFrontKeepsLabelReasons() {
-        // «Проще» на 2 манёвра — фронт не трогает; на 1 — это в допуске, вариант уходит.
+        // «Проще» на 2 манёвра — фронт не трогает; на 1 — в допуске, но вариант только
+        // медленнее — честная альтернатива, тоже остаётся.
         XCTAssertEqual(AlternativeFilter.filter([best(), Candidate(path: north, travelTime: 1300, hardManeuvers: 1, cameras: 4)]).kept,
                        [0, 1])
         XCTAssertEqual(AlternativeFilter.filter([best(), Candidate(path: north, travelTime: 1300, hardManeuvers: 2, cameras: 4)]).kept,
+                       [0, 1])
+        // Медленнее и с лишними камерами — проигрывает по двум осям, уходит.
+        XCTAssertEqual(AlternativeFilter.filter([best(), Candidate(path: north, travelTime: 1300, hardManeuvers: 3, cameras: 6)]).kept,
                        [0])
         // Знакомый и «без ваших превышений» — свои оси.
         var familiar = Candidate(path: north, travelTime: 1300, hardManeuvers: 3, cameras: 4)

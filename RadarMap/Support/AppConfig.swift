@@ -923,6 +923,17 @@ nonisolated enum AppConfig {
     /// дальше — типичная слота часа недели прибытия (profile.json). 15 мин —
     /// окно, за которое сервер вообще считает кусок живым, с.
     nonisolated static let trafficTimeAheadLiveSeconds: TimeInterval = 15 * 60
+    /// Одна модель времени (М1, EdgeSpeedModel): k в v = (n·v_набл + k·v_опорн)/(n + k).
+    /// 5 — не мерено (docs/route_bench_2026-12-04.md): одно ребро now.json профиль часа не перевешивает.
+    nonisolated static let edgeReferenceWeight = 5.0
+    /// Вес опубликованного ребра now.json: сервер публикует ребро только по ≥ 2 независимым кускам.
+    nonisolated static let edgeLiveWeight = 2.0
+    /// Затухание живого наблюдения: вес × exp(−возраст / это), с.
+    nonisolated static let edgeLiveDecaySeconds: TimeInterval = 10 * 60
+    /// Живое легче этого (≈ 50 мин возраста) не ищется: на скорость ребра оно уже не влияет.
+    nonisolated static let edgeLiveMinWeight = 0.01
+    /// Нижний предел скорости ребра, км/ч: «0 км/ч» из набора — не бесконечное время.
+    nonisolated static let edgeMinKmh = 3.0
     /// profile.json старше — «нет данных»: сервер переписывает его раз в
     /// сутки, 36 ч — сутки и запас на сбой одной ночной пересборки, с.
     nonisolated static let trafficProfileMaxAgeSeconds: TimeInterval = 36 * 3600

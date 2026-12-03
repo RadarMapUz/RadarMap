@@ -58,6 +58,17 @@ final class RouteShownTimeTests: XCTestCase {
                        12 * 60 * 1.12, accuracy: 0.001)
     }
 
+    func testEdgeModelPacesOnlyThePartWithoutLiveData() {
+        // М1: граф 24 мин, модель 30 мин; темп — только к 12 мин опорной части (без живых рёбер).
+        var v = variant(minutes: 24, delay: 360, source: .mixed, live: 200, pace: 1.1)
+        v.paceShare = 12.0 / 24
+        XCTAssertEqual(v.shownTime, 30 * 60 + 12 * 60 * 0.1, accuracy: 0.001)
+        let initial = RouteService.initialRemainingDelays(v.trafficDelay, source: v.trafficSource)
+        XCTAssertEqual(RouteService.remainingEstimate(v, remainingDistance: v.distance, liveDelay: initial.live,
+                                                      typicalDelay: initial.typical),
+                       v.shownTime, accuracy: 0.001, "флажок на старте — та же цифра")
+    }
+
     func testOwnRoadTimeIsNotPacedTwice() {
         var v = variant(minutes: 24, delay: 300, source: .live, pace: 1.12)
         v.assessment.myRoad = RouteChoice.Personal(direction: .toWork, trips: 12, seconds: 31 * 60)

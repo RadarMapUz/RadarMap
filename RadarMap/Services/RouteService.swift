@@ -90,6 +90,11 @@ final class RouteService {
         /// Время графа вдоль линии по шагам OSRM; nil — движок длительностей
         /// не дал, остаток — долей расстояния.
         var timeline: RouteTimeline? = nil
+        /// Рёбра из аннотаций OSRM (М1, EdgeSpeedModel); nil — время графовое.
+        var edges: EdgeSpeedModel.Route? = nil
+        /// Доля времени графа, к которой прикладывается темп: по модели рёбер
+        /// темп умножает опорную часть и узлы, а не время под живыми рёбрами.
+        var paceShare: Double = 1
 
         /// Время в пути с пробками — его и показываем, и сравниваем. У своей
         /// дороги (24.4) — по своим поездкам в этот час, если их хватает.
@@ -98,7 +103,7 @@ final class RouteService {
         /// Сравнения вариантов (выбор, «Быстрый», объезд) — по `expectedTime`;
         /// своя дорога уже по своим поездкам — темп к ней не прикладывается.
         var shownTime: TimeInterval {
-            assessment.myRoad?.seconds ?? travelTime * paceFactor + (trafficDelay ?? 0)
+            assessment.myRoad?.seconds ?? expectedTime + travelTime * paceShare * (paceFactor - 1)
         }
         /// Камеры, которые этот путь вправе назвать своими (29.E): доказанно
         /// встречные (27.J) на проспекте с разделительной лежат в коридоре,
@@ -289,6 +294,8 @@ final class RouteService {
     /// идёт в прибытие (`remainingTime`), но НЕ в `engineRemaining` — объезд
     /// меряется живыми пробками, прогноз выдумывал бы выигрыш.
     private(set) var remainingTypicalDelay: TimeInterval = 0
+    /// Доля темпа на остатке по модели рёбер; nil — как у варианта.
+    @ObservationIgnored private var remainingPaceShare: Double?
     @ObservationIgnored private var trafficAlong: CLLocationDistance = -.infinity
     @ObservationIgnored private var trafficRevisionSeen = -1
     /// Пришли новые файлы «обычно» — остаток пересчитать на ближайшем фиксе.
@@ -576,7 +583,8 @@ final class RouteService {
         guard let selected else { return 0 }
         return ArrivalTail.remaining(engine: Self.remainingEstimate(selected, remainingDistance: remainingDistance,
                                                                     liveDelay: remainingTrafficDelay,
-                                                                    typicalDelay: remainingTypicalDelay),
+                                                                    typicalDelay: remainingTypicalDelay,
+                                                                    paceShare: remainingPaceShare),
                                      remainingMeters: remainingDistance,
                                      paceMps: pace.average(now: clock()))
     }
@@ -651,10 +659,11 @@ final class RouteService {
     /// флажок прибытия и крупная цифра — одно время (решение 28.10). Мерка
     /// объезда (`engineRemaining`) темпа не знает.
     static func remainingEstimate(_ variant: Variant, remainingDistance: CLLocationDistance,
-                                  liveDelay: TimeInterval, typicalDelay: TimeInterval) -> TimeInterval {
+                                  liveDelay: TimeInterval, typicalDelay: TimeInterval,
+                                  paceShare: Double? = nil) -> TimeInterval {
         guard variant.distance > 0 else { return 0 }
-        return graphRemaining(variant, remainingDistance: remainingDistance) * variant.paceFactor
-            + liveDelay + typicalDelay
+        let graph = graphRemaining(variant, remainingDistance: remainingDistance)
+        return graph + graph * (paceShare ?? variant.paceShare) * (variant.paceFactor - 1) + liveDelay + typicalDelay
     }
 
     /// Время графа на остатке пути, без темпа и пробок.
@@ -712,10 +721,34 @@ final class RouteService {
         trafficRevisionSeen = revision
         typicalRevisionSeen = typicalRevision
         trafficAlong = progressAlong
-        let remaining = Self.remaining(selected.points, after: progressAlong)
         var live: TimeInterval = 0, typical: TimeInterval = 0
         let snapshot = trafficSnapshot?()
-        if let profile = trafficProfile?(), selected.distance > 0 {
+        let profile = trafficProfile?()
+        // М1: остаток той же моделью рёбер, что время варианта; живая часть —
+        // мерка объезда, остальное (опорная против графа) — только прибытие.
+        if let edges = selected.edges, selected.distance > 0 {
+            let graph = Self.graphRemaining(selected, remainingDistance: remainingDistance)
+            var files: [TypicalTraffic.Bucket: TrafficSnapshot] = [:]
+            if profile == nil {
+                let needed = TrafficForecast.buckets(departure: now, travelTime: graph)
+                files = typicalFiles(needed)
+                if files.count < needed.count { prefetchTypical?(needed) }
+            }
+            let at = edges.position(traveled: selected.distance - remainingDistance, lineLength: selected.distance)
+            if let model = Self.modelTime(edges, start: at.index, rest: at.rest, now: now, live: snapshot,
+                                          profile: profile, typical: files) {
+                live = model.liveSeconds
+                typical = model.seconds - graph - live
+                remainingPaceShare = graph > 0 ? model.pacedSeconds / graph : nil
+            } else {
+                remainingPaceShare = 1
+            }
+            if abs(live - remainingTrafficDelay) >= 1 { remainingTrafficDelay = live }
+            if abs(typical - remainingTypicalDelay) >= 1 { remainingTypicalDelay = typical }
+            return
+        }
+        let remaining = Self.remaining(selected.points, after: progressAlong)
+        if let profile, selected.distance > 0 {
             // 33C: остаток во времени — живое на ближние 15 минут пути,
             // дальше типичная часа недели прибытия. Мерка объезда
             // (engineRemaining) — по-прежнему только живые, разница идёт в
@@ -785,18 +818,19 @@ final class RouteService {
         let files = typicalFiles(needed)
         guard live != nil || !files.isEmpty || profile != nil else { return }
         let lines = variants.map { $0.polyline }
-        let inputs = variants.map { (points: $0.points, travelTime: $0.travelTime) }
+        let inputs = variants.map { (points: $0.points, travelTime: $0.travelTime, edges: $0.edges) }
         // Ярлыки — заново, только пока водитель не касался выбора: база
         // выбора та же, время — с новыми пробками, перекрытия — текущие.
         let basis = choiceGate.touched || variants.count < 2 ? nil : choiceBasis
         let events = roadEvents?() ?? []
         Task {
-            let (forecasts, verdict) = await offMain { () -> ([TrafficForecast.Delay?], RouteChoice.Verdict?) in
-                let forecasts = inputs.map { input in
-                    Self.variantDelay(points: input.points.map(\.coordinate), travelTime: input.travelTime, now: now,
-                                      live: live, profile: profile, typical: files)
+            let (times, verdict) = await offMain { () -> ([VariantTime], RouteChoice.Verdict?) in
+                let times = inputs.map { input in
+                    Self.variantTime(points: input.points.map(\.coordinate), travelTime: input.travelTime,
+                                     edges: input.edges, now: now, live: live, profile: profile, typical: files)
                 }
-                guard let basis, basis.inputs.count == inputs.count else { return (forecasts, nil) }
+                let forecasts = times.map(\.delay)
+                guard let basis, basis.inputs.count == inputs.count else { return (times, nil) }
                 let relabeled = basis.inputs.indices.map { index in
                     let base = basis.inputs[index]
                     return RouteChoice.Input(path: base.path, distance: base.distance,
@@ -805,13 +839,14 @@ final class RouteService {
                                              closures: RoadEventRules.closures(on: base.path, events: events, now: now),
                                              personal: base.personal)
                 }
-                return (forecasts, RouteChoice.decide(relabeled, history: basis.history))
+                return (times, RouteChoice.decide(relabeled, history: basis.history))
             }
             // Пока считали, маршрут могли перестроить или снять.
             guard variants.count == lines.count,
                   zip(variants, lines).allSatisfy({ $0.polyline === $1 }) else { return }
             for index in variants.indices {
-                let forecast = forecasts[index]
+                let forecast = times[index].delay
+                if variants[index].paceShare != times[index].paceShare { variants[index].paceShare = times[index].paceShare }
                 guard forecast?.seconds != variants[index].trafficDelay
                         || forecast?.source != variants[index].trafficSource
                         || forecast?.liveSeconds != variants[index].trafficLiveDelay else { continue }
@@ -838,6 +873,7 @@ final class RouteService {
                 let initial = Self.initialRemainingDelays(selected.trafficDelay, source: selected.trafficSource)
                 remainingTrafficDelay = initial.live
                 remainingTypicalDelay = initial.typical
+                remainingPaceShare = nil
             }
             refreshArrival()
         }
@@ -854,6 +890,40 @@ final class RouteService {
         }
         return TrafficForecast.claimable(TrafficForecast.delay(along: points, baseTime: travelTime, departure: now,
                                                                now: now, live: live, typical: { typical[$0] }))
+    }
+
+    /// Время варианта против графа и доля темпа (`Variant.paceShare`).
+    nonisolated struct VariantTime: Sendable {
+        let delay: TrafficForecast.Delay?
+        var paceShare: Double = 1
+    }
+
+    /// Время варианта по модели рёбер (М1, EdgeSpeedModel), когда OSRM дал
+    /// аннотации; без них — прежняя задержка поверх графа (`variantDelay`).
+    nonisolated static func variantTime(points: [CLLocationCoordinate2D], travelTime: TimeInterval,
+                                        edges: EdgeSpeedModel.Route?, now: Date,
+                                        live: TrafficSnapshot?, profile: TrafficProfile?,
+                                        typical: [TypicalTraffic.Bucket: TrafficSnapshot]) -> VariantTime {
+        guard let edges, let model = modelTime(edges, now: now, live: live, profile: profile, typical: typical) else {
+            return VariantTime(delay: variantDelay(points: points, travelTime: travelTime, now: now,
+                                                   live: live, profile: profile, typical: typical))
+        }
+        return VariantTime(delay: TrafficForecast.claimable(model.delay(graph: travelTime)),
+                           paceShare: travelTime > 0 ? model.pacedSeconds / travelTime : 1)
+    }
+
+    /// Модель рёбер по свежим наборам от отрезка `start`; nil — данных нет
+    /// (время тогда графовое: модель без источников с ним совпадает).
+    nonisolated static func modelTime(_ edges: EdgeSpeedModel.Route, start: Int = 0, rest: Double = 1, now: Date,
+                                      live: TrafficSnapshot?, profile: TrafficProfile?,
+                                      typical: [TypicalTraffic.Bucket: TrafficSnapshot]) -> EdgeSpeedModel.Estimate? {
+        let sources = EdgeSpeedModel.Sources(live: live.flatMap { $0.isFresh(now: now) ? $0 : nil },
+                                             profile: profile.flatMap { $0.isFresh(now: now) ? $0 : nil },
+                                             typical: typical)
+        guard sources.live != nil || sources.profile != nil || !sources.typical.isEmpty else { return nil }
+        let estimate = EdgeSpeedModel.estimate(edges, start: start, rest: rest, departure: now, now: now,
+                                               sources: sources)
+        return estimate.usedLive || estimate.usedReference ? estimate : nil
     }
 
     /// Остаток задержки сразу после выбора варианта, до первого фикса:
@@ -1305,6 +1375,7 @@ final class RouteService {
         let initial = Self.initialRemainingDelays(selected?.trafficDelay, source: selected?.trafficSource)
         remainingTrafficDelay = initial.live
         remainingTypicalDelay = initial.typical
+        remainingPaceShare = nil
         trafficRevisionSeen = -1
         typicalRevisionSeen = -1
         trafficAlong = 0
@@ -1741,6 +1812,7 @@ final class RouteService {
         var stopAlong: CLLocationDistance?
         var offline = false
         var timeline: RouteTimeline?
+        var edges: EdgeSpeedModel.Route?
     }
 
     /// Маршрут без сети по своему графу трасс (OfflineRouteService, 12б.10).
@@ -2316,9 +2388,29 @@ final class RouteService {
                                 laneProbes: probes.probes, stopAlong: stopAlong,
                                 timeline: RouteTimeline(starts: anchors.map(\.along),
                                                         durations: flat.map(\.duration),
-                                                        length: lineCumulative.last ?? 0))
+                                                        length: lineCumulative.last ?? 0),
+                                edges: edgeRoute(route, path: path))
         }
         return variants.isEmpty ? nil : variants
+    }
+
+    /// Рёбра маршрута из аннотаций плеч (их подряд столько же, сколько
+    /// отрезков геометрии); нет или не сходится — nil, время графовое.
+    nonisolated static func edgeRoute(_ route: OSRMResponse.Route, path: [CLLocationCoordinate2D]) -> EdgeSpeedModel.Route? {
+        var distances: [Double] = [], durations: [Double] = []
+        for leg in route.legs {
+            guard let distance = leg.annotation?.distance, let duration = leg.annotation?.duration,
+                  distance.count == duration.count else { return nil }
+            distances += distance
+            durations += duration
+        }
+        guard !distances.isEmpty else { return nil }
+        let edges = EdgeSpeedModel.Route(points: path, distances: distances, durations: durations,
+                                         duration: route.duration)
+        if edges == nil {
+            Log.route.error("OSRM: аннотаций \(distances.count, privacy: .public) на \(path.count, privacy: .public) точек — время по графу")
+        }
+        return edges
     }
 
     /// nonisolated: разбирается в фоне (parseOSRM) — изоляция главным потоком
@@ -2335,7 +2427,15 @@ final class RouteService {
         nonisolated struct Geometry: Decodable {
             let coordinates: [[Double]]   // GeoJSON: [lon, lat]
         }
-        nonisolated struct Leg: Decodable { let steps: [Step] }
+        nonisolated struct Leg: Decodable {
+            let steps: [Step]
+            /// По ребру между соседними точками геометрии (`annotations`, М1).
+            var annotation: Annotation? = nil
+        }
+        nonisolated struct Annotation: Decodable {
+            let distance: [Double]?
+            let duration: [Double]?
+        }
         nonisolated struct Step: Decodable {
             let distance: Double
             let name: String
@@ -2717,10 +2817,12 @@ final class RouteService {
             // Пробки — к каждому варианту: «Быстрый» выбирается по времени
             // с пробками, а не по пустым дорогам графа. Живые — на ближние
             // полчаса пути, дальше и без них — обычные для часа (27.E).
-            let forecasts = pool.map { variant in
-                Self.variantDelay(points: variant.points.map(\.coordinate), travelTime: variant.travelTime,
-                                  now: eventsNow, live: traffic, profile: profile, typical: typicalFiles)
+            let times = pool.map { variant in
+                Self.variantTime(points: variant.points.map(\.coordinate), travelTime: variant.travelTime,
+                                 edges: variant.edges, now: eventsNow, live: traffic, profile: profile,
+                                 typical: typicalFiles)
             }
+            let forecasts = times.map(\.delay)
             let delays = forecasts.map { $0?.seconds }
             // Своя дорога — со временем по своим поездкам этого часа (24.4).
             let personal = mine.map { mine -> RouteChoice.Personal in
@@ -2767,7 +2869,7 @@ final class RouteService {
                 CameraOnLine.routeSpots(points: pool[index].points,
                                         cameras: found[index].map { ($0.camera, $0.distanceAlong) })
             }
-            return (kept.map { found[$0] }, choice, kept.map { forecasts[$0] }, spots, choiceInputs, admission)
+            return (kept.map { found[$0] }, choice, kept.map { times[$0] }, spots, choiceInputs, admission)
         }
 
         let inputs = admission.kept.map { pool[$0] }
@@ -2806,13 +2908,15 @@ final class RouteService {
                            laneProbes: variant.laneProbes,
                            stopAlong: variant.stopAlong,
                            isOffline: variant.offline,
-                           trafficDelay: trafficForecasts[index]?.seconds,
-                           trafficSource: trafficForecasts[index]?.source,
-                           trafficLiveDelay: trafficForecasts[index]?.liveSeconds,
+                           trafficDelay: trafficForecasts[index].delay?.seconds,
+                           trafficSource: trafficForecasts[index].delay?.source,
+                           trafficLiveDelay: trafficForecasts[index].delay?.liveSeconds,
                            paceFactor: paceFactor?(PersonalPace.roadClass(distance: variant.distance,
                                                                           travelTime: variant.travelTime)) ?? 1,
                            cameraSpots: variantSpots[index],
-                           timeline: variant.timeline)
+                           timeline: variant.timeline,
+                           edges: variant.edges,
+                           paceShare: trafficForecasts[index].paceShare)
         }
         selectedID = verdict.recommended
         // Без выбора (3.1) на экране один вариант — рекомендованный; прочие

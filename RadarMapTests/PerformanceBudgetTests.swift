@@ -789,6 +789,47 @@ final class PerformanceBudgetTests: XCTestCase {
         XCTAssertLessThan(each, .milliseconds(5), "время прибытия во времени на 300 км: \(each)")
     }
 
+    /// Время по рёбрам (М1, EdgeSpeedModel): 3 000 отрезков OSRM с живыми
+    /// пробками на трети пути и профилем часа — на каждый вариант и на
+    /// остаток в пути. Каждый третий отрезок живых ищется запасным правилом места.
+    func testEdgeSpeedModelBudget() {
+        let points = (0...3_000).map { i in
+            CLLocationCoordinate2D(latitude: 41.25 + Double(i) * 0.0009, longitude: 69.20 + Double(i % 7) * 0.00001)
+        }
+        let lengths = (0..<3_000).map { i in
+            GeoMath.fastDistance(points[i].latitude, points[i].longitude,
+                                 points[i + 1].latitude, points[i + 1].longitude)
+        }
+        let route = EdgeSpeedModel.Route(points: points, distances: lengths, durations: lengths.map { $0 / 14 },
+                                         duration: lengths.reduce(0, +) / 14 + 600)!
+        let monday = TypicalTraffic.tashkent.date(from: DateComponents(year: 2026, month: 10, day: 26, hour: 17))!
+        let live = TrafficSnapshot(generated: monday, edges: (0..<1_000).map { i in
+            // Каждое третье ребро сдвинуто на 2 м: ключ не совпадёт, найдёт место.
+            let shift = i % 3 == 0 ? 0.00002 : 0
+            let a = CLLocationCoordinate2D(latitude: points[i].latitude, longitude: points[i].longitude + shift)
+            let b = CLLocationCoordinate2D(latitude: points[i + 1].latitude, longitude: points[i + 1].longitude + shift)
+            return TrafficEdge(a: a, b: b, level: 2, kmh: 20, modelKmh: 50)
+        })
+        let city: [[Any]] = (0..<2_000).map { i in
+            [points[i].latitude, points[i].longitude, points[i + 1].latitude, points[i + 1].longitude, 50,
+             [[17, 25], [18, 30]]]
+        }
+        let object: [String: Any] = ["v": 1, "generated": monday.timeIntervalSince1970, "edges": city]
+        let profile = TrafficProfile.decode(try! JSONSerialization.data(withJSONObject: object))!
+        let sources = EdgeSpeedModel.Sources(live: live, profile: profile)
+        let clock = ContinuousClock()
+        var total = 0.0
+        var each = Duration.seconds(1)
+        for _ in 0..<10 {
+            let start = clock.now
+            total += EdgeSpeedModel.estimate(route, departure: monday, now: monday, sources: sources).seconds
+            each = min(each, clock.now - start)
+        }
+        XCTAssertGreaterThan(total, 0)
+        // План М1 — ≤ 3 мс на 3 000 отрезков; замер 04.12 (macOS): -Onone 2,5 мс, -O 0,4 мс.
+        XCTAssertLessThan(each, .milliseconds(3), "время по рёбрам на 3 000 отрезков: \(each)")
+    }
+
     /// Срез линии под значком (27.A): на КАЖДОМ кадре стрелки (до 30 в
     /// секунду всю поездку) — проекция точки, краска окна с пробками и
     /// манёвром, выражение line-gradient и порог стрелок. Обязан быть

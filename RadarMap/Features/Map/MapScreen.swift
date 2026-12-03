@@ -249,7 +249,8 @@ struct MapScreen: View {
                        onRoute: !env.location.hasLocation ? nil
                            : { coord, name in buildRoute(to: coord, name: name) },
                        onAddStop: !env.location.hasLocation || !env.route.isActive ? nil
-                           : { coord, name in addStop(coord, name: name) })
+                           : { coord, name in addStop(coord, name: name) },
+                       mapCenter: map.focus)
         }
         .sheet(isPresented: $showsWhatsNew) { WhatsNewSheet() }
         .sheet(isPresented: $showRouteCameras) {

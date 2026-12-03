@@ -41806,6 +41806,22 @@
           }
         }
       }
+    },
+    "Показаны результаты для «%@»": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Показаны результаты для «%@»"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«%@» boʻyicha natijalar"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

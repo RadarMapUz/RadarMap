@@ -496,6 +496,14 @@ final class RoadNetworkService {
         await cellFile(key: AddressBook.key(for: coordinate), what: "адреса", decode: AddressBook.decode)
     }
 
+    /// Версия файлов поиска клетки (sha адресов и заведений по подписанному
+    /// индексу): по ней SearchIndexStore понимает, что собранный индекс устарел.
+    func searchFilesVersion(for coordinate: CLLocationCoordinate2D) -> String {
+        let tiles = index?.tiles
+        return [AddressBook.key(for: coordinate), VenueBook.key(for: coordinate)]
+            .map { tiles?[$0]?.sha256 ?? "-" }.joined(separator: "|")
+    }
+
     /// Заведения клетки (АЗС, парковки…) — тем же путём, что адреса.
     func venueBook(for coordinate: CLLocationCoordinate2D, allowDownload: Bool = true) async -> VenueBook? {
         await cellFile(key: VenueBook.key(for: coordinate), what: "заведения", decode: VenueBook.decode,

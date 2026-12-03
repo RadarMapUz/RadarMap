@@ -77,6 +77,8 @@ final class AppEnvironment {
     /// адресов и заведений для поиска. Пока тайлы не приехали — индекс
     /// лимитов (`roads.vehicleNetwork`).
     let roads = RoadNetworkService()
+    /// Индекс своего поиска клетки — один на сессию, а не на открытие листа.
+    let searchIndexes = SearchIndexStore()
     /// Профиль дороги дом↔работа по участкам и журнал поездок для «дороги».
     let commuteProfiles = CommuteProfileStore()
     /// Призрак дороги на работу на ходу (этап 8).

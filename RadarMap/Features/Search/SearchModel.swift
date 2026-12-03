@@ -1,0 +1,310 @@
+//
+//  SearchModel.swift
+//  RadarMap
+//
+//  Состояние экрана поиска: свой индекс (вне главного потока, с отменой) и
+//  Apple (после паузы ввода, с потолком времени) — в одном списке (план
+//  03.12, 7.10–7.11).
+//
+
+import MapKit
+import os
+import SwiftUI
+
+/// Строка одного списка: свой адрес, своё место или ответ Apple.
+enum SearchRow: Identifiable {
+    case address(Address)
+    case venue(Venue)
+    case apple(AppleSearchItem)
+
+    var id: String {
+        switch self {
+        case .address(let address): return "a|" + address.id
+        case .venue(let venue): return "v|" + venue.id
+        case .apple(let item): return "x|" + item.id
+        }
+    }
+
+    var name: String {
+        switch self {
+        case .address(let address): return address.title
+        case .venue(let venue): return venue.title
+        case .apple(let item): return item.title
+        }
+    }
+
+    var point: CLLocationCoordinate2D {
+        switch self {
+        case .address(let address): return address.point
+        case .venue(let venue): return venue.point
+        case .apple(let item): return item.point
+        }
+    }
+}
+
+/// Ответ Apple, уже с точкой: строку не надо разворачивать по тапу.
+struct AppleSearchItem: Identifiable, Sendable {
+    let title: String
+    let subtitle: String
+    let point: CLLocationCoordinate2D
+
+    var id: String { String(format: "%@|%.5f|%.5f", title, point.latitude, point.longitude) }
+}
+
+@MainActor
+@Observable
+final class SearchModel {
+
+    /// Снос — БЕЗ прыжка на актор, и это не стиль, а обход живого бага рантайма.
+    ///
+    /// SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor синтезирует isolated deinit
+    /// каждому @MainActor-классу, даже когда своего deinit нет. Такой deinit
+    /// уходит в swift_task_deinitOnExecutor, тот в синхронном кадре главного
+    /// потока (текущей Task нет) заводит TaskLocal::StopLookupScope, а
+    /// MarkerItem::create в рантайме iOS 26 берёт память у task-аллокатора
+    /// БЕЗУСЛОВНО — при task == nullptr это статический слэб внутри
+    /// libswift_Concurrency. Item::destroy потом зовёт free() по этому
+    /// указателю: «pointer being freed was not allocated» → SIGABRT.
+    ///
+    /// Условия сходятся ровно там, где SwiftUI сносит вью с @State-моделью
+    /// внутри GraphHost.runTransaction: там жива task-local привязка. В ветке
+    /// main рантайма баг уже исправлен; до выхода такой iOS помогает одно —
+    /// не синтезировать isolated deinit вовсе.
+    nonisolated deinit {}
+
+    var query = "" {
+        didSet {
+            guard query != oldValue else { return }
+            refreshOwn()
+            refreshApple()
+            if !query.isEmpty, category != nil {
+                cancelCategory()
+                category = nil
+            }
+        }
+    }
+
+    /// Где стоит машина — подпись расстояния под строкой.
+    var near: CLLocationCoordinate2D?
+    /// Точка отсчёта близости в счёте (7.9): машина, а если карту сдвинули —
+    /// центр карты; без GPS — клетка поиска.
+    private var origin: CLLocationCoordinate2D?
+    /// «Мои места» и недавние цели — «своё» в счёте.
+    private var personal: [SearchRank.Personal] = []
+    private var online = true
+
+    /// Свой ответ по индексу клетки: адреса, места, подписи «бывш.», строка вида.
+    private(set) var own = SearchIndex.Answer.empty
+    /// Ответ Apple на текущий запрос, уже с точками.
+    private(set) var apple: [AppleSearchItem] = []
+    /// Apple ответил (или не спрашивали — нет сети) на текущий запрос. Без
+    /// флага пустой список нельзя назвать «ничего не найдено»: так же он
+    /// выглядит, пока ответа ещё нет, и надпись мигала бы на каждой букве.
+    private(set) var answered = false
+
+    private var cell: SearchIndexStore.Cell?
+    private var ownTask: Task<Void, Never>?
+    private var appleTask: Task<Void, Never>?
+    /// Поколение запроса (правило 12): ответ старого запроса не применяем.
+    private var generation = 0
+
+    /// Один список (7.10): свои по счёту, Apple — следом; одно место дважды
+    /// не показываем, остаётся своё.
+    var rows: [SearchRow] {
+        let mine: [SearchRow] = own.rows.map { row in
+            switch row {
+            case .address(let address): return .address(address)
+            case .venue(let venue): return .venue(venue)
+            }
+        }
+        return CarPlaySearchEntry.merged(own: mine, apple: apple.map(SearchRow.apple),
+                                         limit: AppConfig.searchListLimit, appleSlots: AppConfig.searchAppleSlots,
+                                         isSame: { SearchRank.isSamePlace(($0.name, $0.point), ($1.name, $1.point)) })
+    }
+
+    /// Выбранная плитка категории и её ответ: свой индекс, а пока клетка не
+    /// опубликована или пуста — Apple (`categoryFromApple`).
+    private(set) var category: Venue.Kind?
+    private(set) var categoryResults: [Venue] = []
+    private(set) var categoryFromApple = false
+    private(set) var categoryLoading = false
+    /// Ответ «по пути»: сколько ехать до заведения вдоль маршрута (по id).
+    private(set) var categoryAhead: [String: Double] = [:]
+    private var categoryTask: Task<Void, Never>?
+    private var loadAsked = false
+
+    /// Расстояние от машины — подпись строки результата.
+    func distance(to point: CLLocationCoordinate2D) -> CLLocationDistance? {
+        near.map { GeoMath.fastDistance($0.latitude, $0.longitude, point.latitude, point.longitude) }
+    }
+
+    /// Индекс клетки — из общего хранилища: собран один раз за сессию.
+    ///
+    /// Без GPS — клетка дома, а без дома — Ташкента: свой поиск обязан
+    /// работать и в подвале парковки, где спутников нет.
+    func load(store: SearchIndexStore, roads: RoadNetworkService, car: CLLocationCoordinate2D?,
+              mapCenter: CLLocationCoordinate2D?, fallback: CLLocationCoordinate2D?,
+              personal: [SearchRank.Personal], online: Bool) async {
+        guard !loadAsked else { return }
+        loadAsked = true
+        near = car
+        let center = mapCenter ?? car ?? fallback ?? AppConfig.searchFallbackCenter
+        origin = center
+        self.personal = personal
+        self.online = online
+        cell = await store.cell(for: center, roads: roads)
+        refreshOwn()
+    }
+
+    /// Свой ответ на текущий запрос — вне главного потока; новая буква
+    /// отменяет ожидание прежнего ответа.
+    private func refreshOwn() {
+        generation += 1
+        let current = generation
+        ownTask?.cancel()
+        let text = query
+        guard let index = cell?.index, SearchIndex.fold(text).count >= 2 else {
+            own = .empty
+            return
+        }
+        let origin = origin, personal = personal
+        ownTask = Task { [weak self] in
+            let answer = await SearchIndex.find(index, text, near: origin, personal: personal)
+            guard let self, !Task.isCancelled, current == self.generation else { return }
+            self.own = answer
+        }
+    }
+
+    /// Apple — после паузы ввода и не дольше потолка: каждая буква в сеть
+    /// упиралась в ограничение частоты, а свои ответы готовы сразу.
+    private func refreshApple() {
+        appleTask?.cancel()
+        answered = false
+        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard text.count >= 2, online else {
+            apple = []
+            answered = true
+            return
+        }
+        let region = origin.map {
+            MKCoordinateRegion(center: $0, latitudinalMeters: AppConfig.searchRegionMeters,
+                               longitudinalMeters: AppConfig.searchRegionMeters)
+        }
+        appleTask = Task { [weak self] in
+            await Task.pause(seconds: AppConfig.searchAppleDebounceSeconds)
+            guard !Task.isCancelled else { return }
+            let items = await Self.appleSearch(text, region: region)
+            guard let self, !Task.isCancelled, self.query.trimmingCharacters(in: .whitespacesAndNewlines) == text
+            else { return }
+            self.apple = items
+            self.answered = true
+        }
+    }
+
+    private static func appleSearch(_ text: String, region: MKCoordinateRegion?) async -> [AppleSearchItem] {
+        let request = MKLocalSearch.Request()
+        request.naturalLanguageQuery = text
+        request.resultTypes = [.address, .pointOfInterest]
+        // Apple без региона ищет по всему миру: «Навои» находился бы в
+        // Самарканде раньше, чем в Ташкенте.
+        if let region { request.region = region }
+        let search = MKLocalSearch(request: request)
+        let items = await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<[MKMapItem], Never>) in
+                let reply = CarPlaySearchReply<MKMapItem> { continuation.resume(returning: $0) }
+                search.start { response, error in
+                    if let error {
+                        Log.app.error("поиск Apple: \(error.localizedDescription, privacy: .public)")
+                    }
+                    reply(response?.mapItems ?? [])
+                }
+                Task {
+                    await Task.pause(seconds: AppConfig.searchAppleTimeoutSeconds)
+                    search.cancel()
+                    reply([])
+                }
+            }
+        } onCancel: {
+            search.cancel()
+        }
+        return items.compactMap { item in
+            let point = item.placemark.coordinate
+            guard CLLocationCoordinate2DIsValid(point) else { return nil }
+            let title = item.name ?? text
+            let address = item.placemark.title ?? ""
+            return AppleSearchItem(title: title, subtitle: address == title ? "" : address, point: point)
+        }
+    }
+
+    /// Подпись под строкой своего ответа: вид места, по какому старому имени
+    /// нашлось, расстояние — «Метро · бывш. Хамза · 2,1 км».
+    func caption(id: String, kind: Venue.Kind?, point: CLLocationCoordinate2D) -> String? {
+        let parts = [
+            kind.flatMap { $0 == .metro || $0 == .place ? $0.title : nil },
+            own.formerNames[id].map { String(format: String(localized: "бывш. %@"), $0) },
+            distance(to: point).map { Formatting.distance($0) },
+        ].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    /// Плитка категории: ближайшие такого вида, а с маршрутом — по пути.
+    /// Повторный тап — свернуть.
+    func pick(_ kind: Venue.Kind, route: (points: [MKMapPoint], progress: Double)? = nil) {
+        cancelCategory()
+        guard category != kind else {
+            category = nil
+            categoryResults = []
+            return
+        }
+        category = kind
+        categoryResults = []
+        categoryLoading = true
+        let venues = cell?.venues, near = near ?? origin
+        categoryTask = Task { [weak self] in
+            // «По пути» — проекция каждого заведения на линию маршрута: на
+            // междугороднем маршруте это десятки миллионов операций, не для main.
+            var along: [(venue: Venue, ahead: Double)] = []
+            if let route, let venues {
+                along = await offMain {
+                    venues.alongRoute(kind, points: route.points, progress: route.progress)
+                }
+            }
+            guard let self, !Task.isCancelled, self.category == kind else { return }
+            defer { self.categoryLoading = false }
+            if !along.isEmpty {
+                self.categoryResults = along.map(\.venue)
+                self.categoryAhead = Dictionary(uniqueKeysWithValues: along.map { ($0.venue.id, $0.ahead) })
+                self.categoryFromApple = false
+                return
+            }
+            let own = venues?.nearest(kind, to: near) ?? []
+            if !own.isEmpty {
+                self.categoryResults = own
+                self.categoryFromApple = false
+                return
+            }
+            // Своего ответа нет (клетка ещё не опубликована) — Apple, и честно
+            // подписано, откуда ответ.
+            let found: [Venue]
+            do {
+                found = try await VenueBook.apple(kind, near: near)
+            } catch {
+                Log.app.error("категория у Apple: \(error.localizedDescription, privacy: .public)")
+                found = []
+            }
+            guard !Task.isCancelled, self.category == kind else { return }
+            self.categoryResults = found
+            self.categoryFromApple = true
+        }
+    }
+
+    /// Отменить ответ плитки. Индикатор гасится здесь же: отменённая задача
+    /// до своего конца не доходит, и раньше он оставался крутиться вместо
+    /// ответа следующей плитки.
+    private func cancelCategory() {
+        categoryTask?.cancel()
+        categoryTask = nil
+        categoryLoading = false
+        categoryAhead = [:]
+    }
+}

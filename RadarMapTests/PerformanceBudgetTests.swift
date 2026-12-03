@@ -869,14 +869,8 @@ final class PerformanceBudgetTests: XCTestCase {
         XCTAssertLessThan(total, .milliseconds(2_000), "лист дальней дороги дорожает: \(total)")
     }
 
-    /// Свой поиск (40G) на клетке формы Ташкента: 3 200 улиц, у каждой
-    /// «ko'chasi» и по 36 домов (115 тысяч), и 9 000 мест, у трети — другие и
-    /// старые имена. Запрос идёт на каждую букву на главном потоке — худший из
-    /// набора обязан быть меньше 30 мс. «ka 1» / «Чи 1» — две буквы и номер:
-    /// до ревью 03.11 «ka» совпадало с «kachasi» у всех улиц, и строка id на
-    /// каждый из ~30 тысяч домов давала 170 мс на маке (после — 14 мс под
-    /// нагрузкой 60). Сборка индекса — off-main и меньше 3 с.
-    func testSearchIndexBudget() {
+    /// Клетка формы Ташкента для бюджетов поиска.
+    private static func searchFixture() -> SearchIndex {
         let syllables = ["ta", "shk", "ent", "cho", "rsu", "nov", "za", "ham", "mir", "zo", "ulu", "gbek",
                          "yun", "usa", "bad", "chi", "lan", "zar", "bun", "yod", "kor", "sab", "zi", "qo",
                          "yli", "beru", "ni", "tin", "chlik", "oy", "bek", "pax", "ta", "kor", "olm", "azor"]
@@ -904,9 +898,46 @@ final class PerformanceBudgetTests: XCTestCase {
                                                 longitude: 69.1 + Double(i / 90) * 0.003),
                   aliases: i % 3 == 0 ? [name(i, words: 2)] : [], oldNames: i % 5 == 0 ? [name(i + 9, words: 1)] : [])
         }
+        return SearchIndex(book: AddressBook(addresses: addresses, names: names), venues: VenueBook(venues: venues))
+    }
+
+    /// Набор по буквам (план 03.12, 7.11): каждое нажатие — новый запрос со
+    /// всем разбором — сокращения, номера, вторая раскладка, середина слова.
+    /// Худшее нажатие — меньше 30 мс, как и одиночный запрос.
+    func testSearchKeystrokeBudget() {
+        let index = Self.searchFixture()
+        let near = CLLocationCoordinate2D(latitude: 41.31, longitude: 69.28)
+        let typed = ["пр-т амира темура 5", "ghjcgtrn yfdjb", "Ц13", "C-13", "12а навои", "сергели",
+                     "паркент", "абад", "чрсу", "ул. шота руставели 10", "cthutkb", "мкр юнусабад 4"]
+        let clock = ContinuousClock()
+        var worst: Duration = .zero
+        var worstQuery = ""
+        for text in typed {
+            for length in 1...text.count {
+                let query = String(text.prefix(length))
+                var best: Duration = .seconds(1)
+                for _ in 0..<3 {
+                    let start = clock.now
+                    _ = index.search(query, near: near)
+                    best = min(best, clock.now - start)
+                }
+                if best > worst { worst = best; worstQuery = query }
+            }
+        }
+        XCTAssertLessThan(worst, .milliseconds(30), "нажатие в поиске дорожает: худшее \(worst) на «\(worstQuery)»")
+    }
+
+    /// Свой поиск (40G) на клетке формы Ташкента: 3 200 улиц, у каждой
+    /// «ko'chasi» и по 36 домов (115 тысяч), и 9 000 мест, у трети — другие и
+    /// старые имена. Запрос идёт на каждую букву на главном потоке — худший из
+    /// набора обязан быть меньше 30 мс. «ka 1» / «Чи 1» — две буквы и номер:
+    /// до ревью 03.11 «ka» совпадало с «kachasi» у всех улиц, и строка id на
+    /// каждый из ~30 тысяч домов давала 170 мс на маке (после — 14 мс под
+    /// нагрузкой 60). Сборка индекса — off-main и меньше 3 с.
+    func testSearchIndexBudget() {
         let clock = ContinuousClock()
         let buildStart = clock.now
-        let index = SearchIndex(book: AddressBook(addresses: addresses, names: names), venues: VenueBook(venues: venues))
+        let index = Self.searchFixture()
         let build = clock.now - buildStart
         let near = CLLocationCoordinate2D(latitude: 41.31, longitude: 69.28)
         let queries = ["ta", "tashk", "ташкент", "чорсу", "метро хамза", "hamza metro", "mirzo ulugbek",

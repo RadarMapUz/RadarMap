@@ -36,6 +36,9 @@ struct SavedPlace: Codable, Equatable {
     var title: String     // адрес из поиска
     var lat: Double
     var lon: Double
+    /// Когда цель последний раз выбирали (недавние): затухание «своего» в
+    /// счёте поиска. Optional — записи старых сборок без даты (правило 18).
+    var visitedAt: Date? = nil
     var coordinate: CLLocationCoordinate2D { .init(latitude: lat, longitude: lon) }
 }
 
@@ -1057,7 +1060,7 @@ final class AppSettings {
             $0.title != title
                 && CLLocation(latitude: $0.lat, longitude: $0.lon).distance(from: target) > 150
         }
-        list.insert(SavedPlace(title: title, lat: lat, lon: lon), at: 0)
+        list.insert(SavedPlace(title: title, lat: lat, lon: lon, visitedAt: .now), at: 0)
         recentPlaces = Array(list.prefix(8))
     }
 

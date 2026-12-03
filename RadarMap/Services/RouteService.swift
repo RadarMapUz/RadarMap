@@ -210,9 +210,18 @@ final class RouteService {
         /// Точка цели: маршрут к этому моменту уже снят, а поездке надо
         /// знать, стоим ли мы у цели (ArrivalFinish).
         var destination: ArrivalFinish.Point? = nil
+        /// Сторона цели, когда линия кончилась далеко от неё (ArrivalDoor).
+        var doorSide: ArrivalDoor.Side? = nil
     }
     private(set) var lastArrival: ArrivalSummary?
     func dismissArrival() { lastArrival = nil }
+    /// Флаг и пунктир до цели после прибытия, если линия до неё не довела.
+    private(set) var arrivalDoor: ArrivalDoor?
+    @ObservationIgnored private var arrivalWatch = ArrivalReached.Watch()
+    /// Последний фикс глазами прибытия — для строки журнала о снятии маршрута.
+    @ObservationIgnored private var lastArrivalFix: (fix: ArrivalReached.Fix, accuracy: CLLocationAccuracy?,
+                                                     coordinate: CLLocationCoordinate2D)?
+    @ObservationIgnored private var arriving = false
 
     /// Голосовые события — подключаются в AppEnvironment.
     /// Пульт: маршруты строит наш OSRM, и его падение — единственная беда,
@@ -1021,6 +1030,7 @@ final class RouteService {
         resetDetour()
 
         lastArrival = nil   // новый маршрут — карточка прошлого прибытия неактуальна
+        arrivalDoor = nil
         // Профиль часа недели (33C) — параллельно с запросом OSRM, а не после
         // него: успеет — ярлыки («Быстрый») и время вариантов посчитаны по нему
         // сразу; не успеет — время досчитает конец сборки (TrafficArrivalGate).
@@ -1174,7 +1184,10 @@ final class RouteService {
     }
 
     func clear(caller: String = #fileID, line: Int = #line) {
-        if isActive { RouteLineLog.note("маршрут", "снят (\(caller):\(line))") }
+        if isActive {
+            RouteLineLog.note("маршрут", "снят (\(caller):\(line))")
+            if !arriving { logRouteEnd("ручной (\(caller):\(line))", destinationDistance: nil) }
+        }
         onCleared?()
         quietPrevious = nil
         closePaceSample()
@@ -1203,30 +1216,67 @@ final class RouteService {
         errorMessage = nil
         selectedCumulative = []
         rerouteGate.reset()
+        lastArrivalFix = nil
+        arrivalDoor = nil
         resetProgress()
     }
 
-    /// Поездка завершена рядом с целью — маршрут выполнен, убираем его сами.
-    /// (Пользователь припарковался и вышел: линия не должна висеть на карте.)
-    func finishIfNearDestination(coordinate: CLLocationCoordinate2D?) {
+    /// Поездка завершена при живом маршруте: у цели — маршрут выполнен
+    /// (припарковались и вышли), автоконец вдали от финиша линии — маршрут
+    /// остаётся, ведение продолжится, когда поедем (ArrivalReached.onTripEnd).
+    func finishIfNearDestination(coordinate: CLLocationCoordinate2D?, end: NavigationFlow.TripEnd) {
         guard isActive, let destination = destinationCoordinate else { return }
         let destinationDistance = coordinate.map {
             MKMapPoint($0).distance(to: MKMapPoint(destination))
         } ?? .greatestFiniteMagnitude
-        if remainingDistance < AppConfig.arrivalOnTripEndMeters
-            || destinationDistance < AppConfig.arrivalOnTripEndMeters {
-            arrive()
+        if let branch = ArrivalReached.onTripEnd(end, remainingAlong: remainingDistance,
+                                                 destinationDistance: destinationDistance) {
+            arrive(branch, destinationDistance: destinationDistance, here: coordinate, course: -1)
+        } else if end == .auto {
+            logRouteEnd("автоконец поездки — маршрут оставлен", destinationDistance: destinationDistance,
+                        removed: false)
         }
     }
 
-    private func arrive() {
+    private func arrive(_ branch: ArrivalReached.Branch, destinationDistance: CLLocationDistance,
+                        here: CLLocationCoordinate2D?, course: CLLocationDirection) {
+        logRouteEnd(branch.rawValue, destinationDistance: destinationDistance)
         closePaceSample()
+        let door = arrivalDoorAfter(here: here, course: course)
         lastArrival = ArrivalSummary(name: destinationName, at: Date(),
                                      destination: destinationCoordinate.map {
                                          ArrivalFinish.Point(lat: $0.latitude, lon: $0.longitude)
-                                     })
+                                     },
+                                     doorSide: door?.side)
+        arriving = true
         clear()
+        arriving = false
+        arrivalDoor = door
         onArrived?()
+    }
+
+    /// Хвост до двери: курс машины, без него — направление конца линии.
+    private func arrivalDoorAfter(here: CLLocationCoordinate2D?, course: CLLocationDirection) -> ArrivalDoor? {
+        guard let variant = selected, let destination = destinationCoordinate,
+              let end = variant.points.last else { return nil }
+        let lineEnd = course >= 0 && course.isFinite ? course
+            : Self.segmentCourse(variant.points, at: variant.points.count - 2)
+        return ArrivalDoor.make(routeEnd: end.coordinate, destination: destination,
+                                here: here ?? lastArrivalFix?.coordinate, course: lineEnd)
+    }
+
+    /// Одна строка о снятии маршрута: ветка, до цели, остаток, отклонение,
+    /// скорость, точность — без координат.
+    private func logRouteEnd(_ reason: String, destinationDistance: CLLocationDistance?, removed: Bool = true) {
+        func meters(_ value: Double?) -> String {
+            guard let value, value.isFinite, value < 1e7 else { return "—" }
+            return "\(Int(value.rounded())) м"
+        }
+        let last = lastArrivalFix
+        let distance = destinationDistance ?? last?.fix.destinationDistance
+        let speed = last.map { "\(Int($0.fix.speedKmh.rounded())) км/ч" } ?? "—"
+        let course = last.map { $0.fix.course >= 0 ? "\(Int($0.fix.course))°" : "нет" } ?? "—"
+        Log.route.notice("\(removed ? "маршрут снят" : "маршрут не снят", privacy: .public): \(reason, privacy: .public); до цели \(meters(distance), privacy: .public), остаток \(meters(self.remainingDistance), privacy: .public), отклонение \(meters(last?.fix.deviation), privacy: .public), \(speed, privacy: .public), курс \(course, privacy: .public), точность \(meters(last?.accuracy), privacy: .public)")
     }
 
     private func resetProgress() {
@@ -1239,6 +1289,7 @@ final class RouteService {
         laneNotice = nil
         laneNoticeDistance = 0
         rerouteGate.resetTicks()
+        arrivalWatch.reset()
         isOffRoute = false
         announcedStage = [:]
         laneAdviceSaid = []
@@ -1273,6 +1324,7 @@ final class RouteService {
         // Прибытие — на каждом фиксе, на любом выходе отсюда (и после
         // прибытия: маршрут снят — часов нет).
         defer { refreshArrival() }
+        if let door = arrivalDoor, !door.keeps(here: coordinate, speedKmh: speedKmh) { arrivalDoor = nil }
         // Перестроение — не повод замирать: до прихода новой линии ведём по
         // старой (76), без второго перестроения поверх первого.
         guard let variant = selected, !isBuilding,
@@ -1309,10 +1361,19 @@ final class RouteService {
 
         // Прибытие: у самой цели и по линии осталось мало ИЛИ проехали финиш по
         // маршруту (ArrivalReached).
-        let destinationDistance = point.distance(to: MKMapPoint(destination))
-        if ArrivalReached.isReached(destinationDistance: destinationDistance,
-                                    remainingAlong: variant.distance - along, deviation: deviation) {
-            arrive()
+        let destinationPoint = MKMapPoint(destination)
+        let destinationDistance = point.distance(to: destinationPoint)
+        var fix = ArrivalReached.Fix(destinationDistance: destinationDistance,
+                                     remainingAlong: variant.distance - along, deviation: deviation,
+                                     speedKmh: speedKmh, course: course)
+        // Направления линии нужны только у самой цели — не на каждом тике трассы.
+        if destinationDistance <= AppConfig.arrivalRadiusMeters, deviation <= AppConfig.rerouteDriftMeters {
+            fix.lineCourse = Self.segmentCourse(variant.points, at: segmentHint)
+            fix.approachCourse = ArrivalReached.approachCourse(variant.points, destination: destinationPoint)
+        }
+        lastArrivalFix = (fix, accuracy, coordinate)
+        if let branch = arrivalWatch.observe(fix) {
+            arrive(branch, destinationDistance: destinationDistance, here: coordinate, course: course)
             return
         }
 

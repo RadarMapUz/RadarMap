@@ -1908,6 +1908,22 @@ nonisolated enum AppConfig {
     /// фикс не попал в малый радиус, а маршрут выполнен.
     static let arrivalPassedRemainingMeters: CLLocationDistance = 80
     static let arrivalPassedRadiusMeters: CLLocationDistance = 250
+    /// У цели мимо линии (подъехали двором) — прибытие только не быстрее
+    /// этого и столько фиксов подряд: соседняя улица на 40 км/ч и одиночный
+    /// скачок GPS не завершают (план 03.12, 2.3).
+    static let arrivalOffLineMaxKmh: Double = 20
+    static let arrivalOffLineFixes = 2
+    /// У цели по линии — курс машины не дальше этого от линии там, где
+    /// машина, и на подъезде к цели: встречная сторона перед близким
+    /// разворотом не завершает (2.4).
+    static let arrivalCourseToleranceDegrees: CLLocationDirection = 60
+    /// Линия кончилась дальше этого от выбранной точки — после прибытия флаг
+    /// и пунктир остаются, пока не встанем у цели или не уедем на
+    /// `arrivalDoorLeaveMeters` (2.5). Ближе `arrivalDoorSideDeadDegrees` к
+    /// курсу или против него — стороны цели не называем.
+    static let arrivalDoorGapMeters: CLLocationDistance = 60
+    static let arrivalDoorLeaveMeters: CLLocationDistance = 300
+    static let arrivalDoorSideDeadDegrees: Double = 20
     /// Прибытие на последних километрах (ArrivalTail, 25.F): ближе
     /// `arrivalTailFromMeters` остаток времени не меньше остатка по средней
     /// скорости за `arrivalTailPaceWindowSeconds`; вес поправки растёт до 1 к
@@ -1919,9 +1935,12 @@ nonisolated enum AppConfig {
     nonisolated static let arrivalTailPaceWindowSeconds: TimeInterval = 120
     nonisolated static let arrivalTailPaceMinSeconds: TimeInterval = 45
     nonisolated static let arrivalTailPaceFloorKmh: Double = 12
-    /// Поездку закончили у цели (не доехав до радиуса) — маршрут убираем,
+    /// Поездку закончили рукой у цели (не доехав до радиуса) — прибытие,
     /// если до цели или по линии осталось меньше этого.
     static let arrivalOnTripEndMeters: CLLocationDistance = 400
+    /// Автоконец поездки (CoreMotion, обрыв связи с машиной) — прибытие,
+    /// только если по линии осталось не больше этого (план 03.12, 2.2).
+    static let arrivalOnTripEndAlongMeters: CLLocationDistance = 150
     /// Приехали к цели и стоим столько — поездка закрывается сама
     /// (ArrivalFinish). Полторы минуты: дольше красного светофора у самой
     /// цели; ожидание пассажира дольше этого склейка вернёт в ту же поездку.

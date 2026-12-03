@@ -41806,6 +41806,38 @@
           }
         }
       }
+    },
+    "Вы рядом, цель справа": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вы рядом, цель справа"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Siz yaqindasiz, manzil oʻngda"
+          }
+        }
+      }
+    },
+    "Вы рядом, цель слева": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вы рядом, цель слева"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Siz yaqindasiz, manzil chapda"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

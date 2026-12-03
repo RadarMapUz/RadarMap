@@ -270,8 +270,9 @@ extension LocationService {
                                            rating: record.score.map { Int($0) },
                                            fineRisk: TripHistory.fineRisk(of: record.passed))
             }
-            // Припарковались у цели — маршрут выполнен, линия не должна висеть на карте.
-            route?.finishIfNearDestination(coordinate: currentCoordinate)
+            // Припарковались у цели — маршрут выполнен; автостоп вдали от финиша
+            // линии (пробка, обрыв связи) маршрут оставляет (ArrivalReached.onTripEnd).
+            route?.finishIfNearDestination(coordinate: currentCoordinate, end: lastTripEnd.kind)
         }
         // «Стоп» рукой — конец и маршрута (NavigationFlow): иначе стоп на
         // одном экране оставлял ведение на другом (12.10, машина вела после

@@ -211,7 +211,8 @@ final class OffRouteSPRTTests: XCTestCase {
         XCTAssertEqual(OffRouteSPRT.course(error: .nan, params: params), 0)
     }
 
-    /// Свернули под прямым углом на 30 км/ч: курс решает на фикс раньше бокового.
+    /// Свернули под прямым углом на 30 км/ч: курс учитывается только дальше 40 м
+    /// от линии и не ускоряет решение — прыжок фикса с отставшим курсом важнее.
     func testTurnOffIsFasterWithCourse() {
         func decideAt(course: Double?) -> Int? {
             var sprt = OffRouteSPRT(params: params)
@@ -221,7 +222,7 @@ final class OffRouteSPRTTests: XCTestCase {
             return nil
         }
         XCTAssertEqual(decideAt(course: nil), 6)
-        XCTAssertEqual(decideAt(course: 90), 5)
+        XCTAssertEqual(decideAt(course: 90), 6)
     }
 
     /// Поворот по маршруту: курс отстаёт от ветки на 70°, машина на линии —

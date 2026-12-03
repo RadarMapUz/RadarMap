@@ -2012,8 +2012,9 @@ final class RouteService {
     private func resetAdoption(pool built: [BuiltVariant], mine: Int?, plan: MyRoad.Plan?) {
         adoptionPool = built.enumerated().filter { $0.element.points.count >= 2 && !$0.element.offline }
             .map { PoolEntry(built: $0.element, mine: $0.offset == mine) }
-        // Пул — ровно то, что показали: иначе id варианта ≠ индекс пула.
-        poolIsShown = adoptionPool.count == built.count
+        // Пул — ровно то, что показали: иначе id варианта ≠ индекс пула
+        // (фильтр альтернатив мог выбросить вариант и перенумеровать остальные).
+        poolIsShown = adoptionPool.count == built.count && variants.count == built.count
         myRoadIntent = plan
         myRoadSticky = selected?.assessment.myRoad != nil
         myRoadRerouteFailures = 0

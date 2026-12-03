@@ -90,13 +90,13 @@ nonisolated struct OffRouteSPRT {
         return min(params.clip, max(0, log(scale / 180) + e / scale))
     }
 
-    /// Сумма за фикс. Курс — только когда боковое ещё не упёрлось в «на линии»
-    /// (в повороте по маршруту курс отстаёт от ветки, а машина — на линии), и
-    /// вся сумма не больше `fixMax`: прыжок фикса уводит и курс по двум точкам.
+    /// Сумма за фикс. Курс — только дальше `shift` от линии: в повороте по
+    /// маршруту курс отстаёт от ветки, и прыжок фикса на 20–30 м с таким курсом
+    /// решал бы сход за два фикса. Вся сумма не больше `fixMax`.
     static func evidence(deviation: Double, motion: Motion, params: Params) -> Double {
         let side = lateral(deviation: deviation, sigma: sigma(accuracy: motion.accuracy, params: params),
                            params: params)
-        guard let error = motion.courseError, side > -params.clip else { return side }
+        guard let error = motion.courseError, abs(deviation) >= params.shift else { return side }
         return min(params.fixMax, side + course(error: error, params: params))
     }
 }

@@ -216,7 +216,7 @@ final class WeatherTodayService {
             tripPendingUntil = nil
             return nil
         }
-        guard isEnabled, let snapshot, let main = reading?.main,
+        guard isEnabled, isHazardFresh(now: now), let snapshot, let main = reading?.main,
               main.from.timeIntervalSince(now) <= AppConfig.weatherTodaySpeakLeadSeconds else { return nil }
         // Раз в день на вид явления: вторая поездка за день и склейка поездок молчат.
         let spokenKey = WeatherToday.dismissKey(main, now: now)

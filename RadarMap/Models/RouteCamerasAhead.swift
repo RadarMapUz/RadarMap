@@ -30,4 +30,11 @@ enum RouteCamerasAhead {
             .prefix(max(0, limit))
             .map { Item(camera: $0.camera, meters: $0.distanceAlong - progress) }
     }
+
+    /// Сколько камер впереди — то же правило, что `list`: док экрана машины и
+    /// прибор плитки (план 29.11, Д.2) считают одинаково. Без промежуточного
+    /// массива: считается на каждый фикс.
+    static func count(_ cameras: [RouteService.RouteCamera], progress: CLLocationDistance) -> Int {
+        cameras.count { $0.countsAsOurs && $0.distanceAlong > progress }
+    }
 }

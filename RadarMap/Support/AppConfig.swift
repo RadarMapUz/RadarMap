@@ -2479,6 +2479,10 @@ nonisolated enum AppConfig {
     /// (CarPlaySurface.tileLayout).
     static let carPlayGaugeFullWidth: Double = 224
     static let carPlayGaugeCompactWidth: Double = 124
+    /// Прибор плитки: «камер впереди N» — значок и число в 16 pt с зазором 10
+    /// (≈ 50 pt, с запасом на крупный текст). На плитке 672 правее машины 288 pt —
+    /// прибор с камерой и счётчиком (224 + 56) там помещается (план 29.11, Д.3).
+    static let carPlayGaugeAheadWidth: Double = 56
     /// Прибор плитки: высота до 49 (стенд на ImageRenderer) и отступ 10 от края
     /// безопасной зоны.
     static let carPlayGaugeHeight: Double = 49
@@ -2798,6 +2802,9 @@ nonisolated enum AppConfig {
     /// камеры) — от такого места; сжатая (без значка и камер) — от второго.
     static let carPlayDockEtaWidth: Double = 250
     static let carPlayDockEtaCompactWidth: Double = 170
+    /// Значок явления погоды в доке машины (3.6): круг 40 и зазор 10.
+    static let carPlayDockWeatherWidth: Double = 50
+    static let carPlayDockWeatherSide: CGFloat = 40
     /// Знак смены лимита у машины (LimitAheadBadge: капсула 30 pt, текст «200 м»,
     /// знак 26, поля 6) — ширина с запасом: плашка улицы его не закрывает.
     static let carPlayLimitBadgeWidth: Double = 96

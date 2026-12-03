@@ -143,6 +143,13 @@ struct CarPlayOverlay: View {
                     .driveFrameProbe("капсула", surface: CarPlaySurface.car.healthTag)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
+            // Явление погоды рядом с лимитом (3.6) — первым уходит при нехватке места.
+            if let hazard = env.weatherToday.liveHazard,
+               layout.fitsWeather(second: layout.secondUsed(arrival: items.contains(.arrival),
+                                                            ghost: items.contains(.ghost))) {
+                CarWeatherBadge(window: hazard)
+                    .transition(.opacity)
+            }
             // Узкое окно: круг скорости меньше или никак — на значок он не ложится.
             if layout.speed != .hidden {
                 CarSpeedBadge()
@@ -376,6 +383,22 @@ private struct CarSpeedBadge: View {
     private var speedColor: Color { isOver ? Theme.danger : Theme.textPrimary }
 }
 
+/// Значок явления погоды в доке машины (3.6): тон — как у чипа телефона
+/// (холод голубой, остальное янтарь), без температуры. Центр — на уровне
+/// центра круга скорости.
+private struct CarWeatherBadge: View {
+    let window: WeatherToday.Window
+
+    var body: some View {
+        let side = AppConfig.carPlayDockWeatherSide
+        WeatherGlyph(symbol: WeatherToday.symbol(window.hazard), tint: WeatherGlyph.tint(window.hazard), size: side)
+            .background { CarPlayLift(shape: Circle(), fill: Theme.background.opacity(0.94)) }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(window.title(now: Date())))
+            .padding(.bottom, (78 - side) / 2)
+    }
+}
+
 /// Расстояние до манёвра в карточке манёвра.
 private struct CarManeuverDistance: View {
     @Environment(AppEnvironment.self) private var env
@@ -424,11 +447,8 @@ private struct CarEtaCell: View {
 
     /// Сколько камер маршрута ещё впереди (пройденные не считаем).
     private var camerasAhead: Int {
-        let progress = env.route.progressAlong
-        // count(where:) вместо filter().count: считается на каждый тик GPS, а
-        // промежуточный массив камер маршрута тут не нужен никому.
         // Только свои (29.E): встречная камера проспекта — не «впереди у нас».
-        return env.route.camerasOnRoute.count { $0.countsAsOurs && $0.distanceAlong > progress }
+        RouteCamerasAhead.count(env.route.camerasOnRoute, progress: env.route.progressAlong)
     }
 
 }

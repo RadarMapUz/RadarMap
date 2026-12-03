@@ -42558,6 +42558,22 @@
           }
         }
       }
+    },
+    "Гололёд": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Гололёд"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yoʻlda yaxmalak"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

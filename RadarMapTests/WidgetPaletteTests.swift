@@ -43,6 +43,7 @@ final class WidgetPaletteTests: XCTestCase {
             (WidgetPalette.danger, Theme.danger, "danger"),
             (WidgetPalette.success, Theme.success, "success"),
             (WidgetPalette.warning, Theme.warning, "warning"),
+            (WidgetPalette.weatherCold, Theme.weatherCold, "weatherCold"),
             (WidgetPalette.primary, Theme.textPrimary, "textPrimary"),
             (WidgetPalette.secondary, Theme.textSecondary, "textSecondary"),
             (WidgetPalette.tertiary, Theme.textTertiary, "textTertiary"),
@@ -61,7 +62,7 @@ final class WidgetPaletteTests: XCTestCase {
             (WidgetPalette.primary, "primary"), (WidgetPalette.secondary, "secondary"),
             (WidgetPalette.tertiary, "tertiary"), (WidgetPalette.accent, "accent"),
             (WidgetPalette.danger, "danger"), (WidgetPalette.success, "success"),
-            (WidgetPalette.warning, "warning"),
+            (WidgetPalette.warning, "warning"), (WidgetPalette.weatherCold, "weatherCold"),
         ]
         for (pair, name) in text {
             let bg = WidgetPalette.surface

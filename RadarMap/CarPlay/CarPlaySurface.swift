@@ -92,8 +92,8 @@ nonisolated enum CarPlaySurface: Equatable, Sendable {
                                cursorWidth: Double = CursorStyle.largestWidth) -> DriveCamera.Clear {
         let layout = tileLayout(width: width, height: height, safeLeading: safeLeading, safeTrailing: safeTrailing,
                                 safeBottom: safeBottom, cursorWidth: cursorWidth)
-        // Самый широкий прибор, что влезает (с подписью без маршрута).
-        let gauge = min(layout.gaugeRoom, tileGauge(room: layout.gaugeRoom, extra: true).width)
+        // Самый широкий прибор, что влезает (с подписью без маршрута или камерами впереди).
+        let gauge = min(layout.gaugeRoom, layout.widestGaugeWidth)
         return DriveCamera.Clear(bottom: (Double(AppConfig.carPlayGaugeKeepReserve) + max(0, safeBottom)) / max(1, height),
                                  width: width, topKeepPoints: DriveCamera.keepMarginPoints,
                                  cornerTop: layout.gaugeTop / max(1, height),
@@ -123,11 +123,14 @@ nonisolated enum CarPlaySurface: Equatable, Sendable {
     /// по той же раскладке, что HUD; вторая капсула — только когда она есть.
     static func carCorners(windowWidth: Double, hudLeading: Double, dockTrailing: Double,
                            cursorWidth: Double = CursorStyle.largestWidth,
-                           secondShown: Bool) -> (dock: Double, street: Double) {
+                           secondShown: Bool, weatherShown: Bool = false) -> (dock: Double, street: Double) {
         let layout = carDock(windowWidth: windowWidth, hudLeading: hudLeading, dockTrailing: dockTrailing,
                              cursorWidth: cursorWidth)
         var dock = dockTrailing + AppConfig.carPlaySpeedBadgeWidth * layout.speed.scale
         if secondShown, let second = layout.secondWidth { dock += 10 + second }
+        if weatherShown, layout.fitsWeather(second: secondShown ? layout.secondWidth : nil) {
+            dock += AppConfig.carPlayDockWeatherWidth
+        }
         return (dock, layout.streetWidth.map { hudLeading + $0 } ?? 0)
     }
 

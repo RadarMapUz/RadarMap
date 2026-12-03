@@ -42,6 +42,8 @@ enum SW {
     static let camera = color(WidgetPalette.danger)
     static let success = color(WidgetPalette.success)
     static let warning = color(WidgetPalette.warning)
+    /// Погода-холод (гололёд, снег, мороз) — как чип погоды в приложении.
+    static let weatherCold = color(WidgetPalette.weatherCold)
 
     static let background = color(WidgetPalette.surface)
     static let signRed = fixed(WidgetPalette.signRed)
@@ -119,7 +121,9 @@ struct RadarStatsProvider: TimelineProvider {
         let entry = RadarStatsEntry(date: .now, snapshot: SharedDefaults.read())
         // Не ради новых цифр (их приносит приложение), а чтобы виджет сам
         // заметил смену дня и недели — раз в сутки, не раз в час.
-        completion(Timeline(entries: [entry], policy: .after(WidgetWeek.nextRefresh(after: .now))))
+        // И к концу явления погоды: «Гололёд до 10:00» после десяти не висит.
+        completion(Timeline(entries: [entry],
+                            policy: .after(WidgetWeek.nextRefresh(after: .now, weather: entry.snapshot.weather))))
     }
 }
 
@@ -213,6 +217,8 @@ private struct RadarStatsView: View {
     }
     private var state: WidgetState { WidgetWeek.state(snapshot) }
     private var rating: Int? { snapshot.weekRating >= 0 ? snapshot.weekRating : nil }
+    /// Явление погоды дня (3.7), пока оно не кончилось.
+    private var weather: SharedDefaults.Snapshot.Weather? { WidgetWeek.weather(snapshot, now: entry.date) }
     private var today: Int? { WidgetWeek.todayIndex(snapshot.weekStart, now: entry.date) }
 
     /// Внутреннее кольцо — только когда норма есть.
@@ -297,6 +303,21 @@ private struct RadarStatsView: View {
             .minimumScaleFactor(0.75)
     }
 
+    /// Значок явления тоном чипа приложения и строка «Гололёд до 10:00».
+    private func weatherRow(_ weather: SharedDefaults.Snapshot.Weather, size: CGFloat) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: weather.symbol)
+                .font(.system(size: size, weight: .bold))
+                .ink(weather.cold ? SW.weatherCold : SW.warning, accent: true)
+            Text(verbatim: weather.line)
+                .font(.system(size: size, weight: .semibold))
+                .ink(SW.primary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
     private func scoreChip(_ rating: Int, size: CGFloat) -> some View {
         Text(String(format: String(localized: "балл %@"), "\(rating)"))
             .font(.system(size: size, weight: .heavy))
@@ -365,10 +386,15 @@ private struct RadarStatsView: View {
                 .ink(SW.primary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
-            Text("Кольца заполнятся сами")
-                .font(.system(size: 12))
-                .ink(SW.secondary, mono: 0.72)
-                .lineLimit(2)
+            if family == .systemSmall, let weather {
+                weatherRow(weather, size: 12)
+            } else {
+                Text("Кольца заполнятся сами")
+                    .font(.system(size: 12))
+                    .ink(SW.secondary, mono: 0.72)
+                    .lineLimit(2)
+                if let weather { weatherRow(weather, size: 12) }
+            }
             if family != .systemSmall { Spacer(minLength: 0) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
@@ -393,8 +419,14 @@ private struct RadarStatsView: View {
             } else {
                 Spacer(minLength: 6)
             }
-            if let line = previousLine ?? (family == .systemSmall ? usualHint : nil) {
+            if family == .systemSmall, let weather {
+                weatherRow(weather, size: 12)
+            } else if let line = previousLine ?? (family == .systemSmall ? usualHint : nil) {
                 caption(line, size: 12, lines: family == .systemSmall ? 2 : 1)
+            }
+            if family != .systemSmall, let weather {
+                Spacer(minLength: 4)
+                weatherRow(weather, size: 12)
             }
             if family == .systemLarge {
                 Spacer(minLength: 10)
@@ -435,7 +467,12 @@ private struct RadarStatsView: View {
             }
             Spacer(minLength: 2)
             hero(size: 26)
-            caption(subtitle(compact: true))
+            // Явление дня важнее подписи под километрами: на малом — вместо неё.
+            if let weather {
+                weatherRow(weather, size: 11)
+            } else {
+                caption(subtitle(compact: true))
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     }
@@ -447,6 +484,7 @@ private struct RadarStatsView: View {
                 VStack(alignment: .leading, spacing: 1) {
                     hero(size: 25)
                     caption(subtitle(compact: true))
+                    if let weather { weatherRow(weather, size: 11) }
                 }
                 Spacer(minLength: 2)
                 VStack(alignment: .trailing, spacing: 5) {
@@ -494,6 +532,7 @@ private struct RadarStatsView: View {
                         if let rating { scoreChip(rating, size: 12) }
                         money(size: 12)
                     }
+                    if let weather { weatherRow(weather, size: 12).padding(.top, 2) }
                 }
                 Spacer(minLength: 0)
             }

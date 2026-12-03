@@ -282,6 +282,27 @@ extension WeatherToday.Window {
         return String(format: String(localized: "с %1$@ до %2$@"), Formatting.clock(from), Formatting.clock(to))
     }
 
+    /// Строка виджета (3.7): «Гололёд до 10:00», «Гроза с 14:00 до 18:00»;
+    /// у края прогноза — одно имя явления.
+    func widgetLine(now: Date, generated: Date) -> String {
+        [name, timePhrase(now: now, generated: generated)].compactMap { $0 }.joined(separator: " ")
+    }
+
+    /// Имя явления без «сегодня» и «утром»: время скажет строка за ним.
+    var name: String {
+        switch hazard {
+        case .ice:       return String(localized: "Гололёд")
+        case .snow:      return String(localized: "Снегопад")
+        case .fog:       return String(localized: "Туман")
+        case .storm:     return String(localized: "Гроза")
+        case .dust:      return String(localized: "Пыльная буря")
+        case .wind:      return String(localized: "Сильный ветер")
+        case .rainHeavy: return String(localized: "Ливень")
+        case .frost:     return String(localized: "Мороз")
+        case .heat:      return String(localized: "Жара")
+        }
+    }
+
     /// Вторая строка карточки: «до 10:00 · тормозной путь длиннее».
     func detail(now: Date, generated: Date) -> String {
         details(now: now, generated: generated).joined(separator: " · ")

@@ -50,6 +50,7 @@ import sys
 from collections import Counter, OrderedDict, defaultdict
 
 import search_names
+import search_streets
 import surface_check
 import tree_planting
 
@@ -1375,6 +1376,8 @@ def feature_center(geometry):
 #
 # Коды — контракт с клиентом (Venue.Kind). Значения не переставляются.
 SET_VENUES = "v"
+# Улицы и перекрёстки поиска — набор «u» (search_streets).
+SET_SEARCH_STREETS = search_streets.SET_STREETS
 VENUE_KINDS = (
     (1, "amenity", {"fuel"}),
     (2, "amenity", {"parking"}),
@@ -1389,7 +1392,18 @@ VENUE_KINDS = (
     # Гостиницы — для междугородних. Код 11 клиент до поддержки Venue.Kind
     # .hotel просто пропускает (guard let kind = Kind(rawValue:)).
     (11, "tourism", {"hotel", "motel", "guest_house", "hostel"}),
+    # Крупные ориентиры поиска (7.3): клиент без этих видов их пропускает.
+    (16, "shop", {"mall"}),
+    (17, "amenity", {"marketplace"}),
+    (18, "amenity", {"hospital", "clinic"}),
+    (19, "amenity", {"university", "college"}),
+    (20, "office", {"government"}),
+    (20, "amenity", {"townhall"}),
+    (21, "amenity", {"bus_station"}),
 )
+VENUE_MALL, VENUE_STATION, VENUE_AIRPORT = 16, 21, 22
+# Пассажирская ж/д станция: не метро, не товарная.
+NOT_PASSENGER_STATIONS = {"subway", "light_rail", "monorail", "funicular", "miniature"}
 # Метан (12) и пропан (13) — отдельно от бензина: большинство машин на газу,
 # а «АЗС» в поиске отвечала всеми заправками подряд. Вид решает venue_kind:
 # у amenity=fuel смотрим fuel:cng / fuel:lpg, а без меток — название
@@ -1426,6 +1440,10 @@ VENUE_PLACE = search_names.VENUE_PLACE
 # 240 м). Одноимённые места дальше 600 м — разные (Дустлик в 3,9 км от
 # Дустлика): контур города с его узлом сводит collect_venues, а не расстояние.
 VENUE_DUPLICATE_METERS_BY_KIND = {VENUE_METRO: 600.0, VENUE_PLACE: 600.0}
+# Узел и контур одного ТЦ, больницы, вуза, вокзала, аэропорта: середина рамки
+# большого контура стоит далеко от узла (аэропорт — километры).
+VENUE_DUPLICATE_METERS_BY_KIND.update({16: 300.0, 17: 300.0, 18: 300.0, 19: 300.0,
+                                       20: 100.0, 21: 600.0, 22: 3000.0})
 
 
 def venue_kind(properties):
@@ -1437,57 +1455,78 @@ def venue_kind(properties):
             return code
     if search_names.is_metro(properties):
         return VENUE_METRO
+    if (properties.get("railway") == "station"
+            and properties.get("station") not in NOT_PASSENGER_STATIONS
+            and properties.get("usage") != "freight"
+            and properties.get("railway:traffic_mode") != "freight"):
+        return VENUE_STATION
+    # Аэродром — только с кодом IATA: у остальных (аэроклубы, поля) рейсов нет.
+    if properties.get("aeroway") == "aerodrome" and (properties.get("iata") or "").strip():
+        return VENUE_AIRPORT
     return None
 
 
-def collect_venues(source_path, places=False):
+def collect_venues(source_path, places=False, only=None):
     """geojsonl заведений → [(код, имя, lon, lat[, другие имена, старые])].
 
     Имя — по-русски, иначе как есть, иначе бренд; без имени (парковки чаще
     всего безымянны) — пустое: клиент подпишет видом. Контур — серединой рамки.
     Остальные имена (языки, alt_name, old_name) — для поиска, search_names.
 
-    `places=True` — файл населённых пунктов (places.geojsonl): вид 15, без
-    имени запись не нужна.
+    `places=True` — файл населённых пунктов (places.geojsonl) или местностей
+    (localities.geojsonl: массивы, махалли, районы): вид 15, без имени запись
+    не нужна. Бренд — в другие имена заведений. `only(properties)` — фильтр
+    (справочник страны).
     """
     out = []
     outlines = []   # рамка контура места или None у узла (places=True)
-    if not source_path or not os.path.exists(source_path):
-        return out
-    with open(source_path, encoding="utf-8") as handle:
-        for line in handle:
-            line = line.lstrip("\x1e").strip()
-            if not line:
-                continue
-            try:
-                feature = json.loads(line)
-            except ValueError:
-                continue
-            properties = feature.get("properties") or {}
-            if places:
-                code = VENUE_PLACE if search_names.is_place(properties) else None
-            else:
-                code = venue_kind(properties)
-            if code is None:
-                continue
-            spot = feature_center(feature.get("geometry") or {})
-            if spot is None:
-                continue
-            if code == VENUE_METRO:
-                name = search_names.metro_display(properties)
-            else:
-                name = (properties.get("name:ru") or properties.get("name")
-                        or properties.get("brand") or "").strip()
-            if code in (VENUE_METRO, VENUE_PLACE) and not name:
-                continue
-            alts, olds = search_names.names_from(properties, name,
-                                                 parenthetical=code == VENUE_METRO)
-            out.append(search_names.venue_row(code, name, spot[0], spot[1], alts, olds))
-            if places:
-                outlines.append(feature_bbox(feature.get("geometry") or {}))
+    # Несколько файлов мест — одним вызовом: узел из places и контур той же
+    # махалли из localities сводит drop_outlines_with_node.
+    paths = [source_path] if isinstance(source_path, str) or source_path is None else list(source_path)
+    for line in _lines_of(paths):
+        try:
+            feature = json.loads(line)
+        except ValueError:
+            continue
+        properties = feature.get("properties") or {}
+        if only is not None and not only(properties):
+            continue
+        if places:
+            code = VENUE_PLACE if search_names.is_locality(properties) else None
+        else:
+            code = venue_kind(properties)
+        if code is None:
+            continue
+        spot = feature_center(feature.get("geometry") or {})
+        if spot is None:
+            continue
+        if code == VENUE_METRO:
+            name = search_names.metro_display(properties)
+        else:
+            name = (properties.get("name:ru") or properties.get("name")
+                    or properties.get("brand") or "").strip()
+        if code in (VENUE_METRO, VENUE_PLACE) and not name:
+            continue
+        alts, olds = search_names.names_from(properties, name,
+                                             parenthetical=code == VENUE_METRO,
+                                             brands=not places, inside_current=places)
+        out.append(search_names.venue_row(code, name, spot[0], spot[1], alts, olds))
+        if places:
+            outlines.append(feature_bbox(feature.get("geometry") or {}))
     if places:
         out = drop_outlines_with_node(out, outlines)
     return out
+
+
+def _lines_of(paths):
+    for path in paths:
+        if not path or not os.path.exists(path):
+            continue
+        with open(path, encoding="utf-8") as handle:
+            for line in handle:
+                line = line.lstrip("\x1e").strip()
+                if line:
+                    yield line
 
 
 def feature_bbox(geometry):
@@ -1595,6 +1634,51 @@ def venues_by_cell(rows):
         cells.setdefault(address_key(lat, lon), []).append(
             search_names.payload_row(record, SCALE))
     return {key: {"version": 1, "venues": rows} for key, rows in cells.items()}
+
+
+# --- Справочник страны (7.4) ----------------------------------------------
+#
+# Клетка 0,5° знает свой город; «Самарканд» из Ташкента находил только Apple,
+# то есть без сети — никто. Один лёгкий файл на страну: города, посёлки,
+# крупные кишлаки, аэропорты, вокзалы, ТЦ. Формат — как у файла заведений
+# клетки (VenueBook.decode читает его без правок), ключ индекса — не клетка,
+# поэтому ни окрестность, ни панель его не просят.
+COUNTRY_KEY = "search_country"
+COUNTRY_MAX_BYTES = 300_000
+COUNTRY_MAX_ALIASES = 3
+COUNTRY_MAX_OLD = 2
+
+
+def country_directory(places_path, venue_rows, max_bytes=COUNTRY_MAX_BYTES):
+    """Места и крупные объекты страны → полезная нагрузка файла справочника.
+
+    Порядок записей — приоритет (город, аэропорт, вокзал, посёлок, ТЦ,
+    кишлак), внутри — по имени: не влезло в `max_bytes` — режется хвост, и
+    режется детерминированно."""
+    def place_kind(kind):
+        return lambda properties: (properties.get("place") == kind
+                                   and search_names.is_country_place(properties))
+    groups = [collect_venues(places_path, places=True, only=place_kind("city")),
+              [r for r in venue_rows if r[0] == VENUE_AIRPORT],
+              [r for r in venue_rows if r[0] == VENUE_STATION and r[1]],
+              collect_venues(places_path, places=True, only=place_kind("town")),
+              [r for r in venue_rows if r[0] == VENUE_MALL and r[1]],
+              collect_venues(places_path, places=True, only=place_kind("village"))]
+    rows, kept = [], defaultdict(list)
+    for group in groups:
+        for record in sorted(group, key=lambda r: (r[1], r[3], r[2])):
+            code, name, lon, lat = record[:4]
+            limit = VENUE_DUPLICATE_METERS_BY_KIND.get(code, VENUE_DUPLICATE_METERS)
+            if any(meters_between((lon, lat), other) < limit for other in kept[(code, name)]):
+                continue
+            kept[(code, name)].append((lon, lat))
+            alts = list(record[4])[:COUNTRY_MAX_ALIASES] if len(record) > 4 else []
+            olds = list(record[5])[:COUNTRY_MAX_OLD] if len(record) > 5 else []
+            rows.append(search_names.payload_row(search_names.venue_row(code, name, lon, lat, alts, olds), SCALE))
+    payload = {"version": 1, "venues": rows}
+    while rows and len(json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode()) > max_bytes:
+        del rows[-max(1, len(rows) // 50):]
+    return payload
 
 
 # Клетка Ташкента: метро есть только здесь, и без станций в ней экстракт
@@ -7778,7 +7862,8 @@ def build_road_surface(roads):
 
 def write_tiles(roads, target_dir, degrees=TILE_DEGREES_V2, areas=(), points=(),
                 far_points=(), far=None, addresses=None, houses=None,
-                surface=True, places=(), islands=(), venues=None):
+                surface=True, places=(), islands=(), venues=None,
+                streets=None, country=None):
     """Разложить дороги по тайлам и собрать индексы v1 и v2.
 
     Дорога, задевшая несколько тайлов, попадает в каждый целиком: дубль на
@@ -7949,6 +8034,18 @@ def write_tiles(roads, target_dir, degrees=TILE_DEGREES_V2, areas=(), points=(),
         index_v2[composite] = {"sha256": hashlib.sha256(blob).hexdigest(),
                                "bytes": len(blob)}
 
+    # Улицы и перекрёстки поиска (набор «u») и справочник страны — новые
+    # ключи того же индекса: старые сборки их не просят, формат индекса тот же.
+    search_files = [(f"{key}_{SET_SEARCH_STREETS}", payload) for key, payload in sorted((streets or {}).items())]
+    if country and country.get("venues"):
+        search_files.append((COUNTRY_KEY, country))
+    for composite, payload in search_files:
+        blob = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode()
+        with open(os.path.join(target_dir, f"road2_{composite}.json"), "wb") as handle:
+            handle.write(blob)
+        index_v2[composite] = {"sha256": hashlib.sha256(blob).hexdigest(),
+                               "bytes": len(blob)}
+
     # Байты индекса подписывает владелец (publish_roads.sh): подпись индекса
     # накрывает все тайлы разом через их sha256.
     for version, index, step, name in (
@@ -7991,6 +8088,9 @@ def main():
                              "source, source_date); без флага — server/poi/aliases_*.tsv")
     parser.add_argument("--places", dest="places", default=None,
                         help="geojsonl населённых пунктов (необязателен)")
+    parser.add_argument("--localities", dest="localities", default=None,
+                        help="geojsonl местностей для поиска: landuse=residential, "
+                             "boundary=administrative (необязателен)")
     parser.add_argument("--trees", dest="trees", default=None,
                         help="geojsonl деревьев natural=tree/tree_row (необязателен)")
     # Поверхность считается по ВСЕЙ переданной сети, и на боевом с гигабайтом
@@ -8106,6 +8206,11 @@ def main():
     named = search_names.attach_street_names(
         addresses, search_names.street_names(args.source, ADDRESS_DEGREES))
     print(f"адреса: улиц с другими именами {named}")
+    # Улицы целиком и перекрёстки — с самих дорог (7.1): адресный файл знает
+    # только улицы с домами.
+    search_streets_cells, street_stats = search_streets.build(args.source, addresses, address_key)
+    print(f"улицы поиска: {street_stats['streets']}, уже в адресах {street_stats['covered']}, "
+          f"записано {street_stats['written']}, перекрёстков {street_stats['crossings']}")
     address_count = len(address_rows)
     address_streets = len({street for street, _, _, _ in address_rows})
     del address_rows
@@ -8130,7 +8235,9 @@ def main():
         print(f"заведения из {os.path.basename(extra_path)}: {len(extra_rows)}, "
               f"новых {len(venue_rows) - before}")
     check_metro(venue_rows, args.allow_no_metro)
-    place_rows = collect_venues(args.places, places=True)
+    place_rows = collect_venues([args.places, args.localities], places=True)
+    country = country_directory(args.places, venue_rows)
+    print(f"справочник страны: {len(country['venues'])} записей")
     venue_rows += place_rows
     venues = venues_by_cell(venue_rows)
     alias_rows = [row for path in alias_paths(args.aliases)
@@ -8144,7 +8251,8 @@ def main():
             print(f"        не легло: {row.get('kind')} «{row['name_now']}» ← «{row['name_old']}»")
     index, index_v2 = write_tiles(roads, args.tiles_dir, args.grid, areas, points,
                                   far_points, far, addresses, houses,
-                                  args.surface, places, islands, venues)
+                                  args.surface, places, islands, venues,
+                                  search_streets_cells, country)
     if venue_rows:
         kinds = Counter(row[0] for row in venue_rows)
         print(f"заведения: {len(venue_rows)} (по видам {dict(sorted(kinds.items()))}), "

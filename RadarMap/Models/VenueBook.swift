@@ -30,6 +30,9 @@ nonisolated struct Venue: Sendable, Equatable, Identifiable {
         /// хамза», «Чорсу», «Юнусабад». Только для поиска — на карту и в
         /// плитки не идут.
         case metro = 14, place = 15
+        /// Крупные ориентиры (7.3): ТЦ, базары, больницы и поликлиники, вузы,
+        /// госучреждения, вокзалы и автовокзалы, аэропорты.
+        case mall = 16, market = 17, hospital = 18, university = 19, government = 20, station = 21, airport = 22
 
         var title: String {
             switch self {
@@ -48,6 +51,13 @@ nonisolated struct Venue: Sendable, Equatable, Identifiable {
             case .lpg:         return String(localized: "Пропан")
             case .metro:       return String(localized: "Метро")
             case .place:       return String(localized: "Местность")
+            case .mall:        return String(localized: "ТЦ")
+            case .market:      return String(localized: "Базар")
+            case .hospital:    return String(localized: "Больница")
+            case .university:  return String(localized: "Вуз")
+            case .government:  return String(localized: "Госучреждение")
+            case .station:     return String(localized: "Вокзал")
+            case .airport:     return String(localized: "Аэропорт")
             }
         }
 
@@ -70,6 +80,13 @@ nonisolated struct Venue: Sendable, Equatable, Identifiable {
             case .lpg:         return "flame"
             case .metro:       return "tram.fill.tunnel"
             case .place:       return "mappin.and.ellipse"
+            case .mall:        return "bag.fill"
+            case .market:      return "basket.fill"
+            case .hospital:    return "cross.fill"
+            case .university:  return "graduationcap.fill"
+            case .government:  return "building.columns.fill"
+            case .station:     return "train.side.front.car"
+            case .airport:     return "airplane"
             }
         }
 
@@ -94,15 +111,28 @@ nonisolated struct Venue: Sendable, Equatable, Identifiable {
             case .metro:       return ["метро", "metro", "metrosi", "м", "станция", "stansiya", "stantsiya",
                                        "bekat", "bekati", "station", "subway"]
             case .place:       return ["город", "shahar", "shahri", "шахар", "район", "rayon", "tuman", "махалля", "mahalla", "mahallasi", "mfy", "мфй",
-                                       "квартал", "kvartal", "massiv", "массив", "mavze", "mavzesi",
+                                       "квартал", "kvartal", "massiv", "массив", "mavze", "mavzesi", "микрорайон", "mikrorayon",
                                        "посёлок", "поселок", "кишлак", "qishloq"]
+            case .mall:        return ["тц", "трц", "молл", "mall", "торговый"]
+            case .market:      return ["базар", "рынок", "bozor", "bozori", "bazar", "dehqon"]
+            case .hospital:    return ["больница", "поликлиника", "клиника", "госпиталь", "травмпункт",
+                                       "kasalxona", "shifoxona", "poliklinika", "klinika"]
+            case .university:  return ["вуз", "университет", "институт", "колледж", "техникум", "академия",
+                                       "universitet", "institut", "kollej", "texnikum", "akademiya", "oliygoh"]
+            case .government:  return ["хокимият", "hokimiyat", "администрация", "министерство", "vazirlik",
+                                       "госуслуги", "загс", "prokuratura", "прокуратура"]
+            case .station:     return ["вокзал", "автовокзал", "автостанция", "vokzal", "avtovokzal",
+                                       "avtostansiya", "poezd", "поезд"]
+            case .airport:     return ["аэропорт", "aeroport", "airport", "aeroporti", "аэровокзал"]
             }
         }
 
         /// Ищется ли вид по НАЧАЛУ слова («запр» — заправка). У метро и
         /// местности — только целым словом: «мах» — начало «Махтумкули», а
         /// «шах» — «Шахристана», и список махаллей вместо улицы был бы ошибкой.
-        var matchesPrefix: Bool { self != .metro && self != .place }
+        /// Новые виды (16+) — тоже только целым словом: «уни» — начало
+        /// «Универсама», «пол» — «Полторацкого», и вид перехватывал бы имя (7.8).
+        var matchesPrefix: Bool { rawValue <= Self.lpg.rawValue }
 
         /// Плитки на пустом экране поиска — то, что ищут из машины.
         static let quick: [Kind] = [.fuel, .cng, .lpg, .parking, .carWash, .tyres, .charging, .pharmacy, .atm, .food]
@@ -134,6 +164,28 @@ nonisolated struct VenueBook: Sendable {
     init(venues: [Venue]) {
         self.venues = venues
         tokens = venues.map { AddressBook.streetTokens($0.name) }
+    }
+
+    private init(venues: [Venue], tokens: [[String]]) {
+        self.venues = venues
+        self.tokens = tokens
+    }
+
+    /// Ключ справочника страны в подписанном индексе (build_roads.COUNTRY_KEY):
+    /// города, посёлки, аэропорты, вокзалы, ТЦ — тем же форматом, что клетка.
+    static let countryKey = "search_country"
+
+    /// Клетка вместе со справочником страны (7.4): «Самарканд» находится из
+    /// Ташкента и без сети. Записи справочника из самой клетки в её файле уже
+    /// есть — второй раз не добавляются.
+    func adding(country: VenueBook?, cell: String) -> VenueBook {
+        guard let country, !country.venues.isEmpty else { return self }
+        var venues = self.venues, tokens = self.tokens
+        for (index, venue) in country.venues.enumerated() where Self.key(for: venue.point) != cell {
+            venues.append(venue)
+            tokens.append(country.tokens[index])
+        }
+        return VenueBook(venues: venues, tokens: tokens)
     }
 
     /// Ключ клетки — как у адресов, с буквой набора «v».
@@ -201,20 +253,25 @@ nonisolated struct VenueBook: Sendable {
     }
 
     /// Вид, если запрос — слово вида («заправка», «мойка»).
+    static func kind(for query: String) -> Venue.Kind? { kindMatch(for: query)?.kind }
+
+    /// Вид по запросу и целым ли словом.
     ///
     /// Сначала точное слово во ВСЕХ видах, потом начало слова: «СТО» —
     /// автосервис, хотя оно же начало «стоянки», и первый по порядку вид
-    /// (парковка) забирал его. Бренды («Корзинка») в слова вида не входят:
-    /// их ищут по имени, а не списком всех супермаркетов.
-    static func kind(for query: String) -> Venue.Kind? {
+    /// (парковка) забирал его. Начало — с четырёх букв (план 03.12, 7.8):
+    /// «сер» — это Сергели, а не автосервисы, «пар» — Паркент, а не парковки.
+    /// Бренды («Корзинка») в слова вида не входят: их ищут по имени.
+    static func kindMatch(for query: String) -> (kind: Venue.Kind, whole: Bool)? {
         let folded = AddressBook.fold(query)
         guard folded.count >= 3 else { return nil }
         if let exact = foldedKindWords.first(where: { $0.words.contains(folded) }) {
-            return exact.kind
+            return (exact.kind, true)
         }
+        guard folded.count >= AppConfig.searchKindPrefixLetters else { return nil }
         return foldedKindWords.first { entry in
             entry.kind.matchesPrefix && entry.words.contains { $0.hasPrefix(folded) }
-        }?.kind
+        }.map { ($0.kind, false) }
     }
 
     /// Слова видов, уже приведённые: раньше каждая буква запроса заново
@@ -242,6 +299,13 @@ nonisolated struct VenueBook: Sendable {
         case .lpg:         return ([.gasStation], "пропан заправка")
         case .metro:       return ([.publicTransport], "метро")
         case .place:       return ([], "район")
+        case .mall:        return ([.store], "торговый центр")
+        case .market:      return ([.foodMarket], "базар")
+        case .hospital:    return ([.hospital], "больница")
+        case .university:  return ([.university], "университет")
+        case .government:  return ([], "хокимият")
+        case .station:     return ([.publicTransport], "вокзал")
+        case .airport:     return ([.airport], "аэропорт")
         }
     }
 

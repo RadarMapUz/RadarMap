@@ -184,8 +184,8 @@ echo "    адресов в экстракте: $(wc -l < addresses.geojsonl)"
 #
 # Берём и узлы, и границы: город в OSM бывает и тем, и другим.
 osmium tags-filter uzbekistan.osm.pbf \
-    n/place=city,town,village,hamlet,suburb,neighbourhood,district \
-    a/place=city,town,village,hamlet,suburb,neighbourhood,district \
+    n/place=city,town,village,hamlet,suburb,quarter,neighbourhood,district \
+    a/place=city,town,village,hamlet,suburb,quarter,neighbourhood,district \
     -o places.osm.pbf --overwrite
 osmium export places.osm.pbf -f geojsonseq \
     --geometry-types=point,polygon -o places.geojsonl --overwrite
@@ -197,13 +197,24 @@ echo "    мест в экстракте: $(wc -l < places.geojsonl)"
 # рисуют площадью.
 osmium tags-filter uzbekistan.osm.pbf \
     nwa/amenity=fuel,parking,car_wash,charging_station,restaurant,cafe,fast_food,pharmacy,atm,bank \
-    nwa/shop=car_repair,tyres,supermarket \
+    nwa/amenity=marketplace,hospital,clinic,university,college,townhall,bus_station \
+    nwa/shop=car_repair,tyres,supermarket,mall \
+    nwa/office=government nwa/railway=station nwa/aeroway=aerodrome \
     nwa/tourism=hotel,motel,guest_house,hostel \
     nwa/station=subway \
     -o venues.osm.pbf --overwrite
 osmium export venues.osm.pbf -f geojsonseq \
     --geometry-types=point,polygon -o venues.geojsonl --overwrite
 echo "    заведений в экстракте: $(wc -l < venues.geojsonl)"
+
+# Местности для поиска (7.2): массивы и ЖК (landuse=residential), районы и
+# махалли границами (admin_level 6/8/9/10 отбирает search_names.is_locality).
+osmium tags-filter uzbekistan.osm.pbf \
+    a/landuse=residential a/boundary=administrative \
+    -o localities.osm.pbf --overwrite
+osmium export localities.osm.pbf -f geojsonseq \
+    --geometry-types=polygon -o localities.geojsonl --overwrite
+echo "    местностей в экстракте: $(wc -l < localities.geojsonl)"
 
 # Реестры портала открытых данных (банкоматы ЦБ, гостиницы; CC BY-SA 4.0):
 # файлы кладёт владелец из server/poi/ (import_poi_egov.py) в $WORK/poi/.
@@ -264,7 +275,8 @@ fi
 
 python3 "$WORK/build_roads.py" --in roads.geojsonl --areas areas.geojsonl \
     --points points.geojsonl --houses houses.geojsonl \
-    --places places.geojsonl --trees trees.geojsonl --venues venues.geojsonl \
+    --places places.geojsonl --localities localities.geojsonl \
+    --trees trees.geojsonl --venues venues.geojsonl \
     $VENUES_EXTRA \
     --addresses addresses.geojsonl --edits "$EDITS" $SURFACE --mvt \
     --tiles "$CANDIDATE"
@@ -291,7 +303,8 @@ rm -rf "$CANDIDATE.check" && mkdir -p "$CANDIDATE.check"
 # сборкой и не написанное другой, остановило бы конвейер на ровном месте.
 python3 "$WORK/build_roads.py" --in roads.geojsonl --areas areas.geojsonl \
     --points points.geojsonl --houses houses.geojsonl \
-    --places places.geojsonl --trees trees.geojsonl --venues venues.geojsonl \
+    --places places.geojsonl --localities localities.geojsonl \
+    --trees trees.geojsonl --venues venues.geojsonl \
     $VENUES_EXTRA \
     --addresses addresses.geojsonl --edits "$EDITS" $SURFACE --mvt \
     --tiles "$CANDIDATE.check" >/dev/null

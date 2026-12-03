@@ -262,4 +262,57 @@ final class AddressBookTests: XCTestCase {
         XCTAssertNil(AddressBook(addresses: []).nearest(
             to: CLLocationCoordinate2D(latitude: 41.30, longitude: 69.25), within: 60))
     }
+
+    // MARK: - Файл улиц клетки (набор «u», 7.1)
+
+    /// Байты в том виде, в каком их пишет server/search_streets.build.
+    private let streetsGolden = #"""
+    {"version":1,"streets":[{"n":"Abay ko'chasi","p":[4130000,6925000],"c":6,"a":["улица Абая"],"o":["Пушкина"]},\#
+    {"n":"","p":[4130000,6925000]},{"n":"битая","p":[4130000]}],\#
+    "crossings":{"names":[["Alisher Navoiy","Алишера Навои"],["Abay","Абая"],["Chorsu"]],\#
+    "at":[[0,1,4130000,6925000],[0,2,4131000,6925000],[0,9,4131000,6925000]]}}
+    """#
+
+    func testStreetsFileGivesStreetsWithoutHousesAndCrossings() throws {
+        let extras = try XCTUnwrap(AddressBook.decodeExtras(Data(streetsGolden.utf8)))
+        XCTAssertEqual(extras.map(\.street.name),
+                       ["Abay ko'chasi", "Alisher Navoiy × Abay", "Alisher Navoiy × Chorsu"],
+                       "без имени, битая точка и чужой номер имени — пропущены")
+        let abay = extras[0].street
+        XCTAssertEqual(abay.kind, .road)
+        XCTAssertEqual(abay.roadClass, 6)
+        XCTAssertEqual(abay.aliases, ["улица Абая"])
+        XCTAssertEqual(abay.oldNames, ["Пушкина"])
+        XCTAssertEqual(extras[1].street.kind, .crossing)
+        XCTAssertEqual(extras[1].street.aliases, ["Алишера Навои × Абая"], "русское имя перекрёстка")
+        XCTAssertEqual(extras[2].street.aliases, ["Алишера Навои × Chorsu"])
+        XCTAssertEqual(extras[1].point.latitude, 41.30, accuracy: 1e-6)
+        XCTAssertNil(AddressBook.decodeExtras(Data(#"{"version":1,"roads":[]}"#.utf8)), "не наш файл")
+        XCTAssertNil(AddressBook.decodeExtras(Data("чушь".utf8)))
+    }
+
+    func testStreetWithoutHousesIsFoundAndKeepsHouseRanges() throws {
+        let extras = try XCTUnwrap(AddressBook.decodeExtras(Data(streetsGolden.utf8)))
+        let merged = book().adding(extras)
+        XCTAssertEqual(merged.streets.count, book().streets.count + 3)
+        XCTAssertEqual(Array(merged.addresses.prefix(book().addresses.count)), book().addresses,
+                       "дома файла адресов на своих местах — диапазоны улиц не сдвинулись")
+        let found = merged.lookup("Abay", near: nil)
+        XCTAssertEqual(found.first?.street, "Abay ko'chasi", "улица без домов с адресом теперь существует")
+        XCTAssertEqual(found.first?.house, "")
+        XCTAssertTrue(merged.lookup("Navoiy Abay", near: nil).contains { $0.isCrossing })
+        XCTAssertTrue(merged.search("Abay 5", near: nil).isEmpty, "номера у точки улицы нет")
+    }
+
+    func testStreetPointIsNotAPlaceUnderThePin() throws {
+        let extras = try XCTUnwrap(AddressBook.decodeExtras(Data(streetsGolden.utf8)))
+        let only = AddressBook(addresses: []).adding(extras)
+        XCTAssertNil(only.nearest(to: CLLocationCoordinate2D(latitude: 41.30, longitude: 69.25), within: 60),
+                     "середина улицы и перекрёсток — не адрес под булавкой")
+    }
+
+    func testStreetsKeyIsTheAddressCellWithLetterU() {
+        let point = CLLocationCoordinate2D(latitude: 41.31, longitude: 69.28)
+        XCTAssertEqual(AddressBook.streetsKey(for: point), "262_498_u")
+    }
 }

@@ -3,259 +3,16 @@
 //  RadarMap
 //
 //  Поиск места/адреса, маршрут в один тап, сохранённые места «Дом» и «Работа».
+//  Состояние и источники — SearchModel; выдача — один список (план 03.12, 7.10).
 //
 
 import SwiftUI
 import MapKit
-import os
-
-@MainActor
-@Observable
-final class SearchModel: NSObject, MKLocalSearchCompleterDelegate {
-
-    /// Снос — БЕЗ прыжка на актор, и это не стиль, а обход живого бага рантайма.
-    ///
-    /// SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor синтезирует isolated deinit
-    /// каждому @MainActor-классу, даже когда своего deinit нет. Такой deinit
-    /// уходит в swift_task_deinitOnExecutor, тот в синхронном кадре главного
-    /// потока (текущей Task нет) заводит TaskLocal::StopLookupScope, а
-    /// MarkerItem::create в рантайме iOS 26 берёт память у task-аллокатора
-    /// БЕЗУСЛОВНО — при task == nullptr это статический слэб внутри
-    /// libswift_Concurrency. Item::destroy потом зовёт free() по этому
-    /// указателю: «pointer being freed was not allocated» → SIGABRT.
-    ///
-    /// Условия сходятся ровно там, где SwiftUI сносит вью с @State-моделью
-    /// внутри GraphHost.runTransaction: там жива task-local привязка. В ветке
-    /// main рантайма баг уже исправлен; до выхода такой iOS помогает одно —
-    /// не синтезировать isolated deinit вовсе.
-    nonisolated deinit {}
-    var query = "" {
-        didSet {
-            answered = false
-            completer.queryFragment = query
-            refreshOwn()
-            if !query.isEmpty, category != nil {
-                cancelCategory()
-                category = nil
-            }
-        }
-    }
-
-    /// Где стоит машина: ближний дом в списке выше дальнего. Улица с одним
-    /// названием есть в каждом районе, и без этого первым показывался бы
-    /// случайный из них.
-    var near: CLLocationCoordinate2D?
-    private(set) var results: [MKLocalSearchCompletion] = []
-
-    /// Свои адреса — из подписанного файла города, без сети.
-    ///
-    /// Первым источником, а не заменой. Apple лучше знает заведения, опечатки
-    /// и то, что человек называет «Корзинка на Чиланзаре»; своё берёт другим —
-    /// оно отвечает мгновенно и отвечает всегда: в роуминге, в подвале
-    /// парковки и в тоннеле, где сетевого поиска просто нет.
-    private(set) var mine: [Address] = []
-    private var book: AddressBook?
-    /// Свои заведения клетки (АЗС, парковки…) и найденные в них по запросу.
-    private var venues: VenueBook?
-    private(set) var places: [Venue] = []
-    /// Свой поиск по всем именам (40G): старые имена, опечатки, транслит.
-    /// Пока строится — старый поиск по одному имени, чтобы ответ был сразу.
-    private var index: SearchIndex?
-    /// id строки → старое имя, по которому она нашлась («бывш. Хамза»).
-    private(set) var formerNames: [String: String] = [:]
-    /// Лучший свой ответ — место (метро, махалля), а не улица.
-    private(set) var placesFirst = true
-
-    /// Выбранная плитка категории и её ответ: свой индекс, а пока клетка не
-    /// опубликована или пуста — Apple (`categoryFromApple`).
-    private(set) var category: Venue.Kind?
-    private(set) var categoryResults: [Venue] = []
-    private(set) var categoryFromApple = false
-    private(set) var categoryLoading = false
-    /// Ответ «по пути»: сколько ехать до заведения вдоль маршрута (по id).
-    private(set) var categoryAhead: [String: Double] = [:]
-    private var categoryTask: Task<Void, Never>?
-    private var bookAsked = false
-
-    /// Завершитель ответил на текущий запрос. Без этого флага пустой список
-    /// нельзя показать как «ничего не найдено»: ровно так же он выглядит,
-    /// пока ответа ещё нет, и надпись мигала бы на каждой набранной букве.
-    private(set) var answered = false
-
-    private let completer = MKLocalSearchCompleter()
-
-    /// Идёт разворот адреса Apple в координату. Второй тап в это время
-    /// ничего не делает: раньше двойной тап строил два маршрута.
-    private(set) var isResolving = false
-
-    func resolveOnce(_ completion: MKLocalSearchCompletion) async -> CLLocationCoordinate2D? {
-        guard !isResolving else { return nil }
-        isResolving = true
-        defer { isResolving = false }
-        return await resolve(completion)
-    }
-
-    /// Расстояние от машины — подпись строки результата.
-    func distance(to point: CLLocationCoordinate2D) -> CLLocationDistance? {
-        near.map { GeoMath.fastDistance($0.latitude, $0.longitude, point.latitude, point.longitude) }
-    }
-
-    override init() {
-        super.init()
-        completer.delegate = self
-        completer.resultTypes = [.address, .pointOfInterest]
-    }
-
-    nonisolated func completerDidUpdateResults(_ completer: MKLocalSearchCompleter) {
-        MainActor.assumeIsolated {   // MKLocalSearchCompleter вызывает делегат на главном потоке
-            self.results = completer.results
-            self.answered = true
-        }
-    }
-
-    nonisolated func completer(_ completer: MKLocalSearchCompleter,
-                               didFailWithError error: any Error) {
-        MainActor.assumeIsolated {
-            Log.app.error("поиск не ответил: \(error.localizedDescription, privacy: .public)")
-            self.results = []
-            self.answered = true
-        }
-    }
-
-    /// Забрать файл адресов города. Один раз за показ экрана: город не
-    /// меняется, пока человек набирает запрос.
-    ///
-    /// Без GPS — клетка дома, а без дома — Ташкента: свой поиск обязан
-    /// работать и в подвале парковки, где спутников нет, а раньше без
-    /// координаты он не загружался вовсе.
-    func loadBook(from roads: RoadNetworkService,
-                  at coordinate: CLLocationCoordinate2D?,
-                  fallback: CLLocationCoordinate2D?) async {
-        guard !bookAsked else { return }
-        bookAsked = true
-        near = coordinate
-        if let coordinate {
-            // Apple без региона ищет по всему миру: «Навои» находился бы в
-            // Самарканде раньше, чем в Ташкенте.
-            completer.region = MKCoordinateRegion(center: coordinate,
-                                                  latitudinalMeters: AppConfig.searchRegionMeters,
-                                                  longitudinalMeters: AppConfig.searchRegionMeters)
-        }
-        let cell = coordinate ?? fallback ?? AppConfig.searchFallbackCenter
-        book = await roads.addressBook(for: cell)
-        venues = await roads.venueBook(for: cell)
-        refreshOwn()
-        index = await SearchIndex.make(book: book, venues: venues)
-        refreshOwn()
-    }
-
-    /// Свои ответы на текущий запрос — индексом, а пока его нет, как раньше.
-    private func refreshOwn() {
-        if let index {
-            let answer = index.search(query, near: near)
-            mine = answer.addresses
-            places = answer.venues
-            formerNames = answer.formerNames
-            placesFirst = answer.venuesFirst
-        } else {
-            mine = book?.lookup(query, near: near) ?? []
-            places = venues?.search(query, near: near) ?? []
-            formerNames = [:]
-            placesFirst = true
-        }
-    }
-
-    /// Подпись под строкой своего ответа: вид места, по какому старому имени
-    /// нашлось, расстояние — «Метро · бывш. Хамза · 2,1 км».
-    func caption(id: String, kind: Venue.Kind?, point: CLLocationCoordinate2D) -> String? {
-        let parts = [
-            kind.flatMap { $0 == .metro || $0 == .place ? $0.title : nil },
-            formerNames[id].map { String(format: String(localized: "бывш. %@"), $0) },
-            distance(to: point).map { Formatting.distance($0) },
-        ].compactMap { $0 }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
-    }
-
-    /// Плитка категории: ближайшие такого вида, а с маршрутом — по пути.
-    /// Повторный тап — свернуть.
-    func pick(_ kind: Venue.Kind, route: (points: [MKMapPoint], progress: Double)? = nil) {
-        cancelCategory()
-        guard category != kind else {
-            category = nil
-            categoryResults = []
-            return
-        }
-        category = kind
-        categoryResults = []
-        categoryLoading = true
-        let venues = venues, near = near
-        categoryTask = Task { [weak self] in
-            // «По пути» — проекция каждого заведения на линию маршрута: на
-            // междугороднем маршруте это десятки миллионов операций, не для main.
-            var along: [(venue: Venue, ahead: Double)] = []
-            if let route, let venues {
-                along = await offMain {
-                    venues.alongRoute(kind, points: route.points, progress: route.progress)
-                }
-            }
-            guard let self, !Task.isCancelled, self.category == kind else { return }
-            defer { self.categoryLoading = false }
-            if !along.isEmpty {
-                self.categoryResults = along.map(\.venue)
-                self.categoryAhead = Dictionary(uniqueKeysWithValues: along.map { ($0.venue.id, $0.ahead) })
-                self.categoryFromApple = false
-                return
-            }
-            let own = venues?.nearest(kind, to: near) ?? []
-            if !own.isEmpty {
-                self.categoryResults = own
-                self.categoryFromApple = false
-                return
-            }
-            // Своего ответа нет (клетка ещё не опубликована) — Apple, и честно
-            // подписано, откуда ответ.
-            let found: [Venue]
-            do {
-                found = try await VenueBook.apple(kind, near: near)
-            } catch {
-                Log.app.error("категория у Apple: \(error.localizedDescription, privacy: .public)")
-                found = []
-            }
-            guard !Task.isCancelled, self.category == kind else { return }
-            self.categoryResults = found
-            self.categoryFromApple = true
-        }
-    }
-
-    /// Отменить ответ плитки. Индикатор гасится здесь же: отменённая задача
-    /// до своего конца не доходит, и раньше он оставался крутиться вместо
-    /// ответа следующей плитки.
-    private func cancelCategory() {
-        categoryTask?.cancel()
-        categoryTask = nil
-        categoryLoading = false
-        categoryAhead = [:]
-    }
-
-    func resolve(_ completion: MKLocalSearchCompletion) async -> CLLocationCoordinate2D? {
-        let request = MKLocalSearch.Request(completion: completion)
-        do {
-            return try await MKLocalSearch(request: request).start().mapItems.first?.placemark.coordinate
-        } catch {
-            // UI скажет «не удалось открыть адрес»; причина — в лог, а не в никуда.
-            Log.app.error("адрес не развернулся: \(error.localizedDescription, privacy: .public)")
-            return nil
-        }
-    }
-}
 
 struct SearchView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(AppEnvironment.self) private var env
     @State private var model = SearchModel()
-    /// Адрес не удалось развернуть в координату — тап отработал вхолостую, и
-    /// об этом надо сказать: молчание здесь неотличимо от сломанной кнопки.
-    @State private var resolveFailed = false
     /// Открыть сразу с плиткой заведений: «АЗС рядом» из меню «Ещё» (этап 45).
     var initialCategory: Venue.Kind? = nil
     /// Выбор места: точка и её название (для точки на карте).
@@ -270,6 +27,8 @@ struct SearchView: View {
     /// тап по «Дому» предложил бы избранное «Дом», а пустой слот назначил бы
     /// Дом вместо выбора (ревью 19.10).
     var showsPlaces = true
+    /// Центр карты, если её сдвинули с машины: от него считается близость.
+    var mapCenter: CLLocationCoordinate2D? = nil
 
     @State private var assigning: PlaceSlot? = nil
     /// «Выбрать на карте» для назначаемого места — когда адрес словами не
@@ -293,13 +52,6 @@ struct SearchView: View {
                         recentsSection
                     }
                 }
-                if model.placesFirst {
-                    placesFoundSection
-                    mineSection
-                } else {
-                    mineSection
-                    placesFoundSection
-                }
                 resultsSection
             }
             .listStyle(.insetGrouped)
@@ -322,9 +74,10 @@ struct SearchView: View {
         .presentationDetents([.large])
         .onAppear { assigning = initialAssign }
         .task {
-            await model.loadBook(from: env.roads,
-                                 at: env.location.currentCoordinate,
-                                 fallback: env.settings.place(for: .home)?.coordinate)
+            await model.load(store: env.searchIndexes, roads: env.roads,
+                             car: env.location.currentCoordinate, mapCenter: mapCenter,
+                             fallback: env.settings.place(for: .home)?.coordinate,
+                             personal: personalPoints, online: env.network.isOnline)
             // Плитка сразу — только после своей книги заведений и точки: до неё
             // выбор ушёл бы в поиск Apple без региона, то есть по миру.
             if let initialCategory, model.category == nil {
@@ -334,11 +87,6 @@ struct SearchView: View {
         .fullScreenCover(item: $pickSlot, onDismiss: finishMapPick) { slot in
             PlacePickerMap(slot: slot, start: .init(for: slot, env: env),
                            onSaved: { pickedOnMap = true })
-        }
-        .alert("Не удалось открыть адрес", isPresented: $resolveFailed) {
-            Button("Понятно", role: .cancel) { }
-        } message: {
-            Text("Проверьте связь и попробуйте ещё раз.")
         }
     }
 
@@ -484,18 +232,6 @@ struct SearchView: View {
             }
         }
         .listRowBackground(Theme.surface)
-    }
-
-    /// Заведения по запросу («Лукойл», «заправка») — своя карта, без сети.
-    @ViewBuilder private var placesFoundSection: some View {
-        if !model.places.isEmpty, assigning == nil {
-            Section {
-                ForEach(model.places) { venueRow($0) }
-            } header: {
-                Text("Места · без сети")
-            }
-            .listRowBackground(Theme.surface)
-        }
     }
 
     private func venueRow(_ venue: Venue) -> some View {
@@ -671,25 +407,6 @@ struct SearchView: View {
 
     // MARK: - Свои адреса
 
-    /// Отдельной секцией и ВЫШЕ сетевых результатов.
-    ///
-    /// Не вперемешку: свои адреса появляются мгновенно, сетевые — через
-    /// полсекунды, и список, в который они досыпаются, прыгает под пальцем.
-    /// Отдельный заголовок ещё и честен: он говорит, что этот кусок работает
-    /// без сети, а тот — нет.
-    @ViewBuilder private var mineSection: some View {
-        if !model.mine.isEmpty {
-            Section {
-                ForEach(model.mine) { address in
-                    mineRow(address)
-                }
-            } header: {
-                Text("Из своей карты · без сети")
-            }
-            .listRowBackground(Theme.surface)
-        }
-    }
-
     /// Название в языке приложения: в OSM 72 % улиц Ташкента записаны
     /// латиницей («Alisher Navoiy ko'chasi»), а человек искал «Навои».
     private func title(_ address: Address) -> String {
@@ -718,7 +435,7 @@ struct SearchView: View {
                             .font(.rounded(15, .semibold))
                             .foregroundStyle(Theme.textPrimary)
                             .lineLimit(2)
-                        if let caption = model.caption(id: address.id, kind: nil, point: address.point) {
+                        if let caption = model.caption(id: address.id, kind: nil, address: address, point: address.point) {
                             Text(caption)
                                 .font(.rounded(12))
                                 .foregroundStyle(Theme.textSecondary)
@@ -747,15 +464,33 @@ struct SearchView: View {
 
     // MARK: - Результаты поиска
 
+    /// Один список: свои адреса и места по одному счёту, Apple — следом
+    /// (свои появляются сразу, Apple досыпается снизу и не двигает верх).
     @ViewBuilder private var resultsSection: some View {
-        if !model.results.isEmpty {
+        let rows = model.rows
+        if let kind = model.own.category, model.category == nil, assigning == nil, !model.query.isEmpty {
             Section {
-                ForEach(model.results, id: \.self) { result in
-                    resultRow(result)
+                categoryRow(kind)
+            }
+            .listRowBackground(Theme.surface)
+        }
+        if !rows.isEmpty {
+            Section {
+                ForEach(rows) { row in
+                    switch row {
+                    case .address(let address): mineRow(address)
+                    case .venue(let venue):
+                        if assigning == nil { venueRow(venue) }
+                    case .apple(let item): resultRow(item)
+                    }
+                }
+            } header: {
+                if let swapped = model.own.layoutQuery {
+                    Text(String(format: String(localized: "Показаны результаты для «%@»"), swapped))
                 }
             }
             .listRowBackground(Theme.surface)
-        } else if !model.query.isEmpty, model.answered, model.mine.isEmpty, model.places.isEmpty {
+        } else if !model.query.isEmpty, model.answered, model.own.category == nil {
             // Пустой список без единого слова читается как зависшее
             // приложение: человек ждёт результата, которого уже не будет.
             Section {
@@ -780,30 +515,60 @@ struct SearchView: View {
         }
     }
 
-    private func resultRow(_ result: MKLocalSearchCompletion) -> some View {
+    /// «Автосервисы рядом» — вид места отдельной строкой (7.8): начало слова
+    /// вида больше не подменяет ответы по имени.
+    private func categoryRow(_ kind: Venue.Kind) -> some View {
+        Button {
+            model.query = ""
+            model.pick(kind, route: env.route.selected.map { ($0.points, env.route.progressAlong) })
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: kind.symbol)
+                    .font(.rounded(13, .semibold))
+                    .foregroundStyle(Theme.accent)
+                    .frame(width: 24)
+                Text(String(format: String(localized: "%@ рядом"), kind.title))
+                    .font(.rounded(15, .semibold))
+                    .foregroundStyle(Theme.textPrimary)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.rounded(12, .semibold))
+                    .foregroundStyle(Theme.textTertiary)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func resultRow(_ item: AppleSearchItem) -> some View {
         HStack(spacing: 10) {
             Button {
-                Task {
-                    guard let coordinate = await model.resolveOnce(result) else {
-                        if !model.isResolving { resolveFailed = true }
-                        return
-                    }
-                    if let slot = assigning {
-                        assign(slot, coordinate: coordinate, title: result.title)
-                    } else {
-                        onSelect?(coordinate, result.title)
-                        dismiss()
-                    }
+                if let slot = assigning {
+                    assign(slot, coordinate: item.point, title: item.title)
+                } else {
+                    onSelect?(item.point, item.title)
+                    dismiss()
                 }
             } label: {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(result.title)
-                        .font(.rounded(15, .semibold))
-                        .foregroundStyle(Theme.textPrimary)
-                    if !result.subtitle.isEmpty {
-                        Text(result.subtitle)
-                            .font(.rounded(12))
-                            .foregroundStyle(Theme.textSecondary)
+                HStack(spacing: 10) {
+                    Image(systemName: "mappin.circle")
+                        .font(.rounded(13, .semibold))
+                        .foregroundStyle(Theme.textSecondary)
+                        .frame(width: 24)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(item.title)
+                            .font(.rounded(15, .semibold))
+                            .foregroundStyle(Theme.textPrimary)
+                            .lineLimit(2)
+                        let parts = [item.subtitle.isEmpty ? nil : item.subtitle,
+                                     model.distance(to: item.point).map { Formatting.distance($0) }]
+                            .compactMap { $0 }
+                        if !parts.isEmpty {
+                            Text(parts.joined(separator: " · "))
+                                .font(.rounded(12))
+                                .foregroundStyle(Theme.textSecondary)
+                                .lineLimit(2)
+                        }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -812,14 +577,8 @@ struct SearchView: View {
             if let onRoute, assigning == nil {
                 // Построить маршрут прямо из поиска — самый короткий путь к цели.
                 Button {
-                    Task {
-                        if let coordinate = await model.resolveOnce(result) {
-                            onRoute(coordinate, result.title)
-                            dismiss()
-                        } else if !model.isResolving {
-                            resolveFailed = true
-                        }
-                    }
+                    onRoute(item.point, item.title)
+                    dismiss()
                 } label: {
                     Image(systemName: "arrow.triangle.turn.up.right.circle.fill")
                         .font(.rounded(24))
@@ -830,6 +589,18 @@ struct SearchView: View {
                 .accessibilityLabel(Text("Маршрут сюда"))
             }
         }
+    }
+
+    /// «Мои места» и недавние цели — «своё» в счёте поиска (7.9).
+    private var personalPoints: [SearchRank.Personal] {
+        let now = Date.now
+        let places = PlaceSlot.allCases.compactMap { env.settings.place(for: $0) }
+            .map { SearchRank.Personal(coordinate: $0.coordinate, weight: 1) }
+        let recents = env.settings.recentPlaces.map {
+            SearchRank.Personal(coordinate: $0.coordinate,
+                                weight: SearchRank.recentWeight(visitedAt: $0.visitedAt, now: now))
+        }
+        return places + recents
     }
 
     // MARK: - Назначение места

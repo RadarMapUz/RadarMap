@@ -77,6 +77,8 @@ final class AppEnvironment {
     /// адресов и заведений для поиска. Пока тайлы не приехали — индекс
     /// лимитов (`roads.vehicleNetwork`).
     let roads = RoadNetworkService()
+    /// Индекс своего поиска клетки — один на сессию, а не на открытие листа.
+    let searchIndexes = SearchIndexStore()
     /// Профиль дороги дом↔работа по участкам и журнал поездок для «дороги».
     let commuteProfiles = CommuteProfileStore()
     /// Призрак дороги на работу на ходу (этап 8).
@@ -486,6 +488,12 @@ final class AppEnvironment {
         netScheduler.modeChanged()
         if active {
             prepareStartLinkKey()
+            // Индекс своего поиска — заранее и с низким приоритетом: на
+            // телефоне сборка дольше секунды, и первое открытие листа без
+            // прогрева показывало бы пустой свой список.
+            searchIndexes.prewarm(roads: roads) { [weak self] in
+                self?.location.currentCoordinate ?? self?.settings.place(for: .home)?.coordinate
+            }
             // Автоэконом: заряд мог упасть, пока экран был погашен (12.3).
             thermal.refreshBattery()
             // Ожидание склейки у близких могло выйти, пока приложение спало.

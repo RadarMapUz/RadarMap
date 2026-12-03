@@ -1365,11 +1365,18 @@ final class RouteService {
         let rerouteLimit = variant.isOffline ? AppConfig.offlineRouteRerouteMeters
                                              : AppConfig.rerouteDeviationMeters
         let driftLimit = variant.isOffline ? nil : RerouteGate.driftLimit(accuracy: accuracy)
+        // Критерий Вальда (М6) — только маршрут по сети: у маршрута без сети
+        // прямые подъезды через кварталы, и боковое отклонение там не мера.
+        let motion = variant.isOffline ? nil : OffRouteSPRT.Motion(
+            accuracy: accuracy.map(LocationGates.accuracyOrPoorest), speedKmh: speedKmh,
+            courseError: RerouteGate.courseError(course: course,
+                                                 routeCourse: Self.segmentCourse(variant.points, at: segmentHint)))
         let confirmed = rerouteGate.observe(
             deviation: deviation, limit: rerouteLimit, drift: driftLimit,
             heading: variant.isOffline ? nil : Self.routeHeading(along: along, segment: segmentHint,
                                                                  pts: variant.points,
-                                                                 course: course, speedKmh: speedKmh))
+                                                                 course: course, speedKmh: speedKmh),
+            motion: motion)
         // Ушли с новой линии сразу после перестроения — пауза до следующего
         // растёт (3.8); три минуты на линии — снова обычная.
         rerouteLoop.note(onLine: deviation <= (driftLimit ?? rerouteLimit), confirmedOff: confirmed, now: now)
@@ -1395,6 +1402,10 @@ final class RouteService {
         // переживает отказы: сдаёмся после `myRoadRerouteMaxFailures` (3.7).
         let ownPlan = via == nil ? ownReroutePlan(from: coordinate, course: course) : nil
         if via == nil, myRoadSticky, ownPlan == nil { noteOwnRerouteFailure("от линии далеко или точек не осталось") }
+        // Возврат на прежнюю линию — соперник нового пути (М6). Со своей дорогой
+        // и с остановкой — без него: там линию уже выбрал водитель.
+        let rejoin = via == nil && ownPlan == nil
+            ? Self.rejoinVia(along: along, pts: variant.points, cum: selectedCumulative) : nil
         Log.route.notice("перестроение: съезд \(Int(deviation), privacy: .public) м, пауза \(Int(self.rerouteLoop.pause), privacy: .public) с, своей дорогой \(ownPlan != nil, privacy: .public)")
         Task {
             defer {
@@ -1402,29 +1413,45 @@ final class RouteService {
                 isRerouting = false
             }
             // Перестраиваем без альтернатив — быстрее, и в движении выбор не нужен.
-            let built: [BuiltVariant]
+            var built: [BuiltVariant]?
             let heading = course >= 0 ? course : nil
+            // Возврат строится одновременно с новым путём: перестроение не ждёт лишний круг.
+            async let back = returnRoute(via: rejoin, from: coordinate, to: destination, heading: heading)
             let own = await rerouteMyRoad(ownPlan, from: coordinate, to: destination, heading: heading)
             if ownPlan != nil, own == nil { noteOwnRerouteFailure("сервер отказал или вышла петля") }
-            do {
-                // Курс — чтобы новый маршрут шёл туда, куда машина едет, а не
-                // начинался с разворота за спиной (см. rerouteBearingRangeDegrees).
-                if let own {
-                    built = [own]
-                } else {
+            var failure: Error?
+            if let own {
+                built = [own]
+            } else {
+                do {
+                    // Курс — чтобы новый маршрут шёл туда, куда машина едет, а не
+                    // начинался с разворота за спиной (см. rerouteBearingRangeDegrees).
                     built = try await calculate(from: coordinate, via: via, to: destination, alternatives: false,
                                                 heading: heading)
+                } catch {
+                    failure = error
                 }
-            } catch {
+            }
+            let backRoute = await back
+            var returned = false
+            if let backRoute, own == nil,
+               built?.first.map({ $0.offline || !RerouteGate.switchesLine(newTime: $0.travelTime,
+                                                                         backTime: backRoute.travelTime) }) ?? true {
+                Log.route.notice("перестроение: возврат на прежнюю линию \(Int(backRoute.travelTime), privacy: .public) с, новый путь \(built?.first.map { "\(Int($0.travelTime)) с" } ?? "не построен", privacy: .public) — остаёмся на старой")
+                built = [backRoute]
+                returned = true
+            }
+            guard let built else {
                 rerouteGate.noteFailure()
                 RouteLineLog.note("маршрут", "перестроение не удалось")
-                Log.route.error("перестроение маршрута не удалось (\(self.rerouteGate.failures, privacy: .public)-й раз): \(error.localizedDescription, privacy: .public) — остаёмся на старой линии")
+                Log.route.error("перестроение маршрута не удалось (\(self.rerouteGate.failures, privacy: .public)-й раз): \(failure?.localizedDescription ?? "—", privacy: .public) — остаёмся на старой линии")
                 return
             }
             guard gen == generation else { return }   // маршрут успели сбросить/заменить
             rerouteGate.noteSuccess()
             let previous: AnyObject? = polyline
-            RouteLineLog.note("маршрут", own == nil ? "перестроено движком" : "перестроено своей дорогой")
+            RouteLineLog.note("маршрут", returned ? "возврат на прежнюю линию"
+                                                  : own == nil ? "перестроено движком" : "перестроено своей дорогой")
             myRoadInUse = own == nil ? nil : ownPlan
             if own != nil { myRoadSticky = true }
             quietPrevious = previous
@@ -1443,6 +1470,35 @@ final class RouteService {
     /// пройденные — никогда не «следующий», и голос до них не доходит.
     nonisolated static func firstStepAhead(_ steps: [RouteStep], along: CLLocationDistance) -> Int? {
         steps.firstIndex { $0.distanceAlong > along + AppConfig.maneuverAheadSlackMeters }
+    }
+
+    /// Точка возврата на прежнюю линию (М6): `rerouteRejoinAheadMeters` по ней
+    /// впереди проекции, с курсом линии — OSRM подъедет к ней попутно. Остаток
+    /// линии за точкой короче того же — nil: у цели сравнивать нечего.
+    nonisolated static func rejoinVia(along: CLLocationDistance, pts: [MKMapPoint],
+                                      cum: [CLLocationDistance]) -> MyRoad.Via? {
+        let ahead = AppConfig.rerouteRejoinAheadMeters
+        guard let total = cum.last, along + 2 * ahead <= total,
+              let found = pointAndCourse(along: along + ahead, pts: pts, cum: cum) else { return nil }
+        let bearing = (Int(found.course.rounded()) % 360 + 360) % 360
+        return MyRoad.Via(latitude: found.coordinate.latitude, longitude: found.coordinate.longitude,
+                          bearing: bearing, along: along + ahead)
+    }
+
+    /// Маршрут «вернуться на прежнюю линию и ехать ею»: через точку `via`
+    /// проездом (`waypoints` без неё), тем же своим сервером. nil — точки нет
+    /// или сервер отказал (причина — в журнал): тогда новый путь без сравнения.
+    private func returnRoute(via: MyRoad.Via?, from source: CLLocationCoordinate2D,
+                             to destination: CLLocationCoordinate2D,
+                             heading: CLLocationDirection?) async -> BuiltVariant? {
+        guard let via, isRoutingEnabled else { return nil }
+        do {
+            return try await osrmRoute(from: source, via: nil, to: destination, alternatives: false,
+                                       heading: heading, pass: [via]).first
+        } catch {
+            Log.route.notice("возврат на прежнюю линию не построен: \(error.localizedDescription, privacy: .public)")
+            return nil
+        }
     }
 
     /// Где машина на линии, принятой посреди пути (3.6): полный перебор, а не

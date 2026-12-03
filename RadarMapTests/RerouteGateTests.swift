@@ -94,7 +94,8 @@ final class RerouteGateTests: XCTestCase {
                        "четвёртый фикс подряд дальше \(AppConfig.rerouteDriftMeters) м")
     }
 
-    /// Дублёр проспекта (15–40 м от оси) и шум — не съезд, сколько ни едь.
+    /// Правило сноса само дублёр проспекта (15–40 м от оси) и шум не трогает;
+    /// на ходу дублёр видит критерий Вальда (OffRouteSPRTTests.testServiceRoadAtSpeedIsSeen).
     func testServiceRoadAndNoiseDoNotRebuild() {
         var gate = RerouteGate()
         XCTAssertEqual(runDrift(&gate, Array(repeating: 40, count: 60)), [])

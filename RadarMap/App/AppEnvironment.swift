@@ -832,6 +832,7 @@ final class AppEnvironment {
         roadWeather.isOnline = { [weak network] in network?.isOnline ?? false }
         weatherToday.allowedByConfig = { [weak config] in config?.current.isWeatherTodayEnabled ?? true }
         weatherToday.isOnline = { [weak network] in network?.isOnline ?? false }
+        weatherToday.onHazardChanged = { [weak self] in self?.refreshWidgetSnapshot() }
         // «Обычно по водителям» — под теми же выключателями, что пробки.
         typicalTraffic.isAllowed = { [weak traffic] in traffic?.isShown ?? false }
         typicalTraffic.isOnline = { [weak network] in network?.isOnline ?? false }
@@ -2008,7 +2009,7 @@ final class AppEnvironment {
                 weekMovingDuration: 18 * 60,
                 lastTripDistance: 12_400,
                 lastTripAt: Date().addingTimeInterval(-4 * 3600), updatedAt: Date())
-        default:   // full — богатая неделя
+        default:   // full — богатая неделя; weather — она же с гололёдом (3.7)
             return SharedDefaults.Snapshot(
                 weekStart: start, weekDistance: 128_400, weekTrips: 9, weekRating: 67,
                 weekFineRisk: 2_200_000,
@@ -2018,7 +2019,13 @@ final class AppEnvironment {
                 usualWeekDistance: 115_000, monthDistance: 486_000,
                 lifetimeDistance: 12_400_000, weekMovingDuration: 4.5 * 3600,
                 lastTripDistance: 25_400,
-                lastTripAt: Date().addingTimeInterval(-3600), updatedAt: Date())
+                lastTripAt: Date().addingTimeInterval(-3600), updatedAt: Date(),
+                weather: args[index + 1] == "weather"
+                    ? .init(symbol: WeatherToday.symbol(.ice),
+                            line: String(localized: "Гололёд") + " "
+                                + String(format: String(localized: "до %@"), Formatting.clock(Date().addingTimeInterval(3 * 3600))),
+                            cold: true, until: Date().addingTimeInterval(3 * 3600))
+                    : nil)
         }
     }
     #endif
@@ -2139,7 +2146,8 @@ final class AppEnvironment {
             weekMovingDuration: week.movingDuration,
             weekCommuteDistance: commuteMeters,
             lastTripDistance: trip.history.first?.distanceMeters ?? 0,
-            lastTripAt: trip.history.first?.startedAt
+            lastTripAt: trip.history.first?.startedAt,
+            weather: widgetWeather(now: now)
         )
         // Сравниваем с тем, что виджет уже видит: перезагрузка без новых цифр
         // тратит дневной бюджет WidgetKit (см. WidgetWeek.needsRefresh).
@@ -2148,5 +2156,14 @@ final class AppEnvironment {
         // «Дорогу» перезагружает её собственная ветка, и только при новых числах.
         WidgetCenter.shared.reloadTimelines(ofKind: "RadarStatsWidget")
         WidgetCenter.shared.reloadTimelines(ofKind: "RadarWeekWidget")
+    }
+
+    /// Главное явление погоды для виджета — готовыми значком и строкой.
+    private func widgetWeather(now: Date) -> SharedDefaults.Snapshot.Weather? {
+        guard let window = weatherToday.liveHazard else { return nil }
+        return SharedDefaults.Snapshot.Weather(
+            symbol: WeatherToday.symbol(window.hazard),
+            line: window.widgetLine(now: now, generated: weatherToday.generated ?? now),
+            cold: WeatherToday.tone(window.hazard) == .cold, until: window.to)
     }
 }

@@ -156,6 +156,15 @@ final class WeatherTodayTests: XCTestCase {
         }
     }
 
+    /// Строка виджета (3.7): имя явления и время, у края прогноза — одно имя.
+    func testWidgetLine() {
+        let until = Formatting.clock(now.addingTimeInterval(3 * 3600))
+        XCTAssertEqual(window(.ice).widgetLine(now: now, generated: now),
+                       String(localized: "Гололёд") + " " + String(format: String(localized: "до %@"), until))
+        XCTAssertEqual(window(.ice, to: 23.5 * 3600).widgetLine(now: now, generated: now), String(localized: "Гололёд"))
+        for hazard in W.Hazard.allCases { XCTAssertFalse(window(hazard).name.isEmpty, "\(hazard)") }
+    }
+
     func testOfficialIsSignedBySource() {
         let detail = window(.fog, official: true).detail(now: now, generated: now)
         XCTAssertTrue(detail.hasPrefix(String(localized: "Узгидромет")))

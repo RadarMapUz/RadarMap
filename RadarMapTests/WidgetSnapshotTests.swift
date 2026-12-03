@@ -244,6 +244,68 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertTrue(WidgetWeek.needsRefresh(previous: old, next: snapshot(km: 43, updated: nil)))
     }
 
+    // MARK: - Явление погоды (план 03.12, 3.7)
+
+    private func ice(until: Date) -> SharedDefaults.Snapshot.Weather {
+        .init(symbol: "thermometer.snowflake", line: "Гололёд до 10:00", cold: true, until: until)
+    }
+
+    /// Явление появилось, сменилось или ушло — перезагрузка; то же явление — нет.
+    func testWeatherChangeReloadsTheWidget() {
+        var old = snapshot(km: 42, updated: now.addingTimeInterval(-60))
+        var next = snapshot(km: 42, updated: nil)
+        next.weather = ice(until: now.addingTimeInterval(3600))
+        XCTAssertTrue(WidgetWeek.needsRefresh(previous: old, next: next), "явление появилось")
+        old.weather = next.weather
+        XCTAssertFalse(WidgetWeek.needsRefresh(previous: old, next: next), "то же явление")
+        next.weather?.line = "Гололёд до 11:00"
+        XCTAssertTrue(WidgetWeek.needsRefresh(previous: old, next: next), "явление сменилось")
+        next.weather = nil
+        XCTAssertTrue(WidgetWeek.needsRefresh(previous: old, next: next), "явление ушло")
+    }
+
+    /// Кончившееся явление виджет не показывает и просыпается к его концу.
+    func testEndedWeatherIsNotShown() {
+        var s = snapshot(km: 42, updated: now)
+        s.weather = ice(until: now.addingTimeInterval(3600))
+        XCTAssertEqual(WidgetWeek.weather(s, now: now), s.weather)
+        XCTAssertNil(WidgetWeek.weather(s, now: now.addingTimeInterval(3600)))
+        XCTAssertEqual(WidgetWeek.nextRefresh(after: now, weather: s.weather, calendar: calendar),
+                       now.addingTimeInterval(3660))
+        XCTAssertEqual(WidgetWeek.nextRefresh(after: now, weather: nil, calendar: calendar),
+                       WidgetWeek.nextRefresh(after: now, calendar: calendar))
+        // Явление до завтра — просыпается, как обычно, в начале суток.
+        s.weather = ice(until: now.addingTimeInterval(3 * 86400))
+        XCTAssertEqual(WidgetWeek.nextRefresh(after: now, weather: s.weather, calendar: calendar),
+                       WidgetWeek.nextRefresh(after: now, calendar: calendar))
+    }
+
+    /// Явление не меняет ни одно из четырёх состояний виджета.
+    func testWeatherDoesNotChangeTheState() {
+        for var s in [SharedDefaults.Snapshot(), snapshot(km: 42, updated: now), SharedDefaults.Snapshot(hasAccess: false)] {
+            let state = WidgetWeek.state(s)
+            s.weather = ice(until: now.addingTimeInterval(3600))
+            XCTAssertEqual(WidgetWeek.state(s), state)
+        }
+        var noAccess = SharedDefaults.Snapshot(hasAccess: false)
+        noAccess.weather = ice(until: now.addingTimeInterval(3600))
+        XCTAssertNil(WidgetWeek.weather(noAccess, now: now))
+    }
+
+    /// Снимок старой сборки (полей явления нет или не все) читается без явления.
+    func testOldSnapshotReadsWithoutWeather() throws {
+        let name = "test.widget.weather.\(UUID().uuidString)"
+        let store = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { store.removePersistentDomain(forName: name) }
+        XCTAssertNil(SharedDefaults.readWeather(store))
+        store.set("thermometer.snowflake", forKey: SharedDefaults.Keys.weatherSymbol)
+        XCTAssertNil(SharedDefaults.readWeather(store), "без строки и конца — нет явления")
+        store.set("Гололёд до 10:00", forKey: SharedDefaults.Keys.weatherLine)
+        store.set(now, forKey: SharedDefaults.Keys.weatherUntil)
+        store.set(true, forKey: SharedDefaults.Keys.weatherCold)
+        XCTAssertEqual(SharedDefaults.readWeather(store), ice(until: now))
+    }
+
     /// Снимка ещё не было (или нет доступа к группе) — пишем.
     func testMissingPreviousSnapshotReloads() {
         XCTAssertTrue(WidgetWeek.needsRefresh(previous: snapshot(km: 0, updated: nil),

@@ -57,6 +57,10 @@ enum SharedDefaults {
         static let lastTripDistance = "widget.lastTripDistance"
         static let lastTripAt = "widget.lastTripAt"
         static let updatedAt = "widget.updatedAt"
+        static let weatherSymbol = "widget.weatherSymbol"
+        static let weatherLine = "widget.weatherLine"
+        static let weatherCold = "widget.weatherCold"
+        static let weatherUntil = "widget.weatherUntil"
     }
 
     /// nonisolated: снимок сравнивает чистый WidgetWeek.needsRefresh.
@@ -108,6 +112,21 @@ enum SharedDefaults {
         /// не показывать нули: «вы не ездили» и «мне не дали данные» — разные
         /// вещи с разными действиями пользователя.
         var hasAccess = true
+        /// Главное явление погоды (план 03.12, 3.7); nil — явления нет или
+        /// снимок старой сборки.
+        var weather: Weather?
+
+        /// Готовые значок, строка и тон: виджет их только рисует.
+        nonisolated struct Weather: Equatable {
+            /// SF Symbol явления (WeatherToday.symbol).
+            var symbol: String
+            /// «Гололёд до 10:00» — на языке приложения.
+            var line: String
+            /// Холод (гололёд, снег, мороз) — голубой, остальное — янтарь.
+            var cold: Bool
+            /// Конец явления: после него строку не показывают.
+            var until: Date
+        }
     }
 
     static func write(_ snapshot: Snapshot) {
@@ -133,6 +152,10 @@ enum SharedDefaults {
         store.set(snapshot.weekMovingDuration, forKey: Keys.weekMovingDuration)
         store.set(snapshot.lastTripDistance, forKey: Keys.lastTripDistance)
         store.set(snapshot.lastTripAt, forKey: Keys.lastTripAt)
+        store.set(snapshot.weather?.symbol, forKey: Keys.weatherSymbol)
+        store.set(snapshot.weather?.line, forKey: Keys.weatherLine)
+        store.set(snapshot.weather?.cold, forKey: Keys.weatherCold)
+        store.set(snapshot.weather?.until, forKey: Keys.weatherUntil)
         store.set(Date(), forKey: Keys.updatedAt)
     }
 
@@ -164,8 +187,17 @@ enum SharedDefaults {
             weekCommuteDistance: store.double(forKey: Keys.weekCommuteDistance),
             lastTripDistance: store.double(forKey: Keys.lastTripDistance),
             lastTripAt: store.object(forKey: Keys.lastTripAt) as? Date,
-            updatedAt: store.object(forKey: Keys.updatedAt) as? Date
+            updatedAt: store.object(forKey: Keys.updatedAt) as? Date,
+            weather: readWeather(store)
         )
+    }
+
+    /// Явление — только целиком: без любого из полей (старый снимок) его нет.
+    static func readWeather(_ store: UserDefaults) -> Snapshot.Weather? {
+        guard let symbol = store.string(forKey: Keys.weatherSymbol), !symbol.isEmpty,
+              let line = store.string(forKey: Keys.weatherLine), !line.isEmpty,
+              let until = store.object(forKey: Keys.weatherUntil) as? Date else { return nil }
+        return Snapshot.Weather(symbol: symbol, line: line, cold: store.bool(forKey: Keys.weatherCold), until: until)
     }
 }
 
@@ -221,10 +253,25 @@ nonisolated enum WidgetWeek {
         return tomorrow.addingTimeInterval(60)
     }
 
+    /// То же, но и к концу явления погоды, если оно раньше: «до 10:00» в полдень — неправда.
+    static func nextRefresh(after now: Date, weather: SharedDefaults.Snapshot.Weather?,
+                            calendar: Calendar = .current) -> Date {
+        let day = nextRefresh(after: now, calendar: calendar)
+        guard let until = weather?.until, until > now else { return day }
+        return min(day, until.addingTimeInterval(60))
+    }
+
+    /// Явление погоды, если оно ещё не кончилось (3.7).
+    static func weather(_ snapshot: SharedDefaults.Snapshot, now: Date) -> SharedDefaults.Snapshot.Weather? {
+        guard snapshot.hasAccess, let weather = snapshot.weather, weather.until > now else { return nil }
+        return weather
+    }
+
     /// Перезаписать ли снимок и перезагрузить виджет. Только когда цифры
     /// другие: у WidgetKit дневной бюджет, и, выбранный впустую, он кончался
     /// ровно к концу поездки (аудит 11.10). Сутки без поездок снимок не
     /// портят: поездки пишутся сами, а смену дня виджет замечает сам.
+    /// Смена явления погоды (3.7) — тоже новые цифры: она входит в сравнение снимков.
     static func needsRefresh(previous: SharedDefaults.Snapshot, next: SharedDefaults.Snapshot) -> Bool {
         guard previous.hasAccess, previous.updatedAt != nil else { return true }
         var old = previous, new = next

@@ -3032,6 +3032,51 @@ nonisolated enum AppConfig {
     static let carPlayMovingListLimit = 12
     /// Сколько ближайших показывает плитка категории («АЗС»).
     static let searchCategoryLimit = 8
+    /// Веса счёта кандидата (план 03.12, 7.9; SearchRank). Совпадение
+    /// главнее всего: точное (1) против начала (0,9) — разница 1 балл, а
+    /// близость даёт меньше (0,9) — дальняя точная улица не уступает
+    /// ближнему случайному началу слова, но среди равных решает расстояние.
+    static let searchWeightMatch = 10.0
+    /// Поле: основное имя > другое > бренд > старое (1; 0,75; 0,5; 0,3).
+    static let searchWeightField = 2.0
+    static let searchWeightProximity = 0.9
+    /// Тип строки: метро/ориентир > улица > дом > прочее.
+    static let searchWeightType = 1.0
+    /// «Мои места» и недавние цели рядом с ответом.
+    static let searchWeightOwn = 3.0
+    /// За каждое слово имени, которого нет в запросе (не больше четырёх):
+    /// «Чорсу» — станция, а не «Oqtepa Lavash - Chorsu 2».
+    static let searchWeightExtraWord = 0.6
+    /// Слово вида в запросе («метро», «мкр», «улица») — запись этого вида.
+    static let searchWeightHint = 4.0
+    /// Необязательное слово запроса («проспект») есть и в имени.
+    static let searchWeightOptionalWord = 0.5
+    /// d₀ близости exp(−d/d₀): в городе и вне его.
+    static let searchProximityCityMeters = 5_000.0
+    static let searchProximityOutsideMeters = 30_000.0
+    /// «Город» для d₀ — клетка 0,02° (~2 км), где столько домов с адресом.
+    static let searchUrbanCellDegrees = 0.02
+    static let searchUrbanCellHouses = 30
+    /// Недавняя цель теряет половину веса за столько дней.
+    static let searchOwnHalfLifeDays = 30.0
+    /// Ответ ближе этого к своему месту — «своё».
+    static let searchOwnRadiusMeters = 150.0
+    /// Порог Джаро–Винклера для слов из 3–5 букв (после приведения):
+    /// «чрсу» — «Чорсу» (0,95), «темр» — «Temur» (0,95), «хамза» — «Хамса» (0,91).
+    static let searchShortWordJaroWinkler = 0.88
+    /// Вид места по НАЧАЛУ слова — с этого числа букв (после приведения):
+    /// на трёх «сер» забирало Сергели в автосервисы, «пар» Паркент — в парковки.
+    static let searchKindPrefixLetters = 4
+    /// Свой ответ и ответ Apple — одно место: ближе и с похожим именем.
+    static let searchDuplicateMeters = 50.0
+    static let searchDuplicateNameSimilarity = 0.8
+    /// Apple на телефоне — после паузы ввода и не дольше потолка, как в машине:
+    /// свои ответы готовы сразу, сеть не должна их задерживать.
+    static let searchAppleDebounceSeconds = 0.25
+    static let searchAppleTimeoutSeconds = 3.0
+    /// Строк в одном списке и сколько из них свои оставляют Apple.
+    static let searchListLimit = 20
+    static let searchAppleSlots = 6
 
     // MARK: - Мои места: выбор точки на карте
 

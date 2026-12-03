@@ -94,7 +94,7 @@ nonisolated struct Venue: Sendable, Equatable, Identifiable {
             case .metro:       return ["метро", "metro", "metrosi", "м", "станция", "stansiya", "stantsiya",
                                        "bekat", "bekati", "station", "subway"]
             case .place:       return ["город", "shahar", "shahri", "шахар", "район", "rayon", "tuman", "махалля", "mahalla", "mahallasi", "mfy", "мфй",
-                                       "квартал", "kvartal", "massiv", "массив", "mavze", "mavzesi",
+                                       "квартал", "kvartal", "massiv", "массив", "mavze", "mavzesi", "микрорайон", "mikrorayon",
                                        "посёлок", "поселок", "кишлак", "qishloq"]
             }
         }
@@ -201,20 +201,25 @@ nonisolated struct VenueBook: Sendable {
     }
 
     /// Вид, если запрос — слово вида («заправка», «мойка»).
+    static func kind(for query: String) -> Venue.Kind? { kindMatch(for: query)?.kind }
+
+    /// Вид по запросу и целым ли словом.
     ///
     /// Сначала точное слово во ВСЕХ видах, потом начало слова: «СТО» —
     /// автосервис, хотя оно же начало «стоянки», и первый по порядку вид
-    /// (парковка) забирал его. Бренды («Корзинка») в слова вида не входят:
-    /// их ищут по имени, а не списком всех супермаркетов.
-    static func kind(for query: String) -> Venue.Kind? {
+    /// (парковка) забирал его. Начало — с четырёх букв (план 03.12, 7.8):
+    /// «сер» — это Сергели, а не автосервисы, «пар» — Паркент, а не парковки.
+    /// Бренды («Корзинка») в слова вида не входят: их ищут по имени.
+    static func kindMatch(for query: String) -> (kind: Venue.Kind, whole: Bool)? {
         let folded = AddressBook.fold(query)
         guard folded.count >= 3 else { return nil }
         if let exact = foldedKindWords.first(where: { $0.words.contains(folded) }) {
-            return exact.kind
+            return (exact.kind, true)
         }
+        guard folded.count >= AppConfig.searchKindPrefixLetters else { return nil }
         return foldedKindWords.first { entry in
             entry.kind.matchesPrefix && entry.words.contains { $0.hasPrefix(folded) }
-        }?.kind
+        }.map { ($0.kind, false) }
     }
 
     /// Слова видов, уже приведённые: раньше каждая буква запроса заново

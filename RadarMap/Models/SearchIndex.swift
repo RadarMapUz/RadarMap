@@ -17,8 +17,10 @@
 //    совпадение (триграммы + Дамерау–Левенштейн, порог по длине слова);
 //  — слова вида («метро», «bekati», «азс», «махалля») — подсказка, а не
 //    часть имени; слова типа улицы («улица», «ko'chasi», «пр.») не обязательны;
-//  — ранжирование: точное > начало > старое имя > нечёткое, затем вид,
-//    затем расстояние от машины.
+//  — ранжирование — один счёт (SearchRank, 7.9): совпадение, поле имени,
+//    близость, тип строки, своё, лишние слова; одна выдача мест и улиц;
+//  — разбор строки до приведения — SearchQuery: сокращения, номера,
+//    раскладка второй гипотезой (7.5–7.6).
 //
 //  Индекс строится один раз на клетку (`make`, @concurrent), запрос —
 //  миллисекунды на файле Ташкента (бюджет — PerformanceBudgetTests).
@@ -30,22 +32,29 @@ import Foundation
 
 nonisolated struct SearchIndex: Sendable {
 
-    /// Насколько хорошо совпало. Порядок — порядок выдачи.
-    enum Tier: Int, Sendable, Comparable {
-        case exact, prefix, oldName, fuzzy
-        static func < (lhs: Self, rhs: Self) -> Bool { lhs.rawValue < rhs.rawValue }
+    /// Строка выдачи: дом или улица — или место.
+    enum Row: Sendable {
+        case address(Address)
+        case venue(Venue)
     }
 
-    /// Ответ экрану поиска: две секции, как раньше, но уже упорядоченные.
+    /// Ответ экрану поиска: одна выдача по счёту (`rows`); `addresses` и
+    /// `venues` — те же строки по видам, в том же порядке.
     struct Answer: Sendable {
         var addresses: [Address] = []
         var venues: [Venue] = []
         /// id строки (Address.id / Venue.id) → старое имя, по которому она
         /// нашлась: подпись «бывш. Хамза».
         var formerNames: [String: String] = [:]
-        /// Лучший ответ — место (метро, махалля, заведение), а не улица:
-        /// секцию мест показать первой.
+        /// Первая строка выдачи — место (метро, махалля, заведение), а не улица.
         var venuesFirst = true
+        var rows: [Row] = []
+        /// Запрос — слово вида или его начало: строка «<Вид> рядом» отдельно.
+        var category: Venue.Kind?
+        /// Нашлось по запросу в другой раскладке («ghjcgtrn» — «проспект»).
+        var layoutQuery: String?
+        /// Есть ответ не по догадке (точное, начало, старое имя).
+        var strong = false
 
         static let empty = Answer()
     }
@@ -90,6 +99,8 @@ nonisolated struct SearchIndex: Sendable {
     private let housesByKey: [[Int32]]
     /// Дом (индекс в `addresses`) → его улица.
     private let houseStreet: [Int32]
+    /// Клетки с городской плотностью домов: d₀ близости 5 км, иначе 30.
+    private let urbanCells: Set<Int64>
 
     // MARK: - Сборка
 
@@ -163,6 +174,9 @@ nonisolated struct SearchIndex: Sendable {
         self.houseKeys = keyed.map(\.0)
         self.housesByKey = keyed.map(\.1)
         self.houseStreet = houseStreet
+        var perCell: [Int64: Int] = [:]
+        for address in book?.addresses ?? [] { perCell[Self.urbanKey(address.point), default: 0] += 1 }
+        self.urbanCells = Set(perCell.filter { $0.value >= AppConfig.searchUrbanCellHouses }.keys)
 
         self.names = names
         self.tokens = tokens
@@ -227,7 +241,7 @@ nonisolated struct SearchIndex: Sendable {
     static let streetWords: Set<String> = AddressBook.noise
         .subtracting(softWords)
         .union(["ulitsasi", "avenue", "prospekt", "prospekti", "shassesi", "berk", "atish",
-                "tor", "kuchasi", "proezd"].map { fold($0) })
+                "tor", "kuchasi", "proezd", "bulvar", "bulvari"].map { fold($0) })
 
     /// Слова, которые обычно ничего не сужают («Ташкент», «шахри») — но если
     /// кроме них в запросе нет ничего, ищем по ним: «Тошкент шахри» — это
@@ -263,24 +277,25 @@ nonisolated struct SearchIndex: Sendable {
 
     /// `splitHouse: false` — число остаётся словом имени: «Юнусабад 11» для
     /// мест — это квартал «Юнусабад-11», а не дом 11.
-    private static func parse(_ text: String, splitHouse: Bool = true) -> Query {
+    private static func parse(_ parsed: SearchQuery.Parsed, text: String, splitHouse: Bool = true) -> Query {
         var query = Query()
-        let (streetPart, house) = splitHouse ? AddressBook.splitHouse(text) : (text, nil)
-        query.house = house
-        query.typing = house == nil && !(text.last?.isWhitespace ?? true)
+        query.house = splitHouse ? parsed.house : nil
+        query.typing = parsed.typing
         query.initials = text.range(of: #"(^|[\s.])\p{L}\."#, options: .regularExpression) != nil
         var soft: [String] = []
-        for word in words(streetPart) {
-            if let kind = kindWords[word] {
-                query.kinds.insert(kind)
-                query.optional.append(word)
-            } else if streetWords.contains(word) {
-                query.wantsStreet = true
-                query.optional.append(word)
-            } else if softWords.contains(word) {
-                soft.append(word)
-            } else {
-                query.required.append(word)
+        for raw in splitHouse ? parsed.words : parsed.all {
+            for word in words(raw) {
+                if let kind = kindWords[word] {
+                    query.kinds.insert(kind)
+                    query.optional.append(word)
+                } else if streetWords.contains(word) {
+                    query.wantsStreet = true
+                    query.optional.append(word)
+                } else if softWords.contains(word) {
+                    soft.append(word)
+                } else {
+                    query.required.append(word)
+                }
             }
         }
         if query.required.isEmpty {
@@ -291,25 +306,47 @@ nonisolated struct SearchIndex: Sendable {
         return query
     }
 
-    /// Найти улицы, дома и места по строке, как её набрали.
-    func search(_ text: String, near: CLLocationCoordinate2D?,
+    /// Найти улицы, дома и места по строке, как её набрали. `near` — точка
+    /// отсчёта близости (машина или центр сдвинутой карты), `personal` —
+    /// свои места и недавние цели.
+    func search(_ text: String, near: CLLocationCoordinate2D?, personal: [SearchRank.Personal] = [],
                 streetLimit: Int = 12, venueLimit: Int = 8) -> Answer {
+        let first = answer(text, near: near, personal: personal, streetLimit: streetLimit, venueLimit: venueLimit)
+        // Вторая гипотеза — другая раскладка, только если первая ничего
+        // надёжного не дала: «ghjcgtrn yfdjb» — это «проспект навои».
+        guard !first.strong, let swapped = SearchQuery.layoutSwapped(text) else { return first }
+        var second = answer(swapped, near: near, personal: personal, streetLimit: streetLimit, venueLimit: venueLimit)
+        guard second.strong else { return first }
+        second.layoutQuery = swapped
+        return second
+    }
+
+    /// Поиск вне главного потока (правило 11): запрос идёт на каждую букву.
+    @concurrent static func find(_ index: SearchIndex, _ text: String, near: CLLocationCoordinate2D?,
+                                 personal: [SearchRank.Personal]) async -> Answer {
+        index.search(text, near: near, personal: personal)
+    }
+
+    private func answer(_ text: String, near: CLLocationCoordinate2D?, personal: [SearchRank.Personal],
+                        streetLimit: Int, venueLimit: Int) -> Answer {
         guard Self.fold(text).count >= 2 else { return .empty }
         var answer = Answer()
-
-        // Запрос — слово вида целиком («азс», «метро»): ближайшие этого вида,
-        // как и раньше; улицы при этом ищутся по имени своим чередом.
-        if let kind = VenueBook.kind(for: text), let venueBook {
-            answer.venues = venueBook.nearest(kind, to: near, limit: venueLimit)
-        }
-
-        let query = Self.parse(text)
+        let category = VenueBook.kindMatch(for: text)
+        let parsed = SearchQuery.parse(text)
+        let query = Self.parse(parsed, text: text)
         // Места — с числом как словом имени: номер дома бывает только у улицы.
         // Инициал с точкой («K.G‘») — тоже только улицы: «k» и «g» началом
         // слова — это полгорода мест, и они вставали первыми.
-        var placeQuery = query.house == nil ? query : Self.parse(text, splitHouse: false)
+        var placeQuery = query.house == nil ? query : Self.parse(parsed, text: text, splitHouse: false)
         placeQuery.initials = false
         guard !query.required.isEmpty || !placeQuery.required.isEmpty else {
+            // Запрос — слово вида целиком («азс», «метро»): ближайшие этого вида.
+            if let category, category.whole, let venueBook {
+                answer.venues = venueBook.nearest(category.kind, to: near, limit: venueLimit)
+                answer.rows = answer.venues.map(Row.venue)
+                answer.category = category.kind
+                answer.strong = !answer.venues.isEmpty
+            }
             answer.venuesFirst = true
             return answer
         }
@@ -324,17 +361,20 @@ nonisolated struct SearchIndex: Sendable {
         for (doc, candidate) in placeDocs where Int(doc) >= streetCount {
             venues.append((Int(doc) - streetCount, candidate))
         }
-        // Есть хоть один не нечёткий ответ — нечёткие не показываем: «лукойл»
+        // Есть хоть один ответ не по догадке — догадки не показываем: «лукойл»
         // нашёл АЗС, и девять улиц «Suhayl ko'chasi» под ней — шум, который
         // ещё и сдвигает ответы Apple вниз.
-        let precise = !answer.venues.isEmpty
-            || streets.contains { $0.1.tier != .fuzzy } || venues.contains { $0.1.tier != .fuzzy }
-        if precise {
-            streets.removeAll { $0.1.tier == .fuzzy }
-            venues.removeAll { $0.1.tier == .fuzzy }
+        let strong = streets.contains { !$0.1.weak } || venues.contains { !$0.1.weak }
+        if strong {
+            streets.removeAll { $0.1.weak }
+            venues.removeAll { $0.1.weak }
         }
-        return finish(answer, streets: streets, venues: venues, query: query, near: near,
-                      streetLimit: streetLimit, venueLimit: venueLimit)
+        answer.strong = strong
+        // Категория не перехватывает имя (7.8): целое слово вида — всегда
+        // отдельной строкой, начало слова — только если имени не нашлось.
+        if let category, category.whole || !strong { answer.category = category.kind }
+        return finish(answer, streets: streets, venues: venues, query: query, placeQuery: placeQuery,
+                      near: near, personal: personal, streetLimit: streetLimit, venueLimit: venueLimit)
     }
 
     /// Документы, где есть все обязательные слова запроса, с лучшим совпадением.
@@ -365,9 +405,9 @@ nonisolated struct SearchIndex: Sendable {
 
     private func intersect(_ query: Query) -> [Int32: Candidate] {
         guard !query.required.isEmpty else { return [:] }
-        // Совпадения каждого обязательного слова: имя → качество (0 — слово
-        // целиком, 1 — начало или окончание, 2+ — нечёткое с d правками).
-        var perWord: [[Int32: UInt8]] = []
+        // Совпадения каждого обязательного слова: имя → сила (1 — слово
+        // целиком, 0,9 — начало или окончание, меньше — догадка).
+        var perWord: [[Int32: Float]] = []
         for (position, word) in query.required.enumerated() {
             let last = position == query.required.count - 1 && query.typing
             let found = matches(word, typing: last, initial: query.initials)
@@ -383,96 +423,95 @@ nonisolated struct SearchIndex: Sendable {
         // Пересечение — от самого узкого слова.
         let order = perWord.indices.sorted { perWord[$0].count < perWord[$1].count }
         var best: [Int32: Candidate] = [:]
-        for (nameID, firstQuality) in perWord[order[0]] {
-            var worst = firstQuality
-            var fuzzy = firstQuality >= 2
+        for (nameID, first) in perWord[order[0]] {
+            var sum = first
+            var weakest = first
             var all = true
             for index in order.dropFirst() {
-                guard let quality = perWord[index][nameID] else { all = false; break }
-                worst = max(worst, quality)
-                fuzzy = fuzzy || quality >= 2
+                guard let strength = perWord[index][nameID] else { all = false; break }
+                sum += strength
+                weakest = min(weakest, strength)
             }
             guard all else { continue }
             let name = names[Int(nameID)]
-            let tier: Tier
-            if fuzzy { tier = .fuzzy }
-            else if name.old { tier = .oldName }
-            else if worst == 0, query.required.count >= name.core { tier = .exact }
-            else { tier = .prefix }
-            let extra = optionalNames.reduce(0) { $0 + ($1.contains(nameID) ? 1 : 0) }
+            let weak = weakest < Self.strongMatch
+            let optional = optionalNames.reduce(0) { $0 + ($1.contains(nameID) ? 1 : 0) }
+            let field: SearchRank.Field = name.old ? .old : (name.primary ? .primary : .alias)
+            let score = SearchRank.text(match: Double(sum) / Double(perWord.count), field: field,
+                                        extraWords: name.core - query.required.count, optionalWords: optional)
             // «бывш.» — только когда нашлось именно по старому имени, а не
-            // нечётко рядом с ним: иначе подпись выдаёт догадку за объяснение.
-            let candidate = Candidate(tier: tier, extra: extra, primary: name.primary,
-                                      former: tier == .oldName ? name.text : nil)
+            // догадкой рядом с ним: иначе подпись выдаёт догадку за объяснение.
+            let candidate = Candidate(score: score, weak: weak, former: name.old && !weak ? name.text : nil)
             if let current = best[name.doc], !candidate.better(than: current) { continue }
             best[name.doc] = candidate
         }
         return best
     }
 
+    /// Сила совпадения слова, с которой ответ — не догадка (начало слова).
+    private static let strongMatch: Float = 0.9
+
     private struct Candidate {
-        let tier: Tier
-        /// Сколько необязательных слов запроса («метро», «улица») тоже есть в имени.
-        let extra: Int
-        let primary: Bool
+        /// Текстовая часть счёта (SearchRank.text).
+        let score: Double
+        /// Хоть одно слово совпало догадкой (нечётко или серединой слова).
+        let weak: Bool
         let former: String?
 
         func better(than other: Candidate) -> Bool {
-            if tier != other.tier { return tier < other.tier }
-            if extra != other.extra { return extra > other.extra }
-            return primary && !other.primary
+            if weak != other.weak { return !weak }
+            return score > other.score
         }
     }
 
     // MARK: - Выдача
 
-    private func finish(_ start: Answer, streets: [(Int, Candidate)], venues: [(Int, Candidate)],
-                        query: Query, near: CLLocationCoordinate2D?,
-                        streetLimit: Int, venueLimit: Int) -> Answer {
-        var answer = start
-        // Подсказка вида: 0 — запись того вида, о котором просили («метро»,
-        // «улица»), 1 — другого. Без подсказки все равны.
-        func venuePenalty(_ kind: Venue.Kind) -> Int {
-            if !query.kinds.isEmpty { return query.kinds.contains(kind) ? 0 : 1 }
-            return query.wantsStreet ? 1 : 0
+    private struct Scored<Item> {
+        let item: Item
+        let score: Double
+        let distance: Double
+        let order: Int
+
+        static func less(_ left: Self, _ right: Self) -> Bool {
+            if left.score != right.score { return left.score > right.score }
+            if left.distance != right.distance { return left.distance < right.distance }
+            return left.order < right.order
         }
-        let streetPenalty = query.wantsStreet ? 0 : (query.kinds.isEmpty ? 0 : 1)
-        var bestVenue: (Int, Int)?
+    }
+
+    private func finish(_ start: Answer, streets: [(Int, Candidate)], venues: [(Int, Candidate)],
+                        query: Query, placeQuery: Query, near: CLLocationCoordinate2D?,
+                        personal: [SearchRank.Personal], streetLimit: Int, venueLimit: Int) -> Answer {
+        var answer = start
+        let urban = near.map(isUrban) ?? true
+        func place(_ point: CLLocationCoordinate2D, type: SearchRank.RowType, hinted: Bool) -> (Double, Double) {
+            let distance = near.map { Self.distance($0, point) }
+            return (SearchRank.place(distance: distance, urban: urban, type: type,
+                                     own: SearchRank.own(point, personal), hinted: hinted), distance ?? 0)
+        }
 
         // Места.
+        var venueRows: [(Venue, Double)] = []
         if let venueBook, !venues.isEmpty {
-            let rows = venues.map { index, candidate in
+            let rows = venues.map { index, candidate -> Scored<(Int, Candidate)> in
                 let venue = venueBook.venues[index]
-                return VenueRow(venue: index, hint: venuePenalty(venue.kind), candidate: candidate,
-                                rank: Self.kindRank(venue.kind),
-                                distance: near.map { Self.distance($0, venue.point) } ?? 0)
+                let (extra, distance) = place(venue.point, type: .venue(venue.kind),
+                                              hinted: placeQuery.kinds.contains(venue.kind))
+                return Scored(item: (index, candidate), score: candidate.score + extra, distance: distance, order: index)
             }
-            var ranked = Ranked(rows) { left, right in
-                if left.hint != right.hint { return left.hint < right.hint }
-                if left.candidate.tier != right.candidate.tier { return left.candidate.tier < right.candidate.tier }
-                if left.candidate.extra != right.candidate.extra { return left.candidate.extra > right.candidate.extra }
-                if left.candidate.primary != right.candidate.primary { return left.candidate.primary }
-                if left.rank != right.rank { return left.rank < right.rank }
-                if left.distance != right.distance { return left.distance < right.distance }
-                let leftName = venueBook.venues[left.venue].name, rightName = venueBook.venues[right.venue].name
-                if leftName != rightName { return leftName < rightName }
-                return left.venue < right.venue
-            }
-            var seen = Set(answer.venues.map(\.id))
-            while answer.venues.count < venueLimit || bestVenue == nil, let row = ranked.next() {
-                if bestVenue == nil { bestVenue = (row.hint, row.candidate.tier.rawValue) }
-                guard answer.venues.count < venueLimit else { break }
-                let venue = venueBook.venues[row.venue]
+            var ranked = Ranked(rows, by: Scored.less)
+            var seen = Set<String>()
+            while venueRows.count < venueLimit, let row = ranked.next() {
+                let venue = venueBook.venues[row.item.0]
                 guard seen.insert(venue.id).inserted else { continue }
-                answer.venues.append(venue)
-                if let former = row.candidate.former { answer.formerNames[venue.id] = former }
+                venueRows.append((venue, row.score))
+                if let former = row.item.1.former { answer.formerNames[venue.id] = former }
             }
         }
 
         // Улицы и дома.
-        var bestStreet: (Int, Int)?
+        var addressRows: [(Address, Double)] = []
         if let book, !streets.isEmpty {
-            let streetHint = streetPenalty
             if let house = query.house {
                 // Сначала точный номер (он всегда выше начала номера) — из
                 // индекса номеров, без перебора домов каждой улицы; начало
@@ -484,117 +523,98 @@ nonisolated struct SearchIndex: Sendable {
                 let key = Array(house.utf8)
                 let keys = houseKeyRange(key)
                 let exactKey = keys.first.flatMap { houseKeys[$0] == key ? $0 : nil }
-                func row(_ address: Int32) -> HouseRow? {
+                func row(_ address: Int32, penalty: Double) -> Scored<(Int, Candidate)>? {
                     let slot = position[Int(houseStreet[Int(address)])]
                     guard slot >= 0 else { return nil }
-                    return HouseRow(address: Int(address), candidate: streets[Int(slot)].1,
-                                    distance: near.map { Self.distance($0, book.addresses[Int(address)].point) } ?? 0)
+                    let candidate = streets[Int(slot)].1
+                    let (extra, distance) = place(book.addresses[Int(address)].point, type: .house,
+                                                  hinted: query.wantsStreet)
+                    return Scored(item: (Int(address), candidate), score: candidate.score + extra - penalty,
+                                  distance: distance, order: Int(address))
                 }
-                func show(_ rows: [HouseRow]) {
-                    var ranked = Ranked(rows) { left, right in
-                        if left.candidate.tier != right.candidate.tier { return left.candidate.tier < right.candidate.tier }
-                        if left.distance != right.distance { return left.distance < right.distance }
-                        return left.address < right.address
-                    }
-                    while answer.addresses.count < streetLimit || bestStreet == nil, let row = ranked.next() {
-                        if bestStreet == nil { bestStreet = (streetHint, row.candidate.tier.rawValue) }
-                        guard answer.addresses.count < streetLimit else { break }
-                        let address = book.addresses[row.address]
+                func show(_ rows: [Scored<(Int, Candidate)>]) {
+                    var ranked = Ranked(rows, by: Scored.less)
+                    while addressRows.count < streetLimit, let row = ranked.next() {
+                        let address = book.addresses[row.item.0]
                         // Один адрес — одна строка (точка и контур дома в OSM).
-                        let twin = answer.addresses.contains { other in
+                        let twin = addressRows.contains { other, _ in
                             other.street == address.street && other.house == address.house
                                 && Self.distance(other.point, address.point) < AppConfig.addressDuplicateMeters
                         }
                         if twin { continue }
-                        answer.addresses.append(address)
-                        if let former = row.candidate.former { answer.formerNames[address.id] = former }
+                        addressRows.append((address, row.score))
+                        if let former = row.item.1.former { answer.formerNames[address.id] = former }
                     }
                 }
-                if let exactKey { show(housesByKey[exactKey].compactMap(row)) }
-                if answer.addresses.count < streetLimit {
+                // Начало номера — как начало слова: на десятую совпадения ниже точного.
+                let prefixPenalty = AppConfig.searchWeightMatch * Double(1 - Self.strongMatch)
+                if let exactKey { show(housesByKey[exactKey].compactMap { row($0, penalty: 0) }) }
+                if addressRows.count < streetLimit {
                     let longer = keys.filter { $0 != exactKey }
                     let indexed = longer.reduce(0) { $0 + housesByKey[$1].count }
                     let scanned = streets.reduce(0) { $0 + book.streets[$1.0].houses.count }
-                    var rows: [HouseRow] = []
+                    var rows: [Scored<(Int, Candidate)>] = []
                     // Дешевле из двух: дома с таким началом номера по всему
                     // файлу или все дома подошедших улиц.
                     if indexed <= scanned {
-                        for slot in longer { rows += housesByKey[slot].compactMap(row) }
+                        for slot in longer { rows += housesByKey[slot].compactMap { row($0, penalty: prefixPenalty) } }
                     } else {
-                        for (index, candidate) in streets {
+                        for (index, _) in streets {
                             let street = book.streets[index]
                             for (offset, houseKey) in street.houseKeys.enumerated()
                             where houseKey.utf8.count > key.count && houseKey.utf8.starts(with: key) {
-                                let address = street.houses.lowerBound + offset
-                                rows.append(HouseRow(address: address, candidate: candidate,
-                                                     distance: near.map { Self.distance($0, book.addresses[address].point) } ?? 0))
+                                if let scored = row(Int32(street.houses.lowerBound + offset), penalty: prefixPenalty) {
+                                    rows.append(scored)
+                                }
                             }
                         }
                     }
                     show(rows)
                 }
             } else {
-                var rows: [StreetRow] = []
+                var rows: [Scored<(Int, Int, Candidate)>] = []
                 rows.reserveCapacity(streets.count)
                 for (index, candidate) in streets {
                     let street = book.streets[index]
                     guard !street.houses.isEmpty else { continue }
                     var pick = street.houses.lowerBound + street.houses.count / 2
-                    var pickDistance = 0.0
                     if let near {
-                        pickDistance = .infinity
+                        var pickDistance = Double.infinity
                         for house in street.houses {
                             let distance = Self.distance(near, book.addresses[house].point)
                             if distance < pickDistance { pick = house; pickDistance = distance }
                         }
                     }
-                    rows.append(StreetRow(street: index, pick: pick, candidate: candidate, distance: pickDistance))
+                    let (extra, distance) = place(book.addresses[pick].point, type: .street, hinted: query.wantsStreet)
+                    rows.append(Scored(item: (index, pick, candidate), score: candidate.score + extra,
+                                       distance: distance, order: index))
                 }
-                var ranked = Ranked(rows) { left, right in
-                    if left.candidate.tier != right.candidate.tier { return left.candidate.tier < right.candidate.tier }
-                    if left.candidate.extra != right.candidate.extra { return left.candidate.extra > right.candidate.extra }
-                    if left.candidate.primary != right.candidate.primary { return left.candidate.primary }
-                    if left.distance != right.distance { return left.distance < right.distance }
-                    return left.street < right.street
-                }
-                while answer.addresses.count < streetLimit || bestStreet == nil, let row = ranked.next() {
-                    if bestStreet == nil { bestStreet = (streetHint, row.candidate.tier.rawValue) }
-                    guard answer.addresses.count < streetLimit else { break }
-                    let address = Address(street: book.streets[row.street].name, house: "",
-                                          point: book.addresses[row.pick].point)
-                    answer.addresses.append(address)
-                    if let former = row.candidate.former { answer.formerNames[address.id] = former }
+                var ranked = Ranked(rows, by: Scored.less)
+                while addressRows.count < streetLimit, let row = ranked.next() {
+                    let address = Address(street: book.streets[row.item.0].name, house: "",
+                                          point: book.addresses[row.item.1].point)
+                    addressRows.append((address, row.score))
+                    if let former = row.item.2.former { answer.formerNames[address.id] = former }
                 }
             }
         }
 
-        switch (bestVenue, bestStreet) {
-        case let (venue?, street?): answer.venuesFirst = venue <= street
-        case (nil, _?): answer.venuesFirst = !answer.venues.isEmpty && answer.addresses.isEmpty
-        default: answer.venuesFirst = true
+        // Одна выдача: слияние двух упорядоченных списков по счёту — порядок
+        // внутри каждого (точный номер выше начала номера) сохраняется.
+        var a = 0, v = 0
+        while a < addressRows.count || v < venueRows.count {
+            let takeVenue = a == addressRows.count
+                || (v < venueRows.count && venueRows[v].1 >= addressRows[a].1)
+            if takeVenue {
+                answer.rows.append(.venue(venueRows[v].0)); v += 1
+            } else {
+                answer.rows.append(.address(addressRows[a].0)); a += 1
+            }
         }
+        answer.addresses = addressRows.map(\.0)
+        answer.venues = venueRows.map(\.0)
+        if case .address? = answer.rows.first { answer.venuesFirst = false } else { answer.venuesFirst = true }
         return answer
-    }
-
-    private struct VenueRow {
-        let venue: Int
-        let hint: Int
-        let candidate: Candidate
-        let rank: Int
-        let distance: Double
-    }
-
-    private struct StreetRow {
-        let street: Int
-        let pick: Int
-        let candidate: Candidate
-        let distance: Double
-    }
-
-    private struct HouseRow {
-        let address: Int
-        let candidate: Candidate
-        let distance: Double
     }
 
     /// Строки по порядку `less` без полной сортировки: в ответ идут 8–12
@@ -658,14 +678,17 @@ nonisolated struct SearchIndex: Sendable {
         return low..<end
     }
 
-    /// При равном совпадении: станция и район выше кафе с тем же словом в
-    /// имени — «Чорсу» это прежде всего метро и место, а не лаваш «Чорсу 2».
-    private static func kindRank(_ kind: Venue.Kind) -> Int {
-        switch kind {
-        case .metro: return 0
-        case .place: return 1
-        default:     return 2
-        }
+    private static func urbanKey(_ point: CLLocationCoordinate2D) -> Int64 {
+        let step = AppConfig.searchUrbanCellDegrees
+        return Int64(floor(point.latitude / step)) << 32 | Int64(Int32(truncatingIfNeeded: Int(floor(point.longitude / step))))
+            & 0xFFFF_FFFF
+    }
+
+    /// Точка отсчёта в городе: рядом с ней клетка, плотно застроенная
+    /// домами. Файла адресов нет — считаем городом (d₀ меньше — честнее).
+    private func isUrban(_ point: CLLocationCoordinate2D) -> Bool {
+        guard book != nil else { return true }
+        return urbanCells.contains(Self.urbanKey(point))
     }
 
     private static func distance(_ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D) -> Double {
@@ -674,33 +697,35 @@ nonisolated struct SearchIndex: Sendable {
 
     // MARK: - Совпадения слова
 
-    /// Имена, где есть слово запроса: целиком (0), началом или без русского
-    /// окончания (1), нечётко (2 + число правок).
-    private func matches(_ word: String, typing: Bool, initial: Bool = false) -> [Int32: UInt8] {
-        var out: [Int32: UInt8] = [:]
-        func mark(_ token: Int32, _ quality: UInt8) {
+    /// Имена, где есть слово запроса, и сила совпадения: целиком (1), началом
+    /// или без русского окончания (0,9), догадкой — нечётко (до 0,85) или
+    /// серединой слова (0,6).
+    private func matches(_ word: String, typing: Bool, initial: Bool = false) -> [Int32: Float] {
+        var out: [Int32: Float] = [:]
+        func mark(_ token: Int32, _ strength: Float) {
             // Обязательное слово не бывает словом типа улицы: «ka» — не
             // «ko'chasi», иначе «ka 1» — это все улицы города (ревью 03.11).
-            if quality > 0, streetToken[Int(token)] { return }
+            if strength < 1, streetToken[Int(token)] { return }
             for name in postings[Int(token)] {
-                if let known = out[name], known <= quality { continue }
-                out[name] = quality
+                if let known = out[name], known >= strength { continue }
+                out[name] = strength
             }
         }
         let bytes = Array(word.utf8)
-        if let exact = tokenIDs[word] { mark(exact, 0) }
+        if let exact = tokenIDs[word] { mark(exact, 1) }
         // Начало слова — с двух букв: одна буква — это полгорода. Кроме
         // инициала с точкой («K.G‘…») и числа.
         if bytes.count >= 2 || word.first?.isNumber == true || initial {
             for token in prefixRange(bytes) where tokens[Int(token)].count != bytes.count {
-                mark(token, 1)
+                mark(token, Self.strongMatch)
             }
         }
         // «Амира», «Навои», «Улугбека» — русский падеж: слово без окончания.
         if bytes.count >= 5, let last = bytes.last, Self.endings.contains(last) {
             let stem = String(decoding: bytes.dropLast(), as: UTF8.self)
-            if let token = tokenIDs[stem] { mark(token, 1) }
+            if let token = tokenIDs[stem] { mark(token, Self.strongMatch) }
         }
+        guard word.first?.isNumber != true else { return out }
         let edits = Self.maxEdits(bytes.count)
         if edits > 0 {
             for token in fuzzyCandidates(bytes, edits: edits, typing: typing) {
@@ -709,8 +734,26 @@ nonisolated struct SearchIndex: Sendable {
                 if typing, distance > 0 {
                     distance = min(distance, Self.prefixOSA(bytes, target, limit: edits))
                 }
-                if distance > 0, distance <= edits { mark(token, UInt8(1 + distance)) }
+                if distance > 0, distance <= edits {
+                    mark(token, min(0.85, 1 - Float(distance) / Float(bytes.count)))
+                }
             }
+        } else if bytes.count >= 3 {
+            // Короткое слово (7.7): Джаро–Винклер вместо «0 или 1 правка».
+            let threshold = AppConfig.searchShortWordJaroWinkler
+            for token in fuzzyCandidates(bytes, edits: 2, typing: typing) {
+                let target = tokens[Int(token)]
+                guard target != bytes else { continue }
+                var similarity = SearchRank.jaroWinkler(bytes, target)
+                if typing, target.count > bytes.count {
+                    similarity = max(similarity, SearchRank.jaroWinkler(bytes, Array(target.prefix(bytes.count))))
+                }
+                if similarity >= threshold { mark(token, min(0.85, Float(similarity) - 0.1)) }
+            }
+        }
+        // Середина слова (7.7): «абад» в «Юнусабад» — с трёх букв, весом ниже догадки.
+        if bytes.count >= 3 {
+            for token in substringCandidates(bytes) { mark(token, 0.6) }
         }
         return out
     }
@@ -719,14 +762,11 @@ nonisolated struct SearchIndex: Sendable {
     /// у «Навои» она своя, и «Навои 12» находило «Ново-Ульяновскую».
     private static let endings: Set<UInt8> = [UInt8(ascii: "a"), UInt8(ascii: "u"), UInt8(ascii: "e")]
 
-    /// Порог правок по длине слова: до трёх букв — только точно (иначе «уч»
-    /// находит пол-алфавита), 4–5 — одна правка, длиннее — две.
+    /// Порог правок по длине слова: короче шести букв правки не считаем —
+    /// там Джаро–Винклер (7.7; раньше «уч» находило пол-алфавита, а «темр»
+    /// с одной правкой — то через раз), длиннее — две.
     static func maxEdits(_ length: Int) -> Int {
-        switch length {
-        case ..<4: return 0
-        case 4...5: return 1
-        default: return 2
-        }
+        length < 6 ? 0 : 2
     }
 
     private func prefixTokens(_ word: String) -> Set<Int32> {
@@ -762,6 +802,24 @@ nonisolated struct SearchIndex: Sendable {
             let length = tokens[Int(token)].count
             if typing { return length + edits >= word.count ? token : nil }
             return abs(length - word.count) <= edits ? token : nil
+        }
+    }
+
+    /// Слова, где запрос стоит в середине (не началом): по самой редкой
+    /// внутренней триграмме, затем проверка подстроки.
+    private func substringCandidates(_ word: [UInt8]) -> [Int32] {
+        let inner = Self.trigrams(of: word).dropFirst()
+        guard let rarest = inner.min(by: { (trigrams[$0]?.count ?? 0) < (trigrams[$1]?.count ?? 0) }),
+              let list = trigrams[rarest] else { return [] }
+        return list.filter { token in
+            let target = tokens[Int(token)]
+            guard target.count > word.count else { return false }
+            var start = 1
+            while start + word.count <= target.count {
+                if target[start..<start + word.count].elementsEqual(word) { return true }
+                start += 1
+            }
+            return false
         }
     }
 

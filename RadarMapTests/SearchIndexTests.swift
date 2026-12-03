@@ -3,8 +3,9 @@
 //  RadarMapTests
 //
 //  Свой поиск по всем именам (40G): «метро хамза» находит «Новзу», имена на
-//  трёх письменностях равны, опечатка находит, порядок — точное > начало >
-//  старое имя > нечёткое; новые поля клетки необязательны для старых файлов.
+//  трёх письменностях равны, опечатка находит, порядок — один счёт (точное >
+//  начало > старое имя > догадка при прочих равных); новые поля клетки
+//  необязательны для старых файлов.
 //
 
 import CoreLocation
@@ -321,12 +322,103 @@ final class SearchIndexTests: XCTestCase {
                              "начало короче запроса не считается: «новза» — не «Навои»")
     }
 
-    func testShortWordsAreNeverFuzzy() {
-        XCTAssertEqual(SearchIndex.maxEdits(3), 0)
-        XCTAssertEqual(SearchIndex.maxEdits(5), 1)
+    func testShortWordsUseJaroWinklerInsteadOfEdits() {
+        // 7.7: короче шести букв правки не считаем — «0 или 1 правка» то
+        // пропускала «чрсу», то находила пол-алфавита; там Джаро–Винклер.
+        XCTAssertEqual(SearchIndex.maxEdits(5), 0)
         XCTAssertEqual(SearchIndex.maxEdits(9), 2)
-        let venues = VenueBook(venues: [Venue(kind: .food, name: "Уч", point: near)])
-        XCTAssertTrue(SearchIndex(book: nil, venues: venues).search("ук", near: near).venues.isEmpty)
+        let venues = VenueBook(venues: [Venue(kind: .food, name: "Уч", point: near),
+                                        Venue(kind: .metro, name: "Чорсу", point: near)])
+        let index = SearchIndex(book: nil, venues: venues)
+        XCTAssertTrue(index.search("ук", near: near).venues.isEmpty, "две буквы — только точно")
+        XCTAssertEqual(index.search("чрсу", near: near).venues.first?.name, "Чорсу")
+        XCTAssertEqual(index.search("чорс", near: near).venues.first?.name, "Чорсу")
+    }
+
+    func testMiddleOfAWordIsAWeakMatch() {
+        let venues = VenueBook(venues: [Venue(kind: .place, name: "Юнусабад", point: near),
+                                        Venue(kind: .place, name: "Абад", point: near)])
+        let index = SearchIndex(book: nil, venues: venues)
+        XCTAssertEqual(index.search("нусаб", near: near).venues.map(\.name), ["Юнусабад"], "середина слова — находит")
+        XCTAssertEqual(index.search("абад", near: near).venues.map(\.name), ["Абад"], "есть точное — середина не нужна")
+    }
+
+    // MARK: - Категория (7.8)
+
+    func testKindPrefixNeverHijacksAName() {
+        let venues = VenueBook(venues: [Venue(kind: .place, name: "Сергели", point: near),
+                                        Venue(kind: .carRepair, name: "Avto Servis", point: near),
+                                        Venue(kind: .parking, name: "", point: near),
+                                        Venue(kind: .fuel, name: "Lukoil", point: near)])
+        let streets = AddressBook(addresses: [Address(street: "Parkent ko'chasi", house: "1", point: near)])
+        let index = SearchIndex(book: streets, venues: venues)
+        for query in ["сер", "серг", "Сергели"] {
+            let answer = index.search(query, near: near)
+            guard case .venue(let venue)? = answer.rows.first else { return XCTFail(query) }
+            XCTAssertEqual(venue.name, "Сергели", query)
+            XCTAssertNil(answer.category, "имя нашлось — автосервисы не предлагаем: \(query)")
+        }
+        let parkent = index.search("парк", near: near)
+        XCTAssertEqual(parkent.addresses.first?.street, "Parkent ko'chasi")
+        XCTAssertNil(parkent.category)
+        XCTAssertTrue(parkent.venues.isEmpty, "парковки не подменяют ответ")
+        // Начало слова вида без имени — отдельная строка, ответов не заменяет.
+        let typing = index.search("автосерв", near: near)
+        XCTAssertEqual(typing.category, .carRepair)
+        // Целое слово вида — строка и ближайшие этого вида.
+        let fuel = index.search("азс", near: near)
+        XCTAssertEqual(fuel.category, .fuel)
+        XCTAssertEqual(fuel.venues.map(\.name), ["Lukoil"])
+    }
+
+    // MARK: - Разбор запроса (7.5–7.6)
+
+    func testAbbreviationsNumbersAndLayout() {
+        let venues = VenueBook(venues: [Venue(kind: .place, name: "Ц-13", point: near),
+                                        Venue(kind: .place, name: "Юнусабад", point: near),
+                                        Venue(kind: .metro, name: "Юнусабад", point: near)])
+        let streets = AddressBook(addresses: [
+            Address(street: "Alisher Navoiy ko'chasi", house: "12А", point: near),
+            Address(street: "Tsitrus ko'chasi", house: "13", point: near),
+        ], names: ["Alisher Navoiy ko'chasi": (["проспект Навои"], [])])
+        let index = SearchIndex(book: streets, venues: venues)
+        func first(_ query: String) -> String? {
+            switch index.search(query, near: near).rows.first {
+            case .address(let address)?: return address.title
+            case .venue(let venue)?: return "\(venue.kind.rawValue):\(venue.name)"
+            case nil: return nil
+            }
+        }
+        XCTAssertEqual(first("просп Навои"), "Alisher Navoiy ko'chasi")
+        XCTAssertEqual(first("пр-т Навои"), "Alisher Navoiy ko'chasi")
+        XCTAssertEqual(first("12а Навои"), "Alisher Navoiy ko'chasi, 12А", "номер не обязан стоять последним")
+        XCTAssertEqual(first("Ц13"), "15:Ц-13", "квартал по имени и номеру выше дома 13 на «Ц…»")
+        XCTAssertEqual(first("C-13"), "15:Ц-13")
+        XCTAssertEqual(first("мкр Юнусабад"), "15:Юнусабад", "«мкр» — местность, а не станция")
+        let layout = index.search("ghjcgtrn Yfdjb", near: near)
+        XCTAssertEqual(layout.addresses.first?.street, "Alisher Navoiy ko'chasi")
+        XCTAssertEqual(layout.layoutQuery, "проспект навои")
+    }
+
+    // MARK: - Один счёт (7.9)
+
+    func testOneListOrderedByOneScore() {
+        // Улица, которая так и называется, выше кафе с этим словом в имени;
+        // своё место рядом поднимает свою строку.
+        let far = CLLocationCoordinate2D(latitude: 41.36, longitude: 69.35)
+        let venues = VenueBook(venues: [Venue(kind: .food, name: "Bobur Kafe", point: near)])
+        let streets = AddressBook(addresses: [Address(street: "Bobur ko'chasi", house: "1", point: far),
+                                              Address(street: "Bobur Mirzo ko'chasi", house: "1", point: near)])
+        let index = SearchIndex(book: streets, venues: venues)
+        let plain = index.search("бобур", near: near)
+        guard case .address(let top)? = plain.rows.first else { return XCTFail("улица — первой") }
+        XCTAssertEqual(top.street, "Bobur ko'chasi", "точное имя дальше, но выше лишних слов рядом")
+        XCTAssertFalse(plain.venuesFirst)
+        XCTAssertEqual(plain.rows.count, 3)
+        let mine = index.search("бобур", near: near,
+                                personal: [SearchRank.Personal(coordinate: near, weight: 1)])
+        guard case .address(let own)? = mine.rows.first else { return XCTFail("своё — первым") }
+        XCTAssertEqual(own.street, "Bobur Mirzo ko'chasi", "«Мои места» рядом поднимают строку")
     }
 
     func testMetroAndPlaceWordsAreWholeWordsOnly() {
@@ -334,7 +426,11 @@ final class SearchIndexTests: XCTestCase {
         XCTAssertNil(VenueBook.kind(for: "метр"))
         XCTAssertEqual(VenueBook.kind(for: "метро"), .metro)
         XCTAssertEqual(VenueBook.kind(for: "махалля"), .place)
-        XCTAssertEqual(VenueBook.kind(for: "мет"), .cng, "начало «метана» — как было")
+        // 7.8: начало слова вида — с четырёх букв; на трёх «сер» было Сергели,
+        // «пар» — Паркентом, «мет» — Метрополитеном.
+        XCTAssertNil(VenueBook.kind(for: "мет"))
+        XCTAssertNil(VenueBook.kind(for: "сер"))
+        XCTAssertEqual(VenueBook.kind(for: "мета"), .cng)
     }
 
     func testEmptyAndTooShortQueries() {

@@ -42446,6 +42446,38 @@
           }
         }
       }
+    },
+    "Улица": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Улица"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Koʻcha"
+          }
+        }
+      }
+    },
+    "Перекрёсток": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перекрёсток"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chorraha"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -435,7 +435,7 @@ struct SearchView: View {
                             .font(.rounded(15, .semibold))
                             .foregroundStyle(Theme.textPrimary)
                             .lineLimit(2)
-                        if let caption = model.caption(id: address.id, kind: nil, point: address.point) {
+                        if let caption = model.caption(id: address.id, kind: nil, address: address, point: address.point) {
                             Text(caption)
                                 .font(.rounded(12))
                                 .foregroundStyle(Theme.textSecondary)

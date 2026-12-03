@@ -39,7 +39,20 @@ nonisolated enum SearchBench {
     {"n":"Eski Yunusobod ko'chasi","h":["4","11"],"p":[4136000,6928500,40,20]},\#
     {"n":"Tsitrus ko'chasi","h":["13"],"p":[4128500,6921000]},\#
     {"n":"Buyuk Ipak yo'li ko'chasi","h":["1"],"p":[4132700,6932000]},\#
-    {"n":"Bobur ko'chasi","h":["12A","14"],"p":[4129700,6925700,20,20]}]}
+    {"n":"Bobur ko'chasi","h":["12A","14"],"p":[4129700,6925700,20,20]},\#
+    {"n":"Samarqand Darvoza ko'chasi","h":["2"],"p":[4131800,6921800]}]}
+    """#
+
+    /// Файл улиц клетки (набор «u»): улица без домов и перекрёсток.
+    static let streetsCell = #"""
+    {"version":1,"streets":[{"n":"Abay ko'chasi","p":[4132300,6924700],"a":["улица Абая"],"c":4}],\#
+    "crossings":{"names":[["Alisher Navoiy ko'chasi","улица Навои"],["Abay ko'chasi","улица Абая"]],\#
+    "at":[[0,1,4132100,6925100]]}}
+    """#
+
+    /// Справочник страны: город другой клетки.
+    static let countryCell = #"""
+    {"version":1,"venues":[[15,"Самарканд",3965400,6696000,["Samarqand"]],[22,"Аэропорт Самарканд",3970000,6699000]]}
     """#
 
     static let venueCell = #"""
@@ -59,7 +72,7 @@ nonisolated enum SearchBench {
     [4,"Sergeli Avtoservis",4123000,6923300],\#
     [2,"Parking Park City",4131200,6928100],\#
     [2,"",4131000,6927900],\#
-    [10,"Mega Planet",4134500,6928900],\#
+    [16,"Mega Planet",4134500,6928900],\#
     [7,"Mega Burger",4131300,6928300],\#
     [7,"Oqtepa Lavash - Chorsu 2",4132256,6923855],\#
     [1,"Lukoil",4130000,6925000],\#
@@ -95,7 +108,11 @@ nonisolated enum SearchBench {
         Case(query: "ул. Шота Руставели 10", expected: "Shota Rustaveli ko'chasi, 10"),
         Case(query: "Shota Rustaveli ko'ch.", expected: "Shota Rustaveli ko'chasi"),
         Case(query: "Amir Temur shoh ko'chasi", expected: "Amir Temur shoh ko'chasi"),
-        Case(query: "Мега Планет", expected: "Mega Planet"),
+        Case(query: "Мега Планет", expected: "Mega Planet", kind: .mall),
+        Case(query: "mega planet", expected: "Mega Planet", kind: .mall),
+        Case(query: "Навои", expected: "Alisher Navoiy ko'chasi"),
+        Case(query: "Навои Абая", expected: "Alisher Navoiy ko'chasi × Abay ko'chasi"),
+        Case(query: "Самарканд", expected: "Самарканд", kind: .place),
         Case(query: "хамза метро", expected: "Новза"),
         Case(query: "ghjcgtrn Yfdjb", expected: "Alisher Navoiy ko'chasi"),
         Case(query: "cthutkb", expected: "Сергели", kind: .place),
@@ -103,8 +120,11 @@ nonisolated enum SearchBench {
     ]
 
     static func index() -> SearchIndex {
-        SearchIndex(book: AddressBook.decode(Data(addressCell.utf8)),
-                    venues: VenueBook.decode(Data(venueCell.utf8)))
+        let extras = AddressBook.decodeExtras(Data(streetsCell.utf8)) ?? []
+        let country = VenueBook.decode(Data(countryCell.utf8))
+        return SearchIndex(book: AddressBook.decode(Data(addressCell.utf8))?.adding(extras),
+                           venues: VenueBook.decode(Data(venueCell.utf8))?
+                               .adding(country: country, cell: VenueBook.key(for: near)))
     }
 
     /// Первая строка выдачи: имя и вид (для улицы и дома — nil).

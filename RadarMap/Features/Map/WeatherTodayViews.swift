@@ -46,7 +46,7 @@ struct WeatherTodayChip: View {
                                                                                daylight: env.interfaceIsDaylight)
             let reopens = reading.main != nil && weather.card == nil && !weather.isTripActive
             Button {
-                if reopens { withAnimation(.easeOut(duration: 0.2)) { weather.reopenCard() } }
+                if reopens { withMotion(.easeOut(duration: 0.2)) { weather.reopenCard() } }
             } label: {
                 HStack(spacing: 6) {
                     WeatherGlyph(symbol: symbol, tint: WeatherGlyph.tint(hazard))
@@ -105,7 +105,7 @@ struct WeatherTodayCard: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityElement(children: .combine)
                 Button {
-                    withAnimation(.easeOut(duration: 0.2)) { weather.dismissCard() }
+                    withMotion(.easeOut(duration: 0.2)) { weather.dismissCard() }
                 } label: {
                     Text("Понятно")
                         .font(.dense(15, .semibold))

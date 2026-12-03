@@ -19,6 +19,16 @@ import MapKit
 
 extension AppEnvironment {
 
+    /// Серые ромбы «здесь ставят треногу»: сервер и своя память, без мест,
+    /// где уже стоит живая тренога. Выключенные подсказки — ни одного.
+    func tripodPlaces() -> [TripodPlace] {
+        guard settings.tripodHints else { return [] }
+        let live = cameras.mobile.compactMap { camera -> CLLocationCoordinate2D? in
+            camera.kind == .tripod || camera.kind == .mobileRadar ? camera.coordinate : nil
+        }
+        return tripodMemory.places(server: hotspots.spots, live: live)
+    }
+
     func tripodZone() -> TripodZone.Band? {
         guard let me = location.displayCoordinate ?? location.currentCoordinate else { return nil }
         let own = mobile.ownFreshIDs

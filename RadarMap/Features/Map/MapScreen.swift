@@ -227,6 +227,9 @@ struct MapScreen: View {
         .sheet(item: $map.selectedTraffic) { tap in
             TrafficTapSheet(tap: tap)
         }
+        .sheet(item: $map.selectedTripodPlace) { place in
+            TripodPlaceSheet(place: place)
+        }
         .sheet(isPresented: $map.showTrafficLegend) {
             TrafficLegendSheet(score: env.traffic.cityScore)
         }

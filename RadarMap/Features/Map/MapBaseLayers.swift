@@ -187,6 +187,7 @@ struct EngineBaseLayer: View {
                         hotspots: env.settings.tripodHints ? map.visibleHotspots.map(\.coordinate) : [],
                         hotspotLabels: env.settings.tripodHints
                             ? map.visibleHotspots.map { TripodHabit.mapLabel(peak: $0.peak) ?? "" } : [],
+                        tripodPlaces: env.tripodPlaces(),
                         centerCommand: map.centerCommand,
                         centerTarget: map.centerTarget,
                         aimPoint: map.isAddingCamera
@@ -197,6 +198,7 @@ struct EngineBaseLayer: View {
                         onBrowse: { map.releaseToFree() },
                         onSelectCamera: onSelectCamera,
                         onSelectTraffic: onSelectTraffic,
+                        onSelectTripodPlace: { map.selectedTripodPlace = $0 },
                         onLongPress: onLongPress,
                         onRegion: { map.updateVisible(for: $0) },
                         showsPosition: known != nil,

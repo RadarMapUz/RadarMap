@@ -19,6 +19,7 @@ nonisolated enum CameraMarkerArt {
     static let shadowPad: CGFloat = CameraCoin.shadowPad
 
     static func rimWidth(_ look: Raster) -> CGFloat {
+        if let points = look.rimPoints { return CGFloat(points) }
         switch look.shape {
         case .dot:      return 1.6
         case .pin:      return max(2, look.side * 0.08)
@@ -82,8 +83,10 @@ nonisolated enum CameraMarkerArt {
             } else {
                 filled(shape, fill: look.fill, rim: look.rim, rimWidth: rim, outer: look.outer, in: cg)
             }
-            let inner = rect.insetBy(dx: side * 0.14, dy: side * 0.14)
-            glyph.draw(in: cg, rect: inner, ink: color(look.ink))
+            if !look.plain {
+                let inner = rect.insetBy(dx: side * 0.14, dy: side * 0.14)
+                glyph.draw(in: cg, rect: inner, ink: color(look.ink))
+            }
         case .triangle:
             let rect = CGRect(x: size.width / 2 - side / 2, y: size.height / 2 - side / 2, width: side, height: side)
             filled(triangle(in: rect.insetBy(dx: -side * 0.06, dy: -side * 0.06), radius: side * 0.12),

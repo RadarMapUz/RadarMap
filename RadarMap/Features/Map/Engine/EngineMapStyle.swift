@@ -594,6 +594,9 @@ nonisolated enum EngineMapStyle {
     /// свой #F2B200 был почти-дублем и его, и жёлтого главного действия.
     static let hotspotHex = RouteColors.hex(WidgetPalette.warning.dark)
 
+    /// Слой серых ромбов мест треног.
+    static let tripodPlaceLayerID = "tripod-place"
+
     static func typeHex(_ kind: CameraType) -> String {
         String(format: "#%06X", kind.markerRGB)
     }
@@ -629,6 +632,16 @@ nonisolated enum EngineMapStyle {
                        "text-size": 12, "text-optional": true,
                        "text-pitch-alignment": "viewport", "text-rotation-alignment": "viewport"],
             "paint": ["text-color": label, "text-halo-color": halo, "text-halo-width": 1.6],
+        ])
+        // Место треноги (этап 4) — серый ромб из центра места: точка с z11,
+        // значок с z13; как у камер, подпись улицы его не выталкивает. Слой не
+        // скрывается ни в движении, ни на горячем телефоне.
+        out.append([
+            "id": tripodPlaceLayerID, "type": "symbol", "source": "tripod-places",
+            "minzoom": AppConfig.tripodPlaceDotMinZoom,
+            "layout": ["icon-image": ["step", ["zoom"], ["get", "dot"], AppConfig.tripodPlaceIconMinZoom, ["get", "icon"]],
+                       "icon-allow-overlap": true, "icon-ignore-placement": false,
+                       "icon-pitch-alignment": "viewport", "icon-rotation-alignment": "viewport"],
         ])
         // Перекрытия и ремонт (12б.5) — ПОД камерами и без права занимать
         // их место: ремонт у радара не закрывает радар («камера не исчезает

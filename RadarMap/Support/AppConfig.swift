@@ -1567,6 +1567,21 @@ nonisolated enum AppConfig {
     /// ради этого — расход батареи без пользы.
     static let hotspotRefreshInterval: TimeInterval = 7 * 24 * 60 * 60
 
+    // MARK: - Место треноги: серый ромб и своя память (план 03.12, этап 4)
+
+    /// Радиус места: свои отметки ближе — одно место, своё и серверное ближе —
+    /// одно место, живая тренога ближе — серый не рисуется.
+    nonisolated static let tripodPlaceRadiusMeters: CLLocationDistance = 200
+    /// Сколько РАЗНЫХ дней своих отметок делают место.
+    nonisolated static let tripodMemoryMinDays = 2
+    /// Сколько помнить свою отметку — то же окно, что у сервера.
+    nonisolated static let tripodMemoryWindowDays = 90
+    /// Потолок своих отметок на диске.
+    nonisolated static let tripodMemoryMaxMarks = 400
+    /// С этого масштаба место — точка-ромб, со следующего — значок.
+    nonisolated static let tripodPlaceDotMinZoom: Double = 11
+    nonisolated static let tripodPlaceIconMinZoom: Double = 13
+
     // MARK: - Тренога: свежесть, вопрос, частые места (пункт 82)
 
     /// Подтверждена не раньше стольких минут — голос говорит «подтвердили

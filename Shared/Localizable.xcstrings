@@ -41806,6 +41806,86 @@
           }
         }
       }
+    },
+    "Ваших отметок: %lld": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ваших отметок: %lld"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sizning belgilaringiz: %lld"
+          }
+        }
+      }
+    },
+    "Отметок за 90 дней: %lld": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отметок за 90 дней: %lld"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "90 kunda belgilar: %lld"
+          }
+        }
+      }
+    },
+    "По вашим отметкам — хранится только на телефоне": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "По вашим отметкам — хранится только на телефоне"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sizning belgilaringiz boʻyicha — faqat telefonda saqlanadi"
+          }
+        }
+      }
+    },
+    "Память о прошлом: стоит ли тренога сейчас, неизвестно": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Память о прошлом: стоит ли тренога сейчас, неизвестно"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Oʻtmishdagi xotira: uchoyoq hozir turibdimi — nomaʼlum"
+          }
+        }
+      }
+    },
+    "Где вы сами в два разных дня отметили треногу или ответили «стоит», на карте появляется серый ромб «здесь часто ставят треногу». Эта память только на телефоне, выключатель подсказок о треногах её стирает.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Где вы сами в два разных дня отметили треногу или ответили «стоит», на карте появляется серый ромб «здесь часто ставят треногу». Эта память только на телефоне, выключатель подсказок о треногах её стирает."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ikki xil kunda oʻzingiz uchoyoqni belgilagan yoki «turibdi» deb javob bergan joyda xaritada kulrang romb paydo boʻladi — «bu yerda tez-tez uchoyoq qoʻyiladi». Bu xotira faqat telefonda, uchoyoq maslahatlari tugmasi uni oʻchiradi."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

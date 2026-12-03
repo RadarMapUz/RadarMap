@@ -53,6 +53,12 @@ final class WeatherTodayService {
     private let api = APIClient()
     private let settings: AppSettings
 
+    /// После каждого приёма (и снятия по выключателю) — пересчёт утреннего
+    /// уведомления (Р2); вешает AppEnvironment.
+    @ObservationIgnored var onRefreshed: (() -> Void)? {
+        didSet { Wiring.assertSingleAssignment(previous: oldValue, current: onRefreshed,
+                                               "WeatherTodayService.onRefreshed") }
+    }
     @ObservationIgnored var allowedByConfig: () -> Bool = { true }
     @ObservationIgnored var isOnline: () -> Bool = { true }
     /// Сменилось главное явление — снимок виджета (3.7). Вешает AppEnvironment.
@@ -130,6 +136,7 @@ final class WeatherTodayService {
     func clearIfDisabled() {
         guard !isEnabled, snapshot != nil || reading != nil || etag != nil else { return }
         forget()
+        onRefreshed?()
     }
 
     private func forget() {
@@ -141,6 +148,7 @@ final class WeatherTodayService {
 
     func refresh() async {
         let now = Date()
+        defer { onRefreshed?() }
         guard isEnabled else {
             forget()
             fetchedAt = now

@@ -73,7 +73,7 @@ VOTE_WINDOW = 30 * 60            # ответ на вопрос принимае
 
 #: Перевалы (23.5).
 WEATHER_STALE = 2 * 3600         # = телефон: файл старше двух часов — данных нет
-HAZARD_ORDER = ("ice", "snow", "fog", "wind")
+HAZARD_ORDER = ("ice", "snow", "fog", "storm", "dust", "wind", "rain_heavy", "frost", "heat")
 #: Пульт перечитывается не чаще.
 PULT_RECHECK = 300.0
 
@@ -857,12 +857,12 @@ def _temp(lang, t):
 
 
 def pass_what(lang, item):
-    """«туман, гололёд до 14:00, −2 °C» / «сейчас спокойно, 3 °C» / «свежих данных нет»."""
+    """«🧊 гололёд, 🌫 туман до 14:00, −2 °C» / «сейчас спокойно, 3 °C» / «свежих данных нет»."""
     if item["stale"]:
         return bot_texts.text(lang, "pereval_stale")
     temp = _temp(lang, item.get("t"))
     if item["hazards"]:
-        names = ", ".join(bot_texts.HAZARD_NAMES[lang][k] for k in item["hazards"])
+        names = ", ".join(f"{bot_texts.HAZARD_ICONS[k]} {bot_texts.HAZARD_NAMES[lang][k]}" for k in item["hazards"])
         what = (bot_texts.text(lang, "pereval_hazard", hazards=names, time=clock(item["until"]))
                 if _number(item.get("until")) else names)
     else:

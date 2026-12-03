@@ -169,6 +169,48 @@ nonisolated enum WeatherToday {
         window.to.timeIntervalSince(generated) >= AppConfig.weatherTodayOpenEndedSeconds
     }
 
+    // MARK: - Утром до выезда (Р2)
+
+    /// Утреннее уведомление: когда показать и о каком явлении.
+    struct Morning: Equatable, Sendable {
+        let fire: Date
+        let departure: Date
+        let window: Window
+    }
+
+    /// Явления файла ещё можно верить: не старше `weatherTodayHazardMaxAge`
+    /// и не из будущего.
+    static func hazardsFresh(_ snapshot: Snapshot, now: Date) -> Bool {
+        abs(now.timeIntervalSince(snapshot.generated)) <= AppConfig.weatherTodayHazardMaxAge
+    }
+
+    /// Уведомление за `weatherMorningLeadMinutes` до обычного выезда на работу —
+    /// если явление застанет в дороге: идёт в момент выезда или начнётся, пока
+    /// едем (`drive` — обычное время в пути). Началось после приезда или
+    /// кончилось до выезда — nil. Выезд — ближайший рабочий день, у которого
+    /// время уведомления ещё впереди: сегодня, а если сегодняшнее прошло (или
+    /// `skipToday` — сегодня уже едем или доехали) — завтра, и только по
+    /// явлению на завтра. Обычного выезда нет — сюда не приходят: «в 7:00 по
+    /// умолчанию» не бывает.
+    static func morning(windows: [Window], departureMinute: Int, drive: TimeInterval, now: Date,
+                        skipToday: Bool = false, calendar: Calendar = .current,
+                        isWorkday: (Date) -> Bool = { UzHolidays.isWorkday($0) }) -> Morning? {
+        guard (0..<24 * 60).contains(departureMinute) else { return nil }
+        let lead = Double(AppConfig.weatherMorningLeadMinutes) * 60
+        let today = calendar.startOfDay(for: now)
+        for offset in 0...1 where !(offset == 0 && skipToday) {
+            guard let day = calendar.date(byAdding: .day, value: offset, to: today),
+                  let departure = calendar.date(bySettingHour: departureMinute / 60, minute: departureMinute % 60,
+                                                second: 0, of: day),
+                  departure.addingTimeInterval(-lead) > now, isWorkday(day) else { continue }
+            let arrival = departure.addingTimeInterval(max(0, drive))
+            let met = windows.filter { $0.level >= 1 && $0.from <= arrival && $0.to > departure }
+            guard let window = main(of: met, now: departure) else { return nil }
+            return Morning(fire: departure.addingTimeInterval(-lead), departure: departure, window: window)
+        }
+        return nil
+    }
+
     // MARK: - Значки
 
     /// Значок явления. Одно место выбора: набор значков этапа 5 заменит SF Symbols здесь.
@@ -260,16 +302,35 @@ extension WeatherToday.Window {
         case .fog:       parts = [vis, time]
         case .storm:     parts = [time, String(localized: "держите дистанцию")]
         case .dust:      parts = [vis ?? time]
-        case .wind:
-            parts = [gust.map { String(format: String(localized: "порывы до %@"),
-                                       Formatting.unbreakable(String(format: String(localized: "%@ м/с"), String($0)))) },
-                     time]
+        case .wind:      parts = [gustPhrase, time]
         case .rainHeavy: parts = [time, String(localized: "на дорогах вода")]
         case .frost:     parts = [time, String(localized: "прогрейте машину")]
         case .heat:      parts = [String(localized: "проверьте давление в шинах")]
         }
         if official { parts.insert(String(localized: "Узгидромет"), at: 0) }
         return parts.compactMap { $0 }
+    }
+
+    /// «порывы до 20 м/с».
+    private var gustPhrase: String? {
+        gust.map { String(format: String(localized: "порывы до %@"),
+                          Formatting.unbreakable(String(format: String(localized: "%@ м/с"), String($0)))) }
+    }
+
+    /// Текст утреннего уведомления (Р2): «до 10:00 · выезжайте чуть раньше».
+    /// Время — на момент показа; заголовок — `title(now: fire)`, как у карточки.
+    func morningBody(at fire: Date, generated: Date) -> String {
+        var parts: [String?] = [timePhrase(now: fire, generated: generated)]
+        switch hazard {
+        case .ice, .snow, .fog, .storm, .rainHeavy:
+            parts.append(String(localized: "выезжайте чуть раньше"))
+        case .dust:  parts.append(String(localized: "включите ближний свет"))
+        case .wind:  parts.append(gustPhrase ?? String(localized: "держите дистанцию"))
+        case .frost: parts.append(String(localized: "прогрейте машину"))
+        case .heat:  parts = [String(localized: "проверьте давление в шинах")]
+        }
+        if official { parts.insert(String(localized: "Узгидромет"), at: 0) }
+        return parts.compactMap { $0 }.joined(separator: " · ")
     }
 
     /// «до 10:00» для идущего, «с 14:00 до 18:00» для будущего; край прогноза — без «до».

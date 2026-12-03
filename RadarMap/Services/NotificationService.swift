@@ -352,6 +352,40 @@ final class NotificationService: NSObject {
         center.removeDeliveredNotifications(withIdentifiers: [today])
     }
 
+    // MARK: - «Погода утром» (план 03.12, Р2)
+
+    /// Одно уведомление «Сегодня гололёд» перед выездом: решение — в WeatherToday.morning.
+    struct WeatherMorningNote: Equatable {
+        let fire: Date
+        let title: String
+        let body: String
+    }
+
+    /// Один id — замена, а не стопка.
+    nonisolated static let weatherMorningID = "weather-morning"
+
+    /// Поставить (заменить) или снять (nil) утреннее уведомление о погоде.
+    func scheduleWeatherMorning(_ note: WeatherMorningNote?) {
+        let center = UNUserNotificationCenter.current()
+        guard let note else {
+            center.removePendingNotificationRequests(withIdentifiers: [Self.weatherMorningID])
+            return
+        }
+        let content = UNMutableNotificationContent()
+        content.title = note.title
+        content.body = note.body
+        content.sound = .default
+        content.userInfo = ["deeplink": "\(DeepLink.scheme)://map"]
+        let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: note.fire)
+        let trigger = UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)
+        center.add(UNNotificationRequest(identifier: Self.weatherMorningID, content: content,
+                                         trigger: trigger)) { error in
+            if let error {
+                Log.app.error("утреннее уведомление о погоде не поставлено: \(error.localizedDescription, privacy: .public)")
+            }
+        }
+    }
+
     // MARK: - Обслуживание машины (18.3)
 
     /// Одно напоминание: id из плана (MaintenanceReminders), текст готов.
@@ -482,6 +516,10 @@ extension NotificationService: UNUserNotificationCenterDelegate {
     ) async -> UNNotificationPresentationOptions {
         if notification.request.identifier == Self.approachingID {
             return [.banner]
+        }
+        // Погода утром при открытом приложении — на экране уже карточка явления.
+        if notification.request.identifier == Self.weatherMorningID {
+            return [.list]
         }
         return [.banner, .list, .sound]
     }

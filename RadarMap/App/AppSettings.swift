@@ -684,6 +684,13 @@ final class AppSettings {
         didSet { store.set(!weatherToday, forKey: Keys.weatherTodayOff) }
     }
 
+    /// «Погода утром» (план 03.12, Р2): уведомление за 30 минут до обычного
+    /// выезда на работу, если в дороге застанет явление. По умолчанию включено;
+    /// хранится инвертированно.
+    var weatherMorning: Bool {
+        didSet { store.set(!weatherMorning, forKey: Keys.weatherMorningOff) }
+    }
+
     /// Профиль оповещений. Записывает нижележащие `voiceMode`/`alertMode`,
     /// поэтому остальной код о нём знать не обязан (см. AlertProfile).
     var alertProfile: AlertProfile {
@@ -890,6 +897,7 @@ final class AppSettings {
         static let trafficContributionOff = "trafficContributionOff"
         static let roadWeatherOff = "roadWeatherOff"
         static let weatherTodayOff = "weatherTodayOff"
+        static let weatherMorningOff = "weatherMorningOff"
         static let maintenanceRemindersOff = "maintenanceRemindersOff"
         static let alertProfile = "alertProfile"
         static let lockScreenPrivate = "lockScreenPrivate"
@@ -1029,6 +1037,7 @@ final class AppSettings {
         trafficContribution = !store.bool(forKey: Keys.trafficContributionOff)
         roadWeatherAlerts = !store.bool(forKey: Keys.roadWeatherOff)
         weatherToday = !store.bool(forKey: Keys.weatherTodayOff)
+        weatherMorning = !store.bool(forKey: Keys.weatherMorningOff)
         maintenanceReminders = !store.bool(forKey: Keys.maintenanceRemindersOff)
         // Переезд со старой версии: профиля ещё нет — выводим его из того, что
         // человек уже выбрал, чтобы ни одна привычка не сменилась молча.
@@ -1198,8 +1207,8 @@ final class AppSettings {
 // узнанное аудио (своё у каждого телефона), регистратор, госномер, источник
 // голоса (пакет скачан здесь), «Как начинать поездку» (держится за
 // Bluetooth и CoreMotion этого телефона), временное «до машины» CarPlay,
-// напоминания о выезде (разрешение на уведомления — у телефона). Места и
-// машина — не здесь: они в CloudKit, зашифрованными.
+// напоминания о выезде и «Погода утром» (разрешение на уведомления — у
+// телефона). Места и машина — не здесь: они в CloudKit, зашифрованными.
 
 extension AppSettings {
     /// Ключи убранных настроек: в iCloud их клали прежние сборки, «Удалить копию» стирает и их.
@@ -1230,7 +1239,7 @@ extension AppSettings {
         Keys.home, Keys.work, Keys.recents, Keys.favorites, Keys.fuelProfile, Keys.vehicleEnergy,
         Keys.navigationMetadata, Keys.departureReminders, Keys.departureRemindersAsked,
         Keys.workTarget, Keys.workTargetAsked, Keys.adaptive, Keys.drive3D, Keys.drive3DPitchBefore,
-        Keys.drive3DPitchTouched, Keys.map3D, Keys.carLog,
+        Keys.drive3DPitchTouched, Keys.map3D, Keys.carLog, Keys.weatherMorningOff,
     ]
 
     /// Модель железа («iPhone14,2») — для умолчаний по классу телефона.

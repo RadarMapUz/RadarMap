@@ -105,9 +105,14 @@ CAMERA_NAMES = {
            "Интеллектуал + радар": "intellektual kamera + radar"},
 }
 HAZARD_NAMES = {
-    "ru": {"ice": "гололёд", "snow": "снег", "fog": "туман", "wind": "сильный ветер"},
-    "uz": {"ice": "yaxmalak", "snow": "qor", "fog": "tuman", "wind": "kuchli shamol"},
+    "ru": {"ice": "гололёд", "snow": "снег", "fog": "туман", "storm": "гроза", "dust": "пыльная буря",
+           "wind": "сильный ветер", "rain_heavy": "ливень", "frost": "мороз", "heat": "жара"},
+    "uz": {"ice": "yaxmalak", "snow": "qor", "fog": "tuman", "storm": "momaqaldiroq", "dust": "chang boʻroni",
+           "wind": "kuchli shamol", "rain_heavy": "jala", "frost": "sovuq", "heat": "jazirama"},
 }
+#: Значок явления — перед его названием в /pereval и в предупреждении подписки.
+HAZARD_ICONS = {"ice": "🧊", "snow": "❄️", "fog": "🌫", "storm": "⛈", "dust": "🌪", "wind": "💨",
+                "rain_heavy": "🌧", "frost": "🌡", "heat": "🌡"}
 #: Города подписки — те же, что у канала (telegram_publish.CITIES), по-узбекски.
 CITY_NAMES_UZ = {
     "Ташкент": "Toshkent", "Самарканд": "Samarqand", "Бухара": "Buxoro", "Наманган": "Namangan",

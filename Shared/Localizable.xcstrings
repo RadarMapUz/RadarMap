@@ -42718,6 +42718,102 @@
           }
         }
       }
+    },
+    "Слои": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Слои"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Qatlamlar"
+          }
+        }
+      }
+    },
+    "Плоская": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Плоская"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tekis"
+          }
+        }
+      }
+    },
+    "Наклон": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Наклон"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Qiya"
+          }
+        }
+      }
+    },
+    "в поездке: асфальт и полосы объёмом": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "в поездке: асфальт и полосы объёмом"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "safarda: asfalt va qatorlar hajmli"
+          }
+        }
+      }
+    },
+    "Кнопки на карте": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Кнопки на карте"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xaritadagi tugmalar"
+          }
+        }
+      }
+    },
+    "Масштаб +/−": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Масштаб +/−"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Masshtab +/−"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

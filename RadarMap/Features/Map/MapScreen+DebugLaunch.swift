@@ -333,7 +333,7 @@ extension MapScreen {
         if args.contains("-openLayers") {
             Task {
                 await Task.pause(seconds: 2)
-                send(.toggle(.layers))
+                showLayers = true
             }
         }
         // «Нет сигнала GPS» на снимок: фиксы в симуляторе не перестают идти сами.

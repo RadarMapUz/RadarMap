@@ -110,8 +110,10 @@ enum CarPlayMoments {
             }
         }
         if state.hasPanel {
-            // «…» открывает список камер сразу; «Завершить маршрут» — кнопкой в нём.
+            // «…» открывает список камер сразу; «Весь маршрут» и «Завершить
+            // маршрут» — кнопками в нём.
             entries.insert(Entry(action: .camerasAhead, place: .panel, taps: 1))
+            entries.insert(Entry(action: .overview, place: .panel, taps: 2))
             entries.insert(Entry(action: .endRoute, place: .panel, taps: 2))
         }
         return entries

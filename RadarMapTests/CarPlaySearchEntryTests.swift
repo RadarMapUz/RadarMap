@@ -140,7 +140,8 @@ final class CarPlaySearchEntryTests: XCTestCase {
         // Панель «…» уже держит «Завершить маршрут» и камеры впереди —
         // освободившиеся места уходят недавним.
         let tiles = E.grid(routeActive: true, routeMenuInPanel: true, slots: 2, stops: 2, recents: 8, limit: 8)
-        XCTAssertEqual(tiles, [.search, .overview, .slot(0), .slot(1), .stop(0), .stop(1), .recent(0), .recent(1)])
+        XCTAssertEqual(tiles, [.search, .slot(0), .slot(1), .stop(0), .stop(1), .recent(0), .recent(1), .recent(2)])
+        XCTAssertFalse(tiles.contains(.overview), "«Весь маршрут» — в панели «…»")
         XCTAssertFalse(tiles.contains(.cancelRoute))
         XCTAssertFalse(tiles.contains(.cameras))
     }

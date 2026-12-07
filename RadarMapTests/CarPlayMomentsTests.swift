@@ -42,6 +42,7 @@ final class CarPlayMomentsTests: XCTestCase {
         let places = Dictionary(grouping: M.entries(guiding), by: \.action).mapValues { $0.map(\.place) }
         XCTAssertEqual(places[.endRoute], [.panel])
         XCTAssertEqual(places[.camerasAhead], [.panel])
+        XCTAssertEqual(places[.overview], [.panel])
         // Без панели (до iOS 27) — в сетке «Куда», и только там.
         let old = M.State(tripActive: true, routeActive: true, panel: false)
         let oldPlaces = Dictionary(grouping: M.entries(old), by: \.action).mapValues { $0.map(\.place) }

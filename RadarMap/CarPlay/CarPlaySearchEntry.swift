@@ -74,11 +74,12 @@ nonisolated enum CarPlaySearchEntry {
 
     /// «Поиск» — всегда первая: одно место в любом состоянии находится вслепую.
     /// `routeMenuInPanel` — у плашки прибытия есть панель «…» с камерами
-    /// впереди и «Завершить маршрут»: вторых таких же плиток здесь нет.
+    /// впереди, «Весь маршрут» и «Завершить маршрут»: вторых таких же плиток
+    /// здесь нет, сетка — только цели.
     static func grid(routeActive: Bool, routeMenuInPanel: Bool = false,
                      slots: Int, stops: Int, recents: Int, limit: Int) -> [Tile] {
         var tiles: [Tile] = [.search]
-        if routeActive { tiles += routeMenuInPanel ? [.overview] : [.cancelRoute, .overview, .cameras] }
+        if routeActive, !routeMenuInPanel { tiles += [.cancelRoute, .overview, .cameras] }
         tiles += (0..<slots).map(Tile.slot) + (0..<stops).map(Tile.stop) + (0..<recents).map(Tile.recent)
         return Array(tiles.prefix(limit))
     }

@@ -34878,22 +34878,6 @@
         }
       }
     },
-    "Сроки и льготный срок — ориентир по общим правилам; точные даты и суммы — в постановлении. «Могут прийти» — оценка по ступеням штрафа за проезды с достоверным лимитом, не постановления. Рейтинг от отметок не меняется.": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Сроки и льготный срок — ориентир по общим правилам; точные даты и суммы — в постановлении. «Могут прийти» — оценка по ступеням штрафа за проезды с достоверным лимитом, не постановления. Рейтинг от отметок не меняется."
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Muddatlar va imtiyozli muddat — umumiy qoidalar boʻyicha moʻljal; aniq sana va summalar — qarorda. «Kelishi mumkin» — limiti aniq oʻtishlar uchun jarima pogʻonalari boʻyicha baho, qaror emas. Belgilardan reyting oʻzgarmaydi."
-          }
-        }
-      }
-    },
     "Штраф к оплате": {
       "localizations": {
         "ru": {
@@ -43627,6 +43611,54 @@
           "stringUnit": {
             "state": "translated",
             "value": "Meʼyorda"
+          }
+        }
+      }
+    },
+    "Оценка, не постановления. Хранится только на телефоне": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Оценка, не постановления. Хранится только на телефоне"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Baho, qaror emas. Faqat telefonda saqlanadi"
+          }
+        }
+      }
+    },
+    "Сроки и льготный срок — ориентир по общим правилам; точные даты и суммы — в постановлении.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сроки и льготный срок — ориентир по общим правилам; точные даты и суммы — в постановлении."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Muddatlar va imtiyozli muddat — umumiy qoidalar boʻyicha moʻljal; aniq sana va summalar — qarorda."
+          }
+        }
+      }
+    },
+    "«Могут прийти» — оценка по ступеням штрафа за проезды с достоверным лимитом. Рейтинг от отметок не меняется.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Могут прийти» — оценка по ступеням штрафа за проезды с достоверным лимитом. Рейтинг от отметок не меняется."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Kelishi mumkin» — limiti aniq oʻtishlar uchun jarima pogʻonalari boʻyicha baho. Belgilardan reyting oʻzgarmaydi."
           }
         }
       }

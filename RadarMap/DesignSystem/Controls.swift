@@ -39,8 +39,15 @@ struct QuietButton: View {
 }
 
 /// Действие внутри карточки или строки: «Оплатить», «Поправить», «Вернуть».
+/// `.quiet` — тот же размер, текст `textPrimary`: второй ответ рядом с главным.
 struct PillButton: View {
+    enum Style { case accent, quiet }
+
     let title: String
+    var systemImage: String? = nil
+    var style: Style = .accent
+    /// Занять всю ширину: пара кнопок в ряду делит её поровну.
+    var fill = false
     var isBusy = false
     var touch: TouchRole = .regular
     let action: () -> Void
@@ -48,13 +55,21 @@ struct PillButton: View {
 
     var body: some View {
         Button(action: action) {
-            Text(title)
-                .font(.rounded(15, .semibold, density: density))
-                .foregroundStyle(Theme.accent)
-                .padding(.horizontal, 14)
-                .frame(minHeight: Theme.controlSize)
-                .background(Theme.quietFill, in: Capsule())
-                .contentShape(Capsule())
+            Group {
+                if let systemImage {
+                    Label(title, systemImage: systemImage)
+                } else {
+                    Text(title)
+                }
+            }
+            .font(.rounded(15, .semibold, density: density))
+            .foregroundStyle(style == .accent ? Theme.accent : Theme.textPrimary)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .padding(.horizontal, 14)
+            .frame(maxWidth: fill ? .infinity : nil, minHeight: Theme.controlSize)
+            .background(Theme.quietFill, in: Capsule())
+            .contentShape(Capsule())
         }
         .buttonStyle(PressableStyle(touch))
         .disabled(isBusy)

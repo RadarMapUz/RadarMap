@@ -136,8 +136,12 @@ struct MapScreen: View {
 
                 // Следование за GPS: единственный подписчик locationTick.
                 LocationFollowDriver(map: map)
-                // Камера на подходе — плитки «Ещё» уходят (экран — предупреждению).
-                CameraAlertWatch { send(.cameraAlert) }
+                // Камера на подходе — плитки «Ещё» и лист «Слои» уходят: лист
+                // лежит над предупреждением и закрыл бы его панель.
+                CameraAlertWatch {
+                    send(.cameraAlert)
+                    showLayers = false
+                }
             }
         }
         // Меню на карте — над всеми панелями, но под предупреждением о
@@ -272,7 +276,6 @@ struct MapScreen: View {
             MapLayersSheet(traffic: setting(\.trafficShown),
                            places: setting(\.mapPlaces),
                            houses: setting(\.mapHouses),
-                           sidewalks: setting(\.mapSidewalks),
                            threeD: Binding(get: { env.settings.map3D },
                                            set: { on in
                                                env.settings.map3D = on

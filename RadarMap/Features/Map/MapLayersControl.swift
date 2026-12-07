@@ -52,10 +52,9 @@ struct MapLayersSheet: View {
     @Binding var traffic: Bool
     /// «Места» прячут кафе и банки, заправки и парковки остаются всегда.
     @Binding var places: Bool
-    /// Дома и тротуары своей схемы — отдельно: платят за них по-разному
-    /// (дома — 78 МБ из 347 по стране, тротуары — один), нужны разным людям.
+    /// Объёмные дома (78 МБ из 347 по стране). «Тротуаров» в листе нет: слой
+    /// остался от снятой своей схемы, и движок настройку не читает (аудит 07.12).
     @Binding var houses: Bool
-    @Binding var sidewalks: Bool
     @Binding var threeD: Bool
     /// Серый асфальт и лента во всю полосу — только пока идёт поездка.
     @Binding var drive3D: Bool
@@ -75,7 +74,6 @@ struct MapLayersSheet: View {
                 row("Пробки", Icon.trafficLayer, isOn: $traffic)
                 row("Места", Icon.placesLayer, isOn: $places)
                 row("Дома", Icon.buildingsLayer, isOn: $houses)
-                row("Тротуары", Icon.sidewalksLayer, isOn: $sidewalks)
                 row("Вождение 3D", "road.lanes", caption: "в поездке: асфальт и полосы объёмом", isOn: $drive3D)
                 if let onOverview {
                     Button {

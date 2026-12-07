@@ -43,6 +43,7 @@ extension MapScreen {
         showAlongRoute = false
         showLongTrip = false
         showMyPlaces = false
+        showLayers = false
         showsWhatsNew = false
         tripEndDetail = nil
         showFines = false

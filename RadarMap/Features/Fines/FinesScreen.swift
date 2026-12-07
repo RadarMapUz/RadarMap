@@ -197,8 +197,8 @@ struct FinesScreen: View {
                      ? String(format: String(localized: "оценка по %@ · не постановления"),
                               ItogiWords.passesDative(possibleCount))
                      : String(localized: "оценка по проездам с достоверным лимитом · не постановления"))
-                    .font(.rounded(12))
-                    .foregroundStyle(Theme.textTertiary)
+                    .font(.rounded(15))
+                    .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Divider().overlay(Theme.stroke)
@@ -256,7 +256,7 @@ struct FinesScreen: View {
                 .font(.rounded(12, .medium))
                 .foregroundStyle(Theme.textTertiary)
             Text(value)
-                .font(.rounded(17, .bold))
+                .font(.rounded(17, .medium))
                 .foregroundStyle(Theme.textPrimary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)

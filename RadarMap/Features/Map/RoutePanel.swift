@@ -89,7 +89,7 @@ struct RoutePanel: View {
             HStack(alignment: .top, spacing: 8) {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(route.destinationName)
-                        .font(.dense(12, .semibold))
+                        .font(.dense(12, .medium))
                         .foregroundStyle(Theme.textSecondary)
                         .lineLimit(1)
                     Text(verbatim: route.etaText)
@@ -113,7 +113,7 @@ struct RoutePanel: View {
                             if let note = route.trafficNote { trafficNoteText(note) }
                         }
                     }
-                    .font(.dense(12, .semibold).monospacedDigit())
+                    .font(.dense(12, .medium).monospacedDigit())
                     .foregroundStyle(Theme.textSecondary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
@@ -223,7 +223,7 @@ struct RoutePanel: View {
     private func departureRow(_ line: String) -> some View {
         HStack(spacing: 6) {
             Label(line, systemImage: "clock")
-                .font(.dense(12, .semibold).monospacedDigit())
+                .font(.dense(12, .medium).monospacedDigit())
                 .foregroundStyle(Theme.textSecondary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
@@ -487,7 +487,7 @@ struct RoutePanel: View {
         // Разница тех чисел, что на карточках (с личным темпом).
         let extra = variant.shownTime - fastest.shownTime
         if variant.id != fastest.id, extra >= 60 {
-            parts.append(String(format: String(localized: "+%@ к быстрому"), Formatting.duration(extra)))
+            parts.append(Formatting.unbreakable(String(format: String(localized: "+%@ к быстрому"), Formatting.duration(extra))))
         }
         guard !parts.isEmpty else { return nil }
         let head = a.labels.first.map { label in
@@ -731,7 +731,7 @@ struct RouteCamerasSheet: View {
                 } label: {
                     HStack(spacing: 12) {
                         Text("\(index + 1)")
-                            .font(.dense(13, .bold))
+                            .font(.dense(13, .medium))
                             .foregroundStyle(Theme.textSecondary)
                             .frame(width: 24)
                         CameraIcon(kind: item.camera.kind, side: 34)

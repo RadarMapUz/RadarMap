@@ -404,7 +404,7 @@ struct TripDetailContent: View {
                                 Formatting.distance(item.distanceMeters),
                                 Formatting.distance(rating.periodDistance),
                                 rating.periodCaption))
-                        .font(.rounded(13))
+                        .font(.rounded(15))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -557,24 +557,24 @@ struct TripDetailContent: View {
                                 .font(.rounded(12, .medium))
                                 .foregroundStyle(Theme.textSecondary)
                             Text(ItogiRating.Level(rating: Int(score)).title)
-                                .font(.rounded(19, .bold))
+                                .font(.rounded(19, .semibold))
                                 .foregroundStyle(Theme.score(Int(score)))
                         }
                         if risk > 0 {
                             Label(String(format: String(localized: "Могут прийти ≈ %@ · оценка, не постановления"),
                                          Formatting.money(risk)),
                                   systemImage: PassVerdict.over.symbol)
-                                .font(.rounded(13, .semibold))
+                                .font(.rounded(13, .medium))
                                 .foregroundStyle(Theme.danger)
                         } else if record.cameraTally.edge > 0 {
                             Label(String(format: String(localized: "Штрафа нет, но на грани у камер: %lld"),
                                          record.cameraTally.edge),
                                   systemImage: PassVerdict.edge.symbol)
-                                .font(.rounded(13, .semibold))
+                                .font(.rounded(13, .medium))
                                 .foregroundStyle(PassVerdict.edge.tint)
                         } else {
                             Label("Без штрафуемых превышений", systemImage: "checkmark.shield.fill")
-                                .font(.rounded(13, .semibold))
+                                .font(.rounded(13, .medium))
                                 .foregroundStyle(Theme.success)
                         }
                     }

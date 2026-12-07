@@ -40,7 +40,7 @@ extension FinesScreen {
                 }
                 if copiedFor == fine.id {
                     Text("Номер постановления скопирован — вставьте его на портале.")
-                        .font(.rounded(11))
+                        .font(.rounded(15))
                         .foregroundStyle(Theme.textSecondary)
                 }
             } else {
@@ -100,21 +100,21 @@ extension FinesScreen {
         switch link {
         case .pass(let pass, _):
             Label(passCaption(pass), systemImage: "link")
-                .font(.rounded(12))
+                .font(.rounded(15))
                 .foregroundStyle(Theme.textSecondary)
         case .passGone:
             Label(String(localized: "Сверен с поездкой — её запись уже не хранится"), systemImage: "link")
-                .font(.rounded(12))
-                .foregroundStyle(Theme.textTertiary)
+                .font(.rounded(15))
+                .foregroundStyle(Theme.textSecondary)
         case .day(let day):
             Label(String(format: String(localized: "По сводке дня %@: превышение было, запись поездки не хранится"),
                          FineFormat.day(day)), systemImage: "calendar")
-                .font(.rounded(12))
-                .foregroundStyle(Theme.textTertiary)
+                .font(.rounded(15))
+                .foregroundStyle(Theme.textSecondary)
         case .none:
             Label(String(localized: "Без поездки в истории"), systemImage: "minus.circle")
-                .font(.rounded(12))
-                .foregroundStyle(Theme.textTertiary)
+                .font(.rounded(15))
+                .foregroundStyle(Theme.textSecondary)
         }
     }
 
@@ -158,7 +158,7 @@ extension FinesScreen {
             Spacer(minLength: 8)
             if let limit = pass.limitKmh { SpeedLimitSign(limit: limit, diameter: 26) }
             Text("\(Int(pass.speedKmh.rounded())) км/ч")
-                .font(.rounded(15, .bold))
+                .font(.rounded(15, .medium))
                 .foregroundStyle(PassStyle.color(speed: pass.speedKmh, limit: pass.limitKmh))
         }
     }
@@ -210,7 +210,7 @@ struct ReceivedFineHeader: View {
                     }
                     Spacer(minLength: 0)
                     Text(fine.amount.map { FineFormat.money($0) } ?? String(localized: "сумма не указана"))
-                        .font(.rounded(fine.amount == nil ? 12 : 15, .bold))
+                        .font(.rounded(fine.amount == nil ? 12 : 15, fine.amount == nil ? .regular : .bold))
                         .foregroundStyle(fine.amount == nil ? Theme.textTertiary : Theme.textPrimary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)

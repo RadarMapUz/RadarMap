@@ -151,17 +151,17 @@ struct RatingDetailSheet: View {
                     .foregroundStyle(Theme.textSecondary)
                 if let rating = summary.rating {
                     Text(ItogiRating.Level(rating: rating).title)
-                        .font(.rounded(19, .bold))
+                        .font(.rounded(19, .semibold))
                         .foregroundStyle(Theme.score(rating))
                     if let usual = ItogiRating.baselineWords(data.baseline, rating: rating, period: period) {
                         Text(usual)
-                            .font(.rounded(13))
+                            .font(.rounded(15))
                             .foregroundStyle(Theme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     if let words = ItogiRating.deltaWords(summary.ratingDelta, period: period) {
                         Text(words)
-                            .font(.rounded(13, .semibold))
+                            .font(.rounded(15))
                             .foregroundStyle((summary.ratingDelta ?? 0) > 0 ? Theme.success : Theme.danger)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -314,7 +314,7 @@ struct RatingDetailSheet: View {
             VStack(alignment: .leading, spacing: 14) {
                 Text(String(format: String(localized: "Сняли за камеры: %@ из %lld"),
                             Formatting.points(parts.camerasTotal), total))
-                    .font(.rounded(13))
+                    .font(.rounded(15))
                     .foregroundStyle(Theme.textSecondary)
                     .padding(.horizontal, 4)
                 ItogiRowGroup(items: shown.map { hotspot, points in
@@ -388,10 +388,10 @@ struct RatingDetailSheet: View {
             SectionHeader(String(localized: "Из чего сложилось число"))
             HStack(spacing: 6) {
                 Text(verbatim: "100")
-                    .font(.rounded(19, .heavy).monospacedDigit())
+                    .font(.rounded(19, .medium).monospacedDigit())
                     .foregroundStyle(Theme.textSecondary)
                 Text(Formatting.points(100 - rating))
-                    .font(.rounded(19, .heavy).monospacedDigit())
+                    .font(.rounded(19, .medium).monospacedDigit())
                     .foregroundStyle(Theme.danger)
                 Text(verbatim: "=")
                     .font(.rounded(15, .medium))
@@ -415,7 +415,7 @@ struct RatingDetailSheet: View {
             if let next = ItogiRating.Level(rating: rating).next(from: rating) {
                 Text(String(format: String(localized: "До уровня «%1$@» — %2$@"), next.level.title,
                             String(localized: "\(next.points) баллов")))
-                    .font(.rounded(13, .medium))
+                    .font(.rounded(15))
                     .foregroundStyle(Theme.textSecondary)
             }
         }
@@ -430,7 +430,7 @@ struct RatingDetailSheet: View {
                 HStack(spacing: 10) {
                     Circle().fill(Theme.scoreMark(level.range.lowerBound)).frame(width: 10, height: 10)
                     Text(verbatim: "\(level.range.lowerBound)–\(level.range.upperBound)")
-                        .font(.rounded(15, .bold).monospacedDigit())
+                        .font(.rounded(15, .medium).monospacedDigit())
                         .foregroundStyle(Theme.textPrimary)
                         .frame(width: 72, alignment: .leading)
                     Text(level.title)
@@ -461,7 +461,7 @@ struct RatingDetailSheet: View {
             IconBadge(symbol: icon, tint: Theme.textSecondary, size: 30)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.rounded(15, .semibold)).foregroundStyle(Theme.textPrimary)
-                Text(text).font(.rounded(13)).foregroundStyle(Theme.textSecondary)
+                Text(text).font(.rounded(15)).foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
@@ -531,8 +531,8 @@ struct RatingDetailSheet: View {
             .chartYAxis(.hidden)
             .frame(height: 110)
             Text("Недели без поездок пропущены")
-                .font(.rounded(12))
-                .foregroundStyle(Theme.textTertiary)
+                .font(.rounded(15))
+                .foregroundStyle(Theme.textSecondary)
         }
     }
 
@@ -676,8 +676,8 @@ private struct ContributionFormula: View {
         let math = Formatting.unbreakable(
             "\(item.deficit) × \(Int((item.weightShare * 100).rounded())) % ≈ \(Formatting.decimal(item.points))")
         Text(String(format: String(localized: "Сколько поездка сняла = недобор её балла до 100 × её доля пути: %@"), math))
-            .font(.rounded(13))
-            .foregroundStyle(Theme.textTertiary)
+            .font(.rounded(15))
+            .foregroundStyle(Theme.textSecondary)
             .fixedSize(horizontal: false, vertical: true)
     }
 }
@@ -768,7 +768,7 @@ private struct AllContributionsView: View {
             LazyVStack(spacing: 10) {
                 controls
                 Text("Длинные поездки весят больше коротких: справа — сколько каждая сняла с рейтинга.")
-                    .font(.rounded(13))
+                    .font(.rounded(15))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -883,8 +883,8 @@ private struct AllContributionsView: View {
                     Spacer(minLength: 0)
                 }
                 Text("Полные записи за этот день уже удалены — остались дневные итоги.")
-                    .font(.rounded(10))
-                    .foregroundStyle(Theme.textTertiary)
+                    .font(.rounded(15))
+                    .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

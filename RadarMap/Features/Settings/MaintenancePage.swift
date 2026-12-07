@@ -35,7 +35,7 @@ struct MaintenancePage: View {
                 Section {
                     ForEach(machine) { MaintenanceRow(state: $0) { editing = $0 } }
                 } header: {
-                    Text("Машина")
+                    FormHeader("Машина")
                 }
                 .id("machine")
             }
@@ -43,7 +43,7 @@ struct MaintenancePage: View {
                 Section {
                     ForEach(documents) { MaintenanceRow(state: $0) { editing = $0 } }
                 } header: {
-                    Text("Документы и проверки")
+                    FormHeader("Документы и проверки")
                 }
                 .id("documents")
             }
@@ -63,9 +63,9 @@ struct MaintenancePage: View {
                         .accessibilityLabel(Text(String(format: String(localized: "Отслеживать: %@"), kind.title)))
                     }
                 } header: {
-                    Text("Не отслеживаются")
+                    FormHeader("Не отслеживаются")
                 } footer: {
-                    Text("Нажмите, чтобы добавить в список.")
+                    FormFooter("Нажмите, чтобы добавить в список.")
                 }
             }
             remindersSection
@@ -124,9 +124,9 @@ struct MaintenancePage: View {
                 .accessibilityLabel(Text("Пробег на приборке, в километрах"))
             }
         } header: {
-            Text("Сколько сейчас на одометре?")
+            FormHeader("Сколько сейчас на одометре?")
         } footer: {
-            Text("Один раз с приборной панели — дальше пробег прибавляется сам, по вашим поездкам.")
+            FormFooter("Один раз с приборной панели — дальше пробег прибавляется сам, по вашим поездкам.")
         }
         // Кнопка — своей секцией без фона: в одной секции с полем карточка
         // поля оставалась без нижнего скругления.
@@ -172,7 +172,7 @@ struct MaintenancePage: View {
             .accessibilityLabel(Text(String(format: String(localized: "Пробег %@"), SpokenUnits.distance(odometer * 1000))))
             .accessibilityHint(Text("Изменить пробег"))
         } footer: {
-            Text("Сверьте с приборкой раз в несколько месяцев: GPS считает чуть иначе.")
+            FormFooter("Сверьте с приборкой раз в несколько месяцев: GPS считает чуть иначе.")
         }
     }
 
@@ -191,7 +191,7 @@ struct MaintenancePage: View {
                 "Всё хранится только на телефоне.",
             ])
         } footer: {
-            Text("Не в поездке: после стоянки или в 9:00.")
+            FormFooter("Не в поездке: после стоянки или в 9:00.")
         }
     }
 }

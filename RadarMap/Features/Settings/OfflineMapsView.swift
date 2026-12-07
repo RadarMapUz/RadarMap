@@ -34,15 +34,15 @@ struct OfflineMapsView: View {
                     Section {
                         row(mine)
                     } header: {
-                        Text("Ваша область")
+                        FormHeader("Ваша область")
                     }
                 }
                 Section {
                     ForEach(sorted(catalog.regions)) { row($0) }
                 } header: {
-                    Text("Все области")
+                    FormHeader("Все области")
                 } footer: {
-                    Text("Занято на телефоне: \(Self.size(service.usedBytes)). Вся страна — \(Self.size(catalog.totalBytes)). Лучше качать по Wi-Fi.")
+                    FormFooter("Занято на телефоне: \(Self.size(service.usedBytes)). Вся страна — \(Self.size(catalog.totalBytes)). Лучше качать по Wi-Fi.")
                 }
             } else if service.isLoadingCatalog {
                 Section {
@@ -58,7 +58,7 @@ struct OfflineMapsView: View {
                         Task { await service.refreshCatalog() }
                     }
                 } footer: {
-                    Text("Список областей не загрузился — проверьте интернет.")
+                    FormFooter("Список областей не загрузился — проверьте интернет.")
                 }
             }
         }

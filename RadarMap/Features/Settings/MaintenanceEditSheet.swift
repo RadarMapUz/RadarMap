@@ -49,7 +49,7 @@ struct MaintenanceEditSheet: View {
                     .padding(.bottom, 8)
                 } footer: {
                     if Maintenance.canMarkDone(kind, record: draft) {
-                        Text(doneFooter)
+                        FormFooter(verbatim: doneFooter)
                     }
                 }
                 if kind.isDocument {
@@ -62,7 +62,7 @@ struct MaintenanceEditSheet: View {
                         get: { draft.enabled ?? kind.enabledByDefault },
                         set: { draft.enabled = $0 }))
                 } footer: {
-                    Text("Выключенный пункт не показывается и не напоминает.")
+                    FormFooter("Выключенный пункт не показывается и не напоминает.")
                 }
             }
             .scrollContentBackground(.hidden)
@@ -97,9 +97,9 @@ struct MaintenanceEditSheet: View {
             }
             OptionalDateRow(title: "Дата", date: $draft.doneAt, fallback: Date(), range: ...Date())
         } header: {
-            Text("Последний раз")
+            FormHeader("Последний раз")
         } footer: {
-            Text("Не помните точно — укажите примерно: срок посчитается от этого.")
+            FormFooter("Не помните точно — укажите примерно: срок посчитается от этого.")
         }
         Section {
             FieldRow(String(localized: "Каждые, км")) {
@@ -117,9 +117,9 @@ struct MaintenanceEditSheet: View {
                 .accessibilityLabel(Text("Интервал, в месяцах"))
             }
         } header: {
-            Text("Интервал")
+            FormHeader("Интервал")
         } footer: {
-            Text(intervalFooter)
+            FormFooter(verbatim: intervalFooter)
         }
     }
 
@@ -133,7 +133,7 @@ struct MaintenanceEditSheet: View {
                                                             to: Date()) ?? Date(),
                             range: nil)
         } footer: {
-            Text("Последний день действия — из полиса, талона или самого документа.")
+            FormFooter("Последний день действия — из полиса, талона или самого документа.")
         }
         Section {
             FieldRow(String(localized: "Продлевать на, мес.")) {
@@ -144,7 +144,7 @@ struct MaintenanceEditSheet: View {
                 .accessibilityLabel(Text("На сколько месяцев продлевают, в месяцах"))
             }
         } footer: {
-            Text("Для «Продлено сегодня»: новый срок — сегодня плюс столько месяцев.")
+            FormFooter("Для «Продлено сегодня»: новый срок — сегодня плюс столько месяцев.")
         }
     }
 
@@ -228,7 +228,7 @@ struct OdometerSheet: View {
                             .accessibilityLabel(Text("Пробег на приборке, в километрах"))
                     }
                 } footer: {
-                    Text("Сроки по пробегу считаются от него: что меняли при 80 000 км, так и останется.")
+                    FormFooter("Сроки по пробегу считаются от него: что меняли при 80 000 км, так и останется.")
                 }
             }
             .scrollContentBackground(.hidden)

@@ -54,12 +54,12 @@ struct FamilyShareSettingsPage: View {
                     }
                 }
             } header: {
-                Text("Кто видит")
+                FormHeader("Кто видит")
             } footer: {
                 if circle.canAdd {
-                    Text("У каждого своя ссылка: убрали одного — остальные работают.")
+                    FormFooter("У каждого своя ссылка: убрали одного — остальные работают.")
                 } else {
-                    Text("Уже пятеро — больше нельзя.")
+                    FormFooter("Уже пятеро — больше нельзя.")
                 }
             }
 
@@ -69,9 +69,9 @@ struct FamilyShareSettingsPage: View {
                     .textInputAutocapitalization(.words)
                     .accessibilityLabel(Text("Как вас назовут близким"))
             } header: {
-                Text("Как вас назовут близким")
+                FormHeader("Как вас назовут близким")
             } footer: {
-                Text("На странице и в сообщениях: «Азиз едет домой». Пусто — «Водитель».")
+                FormFooter("На странице и в сообщениях: «Азиз едет домой». Пусто — «Водитель».")
             }
 
             if !circle.recipients.isEmpty {
@@ -83,9 +83,9 @@ struct FamilyShareSettingsPage: View {
                     }
                 } footer: {
                     if paused {
-                        Text("До завтра поездок не видит никто.")
+                        FormFooter("До завтра поездок не видит никто.")
                     } else {
-                        Text("Сегодня — никому, с завтрашнего дня — как обычно.")
+                        FormFooter("Сегодня — никому, с завтрашнего дня — как обычно.")
                     }
                 }
             }

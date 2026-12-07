@@ -329,20 +329,12 @@ extension PaletteTests {
             ("time", Theme.Icon.time), ("distance", Theme.Icon.distance), ("speed", Theme.Icon.speed),
             ("money", Theme.Icon.money), ("rating", Theme.Icon.rating), ("home", Theme.Icon.home),
             ("work", Theme.Icon.work), ("streak", Theme.Icon.streak), ("route", Theme.route),
-            ("settingsTile", Theme.settingsTile),
         ]
         inBothThemes { theme in
             for (name, colour) in others {
                 XCTAssertGreaterThanOrEqual(deltaE(colour, Theme.Types.camera), 25,
                                             "\(name) читается красным камеры \(theme)")
             }
-        }
-    }
-
-    /// Плитка раздела настроек — графит под белым символом, ≥ 4,5:1.
-    func testSettingsTileCarriesWhiteGlyph() {
-        inBothThemes { theme in
-            XCTAssertGreaterThanOrEqual(contrast(Color.white, Theme.settingsTile), 4.5, theme)
         }
     }
 

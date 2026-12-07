@@ -40,7 +40,7 @@ struct FamilyRecipientPage: View {
                     .textInputAutocapitalization(.words)
                 emojiRow(recipient)
             } footer: {
-                Text("Имя и смайлик видны только вам.")
+                FormFooter("Имя и смайлик видны только вам.")
             }
 
             Section {
@@ -64,12 +64,12 @@ struct FamilyRecipientPage: View {
                     .foregroundStyle(Theme.warning)
                 }
             } header: {
-                Text("Когда видит")
+                FormHeader("Когда видит")
             } footer: {
                 if recipient.mode == .home {
-                    Text("Когда цель маршрута — Дом, дорога узнана как «домой» или вы нажали «Еду домой».")
+                    FormFooter("Когда цель маршрута — Дом, дорога узнана как «домой» или вы нажали «Еду домой».")
                 } else {
-                    Text("Для родителей начинающего водителя.")
+                    FormFooter("Для родителей начинающего водителя.")
                 }
             }
 
@@ -104,14 +104,14 @@ struct FamilyRecipientPage: View {
                 Toggle("Показывать поездки", isOn: Binding(
                     get: { recipient.enabled }, set: { family.setEnabled(id, $0) }))
             } footer: {
-                Text("В любой мессенджер; в ссылке — подписка на сообщения в Telegram.")
+                FormFooter("В любой мессенджер; в ссылке — подписка на сообщения в Telegram.")
             }
 
             Section {
                 Button("Сменить ссылку") { confirmChange = true }
                 Button("Убрать", role: .destructive) { confirmRemove = true }
             } footer: {
-                Text("Сменить — если ссылка ушла не тому: старая перестанет работать.")
+                FormFooter("Сменить — если ссылка ушла не тому: старая перестанет работать.")
             }
         }
         .settingsPage()

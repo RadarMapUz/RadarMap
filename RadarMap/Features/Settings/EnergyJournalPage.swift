@@ -22,8 +22,7 @@ struct EnergyJournalPage: View {
                 JournalActionRows { request = $0 }
             } footer: {
                 if entries.isEmpty {
-                    Text("Впишите заправку или зарядку — «Итоги» покажут реальные траты, а не оценку. Всё остаётся на телефоне.")
-                        .fixedSize(horizontal: false, vertical: true)
+                    FormFooter("Впишите заправку или зарядку — «Итоги» покажут реальные траты, а не оценку. Всё остаётся на телефоне.")
                 }
             }
             measuredSection(entries)
@@ -107,10 +106,9 @@ struct EnergyJournalPage: View {
                     }
                 }
             } header: {
-                Text("Расход по факту")
+                FormHeader("Расход по факту")
             } footer: {
-                Text("Между двумя заправками «до полного» с пробегом с панели: всё залитое между ними ушло на эти километры.")
-                    .fixedSize(horizontal: false, vertical: true)
+                FormFooter("Между двумя заправками «до полного» с пробегом с панели: всё залитое между ними ушло на эти километры.")
             }
         }
     }

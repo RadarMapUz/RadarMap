@@ -105,7 +105,7 @@ struct EnergySettingsPage: View {
         return Section {
             Toggle("Машина и расходы", isOn: $settings.carLog)
         } footer: {
-            Text("Заправки, расходы, обслуживание, смены и выгрузка поездок. Выключите — записи останутся на телефоне.")
+            FormFooter("Заправки, расходы, обслуживание, смены и выгрузка поездок. Выключите — записи останутся на телефоне.")
         }
     }
 
@@ -116,7 +116,7 @@ struct EnergySettingsPage: View {
                 Button { editing = .type } label: { typeRow(env.settings.vehicleEnergy) }
                     .tint(Theme.textPrimary)
             } footer: {
-                Text("Тип машины нужен и без расходов: по нему — заправки или зарядки по пути и в CarPlay.")
+                FormFooter("Тип машины нужен и без расходов: по нему — заправки или зарядки по пути и в CarPlay.")
             }
         }
     }
@@ -146,13 +146,13 @@ struct EnergySettingsPage: View {
             Section {
                 EnergyExamples(compact: false)
             } header: {
-                Text("Сколько стоит дорога")
+                FormHeader("Сколько стоит дорога")
             }
             journalSection
             Section {
                 machineRows(energy: energy, profile: profile)
             } header: {
-                Text("Машина")
+                FormHeader("Машина")
             }
             .id("machine")
             Section {
@@ -167,9 +167,9 @@ struct EnergySettingsPage: View {
                         .foregroundStyle(Theme.warning)
                 }
             } header: {
-                Text("Цены")
+                FormHeader("Цены")
             } footer: {
-                Text(priceFooter(profile))
+                FormFooter(verbatim: priceFooter(profile))
             }
             .id("prices")
             Section {
@@ -197,7 +197,7 @@ struct EnergySettingsPage: View {
                     }
                 }
             } footer: {
-                Text("Пробег, расход и цены никуда не уходят — считается только на телефоне.")
+                FormFooter("Пробег, расход и цены никуда не уходят — считается только на телефоне.")
             }
             .id("actions")
         }
@@ -231,9 +231,9 @@ struct EnergySettingsPage: View {
                 }
             }
         } header: {
-            Text("Заправки и зарядки")
+            FormHeader("Заправки и зарядки")
         } footer: {
-            Text("С журналом «Итоги» показывают реальные траты, а расчёт — второй строкой.")
+            FormFooter("С журналом «Итоги» показывают реальные траты, а расчёт — второй строкой.")
         }
         .id("journal")
     }

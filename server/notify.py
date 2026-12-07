@@ -36,6 +36,7 @@ import json
 import os
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -128,6 +129,27 @@ def send(text, now=None):
 
     threading.Thread(target=worker, daemon=True).start()
     return True
+
+
+def send_now(text, now=None):
+    """Отправить и дождаться ответа: для короткого процесса из cron.
+
+    send() шлёт из потока-демона, а status.py завершается сразу после вызова —
+    поток умирал вместе с процессом, и тревоги пульта не доходили никогда.
+    Возвращает (доставлено, причина отказа или None).
+    """
+    config = _config()
+    token, chat = config.get("tg_token"), config.get("tg_chat")
+    if not token or not chat:
+        return False, "нет tg_token или tg_chat в %s" % CONFIG_PATH
+    if not _allowed(now or time.time()):
+        return False, "превышен лимит сообщений в час"
+    try:
+        return _post(token, chat, text), None
+    except urllib.error.HTTPError as error:
+        return False, "Telegram %s: %s" % (error.code, error.read().decode("utf-8", "replace")[:200])
+    except Exception as error:  # noqa: BLE001 — причину видно в журнале пульта
+        return False, "%s: %s" % (type(error).__name__, error)
 
 
 # --------------------------------------------------------------------------

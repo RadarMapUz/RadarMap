@@ -96,12 +96,21 @@ extension TripStatsSheet {
                     .listRowSeparatorTint(Theme.stroke)
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                         Button(role: .destructive) {
-                            deleteTrip(record)
+                            pendingDeleteID = record.id
                         } label: {
                             Label("Удалить", systemImage: "trash")
                         }
                     }
                     .contextMenu { tripMenu(record, proxy: proxy) }
+                    .confirmationDialog(Text("Удалить поездку?"),
+                                        isPresented: Binding(get: { pendingDeleteID == record.id },
+                                                             set: { if !$0 { pendingDeleteID = nil } }),
+                                        titleVisibility: .visible) {
+                        Button("Удалить поездку", role: .destructive) { deleteTrip(record) }
+                        Button("Отмена", role: .cancel) {}
+                    } message: {
+                        Text(Self.deleteMessage(record))
+                    }
                 }
             } header: {
                 Text(Formatting.dayTitle(group.day))
@@ -138,17 +147,26 @@ extension TripStatsSheet {
             }
         }
         Button(role: .destructive) {
-            deleteTrip(record)
+            pendingDeleteID = record.id
         } label: {
             Label("Удалить запись", systemImage: "trash")
         }
     }
 
+    /// «5 декабря, 08:42 · 12,4 км» — какая именно поездка уйдёт, и что вернуть её нельзя.
+    static func deleteMessage(_ record: TripRecord) -> String {
+        let trip = Formatting.tripTitle(record.startedAt) + " · " + Formatting.distance(record.distanceMeters)
+        return String(format: String(localized: "%@. Трек, проезды камер и дневные итоги удалятся без возврата."), trip)
+    }
+
     func deleteTrip(_ record: TripRecord) {
-        deletedTripIDs.insert(record.id)
+        pendingDeleteID = nil
+        // Прячем строку, только если удаление прошло: отклонённое (история
+        // ещё не прочитана) иначе скрыло бы живую запись до переоткрытия.
         withMotion {
+            guard env.trip.deleteRecord(id: record.id) else { return }
+            deletedTripIDs.insert(record.id)
             if mapSelection?.id == record.id { clearMapSelection() }
-            env.trip.deleteRecord(id: record.id)
         }
     }
 

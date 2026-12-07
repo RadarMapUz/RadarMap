@@ -20,7 +20,8 @@ extension AppEnvironment {
     /// TripStats.clearHistory), журнал и профиль дороги на работу (через
     /// onRecordsErased), журнал смен, выученные Дом и Работу, знакомые камеры
     /// (умная тишина), точку «Где машина», недавние места, журнал заправок и
-    /// зарядок (21.6: даты и пробег с панели — та же история) и цифры виджета.
+    /// зарядок (21.6: даты и пробег с панели — та же история), манеру езды,
+    /// треноги на своих дорогах и цифры виджета.
     /// Настройки, топливо, заданные вручную места, добавленные и скрытые
     /// камеры, внесённые штрафы остаются. Лист подтверждения перечисляет
     /// `erasedLines` и `keptLines` — они обязаны говорить ровно это.
@@ -42,6 +43,10 @@ extension AppEnvironment {
         energyJournal.eraseAll()
         // Память своих дорог (31E) — те же места, что в треках.
         roadMemory.eraseRoads()
+        // Манера езды (поправка времени в пути по классам дорог) и треноги,
+        // замеченные на своих поездках, — тоже посчитаны из поездок (аудит 07.12).
+        personalPace.erase()
+        tripodMemory.clear()
         // Копия в iCloud — тоже (27.F): поездки и сводка сразу или при
         // первой сети; журнал и недавние места уйдут надгробиями сверкой.
         cloud.historyErased()
@@ -78,6 +83,8 @@ extension AppEnvironment {
                      text: String(localized: "Недавние места")),
          ErasureLine(symbol: "road.lanes",
                      text: String(localized: "Память своих дорог и новые камеры на них")),
+         ErasureLine(symbol: "gauge.with.dots.needle.33percent",
+                     text: String(localized: "Манера езды для времени в пути и треноги на ваших дорогах")),
          ErasureLine(symbol: "list.bullet.rectangle",
                      text: String(localized: "Журнал заправок и зарядок")),
          ErasureLine(symbol: "square.grid.2x2.fill",

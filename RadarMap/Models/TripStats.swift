@@ -684,8 +684,10 @@ final class TripStats {
         return true
     }
 
-    func deleteRecord(id: Double) {
-        guard editAllowed("удаление поездки") else { return }
+    /// false — удаление отклонено (история ещё не прочитана).
+    @discardableResult
+    func deleteRecord(id: Double) -> Bool {
+        guard editAllowed("удаление поездки") else { return false }
         if let record = history.first(where: { $0.id == id }) {
             days = TripDayBook.unfolded(record, from: days)
             persistDays()
@@ -696,6 +698,7 @@ final class TripStats {
         // Удалили поездку — и её посекундный трек (S10, 20.10).
         Task.detached(priority: .utility) { TimedTrackStore.remove(tripID: id) }
         onRecordsErased?([id])
+        return true
     }
 
     /// Записи стёрты человеком (nil — вся история): производные данные —

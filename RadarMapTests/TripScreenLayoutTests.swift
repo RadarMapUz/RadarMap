@@ -145,6 +145,21 @@ final class TripScreenLayoutTests: XCTestCase {
                                                        isSignalStale: true))
     }
 
+    /// Панель оповещения уже показывает дистанцию крупно — чип её не повторяет;
+    /// закрыли панель или пропал сигнал — чип на месте.
+    func testChipYieldsToTheAlertPanel() {
+        XCTAssertTrue(TripScreenLayout.hidesCameraChipUnderAlert(isAlertPanelShown: true,
+                                                                 isSignalStale: false))
+        XCTAssertFalse(TripScreenLayout.hidesCameraChipUnderAlert(isAlertPanelShown: false,
+                                                                  isSignalStale: false),
+                       "панель закрыта «Скрыть» — оповещение идёт, чип виден")
+        XCTAssertFalse(TripScreenLayout.hidesCameraChipUnderAlert(isAlertPanelShown: true,
+                                                                  isSignalStale: true),
+                       "«нет GPS» говорит только чип")
+        XCTAssertFalse(TripScreenLayout.hidesCameraChipUnderAlert(isAlertPanelShown: false,
+                                                                  isSignalStale: true))
+    }
+
     /// Одно расстояние до одной камеры: на подходе говорит чип сверху,
     /// капсула той же камеры внизу молчит; другая камера — капсула остаётся.
     func testCapsuleYieldsToTheChipForTheSameCamera() {

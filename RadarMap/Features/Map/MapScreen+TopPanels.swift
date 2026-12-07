@@ -56,6 +56,7 @@ extension MapScreen {
     func setAlertTopEdge(_ edge: CGFloat?) {
         guard edge != alertTopEdge else { return }
         alertTopEdge = edge
+        noteAlertPanel()
         applySketchInsets()
     }
 
@@ -64,7 +65,15 @@ extension MapScreen {
     func setAlertCardEdge(_ edge: CGFloat?) {
         guard edge != alertCardEdge else { return }
         alertCardEdge = edge
+        noteAlertPanel()
         applySketchInsets()
+    }
+
+    /// Только смена «есть панель / нет»: кромки меняются каждый кадр её выезда,
+    /// а body их не читает, чтобы не пересобирать карту на анимации.
+    private func noteAlertPanel() {
+        let shown = alertCardEdge != nil || alertTopEdge != nil
+        if shown != alertPanelShown { alertPanelShown = shown }
     }
 
     // MARK: - Умные кнопки
@@ -100,7 +109,7 @@ extension MapScreen {
             // компактным чипом под ней; скорость с лимитом — внизу слева
             // (bottomLayer). Две крупные карточки занимали треть экрана.
             if mode.speedPlacement == .bottomLeading {
-                TripCameraChip()
+                TripCameraChip(isAlertPanelShown: alertPanelShown)
             }
             // Почему приложение работает не в полную силу: объявление сервера,
             // серая карта без сети, урезанная карта в жару, отсутствие лимитов.

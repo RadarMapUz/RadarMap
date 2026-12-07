@@ -14,7 +14,7 @@ import XCTest
 
 final class TileReleaseTests: XCTestCase {
 
-    private let base = URL(string: "https://soulmed.uz/radarmap")!
+    private let base = URL(string: "https://radarmap.uz/radarmap")!
 
     /// Ровно в том виде, в каком корень пишет server/tile_buckets.py.
     private let payload = """
@@ -47,7 +47,7 @@ final class TileReleaseTests: XCTestCase {
     // MARK: - Адреса
 
     func testParsesReleaseTileURL() throws {
-        let url = URL(string: "https://soulmed.uz/radarmap/v/2610071018/mvt/15/22686/12246.mvt")!
+        let url = URL(string: "https://radarmap.uz/radarmap/v/2610071018/mvt/15/22686/12246.mvt")!
         let tile = try XCTUnwrap(TileRelease.parse(url))
         XCTAssertEqual(tile, TileRelease.Tile(version: 2610071018, set: "mvt", z: 15, x: 22686, y: 12246))
         XCTAssertEqual(tile.key, "15/22686/12246")
@@ -55,18 +55,18 @@ final class TileReleaseTests: XCTestCase {
     }
 
     func testLegacyAndForeignURLsAreNotReleaseTiles() throws {
-        XCTAssertNil(TileRelease.parse(URL(string: "https://soulmed.uz/radarmap/mvt/15/22686/12246.mvt")!))
-        XCTAssertNil(TileRelease.parse(URL(string: "https://soulmed.uz/radarmap/v/1/idx/mvt/708_382.bin")!))
-        XCTAssertNil(TileRelease.parse(URL(string: "https://soulmed.uz/radarmap/v/1/mvt/2/9/0.mvt")!),
+        XCTAssertNil(TileRelease.parse(URL(string: "https://radarmap.uz/radarmap/mvt/15/22686/12246.mvt")!))
+        XCTAssertNil(TileRelease.parse(URL(string: "https://radarmap.uz/radarmap/v/1/idx/mvt/708_382.bin")!))
+        XCTAssertNil(TileRelease.parse(URL(string: "https://radarmap.uz/radarmap/v/1/mvt/2/9/0.mvt")!),
                      "координата вне сетки зума")
     }
 
     func testTileOfAnotherReleaseIsRefused() throws {
         // Старый адрес после смены выпуска — не наш тайл: его корзины нет в корне.
-        let url = URL(string: "https://soulmed.uz/radarmap/v/1/mvt/15/22686/12246.mvt")!
+        let url = URL(string: "https://radarmap.uz/radarmap/v/1/mvt/15/22686/12246.mvt")!
         XCTAssertNotNil(TileRelease.parse(url))
         XCTAssertNil(try release().tile(at: url))
-        let wrongExt = URL(string: "https://soulmed.uz/radarmap/v/2610071018/omt/14/1/1.mvt")!
+        let wrongExt = URL(string: "https://radarmap.uz/radarmap/v/2610071018/omt/14/1/1.mvt")!
         XCTAssertNil(try release().tile(at: wrongExt), "расширение задаёт набор")
     }
 
@@ -77,9 +77,9 @@ final class TileReleaseTests: XCTestCase {
         XCTAssertEqual(bucket.name, "708_382")
         XCTAssertEqual(bucket.sha256, "cc")
         XCTAssertEqual(release.bucketURL(base: base, set: "omt", name: bucket.name).absoluteString,
-                       "https://soulmed.uz/radarmap/v/2610071018/idx/omt/708_382.bin")
+                       "https://radarmap.uz/radarmap/v/2610071018/idx/omt/708_382.bin")
         XCTAssertEqual(release.tilesTemplate(base: base, set: "mvt"),
-                       "https://soulmed.uz/radarmap/v/2610071018/mvt/{z}/{x}/{y}.mvt")
+                       "https://radarmap.uz/radarmap/v/2610071018/mvt/{z}/{x}/{y}.mvt")
         let empty = TileRelease.Tile(version: release.version, set: "omt", z: 14, x: 0, y: 0)
         XCTAssertNil(release.bucketDigest(for: empty), "клетки нет в корне — тайла нет вовсе")
     }
@@ -124,7 +124,7 @@ final class TileReleaseTests: XCTestCase {
     func testGuardFetchesWholeTileEvenOnRevalidation() {
         // Движок переспрашивает протухший тайл с If-None-Match; 304 без тела
         // сторожу нечем проверить — тайл объявлялся неподписанным.
-        var request = URLRequest(url: URL(string: "https://soulmed.uz/radarmap/v/1/mvt/15/1/1.mvt")!)
+        var request = URLRequest(url: URL(string: "https://radarmap.uz/radarmap/v/1/mvt/15/1/1.mvt")!)
         request.setValue("\"abc\"", forHTTPHeaderField: "If-None-Match")
         request.setValue("Tue, 07 Oct 2026 10:00:00 GMT", forHTTPHeaderField: "If-Modified-Since")
         let own = EngineTileGuard.guardRequest(from: request)
@@ -155,8 +155,8 @@ final class TileReleaseTests: XCTestCase {
         let sources = try XCTUnwrap(try modernStyle(daylight: true)["sources"] as? [String: Any])
         let omt = try XCTUnwrap(sources["openmaptiles"] as? [String: Any])
         let mvt = try XCTUnwrap(sources["radar"] as? [String: Any])
-        XCTAssertEqual(omt["tiles"] as? [String], ["https://soulmed.uz/radarmap/v/2610071018/omt/{z}/{x}/{y}.pbf"])
-        XCTAssertEqual(mvt["tiles"] as? [String], ["https://soulmed.uz/radarmap/v/2610071018/mvt/{z}/{x}/{y}.mvt"])
+        XCTAssertEqual(omt["tiles"] as? [String], ["https://radarmap.uz/radarmap/v/2610071018/omt/{z}/{x}/{y}.pbf"])
+        XCTAssertEqual(mvt["tiles"] as? [String], ["https://radarmap.uz/radarmap/v/2610071018/mvt/{z}/{x}/{y}.mvt"])
         for name in EngineModernStyle.liveSources { XCTAssertNotNil(sources[name], name) }
     }
 

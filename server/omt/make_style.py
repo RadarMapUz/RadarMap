@@ -18,7 +18,7 @@
 измеренному расстоянию осей, и из той же геометрии посчитаны разметка, зебры и
 разделительные. Две геометрии дороги на одном экране — пунктир мимо полотна.
 
-    python3 server/omt/make_style.py https://soulmed.uz/radarmap [--theme dark] [--mode roads]
+    python3 server/omt/make_style.py https://radarmap.uz/radarmap [--theme dark] [--mode roads]
     python3 server/omt/make_style.py --app   # ресурсы приложения
 """
 import copy
@@ -1960,7 +1960,7 @@ def main(argv):
                 handle.write(text)
             print(f"{name}: {len(text) // 1024} КБ")
         return
-    base = next((a for a in argv[1:] if not a.startswith("--")), "https://soulmed.uz/radarmap")
+    base = next((a for a in argv[1:] if not a.startswith("--")), "https://radarmap.uz/radarmap")
     theme = argv[argv.index("--theme") + 1] if "--theme" in argv else "light"
     mode = argv[argv.index("--mode") + 1] if "--mode" in argv else "full"
     json.dump(build(base, theme, mode), sys.stdout, ensure_ascii=False, separators=(",", ":"))

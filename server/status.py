@@ -48,7 +48,7 @@ import time
 import urllib.error
 import urllib.request
 
-BASE = os.environ.get("RADARMAP_BASE", "https://soulmed.uz/radarmap").rstrip("/")
+BASE = os.environ.get("RADARMAP_BASE", "https://radarmap.uz/radarmap").rstrip("/")
 ROOT = os.environ.get("RADARMAP_ROOT", "/opt/radarmap")
 OUT = os.environ.get("RADARMAP_STATUS", ROOT + "/api/status.json")
 PUBLIC_OUT = os.environ.get("RADARMAP_STATUS_PUBLIC", ROOT + "/www/status.json")

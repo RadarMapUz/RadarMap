@@ -22,7 +22,7 @@ import MapLibre
 @Suite("Стиль карты на движке")
 struct EngineMapStyleTests {
 
-    private let base = URL(string: "https://soulmed.uz/radarmap")!
+    private let base = URL(string: "https://radarmap.uz/radarmap")!
 
     private func style(daylight: Bool = true) -> [String: Any] {
         let text = EngineMapStyle.json(daylight: daylight, base: base)

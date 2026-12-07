@@ -497,7 +497,7 @@ EOF
     /etc/nginx/snippets/radarmap-location.conf /etc/nginx/conf.d/radarmap.conf &&
   nginx -t && systemctl reload nginx'
 # проверка с мака: те же 20 пар по публичному адресу, вариантов должно стать ~1,9
-python3 server/osrm/route_bench.py time --base https://soulmed.uz/radarmap/osrm --rounds 1
+python3 server/osrm/route_bench.py time --base https://radarmap.uz/radarmap/osrm --rounds 1
 ```
 
 `traffic_build.py` продолжает делать `match` на 8092 (CH) — его не трогаем.

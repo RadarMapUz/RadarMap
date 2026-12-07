@@ -128,12 +128,12 @@ for f in "${STAND_FILES[@]}"; do "${SCP[@]}" "$DIR/$f" "$HOST:$STAND/$f.new"; do
 
 echo "→ Смоук: файлы отдаются через nginx…"
 curl -sf -o /dev/null -w '  now.json → %{http_code}, %{size_download} байт\n' \
-  https://soulmed.uz/radarmap/traffic/now.json || \
+  https://radarmap.uz/radarmap/traffic/now.json || \
   echo "  ⚠ /radarmap/traffic/ не отдаётся — поставьте раздел nginx (см. шапку скрипта)"
 curl -sf -o /dev/null -w '  typical/wd-08.json → %{http_code}, %{size_download} байт\n' \
-  https://soulmed.uz/radarmap/traffic/typical/wd-08.json || \
+  https://radarmap.uz/radarmap/traffic/typical/wd-08.json || \
   echo "  ⚠ typical/ не отдаётся — тот же раздел nginx"
 curl -sf -o /dev/null -w '  profile.json → %{http_code}, %{size_download} байт\n' \
-  https://soulmed.uz/radarmap/traffic/profile.json || \
+  https://radarmap.uz/radarmap/traffic/profile.json || \
   echo "  ⚠ profile.json не отдаётся"
 echo "✓ Пробки выложены (метка $STAMP; откат: bash server/deploy_traffic.sh --rollback $STAMP)."

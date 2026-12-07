@@ -9,7 +9,7 @@
 против того, как едут люди (профиль traffic_build).
 
     # 1. ответы движка (бережно: ≤ 1 запрос/с к публичному эндпоинту)
-    python3 route_audit.py fetch --base https://soulmed.uz/radarmap/osrm --out runs/prod
+    python3 route_audit.py fetch --base https://radarmap.uz/radarmap/osrm --out runs/prod
     python3 route_audit.py fetch --base http://127.0.0.1:5101 --out runs/local --delay 0
     # 2. теги OSM под маршрутами (pyosmium, локальная выгрузка) — один раз на набор
     python3 route_audit.py index --pbf uzbekistan-latest.osm.pbf --runs runs/prod runs/local --out tags.json

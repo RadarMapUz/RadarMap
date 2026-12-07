@@ -265,7 +265,7 @@ struct EngineCameraMarkersTests {
 
     // MARK: - Слои
 
-    private let base = URL(string: "https://soulmed.uz/radarmap")!
+    private let base = URL(string: "https://radarmap.uz/radarmap")!
 
     private func modernRelease() throws -> TileRelease {
         try JSONDecoder().decode(TileRelease.self, from: Data("""

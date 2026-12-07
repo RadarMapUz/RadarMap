@@ -100,7 +100,7 @@ ssh radarmap-vps '
   curl -sf "http://127.0.0.1:8092/route/v1/driving/69.19617,41.28151;69.28866,41.36612?overview=false" | head -c 200'
 
 # 5. проверка с мака: те же 20 пар по публичному адресу
-python3 server/osrm/route_audit.py fetch --base https://soulmed.uz/radarmap/osrm --out runs/prod-29e
+python3 server/osrm/route_audit.py fetch --base https://radarmap.uz/radarmap/osrm --out runs/prod-29e
 ```
 
 **Откат** (старые файлы лежат на месте, команда — из `start_when_ready.sh`):

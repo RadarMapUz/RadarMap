@@ -1,6 +1,6 @@
 # HTTPS: сделано 11.08.2026
 
-RadarMap живёт под **https://soulmed.uz/radarmap/** — на домене, который уже
+RadarMap живёт под **https://radarmap.uz/radarmap/** — на домене, который уже
 был на этом сервере с сертификатом Let's Encrypt. Свой домен покупать не
 пришлось, но это временное решение: адрес сервера вкомпилирован в приложение,
 а `soulmed.uz` принадлежит другому проекту. Перед вторым релизом стоит завести
@@ -26,12 +26,12 @@ curl -sI https://dentalor.uz/ | head -1
 
 | что | адрес |
 |---|---|
-| База камер, лимиты, тайлы, пульт | `https://soulmed.uz/radarmap/…` |
-| API краудсорса | `https://soulmed.uz/radarmap/api/…` |
-| Маршрутизация OSRM | `https://soulmed.uz/radarmap/osrm/…` |
-| Панель модератора | `https://soulmed.uz/radarmap/admin/` |
-| Страница проекта | `https://soulmed.uz/radarmap/` |
-| Политика (Privacy URL) | `https://soulmed.uz/radarmap/privacy.html` |
+| База камер, лимиты, тайлы, пульт | `https://radarmap.uz/radarmap/…` |
+| API краудсорса | `https://radarmap.uz/radarmap/api/…` |
+| Маршрутизация OSRM | `https://radarmap.uz/radarmap/osrm/…` |
+| Панель модератора | `https://radarmap.uz/radarmap/admin/` |
+| Страница проекта | `https://radarmap.uz/radarmap/` |
+| Политика (Privacy URL) | `https://radarmap.uz/radarmap/privacy.html` |
 
 **Порт 8090 остаётся жить.** В App Store может уйти сборка со старым адресом;
 выключить его — значит сломать её без возможности починить.

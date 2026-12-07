@@ -9,7 +9,7 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 WORK="${1:-$HOME/RadarMapBuild/omt}"
-BASE="${RADARMAP_BASE:-https://soulmed.uz/radarmap}"
+BASE="${RADARMAP_BASE:-https://radarmap.uz/radarmap}"
 JAVA="${JAVA:-/opt/homebrew/opt/openjdk@21/bin/java}"
 OUT="$WORK/publish"
 mkdir -p "$WORK" && cd "$WORK"

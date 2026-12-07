@@ -22,7 +22,7 @@ struct EngineRouteStyleTests {
                          "route-near-core", "route-arrows"]
 
     private func layers(daylight: Bool) -> [[String: Any]] {
-        let text = EngineMapStyle.json(daylight: daylight, base: URL(string: "https://soulmed.uz/radarmap")!)
+        let text = EngineMapStyle.json(daylight: daylight, base: URL(string: "https://radarmap.uz/radarmap")!)
         let object = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any]
         return object?["layers"] as? [[String: Any]] ?? []
     }
@@ -106,7 +106,7 @@ struct EngineRouteStyleTests {
 
     @Test("Окно у машины: краска по line-progress на источнике с lineMetrics, ширина — как у пары", arguments: [true, false])
     func nearWindowLayers(daylight: Bool) throws {
-        let text = EngineMapStyle.json(daylight: daylight, base: URL(string: "https://soulmed.uz/radarmap")!)
+        let text = EngineMapStyle.json(daylight: daylight, base: URL(string: "https://radarmap.uz/radarmap")!)
         let object = try #require(JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
         let sources = try #require(object["sources"] as? [String: Any])
         let near = try #require(sources[EngineMapStyle.routeNearSource] as? [String: Any])
@@ -129,7 +129,7 @@ struct EngineRouteStyleTests {
     @Test("Источник пробок на линии есть в обоих стилях")
     func routeTrafficSource() {
         #expect(EngineModernStyle.liveSources.contains("route-traffic"))
-        let text = EngineMapStyle.json(daylight: true, base: URL(string: "https://soulmed.uz/radarmap")!)
+        let text = EngineMapStyle.json(daylight: true, base: URL(string: "https://radarmap.uz/radarmap")!)
         #expect(text.contains("\"route-traffic\""))
     }
 

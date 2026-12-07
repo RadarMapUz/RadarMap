@@ -181,6 +181,11 @@ nonisolated enum EngineModernStyle {
                                           "waterway-river", "waterway-stream-canal"]
     static let seedRoads: Set<String> = ["highway-motorway", "highway-trunk", "highway-primary",
                                          "highway-secondary-tertiary", "highway-minor"]
+    /// Дороги основы из бандла выше `seedMaxZoom` — тонкой осью, пикселей
+    /// (от, до) к z20. Сервер недоступен (07.12: VPS не отвечал), сетевой
+    /// основы и наших лент нет — на масштабе поездки CarPlay показывал одни
+    /// дома без единой дороги. Ось уже ленты, и под нашим полотном её не видно.
+    static let seedNearRoadWidth = (from: 2.0, to: 4.0)
 
     static func seedURL(bundle: Bundle) -> URL? {
         if let url = bundle.url(forResource: seedResource, withExtension: "pmtiles")
@@ -218,10 +223,25 @@ nonisolated enum EngineModernStyle {
             }
             seeds.append(copy)
         }
+        seeds += seeds.compactMap(nearSeedRoad)
         let at = layers.firstIndex { $0["id"] as? String == "background" }.map { $0 + 1 } ?? 0
         var out = layers
         out.insert(contentsOf: seeds, at: at)
         return out
+    }
+
+    /// Продолжение дороги основы выше `seedMaxZoom`: та же линия тонкой осью.
+    static func nearSeedRoad(_ seed: [String: Any]) -> [String: Any]? {
+        guard let id = seed["id"] as? String, seedRoads.contains(String(id.dropFirst("seed-".count))),
+              let colour = (seed["paint"] as? [String: Any])?["line-color"] else { return nil }
+        var near = seed
+        near["id"] = id + "-near"
+        near["minzoom"] = seedMaxZoom
+        near["maxzoom"] = nil
+        near["paint"] = ["line-color": colour, "line-opacity": 1,
+                         "line-width": ["interpolate", ["linear"], ["zoom"],
+                                        seedMaxZoom, seedNearRoadWidth.from, 20, seedNearRoadWidth.to]] as [String: Any]
+        return near
     }
 
     static let trafficLightImage = "radar-traffic-light"

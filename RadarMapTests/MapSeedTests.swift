@@ -28,13 +28,29 @@ struct MapSeedTests {
     @Test("Копии — сразу над фоном, под всей сетевой основой")
     func seedSitsUnderTheNetworkBase() {
         let out = EngineModernStyle.withSeed(base(), daylight: true)
-        #expect(ids(out) == ["background", "seed-water", "seed-highway-primary", "water", "highway-primary-casing",
-                             "highway-primary", "radar-roads", "highway-name-major"])
+        #expect(ids(out) == ["background", "seed-water", "seed-highway-primary", "seed-highway-primary-near",
+                             "water", "highway-primary-casing", "highway-primary", "radar-roads", "highway-name-major"])
         for layer in out where (layer["id"] as? String)?.hasPrefix("seed-") == true {
             #expect(layer["source"] as? String == EngineModernStyle.seedSource)
-            #expect((layer["maxzoom"] as? Double ?? 99) <= EngineModernStyle.seedMaxZoom)
             #expect(layer["type"] as? String != "symbol", "подписи с z12 не растянуть")
+            if (layer["id"] as? String)?.hasSuffix("-near") != true {
+                #expect((layer["maxzoom"] as? Double ?? 99) <= EngineModernStyle.seedMaxZoom)
+            }
         }
+    }
+
+    @Test("Без сервера дорога основы видна и на масштабе поездки — тонкой осью")
+    func seedRoadContinuesAtTripZoom() {
+        let out = EngineModernStyle.withSeed(base(), daylight: false)
+        let near = out.first { $0["id"] as? String == "seed-highway-primary-near" }
+        #expect(near?["minzoom"] as? Double == EngineModernStyle.seedMaxZoom)
+        #expect(near?["maxzoom"] == nil, "выше z16,5 основы из сети может не быть вовсе")
+        let paint = near?["paint"] as? [String: Any]
+        #expect(paint?["line-color"] as? String == "#ffffff")
+        let width = paint?["line-width"] as? [Any]
+        #expect(width?.last as? Double == EngineModernStyle.seedNearRoadWidth.to)
+        #expect(EngineModernStyle.seedNearRoadWidth.to < 6, "ось должна прятаться под нашей лентой")
+        #expect(out.first { $0["id"] as? String == "seed-water-near" } == nil, "земля выше не тянется")
     }
 
     @Test("Днём дорога основы — цветом своей каймы, ночью — своим")

@@ -49,4 +49,18 @@ final class TapTargetTests: XCTestCase {
         }
         XCTAssertTrue(offenders.isEmpty, "крестик без мишени 44 pt: " + offenders.joined(separator: ", "))
     }
+
+    /// Сам `CloseButton` — мишень 44 pt через `tapTarget()`.
+    func testCloseButtonCarriesTheTarget() throws {
+        let file = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("RadarMap/DesignSystem/Controls.swift")
+        let text = try String(contentsOf: file, encoding: .utf8)
+        try XCTSkipIf(text.isEmpty, "исходники не найдены — тест запущен вне дерева проекта")
+        let start = try XCTUnwrap(text.range(of: "struct CloseButton"))
+        let body = text[start.lowerBound...].prefix(900)
+        XCTAssertTrue(body.contains("systemName: \"xmark\"") && body.contains(".tapTarget("),
+                      "CloseButton без tapTarget()")
+    }
 }

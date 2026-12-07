@@ -43614,6 +43614,22 @@
           }
         }
       }
+    },
+    "В норме": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В норме"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Meʼyorda"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

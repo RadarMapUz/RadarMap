@@ -45,29 +45,15 @@ struct StatusBanner: View {
                 }
                 if let action {
                     // Кнопка, а не подпись: промах за рулём — второй взгляд.
-                    Button(action: action.perform) {
-                        Text(action.isBusy ? String(localized: "Загружаю…") : action.title)
-                            .font(.dense(15, .semibold))
-                            .foregroundStyle(Theme.accent)
-                            .padding(.horizontal, 14)
-                            .frame(minHeight: Theme.controlSize)
-                            .background(Theme.quietFill, in: Capsule())
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(PressableStyle())
-                    .disabled(action.isBusy)
+                    PillButton(title: action.isBusy ? String(localized: "Загружаю…") : action.title,
+                               isBusy: action.isBusy, action: action.perform)
+                    .typeDensity(.dense)
                     .padding(.top, 4)
                 }
             }
             Spacer(minLength: 0)
             if let onDismiss {
-                Button(action: onDismiss) {
-                    Image(systemName: "xmark")
-                        .font(.dense(12, .bold))
-                        .foregroundStyle(Theme.textTertiary)
-                        .tapTarget()         // палец за рулём крупнее крестика
-                }
-                .accessibilityLabel(Text("Закрыть объявление"))
+                CloseButton(label: "Закрыть объявление", action: onDismiss)
             }
         }
         .padding(.horizontal, 14)

@@ -163,6 +163,18 @@ struct DesignCatalogPage: View {
             CatalogItem("PrimaryButton(tint: dangerFill)", when: "Необратимое: удалить историю. Белый текст.") {
                 PrimaryButton(title: "Удалить всю историю", systemImage: "trash", tint: Theme.dangerFill) {}
             }
+            CatalogItem("QuietButton", when: "Тихий второй ответ: «Не сейчас»; .destructive — «Удалить…» перед подтверждением.") {
+                VStack(spacing: 12) {
+                    QuietButton(title: "Не сейчас") {}
+                    QuietButton(title: "Удалить", systemImage: "trash", role: .destructive) {}
+                }
+            }
+            CatalogItem("PillButton", when: "Действие внутри карточки или строки: «Оплатить», «Поправить». Высота 44.") {
+                PillButton(title: "Оплатить") {}
+            }
+            CatalogItem("CloseButton", when: "Единственный крестик панелей и баннеров: круг 30, мишень 44, .cancel.") {
+                CloseButton {}
+            }
             CatalogItem("SecondaryButton", when: "Второе действие рядом с главным; «Отмена» — touch: .cancel.") {
                 HStack(spacing: 12) {
                     SecondaryButton(title: "Отмена", touch: .cancel) {}
@@ -296,21 +308,37 @@ struct DesignCatalogPage: View {
 
     private var chipsSection: some View {
         CatalogSection("Чипы и значки", note: "Выбранное — accentFill с белым; синий — не главное действие.") {
-            CatalogItem("Чип выбора (образец)", when: "Режим, формат, вариант: PressableStyle(.choice), высота 44.") {
+            CatalogItem("ChoiceChip", when: "Режим, формат, вариант: PressableStyle(.choice), рисунок 36, мишень 44.") {
                 HStack(spacing: 6) {
                     ForEach(0..<3) { index in
-                        Button { chip = index } label: {
-                            Text(verbatim: ["Молча", "Умно", "Обо всех"][index])
-                                .font(.rounded(12, .semibold))
-                                .foregroundStyle(chip == index ? Theme.onAccentFill : Theme.textSecondary)
-                                .frame(maxWidth: .infinity, minHeight: Theme.controlSize)
-                                .background(chip == index ? AnyShapeStyle(Theme.accentFill)
-                                                          : AnyShapeStyle(Theme.quietFill),
-                                            in: Capsule())
-                        }
-                        .buttonStyle(PressableStyle(.choice))
+                        ChoiceChip(title: LocalizedStringKey(["Молча", "Умно", "Обо всех"][index]),
+                                   isSelected: chip == index) { chip = index }
                     }
                 }
+            }
+            CatalogItem("ChoiceChip(style: .tile)", when: "Сетка выбора: глиф над подписью, высота 56.") {
+                HStack(spacing: 6) {
+                    ForEach(0..<3) { index in
+                        ChoiceChip(title: LocalizedStringKey(["Молча", "Умно", "Обо всех"][index]),
+                                   systemImage: ["speaker.slash.fill", "speaker.wave.1.fill", "speaker.wave.3.fill"][index],
+                                   style: .tile, isSelected: chip == index) { chip = index }
+                    }
+                }
+            }
+            CatalogItem("StatusTag", when: "Состояние, не нажимается: цвет и глиф по Theme.Level.") {
+                HStack(spacing: 8) {
+                    StatusTag(title: "Просрочено", level: .alarm)
+                    StatusTag(title: "Скоро", level: .attention)
+                    StatusTag(title: "В норме", level: .normal)
+                }
+            }
+            CatalogItem("MapChip · mapSurface(Capsule())", when: "Чип над картой: сплошная подложка с кромкой edgePanel.") {
+                Text(verbatim: "12 мин · 4 км")
+                    .font(.dense(15, .semibold))
+                    .foregroundStyle(Theme.textPrimary)
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 44)
+                    .mapSurface(Capsule())
             }
             CatalogItem("IconBadge", when: "Знак строки: цвет по смыслу (Theme.Icon), круг quietFill.") {
                 HStack(spacing: 12) {

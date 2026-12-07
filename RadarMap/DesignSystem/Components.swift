@@ -93,9 +93,14 @@ struct SolidPanel<Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        content
-            .liftedBackground(Theme.surface, in: shape)
+        content.mapSurface(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+    }
+}
+
+extension View {
+    /// Единственная подложка панели и чипа над картой: сплошная заливка и кромка.
+    func mapSurface<S: InsettableShape>(_ shape: S) -> some View {
+        liftedBackground(Theme.surface, in: shape)
             .overlay(shape.strokeBorder(Theme.edgePanel, lineWidth: 1))
     }
 }

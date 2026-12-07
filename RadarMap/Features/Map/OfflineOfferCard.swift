@@ -33,10 +33,7 @@ struct OfflineOfferCard: View {
             content(offer)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
-                .liftedBackground(Theme.surface,
-                                  in: RoundedRectangle(cornerRadius: Theme.cornerLarge, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: Theme.cornerLarge, style: .continuous)
-                    .stroke(Theme.stroke, lineWidth: 1))
+                .mapSurface(RoundedRectangle(cornerRadius: Theme.cornerLarge, style: .continuous))
                 .transition(.move(edge: .bottom).combined(with: .opacity))
                 .accessibilityElement(children: .contain)
         }
@@ -144,18 +141,7 @@ struct OfflineOfferCard: View {
     /// «Не сейчас» — крестиком: словом оно отнимало у заголовка место на
     /// 4,7" («Карта без и…», 16e, 13.10).
     private func closeButton(_ region: RegionCatalog.Region) -> some View {
-        Button {
-            decline(region)
-        } label: {
-            Image(systemName: "xmark")
-                .font(.dense(15, .bold))
-                .foregroundStyle(Theme.textSecondary)
-                .frame(width: 32, height: 32)
-                .background(Theme.textTertiary.opacity(0.14), in: Circle())
-                .tapTarget()
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(Text("Не сейчас"))
+        CloseButton(label: "Не сейчас") { decline(region) }
     }
 
     private func downloadButton(_ region: RegionCatalog.Region) -> some View {

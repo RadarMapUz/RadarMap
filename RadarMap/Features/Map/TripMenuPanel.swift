@@ -47,8 +47,7 @@ struct TripMenuPanel: View {
         .padding(.top, 4)
         // Сплошная, как все панели над живой картой: стекло пересчитывало бы
         // размытие каждый кадр.
-        .liftedBackground(Theme.surface, in: shape)
-        .overlay(shape.strokeBorder(Theme.edgePanel, lineWidth: 1))
+        .mapSurface(shape)
         .mapPopoverCard(activity: ActivityKey(tiles: tiles.count, choosing: shareChoice != nil), onClose: onClose)
     }
 

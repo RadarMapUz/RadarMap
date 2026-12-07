@@ -43,7 +43,7 @@ struct RoutePanel: View {
                         .padding(.horizontal, 12).padding(.vertical, 6)
                         // Сплошная, как карточки: стекло над картой пропускало
                         // подписи улиц сквозь строку (27.D).
-                        .liftedBackground(Theme.surface, in: Capsule())
+                        .mapSurface(Capsule())
                         .contentTransition(.opacity)
                 }
             } else if !env.location.isTripActive, let line = Self.builtLine(route.selected) {
@@ -53,7 +53,7 @@ struct RoutePanel: View {
                     .foregroundStyle(Theme.textSecondary)
                     .lineLimit(1)
                     .padding(.horizontal, 12).padding(.vertical, 6)
-                    .liftedBackground(Theme.surface, in: Capsule())
+                    .mapSurface(Capsule())
             }
 
             // Маршрут по своему графу трасс (12б.10): без запретов поворотов и
@@ -64,7 +64,7 @@ struct RoutePanel: View {
                     .font(.dense(12, .semibold))
                     .foregroundStyle(Theme.warning)
                     .padding(.horizontal, 12).padding(.vertical, 6)
-                    .liftedBackground(Theme.surface, in: Capsule())
+                    .mapSurface(Capsule())
             }
 
             summaryCard
@@ -129,16 +129,7 @@ struct RoutePanel: View {
                     }
                 }
                 Spacer(minLength: 0)
-                Button { route.clear() } label: {
-                    Image(systemName: "xmark")
-                        .font(.dense(12, .bold))
-                        .foregroundStyle(Theme.textSecondary)
-                        .frame(width: 30, height: 30)
-                        .background(Theme.background, in: Circle())
-                        .tapTarget()
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(Text("Сбросить маршрут"))
+                CloseButton(label: "Сбросить маршрут") { route.clear() }
             }
             if let onShowLongTrip, let selected = route.selected, RouteCorridor.isLong(selected.distance) {
                 longTripRow(onShowLongTrip)
@@ -152,8 +143,7 @@ struct RoutePanel: View {
             }
         }
         .padding(14)
-        .liftedBackground(Theme.surface, in: shape)
-        .overlay(shape.strokeBorder(Theme.edgePanel, lineWidth: 1))
+        .mapSurface(shape)
     }
 
     /// «8,2 км · 🏁 15:56» — путь и прибытие (тем же временем, что крупная цифра).
@@ -205,17 +195,8 @@ struct RoutePanel: View {
                 .font(.dense(12, .semibold))
                 .foregroundStyle(Theme.accent)
                 .lineLimit(1)
-            Button(action: onRemoveStop) {
-                Image(systemName: "xmark")
-                    .font(.dense(12, .bold))
-                    .foregroundStyle(Theme.textSecondary)
-                    .frame(width: 20, height: 20)
-                    .background(Theme.background, in: Circle())
-                    .tapTarget()
-            }
-            .buttonStyle(.plain)
-            .disabled(env.route.isBuilding)
-            .accessibilityLabel(Text("Убрать заезд"))
+            CloseButton(label: "Убрать заезд", action: onRemoveStop)
+                .disabled(env.route.isBuilding)
         }
     }
 
@@ -227,16 +208,7 @@ struct RoutePanel: View {
                 .foregroundStyle(Theme.textSecondary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
-            Button { env.route.planDeparture(inMinutes: nil) } label: {
-                Image(systemName: "xmark")
-                    .font(.dense(12, .bold))
-                    .foregroundStyle(Theme.textSecondary)
-                    .frame(width: 20, height: 20)
-                    .background(Theme.background, in: Circle())
-                    .tapTarget()
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(Text("Убрать время выезда"))
+            CloseButton(label: "Убрать время выезда") { env.route.planDeparture(inMinutes: nil) }
         }
         .transition(.opacity)
     }
@@ -635,7 +607,7 @@ struct ManeuverBanner: View {
                 }
                 .padding(4)
                 .background(ink.opacity(0.12),
-                            in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
@@ -710,8 +682,7 @@ struct LaneNoticeBanner: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
-        .liftedBackground(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous).stroke(Theme.stroke, lineWidth: 1))
+        .mapSurface(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
         .transition(.move(edge: .top).combined(with: .opacity))
     }
 }

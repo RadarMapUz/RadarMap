@@ -265,7 +265,7 @@ extension MapScreen {
             .foregroundStyle(Theme.textSecondary)
             .padding(.horizontal, 14)
             .frame(minHeight: Theme.controlSize)
-            .liftedBackground(Theme.surface, in: Capsule())
+            .mapSurface(Capsule())
         }
         .buttonStyle(PressableStyle())
         .transition(.move(edge: .top).combined(with: .opacity))

@@ -33,7 +33,7 @@ struct MapShortSheet<Content: View>: View {
             VStack(alignment: .leading, spacing: 0) {
                 content
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 20)
+                    .padding(.horizontal, 16)
                     .padding(.top, 4)
                     .padding(.bottom, 24)
                     .fixedSize(horizontal: false, vertical: true)

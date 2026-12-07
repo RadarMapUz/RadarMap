@@ -22,15 +22,7 @@ struct StreetNamePill: View {
     var body: some View {
         ZStack {
             if let name {
-                Text(verbatim: name)
-                    .font(.dense(large ? 17 : 15, .semibold))
-                    .foregroundStyle(Theme.textPrimary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .padding(.horizontal, large ? 16 : 14)
-                    .padding(.vertical, large ? 8 : 7)
-                    .liftedBackground(Theme.surface, in: Capsule())
-                    .overlay(Capsule().strokeBorder(Theme.edgeControl, lineWidth: 1))
+                label(name)
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
                     .id(name)
                     .accessibilityElement(children: .ignore)
@@ -39,6 +31,21 @@ struct StreetNamePill: View {
         }
         .motionAnimation(Motion.standard, value: name)
         .allowsHitTesting(false)
+    }
+
+    @ViewBuilder private func label(_ name: String) -> some View {
+        let text = Text(verbatim: name)
+            .font(.dense(large ? 19 : 15, .semibold))
+            .foregroundStyle(Theme.textPrimary)
+            .lineLimit(1)
+            .truncationMode(.tail)
+        if large {
+            text
+                .padding(.horizontal, 16).padding(.vertical, 8)
+                .mapSurface(Capsule())
+        } else {
+            text.mapChip()
+        }
     }
 }
 

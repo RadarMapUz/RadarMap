@@ -57,11 +57,7 @@ struct WeatherTodayChip: View {
                             .foregroundStyle(Theme.textPrimary)
                     }
                 }
-                .padding(.leading, 8)
-                .padding(.trailing, reading.temperature == nil ? 8 : 12)
-                .frame(minHeight: Theme.controlSize)
-                .liftedBackground(Theme.surface, in: Capsule())
-                .overlay(Capsule().strokeBorder(Theme.edgePanel, lineWidth: 1))
+                .mapChip(glyph: true, tappable: true, trailing: reading.temperature == nil ? 8 : 14)
                 .contentShape(Capsule())
             }
             .buttonStyle(PressableStyle())
@@ -117,9 +113,7 @@ struct WeatherTodayCard: View {
                 .buttonStyle(PressableStyle(.cancel))
             }
             .padding(.leading, 10).padding(.trailing, 4).padding(.vertical, 6)
-            .liftedBackground(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous)
-                .strokeBorder(Theme.edgePanel, lineWidth: 1))
+            .mapSurface(RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
             .transition(.move(edge: .top).combined(with: .opacity))
         }
     }

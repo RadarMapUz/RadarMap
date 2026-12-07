@@ -124,16 +124,7 @@ struct MapLayersSheet: View {
                 .foregroundStyle(Theme.textPrimary)
                 .accessibilityAddTraits(.isHeader)
             Spacer()
-            Button { dismiss() } label: {
-                Image(systemName: "xmark")
-                    .font(.dense(15, .semibold))
-                    .foregroundStyle(Theme.textSecondary)
-                    .frame(width: 32, height: 32)
-                    .background(Theme.quietFill, in: Circle())
-                    .tapTarget()
-            }
-            .buttonStyle(PressableStyle(.cancel))
-            .accessibilityLabel(Text("Закрыть"))
+            CloseButton { dismiss() }
         }
         .padding(.top, 18)
         .padding(.bottom, 10)

@@ -42,13 +42,7 @@ struct MapPopoverHeader: View {
                 .foregroundStyle(Theme.textSecondary)
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 8)
-            Button(action: onClose) {
-                Image(systemName: "xmark.circle.fill")
-                    .font(.dense(19))
-                    .foregroundStyle(Theme.textTertiary)
-                    .tapTarget()
-            }
-            .accessibilityLabel(Text("Закрыть"))
+            CloseButton(action: onClose)
         }
     }
 }

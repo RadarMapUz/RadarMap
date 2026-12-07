@@ -132,9 +132,7 @@ struct IdleDockContent: View {
         // Сплошная панель, а не стекло (решение 13.10): карта под доком в
         // покое всё равно живёт, и стекло пересчитывало бы размытие на
         // каждом её кадре; к тому же сквозь него просвечивали подписи улиц.
-        .liftedBackground(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous)
-            .strokeBorder(Theme.edgePanel, lineWidth: 1))
+        .mapSurface(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
     }
 
     // MARK: - Поле и «Итоги»

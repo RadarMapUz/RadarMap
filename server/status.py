@@ -1274,7 +1274,9 @@ def main():
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         try:
             import notify
-            notify.send(message)
+            delivered, why = notify.send_now(message)
+            if not delivered:
+                print("telegram: не доставлено — %s" % why)
         except Exception as error:  # noqa: BLE001 — тревога не должна ронять пульт
             print("telegram: %s" % error)
     return 0 if report["overall"] != BAD else 1

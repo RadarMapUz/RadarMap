@@ -287,18 +287,9 @@ struct FinesScreen: View {
     }
 
     private var emptyReceived: some View {
-        VStack(spacing: 10) {
-            IconBadge(symbol: Icon.fines, tint: Theme.textSecondary, size: 44)
-            Text("Пришедших штрафов нет")
-                .font(.rounded(15, .semibold))
-                .foregroundStyle(Theme.textPrimary)
-            Text("Пришло постановление — вставьте текст СМС или заполните форму: сверим с поездкой и напомним о сроке оплаты.")
-                .font(.rounded(14))
-                .foregroundStyle(Theme.textSecondary)
-                .multilineTextAlignment(.center)
-        }
-        .frame(maxWidth: .infinity)
-        .statCard(padding: 24)
+        EmptyState(symbol: Icon.fines,
+                   title: String(localized: "Пришедших штрафов нет"),
+                   message: String(localized: "Пришло постановление — вставьте текст СМС или заполните форму: сверим с поездкой и напомним о сроке оплаты."))
     }
 
     private var footnote: some View {

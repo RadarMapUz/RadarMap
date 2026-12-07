@@ -6,6 +6,8 @@
 //  Один источник правды: рисовался в 4 местах — HUD, деталка, карта проезда, CarPlay.
 //
 
+// lint:allow-file дорожный знак: белый круг и чёрные цифры по ПДД
+
 import SwiftUI
 
 struct SpeedLimitSign: View {

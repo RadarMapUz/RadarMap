@@ -77,47 +77,20 @@ extension FinesScreen {
     }
 
     private var emptyPossible: some View {
-        VStack(spacing: 10) {
-            IconBadge(symbol: "checkmark.shield.fill", tint: Theme.success, size: 44)
-            Text("Проездов с риском штрафа нет")
-                .font(.rounded(15, .semibold))
-                .foregroundStyle(Theme.textPrimary)
-                .multilineTextAlignment(.center)
-            Text("Отмечать «не пришёл» можно только по сохранённым поездкам — у самых старых остались лишь итоги дня.")
-                .font(.rounded(14))
-                .foregroundStyle(Theme.textSecondary)
-                .multilineTextAlignment(.center)
-        }
-        .frame(maxWidth: .infinity)
-        .statCard(padding: 24)
+        EmptyState(symbol: "checkmark.shield.fill", tint: Theme.success,
+                   title: String(localized: "Проездов с риском штрафа нет"),
+                   message: String(localized: "Отмечать «не пришёл» можно только по сохранённым поездкам — у самых старых остались лишь итоги дня."))
     }
 
     /// «Как считаем и ступени КоАО» — раскрывашка и FinesExplainer.
     @ViewBuilder private func explainer(open: Bool, togglable: Bool) -> some View {
-        Button {
-            withMotion(Motion.standard) { explainerOpen.toggle() }
-        } label: {
-            HStack(spacing: 12) {
-                IconBadge(symbol: "info.circle.fill", tint: Theme.textSecondary, size: 30)
-                Text("Как считаем и ступени штрафа")
-                    .font(.rounded(15, .semibold))
-                    .foregroundStyle(Theme.textPrimary)
-                Spacer(minLength: 0)
-                if togglable {
-                    Image(systemName: "chevron.down")
-                        .font(.rounded(13, .semibold))
-                        .foregroundStyle(Theme.textTertiary)
-                        .rotationEffect(.degrees(open ? 180 : 0))
-                }
-            }
-            .padding(.horizontal, 13).padding(.vertical, 11)
-            .frame(minHeight: Theme.controlSize)
-            .statCard(padding: 0, radius: Theme.cornerMedium)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(!togglable)
-        .padding(.top, 4)
+        RowGroup(items: [ListRowItem(
+            id: "explainer",
+            symbol: "info.circle.fill",
+            title: String(localized: "Как считаем и ступени штрафа"),
+            action: togglable ? { withMotion(Motion.standard) { explainerOpen.toggle() } } : nil,
+            expanded: open)])
+            .padding(.top, 4)
         if open {
             FinesExplainer(interval: explainerInterval)
         }

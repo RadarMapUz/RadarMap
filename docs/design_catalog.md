@@ -74,3 +74,17 @@
     | `ItogiRowGroup` / `ItogiRow` | строки разделов с разделителями |
     | `ItogiGroupTitle` | подпись группы, у строк другого окна окно подписано |
     | `RatingRing` | кольцо 0–100 с подписью «из 100» (у поездки — «балл поездки» рядом) |
+
+11. **Строка и карточка — одни на всё приложение** (план 08.12, п. 1.5–1.6).
+    Строка — `ListRow` (`DesignSystem/ListRows.swift`; в «Итогах» тот же тип под
+    именем `ItogiRow`): `IconBadge` 30 (необязателен) → зазор 12 → заголовок 15
+    (semibold у объекта и перехода, regular у контрола) с подписью 12
+    `textTertiary` → значение 15 (факт — bold `textPrimary`, выбор — regular
+    `textSecondary`) → шеврон 12 только у перехода. Поля 16×12, высота от 44,
+    разделитель `Theme.stroke` с отступом `RowMetrics.dividerLeading` (58, без
+    значка — 16). Группа строк — `RowGroup`; тело без полей — `RowContent` (для
+    `List`/`Form`). Заголовок группы над карточкой — `GroupTitle` (12 semibold),
+    внутри карточки — `CardHeader`, пустое состояние — `EmptyState`. Карточка
+    контента — `statCard()` (радиус 16, `Theme.cornerMedium`); радиусы — только
+    токены `Theme.corner*`, мельче 28 pt — `cornerTiny`. Сторож —
+    `DesignLintTests`: кегль только из шкалы 12/15/19/24/30/38/46.

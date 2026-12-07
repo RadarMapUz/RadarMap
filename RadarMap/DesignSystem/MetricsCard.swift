@@ -47,7 +47,7 @@ struct MetricsCard: View {
             IconBadge(symbol: item.icon, tint: item.tint, size: 30)
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.value)
-                    .font(.numeral(20, .bold).monospacedDigit())
+                    .font(.numeral(19, .bold).monospacedDigit())
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
@@ -80,10 +80,10 @@ struct ShareMetric: View {
             }
             Text(value)
                 .font(.numeralFree(22, .heavy))
-                .foregroundStyle(.white)
+                .foregroundStyle(.white)  // lint:allow карточка шеринга, тёмный фон
             Text(label)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(.white.opacity(0.5))
+                .font(.rounded(12, .medium))
+                .foregroundStyle(.white.opacity(0.5))  // lint:allow карточка шеринга, тёмный фон
         }
         .frame(maxWidth: .infinity)
     }

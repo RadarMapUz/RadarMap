@@ -216,7 +216,7 @@ nonisolated enum MapPalette {
     static let signalCase = Color(red: 0.055, green: 0.062, blue: 0.075)
     /// Блик по верхней кромке корпуса. Светлая линия на тёмном видна и на
     /// солнце — надёжнее любой обводки.
-    static let signalGloss = Color.white.opacity(0.22)
+    static let signalGloss = Color.white.opacity(0.22)  // lint:allow рисунок карты, не интерфейс
     /// Гнездо линзы: без тёмного кольца лампа висит на корпусе, а не сидит.
     static let signalSocket = Color(red: 0.02, green: 0.023, blue: 0.03)
     /// Козырёк над линзой — по нему светофор узнают боковым зрением.
@@ -350,7 +350,7 @@ nonisolated enum MapPalette {
     /// должен спорить с тем, что впереди.
     static var track: Color {
         daylight ? Color(red: 0.524, green: 0.559, blue: 0.629).opacity(0.5)
-                 : Color.white.opacity(0.16)
+                 : Color.white.opacity(0.16)  // lint:allow рисунок карты, не интерфейс
     }
 
 
@@ -360,7 +360,7 @@ nonisolated enum MapPalette {
     /// стрелке на синей теперь ленте не отделиться — белая читается на
     /// ленте, а кайма отделяет её от светлой земли днём.
     static let maneuverCasing = Color(red: 0.03, green: 0.07, blue: 0.18).opacity(0.92)
-    static let maneuverBody = Color.white
+    static let maneuverBody = Color.white  // lint:allow рисунок карты, не интерфейс
 
     // MARK: - Ручные объекты
 

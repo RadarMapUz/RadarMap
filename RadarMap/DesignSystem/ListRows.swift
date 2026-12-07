@@ -1,0 +1,242 @@
+//
+//  ListRows.swift
+//  RadarMap
+//
+//  Одна строка на всё приложение (план 08.12, п. 1.5): значок в плашке ·
+//  заголовок · подпись · значение · шеврон. Бывшая строка «Итогов», вынесена
+//  в систему; `ItogiRows.swift` держит только псевдонимы.
+//
+//  Заголовок группы, заголовок внутри карточки и пустое состояние — здесь же:
+//  это те же поля, кегль и цвета, что у строки.
+//
+
+import SwiftUI
+
+/// Размеры строки: поля, плашка, зазор и отступ разделителя считаются отсюда.
+enum RowMetrics {
+    static let horizontal: CGFloat = 16
+    static let vertical: CGFloat = 12
+    static let badge: CGFloat = 30
+    static let gap: CGFloat = 12
+    /// Разделитель начинается там же, где текст: после поля, плашки и зазора.
+    static let dividerLeading: CGFloat = horizontal + badge + gap
+
+    static func dividerLeading(hasSymbol: Bool) -> CGFloat {
+        hasSymbol ? dividerLeading : horizontal
+    }
+}
+
+/// Что стоит справа: факт (жирное число) или выбор (тихое значение).
+enum RowValueKind {
+    case fact
+    case choice
+}
+
+/// Тело строки без внешних полей: его же берут строки `Form` и `List`.
+struct RowContent: View {
+    var symbol: String? = nil
+    var tint: Color = Theme.textSecondary
+    let title: String
+    var titleWeight: Font.Weight = .semibold
+    var caption: String? = nil
+    var value: String? = nil
+    var valueKind: RowValueKind = .fact
+    var valueTint: Color? = nil
+    var chevron: Bool = false
+    /// Раскрывашка: шеврон вниз, повёрнут, когда открыто; nil — переход.
+    var expanded: Bool? = nil
+
+    var body: some View {
+        HStack(spacing: RowMetrics.gap) {
+            if let symbol {
+                IconBadge(symbol: symbol, tint: tint, size: RowMetrics.badge)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.rounded(15, titleWeight))
+                    .foregroundStyle(Theme.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let caption, !caption.isEmpty {
+                    Text(caption)
+                        .font(.rounded(12))
+                        .foregroundStyle(Theme.textTertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 8)
+            if let value {
+                Text(value)
+                    .font(valueKind == .fact
+                          ? .rounded(15, .bold).monospacedDigit()
+                          : .rounded(15))
+                    .foregroundStyle(valueTint ?? (valueKind == .fact ? Theme.textPrimary : Theme.textSecondary))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .layoutPriority(1)
+            }
+            if chevron {
+                Image(systemName: expanded == nil ? "chevron.right" : "chevron.down")
+                    .font(.rounded(12, .semibold))
+                    .foregroundStyle(Theme.textTertiary)
+                    .rotationEffect(.degrees(expanded == true ? 180 : 0))
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+}
+
+/// Строка раздела: модель, а не вью — группа сама расставляет разделители,
+/// и пропущенная по условию строка не оставляет двойной линии.
+struct ListRowItem: Identifiable {
+    let id: String
+    let symbol: String
+    var tint: Color = Theme.textSecondary
+    let title: String
+    var caption: String? = nil
+    var value: String? = nil
+    var valueTint: Color = Theme.textPrimary
+    /// nil — строка только сообщает (без шеврона и касания).
+    var action: (() -> Void)? = nil
+    var accessibilityHint: String? = nil
+    /// Раскрывашка вместо перехода: открыта ли.
+    var expanded: Bool? = nil
+}
+
+/// Группа строк одной карточкой с волосяными разделителями.
+struct RowGroup: View {
+    let items: [ListRowItem]
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                if index > 0 {
+                    Divider().overlay(Theme.stroke)
+                        .padding(.leading, RowMetrics.dividerLeading)
+                }
+                ListRow(item: item)
+            }
+        }
+        .statCard(padding: 0, radius: Theme.cornerMedium)
+    }
+}
+
+struct ListRow: View {
+    let item: ListRowItem
+
+    var body: some View {
+        if let action = item.action {
+            Button {
+                action()
+            } label: {
+                content(chevron: true)
+            }
+            .buttonStyle(PressableStyle(.row))
+            .accessibilityElement(children: .combine)
+            .accessibilityHint(Text(item.accessibilityHint ?? ""))
+        } else {
+            content(chevron: false)
+                .accessibilityElement(children: .combine)
+        }
+    }
+
+    private func content(chevron: Bool) -> some View {
+        RowContent(symbol: item.symbol, tint: item.tint, title: item.title,
+                   caption: item.caption, value: item.value,
+                   valueTint: item.valueTint, chevron: chevron, expanded: item.expanded)
+            .padding(.horizontal, RowMetrics.horizontal)
+            .padding(.vertical, RowMetrics.vertical)
+            .frame(minHeight: Theme.controlSize)
+            .contentShape(Rectangle())
+    }
+}
+
+/// Заголовок группы на листе — подпись раздела, не крупнее заголовка строки.
+struct GroupTitle: View {
+    let title: String
+
+    var body: some View {
+        Text(title)
+            .font(.rounded(12, .semibold))
+            .foregroundStyle(Theme.textSecondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 4)
+            .padding(.top, 8)
+            .padding(.bottom, -6)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// Заголовок внутри карточки: плашка 30, заголовок, подпись, справа аксессуар.
+struct CardHeader<Accessory: View>: View {
+    var symbol: String? = nil
+    var tint: Color = Theme.textSecondary
+    let title: String
+    var caption: String? = nil
+    @ViewBuilder var accessory: Accessory
+
+    var body: some View {
+        HStack(spacing: RowMetrics.gap) {
+            if let symbol {
+                IconBadge(symbol: symbol, tint: tint, size: RowMetrics.badge)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.rounded(15, .semibold))
+                    .foregroundStyle(Theme.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                if let caption, !caption.isEmpty {
+                    Text(caption)
+                        .font(.rounded(12))
+                        .foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 8)
+            accessory
+        }
+    }
+}
+
+extension CardHeader where Accessory == EmptyView {
+    init(symbol: String? = nil, tint: Color = Theme.textSecondary, title: String, caption: String? = nil) {
+        self.init(symbol: symbol, tint: tint, title: title, caption: caption) { EmptyView() }
+    }
+}
+
+/// Пустое состояние: плашка 44, заголовок, не больше двух строк текста, кнопка.
+/// `card: false` — без карточки, для `List` (там же `.listRowBackground(.clear)`).
+struct EmptyState: View {
+    let symbol: String
+    var tint: Color = Theme.textSecondary
+    let title: String
+    var message: String? = nil
+    var actionTitle: LocalizedStringKey? = nil
+    var action: (() -> Void)? = nil
+    var card: Bool = true
+
+    var body: some View {
+        let stack = VStack(spacing: 10) {
+            IconBadge(symbol: symbol, tint: tint, size: 44)
+            Text(title)
+                .font(.rounded(15, .semibold))
+                .foregroundStyle(Theme.textPrimary)
+                .multilineTextAlignment(.center)
+            if let message, !message.isEmpty {
+                Text(message)
+                    .font(.rounded(15))
+                    .foregroundStyle(Theme.textSecondary)
+                    .multilineTextAlignment(.center)
+            }
+            if let actionTitle, let action {
+                SecondaryButton(title: actionTitle, action: action)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        if card {
+            stack.statCard(padding: 24)
+        } else {
+            stack
+        }
+    }
+}

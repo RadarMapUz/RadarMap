@@ -56,6 +56,8 @@
 //   • поверхности и текст — фон, карточка, обводка, три уровня контраста.
 //
 
+// lint:allow-file источник токенов
+
 import SwiftUI
 #if canImport(UIKit)
 import UIKit
@@ -441,6 +443,8 @@ enum Theme {
     static let cornerLarge: CGFloat  = 24
     static let cornerMedium: CGFloat = 16
     static let cornerSmall: CGFloat  = 12
+    /// Элементы мельче 28 pt: ячейки полос, образцы легенды.
+    static let cornerTiny: CGFloat   = 6
 
     /// Скругление кнопки действия. Число из системы выпадало (12 и 16 рядом,
     /// а тут 14) и стояло сырым в двух местах — «Радар!» и «Стоп». Оно названо,

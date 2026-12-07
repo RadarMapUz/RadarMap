@@ -12,6 +12,8 @@
 //  пришлось бы поддерживать две карточки на каждую тему и они бы разъехались.
 //
 
+// lint:allow-file карточка шеринга рисуется вне окружения приложения
+
 import CoreImage
 import CoreImage.CIFilterBuiltins
 import os

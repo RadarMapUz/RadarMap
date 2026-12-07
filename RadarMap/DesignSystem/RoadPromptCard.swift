@@ -158,7 +158,7 @@ struct RoadPromptCard<Trailing: View>: View {
             IconBadge(symbol: name, tint: tint, size: side)
         case .filled(let name, let fill, let ink):
             Image(systemName: name)
-                .font(.dense(17, .bold))
+                .font(.dense(19, .bold))
                 .foregroundStyle(ink)
                 .frame(width: side, height: side)
                 .background(fill, in: Circle())

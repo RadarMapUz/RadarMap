@@ -70,7 +70,7 @@ struct DesignCatalogPage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 28) {
             Text(verbatim: scheme == .dark ? "Ночь" : "День")
-                .font(.rounded(22, .bold))
+                .font(.rounded(24, .bold))
                 .foregroundStyle(Theme.textPrimary)
             touchSection
             buttonsSection
@@ -254,6 +254,25 @@ struct DesignCatalogPage: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .statCard()
             }
+            CatalogItem("ListRow · RowGroup", when: "Строка раздела: значок 30, заголовок 15, подпись 12, значение, шеврон у перехода.") {
+                RowGroup(items: [
+                    ListRowItem(id: "a", symbol: "road.lanes", title: "Пройдено", caption: "за неделю", value: "128 км"),
+                    ListRowItem(id: "b", symbol: "gearshape", title: "Настройки", action: {}),
+                ])
+            }
+            CatalogItem("GroupTitle", when: "Подпись группы над карточкой: 12 semibold, обычный регистр.") {
+                GroupTitle(title: "Поездки")
+            }
+            CatalogItem("CardHeader", when: "Заголовок внутри карточки: плашка 30, заголовок 15, подпись 12, справа аксессуар.") {
+                CardHeader(symbol: "clock", title: "Когда выезжать", caption: "по вашим поездкам") {
+                    Text(verbatim: "7 дней").font(.rounded(12)).foregroundStyle(Theme.textSecondary)
+                }
+                .statCard()
+            }
+            CatalogItem("EmptyState", when: "Пустое состояние: плашка 44, заголовок, текст до двух строк, кнопка — SecondaryButton.") {
+                EmptyState(symbol: "tray", title: "Пока пусто",
+                           message: "Здесь появятся поездки.", actionTitle: "Понятно", action: {})
+            }
             CatalogItem("SolidPanel", when: "Панель поверх живой карты: сплошная, с тенью у формы.") {
                 SolidPanel {
                     Text(verbatim: "Сплошная панель над картой")
@@ -372,7 +391,7 @@ struct DesignCatalogPage: View {
                             Capsule().fill(Theme.adaptive(pair.day, pair.night)).frame(width: 80, height: 8)
                             Capsule().fill(Theme.adaptive(usual.day, usual.night)).frame(width: 56, height: 6)
                             Text(verbatim: ["свободно", "медленно", "пробка", "стоят"][level - 1])
-                                .font(.rounded(13, .medium))
+                                .font(.rounded(12, .medium))
                                 .foregroundStyle(Theme.textSecondary)
                         }
                     }
@@ -388,13 +407,13 @@ struct DesignCatalogPage: View {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 8)], spacing: 8) {
                 ForEach(Self.swatches, id: \.name) { swatch in
                     VStack(alignment: .leading, spacing: 4) {
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous)
                             .fill(swatch.color)
                             .frame(height: 36)
-                            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .overlay(RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous)
                                 .strokeBorder(Theme.stroke, lineWidth: 1))
                         Text(verbatim: swatch.name)
-                            .font(.rounded(11, .medium))
+                            .font(.rounded(12, .medium))
                             .foregroundStyle(Theme.textSecondary)
                     }
                 }
@@ -428,7 +447,7 @@ private struct CatalogSection<Content: View>: View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(verbatim: title)
-                    .font(.rounded(17, .bold))
+                    .font(.rounded(19, .bold))
                     .foregroundStyle(Theme.textPrimary)
                 Text(verbatim: note)
                     .font(.rounded(12))

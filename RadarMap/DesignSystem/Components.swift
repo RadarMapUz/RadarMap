@@ -103,7 +103,7 @@ struct SolidPanel<Content: View>: View {
 /// Единый контейнер карточки статистики: одинаковые отступы, радиус и фон.
 /// Раньше каждый блок Итогов задавал их сам и они расходились на пару пунктов.
 extension View {
-    func statCard(padding: CGFloat = 16, radius: CGFloat = Theme.cornerLarge) -> some View {
+    func statCard(padding: CGFloat = 16, radius: CGFloat = Theme.cornerMedium) -> some View {
         self.padding(padding)
             .background {
                 let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
@@ -143,7 +143,7 @@ struct SectionHeader<Accessory: View>: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(title)
-                .font(.rounded(14, .semibold))
+                .font(.rounded(15, .semibold))
                 .foregroundStyle(Theme.textSecondary)
             Spacer(minLength: 0)
             accessory
@@ -187,7 +187,7 @@ struct CircleControlFace: View {
 
     var body: some View {
         Image(systemName: systemName)
-            .font(.dense(17, .semibold))
+            .font(.dense(19, .semibold))
             .foregroundStyle(tint)
             .controlCircle(size: size)
     }
@@ -283,8 +283,8 @@ struct PrimaryButton: View {
                 if let systemImage { Image(systemName: systemImage) }
                 Text(title)
             }
-            .font(.rounded(17, .semibold, density: density))
-            .foregroundStyle(tint == Theme.action ? Theme.onAction : Color.white)
+            .font(.rounded(19, .semibold, density: density))
+            .foregroundStyle(tint == Theme.action ? Theme.onAction : Color.white)  // lint:allow белый на заливке произвольного цвета
             .frame(maxWidth: .infinity)
             .padding(.vertical, 16)
             .background(tint, in: RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
@@ -312,7 +312,7 @@ struct SecondaryButton: View {
                 if let systemImage { Image(systemName: systemImage) }
                 Text(title)
             }
-            .font(.rounded(17, .semibold, density: density))
+            .font(.rounded(19, .semibold, density: density))
             .foregroundStyle(Theme.accent)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 16)
@@ -341,7 +341,7 @@ struct OverspeedVignette: View {
         // обводки ПОД blur(24) — и размытие во весь экран пересчитывалось
         // каждый кадр анимации, пока длится превышение
         // (docs/perf_audit_2026-10-07.md). Картинка та же: 0.25…0.55.
-        RoundedRectangle(cornerRadius: 44, style: .continuous)
+        RoundedRectangle(cornerRadius: 44, style: .continuous)  // lint:allow виньетка во весь экран, радиус под скругление экрана
             .strokeBorder(Theme.danger, lineWidth: 22)
             .blur(radius: 24)
             .drawingGroup()

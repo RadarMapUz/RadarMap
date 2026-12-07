@@ -1300,8 +1300,10 @@ nonisolated enum AppConfig {
     /// публикации: у выпущенной версии он останется навсегда. Старый
     /// http://45.130.148.94:8090 продолжает жить на сервере параллельно — там
     /// могут остаться установленные копии, и выключить его значит сломать их
-    /// без возможности починить.
-    static let syncBaseURL = URL(string: "https://soulmed.uz/radarmap")!
+    /// без возможности починить. До 07.12.2026 сборки ходили на
+    /// https://soulmed.uz/radarmap — домен убран с сервера по слову владельца,
+    /// и выпущенные с ним сборки остались без сервера.
+    static let syncBaseURL = URL(string: "https://radarmap.uz/radarmap")!
 
     /// Откуда телефон ЧИТАЕТ пробки и отметки водителей: traffic/now.json,
     /// traffic/profile.json, traffic/typical/*, api/mobile, api/road. В
@@ -1352,10 +1354,7 @@ nonisolated enum AppConfig {
     /// подвал страницы проекта (App Review ищет её в два касания, не в три).
     static let privacyPolicyURL = URL(string: "https://radarmap.uz/privacy.html")!
     /// Публичный адрес для ссылок, которые видит человек без приложения
-    /// («Поделиться прибытием»): свой домен, а не чужой soulmed.uz (26.10).
-    /// Тот же сервер и те же пути `/radarmap/…`, что у `syncBaseURL`; сам
-    /// обмен с сервером остаётся на `syncBaseURL` — прямой маршрут, без
-    /// прокси Cloudflare на горячем пути.
+    /// («Поделиться прибытием»). С 07.12.2026 совпадает с `syncBaseURL`.
     static let publicBaseURL = URL(string: "https://radarmap.uz/radarmap")!
 
     // Атрибуция (28.F): адреса, на которые лицензии требуют сослаться.

@@ -247,7 +247,7 @@ commit …; ответ 200)» без IP, без запроса и без ток�
 `Strict-Transport-Security: max-age=31536000` (без includeSubDomains — домен
 чужой) только когда nginx прислал `X-Forwarded-Proto: https`.
 Проверить: `ss -ltn sport = :8091` — Send-Q 128;
-`curl -s -D - -o /dev/null https://soulmed.uz/radarmap/admin/login | grep -i frame`;
+`curl -s -D - -o /dev/null https://radarmap.uz/radarmap/admin/login | grep -i frame`;
 `journalctl -u radarmap-api | grep "медленный запрос"`.
 Откат: `cp api.py.bak.<метка> api.py` (и admin.py) + рестарт, как обычно.
 

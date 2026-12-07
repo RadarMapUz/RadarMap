@@ -57,6 +57,6 @@ echo "→ Заливка и проверка синтаксиса той же в
 
 echo "→ Смоук: файл отдаётся через nginx…"
 curl -sf -o /dev/null -w '  roads.json → %{http_code}, %{size_download} байт\n' \
-  https://soulmed.uz/radarmap/weather/roads.json || \
+  https://radarmap.uz/radarmap/weather/roads.json || \
   echo "  ⚠ /radarmap/weather/ не отдаётся — поставьте раздел nginx (см. шапку скрипта)"
 echo "✓ Погода на трассах выложена."

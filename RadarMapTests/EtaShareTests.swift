@@ -20,8 +20,8 @@ final class EtaShareTests: XCTestCase {
     }
 
     func testLinkPointsAtThePage() {
-        let url = EtaShare.link(base: URL(string: "https://soulmed.uz/radarmap")!, token: "abc")
-        XCTAssertEqual(url.absoluteString, "https://soulmed.uz/radarmap/api/eta/abc")
+        let url = EtaShare.link(base: URL(string: "https://radarmap.uz/radarmap")!, token: "abc")
+        XCTAssertEqual(url.absoluteString, "https://radarmap.uz/radarmap/api/eta/abc")
     }
 
     func testPayloadCarriesOnlyTheKeyAddressAndFourFields() throws {
@@ -67,7 +67,7 @@ final class EtaShareTests: XCTestCase {
     func testSharedLinkCarriesTheAddressNotTheKey() {
         let key = EtaShare.makeToken()
         let write = EtaShare.WriteKey.secret(key)
-        let url = EtaShare.link(base: URL(string: "https://soulmed.uz/radarmap")!, token: write.address)
+        let url = EtaShare.link(base: URL(string: "https://radarmap.uz/radarmap")!, token: write.address)
         XCTAssertEqual(url.lastPathComponent, EtaShare.address(forKey: key))
         XCTAssertFalse(url.absoluteString.contains(key))
     }

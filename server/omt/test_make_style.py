@@ -19,7 +19,7 @@ class StyleTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.style = make_style.build("https://soulmed.uz/radarmap", cls.theme, cls.mode)
+        cls.style = make_style.build("https://radarmap.uz/radarmap", cls.theme, cls.mode)
 
     def test_every_paint_and_layout_key_belongs_to_its_layer_type(self):
         for layer in self.style["layers"]:
@@ -407,7 +407,7 @@ class StyleTests(unittest.TestCase):
         urls = [u for src in self.style["sources"].values() for u in src["tiles"]]
         urls += [self.style["glyphs"], self.style["sprite"]]
         for url in urls:
-            self.assertTrue(url.startswith("https://soulmed.uz/radarmap/"), url)
+            self.assertTrue(url.startswith("https://radarmap.uz/radarmap/"), url)
 
 
 class DarkFull(StyleTests):
@@ -712,7 +712,7 @@ class PaletteTests(unittest.TestCase):
 
     def test_unknown_theme_is_refused(self):
         with self.assertRaises(ValueError):
-            make_style.build("https://soulmed.uz/radarmap", "sepia")
+            make_style.build("https://radarmap.uz/radarmap", "sepia")
 
     def test_oneway_ribbon_is_narrower(self):
         # Раньше вложенная копия width() без oneway подменяла эту — проспект сливался.

@@ -163,15 +163,15 @@ if [ "$ONLY" = "panel" ]; then
 fi
 
 echo "→ Смоук-тест новых эндпоинтов через nginx…"
-curl -sf -X POST https://soulmed.uz/radarmap/api/camera_report \
+curl -sf -X POST https://radarmap.uz/radarmap/api/camera_report \
   -H 'Content-Type: application/json' \
   -d '{"camera_id": 1, "reason": "gone", "lat": 41.31, "lon": 69.28, "db_version": 3, "device": "deploy-smoke-test"}'
 echo
-curl -sf -X POST https://soulmed.uz/radarmap/api/feedback \
+curl -sf -X POST https://radarmap.uz/radarmap/api/feedback \
   -H 'Content-Type: application/json' \
   -d '{"message": "smoke test", "device": "deploy-smoke-test", "app_version": "dev"}'
 echo
-curl -sf https://soulmed.uz/radarmap/api/health
+curl -sf https://radarmap.uz/radarmap/api/health
 echo
 report_drift
 echo "✓ Готово. Смоук-записи можно почистить (sqlite3 CLI на сервере нет — через python3):"

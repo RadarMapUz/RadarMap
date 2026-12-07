@@ -17,8 +17,8 @@ import XCTest
 final class ShareInstallQRTests: XCTestCase {
 
     func testCaptionIsTheBareAddress() {
-        XCTAssertEqual(ShareInstallLink.caption(for: URL(string: "https://soulmed.uz/radarmap/")!),
-                       "soulmed.uz/radarmap")
+        XCTAssertEqual(ShareInstallLink.caption(for: URL(string: "https://radarmap.uz/radarmap/")!),
+                       "radarmap.uz/radarmap")
         XCTAssertEqual(ShareInstallLink.caption(for: URL(string: "https://apps.apple.com/app/id1")!),
                        "apps.apple.com/app/id1")
         XCTAssertEqual(ShareInstallLink.caption(for: URL(string: "https://soulmed.uz")!), "soulmed.uz")

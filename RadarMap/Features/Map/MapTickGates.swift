@@ -137,7 +137,7 @@ struct DrivingHintChip: View {
         if env.location.isProbablyDriving {
             VStack(spacing: 8) {
                 Text("Похоже, вы едете")
-                    .font(.dense(13, .medium))
+                    .font(.dense(12, .medium))
                     .foregroundStyle(Theme.textSecondary)
                 PrimaryButton(title: "Начать поездку", systemImage: "play.fill", action: onStart)
                     .typeDensity(.dense)

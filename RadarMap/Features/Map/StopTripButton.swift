@@ -66,7 +66,7 @@ struct StopTripButton: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
-            .font(.dense(16, .bold))
+            .font(.dense(15, .bold))
             .foregroundStyle(.white)
             .frame(maxWidth: .infinity)
             .frame(minHeight: 52)
@@ -85,7 +85,7 @@ struct StopTripButton: View {
         Button(action: tap) {
             HStack(spacing: 6) {
                 Image(systemName: isArmed ? "questionmark" : "stop.fill")
-                    .font(.dense(16, .bold))
+                    .font(.dense(15, .bold))
                     .foregroundStyle(Theme.danger)
                     .contentTransition(.symbolEffect(.replace))
                 if isArmed {

@@ -254,7 +254,7 @@ extension MapScreen {
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: "figure.seated.seatbelt")
-                    .font(.dense(13, .semibold))
+                    .font(.dense(12, .semibold))
                 Text("Вы пассажир — оповещения выключены")
                     .font(.dense(12, .semibold))
                 Spacer(minLength: 4)

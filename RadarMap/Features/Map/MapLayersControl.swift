@@ -86,11 +86,11 @@ struct MapLayersSheet: View {
                         HStack(spacing: 14) {
                             glyph("point.topleft.down.to.point.bottomright.curvepath", isOn: false)
                             Text("Весь маршрут")
-                                .font(.rounded(15, .medium))
+                                .font(.dense(15, .medium))
                                 .foregroundStyle(Theme.textPrimary)
                             Spacer(minLength: 8)
                             Image(systemName: "chevron.right")
-                                .font(.rounded(13, .semibold))
+                                .font(.dense(12, .semibold))
                                 .foregroundStyle(Theme.textTertiary)
                         }
                         .frame(minHeight: 56)
@@ -99,7 +99,7 @@ struct MapLayersSheet: View {
                     .buttonStyle(PressableStyle(.row))
                 }
                 Text("Кнопки на карте")
-                    .font(.rounded(12, .medium))
+                    .font(.dense(12, .medium))
                     .foregroundStyle(Theme.textTertiary)
                     .padding(.top, 14)
                     .padding(.bottom, 2)
@@ -120,13 +120,13 @@ struct MapLayersSheet: View {
     private var header: some View {
         HStack {
             Text("Слои")
-                .font(.rounded(19, .semibold))
+                .font(.dense(19, .semibold))
                 .foregroundStyle(Theme.textPrimary)
                 .accessibilityAddTraits(.isHeader)
             Spacer()
             Button { dismiss() } label: {
                 Image(systemName: "xmark")
-                    .font(.rounded(15, .semibold))
+                    .font(.dense(15, .semibold))
                     .foregroundStyle(Theme.textSecondary)
                     .frame(width: 32, height: 32)
                     .background(Theme.quietFill, in: Circle())
@@ -154,7 +154,7 @@ struct MapLayersSheet: View {
             withMotion(Motion.standard) { action() }
         } label: {
             Text(title)
-                .font(.rounded(15, .semibold))
+                .font(.dense(15, .semibold))
                 .foregroundStyle(selected ? Theme.onAccentFill : Theme.textSecondary)
                 .frame(maxWidth: .infinity, minHeight: 40)
                 .background {
@@ -176,11 +176,11 @@ struct MapLayersSheet: View {
                 glyph(icon, isOn: isOn.wrappedValue)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .font(.rounded(15, .medium))
+                        .font(.dense(15, .medium))
                         .foregroundStyle(Theme.textPrimary)
                     if let caption {
                         Text(caption)
-                            .font(.rounded(12))
+                            .font(.dense(12))
                             .foregroundStyle(Theme.textTertiary)
                     }
                 }
@@ -192,7 +192,7 @@ struct MapLayersSheet: View {
     /// Значок в скруглённом квадрате: включённый слой — синий, выключенный — серый.
     private func glyph(_ systemName: String, isOn: Bool) -> some View {
         Image(systemName: systemName)
-            .font(.rounded(19, .medium))
+            .font(.dense(19, .medium))
             .foregroundStyle(isOn ? Theme.accent : Theme.textSecondary)
             .frame(width: 44, height: 44)
             .background(Theme.quietFill, in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))

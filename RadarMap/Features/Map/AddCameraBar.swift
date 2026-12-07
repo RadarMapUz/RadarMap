@@ -28,10 +28,10 @@ struct AddCameraBar: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(kind == .tripod ? String(localized: "Где стоит тренога?")
                                          : String(localized: "Где стоит камера?"))
-                        .font(.dense(17, .semibold))
+                        .font(.dense(19, .semibold))
                         .foregroundStyle(Theme.textPrimary)
                     Text("Подвиньте карту, чтобы прицел встал на неё")
-                        .font(.dense(13))
+                        .font(.dense(12))
                         .foregroundStyle(Theme.textSecondary)
                 }
                 .accessibilityElement(children: .combine)
@@ -54,7 +54,7 @@ struct AddCameraBar: View {
                             nameFocused = true
                         } label: {
                             Label("Название", systemImage: "plus")
-                                .font(.dense(13, .semibold))
+                                .font(.dense(12, .semibold))
                                 .foregroundStyle(Theme.accent)
                                 .tapTarget()
                         }
@@ -105,7 +105,7 @@ struct AddCameraBar: View {
                 CameraIcon(kind: option.cameraType, side: 26, dashedRim: option == .tripod)
                     .opacity(open ? 1 : 0.55)
                 Text(Self.shortTitle(option))
-                    .font(.dense(13, .semibold))
+                    .font(.dense(12, .semibold))
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)

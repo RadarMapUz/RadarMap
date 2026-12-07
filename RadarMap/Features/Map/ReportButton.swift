@@ -68,7 +68,7 @@ struct ReportButton: View {
                 VStack(spacing: 3) {
                     ProgressView().controlSize(.mini).tint(Theme.onAction)
                     Text(verbatim: "GPS")
-                        .font(.system(size: 10, weight: .heavy))
+                        .font(.dense(12, .heavy))
                 }
                 .foregroundStyle(Theme.onAction)
                 .accessibilityLabel(Text("Ищу GPS"))
@@ -86,22 +86,22 @@ struct ReportButton: View {
     @ViewBuilder private var content: some View {
         if refusedFlash {
             // Отказ — событие: крестик вздрагивает один раз.
-            Image(systemName: "xmark").font(.system(size: 18, weight: .bold))
+            Image(systemName: "xmark").font(.dense(19, .bold))
                 .symbolEffect(.wiggle, options: .nonRepeating, isActive: !Motion.isReduced)
         } else if draft.choosing != nil {
             // Выбор открыт: второе касание — тренога сразу; кнопка это и говорит.
             CameraGlyphView(glyph: CameraType.tripod.glyph, ink: Theme.onAction, side: 20)
             Text(ReportKind.tripod.reportTitleKey)
-                .font(.system(size: 10, weight: .heavy))
+                .font(.dense(12, .heavy))
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
         } else {
             Image(systemName: Icon.reportRadar)
-                .font(.system(size: 17, weight: .bold))
+                .font(.dense(19, .bold))
             // Слово всегда: жёлтый квадрат с волнами без слова не читается
             // кнопкой «отметить» (владелец назвал волны «AirPlay», 21.10).
             Text("Отметить")
-                .font(.system(size: 10, weight: .heavy))
+                .font(.dense(12, .heavy))
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
         }

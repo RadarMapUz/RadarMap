@@ -101,7 +101,7 @@ struct TrafficLegend: View {
         HStack(spacing: 8) {
             swatch
             title
-                .font(.rounded(13))
+                .font(.rounded(12))
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -121,16 +121,16 @@ struct TrafficTapSheet: View {
                 HStack(spacing: 12) {
                     TrafficSwatch(level: tap.level, usual: tap.usual, arrow: true, width: 34, thickness: 7)
                     Text(title)
-                        .font(.rounded(20, .semibold))
+                        .font(.rounded(19, .semibold))
                         .foregroundStyle(Theme.textPrimary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Text(details)
-                    .font(.rounded(17))
+                    .font(.rounded(19))
                     .foregroundStyle(Theme.textPrimary)
                 Text(tap.usual ? "По прошлым неделям и модели дороги — не данные сейчас"
                                : "По данным водителей за последние 15 минут")
-                    .font(.rounded(13))
+                    .font(.rounded(12))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -175,7 +175,7 @@ struct TrafficScoreChip: View {
     var body: some View {
         Button(action: action) {
             Text(verbatim: "\(score.value)")
-                .font(.denseNumeral(17, .bold))
+                .font(.denseNumeral(19, .bold))
                 .foregroundStyle(Theme.textPrimary)
                 .controlCircle()
                 .overlay {
@@ -207,10 +207,10 @@ struct TrafficLegendSheet: View {
                                 .font(.rounded(15, .semibold))
                                 .foregroundStyle(Theme.textPrimary)
                             Text(score.usual ? "Обычно в это время" : "По данным водителей сейчас")
-                                .font(.rounded(13))
+                                .font(.rounded(12))
                                 .foregroundStyle(Theme.textSecondary)
                             Text("0 — свободно, 10 — город стоит")
-                                .font(.rounded(13))
+                                .font(.rounded(12))
                                 .foregroundStyle(Theme.textSecondary)
                         }
                     }

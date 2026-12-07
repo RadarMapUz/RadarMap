@@ -19,7 +19,7 @@ struct WeatherGlyph: View {
     var body: some View {
         Image(systemName: symbol)
             .symbolRenderingMode(.monochrome)
-            .font(.system(size: size * 0.5, weight: .semibold))
+            .font(.roundedFree(size * 0.5, .semibold))
             .foregroundStyle(tint)
             .frame(width: size, height: size)
             .background(Theme.weatherPlate(tint), in: Circle())

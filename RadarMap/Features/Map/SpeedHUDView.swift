@@ -120,12 +120,12 @@ struct SpeedHUDView: View {
                 .liveNumber()
             HStack(spacing: 3) {
                 Text("км/ч")
-                    .font(.dense(11, .medium))
+                    .font(.dense(12, .medium))
                     .foregroundStyle(Theme.textSecondary)
                 if env.location.isLowPowerMode {
                     // Энергосбережение iOS: точность GPS снижена (голос о камерах — как всегда).
                     Image(systemName: "bolt.fill")
-                        .font(.system(size: 9))
+                        .font(.dense(12))
                         .foregroundStyle(Theme.warning)
                 }
             }

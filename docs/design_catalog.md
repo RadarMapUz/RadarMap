@@ -88,3 +88,32 @@
     контента — `statCard()` (радиус 16, `Theme.cornerMedium`); радиусы — только
     токены `Theme.corner*`, мельче 28 pt — `cornerTiny`. Сторож —
     `DesignLintTests`: кегль только из шкалы 12/15/19/24/30/38/46.
+
+## Кнопки (`DesignSystem/Controls.swift`, `Components.swift`)
+
+Отклик — только `PressableStyle(роль)`; `.buttonStyle(.plain/.bordered/…)` вне `DesignSystem/` не пишем.
+
+| Компонент | Облик | Когда |
+|---|---|---|
+| `PrimaryButton` | жёлтая, 19 semibold, высота 52, радиус 16 | одно главное действие экрана |
+| `SecondaryButton` | `surface` + кромка, синий текст | второе действие рядом, согласие в вопросе |
+| `QuietButton` | `quietFill`, текст `textPrimary`; `role: .destructive` — текст `danger` | тихий второй ответ, «Не сейчас», «Удалить…» перед подтверждением |
+| `PrimaryButton(tint: dangerFill)` | красная, белый текст | необратимое действие без подтверждения |
+| `PillButton` | капсула `quietFill`, 15 semibold синий, высота 44, поля 14 | действие внутри карточки или строки: «Оплатить», «Поправить», «Вернуть» |
+| `CloseButton(label:)` | `xmark` 12 bold `textSecondary` в круге 30 `quietFill`, мишень 44, `.cancel` | все крестики панелей, баннеров, шапок меню |
+
+«Зелёный / красный» вторым ответом не бывает: «Стоит» — `SecondaryButton`, «Уже нет» — `QuietButton`.
+
+## Чипы, теги, панели над картой
+
+- `ChoiceChip` (выбор): капсула, 15 semibold; выбран — `accentFill` + `onAccentFill`, иначе
+  `quietFill` + `textPrimary`; рисунок 36, мишень 44, `PressableStyle(.choice)`, `.isSelected`.
+  `style: .tile` для сеток: глиф 19 над подписью 12, `cornerSmall`, высота 56.
+- `StatusTag` (не нажимается): 12 semibold цветом состояния, глиф `Theme.symbol(level)`,
+  капсула `quietFill`, поля 8×4.
+- Чип над картой (`MapChip`): `.mapSurface(Capsule())`; заголовок `.dense(15, .semibold)`, подпись
+  `.dense(12)`; `minHeight` 44 у нажимаемого, 36 у справочного.
+- `.mapSurface(shape)` — единственная подложка панели и чипа над картой:
+  `liftedBackground(Theme.surface)` + `strokeBorder(Theme.edgePanel, 1)`. `SolidPanel` — то же
+  для прямоугольника.
+- Переключатель 2–3 режимов — системный `Picker(.segmented)`.

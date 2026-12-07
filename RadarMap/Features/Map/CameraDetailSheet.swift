@@ -116,7 +116,7 @@ struct CameraDetailSheet: View {
                 Label(String(format: String(localized: "Похоже, снимает едущих %@"),
                              CameraAim.cardinal(bearing)),
                       systemImage: "arrow.up.forward.circle.fill")
-                    .font(.rounded(14, .semibold))
+                    .font(.rounded(15, .semibold))
                     .foregroundStyle(Theme.accent)
                 Text(String(localized:
                     "Вывод по вашим \(aimPasses) проездам: в эту сторону вы каждый раз сбрасываете скорость, во встречную — нет. Это наблюдение, а не данные реестра: предупреждать о камере мы продолжаем в обе стороны."))
@@ -139,11 +139,11 @@ struct CameraDetailSheet: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(camera.kind.displayName)
-                    .font(.rounded(18, .bold))
+                    .font(.rounded(19, .bold))
                     .foregroundStyle(Theme.textPrimary)
                 if let coordinate = env.location.currentCoordinate {
                     Text("в \(Formatting.distance(camera.distance(from: coordinate))) от вас")
-                        .font(.rounded(13))
+                        .font(.rounded(12))
                         .foregroundStyle(Theme.accent)
                 }
                 // Бейдж доверия: сколько водителей подтвердило краудсорс-отметку.
@@ -194,11 +194,11 @@ struct CameraDetailSheet: View {
         VStack(alignment: .leading, spacing: 8) {
             if !camera.location.isEmpty {
                 Text(camera.location)
-                    .font(.rounded(16, .medium))
+                    .font(.rounded(15, .medium))
                     .foregroundStyle(Theme.textPrimary)
             }
             Label(camera.subtitle, systemImage: "mappin.and.ellipse")
-                .font(.rounded(14))
+                .font(.rounded(15))
                 .foregroundStyle(Theme.textSecondary)
         }
     }
@@ -212,7 +212,7 @@ struct CameraDetailSheet: View {
     private var violationsBlock: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Что умеет такой комплекс")
-                .font(.rounded(14, .semibold))
+                .font(.rounded(15, .semibold))
                 .foregroundStyle(Theme.textSecondary)
             // На языке интерфейса (в базе — узбекская кириллица из egov).
             ForEach(camera.localizedViolations, id: \.self) { violation in
@@ -346,7 +346,7 @@ struct CameraDetailSheet: View {
                 dismiss()
             } label: {
                 Label("Стоит не там", systemImage: Icon.pointMisplaced)
-                    .font(.rounded(14, .semibold))
+                    .font(.rounded(15, .semibold))
                     .foregroundStyle(Theme.textSecondary)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 12)
@@ -379,7 +379,7 @@ struct CameraDetailSheet: View {
     @ViewBuilder private var reportBlock: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Что-то не так с этой камерой?")
-                .font(.rounded(14, .semibold))
+                .font(.rounded(15, .semibold))
                 .foregroundStyle(Theme.textSecondary)
 
             switch reportState {
@@ -388,7 +388,7 @@ struct CameraDetailSheet: View {
                       ? "Спасибо! Проверим и обновим базу."
                       : "Спасибо! Отправим, когда появится связь.",
                       systemImage: "checkmark.circle.fill")
-                    .font(.rounded(14, .semibold))
+                    .font(.rounded(15, .semibold))
                     .foregroundStyle(Theme.success)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 14)
@@ -399,7 +399,7 @@ struct CameraDetailSheet: View {
                 HStack(spacing: 10) {
                     ProgressView().controlSize(.small)
                     Text("Отправляем…")
-                        .font(.rounded(14, .medium))
+                        .font(.rounded(15, .medium))
                         .foregroundStyle(Theme.textSecondary)
                 }
                 .frame(maxWidth: .infinity)
@@ -425,7 +425,7 @@ struct CameraDetailSheet: View {
                     confirmation = .hide
                 } label: {
                     Label("Просто скрыть на моей карте", systemImage: "eye.slash")
-                        .font(.rounded(13, .medium))
+                        .font(.rounded(12, .medium))
                         .foregroundStyle(Theme.textTertiary)
                         .frame(maxWidth: .infinity)
                         .frame(minHeight: Theme.controlSize)
@@ -443,7 +443,7 @@ struct CameraDetailSheet: View {
                               action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 7) {
-                Image(systemName: icon).font(.rounded(18, .semibold))
+                Image(systemName: icon).font(.rounded(19, .semibold))
                 Text(title)
                     .font(.rounded(12, .semibold))
                     .multilineTextAlignment(.center)

@@ -22,7 +22,7 @@ struct FamilyLiveChip: View {
                     .foregroundStyle(Theme.accent)
                     .accessibilityHidden(true)
                 Text(FamilyShare.watchersText(names: names))
-                    .font(.dense(13, .semibold))
+                    .font(.dense(12, .semibold))
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1)
                     .truncationMode(.tail)

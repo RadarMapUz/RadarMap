@@ -38,13 +38,13 @@ struct MapPopoverHeader: View {
     var body: some View {
         HStack(spacing: 8) {
             Text(title)
-                .font(.dense(13, .semibold))
+                .font(.dense(12, .semibold))
                 .foregroundStyle(Theme.textSecondary)
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 8)
             Button(action: onClose) {
                 Image(systemName: "xmark.circle.fill")
-                    .font(.dense(18))
+                    .font(.dense(19))
                     .foregroundStyle(Theme.textTertiary)
                     .tapTarget()
             }

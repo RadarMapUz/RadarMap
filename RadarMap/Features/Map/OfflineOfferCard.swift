@@ -80,7 +80,7 @@ struct OfflineOfferCard: View {
                     ProgressView(value: fraction)
                         .tint(Theme.accent)
                     Text(regionTitle(region) + " · \(Int(fraction * 100)) %")
-                        .font(.dense(11))
+                        .font(.dense(12))
                         .foregroundStyle(Theme.textTertiary)
                         .lineLimit(1)
                 }
@@ -95,7 +95,7 @@ struct OfflineOfferCard: View {
                             .font(.dense(15, .bold))
                             .foregroundStyle(Theme.textPrimary)
                         Text(regionTitle(region) + " · " + message)
-                            .font(.dense(11))
+                            .font(.dense(12))
                             .foregroundStyle(Theme.textTertiary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -114,7 +114,7 @@ struct OfflineOfferCard: View {
     /// Знак карточки — украшение: что предлагают, говорит заголовок.
     private var icon: some View {
         Image(systemName: "arrow.down.circle.fill")
-            .font(.dense(18, .bold))
+            .font(.dense(19, .bold))
             .foregroundStyle(Theme.accent)
             .frame(width: 36, height: 36)
             .background(Theme.quietFill, in: Circle())
@@ -134,7 +134,7 @@ struct OfflineOfferCard: View {
                 .minimumScaleFactor(wraps ? 1 : 0.85)
                 .fixedSize(horizontal: false, vertical: wraps)
             Text(regionTitle(region) + " · " + OfflineMapsView.size(region.totalBytes))
-                .font(.dense(11))
+                .font(.dense(12))
                 .foregroundStyle(Theme.textTertiary)
                 .lineLimit(wraps ? nil : 1)
                 .fixedSize(horizontal: false, vertical: wraps)
@@ -148,7 +148,7 @@ struct OfflineOfferCard: View {
             decline(region)
         } label: {
             Image(systemName: "xmark")
-                .font(.dense(14, .bold))
+                .font(.dense(15, .bold))
                 .foregroundStyle(Theme.textSecondary)
                 .frame(width: 32, height: 32)
                 .background(Theme.textTertiary.opacity(0.14), in: Circle())

@@ -185,7 +185,7 @@ struct RoutePanel: View {
                     .minimumScaleFactor(0.8)
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right")
-                    .font(.dense(13, .bold))
+                    .font(.dense(12, .bold))
                     .foregroundStyle(Theme.textTertiary)
                     .accessibilityHidden(true)
             }
@@ -207,7 +207,7 @@ struct RoutePanel: View {
                 .lineLimit(1)
             Button(action: onRemoveStop) {
                 Image(systemName: "xmark")
-                    .font(.dense(10, .bold))
+                    .font(.dense(12, .bold))
                     .foregroundStyle(Theme.textSecondary)
                     .frame(width: 20, height: 20)
                     .background(Theme.background, in: Circle())
@@ -229,7 +229,7 @@ struct RoutePanel: View {
                 .minimumScaleFactor(0.8)
             Button { env.route.planDeparture(inMinutes: nil) } label: {
                 Image(systemName: "xmark")
-                    .font(.dense(10, .bold))
+                    .font(.dense(12, .bold))
                     .foregroundStyle(Theme.textSecondary)
                     .frame(width: 20, height: 20)
                     .background(Theme.background, in: Circle())
@@ -295,7 +295,7 @@ struct RoutePanel: View {
                 }
             } label: {
                 Image(systemName: "ellipsis")
-                    .font(.dense(17, .semibold))
+                    .font(.dense(19, .semibold))
                     .foregroundStyle(Theme.textPrimary)
                     .frame(width: 48, height: 54)
                     .background(Theme.background, in: RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
@@ -348,7 +348,7 @@ struct RoutePanel: View {
                         .minimumScaleFactor(0.75)
                 }
                 Text(variant.etaText)
-                    .font(.denseNumeral(21, .heavy))
+                    .font(.denseNumeral(19, .heavy))
                     .foregroundStyle(isSelected ? Theme.onAccentFill
                                      : delay >= AppConfig.routeTrafficNoticeSeconds
                                         ? Self.trafficTint(delay) : Theme.textPrimary)
@@ -366,7 +366,7 @@ struct RoutePanel: View {
                 if traffic {
                     Label(line ?? " ", systemImage: "car.2.fill")
                         .labelStyle(.titleAndIcon)
-                        .font(.dense(11, .bold))
+                        .font(.dense(12, .bold))
                         .foregroundStyle(isSelected ? Theme.onAccentFillSecondary
                                          : Self.trafficTint(variant.trafficTintDelay))
                         .lineLimit(1)
@@ -582,12 +582,12 @@ struct ManeuverBanner: View {
             // ряд» — правило ПДД для многополосного подъезда (20.3).
             HStack(spacing: 10) {
                 Image(systemName: LaneAdvice.symbol(edge))
-                    .font(.dense(20, .heavy))
+                    .font(.dense(19, .heavy))
                     .foregroundStyle(fill)
                     .frame(width: 44, height: 34)
                     .background(ink, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 Text(LaneAdvice.spoken(edge))
-                    .font(.dense(16, .bold))
+                    .font(.dense(15, .bold))
                     .foregroundStyle(ink)
                     .lineLimit(2)
                     .minimumScaleFactor(0.85)
@@ -650,7 +650,7 @@ struct ManeuverBanner: View {
                     .font(.dense(15, .semibold))
                     .foregroundStyle(Theme.onAccentFillSecondary)
                 Image(systemName: then.icon)
-                    .font(.dense(18, .heavy))
+                    .font(.dense(19, .heavy))
                     .foregroundStyle(ink)
                 Spacer(minLength: 0)
             }
@@ -698,7 +698,7 @@ struct LaneNoticeBanner: View {
             HStack(spacing: 2) {
                 ForEach(Array(lanes.enumerated()), id: \.offset) { index, lane in
                     Image(systemName: lane.primaryArrow(for: .straight).symbolName)
-                        .font(.dense(16, lane.isValid ? .heavy : .regular))
+                        .font(.dense(15, lane.isValid ? .heavy : .regular))
                         .foregroundStyle(lane.isValid ? Theme.onAccentFill : Theme.textTertiary)
                         .frame(width: 26, height: 28)
                         .background(lane.isValid ? Theme.accentFill : .clear,
@@ -734,13 +734,13 @@ struct RouteCamerasSheet: View {
                 } label: {
                     HStack(spacing: 12) {
                         Text("\(index + 1)")
-                            .font(.dense(13, .medium))
+                            .font(.dense(12, .medium))
                             .foregroundStyle(Theme.textSecondary)
                             .frame(width: 24)
                         CameraIcon(kind: item.camera.kind, side: 34)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(item.camera.displayTitle)
-                                .font(.dense(14, .semibold))
+                                .font(.dense(15, .semibold))
                                 .foregroundStyle(Theme.textPrimary)
                                 .lineLimit(1)
                             Text("\(Formatting.distance(item.distanceAlong)) от старта")

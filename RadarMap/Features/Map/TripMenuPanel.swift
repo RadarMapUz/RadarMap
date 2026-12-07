@@ -79,7 +79,7 @@ struct TripMenuPanel: View {
         return Button { pick(tile.action) } label: {
             VStack(spacing: 6) {
                 Image(systemName: face.symbol)
-                    .font(.dense(21, .semibold))
+                    .font(.dense(19, .semibold))
                     .foregroundStyle(Theme.accent)
                     .frame(height: 26)
                 face.title

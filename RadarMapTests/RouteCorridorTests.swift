@@ -138,18 +138,20 @@ final class RouteCorridorTests: XCTestCase {
     }
 
     func testCardNeverPushesTheFixedButtonsUnder() {
-        // SE, обычный шрифт, покой с маршрутом: просвет 242 pt — четыре места.
-        // Карточка в 120 pt одна не встаёт (останется два места)…
-        XCTAssertFalse(CorridorOfferPlacement.fits(room: 242, cardHeight: 120, shown: false))
-        // …а на месте бара в 70 pt — встаёт: колонке остаются три обязательных.
-        XCTAssertTrue(CorridorOfferPlacement.fits(room: 242, cardHeight: 120, shown: false, freed: 70))
+        // Обязательных кнопок колонки четыре (слои, звук, «к себе», «…»).
+        // Просвет 298 pt — пять мест. Карточка в 120 pt одна не встаёт…
+        XCTAssertFalse(CorridorOfferPlacement.fits(room: 298, cardHeight: 120, shown: false))
+        // …а на месте бара в 70 pt — встаёт: колонке остаются четыре обязательных.
+        XCTAssertTrue(CorridorOfferPlacement.fits(room: 298, cardHeight: 120, shown: false, freed: 70))
+        // SE, обычный шрифт: просвет 242 — даже на месте бара не встаёт, ждёт «Поехали».
+        XCTAssertFalse(CorridorOfferPlacement.fits(room: 242, cardHeight: 120, shown: false, freed: 70))
         // SE, крупный шрифт: просвет 182, карточка 150, бар 97 — не встаёт и
         // на месте бара: ждёт «Поехали».
         XCTAssertFalse(CorridorOfferPlacement.fits(room: 182, cardHeight: 150, shown: false, freed: 97))
         // Поездка: строка поездки низкая, просвет 420 — встаёт.
         XCTAssertTrue(CorridorOfferPlacement.fits(room: 420, cardHeight: 150, shown: false))
         // Уже на экране: просвет мерен с ней — держится, пока обязательным хватает.
-        XCTAssertTrue(CorridorOfferPlacement.fits(room: 160, cardHeight: 150, shown: true))
+        XCTAssertTrue(CorridorOfferPlacement.fits(room: 216, cardHeight: 150, shown: true))
         XCTAssertFalse(CorridorOfferPlacement.fits(room: 140, cardHeight: 150, shown: true),
                        "выросла панель маршрута — карточка уступает кнопкам")
         XCTAssertFalse(CorridorOfferPlacement.fits(room: nil, cardHeight: 150, shown: false), "не измерено — ждём кадр")

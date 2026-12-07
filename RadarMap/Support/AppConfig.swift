@@ -3141,16 +3141,18 @@ nonisolated enum AppConfig {
     static let searchRegionMeters = 60_000.0
     /// Клетка адресов без GPS и без «Дома» — Ташкент.
     static let searchFallbackCenter = CLLocationCoordinate2D(latitude: 41.3111, longitude: 69.2797)
-    /// Поиск в машине: строк всего и из них своих адресов. Длинный список за
-    /// рулём не листают — первые строки обязаны быть лучшими.
+    /// Поиск в машине: строк всего. Длинный список за рулём не листают —
+    /// первые строки обязаны быть лучшими.
     static let carPlaySearchLimit = 10
-    static let carPlaySearchOwnLimit = 5
     /// Пауза ввода перед запросом к Apple в поиске машины: без неё каждая
     /// буква уходила в сеть (MKLocalSearch), отмена задачи сам запрос не
     /// отменяет, и быстрый набор упирался в `loadingThrottled` (аудит 11.10).
     static let carPlaySearchAppleDebounceSeconds = 0.35
     /// Дольше Apple не ждём: свои адреса важнее его ответа.
     static let carPlaySearchAppleTimeoutSeconds = 3.0
+    /// Сколько фраза Siri «Найди адрес» ждёт индекс клетки, если он ещё
+    /// строится; дальше — ответ по началу слова.
+    static let carPlaySiriIndexWaitSeconds = 2.5
     /// Столько «Найти» ждёт идущий запрос, потом показывает, что есть.
     static let carPlaySearchListWaitSeconds = 1.5
     /// Строк, которые свои адреса оставляют Apple, если он что-то нашёл.

@@ -179,21 +179,11 @@ final class SearchModel {
             if let index {
                 answer = await SearchIndex.find(index, text, near: origin, personal: personal)
             } else {
-                answer = await offMain { SearchModel.quickAnswer(text, files: files, near: origin) }
+                answer = await offMain { files?.quickAnswer(text, near: origin) ?? .empty }
             }
             guard let self, !Task.isCancelled, current == self.generation else { return }
             self.own = answer
         }
-    }
-
-    /// Пока индекс строится — прежний поиск по началу слова, места первыми,
-    /// как было до индекса: ответ сразу, а не пустой список.
-    private nonisolated static func quickAnswer(_ text: String, files: SearchIndexStore.Files?,
-                                                near: CLLocationCoordinate2D?) -> SearchIndex.Answer {
-        let addresses = files?.book?.lookup(text, near: near) ?? []
-        let venues = files?.venues?.search(text, near: near) ?? []
-        return SearchIndex.Answer(addresses: addresses, venues: venues, venuesFirst: true,
-                                  rows: venues.map(SearchIndex.Row.venue) + addresses.map(SearchIndex.Row.address))
     }
 
     /// Apple — после паузы ввода и не дольше потолка: каждая буква в сеть
@@ -262,16 +252,7 @@ final class SearchModel {
     /// которые по имени не узнать (метро, местность, ТЦ, вокзал…), и у улицы
     /// с перекрёстком; у АЗС и аптек имя говорит само.
     func caption(id: String, kind: Venue.Kind?, address: Address? = nil, point: CLLocationCoordinate2D) -> String? {
-        let parts = [
-            kind.flatMap { $0.rawValue >= Venue.Kind.metro.rawValue ? $0.title : nil },
-            address.flatMap { address -> String? in
-                if address.isCrossing { return String(localized: "Перекрёсток") }
-                return address.isStreet ? String(localized: "Улица") : nil
-            },
-            own.formerNames[id].map { String(format: String(localized: "бывш. %@"), $0) },
-            distance(to: point).map { Formatting.distance($0) },
-        ].compactMap { $0 }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+        SearchCaption.text(kind: kind, address: address, former: own.formerNames[id], meters: distance(to: point))
     }
 
     /// Плитка категории: ближайшие такого вида, а с маршрутом — по пути.

@@ -6,9 +6,12 @@
 //
 //  До 10.10.2026 «Куда» в машине умело только Дом, Работу и недавние: адрес,
 //  которого в них нет, можно было задать лишь на телефоне. Здесь тот же поиск,
-//  что на телефоне, в том же порядке источников: свой индекс адресов (без
-//  сети, мгновенно) первым, Apple — вторым. Клавиатура — у системы: пока машина
-//  её ограничивает, сюда не приходим (CarPlaySearchEntry, список «Поиск на ходу»).
+//  что на телефоне: свой индекс (без сети) первым, Apple — вторым, одна выдача
+//  по одному счёту (план 03.12, 7.9–7.10, 7.14). Индекс — общий с телефоном
+//  (SearchIndexStore), запрос считается вне главного потока: до 08.12 машина
+//  держала вторую копию файлов клетки, свой индекс и искала на главном потоке
+//  на каждую букву — там же, где рисуется карта. Клавиатура — у системы: пока
+//  машина её ограничивает, сюда не приходим (CarPlaySearchEntry, «Поиск на ходу»).
 //
 
 import CarPlay
@@ -34,22 +37,6 @@ final class CarPlaySearch: NSObject, CPSearchTemplateDelegate {
     private var ownReady = false
     private var listWanted = false
     private var listFallback: Task<Void, Never>?
-    private var book: AddressBook?
-    private var venues: VenueBook?
-    /// Поиск по всем именам клетки (40G) — строится своей задачей после
-    /// загрузки файлов; пока его нет, отвечает старый поиск — первый запрос в
-    /// машине не ждёт сборку индекса (ревью 03.11).
-    private var index: SearchIndex?
-    private var indexTask: Task<Void, Never>?
-    /// Клетка, для которой загружены адреса и заведения. Подключение длится
-    /// часами: выехали из Ташкента в Самарканд — нужна клетка Самарканда, а
-    /// не ташкентские АЗС «в 310 км».
-    private var loadedCell: String?
-    /// Загрузка клетки — ОДНА на все запросы и отдельной задачей: новая буква
-    /// отменяет поиск, и раньше вместе с ним отменялась и загрузка. Адреса и
-    /// заведения — каждый своим ответом: не загрузилось одно — следующий
-    /// запрос дозагрузит именно его.
-    private var loadTask: Task<Void, Never>?
     private var task: Task<Void, Never>?
     /// Ответ шаблону на текущий запрос. CarPlay требует ответить на каждый, и
     /// ровно один раз: заменённый запрос получает пустой список сразу.
@@ -67,21 +54,19 @@ final class CarPlaySearch: NSObject, CPSearchTemplateDelegate {
     init(onPick: @escaping (SavedPlace) -> Void) {
         self.onPick = onPick
         super.init()
-        // Адресная книга и заведения клетки — мегабайты, а нужны только пока
-        // открыт поиск: на предупреждении о памяти отдаём их (план 2.20) —
-        // следующий запрос прочтёт заново с диска.
-        MemoryPressure.onWarning(self) { $0.releaseBooks() }
     }
 
-    private func releaseBooks() {
-        loadTask?.cancel()
-        loadTask = nil
-        book = nil
-        venues = nil
-        index = nil
-        indexTask?.cancel()
-        indexTask = nil
-        loadedCell = nil
+    /// Клетка поиска — где машина сейчас (без позиции — дом или Ташкент).
+    /// Считается на каждый запрос: подключение длится часами, выехали из
+    /// Ташкента в Самарканд — хранилище отдаст клетку Самарканда, а не
+    /// ташкентские АЗС «в 310 км».
+    private func center(near: CLLocationCoordinate2D?) -> CLLocationCoordinate2D {
+        near ?? env.settings.place(for: .home)?.coordinate ?? AppConfig.searchFallbackCenter
+    }
+
+    /// Заведения клетки — из общего хранилища: одна загрузка на клетку.
+    private func venueBook(near: CLLocationCoordinate2D?) async -> VenueBook? {
+        await env.searchIndexes.files(for: center(near: near), roads: env.roads)?.venues
     }
 
     /// Ближайшие заведения вида — для плитки «АЗС» в «Куда». Свой индекс, а
@@ -90,7 +75,7 @@ final class CarPlaySearch: NSObject, CPSearchTemplateDelegate {
     /// остановку по пути, а не как новую цель.
     func nearest(_ kind: Venue.Kind) async -> [(place: SavedPlace, detail: String, alongRoute: Bool)] {
         let near = env.location.currentCoordinate
-        await ensureLoaded(near: near)
+        let venues = await venueBook(near: near)
         // С маршрутом — то, что встретится по пути, а не ближайшее вообще.
         // Проекция на линию — не для main: маршрут бывает междугородним.
         let limit = Self.listLimit
@@ -121,7 +106,7 @@ final class CarPlaySearch: NSObject, CPSearchTemplateDelegate {
         if !own.isEmpty {
             return own.map { venue in
                 let status = cng ? env.cng.station(for: venue.point).flatMap(CngRules.caption) : nil
-                let detail = Self.detail(near: near, point: venue.point, offline: true)
+                let detail = Self.distance(near: near, point: venue.point)
                 // В машине расстояние не теряем: «Газ есть, 15 мин назад · 1,2 км».
                 return (SavedPlace(title: venue.title, lat: venue.point.latitude, lon: venue.point.longitude),
                         status.map { "\($0) · \(detail)" } ?? detail, false)
@@ -133,7 +118,7 @@ final class CarPlaySearch: NSObject, CPSearchTemplateDelegate {
         do {
             return try await VenueBook.apple(kind, near: near).prefix(limit).map { venue in
                 (SavedPlace(title: venue.title, lat: venue.point.latitude, lon: venue.point.longitude),
-                 Self.detail(near: near, point: venue.point, offline: false), false)
+                 Self.distance(near: near, point: venue.point), false)
             }
         } catch {
             Log.carplay.error("категория у Apple в машине: \(error.localizedDescription, privacy: .public)")
@@ -157,7 +142,9 @@ final class CarPlaySearch: NSObject, CPSearchTemplateDelegate {
         let query = CarPlaySearchEntry.normalized(text, maxLength: AppConfig.carPlaySearchMaxQueryLength)
         guard CarPlaySearchEntry.isSearchable(query) else { return nil }
         let near = env.location.currentCoordinate
-        if let own = await ownPlaces(query, near: near).first { return own.0 }
+        // Фразе Siri подождать индекс можно: она одна, а ответ по началу слова
+        // («проспект Амира Темура» без опечаток и старых имён) хуже паузы.
+        if let own = await ownPlaces(query, near: near, waitForIndex: true).first { return own.0 }
         guard env.network.isOnline else { return nil }
         return await apple(query, near: near).first?.0
     }
@@ -215,7 +202,7 @@ final class CarPlaySearch: NSObject, CPSearchTemplateDelegate {
     private func presentList() {
         stopWaitingForList()
         let items: [CPListItem] = lastResults.map { place, detail in
-            let item = CPListItem(text: place.title, detailText: detail)
+            let item = CPListItem(text: place.title, detailText: detail.isEmpty ? nil : detail)
             item.handler = { [weak self] _, completion in
                 self?.onPick(place)
                 completion()
@@ -238,59 +225,6 @@ final class CarPlaySearch: NSObject, CPSearchTemplateDelegate {
     }
 
     // MARK: - Поиск
-
-    /// Адреса и заведения клетки, где машина сейчас (без позиции — дом или
-    /// Ташкент). Ждать её — `await ensureLoaded(near:)`.
-    private func ensureLoaded(near: CLLocationCoordinate2D?) async {
-        let center = near ?? env.settings.place(for: .home)?.coordinate ?? AppConfig.searchFallbackCenter
-        let cell = AddressBook.key(for: center)
-        if cell != loadedCell {
-            loadedCell = cell
-            book = nil
-            venues = nil
-            index = nil
-            loadTask = nil
-            indexTask?.cancel()
-            indexTask = nil
-        }
-        guard book == nil || venues == nil else { buildIndex(cell: cell); return }
-        if loadTask == nil {
-            // Пишем, только если клетка та же: пока грузилась старая, машина
-            // могла уехать в новую — и в Самарканде отвечали ташкентские
-            // адреса, а проверка выше считала новую клетку загруженной
-            // (аудит CarPlay 19.10).
-            loadTask = Task { [weak self] in
-                guard let self else { return }
-                if self.book == nil {
-                    let book = await self.env.roads.addressBook(for: center)
-                    guard self.loadedCell == cell else { return }
-                    self.book = book
-                    if book != nil { self.index = nil; self.indexTask?.cancel(); self.indexTask = nil }   // дозагрузилось — индекс заново
-                }
-                if self.venues == nil {
-                    let venues = await self.env.roads.venueBook(for: center)
-                    guard self.loadedCell == cell else { return }
-                    self.venues = venues
-                    if venues != nil { self.index = nil; self.indexTask?.cancel(); self.indexTask = nil }
-                }
-                self.loadTask = nil
-                self.buildIndex(cell: cell)
-            }
-        }
-        await loadTask?.value
-    }
-
-    /// Индекс клетки — в фоне, не задерживая ответ: до него — старый поиск.
-    private func buildIndex(cell: String) {
-        guard index == nil, indexTask == nil, book != nil || venues != nil else { return }
-        let book = book, venues = venues
-        indexTask = Task { [weak self] in
-            let index = await SearchIndex.make(book: book, venues: venues)
-            guard let self, self.loadedCell == cell, !Task.isCancelled else { return }
-            self.index = index
-            self.indexTask = nil
-        }
-    }
 
     private func search(_ text: String, completion: @escaping ([CPListItem]) -> Void) {
         task?.cancel()
@@ -325,11 +259,12 @@ final class CarPlaySearch: NSObject, CPSearchTemplateDelegate {
             guard !Task.isCancelled else { return }
             let places = CarPlaySearchEntry.merged(own: own, apple: apple, limit: limit,
                                                    appleSlots: AppConfig.carPlaySearchAppleSlots,
-                                                   isSame: Self.samePlace)
+                                                   isSame: { SearchRank.isSamePlace(($0.0.title, $0.0.coordinate),
+                                                                                    ($1.0.title, $1.0.coordinate)) })
             self.lastResults = places
             self.searching = false
             reply(places.isEmpty ? [self.emptyRow()] : places.map { place, detail in
-                let item = CPListItem(text: place.title, detailText: detail)
+                let item = CPListItem(text: place.title, detailText: detail.isEmpty ? nil : detail)
                 item.userInfo = place
                 return item
             })
@@ -337,35 +272,63 @@ final class CarPlaySearch: NSObject, CPSearchTemplateDelegate {
         }
     }
 
-    /// Свои адреса и заведения по запросу, лучшие первыми.
-    private func ownPlaces(_ query: String, near: CLLocationCoordinate2D?) async -> [(SavedPlace, String)] {
-        await ensureLoaded(near: near)
+    /// Свои адреса и места по запросу — одной выдачей по счёту, как на
+    /// телефоне: совпадение, близость, тип, «своё» (Мои места и недавние цели).
+    private func ownPlaces(_ query: String, near: CLLocationCoordinate2D?,
+                           waitForIndex: Bool = false) async -> [(SavedPlace, String)] {
+        let center = center(near: near)
+        let store = env.searchIndexes, roads = env.roads
+        let answer: SearchIndex.Answer
+        let ready = waitForIndex ? await Self.cell(store: store, roads: roads, center: center)
+                                 : store.readyCell(for: center, roads: roads)
+        if let cell = ready {
+            let personal = SearchRank.personal(
+                pinned: PlaceSlot.allCases.compactMap { env.settings.place(for: $0)?.coordinate },
+                recents: env.settings.recentPlaces.map { ($0.coordinate, $0.visitedAt) }, now: .now)
+            answer = await SearchIndex.find(cell.index, query, near: center, personal: personal)
+        } else {
+            // Индекс ещё строится (машину подключили раньше, чем открыли
+            // телефон; клетка другого города): сборку запускаем, а отвечаем
+            // сразу — по началу слова. Первый запрос сборку не ждёт.
+            store.warm(at: center, roads: roads)
+            let files = await store.files(for: center, roads: roads)
+            answer = await offMain { files?.quickAnswer(query, near: center) ?? .empty }
+        }
         let language = env.settings.appLanguage.mapCode
-        // Свой индекс: по всем именам, со старыми («метро хамза»). Пока он
-        // строится — как раньше, по одному имени.
-        let own = AppConfig.carPlaySearchOwnLimit
-        let answer = index?.search(query, near: near, streetLimit: own, venueLimit: own)
-            ?? SearchIndex.Answer(addresses: book?.lookup(query, near: near, limit: own) ?? [],
-                                  venues: venues?.search(query, near: near, limit: own) ?? [])
-        let found: [(SavedPlace, String)] = answer.venues.map { venue in
-            (SavedPlace(title: venue.title, lat: venue.point.latitude, lon: venue.point.longitude),
-             Self.detail(near: near, point: venue.point, offline: true, former: answer.formerNames[venue.id]))
+        return answer.rows.prefix(Self.listLimit).map { row in
+            switch row {
+            case .venue(let venue):
+                let caption = SearchCaption.text(kind: venue.kind, former: answer.formerNames[venue.id],
+                                                 meters: Self.meters(near: near, point: venue.point))
+                return (SavedPlace(title: venue.title, lat: venue.point.latitude, lon: venue.point.longitude),
+                        caption ?? "")
+            case .address(let address):
+                let street = StreetName.display(address.street, language: language)
+                let title = address.house.isEmpty ? street : "\(street), \(address.house)"
+                let caption = SearchCaption.text(kind: nil, address: address, former: answer.formerNames[address.id],
+                                                 meters: Self.meters(near: near, point: address.point))
+                return (SavedPlace(title: title, lat: address.point.latitude, lon: address.point.longitude),
+                        caption ?? "")
+            }
         }
-        let streets: [(SavedPlace, String)] = answer.addresses.map { address in
-            let street = StreetName.display(address.street, language: language)
-            let title = address.house.isEmpty ? street : "\(street), \(address.house)"
-            return (SavedPlace(title: title, lat: address.point.latitude, lon: address.point.longitude),
-                    Self.detail(near: near, point: address.point, offline: true,
-                                former: answer.formerNames[address.id]))
-        }
-        // Заведения — первыми, если лучший ответ — место: «азс» за рулём
-        // значит «ближайшая заправка», «метро хамза» — станция.
-        return answer.venuesFirst ? found + streets : streets + found
     }
 
-    private static func samePlace(_ a: (SavedPlace, String), _ b: (SavedPlace, String)) -> Bool {
-        GeoMath.fastDistance(a.0.lat, a.0.lon, b.0.lat, b.0.lon) < AppConfig.carPlayRecentDuplicateMeters
-            && SearchIndex.fold(a.0.title) == SearchIndex.fold(b.0.title)
+    /// Индекс клетки — но не дольше `carPlaySiriIndexWaitSeconds`: сборка идёт
+    /// своей задачей и доедет в хранилище, а фраза не ждёт её до тайм-аута Siri.
+    private static func cell(store: SearchIndexStore, roads: RoadNetworkService,
+                             center: CLLocationCoordinate2D) async -> SearchIndexStore.Cell? {
+        if let ready = store.readyCell(for: center, roads: roads) { return ready }
+        return await withCheckedContinuation { (continuation: CheckedContinuation<SearchIndexStore.Cell?, Never>) in
+            let reply = CarPlaySearchReply<SearchIndexStore.Cell> { continuation.resume(returning: $0.first) }
+            Task {
+                let cell = await store.cell(for: center, roads: roads)
+                reply(cell.map { [$0] } ?? [])
+            }
+            Task {
+                await Task.pause(seconds: AppConfig.carPlaySiriIndexWaitSeconds)
+                reply([])
+            }
+        }
     }
 
     private func apple(_ query: String, near: CLLocationCoordinate2D?) async -> [(SavedPlace, String)] {
@@ -381,7 +344,7 @@ final class CarPlaySearch: NSObject, CPSearchTemplateDelegate {
             guard CLLocationCoordinate2DIsValid(point) else { return nil }
             let title = item.name ?? query
             return (SavedPlace(title: title, lat: point.latitude, lon: point.longitude),
-                    Self.detail(near: near, point: point, offline: false))
+                    Self.distance(near: near, point: point))
         }
     }
 
@@ -404,14 +367,12 @@ final class CarPlaySearch: NSObject, CPSearchTemplateDelegate {
         }
     }
 
-    /// Подпись строки: расстояние и откуда ответ («без сети» — свой индекс).
-    private static func detail(near: CLLocationCoordinate2D?, point: CLLocationCoordinate2D,
-                               offline: Bool, former: String? = nil) -> String {
-        let distance = near.map {
-            Formatting.distance(GeoMath.fastDistance($0.latitude, $0.longitude, point.latitude, point.longitude))
-        }
-        let source = offline ? String(localized: "своя карта") : nil
-        let was = former.map { String(format: String(localized: "бывш. %@"), $0) }
-        return [was, distance, source].compactMap { $0 }.joined(separator: " · ")
+    private static func meters(near: CLLocationCoordinate2D?, point: CLLocationCoordinate2D) -> CLLocationDistance? {
+        near.map { GeoMath.fastDistance($0.latitude, $0.longitude, point.latitude, point.longitude) }
+    }
+
+    /// Расстояние от машины строкой; без позиции — пусто.
+    private static func distance(near: CLLocationCoordinate2D?, point: CLLocationCoordinate2D) -> String {
+        meters(near: near, point: point).map { Formatting.distance($0) } ?? ""
     }
 }

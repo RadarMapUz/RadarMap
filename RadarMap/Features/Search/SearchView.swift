@@ -594,14 +594,9 @@ struct SearchView: View {
 
     /// «Мои места» и недавние цели — «своё» в счёте поиска (7.9).
     private var personalPoints: [SearchRank.Personal] {
-        let now = Date.now
-        let places = PlaceSlot.allCases.compactMap { env.settings.place(for: $0) }
-            .map { SearchRank.Personal(coordinate: $0.coordinate, weight: 1) }
-        let recents = env.settings.recentPlaces.map {
-            SearchRank.Personal(coordinate: $0.coordinate,
-                                weight: SearchRank.recentWeight(visitedAt: $0.visitedAt, now: now))
-        }
-        return places + recents
+        SearchRank.personal(pinned: PlaceSlot.allCases.compactMap { env.settings.place(for: $0)?.coordinate },
+                            recents: env.settings.recentPlaces.map { ($0.coordinate, $0.visitedAt) },
+                            now: .now)
     }
 
     // MARK: - Назначение места

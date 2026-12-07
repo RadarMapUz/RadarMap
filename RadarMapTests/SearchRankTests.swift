@@ -55,6 +55,20 @@ final class SearchRankTests: XCTestCase {
         XCTAssertEqual(SearchRank.own(CLLocationCoordinate2D(latitude: 41.32, longitude: 69.28), personal), 0)
     }
 
+    func testPersonalIsPinnedPlusDecayedRecents() {
+        // Один сбор «своего» на телефон и машину: закреплённые — вес 1,
+        // недавние — по давности.
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let home = CLLocationCoordinate2D(latitude: 41.31, longitude: 69.28)
+        let shop = CLLocationCoordinate2D(latitude: 41.33, longitude: 69.25)
+        let monthAgo = now.addingTimeInterval(-AppConfig.searchOwnHalfLifeDays * 86_400)
+        let personal = SearchRank.personal(pinned: [home], recents: [(shop, monthAgo)], now: now)
+        XCTAssertEqual(personal.count, 2)
+        XCTAssertEqual(personal[0], SearchRank.Personal(coordinate: home, weight: 1))
+        XCTAssertEqual(personal[1].weight, 0.5, accuracy: 1e-9)
+        XCTAssertTrue(SearchRank.personal(pinned: [], recents: [], now: now).isEmpty)
+    }
+
     func testSamePlaceFromTwoSources() {
         let point = CLLocationCoordinate2D(latitude: 41.31, longitude: 69.28)
         let near = CLLocationCoordinate2D(latitude: 41.3102, longitude: 69.28)

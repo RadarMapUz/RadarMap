@@ -104,11 +104,6 @@ nonisolated struct SearchIndex: Sendable {
 
     // MARK: - Сборка
 
-    /// Индекс клетки — off-main: десятки тысяч слов.
-    @concurrent static func make(book: AddressBook?, venues: VenueBook?) async -> SearchIndex {
-        SearchIndex(book: book, venues: venues)
-    }
-
     init(book: AddressBook?, venues: VenueBook?) {
         self.book = book
         self.venueBook = venues

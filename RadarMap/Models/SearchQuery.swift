@@ -34,7 +34,7 @@ nonisolated enum SearchQuery {
         for (position, chunk) in chunks.enumerated() {
             expanded += pieces(String(chunk), open: position == chunks.count - 1 && endsTyping)
         }
-        let merged = mergeNumbers(expanded)
+        let merged = dropNoise(mergeNumbers(expanded))
 
         var parsed = Parsed()
         let hasWords = merged.contains { if case .word = $0 { return true } else { return false } }
@@ -89,6 +89,51 @@ nonisolated enum SearchQuery {
         }
         return out
     }
+
+    /// Квартира, подъезд, этаж и район — не часть адреса улицы: «Навои 30 кв 5»
+    /// и вставленный «Ташкент, Мирабадский район, улица Руставели 12» давали
+    /// пусто — каждое слово запроса обязано было найтись в имени улицы.
+    /// «кв N» после номера дома — квартира, без номера перед ним — квартал
+    /// («Юнусабад 4 кв»).
+    private static func dropNoise(_ pieces: [Piece]) -> [Piece] {
+        var out: [Piece] = []
+        var index = 0
+        func isNumber(_ piece: Piece?) -> Bool { if case .number? = piece { return true } else { return false } }
+        while index < pieces.count {
+            let piece = pieces[index]
+            let next = index + 1 < pieces.count ? pieces[index + 1] : nil
+            if case .word(let word) = piece {
+                let afterHouse = out.contains { isNumber($0) }
+                let apartment = apartmentWords.contains(word) || (word == "квартал" && afterHouse)
+                if apartment, isNumber(next) {
+                    index += 2
+                    continue
+                }
+                if districtWords.contains(word) {
+                    if case .word? = out.last { out.removeLast() }
+                    index += 1
+                    continue
+                }
+                if cityWords.contains(word) {
+                    index += 1
+                    continue
+                }
+            }
+            out.append(piece)
+            index += 1
+        }
+        return out
+    }
+
+    private static let apartmentWords: Set<String> = [
+        "квартира", "кв-ра", "xonadon", "хонадон", "подъезд", "под", "podyezd", "podezd", "этаж", "эт",
+        "qavat", "офис", "оф", "ofis", "office", "apt", "apartment",
+    ]
+    /// Слово района тянет за собой имя перед ним: «Мирабадский район», «Yunusobod tumani».
+    private static let districtWords: Set<String> = [
+        "район", "tumani", "туман", "тумани", "rayon", "district", "область", "viloyati", "вилояти", "viloyat",
+    ]
+    private static let cityWords: Set<String> = ["город", "shahri", "шахри", "shahar", "шахар"]
 
     private enum Piece: Equatable {
         case word(String)

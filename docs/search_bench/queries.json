@@ -1,0 +1,900 @@
+[
+ {
+  "q": "Амир Темур",
+  "rx": "temur|темур|timur",
+  "near": [
+   41.31,
+   69.284
+  ],
+  "km": 5,
+  "house": null,
+  "kind": null,
+  "group": "улица",
+  "gap": false
+ },
+ {
+  "q": "проспект Амира Темура",
+  "rx": "temur|темур|timur",
+  "near": [
+   41.31,
+   69.284
+  ],
+  "km": 5,
+  "house": null,
+  "kind": null,
+  "group": "улица",
+  "gap": false
+ },
+ {
+  "q": "amir temur",
+  "rx": "temur|темур|timur",
+  "near": [
+   41.31,
+   69.284
+  ],
+  "km": 5,
+  "house": null,
+  "kind": null,
+  "group": "улица",
+  "gap": false
+ },
+ {
+  "q": "Амр Темур",
+  "rx": "temur|темур|timur",
+  "near": [
+   41.31,
+   69.284
+  ],
+  "km": 5,
+  "house": null,
+  "kind": null,
+  "group": "опечатка",
+  "gap": false
+ },
+ {
+  "q": "Навои",
+  "rx": "navoi|навои",
+  "near": [
+   41.318,
+   69.262
+  ],
+  "km": 4,
+  "house": null,
+  "kind": null,
+  "group": "улица",
+  "gap": false
+ },
+ {
+  "q": "проспект Навои",
+  "rx": "navoi|навои",
+  "near": [
+   41.318,
+   69.262
+  ],
+  "km": 4,
+  "house": null,
+  "kind": null,
+  "group": "улица",
+  "gap": false
+ },
+ {
+  "q": "navoiy",
+  "rx": "navoi|навои",
+  "near": [
+   41.318,
+   69.262
+  ],
+  "km": 4,
+  "house": null,
+  "kind": null,
+  "group": "улица",
+  "gap": false
+ },
+ {
+  "q": "Шота Руставели",
+  "rx": "rustavel",
+  "near": [
+   41.28,
+   69.25
+  ],
+  "km": 6,
+  "house": null,
+  "kind": null,
+  "group": "улица",
+  "gap": false
+ },
+ {
+  "q": "Руставелли",
+  "rx": "rustavel",
+  "near": [
+   41.28,
+   69.25
+  ],
+  "km": 6,
+  "house": null,
+  "kind": null,
+  "group": "опечатка",
+  "gap": false
+ },
+ {
+  "q": "улица Бабура",
+  "rx": "bobur|бабур|babur",
+  "near": [
+   41.288,
+   69.255
+  ],
+  "km": 4,
+  "house": null,
+  "kind": null,
+  "group": "улица",
+  "gap": false
+ },
+ {
+  "q": "Мукими",
+  "rx": "muqimi|мукими",
+  "near": [
+   41.279,
+   69.244
+  ],
+  "km": 4,
+  "house": null,
+  "kind": null,
+  "group": "улица",
+  "gap": false
+ },
+ {
+  "q": "mukimi",
+  "rx": "muqimi|мукими",
+  "near": [
+   41.279,
+   69.244
+  ],
+  "km": 4,
+  "house": null,
+  "kind": null,
+  "group": "латиница",
+  "gap": false
+ },
+ {
+  "q": "Лабзак",
+  "rx": "labzak|лабзак",
+  "near": [
+   41.324,
+   69.264
+  ],
+  "km": 3,
+  "house": null,
+  "kind": null,
+  "group": "улица",
+  "gap": false
+ },
+ {
+  "q": "Катартал",
+  "rx": "qatortol|катартал",
+  "near": [
+   41.27,
+   69.2
+  ],
+  "km": 6,
+  "house": null,
+  "kind": null,
+  "group": "улица",
+  "gap": false
+ },
+ {
+  "q": "Буюк Ипак Йули",
+  "rx": "ipak",
+  "near": [
+   41.33,
+   69.33
+  ],
+  "km": 6,
+  "house": null,
+  "kind": null,
+  "group": "улица",
+  "gap": false
+ },
+ {
+  "q": "Мустакиллик",
+  "rx": "mustaqillik|мустакиллик",
+  "near": [
+   41.305,
+   69.275
+  ],
+  "km": 4,
+  "house": null,
+  "kind": null,
+  "group": "улица",
+  "gap": false
+ },
+ {
+  "q": "Бунёдкор",
+  "rx": "bunyodkor|бунёдкор",
+  "near": [
+   41.26,
+   69.19
+  ],
+  "km": 7,
+  "house": null,
+  "kind": null,
+  "group": "улица",
+  "gap": false
+ },
+ {
+  "q": "yfdjb",
+  "rx": "navoi|навои",
+  "near": [
+   41.318,
+   69.262
+  ],
+  "km": 4,
+  "house": null,
+  "kind": null,
+  "group": "раскладка",
+  "gap": false
+ },
+ {
+  "q": "Амир Темур 107",
+  "rx": "temur|темур|timur",
+  "near": [
+   41.31,
+   69.284
+  ],
+  "km": 6,
+  "house": "107",
+  "kind": null,
+  "group": "дом",
+  "gap": false
+ },
+ {
+  "q": "Навои 30",
+  "rx": "navoi|навои",
+  "near": [
+   41.318,
+   69.262
+  ],
+  "km": 4,
+  "house": "30",
+  "kind": null,
+  "group": "дом",
+  "gap": false
+ },
+ {
+  "q": "Шота Руставели 12",
+  "rx": "rustavel",
+  "near": [
+   41.28,
+   69.25
+  ],
+  "km": 6,
+  "house": "12",
+  "kind": null,
+  "group": "дом",
+  "gap": false
+ },
+ {
+  "q": "Мукими 80",
+  "rx": "muqimi|мукими",
+  "near": [
+   41.279,
+   69.244
+  ],
+  "km": 4,
+  "house": "80",
+  "kind": null,
+  "group": "дом",
+  "gap": false
+ },
+ {
+  "q": "Бабура 45",
+  "rx": "bobur|бабур|babur",
+  "near": [
+   41.288,
+   69.255
+  ],
+  "km": 5,
+  "house": "45",
+  "kind": null,
+  "group": "дом",
+  "gap": false
+ },
+ {
+  "q": "Лабзак 1",
+  "rx": "labzak|лабзак",
+  "near": [
+   41.324,
+   69.264
+  ],
+  "km": 3,
+  "house": "1",
+  "kind": null,
+  "group": "дом",
+  "gap": false
+ },
+ {
+  "q": "Буюк Ипак Йули 58",
+  "rx": "ipak",
+  "near": [
+   41.33,
+   69.33
+  ],
+  "km": 6,
+  "house": "58",
+  "kind": null,
+  "group": "дом",
+  "gap": false
+ },
+ {
+  "q": "shota rustaveli 12",
+  "rx": "rustavel",
+  "near": [
+   41.28,
+   69.25
+  ],
+  "km": 6,
+  "house": "12",
+  "kind": null,
+  "group": "латиница",
+  "gap": false
+ },
+ {
+  "q": "Навои 30 кв 5",
+  "rx": "navoi|навои",
+  "near": [
+   41.318,
+   69.262
+  ],
+  "km": 4,
+  "house": "30",
+  "kind": null,
+  "group": "вставленный",
+  "gap": false
+ },
+ {
+  "q": "г. Ташкент, ул. Шота Руставели, д. 12",
+  "rx": "rustavel",
+  "near": [
+   41.28,
+   69.25
+  ],
+  "km": 6,
+  "house": "12",
+  "kind": null,
+  "group": "вставленный",
+  "gap": false
+ },
+ {
+  "q": "Ташкент, Мирабадский район, улица Шота Руставели 12",
+  "rx": "rustavel",
+  "near": [
+   41.28,
+   69.25
+  ],
+  "km": 6,
+  "house": "12",
+  "kind": null,
+  "group": "вставленный",
+  "gap": false
+ },
+ {
+  "q": "Амир Темур 999",
+  "rx": "temur|темур|timur",
+  "near": [
+   41.31,
+   69.284
+  ],
+  "km": 6,
+  "house": null,
+  "kind": null,
+  "group": "нет дома",
+  "gap": false
+ },
+ {
+  "q": "Лабзак 500",
+  "rx": "labzak|лабзак",
+  "near": [
+   41.324,
+   69.264
+  ],
+  "km": 3,
+  "house": null,
+  "kind": null,
+  "group": "нет дома",
+  "gap": false
+ },
+ {
+  "q": "Чорсу",
+  "rx": "чорсу|chorsu",
+  "near": [
+   41.326,
+   69.236
+  ],
+  "km": 2,
+  "house": null,
+  "kind": null,
+  "group": "место",
+  "gap": false
+ },
+ {
+  "q": "метро Чорсу",
+  "rx": "чорсу|chorsu",
+  "near": [
+   41.326,
+   69.236
+  ],
+  "km": 2,
+  "house": null,
+  "kind": "venue:14",
+  "group": "метро",
+  "gap": false
+ },
+ {
+  "q": "Мустакиллик майдони",
+  "rx": "мустакиллик|mustaqillik",
+  "near": [
+   41.305,
+   69.272
+  ],
+  "km": 2,
+  "house": null,
+  "kind": null,
+  "group": "метро",
+  "gap": false
+ },
+ {
+  "q": "метро Новза",
+  "rx": "новза|novza",
+  "near": [
+   41.29,
+   69.23
+  ],
+  "km": 3,
+  "house": null,
+  "kind": "venue:14",
+  "group": "метро",
+  "gap": false
+ },
+ {
+  "q": "Хамза",
+  "rx": "новза|novza|hamza|хамза",
+  "near": [
+   41.29,
+   69.23
+  ],
+  "km": 3,
+  "house": null,
+  "kind": null,
+  "group": "старое имя",
+  "gap": false
+ },
+ {
+  "q": "метро Космонавтов",
+  "rx": "космонавт|kosmonavt",
+  "near": [
+   41.307,
+   69.284
+  ],
+  "km": 3,
+  "house": null,
+  "kind": null,
+  "group": "метро",
+  "gap": false
+ },
+ {
+  "q": "Сквер Амира Тимура",
+  "rx": "тимур|темур|temur",
+  "near": [
+   41.311,
+   69.28
+  ],
+  "km": 2,
+  "house": null,
+  "kind": null,
+  "group": "место",
+  "gap": false
+ },
+ {
+  "q": "Юнусабад",
+  "rx": "юнусабад|yunusobod",
+  "near": [
+   41.36,
+   69.29
+  ],
+  "km": 5,
+  "house": null,
+  "kind": null,
+  "group": "район",
+  "gap": false
+ },
+ {
+  "q": "Чиланзар",
+  "rx": "чиланзар|chilonzor",
+  "near": [
+   41.285,
+   69.2
+  ],
+  "km": 6,
+  "house": null,
+  "kind": null,
+  "group": "район",
+  "gap": false
+ },
+ {
+  "q": "Сергели",
+  "rx": "сергели|sergeli",
+  "near": [
+   41.22,
+   69.22
+  ],
+  "km": 6,
+  "house": null,
+  "kind": null,
+  "group": "район",
+  "gap": false
+ },
+ {
+  "q": "Мирзо Улугбек",
+  "rx": "улугбек|ulug",
+  "near": [
+   41.33,
+   69.33
+  ],
+  "km": 6,
+  "house": null,
+  "kind": null,
+  "group": "район",
+  "gap": false
+ },
+ {
+  "q": "Кукча",
+  "rx": "кукча|ko.?kcha|kukcha",
+  "near": [
+   41.33,
+   69.22
+  ],
+  "km": 4,
+  "house": null,
+  "kind": null,
+  "group": "махалля",
+  "gap": false
+ },
+ {
+  "q": "Бешагач",
+  "rx": "бешагач|beshyog",
+  "near": [
+   41.29,
+   69.25
+  ],
+  "km": 4,
+  "house": null,
+  "kind": null,
+  "group": "махалля",
+  "gap": false
+ },
+ {
+  "q": "Чирчик",
+  "rx": "чирчик|chirchiq",
+  "near": [
+   41.47,
+   69.58
+  ],
+  "km": 12,
+  "house": null,
+  "kind": null,
+  "group": "город",
+  "gap": false
+ },
+ {
+  "q": "Самарканд",
+  "rx": "самарканд|samarqand",
+  "near": [
+   39.65,
+   66.96
+  ],
+  "km": 30,
+  "house": null,
+  "kind": null,
+  "group": "город",
+  "gap": false
+ },
+ {
+  "q": "Корзинка",
+  "rx": "korzinka|корзинка",
+  "near": [
+   41.3111,
+   69.2797
+  ],
+  "km": 4,
+  "house": null,
+  "kind": null,
+  "group": "сеть",
+  "gap": false
+ },
+ {
+  "q": "korzinka",
+  "rx": "korzinka|корзинка",
+  "near": [
+   41.3111,
+   69.2797
+  ],
+  "km": 4,
+  "house": null,
+  "kind": null,
+  "group": "сеть",
+  "gap": false
+ },
+ {
+  "q": "Hilton",
+  "rx": "hilton|хилтон",
+  "near": [
+   41.3111,
+   69.2797
+  ],
+  "km": 5,
+  "house": null,
+  "kind": null,
+  "group": "гостиница",
+  "gap": false
+ },
+ {
+  "q": "Хилтон",
+  "rx": "hilton|хилтон",
+  "near": [
+   41.3111,
+   69.2797
+  ],
+  "km": 5,
+  "house": null,
+  "kind": null,
+  "group": "гостиница",
+  "gap": false
+ },
+ {
+  "q": "Lotte",
+  "rx": "lotte",
+  "near": [
+   41.3111,
+   69.2797
+  ],
+  "km": 3,
+  "house": null,
+  "kind": null,
+  "group": "гостиница",
+  "gap": false
+ },
+ {
+  "q": "Wyndham",
+  "rx": "wyndham",
+  "near": [
+   41.3111,
+   69.2797
+  ],
+  "km": 4,
+  "house": null,
+  "kind": null,
+  "group": "гостиница",
+  "gap": false
+ },
+ {
+  "q": "Lukoil",
+  "rx": "lukoil|лукойл",
+  "near": [
+   41.3111,
+   69.2797
+  ],
+  "km": 6,
+  "house": null,
+  "kind": null,
+  "group": "сеть",
+  "gap": false
+ },
+ {
+  "q": "азс",
+  "rx": "",
+  "near": null,
+  "km": 0,
+  "house": null,
+  "kind": "category:1",
+  "group": "категория",
+  "gap": false
+ },
+ {
+  "q": "метан",
+  "rx": "",
+  "near": null,
+  "km": 0,
+  "house": null,
+  "kind": "category:12",
+  "group": "категория",
+  "gap": false
+ },
+ {
+  "q": "аптека",
+  "rx": "",
+  "near": null,
+  "km": 0,
+  "house": null,
+  "kind": "category:8",
+  "group": "категория",
+  "gap": false
+ },
+ {
+  "q": "банкомат",
+  "rx": "",
+  "near": null,
+  "km": 0,
+  "house": null,
+  "kind": "category:9",
+  "group": "категория",
+  "gap": false
+ },
+ {
+  "q": "Ташкент Сити",
+  "rx": "tashkent city|ташкент сити",
+  "near": [
+   41.316,
+   69.247
+  ],
+  "km": 3,
+  "house": null,
+  "kind": null,
+  "group": "ориентир",
+  "gap": true
+ },
+ {
+  "q": "Magic City",
+  "rx": "magic",
+  "near": [
+   41.303,
+   69.246
+  ],
+  "km": 3,
+  "house": null,
+  "kind": null,
+  "group": "ориентир",
+  "gap": true
+ },
+ {
+  "q": "Mega Planet",
+  "rx": "mega planet|мега планет",
+  "near": [
+   41.367,
+   69.29
+  ],
+  "km": 3,
+  "house": null,
+  "kind": null,
+  "group": "ориентир",
+  "gap": true
+ },
+ {
+  "q": "Samarqand Darvoza",
+  "rx": "darvoza|дарвоза",
+  "near": [
+   41.316,
+   69.231
+  ],
+  "km": 3,
+  "house": null,
+  "kind": null,
+  "group": "ориентир",
+  "gap": true
+ },
+ {
+  "q": "Алайский базар",
+  "rx": "oloy|алай",
+  "near": [
+   41.322,
+   69.283
+  ],
+  "km": 3,
+  "house": null,
+  "kind": null,
+  "group": "ориентир",
+  "gap": true
+ },
+ {
+  "q": "аэропорт",
+  "rx": "аэропорт|airport|aeroport|аeroport",
+  "near": [
+   41.258,
+   69.281
+  ],
+  "km": 3,
+  "house": null,
+  "kind": null,
+  "group": "ориентир",
+  "gap": true
+ },
+ {
+  "q": "Южный вокзал",
+  "rx": "janubiy|южн",
+  "near": [
+   41.268,
+   69.26
+  ],
+  "km": 3,
+  "house": null,
+  "kind": null,
+  "group": "ориентир",
+  "gap": true
+ },
+ {
+  "q": "Северный вокзал",
+  "rx": "shimoliy|северн|tashkent temir",
+  "near": [
+   41.292,
+   69.287
+  ],
+  "km": 3,
+  "house": null,
+  "kind": null,
+  "group": "ориентир",
+  "gap": true
+ },
+ {
+  "q": "Цирк",
+  "rx": "цирк|sirk",
+  "near": [
+   41.322,
+   69.236
+  ],
+  "km": 3,
+  "house": null,
+  "kind": null,
+  "group": "ориентир",
+  "gap": true
+ },
+ {
+  "q": "Театр Навои",
+  "rx": "театр|teatr",
+  "near": [
+   41.312,
+   69.273
+  ],
+  "km": 3,
+  "house": null,
+  "kind": null,
+  "group": "ориентир",
+  "gap": true
+ },
+ {
+  "q": "Зоопарк",
+  "rx": "зоопарк|zoo",
+  "near": [
+   41.351,
+   69.31
+  ],
+  "km": 3,
+  "house": null,
+  "kind": null,
+  "group": "ориентир",
+  "gap": true
+ },
+ {
+  "q": "Хазрати Имам",
+  "rx": "имам|imom",
+  "near": [
+   41.338,
+   69.236
+  ],
+  "km": 3,
+  "house": null,
+  "kind": null,
+  "group": "ориентир",
+  "gap": true
+ },
+ {
+  "q": "ТУИТ",
+  "rx": "туит|tuit|информацион",
+  "near": [
+   41.341,
+   69.287
+  ],
+  "km": 3,
+  "house": null,
+  "kind": null,
+  "group": "ориентир",
+  "gap": true
+ }
+]

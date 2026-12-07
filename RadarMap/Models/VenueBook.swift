@@ -161,14 +161,22 @@ nonisolated struct VenueBook: Sendable {
     /// Сведённые имена — один раз при разборе, а не на каждую букву.
     private let tokens: [[String]]
 
+    /// Вес записи справочника страны по её месту в файле (1 — первый город,
+    /// 0 — последний кишлак; build_roads.country_directory пишет по важности).
+    /// У мест самой клетки — 0. «Самарканд» из Ташкента — город, а не
+    /// одноимённая улица рядом и не кишлак под Ташкентом.
+    let importance: [Double]
+
     init(venues: [Venue]) {
         self.venues = venues
         tokens = venues.map { AddressBook.streetTokens($0.name) }
+        importance = Array(repeating: 0, count: venues.count)
     }
 
-    private init(venues: [Venue], tokens: [[String]]) {
+    private init(venues: [Venue], tokens: [[String]], importance: [Double]) {
         self.venues = venues
         self.tokens = tokens
+        self.importance = importance
     }
 
     /// Ключ справочника страны в подписанном индексе (build_roads.COUNTRY_KEY):
@@ -180,12 +188,16 @@ nonisolated struct VenueBook: Sendable {
     /// есть — второй раз не добавляются.
     func adding(country: VenueBook?, cell: String) -> VenueBook {
         guard let country, !country.venues.isEmpty else { return self }
-        var venues = self.venues, tokens = self.tokens
+        var venues = self.venues, tokens = self.tokens, importance = self.importance
+        let count = Double(country.venues.count)
         for (index, venue) in country.venues.enumerated() where Self.key(for: venue.point) != cell {
             venues.append(venue)
             tokens.append(country.tokens[index])
+            // Круто вниз: города (начало файла) — около единицы, посёлки и
+            // кишлаки — около нуля: кишлак «Мукими» не должен обгонять улицу.
+            importance.append(pow(1 - Double(index) / count, AppConfig.searchImportanceCurve))
         }
-        return VenueBook(venues: venues, tokens: tokens)
+        return VenueBook(venues: venues, tokens: tokens, importance: importance)
     }
 
     /// Ключ клетки — как у адресов, с буквой набора «v».

@@ -266,6 +266,10 @@ final class SearchModel {
             kind.flatMap { $0.rawValue >= Venue.Kind.metro.rawValue ? $0.title : nil },
             address.flatMap { address -> String? in
                 if address.isCrossing { return String(localized: "Перекрёсток") }
+                // Номера нет в данных — показана улица, и подпись это говорит.
+                if address.isStreet, let missing = own.missingHouse {
+                    return String(format: String(localized: "Дом %@ не найден, улица"), missing.uppercased())
+                }
                 return address.isStreet ? String(localized: "Улица") : nil
             },
             own.formerNames[id].map { String(format: String(localized: "бывш. %@"), $0) },

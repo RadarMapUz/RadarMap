@@ -43406,6 +43406,22 @@
           }
         }
       }
+    },
+    "Дом %@ не найден, улица": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Дом %@ не найден, улица"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@-uy topilmadi, ko‘cha"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

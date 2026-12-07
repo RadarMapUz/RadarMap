@@ -48,6 +48,55 @@ final class SearchIndexTests: XCTestCase {
         return SearchIndex(book: book, venues: venues)
     }
 
+    // MARK: - Выдача на настоящих данных (08.12.2026)
+
+    /// Одна улица в OSM лежит кусками с разными апострофами и словами типа —
+    /// в выдаче она одна строка.
+    func testOneStreetWrittenSeveralWaysIsOneRow() {
+        let cell = #"""
+        {"version":1,"streets":[\#
+        {"n":"Labzak ko'chasi","h":["1","2"],"p":[4132128,6926443,10,0]},\#
+        {"n":"Labzak koʻchasi","h":["12"],"p":[4132738,6926514]},\#
+        {"n":"Лабзак улица","h":["21"],"p":[4132500,6926500]}]}
+        """#
+        let index = SearchIndex(book: AddressBook.decode(Data(cell.utf8)), venues: nil)
+        let rows = index.search("Лабзак", near: near).addresses
+        XCTAssertEqual(rows.count, 1, "три записи одной улицы — одна строка: \(rows.map(\.title))")
+    }
+
+    /// Дома с таким номером в данных нет — улица с пометкой, а не пусто.
+    func testMissingHouseShowsTheStreet() {
+        let answer = index().search("Амир Темур 999", near: near)
+        XCTAssertEqual(answer.addresses.first?.street, "Amir Temur shoh ko'chasi")
+        XCTAssertEqual(answer.addresses.first?.house, "")
+        XCTAssertEqual(answer.missingHouse, AddressBook.houseKey("999"))
+        XCTAssertNil(index().search("Амир Темур 51", near: near).missingHouse, "дом есть — пометки нет")
+    }
+
+    /// Город из справочника страны — выше одноимённой маленькой улицы рядом,
+    /// а большой проспект — выше далёкого города.
+    func testCityBeatsASmallStreetButNotABigAvenue() {
+        let streets = #"""
+        {"version":1,"streets":[\#
+        {"n":"Samarqand koʻchasi","h":["1","2","3"],"p":[4130000,6928000,10,0,10,0]},\#
+        {"n":"Navoiy shoh ko'chasi","h":[\#((1...200).map { "\"\($0)\"" }.joined(separator: ","))],\#
+        "p":[\#((0..<200).map { $0 == 0 ? "4131800,6926200" : "1,0" }.joined(separator: ","))]}]}
+        """#
+        let country = VenueBook(venues: [Venue(kind: .place, name: "Навои", point: .init(latitude: 40.10, longitude: 65.37)),
+                                         Venue(kind: .place, name: "Самарканд", point: .init(latitude: 39.65, longitude: 66.96))]
+                                + (0..<40).map { Venue(kind: .place, name: "Кишлак \($0)", point: .init(latitude: 40, longitude: 65)) })
+        let venues = VenueBook(venues: []).adding(country: country, cell: "262_498_v")
+        let index = SearchIndex(book: AddressBook.decode(Data(streets.utf8)), venues: venues)
+        guard case .venue(let city)? = index.search("Самарканд", near: near).rows.first else {
+            return XCTFail("первым должен быть город Самарканд")
+        }
+        XCTAssertEqual(city.name, "Самарканд")
+        guard case .address(let avenue)? = index.search("Навои", near: near).rows.first else {
+            return XCTFail("первым должен быть проспект Навои в городе, а не город за 350 км")
+        }
+        XCTAssertEqual(avenue.street, "Navoiy shoh ko'chasi")
+    }
+
     // MARK: - Формат
 
     func testNewFieldsAreReadAndOldFilesStillDecode() {

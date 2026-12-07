@@ -208,6 +208,31 @@ final class PaletteTests: XCTestCase {
         }
     }
 
+    /// «Внимание» формой (кольцо, полоса, точка): графике хватает 3:1 к фону и
+    /// карточке, от нормы и штрафа оно отстоит не меньше, чем состояния между собой,
+    /// а ночью это тот же `warning` — ночная тема не меняется.
+    func testWarningMarkIsAShapeColour() {
+        inBothThemes { theme in
+            for (name, base) in [("background", Theme.background), ("surface", Theme.surface)] {
+                XCTAssertGreaterThanOrEqual(contrast(Theme.warningMark, base), 3,
+                    "warningMark на \(name) \(theme)")
+            }
+            XCTAssertGreaterThanOrEqual(deltaE(Theme.warningMark, Theme.success), 40, "к success \(theme)")
+            XCTAssertGreaterThanOrEqual(deltaE(Theme.warningMark, Theme.danger), 40, "к danger \(theme)")
+        }
+        // Днём текстовый warning при дейтеранопии сливается с danger (ΔE 7,2);
+        // форме, у которой нет подписи рядом, этого мало.
+        style = .light
+        XCTAssertGreaterThanOrEqual(deltaEDeutan(Theme.warningMark, Theme.danger), 15, "дейтеранопия днём")
+        XCTAssertGreaterThan(deltaEDeutan(Theme.warningMark, Theme.danger),
+                             deltaEDeutan(Theme.warning, Theme.danger), "дейтеранопия днём")
+        style = .dark
+        XCTAssertLessThan(deltaE(Theme.warningMark, Theme.warning), 0.5, "ночью warningMark = warning")
+        style = .light
+        XCTAssertGreaterThan(luminance(Theme.warningMark), luminance(Theme.warning),
+                             "днём warningMark светлее текстового warning")
+    }
+
     /// Маркер не должен читаться элементом интерфейса.
     ///
     /// Пост ДПС когда-то отстоял от `accent` на ΔE 12, а в первом наброске

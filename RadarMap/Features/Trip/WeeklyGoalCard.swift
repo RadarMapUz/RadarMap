@@ -84,9 +84,9 @@ struct WeeklyGoalCard: View {
 
     private func fill(_ mark: WeeklyGoal.Mark) -> Color {
         switch mark {
-        case .clean:  return PassVerdict.clean.tint
-        case .edge:   return PassVerdict.edge.tint
-        case .over:   return PassVerdict.over.tint
+        case .clean:  return PassVerdict.clean.mark
+        case .edge:   return PassVerdict.edge.mark
+        case .over:   return PassVerdict.over.mark
         case .none:   return Theme.textTertiary.opacity(0.35)
         case .future: return .clear
         }

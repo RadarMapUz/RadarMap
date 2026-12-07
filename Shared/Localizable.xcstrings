@@ -65,6 +65,22 @@
         }
       }
     },
+    "Завершить поездку и маршрут?": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Завершить поездку и маршрут?"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Safar va marshrutni yakunlaysizmi?"
+          }
+        }
+      }
+    },
     "Когда выезжать": {
       "localizations": {
         "ru": {

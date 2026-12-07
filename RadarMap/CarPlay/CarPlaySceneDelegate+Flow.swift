@@ -259,6 +259,12 @@ extension CarPlaySceneDelegate {
         // «Отметка · Отменить», вытесненная камерой, — пока окно открыто.
         syncReportBanner()
         presentPendingConfirmIfNeeded()
+        if CarPlayTripToggle.deferredEndStillWanted(askedAt: endConfirmAskedAt, now: Date(),
+                                                    tripActive: env.location.isTripActive) {
+            confirmEndTrip()
+        } else {
+            endConfirmAskedAt = nil
+        }
     }
 
     /// Баннер снят приложением или так и не встал (CarPlayBanners.onDropped):

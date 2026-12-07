@@ -559,4 +559,26 @@ final class DriveCameraTests: XCTestCase {
         XCTAssertEqual(EngineMapPresentation.cameraHeading(720.5, current: 0), 0.5, accuracy: 1e-9)
         XCTAssertEqual(EngineMapPresentation.cameraHeading(-1, current: .nan), 0)
     }
+
+    // MARK: - Поправка водителя «+ / −» (аудит 08.12)
+
+    func testMinusDoesNotHideLanesInTheApproachWindow() {
+        // 40 км/ч: окно подъезда 150–450 м. Внутри «−» не действует, «+» — да.
+        XCTAssertEqual(DriveCamera.effectiveBias(-2, speedKmh: 40, maneuverDistance: 120), 0)
+        XCTAssertEqual(DriveCamera.effectiveBias(2, speedKmh: 40, maneuverDistance: 120), 2)
+        // За окном и без развилки — как нажал водитель.
+        XCTAssertEqual(DriveCamera.effectiveBias(-2, speedKmh: 40, maneuverDistance: 900), -2)
+        XCTAssertEqual(DriveCamera.effectiveBias(-2, speedKmh: 40, maneuverDistance: nil), -2)
+        XCTAssertEqual(DriveCamera.effectiveBias(-1, speedKmh: 40, maneuverDistance: .infinity), -1)
+        // Трасса: окно шире (до 450 м).
+        XCTAssertEqual(DriveCamera.effectiveBias(-1, speedKmh: 100, maneuverDistance: 400), 0)
+    }
+
+    func testBiasResetsWhenSomethingNewStarts() {
+        XCTAssertTrue(DriveCamera.biasResets(wasTrip: false, isTrip: true, wasRoute: false, isRoute: false))
+        XCTAssertTrue(DriveCamera.biasResets(wasTrip: true, isTrip: true, wasRoute: false, isRoute: true))
+        XCTAssertFalse(DriveCamera.biasResets(wasTrip: true, isTrip: true, wasRoute: true, isRoute: true))
+        XCTAssertFalse(DriveCamera.biasResets(wasTrip: true, isTrip: false, wasRoute: true, isRoute: false),
+                       "конец — не начало: поправку не трогаем")
+    }
 }

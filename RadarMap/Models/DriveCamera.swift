@@ -236,6 +236,24 @@ nonisolated enum DriveCamera {
     static let maneuverLeadSeconds = 15.0
     static let maneuverWindowMin = 150.0
     static let maneuverWindowMax = 450.0
+    /// Поправка водителя «+ / −» поверх автозума. В окне подъезда к развилке
+    /// «−» не действует: подъезд и так держит развилку в кадре, а «−» опускал
+    /// его ниже стрелок полос — ради них окно и есть (аудит 08.12). «+»
+    /// остаётся: крупнее полосы видно лучше.
+    static func effectiveBias(_ bias: Double, speedKmh: Double, maneuverDistance: Double?) -> Double {
+        guard bias < 0, let d = maneuverDistance, d.isFinite, d >= 0 else { return bias }
+        let mps = max(speedKmh, 0) / 3.6
+        let window = min(maneuverWindowMax, max(maneuverWindowMin, mps * maneuverLeadSeconds))
+        return d < window ? 0 : bias
+    }
+
+    /// Поправку «+ / −» снимаем, когда начинается новое: поездка или маршрут.
+    /// До 08.12 она жила до конца подключения — «−», нажатый вчера на трассе,
+    /// мельчил сегодняшний город.
+    static func biasResets(wasTrip: Bool, isTrip: Bool, wasRoute: Bool, isRoute: Bool) -> Bool {
+        (isTrip && !wasTrip) || (isRoute && !wasRoute)
+    }
+
     /// У самой развилки (ближе этого — вид развилки целиком).
     static let maneuverCloseMeters = 80.0
     /// Вид развилки: наклон, порог масштаба (стрелки полос) и запас обзора за ней.

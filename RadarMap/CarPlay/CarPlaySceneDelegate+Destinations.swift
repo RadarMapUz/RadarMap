@@ -249,6 +249,9 @@ extension CarPlaySceneDelegate {
         guard actionsInFlight.insert(key).inserted else {
             return Log.carplay.notice("повторное касание — список уже ищется")
         }
+        // Поиск асинхронный: пока он шёл, водитель мог уйти на другой экран —
+        // список встаёт, только если сверху всё ещё тот, откуда касались.
+        let origin = interfaceController?.topTemplate
         Task { @MainActor [weak self] in
             guard let self else { return }
             defer { self.actionsInFlight.remove(key) }
@@ -268,8 +271,13 @@ extension CarPlaySceneDelegate {
                 }
                 return item
             }
+            guard interfaceController?.topTemplate === origin else {
+                return Log.carplay.notice("\(kind.title, privacy: .public): экран сменился, пока искали — список не ставлю")
+            }
+            guard beginPush("ближайшие") else { return }
             let list = CPListTemplate(title: kind.title, sections: [CPListSection(items: items)])
-            interfaceController?.pushTemplate(list, animated: true) { _, error in
+            interfaceController?.pushTemplate(list, animated: true) { [weak self] _, error in
+                Task { @MainActor [weak self] in self?.endPush() }
                 if let error {
                     Log.carplay.error("pushTemplate(\(kind.title, privacy: .public)): \(error.localizedDescription, privacy: .public)")
                 }

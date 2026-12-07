@@ -60,6 +60,10 @@ final class CarPlayOptionsPanel: NSObject {
     /// На каждом пересчёте ведения: переписать, если пора.
     func refresh(force: Bool = false) {
         guard #available(iOS 27.0, *), let panel = panel as? CPMapPanel else { return }
+        // Закрытая панель переписывается только при смене состава камер, а
+        // строки с расстояниями и адресами на каждом фиксе ни к чему: сперва
+        // дешёвый состав по id (аудит 08.12).
+        if !force, !visible, let shown, shown.shape == aheadIDs() { return }
         let content = currentContent()
         let now = Date()
         guard force || CarPlayOptionsPanelContent.shouldRefresh(shown: shown, new: content,
@@ -79,6 +83,11 @@ final class CarPlayOptionsPanel: NSObject {
     }
 
     // MARK: - Содержимое
+
+    private func aheadIDs() -> [Int] {
+        RouteCamerasAhead.list(env.route.camerasOnRoute, progress: env.route.progressAlong,
+                               limit: AppConfig.carPlayOptionsPanelCameras).map(\.camera.id)
+    }
 
     private func currentContent() -> CarPlayOptionsPanelContent.Content {
         let route = env.route

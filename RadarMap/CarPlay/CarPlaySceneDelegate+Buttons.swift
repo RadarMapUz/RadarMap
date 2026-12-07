@@ -33,6 +33,13 @@ extension CarPlaySceneDelegate {
             let following = model.isFollowing
             let panning = isPanning
             let previewing = model.isPreviewing
+            if DriveCamera.biasResets(wasTrip: lastNavigation.trip, isTrip: tripActive,
+                                      wasRoute: lastNavigation.route, isRoute: routeActive) {
+                // Без чтения zoomBias: иначе каждое «+/−» перезапускало бы сверку кнопок.
+                Log.carplay.notice("поправка зума снята: началась поездка или маршрут")
+                model.zoomBias = 0
+            }
+            lastNavigation = (tripActive, routeActive)
 
             // Осмотр по правилам CarPlay: система своей кнопки выхода не даёт
             // и требует её В БАРЕ (заголовок CPMapTemplate). Раньше «выйти»
@@ -167,8 +174,8 @@ extension CarPlaySceneDelegate {
     /// Руководство оставляет только ошибкам). Окно — запасной путь, если
     /// баннер сейчас не встанет: на экране баннер камеры, он важнее.
     func confirmEndTrip() {
-        let title = env.route.isActive ? String(localized: "Завершить маршрут?")
-                                       : String(localized: "Завершить поездку?")
+        endConfirmAskedAt = nil
+        let title = CarPlayTripToggle.endTitle(routeActive: env.route.isActive)
         if let banners {
             let banner = CPNavigationAlert(
                 titleVariants: [title],
@@ -182,6 +189,12 @@ extension CarPlaySceneDelegate {
                                                style: .cancel) { _ in },
                 duration: AppConfig.carPlayEndConfirmSeconds)
             if banners.show(banner, kind: .request) { return }
+            // Камера на экране: вопрос — после неё (bannersFreed), не окном поверх.
+            if banners.showingKind == .camera {
+                Log.carplay.notice("стоп на ходу: вопрос отложен до конца камеры")
+                endConfirmAskedAt = Date()
+                return
+            }
         }
         let alert = CPAlertTemplate(
             titleVariants: [title],

@@ -33,4 +33,19 @@ final class CarPlayTripToggleTests: XCTestCase {
         XCTAssertEqual(CarPlayTripToggle.decide(lastToggle: t0, now: t0.addingTimeInterval(AppConfig.carPlayTripToggleGuard),
                                                 tripActive: true), .toggle)
     }
+
+    func testEndQuestionWaitsForTheCameraButNotForever() {
+        XCTAssertTrue(CarPlayTripToggle.deferredEndStillWanted(askedAt: t0, now: t0.addingTimeInterval(20), tripActive: true))
+        XCTAssertFalse(CarPlayTripToggle.deferredEndStillWanted(askedAt: t0, now: t0.addingTimeInterval(61), tripActive: true),
+                       "через минуту вопрос уже ни к чему")
+        XCTAssertFalse(CarPlayTripToggle.deferredEndStillWanted(askedAt: t0, now: t0.addingTimeInterval(5), tripActive: false),
+                       "поездка кончилась сама — спрашивать нечего")
+        XCTAssertFalse(CarPlayTripToggle.deferredEndStillWanted(askedAt: nil, now: t0, tripActive: true))
+    }
+
+    func testEndQuestionSaysThatTheTripEndsToo() {
+        XCTAssertNotEqual(CarPlayTripToggle.endTitle(routeActive: true), CarPlayTripToggle.endTitle(routeActive: false))
+        XCTAssertTrue(CarPlayTripToggle.endTitle(routeActive: true).contains(CarPlayTripToggle.endTitle(routeActive: false)
+            .replacingOccurrences(of: "?", with: "")), "с маршрутом — тоже «поездку»")
+    }
 }

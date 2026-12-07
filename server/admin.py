@@ -4083,6 +4083,64 @@ def status_history(now, days=7, buckets_per_day=4):
     return strips
 
 
+LOAD_TITLES = (("api", "API"), ("osrm", "Маршруты"), ("tiles", "Тайлы карты"),
+               ("data", "Файлы данных"), ("traffic", "Пробки"))
+
+
+def load_history(now, hours=24):
+    """Группа → почасовые корзины (запросов, сбоев, худший p95 мс) за сутки, старые слева."""
+    start = now - hours * 3600
+    out = {}
+    if not os.path.exists(STATUS_DB):
+        return out
+    conn = sqlite3.connect("file:%s?mode=ro" % STATUS_DB, uri=True, timeout=5)
+    try:
+        rows = conn.execute("SELECT at, grp, n, failed, p95_ms FROM load WHERE at >= ? AND grp != ''",
+                            (start,)).fetchall()
+    except sqlite3.Error:
+        rows = []
+    finally:
+        conn.close()
+    for at, grp, n, failed, p95 in rows:
+        cells = out.setdefault(grp, [[0, 0, None] for _ in range(hours)])
+        cell = cells[min(hours - 1, int((at - start) // 3600))]
+        cell[0] += n or 0
+        cell[1] += failed or 0
+        if p95 is not None:
+            cell[2] = max(cell[2] or 0, p95)
+    return out
+
+
+def load_card(now):
+    """Нагрузка за сутки: запросы по часам, сбои красным, худшая задержка сервиса."""
+    history = load_history(now)
+    if not history:
+        return ('<div class="card"><b>Нагрузка за сутки</b> <span class="muted">— журнал nginx '
+                'radarmap_timing ещё не пишется или пуст</span></div>')
+    rows = []
+    for grp, title in LOAD_TITLES:
+        cells = history.get(grp)
+        if not cells:
+            continue
+        top = max(1, max(c[0] for c in cells))
+        bars = "".join(
+            f'<span title="{c[0]} запр., сбоев {c[1]}" style="display:inline-block;width:6px;'
+            f'height:{2 + int(16 * c[0] / top)}px;margin-right:1px;vertical-align:bottom;border-radius:1px;'
+            f'background:{"var(--bad)" if c[1] else "var(--ok)"};opacity:{1 if c[0] else .25}"></span>'
+            for c in cells)
+        total = sum(c[0] for c in cells)
+        failed = sum(c[1] for c in cells)
+        worst = max((c[2] for c in cells if c[2] is not None), default=None)
+        share = f"{100 * failed / total:.1f} %" if total else "—"
+        p95 = f"{worst} мс" if worst is not None else "—"
+        rows.append(f'<tr><td>{esc(title)}</td><td>{bars}</td><td>{total}</td>'
+                    f'<td class="{"t-bad" if failed else ""}">{failed} ({share})</td><td>{p95}</td></tr>')
+    return ('<div class="card"><b>Нагрузка за сутки</b> <span class="muted">— по часам; красное — '
+            'были ошибки; задержка — худший p95 сервиса за час (только API и маршруты)</span>'
+            '<table><tr><th>Группа</th><th>Запросы по часам</th><th>Всего</th><th>Ошибок</th>'
+            f'<th>p95 сервиса</th></tr>{"".join(rows)}</table></div>')
+
+
 def status_page(now=None):
     now = now or time.time()
     try:
@@ -4131,7 +4189,7 @@ def status_page(now=None):
             f'<b>{esc(check.get("title", check.get("id", "")))}</b>'
             f'<span class="muted">{esc(check.get("summary", ""))}</span></div>'
             f'{details}{meaning}{strip(check.get("id", ""))}</div>')
-    return page("/status", "Пульт", head + "".join(rows))
+    return page("/status", "Пульт", head + load_card(now) + "".join(rows))
 
 
 def export_route_patches_readonly(path=None):

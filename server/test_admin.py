@@ -2096,3 +2096,34 @@ class RetentionAdminTest(unittest.TestCase):
                     self.assertLessEqual(doc[table], api.LIVE_MAX_DAYS)
         finally:
             conn.close()
+
+
+class LoadCardTest(unittest.TestCase):
+    """Раздел «Нагрузка за сутки» на /status читает таблицу load пульта."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir)
+        self.db = os.path.join(self.dir, "status.db")
+        self.old = admin.STATUS_DB
+        admin.STATUS_DB = self.db
+        self.addCleanup(setattr, admin, "STATUS_DB", self.old)
+
+    def test_no_table_says_so_instead_of_failing(self):
+        self.assertIn("ещё не пишется", admin.load_card(time.time()))
+
+    def test_hours_totals_errors_and_worst_latency(self):
+        now = time.time()
+        conn = sqlite3.connect(self.db)
+        conn.execute("CREATE TABLE load(at INTEGER, grp TEXT, n INTEGER, failed INTEGER, p95_ms INTEGER)")
+        conn.executemany("INSERT INTO load VALUES (?, ?, ?, ?, ?)", [
+            (now - 7200, "api", 100, 0, 80), (now - 600, "api", 50, 3, 900),
+            (now - 600, "", 0, 0, None), (now - 90000, "api", 999, 999, 9999)])
+        conn.commit()
+        conn.close()
+        html = admin.load_card(now)
+        self.assertIn("<td>API</td>", html)
+        self.assertIn("<td>150</td>", html, "старше суток не считается")
+        self.assertIn("3 (2.0 %)", html)
+        self.assertIn("900 мс", html)
+        self.assertNotIn("9999", html)

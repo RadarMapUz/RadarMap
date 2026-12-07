@@ -14,4 +14,4 @@ RENEWALS = "[]"
 # id выдаёт `npx wrangler kv namespace create STATE`.
 [[kv_namespaces]]
 binding = "STATE"
-id = "ВПИСАТЬ_ID"
+id = "f9630ef420e6489f9cdc853fb3a1b723"

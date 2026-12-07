@@ -137,8 +137,7 @@ struct SettingsView: View {
                 link(.licenses) { LicensesPage() }
                 SettingsRow(.version, value: Self.appVersion)
             } footer: {
-                Text("Карта — © OpenMapTiles © участники OpenStreetMap. Приложение бесплатное, без рекламы и без слежки.")
-                    .fixedSize(horizontal: false, vertical: true)
+                FormFooter("Карта — © OpenMapTiles © участники OpenStreetMap. Приложение бесплатное, без рекламы и без слежки.")
             }
         }
         .settingsPage("О приложении")
@@ -216,30 +215,30 @@ enum SettingsItem {
     case database, backup, language
     case help, feedback, project, version, openData, licenses, about
 
-    var title: LocalizedStringKey {
+    var title: String {
         switch self {
-        case .permissions: return "Разрешения"
-        case .alerts:   return "Оповещения и звук"
-        case .speed:    return "Скорость"
-        case .trip:     return "Поездка"
-        case .vehicle:  return "Машина и расходы"
-        case .route:    return "Маршрут"
-        case .map:      return "Карта"
-        case .offline:  return "Офлайн-карты"
-        case .places:   return "Мои места"
-        case .learning: return "Приложение учится"
-        case .advanced: return "Для опытных"
-        case .privacy:  return "Конфиденциальность"
-        case .database: return "База камер"
-        case .backup:   return "Мои данные"
-        case .language: return "Язык"
-        case .help:     return "Помощь"
-        case .feedback: return "Написать разработчику"
-        case .project:  return "Страница проекта"
-        case .version:  return "Версия"
-        case .openData: return "Источники данных"
-        case .licenses: return "Лицензии"
-        case .about:    return "О приложении"
+        case .permissions: return String(localized: "Разрешения")
+        case .alerts:   return String(localized: "Оповещения и звук")
+        case .speed:    return String(localized: "Скорость")
+        case .trip:     return String(localized: "Поездка")
+        case .vehicle:  return String(localized: "Машина и расходы")
+        case .route:    return String(localized: "Маршрут")
+        case .map:      return String(localized: "Карта")
+        case .offline:  return String(localized: "Офлайн-карты")
+        case .places:   return String(localized: "Мои места")
+        case .learning: return String(localized: "Приложение учится")
+        case .advanced: return String(localized: "Для опытных")
+        case .privacy:  return String(localized: "Конфиденциальность")
+        case .database: return String(localized: "База камер")
+        case .backup:   return String(localized: "Мои данные")
+        case .language: return String(localized: "Язык")
+        case .help:     return String(localized: "Помощь")
+        case .feedback: return String(localized: "Написать разработчику")
+        case .project:  return String(localized: "Страница проекта")
+        case .version:  return String(localized: "Версия")
+        case .openData: return String(localized: "Источники данных")
+        case .licenses: return String(localized: "Лицензии")
+        case .about:    return String(localized: "О приложении")
         }
     }
 
@@ -270,25 +269,8 @@ enum SettingsItem {
         }
     }
 
-    /// Плитка раздела — графит, красная только у «Оповещений» (это камера).
-    /// Пёстрые системные плитки (21 цвет мимо палитры) спорили с красным
-    /// камеры и с синим «своего» — 31D.
-    var tint: Color { self == .alerts ? Theme.Types.camera : Theme.settingsTile }
-}
-
-/// Плитка раздела: белый символ на цветном скруглённом квадрате.
-struct SettingsIcon: View {
-    let symbol: String
-    let tint: Color
-
-    var body: some View {
-        Image(systemName: symbol)
-            .font(.system(size: 15, weight: .semibold))
-            .foregroundStyle(.white)
-            .frame(width: 29, height: 29)
-            .background(tint, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-            .accessibilityHidden(true)
-    }
+    /// Значок раздела — серый, красный только у «Оповещений» (это камера).
+    var tint: Color { self == .alerts ? Theme.Icon.camera : Theme.textSecondary }
 }
 
 struct SettingsRow: View {
@@ -303,30 +285,29 @@ struct SettingsRow: View {
     }
 
     var body: some View {
-        HStack(spacing: 14) {
-            SettingsIcon(symbol: item.symbol, tint: item.tint)
-            Text(item.title)
-                .foregroundStyle(Theme.textPrimary)
-            Spacer(minLength: 8)
-            if let value {
-                Text(value)
-                    .foregroundStyle(Theme.textSecondary)
-                    .lineLimit(1)
-            }
+        HStack(spacing: 8) {
+            RowContent(symbol: item.symbol, tint: item.tint, title: item.title,
+                       value: value, valueKind: .choice)
             if let accessory {
                 Image(systemName: accessory)
                     .font(.rounded(12, .semibold))
                     .foregroundStyle(Theme.textTertiary)
+                    .accessibilityHidden(true)
             }
         }
+        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] + 42 }
         .contentShape(Rectangle())
     }
 }
 
 extension View {
-    /// Общий вид страницы настроек: фон приложения, заголовок посередине.
+    /// Общий вид страницы настроек: шрифт 15, поля 16, секции через 16,
+    /// фон приложения, заголовок посередине.
     func settingsPage(_ title: LocalizedStringKey? = nil) -> some View {
         self
+            .font(.rounded(15))
+            .listSectionSpacing(16)
+            .contentMargins(.horizontal, 16, for: .scrollContent)
             .scrollContentBackground(.hidden)
             .background(Theme.background)
             .backport.scrollEdgeEffectStyle(.hard, for: .top)
@@ -369,7 +350,7 @@ struct SettingsExplainer: View {
                         Circle().fill(Theme.textTertiary).frame(width: 5, height: 5)
                             .padding(.top, 6)
                         Text(line)
-                            .font(.rounded(14))
+                            .font(.rounded(15))
                             .foregroundStyle(Theme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }

@@ -20,9 +20,9 @@ struct DataSourcesPage: View {
             Section {
                 ForEach(DataSource.map, id: \.self) { DataSourceRow(source: $0) }
             } header: {
-                Text("Карта")
+                FormHeader("Карта")
             } footer: {
-                Text("Карта собрана из данных OpenStreetMap по схеме OpenMapTiles.")
+                FormFooter("Карта собрана из данных OpenStreetMap по схеме OpenMapTiles.")
             }
             Section {
                 DataSourceRow(source: .openData)
@@ -30,7 +30,7 @@ struct DataSourcesPage: View {
                 DataSourceRow(source: .wikipedia)
                 DataSourceRow(source: .osmBright)
             } header: {
-                Text("Данные и стиль")
+                FormHeader("Данные и стиль")
             }
             Section {
                 NavigationLink {
@@ -39,7 +39,7 @@ struct DataSourcesPage: View {
                     SettingsRow(.licenses)
                 }
             } footer: {
-                Text("Приложение бесплатное, без рекламы и без слежки.")
+                FormFooter("Приложение бесплатное, без рекламы и без слежки.")
             }
         }
         .settingsPage("Источники данных")
@@ -122,19 +122,18 @@ struct LicensesPage: View {
                     }
                 }
             } header: {
-                Text("Программы и шрифты")
+                FormHeader("Программы и шрифты")
             } footer: {
-                Text("Полный текст лицензии — на языке оригинала.")
+                FormFooter("Полный текст лицензии — на языке оригинала.")
             }
             Section {
                 licenseLink("Open Database License 1.0", AppConfig.odblURL)
                 licenseLink("Creative Commons Attribution 4.0", AppConfig.ccBy4URL)
                 licenseLink("Creative Commons Attribution-ShareAlike 4.0", AppConfig.ccBySa4URL)
             } header: {
-                Text("Лицензии данных")
+                FormHeader("Лицензии данных")
             } footer: {
-                Text("На этих условиях распространяются данные OpenStreetMap, схема OpenMapTiles, погода и наборы портала открытых данных.")
-                    .fixedSize(horizontal: false, vertical: true)
+                FormFooter("На этих условиях распространяются данные OpenStreetMap, схема OpenMapTiles, погода и наборы портала открытых данных.")
             }
         }
         .settingsPage("Лицензии")

@@ -184,7 +184,7 @@ struct JournalEntrySheet: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         } header: {
-            Text("Сколько")
+            FormHeader("Сколько")
         }
     }
 
@@ -205,8 +205,7 @@ struct JournalEntrySheet: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         } footer: {
-            Text("Пробег и «до полного» — для реального расхода: он считается между двумя полными заправками с пробегом.")
-                .fixedSize(horizontal: false, vertical: true)
+            FormFooter("Пробег и «до полного» — для реального расхода: он считается между двумя полными заправками с пробегом.")
         }
     }
 

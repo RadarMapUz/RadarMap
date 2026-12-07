@@ -94,7 +94,7 @@ struct PermissionsSettingsPage: View {
                      action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                IconBadge(symbol: icon, tint: Theme.accent, size: 32)
+                IconBadge(symbol: icon, tint: ok ? Theme.textSecondary : Theme.warning, size: RowMetrics.badge)
                 Text(title).foregroundStyle(Theme.textPrimary)
                 Spacer(minLength: 8)
                 Text(value).foregroundStyle(ok ? Theme.textSecondary : Theme.warning)

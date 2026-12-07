@@ -43,9 +43,9 @@ struct CloudSyncSection: View {
                 "«Удалить всю историю» стирает и копию в iCloud.",
             ])
         } header: {
-            Text("Хранить поездки")
+            FormHeader("Хранить поездки")
         } footer: {
-            Text("В iCloud история переживёт смену телефона. Настройки приложения — тоже.")
+            FormFooter("В iCloud история переживёт смену телефона. Настройки приложения — тоже.")
         }
         .confirmationDialog("Перестать хранить в iCloud?", isPresented: $confirmsOff, titleVisibility: .visible) {
             Button("Оставить копию в iCloud") { cloud.setMode(.local) }

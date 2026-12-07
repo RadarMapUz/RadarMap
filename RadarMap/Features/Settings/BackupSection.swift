@@ -53,10 +53,10 @@ struct BackupSection: View {
             // вышла бы пустой, а слияние — поверх пустоты (ревью S9).
             .disabled(!env.trip.isLoaded || !env.trip.isLifetimeTrusted)
         } header: {
-            Text("Мои данные")
+            FormHeader("Мои данные")
         } footer: {
             VStack(alignment: .leading, spacing: 6) {
-                Text("История поездок хранится только на этом телефоне и никуда не отправляется. Копия — единственный способ перенести её на новый телефон или вернуть после сброса.")
+                FormFooter("История поездок хранится только на этом телефоне и никуда не отправляется. Копия — единственный способ перенести её на новый телефон или вернуть после сброса.")
                 if let report {
                     Label(report, systemImage: "checkmark.circle.fill")
                         .foregroundStyle(Theme.success)
@@ -66,7 +66,6 @@ struct BackupSection: View {
                         .foregroundStyle(Theme.warning)
                 }
             }
-            .fixedSize(horizontal: false, vertical: true)
         }
         .fileExporter(isPresented: $exporting, document: document,
                       contentType: .json, defaultFilename: Self.filename) { result in

@@ -36,14 +36,12 @@ struct AlertSettingsPage: View {
                         env.alerts.speak(String(localized: "Камера, триста метров"))
                     } label: {
                         Label("Прослушать оповещение", systemImage: "play.circle.fill")
-                            .font(.rounded(14, .semibold))
                             .foregroundStyle(Theme.accent)
                     }
                 }
                 Toggle("Вибрация у камер", isOn: $settings.hapticsEnabled)
             } footer: {
-                Text("Звук и вибрация предупреждают о камере всегда. Голос настраивается отдельно.")
-                    .fixedSize(horizontal: false, vertical: true)
+                FormFooter("Звук и вибрация предупреждают о камере всегда. Голос настраивается отдельно.")
             }
 
             Section { AlertSampleButton() }
@@ -56,20 +54,14 @@ struct AlertSettingsPage: View {
                 Picker("Профиль", selection: $settings.alertProfile) {
                     ForEach(AlertProfile.allCases) { Text($0.title).tag($0) }
                 }
-                Text(settings.alertProfile.detail)
-                    .font(.rounded(13))
-                    .foregroundStyle(Theme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                FormNote(verbatim: settings.alertProfile.detail)
 
                 // «Свой» — для тех, кто хочет разобрать поведение по частям.
                 if settings.alertProfile == .custom {
                     Picker("Голос о камерах", selection: $settings.voiceMode) {
                         ForEach(VoiceMode.allCases) { Text($0.title).tag($0) }
                     }
-                    Text(settings.voiceMode.detail)
-                        .font(.rounded(13))
-                        .foregroundStyle(Theme.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    FormNote(verbatim: settings.voiceMode.detail)
                     Picker("Город или трасса", selection: $settings.alertMode) {
                         ForEach(AlertMode.allCases) { Text($0.title).tag($0) }
                     }
@@ -115,9 +107,9 @@ struct AlertSettingsPage: View {
                     "«Записанный голос» — заранее озвученные фразы: голос ровный, без синтезатора в моменте. Фразу, которой в записи нет (например, с названием улицы), целиком прочтёт системный голос.",
                 ] : []))
             } header: {
-                Text("Голос")
+                FormHeader("Голос")
             } footer: {
-                Text("Что и как говорить о камерах и превышении.")
+                FormFooter("Что и как говорить о камерах и превышении.")
             }
 
             Section {
@@ -126,8 +118,8 @@ struct AlertSettingsPage: View {
                         Text("Радиус оповещения")
                         Spacer()
                         Text("\(Int(settings.alertRadius)) м")
-                            .foregroundStyle(Theme.accent)
-                            .font(.rounded(15, .semibold))
+                            .font(.rounded(15, .semibold).monospacedDigit())
+                            .foregroundStyle(Theme.textPrimary)
                     }
                     Slider(value: $settings.alertRadius, in: 200...1000, step: 50)
                         .tint(Theme.accent)
@@ -136,10 +128,9 @@ struct AlertSettingsPage: View {
                         }
                 }
             } header: {
-                Text("Дистанция")
+                FormHeader("Дистанция")
             } footer: {
-                Text("За сколько метров до камеры предупреждать. Голос отсчитывает пороги по мере приближения.")
-                    .fixedSize(horizontal: false, vertical: true)
+                FormFooter("За сколько метров до камеры предупреждать. Голос отсчитывает пороги по мере приближения.")
             }
 
             Section {
@@ -149,7 +140,7 @@ struct AlertSettingsPage: View {
                     Text("Дополнительно")
                 }
             } footer: {
-                Text("Голос о превышении, погода на перевалах, уведомления.")
+                FormFooter("Голос о превышении, погода на перевалах, уведомления.")
             }
         }
         .settingsPage("Оповещения и звук")
@@ -178,7 +169,7 @@ struct AlertExtrasPage: View {
                     "«Ночью короче» — после заката о камере говорится коротко: «Камера, 300 метров». Громкость та же, а при превышении фраза звучит целиком.",
                 ])
             } header: {
-                Text("Голос")
+                FormHeader("Голос")
             }
 
             Section {
@@ -197,9 +188,9 @@ struct AlertExtrasPage: View {
                     "«Погода утром» — уведомление за 30 минут до обычного выезда на работу, если в дороге застанет гололёд, снег, туман или другое явление. Время выезда приложение узнаёт из ваших поездок и никуда не отправляет; пока оно не выучено, уведомлений нет.",
                 ])
             } header: {
-                Text("Погода")
+                FormHeader("Погода")
             } footer: {
-                Text("Прогноз, а не факт: о камерах приложение предупреждает всегда, с погодой или без.")
+                FormFooter("Прогноз, а не факт: о камерах приложение предупреждает всегда, с погодой или без.")
             }
 
             Section {
@@ -214,9 +205,9 @@ struct AlertExtrasPage: View {
                     "Прогноз — Open-Meteo, обновляется раз в полчаса. Где вы находитесь, сервер не узнаёт: телефон скачивает погоду по всем точкам и решает сам.",
                 ])
             } header: {
-                Text("Дальняя дорога")
+                FormHeader("Дальняя дорога")
             } footer: {
-                Text("Одна спокойная фраза и баннер о погоде на перевале впереди.")
+                FormFooter("Одна спокойная фраза и баннер о погоде на перевале впереди.")
             }
 
             Section {
@@ -229,7 +220,7 @@ struct AlertExtrasPage: View {
                     }
                 NotificationsOffNote()
             } header: {
-                Text("Уведомления")
+                FormHeader("Уведомления")
             }
 
             // Охват предупреждений — про работу приложения, не про вождение:
@@ -251,9 +242,9 @@ struct AlertExtrasPage: View {
                         }
                     }
                 } header: {
-                    Text("Как сработали предупреждения")
+                    FormHeader("Как сработали предупреждения")
                 } footer: {
-                    Text("За всё время: о скольких камерах на вашей дороге приложение сказало дальше 80 метров.")
+                    FormFooter("За всё время: о скольких камерах на вашей дороге приложение сказало дальше 80 метров.")
                 }
             }
         }
@@ -282,8 +273,7 @@ struct SpeedSettingsPage: View {
                     }
                 }
             } footer: {
-                Text("Допуск — на сколько можно превысить, прежде чем приложение сочтёт это превышением.")
-                    .fixedSize(horizontal: false, vertical: true)
+                FormFooter("Допуск — на сколько можно превысить, прежде чем приложение сочтёт это превышением.")
             }
         }
         .settingsPage("Скорость")
@@ -313,7 +303,7 @@ struct TripSettingsPage: View {
                     "Заезд по пути — магазин, заправка — новой поездкой не становится: это остановка внутри той же.",
                 ])
             } footer: {
-                Text("Когда поездка начинается сама.")
+                FormFooter("Когда поездка начинается сама.")
             }
 
             if settings.tripStartMode != .manual {
@@ -330,7 +320,7 @@ struct TripSettingsPage: View {
                     }
                 }
             } footer: {
-                Text("Время прибытия — тем, кто ждёт: у каждого своя ссылка.")
+                FormFooter("Время прибытия — тем, кто ждёт: у каждого своя ссылка.")
             }
 
             if env.showsCarLog(.workDriver) {
@@ -344,7 +334,7 @@ struct TripSettingsPage: View {
                         "Выключение режима прошлые поездки не трогает.",
                     ])
                 } footer: {
-                    Text("Такси, доставка: день — это смена, а не поездки.")
+                    FormFooter("Такси, доставка: день — это смена, а не поездки.")
                 }
             }
 
@@ -369,7 +359,7 @@ struct TripSettingsPage: View {
                         }
                     }
                 } footer: {
-                    Text("Тип машины, расход и цены — теперь в разделе «Машина и расходы» в начале настроек.")
+                    FormFooter("Тип машины, расход и цены — теперь в разделе «Машина и расходы» в начале настроек.")
                 }
             }
 
@@ -385,9 +375,9 @@ struct TripSettingsPage: View {
                 }
             } footer: {
                 if env.showsCarLog(.export) {
-                    Text("Выгрузить все поездки одним архивом или стереть историю.")
+                    FormFooter("Выгрузить все поездки одним архивом или стереть историю.")
                 } else {
-                    Text("Сколько поездок хранится и как стереть историю.")
+                    FormFooter("Сколько поездок хранится и как стереть историю.")
                 }
             }
 
@@ -399,10 +389,9 @@ struct TripSettingsPage: View {
                         }
                     }
             } header: {
-                Text("Экран")
+                FormHeader("Экран")
             } footer: {
-                Text("Выключите — экран погаснет по таймеру iOS, а о камерах скажет голос.")
-                    .fixedSize(horizontal: false, vertical: true)
+                FormFooter("Выключите — экран погаснет по таймеру iOS, а о камерах скажет голос.")
             }
         }
         .settingsPage("Поездка")
@@ -422,8 +411,7 @@ struct RouteSettingsPage: View {
                 Toggle("Варианты маршрута", isOn: $settings.routeAlternatives)
                 Toggle("Следующая камера в панели", isOn: $settings.showNextCamera)
             } footer: {
-                Text("Подсказки «через 300 м направо» и выбор из вариантов при построении.")
-                    .fixedSize(horizontal: false, vertical: true)
+                FormFooter("Подсказки «через 300 м направо» и выбор из вариантов при построении.")
             }
 
             Section {
@@ -436,7 +424,7 @@ struct RouteSettingsPage: View {
                     "Всё считается на телефоне и никуда не отправляется.",
                 ])
             } footer: {
-                Text("Метки «Моя дорога», «Знакомый» и «Спокойнее» на вариантах маршрута.")
+                FormFooter("Метки «Моя дорога», «Знакомый» и «Спокойнее» на вариантах маршрута.")
             }
 
             // 33E: личный темп — только время прибытия, не выбор пути.
@@ -451,7 +439,7 @@ struct RouteSettingsPage: View {
                     "Влияет только на время прибытия, не на выбор пути. Всё считается на телефоне и никуда не отправляется; выключение стирает расчёт.",
                 ])
             } footer: {
-                Text("Время прибытия — с поправкой на то, как быстро вы обычно едете.")
+                FormFooter("Время прибытия — с поправкой на то, как быстро вы обычно едете.")
             }
         }
         .settingsPage("Маршрут")
@@ -471,17 +459,15 @@ struct MapSettingsPage: View {
                     ForEach(MapAppearance.allCases) { Text($0.title).tag($0) }
                 }
             } footer: {
-                Text("«Авто» — днём светлые панели и карта (тёмное на солнце бликует), ночью графитовые. Экран тревоги тёмный всегда.")
-                    .fixedSize(horizontal: false, vertical: true)
+                FormFooter("«Авто» — днём светлые панели и карта (тёмное на солнце бликует), ночью графитовые. Экран тревоги тёмный всегда.")
             }
 
             Section {
                 CursorStylePicker(selection: $settings.cursorStyle)
             } header: {
-                Text("Значок на карте")
+                FormHeader("Значок на карте")
             } footer: {
-                Text("Так вы выглядите на карте — на телефоне и в CarPlay. Значок поворачивается по ходу движения.")
-                    .fixedSize(horizontal: false, vertical: true)
+                FormFooter("Так вы выглядите на карте — на телефоне и в CarPlay. Значок поворачивается по ходу движения.")
             }
 
             Section {
@@ -490,7 +476,7 @@ struct MapSettingsPage: View {
                 }
                 .pickerStyle(.segmented)
             } header: {
-                Text("Камеры на карте")
+                FormHeader("Камеры на карте")
             }
 
             Section {
@@ -524,8 +510,7 @@ struct PlacesSettingsPage: View {
                     placeRow(slot)
                 }
             } footer: {
-                Text("Маршрут в один тап — кнопкой «Мои места» на карте или из «Поиска». Адрес можно найти словами или показать на карте.")
-                    .fixedSize(horizontal: false, vertical: true)
+                FormFooter("Маршрут в один тап — кнопкой «Мои места» на карте или из «Поиска». Адрес можно найти словами или показать на карте.")
             }
             // Срок работает через призрак: без «Время дороги на работу» он
             // ничего бы не дал.
@@ -575,10 +560,9 @@ struct PlacesSettingsPage: View {
                 Toggle("И по субботам", isOn: saturday)
             }
         } header: {
-            Text("Работа")
+            FormHeader("Работа")
         } footer: {
-            Text("В дороге на работу будет видно, успеваете ли: «с запасом 9 мин» или «впритык». Без срока — только «как обычно», и никогда «опоздаете». Срок не уходит с телефона.")
-                .fixedSize(horizontal: false, vertical: true)
+            FormFooter("В дороге на работу будет видно, успеваете ли: «с запасом 9 мин» или «впритык». Без срока — только «как обычно», и никогда «опоздаете». Срок не уходит с телефона.")
         }
     }
 
@@ -678,7 +662,7 @@ struct LearningSettingsPage: View {
                     "Всё считается на телефоне и никуда не отправляется.",
                 ])
             } footer: {
-                Text("Выключенная настройка стирает и то, что приложение выучило.")
+                FormFooter("Выключенная настройка стирает и то, что приложение выучило.")
             }
         }
         .settingsPage("Приложение учится")
@@ -702,17 +686,17 @@ struct AdvancedSettingsPage: View {
                         env.location.refreshLocationMode()
                     }
             } header: {
-                Text("Батарея")
+                FormHeader("Батарея")
             } footer: {
-                Text("Вдали от камер GPS бережёт батарею, у камеры работает в полную силу.")
+                FormFooter("Вдали от камер GPS бережёт батарею, у камеры работает в полную силу.")
             }
 
             Section {
                 Toggle("Вождение 3D", isOn: $settings.drive3D)
             } header: {
-                Text("Карта")
+                FormHeader("Карта")
             } footer: {
-                Text("Наклонная карта в поездке и маршрут во всю полосу — на телефоне и в машине.")
+                FormFooter("Наклонная карта в поездке и маршрут во всю полосу — на телефоне и в машине.")
             }
 
             // 26.4: метаданные ведения CarPlay. Действует сразу — идущее
@@ -722,7 +706,7 @@ struct AdvancedSettingsPage: View {
             } header: {
                 Text(verbatim: "CarPlay")
             } footer: {
-                Text("Стрелка поворота на приборной панели, если машина умеет. Ряд полос на экране CarPlay при этом скрыт.")
+                FormFooter("Стрелка поворота на приборной панели, если машина умеет. Ряд полос на экране CarPlay при этом скрыт.")
             }
 
             Section {
@@ -746,9 +730,9 @@ struct AdvancedSettingsPage: View {
                     "«Выгрузить все поездки» отдаёт один файл GPX: линии поездок последней недели и проезды камер за месяц.",
                 ] : []))
             } header: {
-                Text("Регистратор")
+                FormHeader("Регистратор")
             } footer: {
-                Text("Точка каждую секунду — чтобы положить видео регистратора на карту.")
+                FormFooter("Точка каждую секунду — чтобы положить видео регистратора на карту.")
             }
         }
         .settingsPage("Для опытных")
@@ -770,8 +754,7 @@ struct PrivacySettingsPage: View {
             Section {
                 Toggle("Помогать улучшать приложение", isOn: $settings.usageStatsEnabled)
             } footer: {
-                Text("Раз в сутки — обезличенные числа: поездки, километры, оповещения. Без маршрутов и координат.")
-                    .fixedSize(horizontal: false, vertical: true)
+                FormFooter("Раз в сутки — обезличенные числа: поездки, километры, оповещения. Без маршрутов и координат.")
             }
             Section {
                 Toggle("Приватный экран блокировки", isOn: $settings.lockScreenPrivate)
@@ -779,8 +762,7 @@ struct PrivacySettingsPage: View {
                         env.lockScreenPrivacyChanged()
                     }
             } footer: {
-                Text("На экране блокировки вместо «На работу» и «Домой» — «Дорога», а плашка поездки не называет цель.")
-                    .fixedSize(horizontal: false, vertical: true)
+                FormFooter("На экране блокировки вместо «На работу» и «Домой» — «Дорога», а плашка поездки не называет цель.")
             }
             Section {
                 Toggle("Помогать с пробками", isOn: $settings.trafficContribution)
@@ -791,7 +773,7 @@ struct PrivacySettingsPage: View {
                     "На оповещения о камерах это не влияет.",
                 ])
             } footer: {
-                Text("Отрезки пути без устройства и времени — из них считаются пробки.")
+                FormFooter("Отрезки пути без устройства и времени — из них считаются пробки.")
             }
             Section {
                 Link(destination: AppConfig.privacyPolicyURL) {
@@ -804,7 +786,7 @@ struct PrivacySettingsPage: View {
                     }
                 }
             } footer: {
-                Text("Что уходит на сервер и что остаётся только на телефоне.")
+                FormFooter("Что уходит на сервер и что остаётся только на телефоне.")
             }
         }
         .settingsPage("Конфиденциальность")
@@ -819,7 +801,7 @@ struct PrivacySettingsPage: View {
 struct HelpSettingsPage: View {
     private struct Item {
         let icon: String
-        let question: LocalizedStringKey
+        let question: LocalizedStringResource
         let answer: LocalizedStringKey
     }
     private struct Group {
@@ -874,23 +856,16 @@ struct HelpSettingsPage: View {
                                 .fixedSize(horizontal: false, vertical: true)
                                 .padding(.vertical, 4)
                         } label: {
-                            HStack(spacing: 12) {
-                                IconBadge(symbol: item.icon, tint: Theme.accent, size: 32)
-                                Text(item.question)
-                                    .font(.rounded(15, .semibold))
-                                    .foregroundStyle(Theme.textPrimary)
-                            }
+                            RowContent(symbol: item.icon, title: String(localized: item.question))
                         }
                         .tint(Theme.accent)
                     }
                 } header: {
-                    Text(group.title)
+                    FormHeader(group.title)
                 }
             }
             Section {
                 Text("Не нашли ответа — напишите нам: Настройки → Написать разработчику.")
-                    .font(.rounded(14))
-                    .foregroundStyle(Theme.textSecondary)
             }
         }
         .settingsPage("Помощь")
@@ -935,14 +910,11 @@ struct HiddenCamerasPage: View {
                                 .foregroundStyle(Theme.textSecondary)
                         }
                         Spacer(minLength: 8)
-                        Button("Вернуть") { env.cameras.unhide(id: camera.id) }
-                            .font(.rounded(15, .semibold))
-                            .buttonStyle(.borderless)
-                            .tapTarget()
+                        PillButton(title: String(localized: "Вернуть")) { env.cameras.unhide(id: camera.id) }
                     }
                 }
             } footer: {
-                Text("Скрытая камера не показывается на карте и не предупреждает.")
+                FormFooter("Скрытая камера не показывается на карте и не предупреждает.")
             }
             if env.cameras.hiddenIDs.count > cameras.count || cameras.count > 1 {
                 Section {
@@ -988,7 +960,7 @@ struct DatabaseSettingsPage: View {
                 .disabled(env.sync.state == .checking || env.sync.state == .downloading)
             } footer: {
                 if let date = env.sync.lastCheckDate {
-                    Text("Последняя проверка: \(Formatting.dateAndClock(date))")
+                    FormFooter("Последняя проверка: \(Formatting.dateAndClock(date))")
                 }
             }
         }
@@ -1001,10 +973,10 @@ struct DatabaseSettingsPage: View {
             ProgressView().controlSize(.small)
         case .upToDate:
             Label("Актуальна", systemImage: "checkmark.circle.fill")
-                .font(.rounded(13)).foregroundStyle(Theme.success).labelStyle(.titleAndIcon)
+                .font(.rounded(12)).foregroundStyle(Theme.success).labelStyle(.titleAndIcon)
         case .updated:
             Label("Обновлено", systemImage: "arrow.down.circle.fill")
-                .font(.rounded(13)).foregroundStyle(Theme.accent).labelStyle(.titleAndIcon)
+                .font(.rounded(12)).foregroundStyle(Theme.accent).labelStyle(.titleAndIcon)
         case .failed:
             syncFailureView
         case .idle:
@@ -1016,7 +988,7 @@ struct DatabaseSettingsPage: View {
     private var syncFailureView: some View {
         let failure = env.sync.failure ?? .network
         return Label { Text(verbatim: failure.message) } icon: { Image(systemName: failure.symbol) }
-            .font(.rounded(13)).foregroundStyle(Theme.danger).labelStyle(.titleAndIcon)
+            .font(.rounded(12)).foregroundStyle(Theme.danger).labelStyle(.titleAndIcon)
             .fixedSize(horizontal: false, vertical: true)
     }
 }
@@ -1040,8 +1012,7 @@ struct LanguageSettingsPage: View {
                     showRestart = true
                 }
             } footer: {
-                Text("Язык применяется полностью после перезапуска приложения.")
-                    .fixedSize(horizontal: false, vertical: true)
+                FormFooter("Язык применяется полностью после перезапуска приложения.")
             }
         }
         .settingsPage("Язык")
@@ -1076,9 +1047,7 @@ struct FineCheckSection: View {
                     if let plate { settings.licensePlate = FineCheck.displayPlate(plate) }
                 }
             if !settings.licensePlate.isEmpty, plate == nil {
-                Text("Не похоже на номер Узбекистана — проверьте буквы и цифры.")
-                    .font(.footnote)
-                    .foregroundStyle(Theme.warning)
+                FormNote("Не похоже на номер Узбекистана — проверьте буквы и цифры.", tint: Theme.warning)
             }
             Button {
                 if let plate {
@@ -1096,7 +1065,7 @@ struct FineCheckSection: View {
                         Text("Открыть портал штрафов")
                         Text(plate == nil ? String(localized: "Откроется в браузере")
                                           : String(localized: "Скопируем номер — вставьте его на портале"))
-                            .font(.footnote)
+                            .font(.rounded(12))
                             .foregroundStyle(Theme.textSecondary)
                     }
                 } icon: {
@@ -1107,9 +1076,7 @@ struct FineCheckSection: View {
             // нажатия, а не после.
             .accessibilityHint(Text("Откроет портал госуслуг в браузере"))
             if copied {
-                Text("Номер скопирован — вставьте его на портале.")
-                    .font(.footnote)
-                    .foregroundStyle(Theme.textSecondary)
+                FormNote("Номер скопирован — вставьте его на портале.")
             }
             LabeledContent("По нашим замерам за 30 дней") {
                 Text(estimate > 0 ? Formatting.money(estimate) : String(localized: "без штрафов"))
@@ -1134,9 +1101,9 @@ struct FineCheckSection: View {
                 "Номер машины хранится только на телефоне. Штрафы — тоже, а при включённом iCloud ещё и в вашем iCloud.",
             ])
         } header: {
-            Text("Штрафы")
+            FormHeader("Штрафы")
         } footer: {
-            Text("Оценка, не постановление: пришёл ли штраф, знает только портал.")
+            FormFooter("Оценка, не постановление: пришёл ли штраф, знает только портал.")
         }
         .sheet(isPresented: $showsFines) { FinesScreen() }
     }
@@ -1154,20 +1121,10 @@ struct NotificationsOffNote: View {
                 guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
                 UIApplication.shared.open(url)
             } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: "bell.slash.fill")
-                        .foregroundStyle(Theme.warning)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Уведомления выключены в настройках iPhone")
-                            .font(.rounded(15, .medium))
-                            .foregroundStyle(Theme.textPrimary)
-                        Text("Без них этих сообщений не будет. Открыть настройки")
-                            .font(.rounded(12))
-                            .foregroundStyle(Theme.accent)
-                    }
-                    Spacer(minLength: 0)
-                }
-                .contentShape(Rectangle())
+                RowContent(symbol: "bell.slash.fill", tint: Theme.warning,
+                           title: String(localized: "Уведомления выключены в настройках iPhone"),
+                           caption: String(localized: "Без них этих сообщений не будет. Открыть настройки"))
+                    .contentShape(Rectangle())
             }
             .buttonStyle(PressableStyle(.row))
         }
@@ -1179,13 +1136,7 @@ struct NotificationsOffNote: View {
 /// никогда — их пульт выключить не может.
 struct ServerPausedNote: View {
     var body: some View {
-        Label {
-            Text("Временно выключено на сервере — включится само")
-                .font(.rounded(12))
-                .foregroundStyle(Theme.textSecondary)
-        } icon: {
-            Image(systemName: "pause.circle.fill")
-                .foregroundStyle(Theme.warning)
-        }
+        FormNote("Временно выключено на сервере — включится само",
+                 symbol: "pause.circle.fill", tint: Theme.textSecondary)
     }
 }

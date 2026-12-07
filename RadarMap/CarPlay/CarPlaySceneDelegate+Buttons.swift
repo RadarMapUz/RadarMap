@@ -40,7 +40,13 @@ extension CarPlaySceneDelegate {
                 model.zoomBias = 0
             }
             if lastNavigation.trip != tripActive { endConfirmAskedAt = nil }
+            let navigationChanged = lastNavigation.trip != tripActive || lastNavigation.route != routeActive
             lastNavigation = (tripActive, routeActive)
+            if navigationChanged, destinationsGrid != nil {
+                // Не здесь же: переписывание сетки читает маршрут и места, а
+                // подписка этого замыкания — только на кнопки.
+                Task { @MainActor [weak self] in self?.refreshDestinationsGrid() }
+            }
 
             // Осмотр по правилам CarPlay: система своей кнопки выхода не даёт
             // и требует её В БАРЕ (заголовок CPMapTemplate). Раньше «выйти»

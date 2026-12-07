@@ -52,12 +52,25 @@ extension CarPlaySceneDelegate {
         let grid = CPGridTemplate(title: CarPlaySearchEntry.destinationsTitle(routeActive: env.route.isActive,
                                                                               routeMenuInPanel: guidance.hasOptionsPanel),
                                   gridButtons: destinationButtons())
+        destinationsGrid = grid
         interfaceController?.pushTemplate(grid, animated: true) { [weak self] _, error in
             Task { @MainActor [weak self] in self?.endPush() }
             if let error {
                 Log.carplay.error("pushTemplate(куда): \(error.localizedDescription, privacy: .public)")
             }
         }
+    }
+
+    /// Сетка открыта, а маршрут начался или снят (построили с телефона,
+    /// прибыли, «■»): «Отменить маршрут» на снятом маршруте или его отсутствие
+    /// на новом — тупик (аудит 08.12). Переписываем на месте.
+    func refreshDestinationsGrid() {
+        guard let grid = destinationsGrid, interfaceController?.templates.contains(where: { $0 === grid }) == true
+        else { destinationsGrid = nil; return }
+        Log.carplay.notice("сетка «Куда» переписана: маршрут \(self.env.route.isActive, privacy: .public)")
+        grid.updateTitle(CarPlaySearchEntry.destinationsTitle(routeActive: env.route.isActive,
+                                                              routeMenuInPanel: guidance.hasOptionsPanel))
+        grid.updateGridButtons(destinationButtons())
     }
 
     func destinationButtons() -> [CPGridButton] {

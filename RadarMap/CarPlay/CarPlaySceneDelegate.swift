@@ -74,6 +74,8 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     var lastNavigation: (trip: Bool, route: Bool) = (false, false)
     /// «■» на ходу, пока на экране камера: вопрос «Завершить?» ждёт её конца.
     var endConfirmAskedAt: Date?
+    /// Открытая сетка «Куда»: при смене поездки или маршрута — переписать.
+    weak var destinationsGrid: CPGridTemplate?
     /// Открытый список «Поиск на ходу» — машина встала, и в нём появляется
     /// «Ввести адрес».
     weak var movingList: CPListTemplate?
@@ -270,6 +272,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         movingList = nil
         endConfirmAskedAt = nil
         lastNavigation = (false, false)
+        destinationsGrid = nil
         search.cancelAll()
         assignSearch?.cancelAll()
         assignSearch = nil

@@ -2,68 +2,210 @@
 //  TripStatsSheet+Blocks.swift
 //  RadarMap
 //
-//  Главный лист «Итогов» — вариант A аудита 05.11 «Неделя одним взглядом»,
-//  порядок плана 78: карточка-ответ, «Что сделать», дорога на работу,
-//  поездки окна, «Где теряете баллы», цель недели, «Ещё за неделю» (числа
-//  того же окна) и «Не только эта неделя» (у каждой строки своё окно).
-//  Блок с выключенным своим переключателем не показывается. Правила:
-//    * одно число — одно место: сумма штрафов периода — только в строке денег
-//      карточки-ответа, камера-лидер — только в «Сделать», обслуживание —
-//      только строкой «Машина»;
-//    * пустое не показывается: нет дел — нет «Сделать», нет пробок — нет строки;
-//    * значки — из словаря Icon, в нейтральной плашке, цвет — только по смыслу.
-//  Все цифры уже посчитаны (ItogiScreen, модели) — здесь только разметка.
+//  Главный лист «Итогов» — вариант А «Карта периода» (план 169, 08.12):
+//    1. итог периода — пробег и время, снимок карты, столбики с выбором дня;
+//    2. «Как ездили» — одна карточка: рейтинг с причиной и советом, штрафы,
+//       к оплате, вопрос о старых штрафах;
+//    3. три последние поездки окна;
+//    4. «Ещё» — всё, что не итог периода (цель недели, пробки, дорога на
+//       работу, машина, камеры, за всё время), отдельной страницей.
+//  Одно число — одно место; пустое не показывается.
 //
 
 import SwiftUI
+import CoreLocation
 
 extension TripStatsSheet {
 
-    // MARK: - 1. Карточка-ответ
+    // MARK: - 1. Итог периода
 
-    /// Рейтинг «из 100» и за что сняли — тап открывает разбор; ниже факты,
-    /// неделя столбиками и «Могут прийти» — тап открывает «Штрафы».
-    func answerCard(itogi: ItogiScreen, weeks: ItogiWeekStrip.Strip) -> some View {
-        let selected = weeks.weeks.first { $0.start == period.interval(containing: anchor).start }
-        return ItogiAnswerCard(itogi: itogi, period: period,
-                        rangeTitle: period.rangeTitle(containing: anchor),
-                        weekComparison: selected.map { ItogiWeekStrip.comparison($0, usualMeters: weeks.usualMeters) }
-                            ?? .unknown,
-                        weekDirection: weekDirection,
-                        onRating: { showRatingInfo = true },
-                        onFines: {
-                            finesRequest = FinesRequest(window: .period(period, anchor), tab: .possible,
-                                                        periodRisk: itogi.summary.fineRisk)
-                        },
-                        onOpenDay: { path.append(.day($0)) },
-                        onShiftWeek: { step($0) })
+    func periodHero(_ itogi: ItogiScreen) -> some View {
+        let summary = itogi.summary
+        return ItogiPeriodHero(period: period,
+                               distanceMeters: summary.distance,
+                               movingDuration: summary.movingDuration,
+                               trips: summary.trips,
+                               comparison: comparisonText(summary),
+                               bars: itogi.bars,
+                               unit: itogi.barUnit,
+                               selectedDay: $selectedDay,
+                               dayFacts: { Self.dayFacts($0, trips: itogi.trips) },
+                               onOpenDay: period == .day ? nil : { path.append(.day($0)) }) {
+            heroMap(itogi)
+        }
     }
 
-    // MARK: - 2. Что сделать
+    /// Неделя — против обычной недели водителя; день и месяц — против прошлого.
+    func comparisonText(_ summary: PeriodSummary) -> String? {
+        if period == .week {
+            let strip = ItogiWeekStrip.build(days: env.trip.days, including: anchor)
+            let start = period.interval(containing: anchor).start
+            guard let week = strip.weeks.first(where: { $0.start == start }) else { return nil }
+            return ItogiHeroWords.weekComparison(ItogiWeekStrip.comparison(week, usualMeters: strip.usualMeters))
+        }
+        return summary.distanceChange.map { ItogiHeroWords.distanceChange($0, period: period) }
+    }
+
+    static func dayFacts(_ day: Date, trips: [TripRecord]) -> (meters: Double, moving: TimeInterval, trips: Int) {
+        let calendar = Calendar.current
+        let records = trips.filter { calendar.isDate($0.startedAt, inSameDayAs: day) }
+        return (records.reduce(0) { $0 + $1.distanceMeters },
+                records.reduce(0) { $0 + $1.movingDuration },
+                records.count)
+    }
+
+    /// Снимок карты периода: тап — полноэкранная карта проездов.
+    @ViewBuilder
+    func heroMap(_ itogi: ItogiScreen) -> some View {
+        if !mapData.isEmpty {
+            let dayKey = selectedDay.map { Int($0.timeIntervalSince1970) } ?? 0
+            Button {
+                openMap(focus: nil)
+            } label: {
+                MapPictureView(key: "hero|\(mapStamp)|\(dayKey)",
+                               picture: heroMapPicture(itogi), height: 168)
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous)
+                        .strokeBorder(Theme.stroke, lineWidth: 1))
+                    .overlay(alignment: .topTrailing) {
+                        Image(systemName: "arrow.up.left.and.arrow.down.right")
+                            .font(.rounded(12, .bold))
+                            .foregroundStyle(Theme.textPrimary)
+                            .frame(width: 30, height: 30)
+                            .background(Theme.surface.opacity(0.92), in: Circle())
+                            .padding(8)
+                            .accessibilityHidden(true)
+                    }
+                    .contentShape(RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
+            }
+            .buttonStyle(PressableStyle(.card))
+            .accessibilityLabel(Text("Карта поездок за период. Открыть на весь экран"))
+        }
+    }
+
+    /// Без выбора — слой частоты всего периода; выбран день — его маршруты
+    /// ярко, остальные призраками, камеры — только этого дня.
+    func heroMapPicture(_ itogi: ItogiScreen) -> MapPicture {
+        guard let day = selectedDay else { return mapPicture }
+        let calendar = Calendar.current
+        let records = itogi.trips.filter {
+            calendar.isDate($0.startedAt, inSameDayAs: day) && !$0.trackPoints.isEmpty
+        }
+        guard !records.isEmpty else { return mapPicture }
+        var picture = MapPicture()
+        for track in mapData.tracks {
+            picture.lines.append(.init(coordinates: track.map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon) },
+                                       color: Theme.route.opacity(0.18), width: 2))
+        }
+        for record in records {
+            picture.lines.append(.init(coordinates: record.trackPoints.map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon) },
+                                       color: Theme.route, width: 4, casing: Theme.routeCasing, casingWidth: 7))
+            picture.dots += markerDots(TripHistory.passMarkers(of: record))
+        }
+        return picture
+    }
+
+    // MARK: - 2. Как ездили
 
     @ViewBuilder
-    func todoSection(_ itogi: ItogiScreen) -> some View {
-        let items = todoItems(itogi)
-        if !items.isEmpty {
-            VStack(alignment: .leading, spacing: 14) {
-                ItogiGroupTitle(title: String(localized: "Что сделать"))
-                ItogiRowGroup(items: items)
+    func howCard(_ itogi: ItogiScreen) -> some View {
+        let items = howItems(itogi)
+        let rating = ratingRow(itogi)
+        if rating != nil || !items.isEmpty {
+            VStack(spacing: 0) {
+                if let rating { rating }
+                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                    if index > 0 || rating != nil {
+                        Divider().overlay(Theme.stroke).padding(.leading, 58)
+                    }
+                    ItogiRow(item: item)
+                }
             }
+            .statCard(padding: 0, radius: Theme.cornerMedium)
         }
     }
 
-    /// До трёх дел по важности: камера, где теряются деньги и баллы; пришедший
-    /// штраф к оплате; старые проезды, по которым не отмечено, пришёл ли штраф.
-    func todoItems(_ itogi: ItogiScreen) -> [ItogiRowItem] {
-        var items: [ItogiRowItem] = []
-        if let action = itogi.action {
-            items.append(ItogiRowItem(
-                id: "action", symbol: Icon.cameras, tint: Theme.Icon.camera,
-                title: actionTitle(action),
-                caption: actionCaption(action, periodRisk: itogi.summary.fineRisk),
-                action: { openMap(focus: mapData.markers.first { $0.location == action.location }) },
-                accessibilityHint: String(localized: "Показать камеру на карте")))
+    /// Рейтинг одной строкой: кольцо, уровень, за что сняли и что сделать.
+    func ratingRow(_ itogi: ItogiScreen) -> AnyView? {
+        switch itogi.availability {
+        case .shown(let rating):
+            let lines = ratingLines(itogi, rating: rating)
+            return AnyView(
+                Button { showRatingInfo = true } label: {
+                    HStack(spacing: 12) {
+                        RatingRing(rating: rating, compact: true)
+                            .frame(width: 44, height: 44)
+                        VStack(alignment: .leading, spacing: 2) {
+                            (Text(ItogiHeroWords.ratingTitle(period)).foregroundStyle(Theme.textPrimary)
+                             + Text(verbatim: " · ").foregroundStyle(Theme.textTertiary)
+                             + Text(ItogiRating.Level(rating: rating).title).foregroundStyle(Theme.score(rating)))
+                                .font(.rounded(15, .semibold))
+                                .fixedSize(horizontal: false, vertical: true)
+                            ForEach(lines, id: \.self) { line in
+                                Text(line)
+                                    .font(.rounded(12))
+                                    .foregroundStyle(Theme.textTertiary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        Image(systemName: "chevron.right")
+                            .font(.rounded(13, .semibold))
+                            .foregroundStyle(Theme.textTertiary)
+                            .accessibilityHidden(true)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(PressableStyle(.row))
+                .accessibilityElement(children: .combine)
+                .accessibilityHint(Text("За что сняли баллы"))
+            )
+        case .tooFew:
+            return AnyView(ItogiRow(item: ItogiRowItem(
+                id: "rating", symbol: Icon.ratingPending,
+                title: ItogiHeroWords.tooFewTitle(period),
+                caption: String(format: String(localized: "Рейтинг появится после %1$lld поездок и %2$@"),
+                                AppConfig.itogiRatingMinTrips,
+                                Formatting.distance(AppConfig.itogiRatingMinMeters)))))
+        case .notForPeriod, .none:
+            return nil
         }
+    }
+
+    /// «Сняли 6: камеры −5, резкая езда −1», совет у камеры и сдвиг к прошлому.
+    func ratingLines(_ itogi: ItogiScreen, rating: Int) -> [String] {
+        var lines: [String] = []
+        let total = 100 - rating
+        if total <= 0 {
+            lines.append(String(localized: "Ничего не сняли — так держать"))
+        } else if let taken = itogi.taken {
+            var parts: [String] = []
+            if taken.cameras > 0 {
+                parts.append(String(format: String(localized: "камеры %@"), Formatting.points(taken.cameras)))
+            }
+            if taken.smoothness > 0 {
+                parts.append(String(format: String(localized: "резкая езда %@"), Formatting.points(taken.smoothness)))
+            }
+            lines.append(String(format: String(localized: "Сняли %1$@: %2$@"),
+                                String(localized: "\(total) баллов"), parts.joined(separator: ", ")))
+        } else {
+            lines.append(String(localized: "Сняли \(total) баллов — подробнее в разборе"))
+        }
+        if let action = itogi.action {
+            lines.append(actionTitle(action))
+        }
+        if let words = ItogiRating.deltaWords(itogi.summary.ratingDelta, period: period) {
+            lines.append(words)
+        }
+        return lines
+    }
+
+    /// Штрафы периода, пришедшие к оплате и вопрос о старых проездах.
+    func howItems(_ itogi: ItogiScreen) -> [ItogiRowItem] {
+        var items: [ItogiRowItem] = []
+        if let money = moneyItem(itogi) { items.append(money) }
         let dues = FineLedger.dues(env.fines.fines, now: Date())
         if dues.toPay > 0 || dues.overdue > 0 {
             items.append(ItogiRowItem(
@@ -75,9 +217,6 @@ extension TripStatsSheet {
                 action: { finesRequest = FinesRequest(tab: .received) }))
         }
         if itogi.pendingCount > 0, let oldest = itogi.pendingOldest {
-            // Вопрос, а не счётчик (аудит 05.11): «Ждут ответа: 3» не говорило,
-            // чего ждут и зачем отвечать. Окно — месяц старейшего проезда, и
-            // экран «Штрафов» подписывает его крупно.
             items.append(ItogiRowItem(
                 id: "pending", symbol: Icon.fines,
                 title: Self.pendingQuestion(itogi.pendingCount),
@@ -87,6 +226,45 @@ extension TripStatsSheet {
                 }))
         }
         return items
+    }
+
+    /// «Могут прийти 2 штрафа» — оценка, а не счёт: подпись говорит, по чему.
+    func moneyItem(_ itogi: ItogiScreen) -> ItogiRowItem? {
+        let summary = itogi.summary
+        let judged = summary.cleanPasses + summary.overPasses
+        guard judged > 0 else { return nil }
+        let over = summary.overPasses
+        let passes = ItogiWords.overOfPasses(over: over, passes: judged)
+        let open = {
+            finesRequest = FinesRequest(window: .period(period, anchor), tab: .possible,
+                                        periodRisk: summary.fineRisk)
+        }
+        if over > 0, summary.fineRisk > 0 {
+            return ItogiRowItem(
+                id: "money", symbol: Icon.fines, tint: Theme.danger,
+                title: String(format: String(localized: "Могут прийти %@"), ItogiWords.fines(over)),
+                caption: String(format: String(localized: "оценка: %@ · не постановления"), passes),
+                value: "≈\u{00A0}" + Formatting.unbreakable(Formatting.money(summary.fineRisk)),
+                valueTint: Theme.danger, action: open)
+        }
+        if over > 0 {
+            return ItogiRowItem(id: "money", symbol: Icon.fines,
+                                title: String(localized: "Штрафы периода отмечены"),
+                                caption: passes, action: open)
+        }
+        if summary.edgePasses > 0 {
+            return ItogiRowItem(
+                id: "money", symbol: PassVerdict.edge.symbol, tint: PassVerdict.edge.tint,
+                title: String(localized: "Штрафуемых превышений нет"),
+                caption: String(format: String(localized: "на грани: %1$lld из %2$lld проездов — штрафа обычно нет, балл снят"),
+                                summary.edgePasses, judged),
+                action: open)
+        }
+        return ItogiRowItem(
+            id: "money", symbol: PassVerdict.clean.symbol, tint: PassVerdict.clean.tint,
+            title: String(localized: "Штрафуемых превышений нет"),
+            caption: String(localized: "Пока без превышений: \(judged) проездов"),
+            action: open)
     }
 
     /// «Пришёл ли старый штраф?» / «Пришли ли 3 старых штрафа?».
@@ -99,60 +277,11 @@ extension TripStatsSheet {
         }
     }
 
-    /// «Держите 60 у «Юнусабад»» — заголовок дела.
-    /// Где сняли больше всего: полоска — доля самой дорогой камеры.
-    @ViewBuilder
-    func lossSection(_ itogi: ItogiScreen) -> some View {
-        if !itogi.losses.isEmpty {
-            let peak = max(itogi.losses.map(\.points).max() ?? 1, 0.1)
-            VStack(alignment: .leading, spacing: 14) {
-                ItogiGroupTitle(title: String(localized: "Где теряете баллы"))
-                Button { showRatingInfo = true } label: {
-                    VStack(alignment: .leading, spacing: 14) {
-                        ForEach(itogi.losses) { loss in
-                            VStack(alignment: .leading, spacing: 5) {
-                                Text(ItogiCalendar.shortPlace(loss.location))
-                                    .font(.rounded(15, .semibold))
-                                    .foregroundStyle(Theme.textPrimary)
-                                    .lineLimit(2)
-                                GeometryReader { geo in
-                                    Capsule()
-                                        .fill(Theme.Stats.commute)
-                                        .frame(width: max(8, geo.size.width * loss.points / peak), height: 6)
-                                }
-                                .frame(height: 6)
-                                Text(String(format: String(localized: "%1$@ баллов · %2$@"),
-                                            "−\(max(1, Int(loss.points.rounded())))", ItogiWords.times(loss.times)))
-                                    .font(.rounded(12))
-                                    .foregroundStyle(Theme.textTertiary)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                    }
-                    .padding(16)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(PressableStyle(.card))
-                .statCard(padding: 0)
-            }
-        }
-    }
-
+    /// «Держите 60 у «Юнусабад»».
     func actionTitle(_ hint: ActionHint) -> String {
         hint.limitKmh.map {
             String(format: String(localized: "Держите %1$lld у «%2$@»"), $0, ItogiCalendar.shortPlace(hint.location))
         } ?? String(format: String(localized: "Сбавьте у «%@»"), ItogiCalendar.shortPlace(hint.location))
-    }
-
-    /// «2 из 3 проездов выше лимита · ≈ 1,1 млн сум» — без суммы, если это
-    /// вся сумма «Могут прийти» над делом (та же цифра второй раз подряд).
-    func actionCaption(_ hint: ActionHint, periodRisk: Double) -> String {
-        var text = String(format: String(localized: "%1$lld из %2$lld %3$@ выше лимита"),
-                          hint.over, hint.passes, ItogiWords.passesGenitive(hint.passes))
-        if hint.fine > 0, abs(hint.fine - periodRisk) >= 1 {
-            text += " · ≈\u{00A0}" + Formatting.unbreakable(Formatting.money(hint.fine))
-        }
-        return text
     }
 
     private func duesCaption(_ dues: FineLedger.Dues) -> String {
@@ -165,39 +294,8 @@ extension TripStatsSheet {
         return String(format: String(localized: "Не оплачено: %lld"), dues.unpaid)
     }
 
-    // MARK: - Дорога на работу
-
-    /// Дорога на работу и домой — окно «последняя поездка», на первом экране
-    /// (план 78). Опоздание — не красным: красный здесь — штраф и камера.
-    /// Выключено «Время дороги на работу» — блока нет.
-    @ViewBuilder
-    func commuteSection() -> some View {
-        let items = commuteItems()
-        if !items.isEmpty {
-            ItogiRowGroup(items: items)
-        }
-    }
-
-    func commuteItems() -> [ItogiRowItem] {
-        guard env.settings.commuteLearning else { return [] }
-        return env.commute.map { commute in
-            // Та же фраза, что в шапке листа: разброс, показанные минуты.
-            let delay = commute.usual != nil ? CommuteCard.verdictPhrase(commute) : nil
-            return ItogiRowItem(
-                id: "commute-\(commute.direction.rawValue)", symbol: commute.direction.symbol,
-                title: commute.direction.title,
-                caption: [String(localized: "последняя поездка"), delay ?? CommuteCard.dayLine(commute.last.departure)]
-                    .joined(separator: " · "),
-                value: Formatting.duration(commute.last.duration),
-                action: { commuteDetail = commute })
-        }
-    }
-
     // MARK: - 3. Поездки окна
 
-    /// Три последние поездки окна строками и вход на страницу «Поездки»: до
-    /// 05.11 поездки прятались строкой в списке разделов, и чтобы увидеть
-    /// вчерашнюю, нужно было знать, где она.
     @ViewBuilder
     func recentTrips(_ itogi: ItogiScreen) -> some View {
         let all = itogi.trips
@@ -252,35 +350,87 @@ extension TripStatsSheet {
         }
     }
 
-    // MARK: - 4. Ещё об окне
+    // MARK: - 4. Ещё
 
-    /// Пробки, скорость вне камер и расходы — числа ТОГО ЖЕ окна, поэтому
-    /// своей группой под заголовком окна, а не вперемешку с «за 30 дней».
+    /// Одна строка-вход: в подписи — что там есть сейчас, новое первым.
     @ViewBuilder
-    func windowSection(_ itogi: ItogiScreen) -> some View {
-        let items = windowItems(itogi)
-        if !items.isEmpty {
-            VStack(alignment: .leading, spacing: 14) {
-                ItogiGroupTitle(title: Self.windowTitle(period))
-                ItogiRowGroup(items: items)
-            }
+    func moreRow(_ itogi: ItogiScreen, trip: TripStats) -> some View {
+        let names = moreNames(itogi, trip: trip)
+        if !names.isEmpty {
+            ItogiRowGroup(items: [ItogiRowItem(
+                id: "more", symbol: Icon.more,
+                title: String(localized: "Ещё"),
+                caption: names.joined(separator: ", "),
+                action: { path.append(.more) })])
         }
     }
 
-    static func windowTitle(_ period: StatsPeriod) -> String {
-        switch period {
-        case .day:   return String(localized: "Ещё за день")
-        case .week:  return String(localized: "Ещё за неделю")
-        case .month: return String(localized: "Ещё за месяц")
+    func moreNames(_ itogi: ItogiScreen, trip: TripStats) -> [String] {
+        var names: [String] = []
+        let news = env.roadMemory.news
+        if !news.isEmpty {
+            names.append(String(format: String(localized: "новые камеры: %lld"), news.count))
         }
+        if itogi.goal != nil, showsGoal { names.append(String(localized: "цель недели")) }
+        names += windowItems(itogi).map { $0.title.lowercased(with: Formatting.numberLocale) }
+        if !commuteItems().isEmpty { names.append(String(localized: "дорога на работу")) }
+        if !carItems().isEmpty { names.append(String(localized: "машина")) }
+        if !trip.lifetime.isEmpty, trip.isLifetimeTrusted { names.append(String(localized: "за всё время")) }
+        return names
+    }
+
+    /// Страница «Ещё»: группы по смыслу, у каждой своё окно в заголовке.
+    var morePage: some View {
+        let itogi = current
+        let trip = env.trip
+        let window = windowItems(itogi)
+        let commute = commuteItems()
+        let car = carItems()
+        let cameras = cameraItems()
+        let lifetime = lifetimeItems(trip: trip)
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                if (itogi.goal != nil && showsGoal) || !window.isEmpty {
+                    ItogiGroupTitle(title: Self.windowTitle(period, anchor: anchor))
+                    if let goal = itogi.goal, showsGoal {
+                        WeeklyGoalCard(goal: goal)
+                    }
+                    if !window.isEmpty { ItogiRowGroup(items: window) }
+                }
+                if !commute.isEmpty {
+                    ItogiGroupTitle(title: String(localized: "Дорога · последняя поездка"))
+                    ItogiRowGroup(items: commute)
+                }
+                if !car.isEmpty {
+                    ItogiGroupTitle(title: String(localized: "Машина"))
+                    ItogiRowGroup(items: car)
+                }
+                if !cameras.isEmpty {
+                    ItogiGroupTitle(title: String(localized: "Камеры"))
+                    ItogiRowGroup(items: cameras)
+                }
+                ItogiGroupTitle(title: String(localized: "История"))
+                ItogiRowGroup(items: lifetime + [ItogiRowItem(
+                    id: "calendar", symbol: Icon.byDays,
+                    title: String(localized: "Календарь поездок"),
+                    caption: String(localized: "каждый день — кольцо аккуратности и пробега"),
+                    action: { showRingsCalendar = true })])
+            }
+            .padding(16)
+        }
+        .background(Theme.background)
+        .navigationTitle(Text("Ещё"))
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    static func windowTitle(_ period: StatsPeriod, anchor: Date) -> String {
+        String(format: String(localized: "За %@"), period.rangeTitle(containing: anchor))
     }
 
     func windowItems(_ itogi: ItogiScreen) -> [ItogiRowItem] {
         let summary = itogi.summary
         guard !summary.isEmpty else { return [] }
         var items: [ItogiRowItem] = []
-        // Две строки вместо «Пробки и лимит» с подписью «в пробках · выше
-        // лимита вне камер: 4 % пути» (аудит): у каждой своё число.
         if let jam = summary.jamSeconds, jam >= AppConfig.jamMinPeriodSeconds {
             items.append(ItogiRowItem(
                 id: "jams", symbol: Icon.trafficLayer,
@@ -295,7 +445,7 @@ extension TripStatsSheet {
                 title: String(localized: "Скорость вне камер"),
                 caption: summary.overLimitMeters < 1
                     ? String(localized: "весь путь с известным лимитом — не выше")
-                    : String(format: String(localized: "%@ пути выше лимита"), Self.percentText(share)),
+                    : String(localized: "доля пути выше лимита"),
                 value: Self.percentText(share),
                 action: { roadHabit = payload(.overLimit, itogi) }))
         }
@@ -305,44 +455,23 @@ extension TripStatsSheet {
         return items
     }
 
-    // MARK: - 5. Не только это окно
-
-    @ViewBuilder
-    func otherWindows(trip: TripStats) -> some View {
-        let items = otherItems(trip: trip)
-        if !items.isEmpty {
-            VStack(alignment: .leading, spacing: 14) {
-                ItogiGroupTitle(title: Self.otherTitle(period))
-                ItogiRowGroup(items: items)
-            }
+    /// Дорога на работу и домой — окно «последняя поездка». Опоздание — не
+    /// красным: красный здесь — штраф и камера.
+    func commuteItems() -> [ItogiRowItem] {
+        guard env.settings.commuteLearning else { return [] }
+        return env.commute.map { commute in
+            let delay = commute.usual != nil ? CommuteCard.verdictPhrase(commute) : nil
+            return ItogiRowItem(
+                id: "commute-\(commute.direction.rawValue)", symbol: commute.direction.symbol,
+                title: commute.direction.title,
+                caption: delay ?? CommuteCard.dayLine(commute.last.departure),
+                value: Formatting.duration(commute.last.duration),
+                action: { commuteDetail = commute })
         }
     }
 
-    static func otherTitle(_ period: StatsPeriod) -> String {
-        switch period {
-        case .day:   return String(localized: "Не только этот день")
-        case .week:  return String(localized: "Не только эта неделя")
-        case .month: return String(localized: "Не только этот месяц")
-        }
-    }
-
-    /// Строки других окон — у каждой окно подписано (правило 14): «последняя
-    /// поездка», «за 30 дней», «за всё время».
-    func otherItems(trip: TripStats) -> [ItogiRowItem] {
+    func carItems() -> [ItogiRowItem] {
         var items: [ItogiRowItem] = []
-
-        // Новые камеры на своих дорогах — новость, пока не нажали «Понятно».
-        let news = env.roadMemory.news
-        if !news.isEmpty {
-            items.append(ItogiRowItem(
-                id: "news", symbol: Icon.cameras, tint: Theme.Icon.camera,
-                title: String(localized: "Новые камеры на ваших дорогах"),
-                caption: String(localized: "с последним обновлением базы"),
-                value: "+\(news.count)",
-                action: { path.append(.cameraNews) }))
-        }
-
-        // Обслуживание — только когда что-то скоро или пора (18.2).
         let maintenance = env.showsCarLog(.maintenance) ? env.maintenance.attention() : []
         if !maintenance.isEmpty {
             items.append(ItogiRowItem(
@@ -353,8 +482,6 @@ extension TripStatsSheet {
                 valueTint: Theme.danger,
                 action: { path.append(.maintenance) }))
         }
-
-        // Смены таксиста (12б.9) — из рабочих рейсов.
         let shifts = env.showsCarLog(.shifts) ? WorkShiftsCard.shown(env.workShifts) : []
         if !shifts.isEmpty {
             items.append(ItogiRowItem(
@@ -364,8 +491,20 @@ extension TripStatsSheet {
                 value: "\(shifts.count)",
                 action: { path.append(.shifts) }))
         }
+        return items
+    }
 
-        // Свои отметки радаров (31E) — сообщает, никуда не ведёт.
+    func cameraItems() -> [ItogiRowItem] {
+        var items: [ItogiRowItem] = []
+        let news = env.roadMemory.news
+        if !news.isEmpty {
+            items.append(ItogiRowItem(
+                id: "news", symbol: Icon.cameras, tint: Theme.Icon.camera,
+                title: String(localized: "Новые камеры на ваших дорогах"),
+                caption: String(localized: "с последним обновлением базы"),
+                value: "+\(news.count)",
+                action: { path.append(.cameraNews) }))
+        }
         let _ = env.mobile.impactRevision
         let impact = env.mobile.impactSummary()
         if impact.reports > 0 {
@@ -378,16 +517,55 @@ extension TripStatsSheet {
                     : String(localized: "за 30 дней · пока без подтверждений"),
                 value: "\(impact.reports)"))
         }
-
-        // Пожизненное — отдельным окном (правило 14). Архив — только отсюда.
-        if !trip.lifetime.isEmpty, trip.isLifetimeTrusted {
-            items.append(ItogiRowItem(
-                id: "lifetime", symbol: Icon.lifetime,
-                title: String(localized: "За всё время"),
-                caption: String(localized: "километры, достижения, архив"),
-                value: Formatting.distance(trip.lifetime.distanceMeters),
-                action: { path.append(.lifetime) }))
-        }
         return items
+    }
+
+    func lifetimeItems(trip: TripStats) -> [ItogiRowItem] {
+        guard !trip.lifetime.isEmpty, trip.isLifetimeTrusted else { return [] }
+        return [ItogiRowItem(
+            id: "lifetime", symbol: Icon.lifetime,
+            title: String(localized: "За всё время"),
+            caption: String(localized: "километры, достижения, архив"),
+            value: Formatting.distance(trip.lifetime.distanceMeters),
+            action: { path.append(.lifetime) })]
+    }
+}
+
+/// Слова итога периода — общие для главного листа и превью.
+enum ItogiHeroWords {
+    static func ratingTitle(_ period: StatsPeriod) -> String {
+        switch period {
+        case .month: return String(localized: "Рейтинг месяца")
+        case .week, .day: return String(localized: "Рейтинг недели")
+        }
+    }
+
+    static func tooFewTitle(_ period: StatsPeriod) -> String {
+        period == .month ? String(localized: "Пока мало поездок для рейтинга месяца")
+                         : String(localized: "Пока мало поездок для рейтинга недели")
+    }
+
+    static func weekComparison(_ comparison: ItogiWeekStrip.Comparison) -> String? {
+        switch comparison {
+        case .ongoing: return String(localized: "неделя идёт")
+        case .usual:   return String(localized: "как обычно")
+        case .more(let meters):
+            return String(format: String(localized: "на %@ больше обычного"), Formatting.distance(meters))
+        case .less(let meters):
+            return String(format: String(localized: "на %@ меньше обычного"), Formatting.distance(meters))
+        case .unknown: return nil
+        }
+    }
+
+    /// «+18 км к тем же дням прошлой недели» — процент только у сопоставимых
+    /// периодов (PeriodSummary.distanceChange).
+    static func distanceChange(_ change: DistanceChange, period: StatsPeriod) -> String {
+        let versus = change.soFar ? period.versusPreviousSoFar : period.versusPrevious
+        if let percent = change.percent {
+            return String(format: String(localized: "%1$@ %% %2$@"), Formatting.signed(percent), versus)
+        }
+        let sign = change.meters >= 0 ? "+" : "−"
+        return String(format: String(localized: "%1$@ %2$@"),
+                      sign + Formatting.distance(abs(change.meters)), versus)
     }
 }

@@ -23,29 +23,6 @@ extension TripStatsSheet {
         return String(format: String(localized: "%1$lld из %2$lld"), summary.activeDays, window)
     }
 
-    // MARK: - График по дням
-
-    /// Те же столбики, что в карточке-ответе (ItogiDayBars, три состояния),
-    /// с подписью самого длинного дня.
-    func dailyChart(days: Int, summary: PeriodSummary) -> some View {
-        let daily = TripHistory.dailyKm(
-            TripHistory.records(env.trip.history, period: period, anchor: anchor),
-            days: days, now: period.interval(containing: anchor).end.addingTimeInterval(-1))
-        return VStack(alignment: .leading, spacing: 12) {
-            SectionHeader(title: String(localized: "Километры по дням")) {
-                // «Больше всего» — только когда есть из чего выбирать (34).
-                if let busiest = summary.busiestDay, summary.busiestDayKm > 0, summary.activeDays >= 2 {
-                    Text(String(format: String(localized: "Больше всего — %@"),
-                                Formatting.dayTitle(busiest)))
-                        .font(.rounded(13, .semibold))
-                        .foregroundStyle(Theme.textSecondary)
-                }
-            }
-            ItogiPeriodChart(bars: daily, unit: period == .week ? .weekday : .day, height: 110)
-        }
-        .statCard()
-    }
-
     var emptyHint: some View {
         VStack(spacing: 12) {
             IconBadge(symbol: Icon.trips, tint: Theme.textSecondary, size: 72)

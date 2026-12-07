@@ -39,7 +39,7 @@ struct ItogiRowGroup: View {
         VStack(spacing: 0) {
             ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                 if index > 0 {
-                    Divider().overlay(Theme.stroke).padding(.leading, 56)
+                    Divider().overlay(Theme.stroke).padding(.leading, 58)
                 }
                 ItogiRow(item: item)
             }
@@ -98,8 +98,8 @@ struct ItogiRow: View {
                     .accessibilityHidden(true)
             }
         }
-        .padding(.horizontal, 13)
-        .padding(.vertical, 11)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
         .frame(minHeight: Theme.controlSize)
         .contentShape(Rectangle())
     }

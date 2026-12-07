@@ -32,6 +32,8 @@ import CoreLocation
 /// из истории в момент показа.
 enum ItogiRoute: Hashable {
     case trips, lifetime, shifts, expenses, expensesJournal, expensesSettings, cameraNews, maintenance
+    /// Всё, что не итог периода: цель недели, пробки, дорога, машина, камеры.
+    case more
     case trip(Double)
     case pass(trip: Double, pass: UUID)
     /// День из календаря месяца — уровнем ниже, а не подменой периода.
@@ -56,6 +58,8 @@ struct TripStatsSheet: View {
     @State var anchor = Date()
     /// Куда листнули неделю: карточка недели въезжает с этой стороны.
     @State var weekDirection = 1
+    /// Выбранный в итоге день (столбик): число и карта — про него.
+    @State var selectedDay: Date?
     @State var path: [ItogiRoute] = []
     /// Каскадное появление при открытии (одноразовое).
     @State var appeared = false
@@ -139,9 +143,6 @@ struct TripStatsSheet: View {
     var body: some View {
         let trip = env.trip
         let active = env.location.isTripActive
-        let weeks = period == .week
-            ? ItogiWeekStrip.build(days: trip.days, including: anchor)
-            : ItogiWeekStrip.Strip(weeks: [], usualMeters: nil)
         let itogi = current
         let summary = itogi.summary
 
@@ -156,25 +157,7 @@ struct TripStatsSheet: View {
                         LiveTripCard()
                             .entrance(0, appeared)
                     }
-                    // Пикер и стрелки — ЛИПКАЯ шапка: окно цифр видно всегда.
                     Section {
-                        // Неделю выбирают лентой «Ваши недели» (вариант Е, 07.12):
-                        // стрелки листали по одной, а свайпа по неделе ждали напрасно.
-                        if period == .week {
-                            ItogiWeeksCard(strip: weeks,
-                                           selected: period.interval(containing: anchor).start,
-                                           onSelect: { start in
-                                               let current = period.interval(containing: anchor).start
-                                               guard start != current else { return }
-                                               weekDirection = start > current ? 1 : -1
-                                               withMotion(Motion.standard) {
-                                                   autoShifted = false
-                                                   anchor = start
-                                               }
-                                           },
-                                           onCalendar: { showRingsCalendar = true })
-                                .entrance(1, appeared)
-                        }
                         windowNotice
                         if summary.isEmpty {
                             // Поездок нет вообще или нет именно в этом периоде —
@@ -184,46 +167,30 @@ struct TripStatsSheet: View {
                             } else {
                                 emptyPeriodHint.entrance(1, appeared)
                             }
+                        } else {
+                            // Вариант А (план 169): пробег и время первыми, под
+                            // ними карта и дни; затем «как ездили» одной карточкой.
+                            periodHero(itogi)
+                                .entrance(1, appeared)
+                            howCard(itogi)
+                                .entrance(2, appeared)
+                                .id("how")
                         }
-                        // «Сохранять поездки в iCloud?» (27.F) — вопрос, а не
-                        // цифра: над ответом, один раз.
+                        recentTrips(itogi)
+                            .entrance(2, appeared)
+                            .id("trips")
+                        moreRow(itogi, trip: trip)
+                            .entrance(3, appeared)
+                            .id("more")
+                        // «Сохранять поездки в iCloud?» — вопрос, а не итог: внизу.
                         if !active, env.cloud.shouldOffer(storedTrips: trip.storedTripCount) {
                             CloudOfferCard()
-                                .entrance(1, appeared)
-                        }
-                        if !summary.isEmpty {
-                            answerCard(itogi: itogi, weeks: weeks)
-                                .entrance(1, appeared)
-                        }
-                        // Первый экран (план 78): рейтинг, штрафы, километры,
-                        // дорога на работу, последние поездки; цель недели и
-                        // разделы — ниже, карта, календарь и достижения — за тапом.
-                        todoSection(itogi)
-                            .entrance(2, appeared)
-                            .id("todo")
-                        commuteSection()
-                            .entrance(2, appeared)
-                            .id("commute")
-                        recentTrips(itogi)
-                            .entrance(3, appeared)
-                            .id("trips")
-                        lossSection(itogi)
-                            .entrance(3, appeared)
-                        if let goal = itogi.goal, showsGoal {
-                            WeeklyGoalCard(goal: goal)
                                 .entrance(3, appeared)
-                                .id("goal")
                         }
-                        windowSection(itogi)
-                            .entrance(3, appeared)
-                            .id("sections")
-                        otherWindows(trip: trip)
-                            .entrance(3, appeared)
-                            .id("other")
                     } header: {
                         VStack(spacing: 8) {
                             periodPicker
-                            if period != .week { periodNavigator }
+                            periodNavigator
                         }
                         .padding(.vertical, 8)
                         .background {
@@ -324,12 +291,14 @@ struct TripStatsSheet: View {
         }
         .onChange(of: period) {
             withMotion(Motion.standard) {
+                selectedDay = nil
                 clearMapSelection()
                 tripsExpanded = false
             }
         }
         .onChange(of: anchor) {
             withMotion(Motion.standard) {
+                selectedDay = nil
                 clearMapSelection()
                 tripsExpanded = false
             }
@@ -416,6 +385,7 @@ struct TripStatsSheet: View {
         case .expensesSettings: EnergySettingsPage()
         case .cameraNews: CameraNewsPage(items: env.roadMemory.news)
         case .maintenance: MaintenancePage()
+        case .more: morePage
         case .day(let day): dayPage(day)
         case .trip(let id):
             if let record = env.trip.history.first(where: { $0.id == id }) {

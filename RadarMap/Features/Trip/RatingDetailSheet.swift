@@ -74,7 +74,7 @@ struct RatingDetailSheet: View {
             }
             .backport.scrollEdgeEffectStyle(.hard, for: .top)
             .background(Theme.background)
-            .navigationTitle(Text(ItogiAnswerCard.ratingTitle(period)))
+            .navigationTitle(Text(ItogiHeroWords.ratingTitle(period)))
             .onAppear { env.usage.noteScreen("rating") }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -37,17 +37,14 @@ extension TripStatsSheet {
                     mapCard
                         .id("map")
                         .itogiPlainRow()
-                    // По дням — одно на окно: у месяца календарь (тап — день
-                    // следующим уровнем этого же стека), у недели столбики.
+                    // У месяца — календарь (тап — день следующим уровнем стека);
+                    // столбики недели уже стоят в итоге на главном листе.
                     if period == .month {
                         MonthCalendarCard(days: env.trip.days, anchor: anchor) { day in
                             path.append(.day(day))
                         }
                         .id("calendar")
                         .itogiPlainRow()
-                    } else if let days = period.chartDays(containing: anchor) {
-                        dailyChart(days: days, summary: summary)
-                            .itogiPlainRow()
                     }
                     if let pair = mergeSuggestion {
                         mergeSuggestionCard(pair)

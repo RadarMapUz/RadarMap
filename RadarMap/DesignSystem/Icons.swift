@@ -122,6 +122,8 @@ nonisolated enum Icon {
     static let journal = "book.closed.fill"
     /// Машина: профиль расходов («Машина и расходы»).
     static let car = "car.fill"
+    /// «Ещё» в «Итогах»: разделы, которые не про итог периода.
+    static let more = "square.grid.2x2.fill"
 
     /// Все символы раздела «Итоги» — для проверки (ItogiIconsTests: символ
     /// есть в системе) и листа-сетки DEBUG `-itogiIcons`. Новый значок в
@@ -132,7 +134,7 @@ nonisolated enum Icon {
         // Три состояния проезда (PassVerdict.symbol) и галочка на снимке карты.
         "checkmark.circle.fill", "exclamationmark.circle.fill", "exclamationmark.triangle.fill",
         "questionmark.circle", "checkmark",
-        trafficLayer, overLimit, smoothness, fuel, charge, byTrips, byDays, export, journal, car,
+        trafficLayer, overLimit, smoothness, fuel, charge, byTrips, byDays, export, journal, car, more,
         "house.fill", "briefcase.fill", "hourglass", "clock.fill", "scope",
         "bell.fill", "arrow.triangle.merge", "checkmark.shield.fill",
         "checkmark.seal.fill", "gauge.with.dots.needle.33percent", "gauge.with.dots.needle.100percent",

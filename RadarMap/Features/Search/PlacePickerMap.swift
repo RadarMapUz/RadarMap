@@ -195,7 +195,7 @@ struct PlacePickerMap: View {
                 recenterToken += 1
             } label: {
                 Image(systemName: "location.fill")
-                    .font(.rounded(17, .semibold))
+                    .font(.rounded(19, .semibold))
                     .foregroundStyle(Theme.accent)
                     .controlCircle()
             }
@@ -239,11 +239,11 @@ struct PlacePickerMap: View {
             // Тень на земле остаётся в центре и тогда, когда булавку подняли:
             // видно, куда она опустится.
             Ellipse()
-                .fill(.black.opacity(0.25))
+                .fill(.black.opacity(0.25)) // lint:allow тень булавки на земле
                 .frame(width: 12, height: 5)
             VStack(spacing: 0) {
                 Image(systemName: slot.symbol)
-                    .font(.rounded(17, .bold))
+                    .font(.rounded(19, .bold))
                     .foregroundStyle(Theme.onAccentFill)
                     .frame(width: Self.pinHead, height: Self.pinHead)
                     .background(Theme.accentFill, in: Circle())
@@ -256,7 +256,7 @@ struct PlacePickerMap: View {
             // каждую часть (глиф, круг, ножку) и пересчитывался при каждом
             // сдвиге карты (4.3).
             .compositingGroup()
-            .shadow(color: .black.opacity(0.25), radius: 6, y: 3)
+            .shadow(color: .black.opacity(0.25), radius: 6, y: 3) // lint:allow тень булавки
             // Остриё — ровно в центре карты: фигура поднята на полувысоту.
             .offset(y: -(Self.pinHead + Self.pinStem) / 2 - (isMoving ? Self.pinLift : 0))
         }
@@ -269,26 +269,9 @@ struct PlacePickerMap: View {
 
     private var panel: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 12) {
-                Image(systemName: "mappin.and.ellipse")
-                    .font(.rounded(15, .bold))
-                    .foregroundStyle(Theme.accent)
-                    .frame(width: 36, height: 36)
-                    .background(Theme.quietFill, in: Circle())
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(titleText)
-                        .font(.rounded(15, .semibold))
-                        .foregroundStyle(Theme.textPrimary)
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.85)
-                    if let subtitle = subtitleText {
-                        Text(subtitle)
-                            .font(.rounded(12))
-                            .foregroundStyle(Theme.textSecondary)
-                            .lineLimit(1)
-                    }
-                }
-                Spacer(minLength: 0)
+            HStack(spacing: 8) {
+                RowContent(symbol: "mappin.and.ellipse", tint: Theme.accent,
+                           title: titleText, caption: subtitleText)
                 if isBusy {
                     ProgressView().controlSize(.small)
                 }

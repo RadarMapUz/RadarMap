@@ -115,7 +115,12 @@ struct SearchView: View {
             ? env.learnedPlaces.first { $0.kind.rawValue == slot.rawValue } : nil
         let target = place?.coordinate ?? learned?.coordinate
         let usual = env.commute.first { $0.direction == (slot == .work ? .toWork : .toHome) }?.usual
-        return Button {
+        return PlaceRow(
+            symbol: slot.symbol, tint: slot.glyphTint(isSet: place != nil), title: slot.name,
+            caption: place?.title
+                ?? (learned != nil ? MyPlacesSheet.learnedSubtitle(usual: usual)
+                                   : String(localized: "Не задано — нажмите, чтобы настроить"))
+        ) {
             if let target {
                 if let onRoute {
                     onRoute(target, slot.name)
@@ -126,34 +131,9 @@ struct SearchView: View {
             } else {
                 assigning = slot   // не задано — тап настраивает
             }
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: slot.symbol)
-                    .font(.rounded(15, .bold))
-                    // Белое на accentFill: Theme.background ночью графитовый,
-                    // и на светлом ночном accent значок читался цветом фона.
-                    .foregroundStyle(place == nil ? Theme.textSecondary : Theme.onAccentFill)
-                    .frame(width: 36, height: 36)
-                    .background(place == nil ? AnyShapeStyle(Theme.stroke)
-                                             : AnyShapeStyle(Theme.accentFill), in: Circle())
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(slot.name)
-                        .font(.rounded(15, .semibold))
-                        .foregroundStyle(Theme.textPrimary)
-                    Text(place?.title
-                         ?? (learned != nil ? MyPlacesSheet.learnedSubtitle(usual: usual)
-                                            : String(localized: "Не задано — нажмите, чтобы настроить")))
-                        .font(.rounded(12))
-                        .foregroundStyle(Theme.textSecondary)
-                        .lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 0)
-                if target != nil, onRoute != nil {
-                    Image(systemName: "arrow.triangle.turn.up.right.circle.fill")
-                        .font(.rounded(24))
-                        .foregroundStyle(Theme.accent)
-                }
+        } trailing: {
+            if target != nil, onRoute != nil {
+                RouteArrowGlyph().accessibilityHidden(true)
             }
         }
         .contextMenu {
@@ -183,26 +163,10 @@ struct SearchView: View {
         Section {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 76), spacing: 8)], spacing: 8) {
                 ForEach(Venue.Kind.quick, id: \.self) { kind in
-                    Button {
+                    ChoiceChip(title: LocalizedStringKey(kind.title), systemImage: kind.symbol,
+                               style: .tile, isSelected: model.category == kind) {
                         model.pick(kind, route: env.route.selected.map { ($0.points, env.route.progressAlong) })
-                    } label: {
-                        VStack(spacing: 4) {
-                            Image(systemName: kind.symbol)
-                                .font(.rounded(17, .bold))
-                            Text(kind.title)
-                                .font(.rounded(11, .semibold))
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.8)
-                        }
-                        .foregroundStyle(model.category == kind ? Theme.onAccentFill : Theme.textPrimary)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 9)
-                        .background(model.category == kind ? AnyShapeStyle(Theme.accentFill)
-                                                           : AnyShapeStyle(Theme.background),
-                                    in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(model.category == kind ? .isSelected : [])
                 }
             }
             .padding(.vertical, 4)
@@ -235,44 +199,28 @@ struct SearchView: View {
     }
 
     private func venueRow(_ venue: Venue) -> some View {
-        HStack(spacing: 10) {
-            Button {
-                onSelect?(venue.point, venue.title)
-                dismiss()
-            } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: venue.kind.symbol)
-                        .font(.rounded(13, .semibold))
-                        .foregroundStyle(Theme.textSecondary)
-                        .frame(width: 24)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(venue.title)
-                            .font(.rounded(15, .semibold))
-                            .foregroundStyle(Theme.textPrimary)
-                            .lineLimit(2)
-                        if let ahead = model.categoryAhead[venue.id] {
-                            Text(String(format: String(localized: "через %@ по пути"), Formatting.distance(ahead)))
-                                .font(.rounded(12))
-                                .foregroundStyle(Theme.accent)
-                        } else if let caption = model.caption(id: venue.id, kind: venue.kind, point: venue.point) {
-                            Text(caption)
-                                .font(.rounded(12))
-                                .foregroundStyle(Theme.textSecondary)
-                                .lineLimit(2)
-                        }
-                        if venue.kind == .cng, env.cng.isActive,
-                           let station = env.cng.station(for: venue.point),
-                           let caption = CngRules.caption(station) {
-                            Text(caption)
-                                .font(.rounded(12, .medium))
-                                .foregroundStyle(station.status == .nogas ? Theme.textTertiary : Theme.success)
-                                .lineLimit(2)
-                        }
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+        let ahead = model.categoryAhead[venue.id]
+        let caption: String? = ahead == nil
+            ? model.caption(id: venue.id, kind: venue.kind, point: venue.point) : nil
+        let cngStation = venue.kind == .cng && env.cng.isActive ? env.cng.station(for: venue.point) : nil
+        let cng = cngStation.flatMap { CngRules.caption($0) }
+        return PlaceRow(symbol: venue.kind.symbol, title: venue.title, caption: caption, action: {
+            onSelect?(venue.point, venue.title)
+            dismiss()
+        }, extra: {
+            if let ahead {
+                Text(String(format: String(localized: "через %@ по пути"), Formatting.distance(ahead)))
+                    .font(.rounded(12))
+                    .foregroundStyle(Theme.accent)
             }
-            if let onAddStop, model.categoryAhead[venue.id] != nil {
+            if let cng {
+                Text(cng)
+                    .font(.rounded(12, .medium))
+                    .foregroundStyle(cngStation?.status == .nogas ? Theme.textTertiary : Theme.success)
+                    .lineLimit(2)
+            }
+        }, trailing: {
+            if let onAddStop, ahead != nil {
                 // Впереди по маршруту — заезд, а не новая цель: раньше эта
                 // кнопка строила маршрут до заправки, и цель поездки терялась.
                 Button {
@@ -284,12 +232,12 @@ struct SearchView: View {
                         .foregroundStyle(Theme.accent)
                         .tapTarget()
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.borderless) // lint:allow строка List
                 .accessibilityLabel(Text("Заехать по пути"))
             } else {
                 routeAction(venue.point, venue.title)
             }
-        }
+        })
     }
 
     /// Стрелка у строки. Без маршрута — «Маршрут сюда». С маршрутом — выбор
@@ -297,10 +245,7 @@ struct SearchView: View {
     /// заправка не по пути — тот же заезд, просто с крюком (аудит 07.12).
     @ViewBuilder
     private func routeAction(_ point: CLLocationCoordinate2D, _ title: String) -> some View {
-        let glyph = Image(systemName: "arrow.triangle.turn.up.right.circle.fill")
-            .font(.rounded(24))
-            .foregroundStyle(Theme.accent)
-            .tapTarget()
+        let glyph = RouteArrowGlyph()
         if let onAddStop {
             Menu {
                 Button {
@@ -321,7 +266,7 @@ struct SearchView: View {
                 glyph
             }
             .menuStyle(.button)
-            .buttonStyle(.borderless)
+            .buttonStyle(.borderless) // lint:allow строка List
             .accessibilityLabel(Text("Заехать по пути или новая цель"))
         } else if let onRoute {
             Button {
@@ -330,36 +275,22 @@ struct SearchView: View {
             } label: {
                 glyph
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(.borderless) // lint:allow строка List
             .accessibilityLabel(Text("Маршрут сюда"))
         }
     }
 
     private func assignBanner(_ slot: PlaceSlot) -> some View {
         Section {
-            HStack(spacing: 12) {
-                Image(systemName: slot.symbol)
-                    .font(.rounded(15, .bold))
-                    .foregroundStyle(Theme.onAccentFill)
-                    .frame(width: 36, height: 36)
-                    .background(Theme.accentFill, in: Circle())
-                Text(String(format: String(localized: "Найдите и выберите адрес для «%@»"), slot.name))
-                    .font(.rounded(14, .semibold))
-                    .foregroundStyle(Theme.textPrimary)
-                Spacer(minLength: 8)
+            CardHeader(symbol: slot.symbol, tint: slot.glyphTint(isSet: true),
+                       title: String(format: String(localized: "Найдите и выберите адрес для «%@»"), slot.name)) {
                 if initialAssign == nil {
-                    // .borderless обязателен: кнопка со стилем по умолчанию в
-                    // строке List забирает касание всей строки, и тап по
-                    // подсказке «Найдите и выберите адрес» тоже отменял выбор.
-                    Button {
+                    // Кнопка в строке List: стиль по умолчанию отдал бы касание
+                    // всей строке, и тап по подсказке отменял бы выбор.
+                    PillButton(title: String(localized: "Отмена")) {
                         assigning = nil
-                    } label: {
-                        Text("Отмена")
-                            .font(.rounded(13, .semibold))
-                            .foregroundStyle(Theme.accent)
-                            .tapTarget()
                     }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(.borderless) // lint:allow строка List
                 }
             }
             if env.location.hasLocation {
@@ -367,7 +298,7 @@ struct SearchView: View {
                     assignCurrentLocation(slot)
                 } label: {
                     Label("Использовать текущее местоположение", systemImage: "location.fill")
-                        .font(.rounded(14, .semibold))
+                        .font(.rounded(15, .semibold))
                         .foregroundStyle(Theme.accent)
                 }
             }
@@ -375,7 +306,7 @@ struct SearchView: View {
                 pickSlot = slot
             } label: {
                 Label("Выбрать на карте", systemImage: "map")
-                    .font(.rounded(14, .semibold))
+                    .font(.rounded(15, .semibold))
                     .foregroundStyle(Theme.accent)
             }
         }
@@ -392,31 +323,16 @@ struct SearchView: View {
                     // карте, стрелка строит маршрут. Недавние одни строили
                     // маршрут на тап — и одно и то же касание в одном списке
                     // делало две разные вещи.
-                    HStack(spacing: 12) {
-                        Button {
-                            if let onSelect {
-                                onSelect(place.coordinate, place.title)
-                            } else {
-                                onRoute?(place.coordinate, place.title)
-                            }
-                            dismiss()
-                        } label: {
-                            HStack(spacing: 12) {
-                                Image(systemName: "clock.arrow.circlepath")
-                                    .font(.rounded(14, .semibold))
-                                    .foregroundStyle(Theme.textSecondary)
-                                    .frame(width: 24)
-                                Text(place.title)
-                                    .font(.rounded(14, .medium))
-                                    .foregroundStyle(Theme.textPrimary)
-                                    .lineLimit(2)
-                                Spacer(minLength: 0)
-                            }
-                            .contentShape(Rectangle())
+                    PlaceRow(symbol: "clock.arrow.circlepath", title: place.title, action: {
+                        if let onSelect {
+                            onSelect(place.coordinate, place.title)
+                        } else {
+                            onRoute?(place.coordinate, place.title)
                         }
-                        .buttonStyle(.borderless)
+                        dismiss()
+                    }, trailing: {
                         routeAction(place.coordinate, place.title)
-                    }
+                    })
                 }
                 .onDelete { offsets in
                     env.settings.recentPlaces.remove(atOffsets: offsets)
@@ -437,40 +353,20 @@ struct SearchView: View {
 
     private func mineRow(_ address: Address) -> some View {
         let title = title(address)
-        return HStack(spacing: 10) {
-            Button {
-                if let slot = assigning {
-                    assign(slot, coordinate: address.point, title: title)
-                } else {
-                    onSelect?(address.point, title)
-                    dismiss()
-                }
-            } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: address.isStreet ? "road.lanes" : "house.fill")
-                        .font(.rounded(13, .semibold))
-                        .foregroundStyle(Theme.textSecondary)
-                        .frame(width: 24)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(title)
-                            .font(.rounded(15, .semibold))
-                            .foregroundStyle(Theme.textPrimary)
-                            .lineLimit(2)
-                        if let caption = model.caption(id: address.id, kind: nil, address: address, point: address.point) {
-                            Text(caption)
-                                .font(.rounded(12))
-                                .foregroundStyle(Theme.textSecondary)
-                                .lineLimit(2)
-                        }
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+        return PlaceRow(symbol: address.isStreet ? "road.lanes" : "house.fill", title: title,
+                        caption: model.caption(id: address.id, kind: nil, address: address, point: address.point),
+                        action: {
+            if let slot = assigning {
+                assign(slot, coordinate: address.point, title: title)
+            } else {
+                onSelect?(address.point, title)
+                dismiss()
             }
-
+        }, trailing: {
             if assigning == nil {
                 routeAction(address.point, title)
             }
-        }
+        })
     }
 
     // MARK: - Результаты поиска
@@ -505,24 +401,18 @@ struct SearchView: View {
             // Пустой список без единого слова читается как зависшее
             // приложение: человек ждёт результата, которого уже не будет.
             Section {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Ничего не найдено")
-                        .font(.rounded(15, .semibold))
-                        .foregroundStyle(Theme.textPrimary)
-                    // Один литерал, а не склейка двух: `"a" + "b"` даёт String,
-                    // и Text выбирает НЕ-локализуемую перегрузку — строка
-                    // оставалась русской на всех языках. Продолжение строки
-                    // через «\» держит ключ каталога одним куском.
-                    Text("""
-                         Попробуйте название улицы или ближайший ориентир. \
-                         Свои адреса ищутся и без сети — «улица, номер».
-                         """)
-                        .font(.rounded(15))
-                        .foregroundStyle(Theme.textSecondary)
-                }
-                .padding(.vertical, 4)
+                // Один литерал, а не склейка двух: `"a" + "b"` даёт String,
+                // и Text выбирает НЕ-локализуемую перегрузку — строка
+                // оставалась русской на всех языках. Продолжение строки
+                // через «\» держит ключ каталога одним куском.
+                EmptyState(symbol: "magnifyingglass", title: String(localized: "Ничего не найдено"),
+                           message: String(localized: """
+                                           Попробуйте название улицы или ближайший ориентир. \
+                                           Свои адреса ищутся и без сети — «улица, номер».
+                                           """),
+                           card: false)
             }
-            .listRowBackground(Theme.surface)
+            .listRowBackground(Color.clear)
         }
     }
 
@@ -533,63 +423,34 @@ struct SearchView: View {
             model.query = ""
             model.pick(kind, route: env.route.selected.map { ($0.points, env.route.progressAlong) })
         } label: {
-            HStack(spacing: 10) {
-                Image(systemName: kind.symbol)
-                    .font(.rounded(13, .semibold))
-                    .foregroundStyle(Theme.accent)
-                    .frame(width: 24)
-                Text(String(format: String(localized: "%@ рядом"), kind.title))
-                    .font(.rounded(15, .semibold))
-                    .foregroundStyle(Theme.textPrimary)
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right")
-                    .font(.rounded(12, .semibold))
-                    .foregroundStyle(Theme.textTertiary)
-            }
-            .contentShape(Rectangle())
+            RowContent(symbol: kind.symbol,
+                       title: String(format: String(localized: "%@ рядом"), kind.title), chevron: true)
+                .frame(minHeight: Theme.controlSize)
+                .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableStyle(.row))
+        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] + RowMetrics.badge + RowMetrics.gap }
     }
 
     private func resultRow(_ item: AppleSearchItem) -> some View {
-        HStack(spacing: 10) {
-            Button {
-                if let slot = assigning {
-                    assign(slot, coordinate: item.point, title: item.title)
-                } else {
-                    onSelect?(item.point, item.title)
-                    dismiss()
-                }
-            } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: "mappin.circle")
-                        .font(.rounded(13, .semibold))
-                        .foregroundStyle(Theme.textSecondary)
-                        .frame(width: 24)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(item.title)
-                            .font(.rounded(15, .semibold))
-                            .foregroundStyle(Theme.textPrimary)
-                            .lineLimit(2)
-                        let parts = [item.subtitle.isEmpty ? nil : item.subtitle,
-                                     model.distance(to: item.point).map { Formatting.distance($0) }]
-                            .compactMap { $0 }
-                        if !parts.isEmpty {
-                            Text(parts.joined(separator: " · "))
-                                .font(.rounded(12))
-                                .foregroundStyle(Theme.textSecondary)
-                                .lineLimit(2)
-                        }
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+        let parts = [item.subtitle.isEmpty ? nil : item.subtitle,
+                     model.distance(to: item.point).map { Formatting.distance($0) }]
+            .compactMap { $0 }
+        return PlaceRow(symbol: "mappin.circle", title: item.title,
+                        caption: parts.isEmpty ? nil : parts.joined(separator: " · "),
+                        action: {
+            if let slot = assigning {
+                assign(slot, coordinate: item.point, title: item.title)
+            } else {
+                onSelect?(item.point, item.title)
+                dismiss()
             }
-
+        }, trailing: {
             if assigning == nil {
                 // Построить маршрут прямо из поиска — самый короткий путь к цели.
                 routeAction(item.point, item.title)
             }
-        }
+        })
     }
 
     /// «Мои места» и недавние цели — «своё» в счёте поиска (7.9).

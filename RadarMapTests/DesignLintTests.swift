@@ -19,6 +19,7 @@ final class DesignLintTests: XCTestCase {
         "RadarMap/Features/Settings/SettingsView.swift",
         "RadarMap/Features/Settings/SettingsPages.swift",
         "RadarMap/Features/Settings/PermissionsSettingsPage.swift",
+        "RadarMap/Features/Search/",
     ]
 
     private let scale: Set<Int> = [12, 15, 19, 24, 30, 38, 46]

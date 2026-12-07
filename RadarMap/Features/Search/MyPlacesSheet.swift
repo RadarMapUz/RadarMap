@@ -125,7 +125,7 @@ struct MyPlacesSheet: View {
                               subtitle: place?.title ?? Self.learnedSubtitle(usual: usualTime(for: slot)),
                               showsRoute: onRoute != nil)
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(.borderless) // lint:allow строка List
                 .accessibilityHint(onRoute != nil ? Text("Маршрут сюда") : Text(verbatim: ""))
                 PlaceAssignMenu(onSearch: { searchSlot = slot }, onMap: { pickSlot = slot },
                             onCurrent: currentAssigner(slot)) {
@@ -171,35 +171,18 @@ struct MyPlacesSheet: View {
 
     private func slotLabel(_ slot: PlaceSlot, isSet: Bool, subtitle: String,
                            showsRoute: Bool) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: slot.symbol)
-                .font(.rounded(15, .bold))
-                // Белое на accentFill — как в строке «Мои места» поиска.
-                .foregroundStyle(isSet ? Theme.onAccentFill : Theme.textSecondary)
-                .frame(width: 36, height: 36)
-                .background(isSet ? AnyShapeStyle(Theme.accentFill)
-                                  : AnyShapeStyle(Theme.stroke), in: Circle())
-            VStack(alignment: .leading, spacing: 2) {
-                Text(slot.name)
-                    .font(.rounded(15, .semibold))
-                    .foregroundStyle(Theme.textPrimary)
-                Text(subtitle)
-                    .font(.rounded(12))
-                    .foregroundStyle(Theme.textSecondary)
-                    .lineLimit(2)
-                    // Внутри Menu многострочная подпись центрировалась.
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 0)
+        HStack(spacing: 8) {
+            RowContent(symbol: slot.symbol, tint: slot.glyphTint(isSet: isSet),
+                       title: slot.name, caption: subtitle)
+                // Внутри Menu многострочная подпись центрировалась.
+                .multilineTextAlignment(.leading)
             if showsRoute {
-                Image(systemName: "arrow.triangle.turn.up.right.circle.fill")
-                    .font(.rounded(24))
-                    .foregroundStyle(Theme.accent)
+                RouteArrowGlyph()
             }
         }
         .frame(minHeight: Theme.controlSize)
         .contentShape(Rectangle())
+        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] + RowMetrics.badge + RowMetrics.gap }
     }
 
     private func learnedPlace(for slot: PlaceSlot) -> FrequentPlaces.Place? {
@@ -216,25 +199,17 @@ struct MyPlacesSheet: View {
                     Button {
                         go(to: place.coordinate, name: place.title)
                     } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: "clock.arrow.circlepath")
-                                .font(.rounded(15, .semibold))
-                                .foregroundStyle(Theme.textSecondary)
-                                .frame(width: 36)
-                            Text(place.title)
-                                .font(.rounded(15, .medium))
-                                .foregroundStyle(Theme.textPrimary)
-                                .lineLimit(2)
-                            Spacer(minLength: 0)
+                        HStack(spacing: 8) {
+                            RowContent(symbol: "clock.arrow.circlepath", title: place.title)
                             if onRoute != nil {
-                                Image(systemName: "arrow.triangle.turn.up.right.circle.fill")
-                                    .font(.rounded(19))
-                                    .foregroundStyle(Theme.accent.opacity(0.75))
+                                RouteArrowGlyph()
                             }
                         }
                         .frame(minHeight: Theme.controlSize)
                         .contentShape(Rectangle())
                     }
+                    .buttonStyle(PressableStyle(.row))
+                    .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] + RowMetrics.badge + RowMetrics.gap }
                     .accessibilityHint(onRoute != nil ? Text("Маршрут сюда") : Text(verbatim: ""))
                 }
                 .onDelete { offsets in
@@ -257,26 +232,17 @@ struct MyPlacesSheet: View {
                 Button {
                     go(to: place.coordinate, name: place.title)
                 } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: Icon.myPlaces)
-                            .font(.rounded(15, .bold))
-                            .foregroundStyle(Theme.warning)
-                            .frame(width: 36, height: 36)
-                            .background(Theme.quietFill, in: Circle())
-                        Text(place.title)
-                            .font(.rounded(15, .semibold))
-                            .foregroundStyle(Theme.textPrimary)
-                            .lineLimit(2)
-                        Spacer(minLength: 0)
+                    HStack(spacing: 8) {
+                        RowContent(symbol: Icon.myPlaces, tint: Theme.warning, title: place.title)
                         if onRoute != nil {
-                            Image(systemName: "arrow.triangle.turn.up.right.circle.fill")
-                                .font(.rounded(24))
-                                .foregroundStyle(Theme.accent)
+                            RouteArrowGlyph()
                         }
                     }
                     .frame(minHeight: Theme.controlSize)
                     .contentShape(Rectangle())
                 }
+                .buttonStyle(PressableStyle(.row))
+                .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] + RowMetrics.badge + RowMetrics.gap }
                 .accessibilityHint(onRoute != nil ? Text("Маршрут сюда") : Text(verbatim: ""))
             }
             .onDelete { offsets in
@@ -293,7 +259,7 @@ struct MyPlacesSheet: View {
                 }
             } label: {
                 Label("Добавить место", systemImage: "plus.circle.fill")
-                    .font(.rounded(15, .semibold))
+                    .font(.rounded(15))
                     .foregroundStyle(Theme.accent)
                     .frame(minHeight: Theme.controlSize)
             }
@@ -364,7 +330,7 @@ struct PlaceAssignMenu<Content: View>: View {
         // забирает касание всей строки, и тап по месту открывал бы меню
         // вместо маршрута.
         .menuStyle(.button)
-        .buttonStyle(.borderless)
+        .buttonStyle(.borderless) // lint:allow строка List
     }
 }
 

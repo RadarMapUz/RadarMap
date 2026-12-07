@@ -67,7 +67,7 @@ extension FinesScreen {
                 Label(String(format: String(localized: "В «Итогах» за период — %@: часть поездок старше сохранённых, их строк здесь нет"),
                              Formatting.money(periodRisk)),
                       systemImage: "internaldrive")
-                    .font(.rounded(15))
+                    .font(.rounded(12))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -102,21 +102,21 @@ extension FinesScreen {
         let outcome = item.pass.fineOutcome
         let expired = outcome == .pending && Date().timeIntervalSince(item.pass.date)
             > Double(AppConfig.fineExpiresDays) * 86400
-        return VStack(spacing: 10) {
+        return VStack(spacing: 12) {
             // Верх — сам проезд, тап открывает его карту.
             Button {
                 selectedPass = PassMapPayload(pass: item.pass, record: item.record)
             } label: {
-                HStack(spacing: 12) {
-                    CameraIcon(kind: item.pass.kind, side: 34)
+                HStack(spacing: RowMetrics.gap) {
+                    CameraIcon(kind: item.pass.kind, side: RowMetrics.badge)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(item.pass.location.isEmpty ? item.pass.kind.displayName
                                                         : item.pass.location)
-                            .font(.rounded(14, .semibold))
+                            .font(.rounded(15, .semibold))
                             .foregroundStyle(Theme.textPrimary)
                             .lineLimit(2)
                         Text(Formatting.dateAndClock(item.pass.date, .dateTime.day().month(.abbreviated)))
-                            .font(.rounded(11))
+                            .font(.rounded(12))
                             .foregroundStyle(Theme.textTertiary)
                             .lineLimit(1)
                     }
@@ -132,7 +132,7 @@ extension FinesScreen {
                             Image(systemName: symbol).font(.rounded(12, .bold))
                         }
                         Text("\(Int(item.pass.speedKmh.rounded())) км/ч")
-                            .font(.rounded(15, .medium))
+                            .font(.rounded(15, .bold).monospacedDigit())
                             // Одной строкой, ужимаясь: «88 km/ / soat» на
                             // узбекском переносилось посреди единицы, а
                             // жёсткая ширина ломала название камеры.
@@ -142,12 +142,12 @@ extension FinesScreen {
                     .foregroundStyle(PassStyle.color(speed: item.pass.speedKmh,
                                                      limit: item.pass.limitKmh))
                     Image(systemName: "chevron.right")
-                        .font(.rounded(11, .semibold))
+                        .font(.rounded(12, .semibold))
                         .foregroundStyle(Theme.textTertiary)
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressableStyle(.row))
 
             Divider().overlay(Theme.stroke)
 
@@ -170,7 +170,7 @@ extension FinesScreen {
                     if expired {
                         Text(String(format: String(localized: "Прошло больше %lld дней — обычно уже не приходит"),
                                     AppConfig.fineExpiresDays))
-                            .font(.rounded(15))
+                            .font(.rounded(12))
                             .foregroundStyle(Theme.textSecondary)
                     }
                 }
@@ -179,61 +179,40 @@ extension FinesScreen {
                         // Сверен с внесённым постановлением: судьбу правит
                         // вкладка «Пришли», иначе штраф и проезд разошлись бы.
                         Label("Постановление внесено — во вкладке «Пришли»", systemImage: Icon.fines)
-                            .font(.rounded(15))
+                            .font(.rounded(12))
                             .foregroundStyle(Theme.textSecondary)
                     } else if outcome == .pending {
-                        Button {
+                        PillButton(title: String(localized: "Пришёл"), systemImage: "envelope.badge",
+                                   fill: true) {
                             entry = FineEntryRequest(pass: item.pass, tripID: item.record.id)
-                        } label: {
-                            outcomeLabel(String(localized: "Пришёл"), symbol: "envelope.badge",
-                                         tint: Theme.warning)
                         }
-                        .buttonStyle(PressableStyle())
                         .accessibilityLabel(Text("Штраф пришёл: внести постановление"))
                         outcomeButton(item, set: .dismissed,
                                       title: String(localized: "Не пришёл"),
-                                      symbol: "checkmark.circle", tint: Theme.success,
+                                      symbol: "checkmark.circle",
                                       hint: String(localized: "Отметить: штраф не пришёл"))
                     } else {
                         outcomeButton(item, set: .pending,
                                       title: String(localized: "Вернуть"),
                                       symbol: "arrow.uturn.backward.circle",
-                                      tint: Theme.textSecondary,
                                       hint: String(localized: "Вернуть штраф в сумму"))
                     }
                 }
             }
         }
-        .statCard(padding: 14, radius: Theme.cornerMedium)
+        .statCard()
         .opacity(outcome == .dismissed ? 0.6 : 1)
     }
 
-    /// Кнопка судьбы штрафа — один стиль на три состояния.
+    /// Кнопка судьбы штрафа: «Не пришёл» и «Вернуть» — тихий облик.
     private func outcomeButton(_ item: FineItem, set outcome: PassedCamera.FineOutcome,
-                               title: String, symbol: String, tint: Color,
+                               title: String, symbol: String,
                                hint: String) -> some View {
-        Button {
+        PillButton(title: title, systemImage: symbol, style: .quiet, fill: true) {
             withMotion(Motion.standard) {
                 env.trip.setFineOutcome(outcome, passID: item.pass.id, tripID: item.record.id)
             }
-        } label: {
-            outcomeLabel(title, symbol: symbol, tint: tint)
         }
-        .buttonStyle(PressableStyle())
         .accessibilityLabel(Text(hint))
-    }
-
-    private func outcomeLabel(_ title: String, symbol: String, tint: Color) -> some View {
-        Label(title, systemImage: symbol)
-            .font(.rounded(15, .semibold))
-            .foregroundStyle(tint)
-            .frame(maxWidth: .infinity)
-            .padding(.horizontal, 11).padding(.vertical, 7)
-            .background(Theme.quietFill, in: Capsule())
-            // Капсула ~34 pt на глаз, мишень — 44: «Пришёл» и «Не пришёл»
-            // стоят рядом, и промах ставит деньгам не ту судьбу.
-            .tapTarget()
-            .lineLimit(1)
-            .minimumScaleFactor(0.8)
     }
 }

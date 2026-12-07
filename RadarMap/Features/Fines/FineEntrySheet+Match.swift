@@ -108,11 +108,11 @@ extension FineEntrySheet {
             VStack(alignment: .leading, spacing: 2) {
                 if let title {
                     Text(title)
-                        .font(.rounded(11, .medium))
+                        .font(.rounded(12, .medium))
                         .foregroundStyle(Theme.textTertiary)
                 }
                 Text(pass.location.isEmpty ? pass.kind.displayName : pass.location)
-                    .font(.rounded(14, .semibold))
+                    .font(.rounded(15, .semibold))
                     .lineLimit(2)
                 Text(Self.caption(pass))
                     .font(.rounded(12))

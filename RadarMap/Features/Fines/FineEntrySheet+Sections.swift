@@ -16,12 +16,12 @@ extension FineEntrySheet {
     var pasteSection: some View {
         Section {
             TextEditor(text: $pasted)
-                .font(.rounded(14))
+                .font(.rounded(15))
                 .frame(minHeight: 96)
                 .overlay(alignment: .topLeading) {
                     if pasted.isEmpty {
                         Text("Вставьте сюда текст СМС или уведомления о штрафе")
-                            .font(.rounded(14))
+                            .font(.rounded(15))
                             .foregroundStyle(Theme.textTertiary)
                             .padding(.top, 8)
                             .padding(.leading, 4)
@@ -56,11 +56,11 @@ extension FineEntrySheet {
         switch note {
         case .notFine:
             Label("Не похоже на уведомление о штрафе — заполните поля вручную", systemImage: "questionmark.circle")
-                .font(.rounded(13))
+                .font(.rounded(12))
                 .foregroundStyle(Theme.warning)
         case .nothing:
             Label("Не распознали ни одного поля — заполните вручную", systemImage: "questionmark.circle")
-                .font(.rounded(13))
+                .font(.rounded(12))
                 .foregroundStyle(Theme.warning)
         case .found(let fields, let unsure):
             VStack(alignment: .leading, spacing: 6) {
@@ -73,7 +73,7 @@ extension FineEntrySheet {
                         .foregroundStyle(Theme.warning)
                 }
             }
-            .font(.rounded(13))
+            .font(.rounded(12))
         }
     }
 
@@ -202,7 +202,7 @@ extension FineEntrySheet {
                         .foregroundStyle(Theme.textTertiary)
                         .tapTarget()
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(.borderless) // lint:allow строка Form: иначе касание забирает вся строка
                 .accessibilityLabel(Text("Убрать дату"))
             }
         } else {
@@ -224,7 +224,7 @@ extension FineEntrySheet {
             if form.unsure.contains(name) {
                 Label("проверьте", systemImage: "exclamationmark.triangle.fill")
                     .labelStyle(.titleAndIcon)
-                    .font(.rounded(11, .semibold))
+                    .font(.rounded(12, .semibold))
                     .foregroundStyle(Theme.warning)
             }
         }

@@ -17,13 +17,13 @@ extension FinesScreen {
 
     func receivedRow(_ item: FineLedger.Received) -> some View {
         let fine = item.fine
-        return VStack(alignment: .leading, spacing: 10) {
+        return VStack(alignment: .leading, spacing: 12) {
             Button {
                 entry = FineEntryRequest(editing: fine)
             } label: {
                 ReceivedFineHeader(fine: fine)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressableStyle(.row))
             .accessibilityHint(Text("Открыть штраф"))
 
             statusLine(item)
@@ -31,26 +31,26 @@ extension FinesScreen {
 
             if !fine.isPaid {
                 HStack(spacing: 8) {
-                    actionButton(String(localized: "Оплатить"), symbol: "creditcard",
-                                 tint: Theme.accent) { pay(fine) }
-                    actionButton(String(localized: "Оплачен"), symbol: "checkmark.circle",
-                                 tint: Theme.success) {
+                    PillButton(title: String(localized: "Оплатить"), systemImage: "creditcard",
+                               fill: true) { pay(fine) }
+                    PillButton(title: String(localized: "Оплачен"), systemImage: "checkmark.circle",
+                               style: .quiet, fill: true) {
                         env.setReceivedFinePaid(fine.id, paid: true)
                     }
                 }
                 if copiedFor == fine.id {
                     Text("Номер постановления скопирован — вставьте его на портале.")
-                        .font(.rounded(15))
+                        .font(.rounded(12))
                         .foregroundStyle(Theme.textSecondary)
                 }
             } else {
-                actionButton(String(localized: "Не оплачен"), symbol: "arrow.uturn.backward.circle",
-                             tint: Theme.textSecondary) {
+                PillButton(title: String(localized: "Не оплачен"), systemImage: "arrow.uturn.backward.circle",
+                           style: .quiet, fill: true) {
                     env.setReceivedFinePaid(fine.id, paid: false)
                 }
             }
         }
-        .statCard(padding: 14, radius: Theme.cornerMedium)
+        .statCard()
     }
 
     /// Срок: льготный, обычный, прошёл, оплачен — и напоминание, если стоит.
@@ -63,32 +63,30 @@ extension FinesScreen {
                 String(format: String(localized: "Льготный срок — до %1$@: ≈ %2$@"),
                        FineFormat.day(until), FineFormat.money($0))
             } ?? String(format: String(localized: "Льготный срок — до %@"), FineFormat.day(until)),
-                        symbol: "clock", tint: Theme.accent, reminder: reminder)
+                        level: .neutral, reminder: reminder)
         case .due(let until):
             statusLabel(item.terms?.dueIsOfficial == true
                         ? String(format: String(localized: "Оплатить до %@"), FineFormat.day(until))
                         : String(format: String(localized: "Оплатить до %@ — ориентир"), FineFormat.day(until)),
-                        symbol: "clock", tint: Theme.warning, reminder: reminder)
+                        level: .attention, reminder: reminder)
         case .overdue(let since):
             statusLabel(String(format: String(localized: "Срок оплаты прошёл %@"), FineFormat.day(since)),
-                        symbol: "exclamationmark.circle", tint: Theme.danger, reminder: nil)
+                        level: .alarm, reminder: nil)
         case .paid:
             statusLabel(item.fine.paidAt.map {
                 String(format: String(localized: "Оплачен %@"), FineFormat.day($0))
-            } ?? String(localized: "Оплачен"), symbol: "checkmark.circle", tint: Theme.success, reminder: nil)
+            } ?? String(localized: "Оплачен"), level: .normal, reminder: nil)
         case .unknown:
             EmptyView()
         }
     }
 
-    private func statusLabel(_ text: String, symbol: String, tint: Color, reminder: Date?) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Label(text, systemImage: symbol)
-                .font(.rounded(12, .medium))
-                .foregroundStyle(tint)
+    private func statusLabel(_ text: String, level: Theme.Level, reminder: Date?) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            StatusTag(title: text, level: level)
             if let reminder {
                 Text(String(format: String(localized: "Напомним %@"), FineFormat.day(reminder)))
-                    .font(.rounded(11))
+                    .font(.rounded(12))
                     .foregroundStyle(Theme.textTertiary)
             }
         }
@@ -100,20 +98,20 @@ extension FinesScreen {
         switch link {
         case .pass(let pass, _):
             Label(passCaption(pass), systemImage: "link")
-                .font(.rounded(15))
+                .font(.rounded(12))
                 .foregroundStyle(Theme.textSecondary)
         case .passGone:
             Label(String(localized: "Сверен с поездкой — её запись уже не хранится"), systemImage: "link")
-                .font(.rounded(15))
+                .font(.rounded(12))
                 .foregroundStyle(Theme.textSecondary)
         case .day(let day):
             Label(String(format: String(localized: "По сводке дня %@: превышение было, запись поездки не хранится"),
                          FineFormat.day(day)), systemImage: "calendar")
-                .font(.rounded(15))
+                .font(.rounded(12))
                 .foregroundStyle(Theme.textSecondary)
         case .none:
             Label(String(localized: "Без поездки в истории"), systemImage: "minus.circle")
-                .font(.rounded(15))
+                .font(.rounded(12))
                 .foregroundStyle(Theme.textSecondary)
         }
     }
@@ -133,51 +131,34 @@ extension FinesScreen {
     /// «Пришёл» отмечен кнопкой, постановление не внесено: предложить внести —
     /// тогда появятся сумма, срок и напоминание.
     func markedRow(_ item: FineLedger.Expected) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             passHeader(item.pass)
-            actionButton(String(localized: "Внести постановление"), symbol: "square.and.pencil",
-                         tint: Theme.accent) {
+            PillButton(title: String(localized: "Внести постановление"), systemImage: "square.and.pencil",
+                       fill: true) {
                 entry = FineEntryRequest(pass: item.pass, tripID: item.tripID)
             }
         }
-        .statCard(padding: 14, radius: Theme.cornerMedium)
+        .statCard()
     }
 
     private func passHeader(_ pass: PassedCamera) -> some View {
-        HStack(spacing: 12) {
-            CameraIcon(kind: pass.kind, side: 34)
+        HStack(spacing: RowMetrics.gap) {
+            CameraIcon(kind: pass.kind, side: RowMetrics.badge)
             VStack(alignment: .leading, spacing: 2) {
                 Text(pass.location.isEmpty ? pass.kind.displayName : pass.location)
-                    .font(.rounded(14, .semibold))
+                    .font(.rounded(15, .semibold))
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(2)
                 Text(FineFormat.moment(pass.date, withTime: true))
-                    .font(.rounded(11))
+                    .font(.rounded(12))
                     .foregroundStyle(Theme.textTertiary)
             }
             Spacer(minLength: 8)
             if let limit = pass.limitKmh { SpeedLimitSign(limit: limit, diameter: 26) }
             Text("\(Int(pass.speedKmh.rounded())) км/ч")
-                .font(.rounded(15, .medium))
+                .font(.rounded(15, .bold).monospacedDigit())
                 .foregroundStyle(PassStyle.color(speed: pass.speedKmh, limit: pass.limitKmh))
         }
-    }
-
-    /// Кнопка строки — один стиль на все действия, мишень 44 pt.
-    private func actionButton(_ title: String, symbol: String, tint: Color,
-                              action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Label(title, systemImage: symbol)
-                .font(.rounded(15, .semibold))
-                .foregroundStyle(tint)
-                .frame(maxWidth: .infinity)
-                .padding(.horizontal, 11).padding(.vertical, 7)
-                .background(Theme.quietFill, in: Capsule())
-                .tapTarget()
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-        }
-        .buttonStyle(PressableStyle())
     }
 }
 
@@ -191,47 +172,29 @@ struct ReceivedFineHeader: View {
     let fine: ReceivedFine
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            // Штраф — тем же значком, что везде в «Итогах» (Icon.fines);
-            // оплаченный — зелёной печатью, неоплаченный — красным.
-            IconBadge(symbol: fine.isPaid ? "checkmark.seal.fill" : Icon.fines,
-                      tint: fine.isPaid ? Theme.success : Theme.danger, size: 30)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(fine.place ?? String(localized: "Место не указано"))
-                    .font(.rounded(14, .semibold))
-                    .foregroundStyle(Theme.textPrimary)
-                    .lineLimit(3)
-                    .fixedSize(horizontal: false, vertical: true)
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    if let at = fine.violationAt {
-                        Text(FineFormat.moment(at, withTime: fine.timeKnown == true))
-                            .font(.rounded(11))
-                            .foregroundStyle(Theme.textTertiary)
-                    }
-                    Spacer(minLength: 0)
-                    Text(fine.amount.map { FineFormat.money($0) } ?? String(localized: "сумма не указана"))
-                        .font(.rounded(fine.amount == nil ? 12 : 15, fine.amount == nil ? .regular : .bold))
-                        .foregroundStyle(fine.amount == nil ? Theme.textTertiary : Theme.textPrimary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                        .layoutPriority(1)
-                }
-                // Номер постановления — своей строкой: рядом с датой
-                // он обрезался до «№ QR 7…», а его сверяют с квитанцией.
-                if let resolution = fine.resolution {
-                    Text(String(format: String(localized: "№ %@"), resolution))
-                        .font(.rounded(11))
-                        .foregroundStyle(Theme.textTertiary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                }
-            }
-            Image(systemName: "chevron.right")
-                .font(.rounded(11, .semibold))
-                .foregroundStyle(Theme.textTertiary)
-                .padding(.top, 2)
+        // Штраф — тем же значком, что везде в «Итогах» (Icon.fines);
+        // оплаченный — зелёной печатью, неоплаченный — красным.
+        RowContent(symbol: fine.isPaid ? "checkmark.seal.fill" : Icon.fines,
+                   tint: fine.isPaid ? Theme.success : Theme.danger,
+                   title: fine.place ?? String(localized: "Место не указано"),
+                   caption: caption,
+                   value: fine.amount.map { FineFormat.money($0) } ?? String(localized: "сумма не указана"),
+                   valueTint: fine.amount == nil ? Theme.textTertiary
+                              : (fine.isPaid ? Theme.textPrimary : Theme.danger),
+                   chevron: true)
+            .contentShape(Rectangle())
+    }
+
+    /// Дата и номер постановления: номер сверяют с квитанцией, он остаётся целым.
+    private var caption: String? {
+        var parts: [String] = []
+        if let at = fine.violationAt {
+            parts.append(FineFormat.moment(at, withTime: fine.timeKnown == true))
         }
-        .contentShape(Rectangle())
+        if let resolution = fine.resolution {
+            parts.append(String(format: String(localized: "№ %@"), resolution))
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }
 
@@ -246,10 +209,10 @@ struct ReceivedFineHeader: View {
     var bare = ReceivedFine(addedAt: Date())
     bare.place = "г. Ташкент, ул. Мукими"
     return VStack(spacing: 12) {
-        ReceivedFineHeader(fine: fine).statCard(padding: 14, radius: Theme.cornerMedium)
-        ReceivedFineHeader(fine: bare).statCard(padding: 14, radius: Theme.cornerMedium)
+        ReceivedFineHeader(fine: fine).statCard()
+        ReceivedFineHeader(fine: bare).statCard()
     }
-    .padding(20)
+    .padding(16)
     .frame(width: 375)
     .background(Theme.background)
 }

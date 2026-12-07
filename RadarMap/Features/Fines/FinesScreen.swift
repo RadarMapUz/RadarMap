@@ -92,7 +92,7 @@ struct FinesScreen: View {
         let receivedCount = ledger.arrivedCount
         NavigationStack {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 12) {
+                LazyVStack(alignment: .leading, spacing: 16) {
                     header(ledger, possibleSum: possibleSum,
                            possibleCount: items.filter(\.pass.countsTowardFines).count)
                         .motionAnimation(Motion.standard, value: tab)
@@ -113,7 +113,8 @@ struct FinesScreen: View {
                     }
                     footnote
                 }
-                .padding(20)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 16)
             }
             .backport.scrollEdgeEffectStyle(.hard, for: .top)
             .background(Theme.background)
@@ -180,13 +181,17 @@ struct FinesScreen: View {
     }
 
     private func possibleHeader(_ ledger: FineLedger, possibleSum: Double, possibleCount: Int) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            GroupTitle(title: windowTitle)
+            possibleCard(ledger, possibleSum: possibleSum, possibleCount: possibleCount)
+        }
+    }
+
+    private func possibleCard(_ ledger: FineLedger, possibleSum: Double, possibleCount: Int) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(windowTitle)
-                    .font(.rounded(15, .semibold))
-                    .foregroundStyle(Theme.textPrimary)
                 Text("Могут прийти")
-                    .font(.rounded(13, .medium))
+                    .font(.rounded(12, .semibold))
                     .foregroundStyle(Theme.textSecondary)
                 Text(possibleSum > 0 ? "≈ " + Formatting.money(possibleSum) : String(localized: "ничего"))
                     .font(.numeral(30, .heavy))
@@ -197,7 +202,7 @@ struct FinesScreen: View {
                      ? String(format: String(localized: "оценка по %@ · не постановления"),
                               ItogiWords.passesDative(possibleCount))
                      : String(localized: "оценка по проездам с достоверным лимитом · не постановления"))
-                    .font(.rounded(15))
+                    .font(.rounded(12))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -221,10 +226,10 @@ struct FinesScreen: View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("К оплате")
-                    .font(.rounded(13, .medium))
+                    .font(.rounded(12, .semibold))
                     .foregroundStyle(Theme.textSecondary)
                 Text(ledger.toPay > 0 ? FineFormat.money(ledger.toPay) : String(localized: "ничего"))
-                    .font(.numeral(28, .heavy))
+                    .font(.numeral(30, .heavy))
                     .foregroundStyle(ledger.toPay > 0 ? Theme.danger : Theme.textPrimary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.55)
@@ -253,16 +258,16 @@ struct FinesScreen: View {
     private func figure(title: String, value: String, caption: String?) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
-                .font(.rounded(12, .medium))
+                .font(.rounded(12))
                 .foregroundStyle(Theme.textTertiary)
             Text(value)
-                .font(.rounded(17, .medium))
+                .font(.rounded(15, .bold).monospacedDigit())
                 .foregroundStyle(Theme.textPrimary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
             if let caption {
                 Text(caption)
-                    .font(.rounded(11))
+                    .font(.rounded(12))
                     .foregroundStyle(Theme.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -281,7 +286,7 @@ struct FinesScreen: View {
         }
         ForEach(ledger.received) { receivedRow($0) }
         if !ledger.marked.isEmpty {
-            SectionHeader(String(localized: "Отмечены «пришёл» без постановления"))
+            GroupTitle(title: String(localized: "Отмечены «пришёл» без постановления"))
             ForEach(ledger.marked) { markedRow($0) }
         }
     }
@@ -293,18 +298,23 @@ struct FinesScreen: View {
     }
 
     private var footnote: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Сроки и льготный срок — ориентир по общим правилам; точные даты и суммы — в постановлении. «Могут прийти» — оценка по ступеням штрафа за проезды с достоверным лимитом, не постановления. Рейтинг от отметок не меняется.")
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Оценка, не постановления. Хранится только на телефоне")
+                .font(.rounded(12))
+                .foregroundStyle(Theme.textTertiary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 4)
             // Штрафы уходят в личный iCloud, когда он включён (CloudKind.fine);
             // госномер — никогда (deviceOnlySettingKeys).
-            Text(env.cloud.isEnabled
-                 ? String(localized: "Штрафы хранятся на телефоне и в вашем iCloud — у разработчика их нет. Номер машины никуда не отправляется.")
-                 : String(localized: "Штрафы хранятся только на телефоне. Номер машины никуда не отправляется."))
+            SettingsExplainer([
+                "Сроки и льготный срок — ориентир по общим правилам; точные даты и суммы — в постановлении.",
+                "«Могут прийти» — оценка по ступеням штрафа за проезды с достоверным лимитом. Рейтинг от отметок не меняется.",
+                env.cloud.isEnabled
+                    ? "Штрафы хранятся на телефоне и в вашем iCloud — у разработчика их нет. Номер машины никуда не отправляется."
+                    : "Штрафы хранятся только на телефоне. Номер машины никуда не отправляется.",
+            ])
+            .statCard()
         }
-        .font(.rounded(11))
-        .foregroundStyle(Theme.textTertiary)
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(.horizontal, 4)
         .padding(.top, 4)
     }
 

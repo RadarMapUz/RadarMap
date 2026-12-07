@@ -120,8 +120,8 @@ struct CameraDetailSheet: View {
                     .foregroundStyle(Theme.accent)
                 Text(String(localized:
                     "Вывод по вашим \(aimPasses) проездам: в эту сторону вы каждый раз сбрасываете скорость, во встречную — нет. Это наблюдение, а не данные реестра: предупреждать о камере мы продолжаем в обе стороны."))
-                    .font(.rounded(12))
-                    .foregroundStyle(Theme.textTertiary)
+                    .font(.rounded(15))
+                    .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .padding(12)
@@ -154,12 +154,12 @@ struct CameraDetailSheet: View {
                         Label(String(format: String(localized: "Подтвердили: %@ водит."),
                                      String(trust.upvotes + 1)),
                               systemImage: "person.2.fill")
-                            .font(.rounded(12, .semibold))
+                            .font(.rounded(12, .medium))
                             .foregroundStyle(Theme.success)
                     } else {
                         Label(String(localized: "Ещё не подтверждена"),
                               systemImage: "questionmark.circle")
-                            .font(.rounded(12, .semibold))
+                            .font(.rounded(12, .medium))
                             .foregroundStyle(Theme.textSecondary)
                     }
                     // Возраст отметки — половина её ценности: тренога — это
@@ -241,7 +241,7 @@ struct CameraDetailSheet: View {
     private var approximateBanner: some View {
         Label("Позиция уточняется: адрес из реестра не удалось привязать к дороге. Предупреждаем о такой камере с запасом.",
               systemImage: "exclamationmark.triangle.fill")
-            .font(.rounded(13))
+            .font(.rounded(15))
             .foregroundStyle(Theme.warning)
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -297,7 +297,7 @@ struct CameraDetailSheet: View {
     @ViewBuilder private var actionsBlock: some View {
         if env.mobile.isMobile(camera), !isNearMark {
             Label("Ответить «Стоит» или «Уже нет» можно рядом с отметкой", systemImage: "location")
-                .font(.rounded(13))
+                .font(.rounded(15))
                 .foregroundStyle(Theme.textSecondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let mine = env.mobile.cancellableReportID(),

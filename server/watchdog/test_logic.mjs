@@ -26,7 +26,7 @@ test("одна неудача — не тревога, две подряд — �
   assert.deepEqual(runs(bad, FAILS_TO_ALERT - 1).messages, []);
   const { messages } = runs(bad, FAILS_TO_ALERT);
   assert.equal(messages.length, 1);
-  assert.match(messages[0], /^🔴 <b>RadarMap: сбой<\/b>\nС \d\d:\d\d\.\n\n• <b>API<\/b> — код 500\n   Водители: не уходят отметки/);
+  assert.match(messages[0], /^🔴 <b>RadarMap: сбой<\/b>\nС 11:00 \(1 мин\)\.\n\n• <b>API<\/b> — код 500\n   Водители: не уходят отметки/);
 });
 
 test("одиночный сбой между удачами не будит и не копится", () => {
@@ -40,7 +40,7 @@ test("лёг весь VPS — одно сообщение про сервер, �
   const { messages } = runs(all("код 522 — Cloudflare не достучался до сервера"), FAILS_TO_ALERT);
   assert.match(messages[0], /\nС 11:00 \(1 мин\)\./, "с первой неудачной минуты, а не с минуты тревоги");
   assert.equal(messages.length, 1);
-  assert.match(messages[0], /^🔴 <b>Сервер RadarMap недоступен<\/b>\nС \d\d:\d\d\. Код 522 — Cloudflare/);
+  assert.match(messages[0], /^🔴 <b>Сервер RadarMap недоступен<\/b>\nС 11:00 \(1 мин\)\. Код 522 — Cloudflare/);
   assert.match(messages[0], /<b>Что сделать:<\/b> проверить VPS и оплату/);
   assert.match(messages[0], /<b>Работает:<\/b> предупреждения о камерах/);
 });

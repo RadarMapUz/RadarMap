@@ -19,11 +19,7 @@ struct NearbyCamerasSheet: View {
         NavigationStack {
             Group {
                 if cameras.isEmpty {
-                    ContentUnavailableView(
-                        "Камеры не найдены",
-                        systemImage: Icon.noCameras,
-                        description: Text("Двигайтесь — приложение подберёт ближайшие камеры вокруг вас.")
-                    )
+                    emptyState
                 } else {
                     List(cameras) { camera in
                         Button { onSelect(camera); dismiss() } label: { row(camera) }
@@ -46,6 +42,27 @@ struct NearbyCamerasSheet: View {
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
+    }
+
+    /// Пусто — по причине. «Двигайтесь» без доступа к геопозиции или до первой
+    /// точки было советом, которому нечего исполнить (аудит 07.12).
+    @ViewBuilder private var emptyState: some View {
+        if !env.location.isAuthorized {
+            ContentUnavailableView {
+                Label("Нет доступа к геопозиции", systemImage: "location.slash")
+            } description: {
+                Text("Без него приложение не знает, какие камеры рядом.")
+            } actions: {
+                PrimaryButton(title: "Разрешить", systemImage: "location.fill") { env.location.takeAccessStep() }
+                    .frame(maxWidth: 260)
+            }
+        } else if env.location.currentCoordinate == nil {
+            ContentUnavailableView("Ищем ваше положение", systemImage: "location",
+                                   description: Text("Камеры появятся, как только телефон увидит спутники."))
+        } else {
+            ContentUnavailableView("Рядом камер нет", systemImage: Icon.noCameras,
+                                   description: Text("Вокруг вас камер не нашлось. Двигайтесь — список обновится сам."))
+        }
     }
 
     /// Расстояние считается один раз на камеру, плоским приближением: для

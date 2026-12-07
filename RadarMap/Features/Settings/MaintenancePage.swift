@@ -183,10 +183,7 @@ struct MaintenancePage: View {
             Toggle("Напоминать", isOn: Binding(
                 get: { env.settings.maintenanceReminders },
                 set: { env.setMaintenanceReminders($0) }))
-            if env.notifications.authorizationStatus == .denied, env.settings.maintenanceReminders {
-                Label("Уведомления выключены в настройках iPhone.", systemImage: "bell.slash")
-                    .foregroundStyle(Theme.warning)
-            }
+            if env.settings.maintenanceReminders { NotificationsOffNote() }
             SettingsExplainer([
                 "Пробег — введённый вами плюс километры поездок после ввода. Поездки до ввода не считаются: они уже на приборке.",
                 "Срок — что наступит раньше: пробег или дата. «Скоро» — за 500 км или 14 дней.",

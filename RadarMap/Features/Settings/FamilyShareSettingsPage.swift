@@ -22,6 +22,9 @@ struct FamilyShareSettingsPage: View {
         let circle = family.circle
         let paused = circle.isPaused(now: Date())
         Form {
+            if !env.config.current.isEtaShareEnabled {
+                Section { ServerPausedNote() }
+            }
             Section {
                 if circle.recipients.isEmpty {
                     Text("Добавьте того, кто ждёт вас дома: по ссылке видно, когда вы будете, — и звонить вам за рулём не придётся.")

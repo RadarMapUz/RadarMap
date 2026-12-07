@@ -43198,6 +43198,214 @@
           }
         }
       }
+    },
+    "Все рядом": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Все рядом"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hammasi yaqinda"
+          }
+        }
+      }
+    },
+    "На маршруте камер нет": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "На маршруте камер нет"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yoʻnalishda kamera yoʻq"
+          }
+        }
+      }
+    },
+    "Камеры вокруг — по кнопке «Все рядом».": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Камеры вокруг — по кнопке «Все рядом»."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atrofdagi kameralar — «Hammasi yaqinda» tugmasida."
+          }
+        }
+      }
+    },
+    "Без него приложение не знает, какие камеры рядом.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Без него приложение не знает, какие камеры рядом."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usiz ilova yaqinda qaysi kameralar borligini bilmaydi."
+          }
+        }
+      }
+    },
+    "Ищем ваше положение": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ищем ваше положение"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Joylashuvingizni qidirmoqdamiz"
+          }
+        }
+      }
+    },
+    "Камеры появятся, как только телефон увидит спутники.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Камеры появятся, как только телефон увидит спутники."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telefon sunʼiy yoʻldoshlarni koʻrishi bilan kameralar paydo boʻladi."
+          }
+        }
+      }
+    },
+    "Рядом камер нет": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Рядом камер нет"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yaqinda kamera yoʻq"
+          }
+        }
+      }
+    },
+    "Вокруг вас камер не нашлось. Двигайтесь — список обновится сам.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вокруг вас камер не нашлось. Двигайтесь — список обновится сам."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atrofingizda kamera topilmadi. Harakatlaning — roʻyxat oʻzi yangilanadi."
+          }
+        }
+      }
+    },
+    "Карта, маршруты и отметки водителей работают.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Карта, маршруты и отметки водителей работают."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xarita, yoʻnalishlar va haydovchilar belgilari ishlaydi."
+          }
+        }
+      }
+    },
+    "Уведомления выключены в настройках iPhone": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Уведомления выключены в настройках iPhone"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bildirishnomalar iPhone sozlamalarida oʻchirilgan"
+          }
+        }
+      }
+    },
+    "Без них этих сообщений не будет. Открыть настройки": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Без них этих сообщений не будет. Открыть настройки"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ularsiz bu xabarlar kelmaydi. Sozlamalarni ochish"
+          }
+        }
+      }
+    },
+    "Временно выключено на сервере — включится само": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Временно выключено на сервере — включится само"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Serverda vaqtincha oʻchirilgan — oʻzi yoqiladi"
+          }
+        }
+      }
+    },
+    "временно выключены на сервере": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "временно выключены на сервере"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "serverda vaqtincha oʻchirilgan"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

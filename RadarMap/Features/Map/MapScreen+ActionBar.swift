@@ -52,11 +52,23 @@ extension MapScreen {
         }
     }
 
+    /// Встроенная база не читается — повтор не поможет (файл тот же), а сервер
+    /// отдаст ту же версию. Поэтому честно: что делать и «Скрыть» — карта,
+    /// маршруты и отметки водителей работают и без базы (аудит 07.12: заглушка
+    /// во весь экран без кнопок была тупиком).
     @ViewBuilder var loadErrorOverlay: some View {
-        if let error = env.loadError {
-            ContentUnavailableView("Не удалось загрузить камеры",
-                                   systemImage: "exclamationmark.triangle",
-                                   description: Text(error))
+        if let error = env.loadError, !loadErrorHidden {
+            ContentUnavailableView {
+                Label("Не удалось загрузить камеры", systemImage: "exclamationmark.triangle")
+            } description: {
+                Text(error + " " + String(localized: "Карта, маршруты и отметки водителей работают."))
+            } actions: {
+                SecondaryButton(title: "Скрыть") {
+                    withMotion { loadErrorHidden = true }
+                }
+                .frame(maxWidth: 220)
+            }
+            .background(Theme.background.opacity(0.94))
         }
     }
 

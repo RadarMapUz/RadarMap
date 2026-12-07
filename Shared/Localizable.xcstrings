@@ -42718,6 +42718,102 @@
           }
         }
       }
+    },
+    "Удалить поездку?": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удалить поездку?"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Safar oʻchirilsinmi?"
+          }
+        }
+      }
+    },
+    "Удалить поездку": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удалить поездку"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Safarni oʻchirish"
+          }
+        }
+      }
+    },
+    "%@. Трек, проезды камер и дневные итоги удалятся без возврата.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@. Трек, проезды камер и дневные итоги удалятся без возврата."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@. Trek, kameralar yonidan oʻtishlar va kunlik yakunlar qaytarib boʻlmaydigan tarzda oʻchadi."
+          }
+        }
+      }
+    },
+    "Манера езды для времени в пути и треноги на ваших дорогах": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Манера езды для времени в пути и треноги на ваших дорогах"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yoʻl vaqti uchun haydash uslubi va yoʻllaringizdagi trenogalar"
+          }
+        }
+      }
+    },
+    "Штрафы хранятся на телефоне и в вашем iCloud — у разработчика их нет. Номер машины никуда не отправляется.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Штрафы хранятся на телефоне и в вашем iCloud — у разработчика их нет. Номер машины никуда не отправляется."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jarimalar telefonda va iCloudʼingizda saqlanadi — dasturchida ular yoʻq. Mashina raqami hech qayerga yuborilmaydi."
+          }
+        }
+      }
+    },
+    "Номер машины хранится только на телефоне. Штрафы — тоже, а при включённом iCloud ещё и в вашем iCloud.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Номер машины хранится только на телефоне. Штрафы — тоже, а при включённом iCloud ещё и в вашем iCloud."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mashina raqami faqat telefonda saqlanadi. Jarimalar ham — iCloud yoqilgan boʻlsa, iCloudʼingizda ham."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

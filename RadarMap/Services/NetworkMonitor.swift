@@ -23,17 +23,21 @@ import os
 @Observable
 final class NetworkMonitor {
     private(set) var isOnline = true   // до первого ответа считаем, что связь есть
-    /// Связь есть, а сервер карты не отвечает (S22): карта — со скачанной
-    /// области, плашка — «сервер карты недоступен». Ставит AppEnvironment по
-    /// сторожу тайлов.
+    /// Связь есть, а наш сервер не отвечает (S22; с 08.12 — общий признак
+    /// ServerHealth: тайлы, корень выпуска, корзины, APIClient): карта — со
+    /// скачанной области, плашка — «сервер недоступен». Ставит AppEnvironment.
     private(set) var isTileServerDown = false
     /// Карта может грузиться из сети: и связь, и сервер карты на месте.
     var isMapOnline: Bool { isOnline && !isTileServerDown }
+    /// Сколько раз сервер вернулся: карта по смене числа заново берёт выпуск и
+    /// перезагружает стиль — без этого она оставалась пустой до пересоздания экрана.
+    private(set) var serverRecoveries = 0
 
     func setTileServerDown(_ down: Bool) {
         guard isTileServerDown != down else { return }
         isTileServerDown = down
-        Log.network.notice("сервер карты: \(down ? "недоступен" : "отвечает", privacy: .public)")
+        if !down { serverRecoveries += 1 }
+        Log.network.notice("сервер: \(down ? "недоступен" : "отвечает", privacy: .public)")
     }
     /// Связь платная или урезанная (сотовая, режим экономии трафика). До
     /// первого ответа — да: предложить скачать сотни мегабайт по мобильной
@@ -55,6 +59,7 @@ final class NetworkMonitor {
             let online = path.status == .satisfied
             let expensive = path.isExpensive || path.isConstrained
             let constrained = path.isConstrained
+            ServerHealth.setPathOnline(online)
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 if self.isExpensive != expensive { self.isExpensive = expensive }

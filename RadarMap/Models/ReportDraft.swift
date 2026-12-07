@@ -303,6 +303,14 @@ nonisolated struct ReportDraft: Equatable {
         phase = .idle
     }
 
+    /// Отзыв на сервере не прошёл — точка висит у всех, и карточка обязана
+    /// вернуть «Отменить», а не врать «убрана» (аудит 08.12.2026). Только
+    /// если с тех пор ничего нового не начато.
+    mutating func undoFailed(_ sent: Sent) {
+        guard case .idle = phase else { return }
+        phase = .sent(sent)
+    }
+
     /// Сколько окна «Отменить» осталось.
     func undoRemaining(now: Date) -> TimeInterval {
         guard let sent else { return 0 }

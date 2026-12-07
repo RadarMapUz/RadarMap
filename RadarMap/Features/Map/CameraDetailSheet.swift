@@ -480,7 +480,11 @@ struct CameraDetailSheet: View {
             }
         case .cancelMark(let id):
             Button("Убрать", role: .destructive) {
-                Task { await env.mobile.cancelReport(id: id) }
+                // Ответ не выбрасываем: сервер не ответил — точка висит у всех,
+                // и водитель должен это услышать (аудит 08.12.2026).
+                Task {
+                    if let why = await env.mobile.cancelReport(id: id) { env.alerts.speak(why.spoken) }
+                }
                 dismiss()
             }
         }

@@ -188,8 +188,12 @@ nonisolated enum SyncPlan {
     /// человек открыл приложение: она меряла мёртвую сеть, а не сервер. Без
     /// этого после трёх таймаутов «связь есть» опрос шёл раз в 320 с (а при
     /// открытом экране — в 1200), и ни чужих треног, ни досылки своей.
-    static func forgiven(_ tracks: [Job: Track], trigger: Trigger) -> [Job: Track] {
-        guard trigger == .online || trigger == .activation else { return tracks }
+    /// Но если наш сервер известно лежит (ServerHealth), паузу не снимаем:
+    /// каждый возврат в приложение и каждая смена сети иначе били в мёртвый
+    /// сервер полным окном (аудит 08.12.2026). Вернулся сервер — AppEnvironment
+    /// даёт `.online`, и пауза снимается тогда.
+    static func forgiven(_ tracks: [Job: Track], trigger: Trigger, serverDown: Bool = false) -> [Job: Track] {
+        guard trigger == .online || trigger == .activation, !serverDown else { return tracks }
         var result = tracks
         for (job, track) in tracks where (job.isDriver || job == .reports) && track.failures > 0 {
             result[job]?.failures = 0

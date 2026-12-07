@@ -109,6 +109,8 @@ struct EngineMapView: UIViewRepresentable {
     var zoomDelta: Double = 0
     /// Без связи внутри скачанного региона — его локальные файлы.
     var offline: OfflineFiles?
+    /// NetworkMonitor.serverRecoveries: смена — сервер вернулся, выпуск тайлов заново.
+    var serverEpoch: Int = 0
     /// Общие POI на новой карте (тумблер «Места»).
     var places: Bool = true
     /// Ориентиры при выключенных «Местах» (машина, Р5): первый ряд основы
@@ -434,6 +436,7 @@ struct EngineMapView: UIViewRepresentable {
         private var modernLoaded = false
         private var preparing = false
         private var attemptedModern = false
+        private var lastServerEpoch: Int?
         private var attemptedLegacy = false
         /// Стиль новой карты не собрался (битый ресурс): до конца жизни экрана
         /// работаем как прежняя карта — со своим индексом, а не пустой.
@@ -1313,6 +1316,21 @@ struct EngineMapView: UIViewRepresentable {
             os_signpost(.begin, log: performanceLog, name: "Map apply")
             defer { os_signpost(.end, log: performanceLog, name: "Map apply") }
             current = model
+            // Сервер вернулся, а выпуска у карты нет: спросить заново. Попытка
+            // была одна на экран, и карта, открытая во время сбоя, оставалась
+            // без дорог до пересоздания экрана (аудит 08.12.2026). С выпуском
+            // ничего не трогаем: тайлы движок перезапросит сам, а новый выпуск
+            // посреди маршрута перезагрузил бы стиль (ревью 08.12).
+            if lastServerEpoch != model.serverEpoch {
+                let first = lastServerEpoch == nil
+                lastServerEpoch = model.serverEpoch
+                if !first, release == nil {
+                    attemptedModern = false
+                    attemptedLegacy = false
+                    Log.network.notice("карта \(model.healthTag ?? "телефон", privacy: .public): сервер вернулся — выпуск тайлов заново")
+                    prepareTiles(model, in: view)
+                }
+            }
             // Смена стиля тумблером — перезагрузка целиком: у основы свои слои.
             if let lastModern, lastModern != model.modernStyle {
                 loadStyle(model, in: view)

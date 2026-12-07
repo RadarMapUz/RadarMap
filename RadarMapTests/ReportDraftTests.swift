@@ -140,6 +140,23 @@ final class ReportDraftTests: XCTestCase {
         XCTAssertEqual(draft.phase, .idle)
     }
 
+    /// Отзыв на сервере не прошёл (сервер лёг) — точка висит у всех, и
+    /// «Отменить» возвращается, а не «убрана».
+    func testFailedServerUndoBringsTheButtonBack() {
+        var draft = ReportDraft()
+        _ = draft.tap(touch(), refusal: nil, showsChoice: false)
+        draft.finished(delivered: true, serverID: 42, queued: false, now: t0)
+        let sent = draft.sent!
+        draft.undone()
+        XCTAssertEqual(draft.phase, .idle)
+        draft.undoFailed(sent)
+        XCTAssertEqual(draft.sent, sent)
+        _ = draft.tap(touch(), refusal: nil, showsChoice: false)
+        let busy = draft.phase
+        draft.undoFailed(sent)
+        XCTAssertEqual(draft.phase, busy, "новая отметка уже начата — старую не возвращаем")
+    }
+
     /// Без сети: отметка в очереди — «Отменить» снимает её оттуда по времени
     /// касания.
     func testQueuedReportCanBeUndone() {

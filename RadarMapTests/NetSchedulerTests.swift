@@ -218,6 +218,12 @@ final class NetSchedulerTests: XCTestCase {
         XCTAssertEqual(forgiven[.reports]?.failures, 0)
         XCTAssertEqual(SyncPlan.plan(s, tracks: forgiven, trigger: .online).jobs, [.mobile, .reports])
         XCTAssertEqual(SyncPlan.forgiven(failed, trigger: .activation)[.mobile]?.failures, 0)
+        // Наш сервер известно лежит: возврат в приложение и смена сети паузу
+        // не снимают — иначе каждый раз полное окно в мёртвый сервер.
+        XCTAssertEqual(SyncPlan.forgiven(failed, trigger: .activation, serverDown: true)[.mobile]?.failures,
+                       failed[.mobile]?.failures)
+        XCTAssertEqual(SyncPlan.forgiven(failed, trigger: .online, serverDown: true)[.reports]?.failures,
+                       failed[.reports]?.failures)
     }
 
     func testTimerTickForgivesNothing() {

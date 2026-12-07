@@ -35,6 +35,14 @@ final class RemoteSyncRejectTests: XCTestCase {
                        .network)
         let decoding = DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "x"))
         XCTAssertEqual(RemoteSyncService.failure(for: decoding), .server)
+        // Сеть у телефона есть, а сервер не соединяется — «сервер не ответил», не «ошибка сети».
+        ServerHealth.setPathOnline(true)
+        XCTAssertEqual(RemoteSyncService.failure(for: APIClient.Failure.transport(URLError(.cannotConnectToHost))),
+                       .server)
+        ServerHealth.setPathOnline(false)
+        XCTAssertEqual(RemoteSyncService.failure(for: APIClient.Failure.transport(URLError(.cannotConnectToHost))),
+                       .network)
+        ServerHealth.setPathOnline(true)
         for failure in [RemoteSyncService.Failure.network, .server, .signature, .rejected, .storage] {
             XCTAssertFalse(failure.message.isEmpty)
             XCTAssertFalse(failure.message.contains("RadarMap."), "без технического мусора")

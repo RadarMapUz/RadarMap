@@ -125,6 +125,8 @@ final class EtaShareTests: XCTestCase {
     /// Сбой сервера — не повод ни отдать мёртвую ссылку, ни запомнить «не умеет».
     func testServerErrorIsUnknown() {
         XCTAssertNil(EtaShare.linkSupport(status: 502, contentType: "text/plain"))
+        XCTAssertNil(EtaShare.linkSupport(status: 522, contentType: "text/html; charset=UTF-8"),
+                     "страница ошибки Cloudflare — не страница ссылки")
     }
 
     func testProbeTokenHasValidShape() {

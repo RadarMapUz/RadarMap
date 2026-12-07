@@ -222,6 +222,7 @@ struct CarPlayEngineLayer: View {
             zoomCommand: model.zoomCommand,
             zoomDelta: model.zoomDelta,
             offline: offlineFiles,
+            serverEpoch: env.network.serverRecoveries,
             places: false,
             // Ориентиры (мечеть, больница, торговый центр) — экран машины и
             // плитка, по решению (Р5); приборке — нет.

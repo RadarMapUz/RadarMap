@@ -76,6 +76,8 @@ final class RoadNetworkService {
     /// Битые или отсутствующие на сервере — не долбим по кругу до нового индекса.
     @ObservationIgnored private var broken: Set<String> = []
     @ObservationIgnored private var downloading: Set<String> = []
+    /// Тайлы, которые не пришли по сети: до какого времени не просить и пауза.
+    @ObservationIgnored private var retryAfter: [String: (until: Date, delay: TimeInterval)] = [:]
     /// Очередь закачки: что ещё не отдано соединениям. Порядок значимый —
     /// ближние кольца и важные наборы впереди (см. coverageKeys).
     @ObservationIgnored private var queue: [String] = []
@@ -276,6 +278,7 @@ final class RoadNetworkService {
             // Хэши могли смениться — всё загруженное перечитается и переверится.
             loaded.removeAll()
             broken.removeAll()
+            retryAfter.removeAll()
             snapshotKeys.removeAll()
             country = nil
             countryAsked = false
@@ -354,8 +357,9 @@ final class RoadNetworkService {
         // своей Task немедленно: в центре Ташкента это до девяноста девяти
         // одновременных запросов и 13,86 МБ — сотовый канал делится на всех,
         // и первый нужный тайл приезжал последним.
+        let now = Date()
         queue = ordered.filter { !isLoaded($0) && !broken.contains($0)
-                                 && !downloading.contains($0) }
+                                 && !downloading.contains($0) && !isCoolingDown($0, at: now) }
         pending = queue.count + downloading.count
         pump(index: index)
 
@@ -381,7 +385,8 @@ final class RoadNetworkService {
         while downloading.count < Self.maxInFlight, !queue.isEmpty {
             let key = queue.removeFirst()
             guard !isLoaded(key), !broken.contains(key),
-                  !downloading.contains(key), let expected = index.tiles[key]
+                  !downloading.contains(key), !isCoolingDown(key, at: Date()),
+                  let expected = index.tiles[key]
             else { continue }
             downloading.insert(key)
             Task { await load(key: key, expected: expected) }
@@ -452,10 +457,17 @@ final class RoadNetworkService {
         // ровно та дорога между городами, ради которой заведён NetworkMonitor.
         // Диск при этом читается как читался — кэш работает и без сети.
         guard connectivity?.isOnline ?? true else { return }
+        // Сервер известно лежит — не стучимся, пауза как у отказа.
+        guard !ServerHealth.isDown else {
+            coolDown(key)
+            return
+        }
         // Сбой сети APIClient уже записал сам.
         guard let data = try? await api.getData(
             "roads/" + RoadTiles.fileName(key: key, version: indexVersion)) else {
-            // Одиночная ошибка — не приговор: попробуем при следующем ensureCoverage.
+            // Одиночная ошибка — не приговор, но и не повод просить снова на
+            // следующем фиксе: пауза с удвоением.
+            coolDown(key)
             return
         }
         let directory = self.directory
@@ -641,7 +653,25 @@ final class RoadNetworkService {
     /// Тайл уже разобран и лежит в памяти.
     private func isLoaded(_ key: String) -> Bool { loaded[key] != nil }
 
+    /// Сервер вернулся — паузы отказов больше не нужны.
+    func serverRecovered() {
+        retryAfter.removeAll()
+        lastEnsureAt = nil
+    }
+
+    private func isCoolingDown(_ key: String, at now: Date) -> Bool {
+        guard let entry = retryAfter[key] else { return false }
+        return entry.until > now
+    }
+
+    private func coolDown(_ key: String) {
+        let previous = retryAfter[key]?.delay ?? 0
+        let delay = min(max(previous * 2, AppConfig.roadTileRetryMinSeconds), AppConfig.roadTileRetryMaxSeconds)
+        retryAfter[key] = (Date().addingTimeInterval(delay), delay)
+    }
+
     private func finish(key: String, lines: [RoadLine]) {
+        retryAfter[key] = nil
         loaded[key] = lines
         // Состав окрестности изменился — следующий тик обязан пройти гейт,
         // иначе новый тайл ждал бы километра пути.

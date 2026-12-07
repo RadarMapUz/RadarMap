@@ -67,8 +67,8 @@ extension FinesScreen {
                 Label(String(format: String(localized: "В «Итогах» за период — %@: часть поездок старше сохранённых, их строк здесь нет"),
                              Formatting.money(periodRisk)),
                       systemImage: "internaldrive")
-                    .font(.rounded(11))
-                    .foregroundStyle(Theme.textTertiary)
+                    .font(.rounded(15))
+                    .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             ForEach(items) { possibleRow($0) }
@@ -159,7 +159,7 @@ extension FinesScreen {
                             Image(systemName: symbol).font(.rounded(12, .bold))
                         }
                         Text("\(Int(item.pass.speedKmh.rounded())) км/ч")
-                            .font(.rounded(15, .bold))
+                            .font(.rounded(15, .medium))
                             // Одной строкой, ужимаясь: «88 km/ / soat» на
                             // узбекском переносилось посреди единицы, а
                             // жёсткая ширина ломала название камеры.
@@ -197,8 +197,8 @@ extension FinesScreen {
                     if expired {
                         Text(String(format: String(localized: "Прошло больше %lld дней — обычно уже не приходит"),
                                     AppConfig.fineExpiresDays))
-                            .font(.rounded(10))
-                            .foregroundStyle(Theme.textTertiary)
+                            .font(.rounded(15))
+                            .foregroundStyle(Theme.textSecondary)
                     }
                 }
                 HStack(spacing: 8) {
@@ -206,7 +206,7 @@ extension FinesScreen {
                         // Сверен с внесённым постановлением: судьбу правит
                         // вкладка «Пришли», иначе штраф и проезд разошлись бы.
                         Label("Постановление внесено — во вкладке «Пришли»", systemImage: Icon.fines)
-                            .font(.rounded(13, .medium))
+                            .font(.rounded(15))
                             .foregroundStyle(Theme.textSecondary)
                     } else if outcome == .pending {
                         Button {

@@ -486,8 +486,12 @@ final class AppSettings {
     /// голоса, а не «по умолчанию»: выбранное человеком не теряется.
     @ObservationIgnored var onMutedChanged: (() -> Void)?
 
-    func setMuted(_ muted: Bool) {
+    /// `untilTripEnd` — «Без звука» из окна оповещения: звук вернётся в конце
+    /// поездки (TripMute). Любой другой вызов — ручной выбор, насовсем.
+    func setMuted(_ muted: Bool, untilTripEnd: Bool = false) {
         defer { onMutedChanged?() }
+        let event: TripMute.Event = muted ? (untilTripEnd ? .muteFromAlert : .muteByHand) : .unmuteByHand
+        muteEndsWithTrip = TripMute.next(pending: muteEndsWithTrip, isMuted: isMuted, on: event).pending
         if muted {
             if voiceMode != .off { store.set(voiceMode.rawValue, forKey: Keys.voiceBeforeMute) }
             soundEnabled = false
@@ -497,6 +501,25 @@ final class AppSettings {
             voiceMode = store.string(forKey: Keys.voiceBeforeMute).flatMap(VoiceMode.init(rawValue:)) ?? .smart
         }
     }
+    /// Звук выключен из окна оповещения и ждёт конца поездки. Только на этом
+    /// телефоне: в iCloud не уходит — поездка у каждого телефона своя.
+    private var muteEndsWithTrip: Bool {
+        get { store.bool(forKey: Keys.muteEndsWithTrip) }
+        set { store.set(newValue, forKey: Keys.muteEndsWithTrip) }
+    }
+
+    /// Поездка началась или кончилась: вернуть звук, выключенный «до конца
+    /// поездки». true — звук вернули.
+    @discardableResult
+    func tripStateChangedForMute(active: Bool) -> Bool {
+        let outcome = TripMute.next(pending: muteEndsWithTrip, isMuted: isMuted,
+                                    on: active ? .tripStarted : .tripEnded)
+        muteEndsWithTrip = outcome.pending
+        guard outcome.restore else { return false }
+        setMuted(false)
+        return true
+    }
+
     var alertRadius: CLLocationDistance { didSet { store.set(alertRadius, forKey: Keys.radius) } }
     var filter: CameraFilter { didSet { store.set(filter.rawValue, forKey: Keys.filter) } }
     /// Режим старта поездки (заменил тумблер «Автостарт», см. миграцию в init).
@@ -887,6 +910,7 @@ final class AppSettings {
         static let drive3DPitchBefore = "drive3DPitchBefore"
         static let drive3DPitchTouched = "drive3DPitchTouched"
         static let voiceBeforeMute = "voiceBeforeMute"
+        static let muteEndsWithTrip = "muteEndsWithTrip"
         static let mapZoomButtons = "mapZoomButtons"
         static let cursorStyle = "cursorStyle"
         static let alertMode = "alertMode"

@@ -139,10 +139,13 @@ struct MapScreen: View {
                 // Следование за GPS: единственный подписчик locationTick.
                 LocationFollowDriver(map: map)
                 // Камера на подходе — плитки «Ещё» и лист «Слои» уходят: лист
-                // лежит над предупреждением и закрыл бы его панель.
+                // лежит над предупреждением и закрыл бы его панель. В поездке
+                // уходят и остальные листы: окно оповещения — оверлей экрана,
+                // и открытый лист лёг бы поверх него (аудит 07.12).
                 CameraAlertWatch {
                     send(.cameraAlert)
                     showLayers = false
+                    if env.location.isTripActive { closeSheetsForLink() }
                 }
             }
         }

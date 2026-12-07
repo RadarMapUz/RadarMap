@@ -180,10 +180,10 @@ struct ApproachAlertView: View {
         let muted = env.settings.isMuted
         return Button {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            env.settings.setMuted(!muted)
+            env.settings.setMuted(!muted, untilTripEnd: true)
             if !muted { env.alerts.hush() }
         } label: {
-            Label(muted ? "Включить звук" : "Без звука",
+            Label(muted ? "Включить звук" : (env.location.isTripActive ? "Без звука до конца поездки" : "Без звука"),
                   systemImage: muted ? "speaker.wave.2.fill" : "speaker.slash.fill")
                 .font(.dense(15, .semibold))
                 .foregroundStyle(Theme.textPrimary)
@@ -467,15 +467,15 @@ struct ApproachAlertView: View {
 
     /// «Без звука» во всю оставшуюся ширину: голос и сигнал обрываются сразу
     /// (AlertPlayer.hush), вибрация и само окно остаются — камера не исчезает,
-    /// она молчит, как и у кнопки звука на карте.
+    /// она молчит. В отличие от кнопки звука на карте — до конца поездки (TripMute).
     private var muteButton: some View {
         let muted = env.settings.isMuted
         return Button {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            env.settings.setMuted(!muted)
+            env.settings.setMuted(!muted, untilTripEnd: true)
             if !muted { env.alerts.hush() }
         } label: {
-            Label(muted ? "Включить звук" : "Без звука",
+            Label(muted ? "Включить звук" : (env.location.isTripActive ? "Без звука до конца поездки" : "Без звука"),
                   systemImage: muted ? "speaker.wave.2.fill" : "speaker.slash.fill")
                 .font(.dense(17, .semibold))
                 .foregroundStyle(Theme.textPrimary)

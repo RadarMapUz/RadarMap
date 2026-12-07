@@ -395,7 +395,7 @@ struct RatingRing: View {
         _shown = State(initialValue: !animated)
     }
 
-    private var color: Color { Theme.score(rating) }
+    private var color: Color { Theme.scoreMark(rating) }
 
     var body: some View {
         ZStack {

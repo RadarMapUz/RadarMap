@@ -25,6 +25,10 @@ extension PassVerdict {
 
     var tint: Color { self == .unknown ? Theme.textTertiary : Theme.role(level) }
 
+    /// `tint` для формы — точка легенды, метка на карте, ячейка недели: «на грани»
+    /// днём светлым янтарём (`Theme.warningMark`). Текст и глифы — `tint`.
+    var mark: Color { self == .edge ? Theme.warningMark : tint }
+
     /// Глиф — второй носитель состояния (Theme.symbol): круг — «на грани»,
     /// треугольник — штраф, у нормы — галочка в строках, где её ждут.
     var symbol: String {
@@ -72,7 +76,7 @@ struct ItogiVerdictLegend: View {
     var body: some View {
         HStack(spacing: 14) {
             ForEach(states, id: \.self) { state in
-                ItogiLegendDot(color: state.tint, title: state.word)
+                ItogiLegendDot(color: state.mark, title: state.word)
             }
             Spacer(minLength: 0)
         }

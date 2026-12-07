@@ -405,7 +405,7 @@ struct RatingDetailSheet: View {
                 path.append(.trip(id))
             }
             HStack(spacing: 14) {
-                ItogiLegendDot(color: Theme.score(rating), title: String(localized: "удержано"))
+                ItogiLegendDot(color: Theme.scoreMark(rating), title: String(localized: "удержано"))
                 ItogiLegendDot(color: Theme.danger, title: String(localized: "снято поездками"))
                 Spacer(minLength: 0)
             }
@@ -428,7 +428,7 @@ struct RatingDetailSheet: View {
             SectionHeader(String(localized: "Шкала"))
             ForEach(ItogiRating.Level.allCases.reversed(), id: \.self) { level in
                 HStack(spacing: 10) {
-                    Circle().fill(Theme.score(level.range.lowerBound)).frame(width: 10, height: 10)
+                    Circle().fill(Theme.scoreMark(level.range.lowerBound)).frame(width: 10, height: 10)
                     Text(verbatim: "\(level.range.lowerBound)–\(level.range.upperBound)")
                         .font(.rounded(15, .bold).monospacedDigit())
                         .foregroundStyle(Theme.textPrimary)
@@ -509,7 +509,7 @@ struct RatingDetailSheet: View {
                         y: .value("Рейтинг", week.rating ?? 0),
                         width: .fixed(20))
                     // Цвет колонки = цвет балла в списках; заливка плоская.
-                    .foregroundStyle(Theme.score(week.rating ?? 0))
+                    .foregroundStyle(Theme.scoreMark(week.rating ?? 0))
                     .opacity(week.id == filled.last?.id ? 1 : 0.65)
                     .cornerRadius(4)
                     .annotation(position: .top, spacing: 3) {
@@ -621,7 +621,7 @@ private struct ContributionBar: View {
 
     private var segments: [Segment] {
         var result = [Segment(id: nil, points: Double(rating),
-                              color: TripHistorySection.scoreColor(rating))]
+                              color: Theme.scoreMark(rating))]
         let losses = items.filter { $0.points >= 0.05 }
         for (index, item) in losses.prefix(Self.visibleLosses).enumerated() {
             result.append(Segment(id: item.id, points: item.points,

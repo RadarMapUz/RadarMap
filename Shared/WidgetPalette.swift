@@ -29,6 +29,9 @@ nonisolated enum WidgetPalette {
     static let danger = Pair(light: 0xC62828, dark: 0xFF7A70)
     static let success = Pair(light: 0x177A41, dark: 0x4CC27A)
     static let warning = Pair(light: 0x9A5800, dark: 0xFFB020)
+    /// Theme.warningMark — «внимание» формой (кольцо, полоса, точка, столбик): дневной
+    /// `warning` подобран под текст и заливкой выглядит коричневым. Ночью тот же.
+    static let warningMark = Pair(light: 0xB97A00, dark: 0xFFB020)
     /// Theme.weatherCold — погода-холод (гололёд, снег, мороз): не синий
     /// интерфейса и не красный камеры.
     static let weatherCold = Pair(light: 0x0B7285, dark: 0x5ED1EA)

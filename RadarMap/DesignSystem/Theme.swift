@@ -112,6 +112,9 @@ enum Theme {
     static let onAction = Color(uiColor: onActionUIColor)
     /// Внимание: приближение к камере, превышение в допуске, «на грани».
     static let warning = adaptive(WidgetPalette.warning)
+    /// «Внимание» формой, не текстом: кольцо, полоса, точка легенды, столбик.
+    /// Графике нужно 3:1, а не 4,5:1 — днём светлее `warning`, ночью равен ему.
+    static let warningMark = adaptive(WidgetPalette.warningMark)
     /// Опасность: штрафуемое превышение, камера вплотную, ошибка.
     /// nonisolated — читается кольцом камеры в MapPalette (nonisolated).
     nonisolated static let danger  = Color(uiColor: dangerUIColor)
@@ -289,6 +292,11 @@ enum Theme {
         case 1:  return warning
         default: return danger
         }
+    }
+
+    /// `score` для формы — кольца, полосы, точки, столбика. Пороги те же.
+    static func scoreMark(_ value: Int) -> Color {
+        DrivingScore.tier(for: value) == 1 ? warningMark : score(value)
     }
 
     // MARK: - Статистика

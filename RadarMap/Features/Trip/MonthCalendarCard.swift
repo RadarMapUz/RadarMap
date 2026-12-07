@@ -103,7 +103,7 @@ struct MonthCalendarCard: View {
                         // а разница между «чисто» и «штраф» — весь смысл сетки.
                         if state.verdict == .over {
                             Circle()
-                                .fill(PassVerdict.over.tint)
+                                .fill(PassVerdict.over.mark)
                                 .frame(width: 4, height: 4)
                                 .padding(.bottom, 3)
                         }

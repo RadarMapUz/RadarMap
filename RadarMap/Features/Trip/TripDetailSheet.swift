@@ -511,13 +511,13 @@ struct TripDetailContent: View {
 
     @ViewBuilder private func legendKeys(_ tally: PassVerdict.Tally) -> some View {
         if tally.clean > 0 {
-            legendDot(PassVerdict.clean.tint, String(format: String(localized: "в лимите: %lld"), tally.clean))
+            legendDot(PassVerdict.clean.mark, String(format: String(localized: "в лимите: %lld"), tally.clean))
         }
         if tally.edge > 0 {
-            legendDot(PassVerdict.edge.tint, String(format: String(localized: "на грани: %lld"), tally.edge))
+            legendDot(PassVerdict.edge.mark, String(format: String(localized: "на грани: %lld"), tally.edge))
         }
         if tally.over > 0 {
-            legendDot(PassVerdict.over.tint, String(format: String(localized: "превышений: %lld"), tally.over))
+            legendDot(PassVerdict.over.mark, String(format: String(localized: "превышений: %lld"), tally.over))
         }
         if tally.unknown > 0 {
             legendDot(Theme.textTertiary, String(format: String(localized: "лимит неизвестен: %lld"), tally.unknown))

@@ -105,9 +105,9 @@ extension TripStatsSheet {
             MapPicture.Dot(coordinate: $0.coordinate, diameter: cleanSize,
                            fill: PeriodMapSheet.tint($0), ringWidth: 1.2)
         } + edge.map {
-            MapPicture.Dot(coordinate: $0.coordinate, diameter: 11, fill: PassVerdict.edge.tint, ringWidth: 1.6)
+            MapPicture.Dot(coordinate: $0.coordinate, diameter: 11, fill: PassVerdict.edge.mark, ringWidth: 1.6)
         } + over.map {
-            MapPicture.Dot(coordinate: $0.coordinate, diameter: 13, fill: PassVerdict.over.tint, ringWidth: 2)
+            MapPicture.Dot(coordinate: $0.coordinate, diameter: 13, fill: PassVerdict.over.mark, ringWidth: 2)
         }
     }
 
@@ -212,7 +212,7 @@ extension TripStatsSheet {
         // с «Без штрафа» в списке читались про разное.
         ForEach([PassVerdict.clean, .edge, .over, .unknown], id: \.self) { state in
             if markers.contains(where: { $0.verdict == state }) {
-                ItogiLegendDot(color: state.tint, title: state.word)
+                ItogiLegendDot(color: state.mark, title: state.word)
             }
         }
     }

@@ -756,3 +756,85 @@ class TrafficTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)
+
+
+class LoadCheckTests(unittest.TestCase):
+    """Нагрузка и ошибки по журналу radarmap_timing (check_load)."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir)
+        self.log = os.path.join(self.dir, "radarmap_timing.log")
+        self.history = os.path.join(self.dir, "status.db")
+
+    def write(self, lines):
+        with open(self.log, "w") as f:
+            f.write("\n".join(lines) + "\n")
+
+    def line(self, group, status=200, total=0.05, upstream="-", ago=60, probe=0):
+        return "%.3f %s %d %.3f %s %d" % (NOW - ago, group, status, total, upstream, probe)
+
+    def check(self, now=NOW):
+        return st.check_load(st.Context(now=now, fetcher=None, root=self.dir, history_db=self.history,
+                                        timing_log=self.log))
+
+    def test_without_the_log_there_is_no_verdict(self):
+        self.assertEqual(self.check()["state"], st.IDLE)
+
+    def test_quiet_healthy_traffic_is_ok_with_lines_per_group(self):
+        self.write([self.line("api", upstream="0.040") for _ in range(30)] + [self.line("tiles")] * 5)
+        report = self.check()
+        self.assertEqual(report["state"], st.OK)
+        self.assertIn("ошибок нет", report["summary"])
+        self.assertTrue(any(d.startswith("API: 30 запр.") and "p95 40 мс" in d for d in report["details"]))
+
+    def test_server_errors_over_five_percent_are_bad(self):
+        self.write([self.line("api", upstream="0.04") for _ in range(40)]
+                   + [self.line("api", status=502, upstream="0.01") for _ in range(4)])
+        report = self.check()
+        self.assertEqual(report["state"], st.BAD)
+        self.assertIn("API: ошибок 9", report["summary"])
+
+    def test_one_error_in_little_traffic_does_not_alarm(self):
+        self.write([self.line("osrm", upstream="0.1") for _ in range(10)] + [self.line("osrm", status=500)])
+        self.assertEqual(self.check()["state"], st.OK)
+
+    def test_tile_cancels_are_not_errors_but_api_timeouts_are(self):
+        self.write([self.line("tiles", status=499) for _ in range(30)] + [self.line("tiles")] * 30)
+        self.assertEqual(self.check()["state"], st.OK, "отмена тайла при сдвиге карты — не сбой")
+        self.write([self.line("api", status=499, upstream="-") for _ in range(5)] + [self.line("api")] * 30)
+        self.assertEqual(self.check()["state"], st.BAD)
+
+    def test_slow_routing_service_warns_then_breaks(self):
+        self.write([self.line("osrm", upstream="3.5") for _ in range(25)])
+        self.assertEqual(self.check()["state"], st.WARN)
+        self.write([self.line("osrm", upstream="9.0") for _ in range(25)])
+        report = self.check()
+        self.assertEqual(report["state"], st.BAD)
+        self.assertIn("Маршруты: отвечает 9000 мс", report["summary"])
+
+    def test_slow_static_download_is_the_phone_not_the_server(self):
+        self.write([self.line("data", total=40.0) for _ in range(30)])
+        self.assertEqual(self.check()["state"], st.OK)
+
+    def test_probes_and_old_lines_are_ignored(self):
+        self.write([self.line("api", status=500, probe=1) for _ in range(30)]
+                   + [self.line("api", status=500, ago=3600) for _ in range(30)])
+        report = self.check()
+        self.assertEqual(report["state"], st.OK)
+        self.assertIn("запросов не было", report["summary"])
+
+    def test_history_stores_only_new_requests_per_run(self):
+        self.write([self.line("api", upstream="0.05", ago=100) for _ in range(3)])
+        self.check()
+        self.check(now=NOW + 300)
+        conn = sqlite3.connect(self.history)
+        rows = conn.execute("SELECT at, grp, n FROM load ORDER BY at").fetchall()
+        conn.close()
+        self.assertEqual(rows[0][1:], ("api", 3))
+        self.assertEqual(rows[1][1:], ("", 0), "второй прогон — новых нет, строка-метка времени")
+
+    def test_upstream_with_several_tries_is_summed(self):
+        self.write(["%.3f osrm 200 0.300 0.100, 0.150 0" % (NOW - 10)])
+        (at, group, status, total, upstream), = st.read_timing(self.log, NOW - 60)
+        self.assertAlmostEqual(upstream, 0.25)

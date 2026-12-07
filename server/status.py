@@ -61,6 +61,10 @@ CACHE_FULL_EVERY = 6 * 3600
 REPORTS_DB = os.environ.get("RADARMAP_REPORTS_DB", ROOT + "/api/reports.db")
 ROADS_LOG = os.environ.get("RADARMAP_ROADS_LOG", "/var/log/radarmap-roads.log")
 NGINX_LOG = os.environ.get("RADARMAP_NGINX_LOG", "/var/log/nginx/access.log")
+# Свой журнал nginx (log_format radarmap_timing): время, группа адреса, код,
+# время ответа, время сервиса, проверка ли это. Ни IP, ни пути — токены ссылок
+# прибытия в журнал не попадают.
+TIMING_LOG = os.environ.get("RADARMAP_TIMING_LOG", "/var/log/nginx/radarmap_timing.log")
 
 # Тот же ключ, что в AppConfig.otaPublicKeyB64. Если он разъедется с
 # приложением, пульт покраснит всё подписанное — и это правильно: телефоны в
@@ -119,6 +123,11 @@ LIMITS = {
     "http429_warn_pct": 1,
     "queue_warn_share": 0.5,
     "capacity_log_tail": 8 * 1024 * 1024,
+    # Нагрузка: вывод — по последним 30 минутам, а не по пяти: сейчас это
+    # десятки запросов, и один сбой из пяти был бы «20 % ошибок».
+    "load_window_s": 1800, "load_log_tail": 4 * 1024 * 1024,
+    "load_min_requests": 20, "load_min_failures": 3,
+    "load_fail_warn_pct": 1, "load_fail_bad_pct": 5,
 }
 
 
@@ -289,7 +298,7 @@ def days(value):
 class Context:
     def __init__(self, now=None, fetcher=fetch, verify=verify_ed25519,
                  reports_db=REPORTS_DB, root=ROOT, roads_log=ROADS_LOG,
-                 history_db=None, proc="/proc", nginx_log=NGINX_LOG):
+                 history_db=None, proc="/proc", nginx_log=NGINX_LOG, timing_log=TIMING_LOG):
         self.now = now or time.time()
         self.fetch = fetcher
         self.verify = verify
@@ -299,6 +308,7 @@ class Context:
         self.history_db = history_db
         self.proc = proc
         self.nginx_log = nginx_log
+        self.timing_log = timing_log
         self.route_ms = None
         # Опубликованные версии, как их считает телефон (api.DATA_VERSION_KEYS).
         # Заполняют проверки по ходу; check_delivery сравнивает с телефонами.
@@ -1195,9 +1205,135 @@ def check_capacity(ctx):
     return result("capacity", "Запас мощности", state, summary, meaning, details)
 
 
+# Группы журнала нагрузки (map $uri $radarmap_group в nginx-radarmap.conf):
+# название, что значит сбой для водителя и пороги задержки СЕРВИСА в мс
+# (предупредить, сломано). Задержка — только у групп за прокси: у файлов и
+# тайлов время ответа — это скорость телефона, а не сервера.
+LOAD_GROUPS = {
+    "api": ("API", "не уходят отметки «Радар!», пробки и отзывы", 1000, 5000),
+    # Телефон ждёт маршрут AppConfig.osrmTimeoutSeconds = 12 с.
+    "osrm": ("Маршруты", "маршрут строится только через Apple или не строится", 3000, 8000),
+    "tiles": ("Тайлы карты", "у участков карты нет дорог", None, None),
+    "data": ("Файлы данных", "не доходят база камер, лимиты, пульт", None, None),
+    "traffic": ("Пробки", "пробок на карте нет", None, None),
+}
+PROXIED = {"api", "osrm"}
+
+
+def read_timing(path, since, tail=None):
+    """Строки журнала нагрузки после since: (время, группа, код, ответ с, сервис с).
+
+    None — журнала нет (nginx его ещё не пишет). Проверки пульта и сторожа
+    (поле probe = 1) не считаются: это не телефоны.
+    """
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            f.seek(max(0, f.tell() - (tail or LIMITS["load_log_tail"])))
+            text = f.read().decode("utf-8", "replace")
+    except OSError:
+        return None
+    out = []
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) < 6 or parts[-1] == "1":
+            continue
+        try:
+            at, status, total = float(parts[0]), int(parts[2]), float(parts[3])
+        except ValueError:
+            continue
+        if at <= since:
+            continue
+        # Несколько апстримов дают «0.010, 0.012»; «-» — ответ без апстрима.
+        upstream = None
+        for value in parts[4:-1]:
+            try:
+                upstream = (upstream or 0.0) + float(value.strip(","))
+            except ValueError:
+                pass
+        out.append((at, parts[1], status, total, upstream))
+    return out
+
+
+def percentile(values, share):
+    if not values:
+        return None
+    ordered = sorted(values)
+    return ordered[min(len(ordered) - 1, max(0, int(round(share * len(ordered) + 0.5)) - 1))]
+
+
+def load_stats(samples):
+    """Группа → (запросов, сбоев, p95 сервиса мс или None)."""
+    stats = {}
+    for _at, group, status, _total, upstream in samples:
+        n, failed, times = stats.get(group, (0, 0, []))
+        # 499 — телефон не дождался. У тайлов это обычная отмена при сдвиге
+        # карты, у прокси — таймаут сервиса.
+        bad = status >= 500 or (status == 499 and group in PROXIED)
+        if upstream is not None and group in PROXIED:
+            times.append(upstream)
+        stats[group] = (n + 1, failed + bad, times)
+    return {g: (n, f, None if not t else int(round(percentile(t, 0.95) * 1000))) for g, (n, f, t) in stats.items()}
+
+
+def load_verdict(stats):
+    """(состояние, строки по группам, худшая беда или None)."""
+    state, lines, worst_problem = OK, [], None
+    for group, (title, _meaning, warn_ms, bad_ms) in LOAD_GROUPS.items():
+        n, failed, p95 = stats.get(group, (0, 0, None))
+        if not n:
+            continue
+        share = 100.0 * failed / n
+        here, problem = OK, None
+        if n >= LIMITS["load_min_requests"] and failed >= LIMITS["load_min_failures"]:
+            if share >= LIMITS["load_fail_bad_pct"]:
+                here, problem = BAD, "%s: ошибок %.0f %%" % (title, share)
+            elif share >= LIMITS["load_fail_warn_pct"]:
+                here, problem = WARN, "%s: ошибок %.1f %%" % (title, share)
+        if p95 is not None and bad_ms and p95 >= bad_ms:
+            here, problem = BAD, "%s: отвечает %d мс (p95)" % (title, p95)
+        elif p95 is not None and warn_ms and p95 >= warn_ms and here == OK:
+            here, problem = WARN, "%s: отвечает %d мс (p95)" % (title, p95)
+        line = "%s: %d запр. · ошибок %d" % (title, n, failed)
+        if p95 is not None:
+            line += " · сервис p95 %d мс" % p95
+        lines.append(line)
+        if RANK[here] > RANK[state]:
+            state, worst_problem = here, problem
+    return state, lines, worst_problem
+
+
+def check_load(ctx):
+    meaning = "Сервер отвечает ошибками или медленно — у водителей это видно как пустая карта, нет маршрута или пробок."
+    window = LIMITS["load_window_s"]
+    samples = read_timing(ctx.timing_log, ctx.now - window)
+    if samples is None:
+        return result("load", "Нагрузка и ошибки", IDLE, "nginx ещё не пишет журнал нагрузки", meaning)
+    if ctx.history_db:
+        conn = sqlite3.connect(ctx.history_db, timeout=10)
+        try:
+            conn.execute("CREATE TABLE IF NOT EXISTS load(at INTEGER NOT NULL, grp TEXT NOT NULL, "
+                         "n INTEGER, failed INTEGER, p95_ms INTEGER)")
+            conn.execute("CREATE INDEX IF NOT EXISTS load_at ON load(at)")
+            last = conn.execute("SELECT MAX(at) FROM load").fetchone()[0]
+            since = max(last if last is not None else 0, ctx.now - 300)
+            fresh = load_stats([s for s in samples if s[0] > since])
+            with conn:
+                conn.executemany("INSERT INTO load VALUES (?, ?, ?, ?, ?)",
+                                 [(int(ctx.now), g, n, f, p) for g, (n, f, p) in fresh.items()] or
+                                 [(int(ctx.now), "", 0, 0, None)])
+                conn.execute("DELETE FROM load WHERE at < ?", (ctx.now - 30 * DAY,))
+        finally:
+            conn.close()
+    state, lines, problem = load_verdict(load_stats(samples))
+    total = sum(1 for _ in samples)
+    summary = problem or ("за 30 мин %d запр., ошибок нет" % total if total else "за 30 мин запросов не было")
+    return result("load", "Нагрузка и ошибки", state, summary, meaning, lines)
+
+
 CHECKS = (check_api, check_cameras, check_registry, check_limits, check_roads, check_mvt, check_omt, check_overrides,
           check_hotspots, check_weather_alerts, check_weather_today, check_config, check_osrm, check_traffic,
-          check_crowd, check_backup, check_disk, check_cert, check_delivery, check_capacity)
+          check_crowd, check_backup, check_disk, check_cert, check_delivery, check_capacity, check_load)
 
 
 def run_all(ctx):

@@ -49,8 +49,8 @@ extension CarPlaySceneDelegate {
         guard beginPush("куда") else { return }
         // Заголовок совпадает с кнопкой, которой сюда пришли: тап «Маршрут»,
         // открывший экран «Куда», читался как промах.
-        let grid = CPGridTemplate(title: env.route.isActive ? String(localized: "Маршрут")
-                                                            : String(localized: "Куда"),
+        let grid = CPGridTemplate(title: CarPlaySearchEntry.destinationsTitle(routeActive: env.route.isActive,
+                                                                              routeMenuInPanel: guidance.hasOptionsPanel),
                                   gridButtons: destinationButtons())
         interfaceController?.pushTemplate(grid, animated: true) { [weak self] _, error in
             Task { @MainActor [weak self] in self?.endPush() }
@@ -243,6 +243,9 @@ extension CarPlaySceneDelegate {
             guard let self else { return }
             defer { self.actionsInFlight.remove(key) }
             let found = await search.nearest(kind)
+            guard interfaceController?.topTemplate === origin else {
+                return Log.carplay.notice("\(kind.title, privacy: .public): экран сменился, пока искали — ответ не показываю")
+            }
             guard !found.isEmpty else {
                 return showAlert(title: String(format: String(localized: "%@ рядом не нашлось"), kind.title),
                                  message: String(localized: "Без сети ищу только по своей карте."))
@@ -257,9 +260,6 @@ extension CarPlaySceneDelegate {
                     completion()
                 }
                 return item
-            }
-            guard interfaceController?.topTemplate === origin else {
-                return Log.carplay.notice("\(kind.title, privacy: .public): экран сменился, пока искали — список не ставлю")
             }
             guard beginPush("ближайшие") else { return }
             let list = CPListTemplate(title: kind.title, sections: [CPListSection(items: items)])

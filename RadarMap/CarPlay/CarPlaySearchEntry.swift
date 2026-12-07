@@ -52,6 +52,13 @@ nonisolated enum CarPlaySearchEntry {
         return BarLayout(leading: [.trip(active: screen.tripActive), .sound], trailing: [search])
     }
 
+    /// Подпись лупы и заголовок сетки. «Маршрут» — только пока в сетке есть
+    /// меню маршрута (отмена, обзор, камеры); с панелью «…» сетка — одни
+    /// цели, и «Маршрут» вёл бы снимать маршрут в тупик (ревью 08.12).
+    static func destinationsTitle(routeActive: Bool, routeMenuInPanel: Bool) -> String {
+        routeActive && !routeMenuInPanel ? String(localized: "Маршрут") : String(localized: "Куда")
+    }
+
     /// Открыть «Куда» из осмотра — сначала закрыть осмотр: шаблон поверх его
     /// анимации CarPlay мог бы отклонить.
     enum Open: Equatable, Sendable { case now, afterClosingPanning }

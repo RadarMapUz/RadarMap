@@ -268,6 +268,8 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         afterPanning = nil
         pushStartedAt = nil
         movingList = nil
+        endConfirmAskedAt = nil
+        lastNavigation = (false, false)
         search.cancelAll()
         assignSearch?.cancelAll()
         assignSearch = nil

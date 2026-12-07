@@ -581,4 +581,16 @@ final class DriveCameraTests: XCTestCase {
         XCTAssertFalse(DriveCamera.biasResets(wasTrip: true, isTrip: false, wasRoute: true, isRoute: false),
                        "конец — не начало: поправку не трогаем")
     }
+
+    func testZoomStepsFromTheEffectiveValueInTheApproachWindow() {
+        // «−» в окне не копится, «+» с отрицательной поправки виден сразу.
+        XCTAssertEqual(DriveCamera.steppedBias(-2, zoomIn: true, inApproach: true, limit: 3), 1)
+        XCTAssertEqual(DriveCamera.steppedBias(0, zoomIn: false, inApproach: true, limit: 3), 0)
+        XCTAssertEqual(DriveCamera.steppedBias(-2, zoomIn: false, inApproach: true, limit: 3), 0)
+        XCTAssertEqual(DriveCamera.steppedBias(3, zoomIn: true, inApproach: true, limit: 3), 3)
+        XCTAssertEqual(DriveCamera.steppedBias(1, zoomIn: false, inApproach: true, limit: 3), 1, "«+» водителя «−» в окне не снимает")
+        // Вне окна — как раньше, в пределах.
+        XCTAssertEqual(DriveCamera.steppedBias(-2, zoomIn: true, inApproach: false, limit: 3), -1)
+        XCTAssertEqual(DriveCamera.steppedBias(-3, zoomIn: false, inApproach: false, limit: 3), -3)
+    }
 }

@@ -146,6 +146,13 @@ final class CarPlaySearchEntryTests: XCTestCase {
         XCTAssertFalse(tiles.contains(.cameras))
     }
 
+    func testSearchIsCalledRouteOnlyWhileTheGridHoldsTheRouteMenu() {
+        XCTAssertEqual(E.destinationsTitle(routeActive: true, routeMenuInPanel: false),
+                       String(localized: "Маршрут"))
+        XCTAssertEqual(E.destinationsTitle(routeActive: true, routeMenuInPanel: true), String(localized: "Куда"))
+        XCTAssertEqual(E.destinationsTitle(routeActive: false, routeMenuInPanel: false), String(localized: "Куда"))
+    }
+
     func testWithoutPanelTheGridKeepsTheOnlyWayToCancel() {
         // До iOS 27 и без сессии панели нет: отмена маршрута — только здесь.
         let tiles = E.grid(routeActive: true, routeMenuInPanel: false, slots: 2, stops: 0, recents: 0, limit: 8)

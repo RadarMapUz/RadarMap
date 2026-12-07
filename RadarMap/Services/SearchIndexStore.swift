@@ -24,7 +24,10 @@ final class SearchIndexStore {
         // Индекс и файлы клетки — мегабайты, а нужны только пока ищут: на
         // предупреждении о памяти отдаём (план 2.20), следующий поиск соберёт
         // заново. Открытый экран поиска держит свою клетку сам.
-        MemoryPressure.onWarning(self) { $0.cached = nil }
+        MemoryPressure.onWarning(self) { store in
+            store.cached = nil
+            store.loading = nil
+        }
     }
 
     /// Файлы клетки: на них и индекс, и быстрый поиск, пока индекс строится.

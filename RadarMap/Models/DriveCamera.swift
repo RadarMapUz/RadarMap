@@ -247,6 +247,17 @@ nonisolated enum DriveCamera {
         return d < window ? 0 : bias
     }
 
+    /// Шаг поправки по «+ / −». В окне подъезда шагаем от действующего
+    /// значения: «−» там не копится (иначе после развилки карта прыгала на
+    /// два уровня мельче), а «+» с отрицательной поправки виден с первого
+    /// нажатия (ревью 08.12).
+    static func steppedBias(_ bias: Double, zoomIn: Bool, inApproach: Bool, limit: Double) -> Double {
+        if inApproach {
+            return zoomIn ? min(limit, max(bias, 0) + 1) : max(bias, 0)
+        }
+        return min(limit, max(-limit, bias + (zoomIn ? 1 : -1)))
+    }
+
     /// Поправку «+ / −» снимаем, когда начинается новое: поездка или маршрут.
     /// До 08.12 она жила до конца подключения — «−», нажатый вчера на трассе,
     /// мельчил сегодняшний город.

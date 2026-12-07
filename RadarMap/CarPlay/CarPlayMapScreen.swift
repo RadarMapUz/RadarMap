@@ -49,6 +49,9 @@ final class CarPlayMapModel {
     /// Сумма всех сдвигов панорамы (точки экрана) — карта берёт разницу.
     var panTotal = CGSize.zero
     var zoomBias = 0.0
+    /// Кадр сейчас в окне подъезда к развилке (DriveCamera.effectiveBias):
+    /// там «−» не действует. Пишет вид карты на каждом кадре; не наблюдается.
+    @ObservationIgnored var inApproachWindow = false
     /// Сглаживание камеры поездки (DriveCamera): кадр подходит к цели плавно.
     /// Шаг делает вид карты на каждом своём пересчёте — состояние не
     /// наблюдаемое, перерисовку оно не вызывает.
@@ -137,8 +140,8 @@ final class CarPlayMapModel {
     /// сдвигается его уровень), на свободной карте — сам вид.
     func zoom(in zoomIn: Bool) {
         if browse.following {
-            zoomBias = min(AppConfig.carPlayZoomBiasLimit,
-                           max(-AppConfig.carPlayZoomBiasLimit, zoomBias + (zoomIn ? 1 : -1)))
+            zoomBias = DriveCamera.steppedBias(zoomBias, zoomIn: zoomIn, inApproach: inApproachWindow,
+                                               limit: AppConfig.carPlayZoomBiasLimit)
         } else {
             zoomDelta = zoomIn ? 1 : -1
             zoomCommand &+= 1

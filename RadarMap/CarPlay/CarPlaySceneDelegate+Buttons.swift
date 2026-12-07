@@ -39,6 +39,7 @@ extension CarPlaySceneDelegate {
                 Log.carplay.notice("поправка зума снята: началась поездка или маршрут")
                 model.zoomBias = 0
             }
+            if lastNavigation.trip != tripActive { endConfirmAskedAt = nil }
             lastNavigation = (tripActive, routeActive)
 
             // Осмотр по правилам CarPlay: система своей кнопки выхода не даёт
@@ -192,6 +193,8 @@ extension CarPlaySceneDelegate {
             // Камера на экране: вопрос — после неё (bannersFreed), не окном поверх.
             if banners.showingKind == .camera {
                 Log.carplay.notice("стоп на ходу: вопрос отложен до конца камеры")
+                // Ответ на касание — коротко голосом: баннер камеры висит весь подъезд.
+                if endConfirmAskedAt == nil { env.alerts.speak(String(localized: "Спрошу после камеры")) }
                 endConfirmAskedAt = Date()
                 return
             }
@@ -241,8 +244,8 @@ extension CarPlaySceneDelegate {
     /// посреди поездки.
     func destinationsButton(routeActive: Bool) -> CPBarButton {
         barButton(symbol: "magnifyingglass",
-                  title: routeActive ? String(localized: "Маршрут")
-                                     : String(localized: "Куда")) { [weak self] _ in
+                  title: CarPlaySearchEntry.destinationsTitle(routeActive: routeActive,
+                                                              routeMenuInPanel: guidance.hasOptionsPanel)) { [weak self] _ in
             self?.openDestinations()
         }
     }

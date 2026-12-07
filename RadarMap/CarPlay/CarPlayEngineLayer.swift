@@ -164,6 +164,8 @@ struct CarPlayEngineLayer: View {
             ? DriveCamera.effectiveBias(model.zoomBias, speedKmh: inputs.speedKmh,
                                         maneuverDistance: inputs.maneuverDistance)
             : model.zoomBias
+        model.inApproachWindow = model.isFollowing
+            && DriveCamera.effectiveBias(-1, speedKmh: inputs.speedKmh, maneuverDistance: inputs.maneuverDistance) == 0
         let cue = CarPlayCameraCue.current(env.location)
         let ribbon = drive3D.map { Drive3D.ribbon(surface: $0) } ?? false
         #if DEBUG

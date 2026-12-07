@@ -305,6 +305,22 @@
         }
       }
     },
+    "Спрошу после камеры": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Спрошу после камеры"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kameradan keyin so‘rayman"
+          }
+        }
+      }
+    },
     "Стоянка, прогрев, ворота — не пробка": {
       "localizations": {
         "ru": {

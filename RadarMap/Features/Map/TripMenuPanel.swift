@@ -129,7 +129,6 @@ struct TripMenuPanel: View {
         case .back:          return ("chevron.backward", Text("Назад"))
         case .stopSharing:   return ("person.crop.circle.badge.xmark", Text("Не делиться"))
         case .goingHome:     return ("house.fill", Text("Еду домой"))
-        case .mapPanel:      return ("square.3.layers.3d", Text("Карта"))
         case .stats:         return ("chart.bar.fill", Text("Итоги"))
         case .addCamera:     return (Icon.ownCamera, Text("Добавить камеру"))
         case .settings:      return ("gearshape.fill", Text("Настройки"))

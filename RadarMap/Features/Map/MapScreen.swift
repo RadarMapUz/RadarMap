@@ -20,6 +20,8 @@ struct MapScreen: View {
     @State var showLongTrip = false
     /// «Мои места» из нижнего бара: Дом, Работа, недавние — маршрут в один тап.
     @State var showMyPlaces = false
+    /// Лист «Слои» (этап 155): своя кнопка в колонке вместо плитки «Карта» в «…».
+    @State var showLayers = false
     /// Экранная модель своей схемы. Живёт всегда, а считается только когда
     /// схема действительно на экране: пустая модель не стоит ничего.
     /// Поля вида (отступы панелей и якорь машины) — их читает наша карта.
@@ -136,8 +138,12 @@ struct MapScreen: View {
 
                 // Следование за GPS: единственный подписчик locationTick.
                 LocationFollowDriver(map: map)
-                // Камера на подходе — плитки «Ещё» уходят (экран — предупреждению).
-                CameraAlertWatch { send(.cameraAlert) }
+                // Камера на подходе — плитки «Ещё» и лист «Слои» уходят: лист
+                // лежит над предупреждением и закрыл бы его панель.
+                CameraAlertWatch {
+                    send(.cameraAlert)
+                    showLayers = false
+                }
             }
         }
         // Меню на карте — над всеми панелями, но под предупреждением о
@@ -267,6 +273,19 @@ struct MapScreen: View {
         .sheet(isPresented: $showLongTrip) {
             LongTripSheet(onFocus: { map.focus(on: $0) },
                           onPick: { venue in addStop(venue.point, name: venue.title) })
+        }
+        .sheet(isPresented: $showLayers) {
+            MapLayersSheet(traffic: setting(\.trafficShown),
+                           places: setting(\.mapPlaces),
+                           houses: setting(\.mapHouses),
+                           threeD: Binding(get: { env.settings.map3D },
+                                           set: { on in
+                                               env.settings.map3D = on
+                                               map.prefers3D = on
+                                           }),
+                           drive3D: setting(\.drive3D),
+                           zoomButtons: setting(\.mapZoomButtons),
+                           onOverview: routeOverviewAction)
         }
         .sheet(isPresented: $showMyPlaces) {
             // Те же два пути, что у поиска: с геопозицией — маршрут, без неё —

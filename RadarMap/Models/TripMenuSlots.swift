@@ -22,9 +22,10 @@ nonisolated enum TripMenuSlots {
     /// Место плитки — по порядку на экране, слева направо, сверху вниз.
     enum Slot: Int, CaseIterable, Sendable {
         case search, myPlaces, along
-        case cameras, share, map
+        // Шестое место — «Итоги»: слои с этапа 155 — своя кнопка в колонке.
+        case cameras, share, stats
         // Третий ряд — только на стоянке.
-        case stats, addCamera, settings
+        case addCamera, settings
     }
 
     /// Что делает плитка сейчас.
@@ -48,8 +49,6 @@ nonisolated enum TripMenuSlots {
         case back
         /// Без маршрута — «Еду домой» близким (22.1).
         case goingHome
-        /// Слои, пробки, объёмный вид, весь маршрут.
-        case mapPanel
         case stats
         case addCamera
         case settings
@@ -89,7 +88,7 @@ nonisolated enum TripMenuSlots {
     }
 
     static func tiles(_ situation: Situation) -> [Tile] {
-        let slots = Slot.allCases.filter { situation.parked || $0.rawValue < Slot.stats.rawValue }
+        let slots = Slot.allCases.filter { situation.parked || $0.rawValue < Slot.addCamera.rawValue }
         // «Настройки» уже первой плиткой — второй в третьем ряду не нужно.
         return slots.filter { !(situation.searchOnScreen && $0 == .settings) }.map { tile($0, situation) }
     }
@@ -110,7 +109,6 @@ nonisolated enum TripMenuSlots {
             if s.hasRoute { return Tile(slot: slot, action: .shareArrival, enabled: s.canShareArrival) }
             return Tile(slot: slot, action: s.offersGoingHome ? .goingHome : .shareArrival,
                         enabled: s.offersGoingHome)
-        case .map:       return Tile(slot: slot, action: .mapPanel, enabled: true)
         case .stats:     return Tile(slot: slot, action: .stats, enabled: true)
         case .addCamera: return Tile(slot: slot, action: .addCamera, enabled: true)
         case .settings:  return Tile(slot: slot, action: .settings, enabled: true)

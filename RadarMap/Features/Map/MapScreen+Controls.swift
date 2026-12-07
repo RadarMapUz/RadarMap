@@ -46,6 +46,7 @@ extension MapScreen {
         let extras = TripScreenLayout.columnExtras(
             slots: columnSlots, fixed: AppConfig.mapColumnFixedButtons,
             candidates: (map.isRotated ? [(.compass, 1)] : []) + trafficScoreCandidate)
+        layersButton
         tripMenu
         orientationControl
         if extras.contains(.compass) {
@@ -65,11 +66,7 @@ extension MapScreen {
     /// в колонке живёт то, чем управляют на ходу (plan_app_ui.md, У6).
     var tripMenu: some View {
         MapMoreButton(isOpen: popover == .tripMenu) { send(.toggle(.tripMenu)) }
-            .onDisappear {
-                // Ушла кнопка — уходят и плитки, и панель «Карта» у неё.
-                send(.dismissed(.tripMenu))
-                send(.dismissed(.layers))
-            }
+            .onDisappear { send(.dismissed(.tripMenu)) }
             .transition(.scale.combined(with: .opacity))
     }
 
@@ -90,9 +87,8 @@ extension MapScreen {
                 + trafficScoreCandidate
                 + (env.route.isActive ? [(.overview, 1)] : [])
                 + (env.settings.mapZoomButtons ? [(.zoom, 2)] : []))
-        // «…» — первой в колонке, на месте прежних «Слоёв» и там же, где в
-        // поездке (этап 45): те же плитки «Ещё», на стоянке 3 × 3; слои
-        // карты — плитка «Карта», панель встаёт у этого же круга.
+        // «Слои» — первой (этап 155), «…» — под ней; так же в поездке.
+        layersButton
         tripMenu
         // Вид карты, как у навигаторов: 2D/3D, «моё местоположение»
         // (1-й тап — к машине, 2-й — по ходу движения), компас — только
@@ -119,6 +115,14 @@ extension MapScreen {
         // Жёлтой кнопки «Радар здесь» здесь БОЛЬШЕ НЕТ: в поездке их было
         // две с разным поведением, осталась та, что в панели поездки
         // (отправка одним тапом с последующим уточнением).
+    }
+
+    /// «Слои» — лист снизу; меню «…», если открыто, закрывается.
+    var layersButton: some View {
+        MapLayersButton(isOpen: showLayers) {
+            send(.sheetOpened)
+            showLayers = true
+        }
     }
 
     /// Балл пробок города (33H, как «9» у Яндекса): только при включённых

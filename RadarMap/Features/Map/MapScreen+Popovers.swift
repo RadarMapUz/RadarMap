@@ -36,7 +36,7 @@ extension MapScreen {
     /// Листы открываются кнопками, которые меню и так закрывает ловушкой;
     /// остаются диплинки (виджет, уведомление) и ключи запуска.
     var isSheetShown: Bool {
-        map.selectedCamera != nil || map.showNearbySheet || map.showSearch || map.showSettings
+        map.selectedCamera != nil || map.showNearbySheet || map.showSearch || map.showSettings || showLayers
             || map.showStats || showRouteCameras || showAlongRoute || showLongTrip || showMyPlaces || showsWhatsNew
             || showFines || tripEndDetail != nil || etaSharePayload != nil || lateSharePayload != nil
     }
@@ -94,26 +94,6 @@ extension MapScreen {
     private func popoverCard(_ card: MapPopover, at rect: CGRect) -> some View {
         let gap = AppConfig.mapPopoverGap
         switch card {
-        case .layers:
-            MapLayersPanel(traffic: setting(\.trafficShown),
-                           places: setting(\.mapPlaces),
-                           houses: setting(\.mapHouses),
-                           sidewalks: setting(\.mapSidewalks),
-                           threeD: Binding(get: { env.settings.map3D },
-                                           set: { on in
-                                               env.settings.map3D = on
-                                               map.prefers3D = on
-                                           }),
-                           drive3D: setting(\.drive3D),
-                           zoomButtons: setting(\.mapZoomButtons),
-                           onOverview: routeOverviewAction,
-                           maxPanelHeight: columnSlots.map {
-                               CGFloat($0) * AppConfig.mapColumnSlotHeight - AppConfig.mapColumnSpacing
-                           } ?? .infinity,
-                           onClose: { send(.dismissed(.layers)) })
-                .alignmentGuide(.leading) { $0.width - (rect.minX - gap) }
-                .alignmentGuide(.top) { _ in -rect.minY }
-                .transition(.scale(scale: 0.86, anchor: .topTrailing).combined(with: .opacity))
         case .quickToggles:
             // Пустая стопка (бывает в навигации без плашек) — меню с её
             // верха, а не на зазор ниже пустоты.
@@ -135,22 +115,14 @@ extension MapScreen {
         }
     }
 
-    /// «Весь маршрут» в панели «Карта» — пока маршрут есть.
+    /// «Весь маршрут» в листе «Слои» — пока маршрут есть.
     var routeOverviewAction: (() -> Void)? {
         guard let polyline = env.route.polyline else { return nil }
-        return {
-            send(.dismissed(.layers))
-            map.showRouteOverview(rect: polyline.boundingMapRect)
-        }
+        return { map.showRouteOverview(rect: polyline.boundingMapRect) }
     }
 
     /// Плитка выбрана: меню уходит, открывается то, что она обещала.
     func performMenu(_ action: TripMenuSlots.Action) {
-        // «Карта» — панель слоёв у того же круга «…» вместо плиток.
-        if action == .mapPanel {
-            send(.toggle(.layers))
-            return
-        }
         send(.dismissed(.tripMenu))
         switch action {
         case .search:        map.showSearch = true
@@ -167,7 +139,7 @@ extension MapScreen {
         case .stats:         map.showStats = true
         case .addCamera:     startAddingPoint()
         case .settings:      map.showSettings = true
-        case .mapPanel, .shareChoice, .back: break   // решает сама панель
+        case .shareChoice, .back: break   // решает сама панель
         }
     }
 }

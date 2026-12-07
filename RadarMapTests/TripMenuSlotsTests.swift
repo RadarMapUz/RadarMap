@@ -21,7 +21,7 @@ final class TripMenuSlotsTests: XCTestCase {
                           Slots.Situation(offersGoingHome: true)]
         for situation in situations {
             XCTAssertEqual(Slots.tiles(situation).map(\.slot),
-                           [.search, .myPlaces, .along, .cameras, .share, .map], "\(situation)")
+                           [.search, .myPlaces, .along, .cameras, .share, .stats], "\(situation)")
         }
     }
 
@@ -29,9 +29,9 @@ final class TripMenuSlotsTests: XCTestCase {
     func testParkedAddsThirdRowBelow() {
         let moving = Slots.tiles(Slots.Situation(hasRoute: true))
         let parked = Slots.tiles(Slots.Situation(hasRoute: true, parked: true))
-        XCTAssertEqual(parked.count, 9)
+        XCTAssertEqual(parked.count, 8)
         XCTAssertEqual(Array(parked.prefix(6)), moving)
-        XCTAssertEqual(parked.suffix(3).map(\.action), [.stats, .addCamera, .settings])
+        XCTAssertEqual(parked.suffix(2).map(\.action), [.addCamera, .settings])
     }
 
     /// Поиск уже в доке — первая плитка «Настройки», и в третьем ряду их нет.
@@ -44,7 +44,7 @@ final class TripMenuSlotsTests: XCTestCase {
         XCTAssertFalse(idle.contains { $0.action == .search })
 
         let moving = Slots.tiles(Slots.Situation(searchOnScreen: true))
-        XCTAssertEqual(moving.map(\.slot), [.search, .myPlaces, .along, .cameras, .share, .map])
+        XCTAssertEqual(moving.map(\.slot), [.search, .myPlaces, .along, .cameras, .share, .stats])
         XCTAssertEqual(moving.first?.action, .settings)
 
         // В поездке дока нет — поиск остаётся на своём месте.

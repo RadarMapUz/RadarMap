@@ -62,8 +62,7 @@ struct TripLiveBar: View {
         // Сплошная панель, как у кластера скорости и чипа камеры: под ней
         // живая карта, и материал заставлял систему заново размывать её на
         // каждом кадре всю поездку (аудит 11.10).
-        .liftedBackground(Theme.surface, in: shape)
-        .overlay(shape.stroke(Theme.stroke, lineWidth: 1))
+        .mapSurface(shape)
         .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 
@@ -156,7 +155,7 @@ struct TripLiveBar: View {
                     .contentShape(Rectangle())
                     .padding(.vertical, -15)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressableStyle())
             .accessibilityHint(Text("Камеры на маршруте"))
         }
         .frame(maxWidth: .infinity)
@@ -273,7 +272,7 @@ struct TripLiveBar: View {
                 // Капсула ~34 pt — мишень растёт до 44, рисунок нет.
                 .tapTarget()
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressableStyle())
             .accessibilityLabel(Text("Камеры на маршруте"))
             .accessibilityValue(Text(Formatting.distance(route.nextCameraDistance)))
         }

@@ -519,11 +519,10 @@ struct HintChip: View {
 
     var body: some View {
         Text(text)
-            .font(.dense(12, .semibold))
+            .font(.dense(15, .semibold))
             .foregroundStyle(tint)
-            .padding(.horizontal, 14).padding(.vertical, 8)
-            .liftedBackground(Theme.surface, in: Capsule())
-            .overlay(Capsule().stroke(Theme.stroke, lineWidth: 1))
+            .padding(.vertical, 6)
+            .mapChip()
             .transition(.move(edge: .top).combined(with: .opacity))
     }
 }

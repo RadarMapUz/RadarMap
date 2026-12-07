@@ -22,7 +22,7 @@ struct FamilyLiveChip: View {
                     .foregroundStyle(Theme.accent)
                     .accessibilityHidden(true)
                 Text(FamilyShare.watchersText(names: names))
-                    .font(.dense(12, .semibold))
+                    .font(.dense(15, .semibold))
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -41,14 +41,12 @@ struct FamilyLiveChip: View {
                         // касание на ходу, промах — второй взгляд на экран.
                         .tapTarget()
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressableStyle())
                 .accessibilityLabel(Text("Пауза на эту поездку"))
             }
-            // Высоту капсулы задаёт мишень паузы (44), поэтому сверху и
-            // снизу — без отступов, а справа кружок отстоит на поля мишени.
-            .padding(.leading, 12)
-            .liftedBackground(Theme.surface, in: Capsule())
-            .overlay(Capsule().strokeBorder(Theme.edgePanel, lineWidth: 1))
+            // Высоту задаёт мишень паузы (44); справа кружок отстоит на поле
+            // мишени (8), поэтому до кромки остаётся 6 + 8 = 14.
+            .mapChip(tappable: true, trailing: 6)
             .transition(.move(edge: .bottom).combined(with: .opacity))
         }
     }
@@ -84,13 +82,12 @@ struct FamilyNoticeChip: View {
                     .font(.dense(12, .bold))
                     .accessibilityHidden(true)
                 Text(text)
-                    .font(.dense(12, .semibold))
+                    .font(.dense(15, .semibold))
                     .fixedSize(horizontal: false, vertical: true)
             }
             .foregroundStyle(Theme.accent)
-            .padding(.horizontal, 14).padding(.vertical, 8)
-            .liftedBackground(Theme.surface, in: Capsule())
-            .overlay(Capsule().stroke(Theme.stroke, lineWidth: 1))
+            .padding(.vertical, 6)
+            .mapChip()
             .transition(.move(edge: .top).combined(with: .opacity))
             .accessibilityElement(children: .combine)
             .onAppear {

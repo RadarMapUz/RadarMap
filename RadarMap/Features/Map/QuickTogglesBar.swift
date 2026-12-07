@@ -69,8 +69,7 @@ struct QuickTogglesBar: View {
         .onAppear { showsDetail = env.location.speedKmh < AppConfig.speakSpeedThresholdKmh }
         // Сплошная панель, не стекло: над картой, которая едет, стекло
         // пересчитывает размытие каждый её кадр (правило 13.10, 4.2).
-        .liftedBackground(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cornerLarge, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Theme.cornerLarge, style: .continuous).strokeBorder(Theme.edgePanel, lineWidth: 1))
+        .mapSurface(RoundedRectangle(cornerRadius: Theme.cornerLarge, style: .continuous))
         // Таймер простоя — от любого переключения внутри (MapPopoverCard).
         .mapPopoverCard(activity: Activity(sound: settings.soundEnabled, haptics: settings.hapticsEnabled,
                                            voice: settings.voiceMode),

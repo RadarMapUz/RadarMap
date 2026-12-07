@@ -19,10 +19,8 @@ struct IdleCameraChip: View {
         // Содержимое — тот же NearestCameraReadout, что в HUD поездки (33H3):
         // одна цифра, одна подпись, красный и полоса — только в оповещении.
         NearestCameraReadout(compact: true)
-            .padding(.leading, 7).padding(.trailing, 14).padding(.vertical, 5)
-            .frame(minHeight: Theme.controlSize)
-            .liftedBackground(Theme.surface, in: Capsule())
-            .overlay(Capsule().strokeBorder(Theme.edgePanel, lineWidth: 1))
+            .padding(.vertical, 5)
+            .mapChip(glyph: true, tappable: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
     }

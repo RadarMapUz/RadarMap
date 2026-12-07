@@ -104,10 +104,8 @@ struct TripCameraChip: View {
     /// Тот же облик «до камеры» и та же капсула, что у чипа на стоянке (33H3).
     private var chip: some View {
         NearestCameraReadout(compact: true)
-            .padding(.leading, 7).padding(.trailing, 14).padding(.vertical, 5)
-            .frame(minHeight: Theme.controlSize)
-            .liftedBackground(Theme.surface, in: Capsule())
-            .overlay(Capsule().strokeBorder(Theme.edgePanel, lineWidth: 1))
+            .padding(.vertical, 5)
+            .mapChip(glyph: true, tappable: true)
             .accessibilityElement(children: .combine)
     }
 }

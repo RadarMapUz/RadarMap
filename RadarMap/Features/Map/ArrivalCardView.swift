@@ -40,17 +40,8 @@ struct ArrivalCardView: View {
                     }
                 }
                 Spacer(minLength: 0)
-                Button(action: onDismiss) {
-                    Image(systemName: "xmark")
-                        .font(.dense(15, .bold))
-                        .foregroundStyle(Theme.textTertiary)
-                        .frame(width: 32, height: 32)
-                        .background(Theme.background, in: Circle())
-                        .tapTarget()
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(Text("Закрыть"))
-                .accessibilityHint(Text("Закрывает карточку прибытия"))
+                CloseButton(action: onDismiss)
+                    .accessibilityHint(Text("Закрывает карточку прибытия"))
             }
             .accessibilityElement(children: .contain)
 
@@ -94,8 +85,7 @@ struct ArrivalCardView: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity)
-        .liftedBackground(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cornerLarge, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Theme.cornerLarge, style: .continuous).stroke(Theme.stroke, lineWidth: 1))
+        .mapSurface(RoundedRectangle(cornerRadius: Theme.cornerLarge, style: .continuous))
         .transition(.move(edge: .bottom).combined(with: .opacity))
         .onAppear {
             UINotificationFeedbackGenerator().notificationOccurred(.success)

@@ -26,8 +26,8 @@ struct ParkedCarChip: View {
                 HStack(spacing: 8) {
                     Image(systemName: "car.fill")
                         .font(.dense(12, .bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 24, height: 24)
+                        .foregroundStyle(Theme.onAccentFill)
+                        .frame(width: 28, height: 28)
                         .background(Theme.accentFill, in: Circle())
                         .accessibilityHidden(true)
                     Text(String(format: String(localized: "Машина · %@"), Formatting.distance(hint.meters)))
@@ -41,14 +41,8 @@ struct ParkedCarChip: View {
                                                                          mapDirection: map.displayedDirection)))
                         .accessibilityHidden(true)
                 }
-                .padding(.leading, 8)
-                .padding(.trailing, 14)
-                .padding(.vertical, 7)
-                .liftedBackground(Theme.surface, in: Capsule())
-                .overlay(Capsule().strokeBorder(Theme.edgePanel, lineWidth: 1))
-                // Капсула 38 pt, мишень — 44 (правило 22): растёт только
-                // область касания, капсула остаётся своего размера.
-                .tapTarget()
+                .mapChip(glyph: true, tappable: true)
+                .contentShape(Capsule())
             }
             .buttonStyle(PressableStyle())
             // Голосом — словами: «До машины 330 метров», а не «Машина в 330 м».

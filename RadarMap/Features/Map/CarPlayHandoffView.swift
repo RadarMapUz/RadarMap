@@ -132,9 +132,7 @@ private struct HandoffStatus: View {
         }
         .font(.dense(15, .semibold))
         .frame(maxWidth: 340)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
-            .strokeBorder(Theme.stroke, lineWidth: 1))
+        .mapSurface(RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
     }
 
     private var divider: some View {

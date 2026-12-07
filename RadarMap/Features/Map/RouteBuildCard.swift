@@ -61,8 +61,7 @@ struct RouteBuildCard: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .liftedBackground(Theme.surface, in: shape)
-        .overlay(shape.strokeBorder(Theme.edgePanel, lineWidth: 1))
+        .mapSurface(shape)
         .accessibilityElement(children: .contain)
     }
 
@@ -110,21 +109,11 @@ struct RouteBuildCard: View {
                 }
                 .buttonStyle(PressableStyle(.primary))
             }
-            Button { env.route.dismissBuildFailure() } label: {
-                Image(systemName: "xmark")
-                    .font(.dense(12, .bold))
-                    .foregroundStyle(Theme.textSecondary)
-                    .frame(width: 30, height: 30)
-                    .background(Theme.background, in: Circle())
-                    .tapTarget()
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(Text("Закрыть"))
+            CloseButton { env.route.dismissBuildFailure() }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .liftedBackground(Theme.surface, in: shape)
-        .overlay(shape.strokeBorder(Theme.edgePanel, lineWidth: 1))
+        .mapSurface(shape)
         .accessibilityElement(children: .contain)
     }
 }

@@ -351,13 +351,13 @@ struct DesignCatalogPage: View {
                     StatusTag(title: "В норме", level: .normal)
                 }
             }
-            CatalogItem("MapChip · mapSurface(Capsule())", when: "Чип над картой: сплошная подложка с кромкой edgePanel.") {
-                Text(verbatim: "12 мин · 4 км")
-                    .font(.dense(15, .semibold))
-                    .foregroundStyle(Theme.textPrimary)
-                    .padding(.horizontal, 14)
-                    .frame(minHeight: 44)
-                    .mapSurface(Capsule())
+            CatalogItem("MapChip", when: "Чип над картой: нажимаемый 44 (кружок слева 8) и справочный 36 (слева 14).") {
+                VStack(alignment: .leading, spacing: 8) {
+                    MapChip(glyph: .accent("car.fill"), title: "Машина · 350 м") {}
+                    MapChip(title: "12 мин · 4 км", caption: "через 18:40") {}
+                    MapChip(glyph: .quiet("eye.fill"), title: "Видят: Мама")
+                    MapChip(title: "Батарея садится")
+                }
             }
             CatalogItem("IconBadge", when: "Знак строки: цвет по смыслу (Theme.Icon), круг quietFill.") {
                 HStack(spacing: 12) {

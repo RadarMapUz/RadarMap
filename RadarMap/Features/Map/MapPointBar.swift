@@ -43,13 +43,7 @@ struct MapPointBar: View {
                 .font(.dense(15, .semibold))
                 .foregroundStyle(Theme.textPrimary)
                 Spacer()
-                Button(action: onCancel) {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.dense(19))
-                        .foregroundStyle(Theme.textTertiary)
-                        .tapTarget()
-                }
-                .accessibilityLabel(Text("Закрыть"))
+                CloseButton(action: onCancel)
             }
             HStack(spacing: 8) {
                 if let onRoute {
@@ -75,8 +69,7 @@ struct MapPointBar: View {
             }
         }
         .padding(12)
-        .liftedBackground(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cornerLarge, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Theme.cornerLarge, style: .continuous).strokeBorder(Theme.edgePanel, lineWidth: 1))
+        .mapSurface(RoundedRectangle(cornerRadius: Theme.cornerLarge, style: .continuous))
         .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 
@@ -126,20 +119,13 @@ struct ReportPickerBar: View {
                     .font(.dense(15, .semibold))
                     .foregroundStyle(Theme.textPrimary)
                 Spacer()
-                Button(action: onCancel) {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.dense(19))
-                        .foregroundStyle(Theme.textTertiary)
-                        .tapTarget()
-                }
-                .accessibilityLabel(Text("Закрыть"))
+                CloseButton(action: onCancel)
             }
             row(ReportKind.offered)
             if !roadKinds.isEmpty { row(roadKinds) }
         }
         .padding(12)
-        .liftedBackground(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cornerLarge, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Theme.cornerLarge, style: .continuous).strokeBorder(Theme.edgePanel, lineWidth: 1))
+        .mapSurface(RoundedRectangle(cornerRadius: Theme.cornerLarge, style: .continuous))
         .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 

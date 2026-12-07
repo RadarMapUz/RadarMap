@@ -34,6 +34,7 @@ extension MapScreen {
     }
 
     /// Поверх может быть другой шит: вторая презентация молча не проходит.
+    /// Те же листы закрывает камера на подходе в поездке.
     func closeSheetsForLink() {
         map.selectedCamera = nil
         map.showNearbySheet = false

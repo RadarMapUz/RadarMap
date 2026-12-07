@@ -42718,6 +42718,22 @@
           }
         }
       }
+    },
+    "Без звука до конца поездки": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Без звука до конца поездки"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Safar oxirigacha ovozsiz"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -638,6 +638,8 @@ final class AppEnvironment {
             // Поехали или закончили — решение водителя: ведение снова наше.
             self.endGuidanceYield(active ? .tripStarted : .tripEnded)
             self.mobile.setTripActive(active)
+            // «Без звука» из окна оповещения жил до конца поездки.
+            self.settings.tripStateChangedForMute(active: active)
             self.mirrorControls()
             self.tripStateChangedForReports(active: active)
             // Такт сети — по поездке, а не по экрану; старт — внеочередной

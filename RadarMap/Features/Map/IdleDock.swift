@@ -147,7 +147,7 @@ struct IdleDockContent: View {
                     .font(.dense(19, .semibold))
                     .foregroundStyle(Theme.accent)
                 Text("Куда едем?")
-                    .font(.dense(17, .semibold))
+                    .font(.dense(19, .semibold))
                     .foregroundStyle(Theme.textSecondary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
@@ -192,7 +192,7 @@ struct IdleDockContent: View {
         return Button { onChip(chip) } label: {
             HStack(spacing: 6) {
                 Image(systemName: chip.kind.symbol)
-                    .font(.dense(13, .bold))
+                    .font(.dense(12, .bold))
                 Text(verbatim: title)
                     .font(.dense(15, .semibold))
                     .lineLimit(1)
@@ -219,7 +219,7 @@ struct IdleDockContent: View {
                               touch: TouchRole = .regular, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.dense(17, .bold))
+                .font(.dense(19, .bold))
                 .foregroundStyle(tint)
                 .frame(width: Theme.controlSize, height: Theme.controlSize)
                 .background(Theme.quietFill, in: Circle())

@@ -185,10 +185,10 @@ struct CarPlayOverlay: View {
             .padding(.vertical, 10)
             // Подъём без размытия (см. круг скорости выше).
             .background {
-                CarPlayLift(shape: RoundedRectangle(cornerRadius: 22, style: .continuous),
+                CarPlayLift(shape: RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous),
                             fill: Theme.background.opacity(0.94))
             }
-            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous)
+            .overlay(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous)
                 .stroke(edge, lineWidth: edgeWidth))
     }
 
@@ -203,11 +203,11 @@ struct CarPlayOverlay: View {
     /// карточки низа — камера, состояние, прибытие читаются как семья.
     static func glyphTile(_ symbol: String, fill: some ShapeStyle, glyph: Color) -> some View {
         Image(systemName: symbol)
-            .font(.dense(17, .bold))
+            .font(.dense(19, .bold))
             .symbolRenderingMode(.hierarchical)
             .foregroundStyle(glyph)
             .frame(width: 40, height: 40)
-            .background(fill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .background(fill, in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
     }
 
     /// Призрак: «9:12» крупно, «Работа · +4 мин к обычному» мелко — те же
@@ -223,7 +223,7 @@ struct CarPlayOverlay: View {
                 // Длинная подпись («Работа · на 12 мин позже 9:00 · пробка») не
                 // раздвигает док под кнопки карты: потолок ширины капсулы.
                 Text(verbatim: GhostText.caption(ghost))
-                    .font(.dense(13, .semibold))
+                    .font(.dense(12, .semibold))
                     .foregroundStyle(GhostText.tint(ghost))
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -250,11 +250,11 @@ struct CarPlayOverlay: View {
                 .foregroundStyle(Theme.onAccentFill)
                 .frame(width: 50, height: 50)
                 .background(Theme.onAccentFill.opacity(0.18),
-                            in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                            in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
             VStack(alignment: .leading, spacing: 1) {
                 CarManeuverDistance()
                 Text(step.compactInstruction)
-                    .font(.dense(16, .semibold))
+                    .font(.dense(15, .semibold))
                     .foregroundStyle(Theme.onAccentFillSecondary)
                     .lineLimit(1)
             }
@@ -265,9 +265,9 @@ struct CarPlayOverlay: View {
         .layoutPriority(0)
         // Подъём карточки без размытия (см. круг скорости).
         .background {
-            CarPlayLift(shape: RoundedRectangle(cornerRadius: 18, style: .continuous), fill: Theme.accentFill)
+            CarPlayLift(shape: RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous), fill: Theme.accentFill)
         }
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
+        .overlay(RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous)
             .stroke(Theme.onAccentFill.opacity(0.12), lineWidth: 1))
         .transition(.move(edge: .top).combined(with: .opacity))
     }
@@ -405,7 +405,7 @@ private struct CarManeuverDistance: View {
 
     var body: some View {
         Text(Formatting.distance(env.route.nextStepDistance))
-            .font(.denseNumeral(22, .heavy).monospacedDigit())
+            .font(.denseNumeral(24, .heavy).monospacedDigit())
             .foregroundStyle(Theme.onAccentFill)
             .liveNumber()
     }
@@ -432,11 +432,11 @@ private struct CarEtaCell: View {
                     .contentTransition(.numericText())
                 HStack(spacing: 6) {
                     Text(verbatim: "\(env.route.arrivalText) · \(Formatting.distance(env.route.remainingDistance))")
-                        .font(.dense(13, .semibold).monospacedDigit())
+                        .font(.dense(12, .semibold).monospacedDigit())
                         .foregroundStyle(Theme.textSecondary)
                     if !compact, camerasAhead > 0 {
                         Label { Text(verbatim: "\(camerasAhead)") } icon: { SymbolIcon(Icon.cameras, size: 13, weight: .bold) }
-                            .font(.dense(13, .bold).monospacedDigit())
+                            .font(.dense(12, .bold).monospacedDigit())
                             .foregroundStyle(Theme.Types.camera)
                             .labelStyle(.titleAndIcon)
                     }
@@ -467,8 +467,8 @@ private struct CarPlayLift<S: Shape>: View {
     var body: some View {
         let day = scheme == .light
         ZStack {
-            shape.fill(Color.black.opacity(day ? 0.12 : 0.32)).offset(y: day ? 2 : 3)
-            shape.stroke(day ? Color.white.opacity(0.55) : Color.black.opacity(0.14), lineWidth: day ? 2 : 3)
+            shape.fill(Color.black.opacity(day ? 0.12 : 0.32)).offset(y: day ? 2 : 3) // lint:allow подъём без размытия
+            shape.stroke(day ? Color.white.opacity(0.55) : Color.black.opacity(0.14), lineWidth: day ? 2 : 3) // lint:allow подъём без размытия
             shape.fill(fill)
         }
     }

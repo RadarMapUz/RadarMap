@@ -134,7 +134,7 @@ struct TripLiveBar: View {
                     .liveNumber()
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Text(verbatim: route.arrivalText)
-                    .font(.denseNumeral(21, .heavy).monospacedDigit())
+                    .font(.denseNumeral(24, .heavy).monospacedDigit())
                     .foregroundStyle(Theme.textPrimary)
                     .contentTransition(.numericText())
                     .fixedSize()
@@ -184,7 +184,7 @@ struct TripLiveBar: View {
             if route.isActive {
                 // Прибытие: как в настоящих навигаторах — время на часах + остаток.
                 Text(verbatim: route.arrivalText)
-                    .font(.denseNumeral(22, .heavy).monospacedDigit())
+                    .font(.denseNumeral(24, .heavy).monospacedDigit())
                     .foregroundStyle(Theme.textPrimary)
                     .contentTransition(.numericText())
                 // «Едем вашей дорогой» (3.6) — на секунды после тихого перехода
@@ -209,7 +209,7 @@ struct TripLiveBar: View {
                 // Дорога на работу без маршрута (этап 8): прибытие по своим
                 // прошлым поездкам. Меняется раз в минуту — numericText можно.
                 Text(verbatim: Formatting.clock(ghost.arrival))
-                    .font(.denseNumeral(22, .heavy).monospacedDigit())
+                    .font(.denseNumeral(24, .heavy).monospacedDigit())
                     .foregroundStyle(Theme.textPrimary)
                     .contentTransition(.numericText())
                 Text(verbatim: GhostText.caption(ghost))
@@ -221,7 +221,7 @@ struct TripLiveBar: View {
                 // Свободная поездка без маршрута: таймер + путь + камеры.
                 if let started = env.trip.startedAt {
                     Text(timerInterval: started...Date.distantFuture, countsDown: false)
-                        .font(.denseNumeral(22, .heavy).monospacedDigit())
+                        .font(.denseNumeral(24, .heavy).monospacedDigit())
                         .foregroundStyle(Theme.textPrimary)
                 }
                 // Эмодзи-камера рендерилась чёрно-белым глифом и выбивалась
@@ -262,7 +262,7 @@ struct TripLiveBar: View {
                 HStack(spacing: 5) {
                     CameraIcon(kind: next.camera.kind, side: 24)
                     Text(Formatting.distance(route.nextCameraDistance))
-                        .font(.dense(13, .bold).monospacedDigit())
+                        .font(.dense(12, .bold).monospacedDigit())
                         .foregroundStyle(Theme.textPrimary)
                         .lineLimit(1)
                         .liveNumber()

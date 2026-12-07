@@ -19,7 +19,7 @@ struct WhatsNewSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 Text("Что нового")
-                    .font(.rounded(28, .bold))
+                    .font(.rounded(30, .bold))
                     .foregroundStyle(Theme.textPrimary)
                     .accessibilityAddTraits(.isHeader)
                     .padding(.top, 28)
@@ -28,11 +28,11 @@ struct WhatsNewSheet: View {
                         IconBadge(symbol: item.symbol, tint: Theme.accent, size: 40)
                         VStack(alignment: .leading, spacing: 3) {
                             Text(item.title)
-                                .font(.rounded(16, .semibold))
+                                .font(.rounded(15, .semibold))
                                 .foregroundStyle(Theme.textPrimary)
                                 .fixedSize(horizontal: false, vertical: true)
                             Text(item.text)
-                                .font(.rounded(14))
+                                .font(.rounded(15))
                                 .foregroundStyle(Theme.textSecondary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }

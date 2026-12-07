@@ -102,15 +102,15 @@ struct LongTripSheet: View {
         Section {
             VStack(alignment: .leading, spacing: 4) {
                 Text(verbatim: env.route.destinationName)
-                    .font(.rounded(13, .semibold))
+                    .font(.rounded(12, .semibold))
                     .foregroundStyle(Theme.textSecondary)
                     .lineLimit(2)
                 Text(verbatim: env.route.distanceText + " · " + env.route.etaText)
-                    .font(.numeral(22, .heavy))
+                    .font(.numeral(24, .heavy))
                     .foregroundStyle(Theme.textPrimary)
                 if let tally = report?.brief.tally, !tally.isEmpty {
                     Text(verbatim: LongTripText.tally(tally))
-                        .font(.rounded(14, .semibold))
+                        .font(.rounded(15, .semibold))
                         .foregroundStyle(Theme.textPrimary)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.top, 2)
@@ -213,7 +213,7 @@ struct LongTripSheet: View {
                 if !plan.items.isEmpty {
                     Text(verbatim: LongTripText.gapDetail(gap, progress: progress,
                                                           routeLength: report.brief.routeLength))
-                        .font(.rounded(13))
+                        .font(.rounded(12))
                         .foregroundStyle(Theme.textSecondary)
                 }
             }
@@ -242,7 +242,7 @@ struct LongTripSheet: View {
                     UISelectionFeedbackGenerator().selectionChanged()
                 } label: {
                     Text(verbatim: kind.title)
-                        .font(.rounded(14, .semibold))
+                        .font(.rounded(15, .semibold))
                         .foregroundStyle(selected ? Theme.onAccentFill : Theme.textPrimary)
                         .fixedSize()
                         .padding(.horizontal, 14)
@@ -274,7 +274,7 @@ struct LongTripSheet: View {
                         .foregroundStyle(Theme.textPrimary)
                         .fixedSize(horizontal: false, vertical: true)
                     Text(verbatim: LongTripText.venueDetail(item))
-                        .font(.rounded(13))
+                        .font(.rounded(12))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                     if let station, let caption = CngRules.caption(station) {
@@ -285,7 +285,7 @@ struct LongTripSheet: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "plus.circle.fill")
-                    .font(.rounded(22))
+                    .font(.rounded(24))
                     .foregroundStyle(Theme.accent)
             }
             .frame(minHeight: Theme.controlSize)
@@ -303,7 +303,7 @@ struct LongTripSheet: View {
     /// Километр от старта — колонкой слева, по нему глаз идёт вдоль пути.
     private func kmLabel(_ along: CLLocationDistance) -> some View {
         Text(verbatim: LongTripText.km(along))
-            .font(.rounded(14, .bold).monospacedDigit())
+            .font(.rounded(15, .bold).monospacedDigit())
             .foregroundStyle(Theme.textPrimary)
             .frame(width: 64, alignment: .leading)
             .lineLimit(1)
@@ -322,7 +322,7 @@ struct LongTripSheet: View {
 
     private func note(_ text: String) -> some View {
         Text(verbatim: text)
-            .font(.rounded(14))
+            .font(.rounded(15))
             .foregroundStyle(Theme.textSecondary)
             .fixedSize(horizontal: false, vertical: true)
             .listRowBackground(Theme.surface)
@@ -330,7 +330,7 @@ struct LongTripSheet: View {
 
     private func header(_ text: String) -> some View {
         Text(verbatim: text)
-            .font(.rounded(13, .semibold))
+            .font(.rounded(12, .semibold))
             .foregroundStyle(Theme.textSecondary)
             .textCase(nil)
     }

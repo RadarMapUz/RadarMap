@@ -22,7 +22,7 @@ struct CameraIconSheet: View {
             ForEach(Array(kinds.enumerated()), id: \.offset) { _, kind in
                 HStack(spacing: 0) {
                     Text(verbatim: kind.glyph == .camera ? "Камера (все типы)" : kind.displayName)
-                        .font(.system(size: 13, weight: .medium))
+                        .font(.dense(12, .medium))
                         .frame(width: 210, alignment: .leading).padding(.leading, 12)
                     ForEach(CameraMarkerLook.rasters(kind.glyph), id: \.suffix) { look in
                         cell(look.suffix.hasSuffix("-n") ? night : day) {
@@ -47,7 +47,7 @@ struct CameraIconSheet: View {
                 }
             }
         }
-        .background(Color.white)
+        .background(Theme.Scene.mapDay)
         .environment(\.colorScheme, .light)
     }
 

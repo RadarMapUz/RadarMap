@@ -35,7 +35,7 @@ struct CarPlayHandoffView: View {
 
     var body: some View {
         ZStack {
-            Color.black.ignoresSafeArea()
+            Color.black.ignoresSafeArea() // lint:allow экран передачи в машину
 
             VStack(spacing: 0) {
                 Spacer()
@@ -45,14 +45,14 @@ struct CarPlayHandoffView: View {
                         .fill(Theme.quietFill)
                         .frame(width: 92, height: 92)
                     Image(systemName: "car.front.waves.up.fill")
-                        .font(.system(size: 40, weight: .semibold))
+                        .font(.rounded(38, .semibold))
                         .foregroundStyle(Theme.accent)
                 }
                 .accessibilityHidden(true)
                 .padding(.bottom, 22)
 
                 Text("Едем в CarPlay")
-                    .font(.dense(28, .heavy))
+                    .font(.dense(30, .heavy))
                     .foregroundStyle(Theme.textPrimary)
                 Text("Карта и предупреждения — на экране машины.\nТелефон отдыхает и не греется.")
                     .font(.dense(15))
@@ -68,7 +68,7 @@ struct CarPlayHandoffView: View {
 
                 Button(action: onShowMap) {
                     Label("Открыть карту на телефоне", systemImage: "iphone")
-                        .font(.dense(16, .semibold))
+                        .font(.dense(15, .semibold))
                         .foregroundStyle(Theme.textPrimary)
                         .frame(maxWidth: 340)
                         .padding(.vertical, 15)
@@ -113,7 +113,7 @@ private struct HandoffStatus: View {
                             Text("В пути")
                                 .foregroundStyle(Theme.textSecondary)
                             Text(timerInterval: started...Date.distantFuture, countsDown: false)
-                                .font(.dense(17, .heavy).monospacedDigit())
+                                .font(.dense(19, .heavy).monospacedDigit())
                                 .foregroundStyle(Theme.textPrimary)
                             Text(verbatim: "·").foregroundStyle(Theme.textTertiary)
                             HandoffDistance()
@@ -168,7 +168,7 @@ private struct HandoffArrival: View {
                         .foregroundStyle(Theme.textPrimary)
                     Text([env.route.destinationName, Formatting.duration(env.route.remainingTime)]
                         .filter { !$0.isEmpty }.joined(separator: " · "))
-                        .font(.dense(13))
+                        .font(.dense(12))
                         .foregroundStyle(Theme.textSecondary)
                         .lineLimit(1)
                 }
@@ -199,7 +199,7 @@ private struct HandoffCamera: View {
                         .foregroundStyle(Theme.textPrimary)
                         .liveNumber()
                     Text("Голос предупредит заранее")
-                        .font(.dense(13))
+                        .font(.dense(12))
                         .foregroundStyle(Theme.textSecondary)
                 }
             }

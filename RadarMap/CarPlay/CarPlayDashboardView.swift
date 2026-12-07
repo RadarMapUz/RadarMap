@@ -120,7 +120,7 @@ private struct TileMapStatus: View {
                 .font(.dense(15, .bold))
                 .foregroundStyle(Theme.warning)
                 .padding(8)
-                .background(Theme.background.opacity(0.88), in: Capsule())
+                .background(Theme.background.opacity(0.94), in: Capsule())
                 .overlay(Capsule().stroke(Theme.warning.opacity(0.35), lineWidth: 1))
                 .accessibilityLabel(Text(text))
                 .allowsHitTesting(false)
@@ -155,7 +155,7 @@ private struct CarPlayDashboardGauge: View {
     var body: some View {
         HStack(spacing: 10) {
             Text("\(Int(env.location.speedKmh.rounded()))")
-                .font(.denseNumeral(26, .heavy).monospacedDigit())
+                .font(.denseNumeral(24, .heavy).monospacedDigit())
                 .foregroundStyle(env.speedLimits.isOverspeeding ? Theme.danger : Theme.textPrimary)
                 .liveNumber()
             if env.settings.speedLimitsEnabled, let limit = env.speedLimits.currentLimit {
@@ -172,7 +172,7 @@ private struct CarPlayDashboardGauge: View {
             if gauge == .wide, let line {
                 Rectangle().fill(Theme.stroke).frame(width: 1, height: 24)
                 Text(verbatim: line)
-                    .font(.dense(13, .semibold))
+                    .font(.dense(12, .semibold))
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
@@ -182,10 +182,10 @@ private struct CarPlayDashboardGauge: View {
                 Rectangle().fill(Theme.stroke).frame(width: 1, height: 24)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(verbatim: Formatting.clock(ghost.arrival))
-                        .font(.dense(16, .heavy).monospacedDigit())
+                        .font(.dense(15, .heavy).monospacedDigit())
                         .foregroundStyle(Theme.textPrimary)
                     Text(verbatim: GhostText.tail(ghost))
-                        .font(.dense(11, .semibold))
+                        .font(.dense(12, .semibold))
                         .foregroundStyle(GhostText.tint(ghost))
                         .lineLimit(1)
                 }
@@ -205,7 +205,7 @@ private struct CarPlayDashboardGauge: View {
                                             straight: camera.map(straight(to:)) ?? 0) {
         case .noSignal:
             Image(systemName: Icon.noGPSSignal)
-                .font(.dense(16, .semibold))
+                .font(.dense(15, .semibold))
                 .foregroundStyle(Theme.warning)
                 .accessibilityLabel(Text("Нет сигнала GPS"))
         case .distance:
@@ -213,7 +213,7 @@ private struct CarPlayDashboardGauge: View {
                 HStack(spacing: 4) {
                     CameraIcon(kind: camera.kind, side: 24, alert: env.location.isApproachingCamera)
                     Text(Formatting.distance(distance))
-                        .font(.dense(16, .bold).monospacedDigit())
+                        .font(.dense(15, .bold).monospacedDigit())
                         .foregroundStyle(env.location.isApproachingCamera ? Theme.danger : Theme.textPrimary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
@@ -236,7 +236,7 @@ private struct CarPlayTileCamerasAhead: View {
         let count = RouteCamerasAhead.count(env.route.camerasOnRoute, progress: env.route.progressAlong)
         if count > 0 {
             Label { Text(verbatim: "\(count)") } icon: { SymbolIcon(Icon.cameras, size: 14, weight: .bold) }
-                .font(.dense(16, .bold).monospacedDigit())
+                .font(.dense(15, .bold).monospacedDigit())
                 .foregroundStyle(Theme.Types.camera)
                 .labelStyle(.titleAndIcon)
                 .lineLimit(1)

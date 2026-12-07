@@ -42,7 +42,7 @@ struct TripSpeedCluster: View {
                             .foregroundStyle(Theme.warning)
                     }
                 }
-                .font(.dense(10, .medium))
+                .font(.dense(12, .medium))
                 .minimumScaleFactor(0.7)
                 .foregroundStyle(over ? Color.white.opacity(0.85) : Theme.textSecondary)
             }

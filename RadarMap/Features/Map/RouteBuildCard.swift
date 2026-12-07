@@ -82,7 +82,7 @@ struct RouteBuildCard: View {
     private func failed(_ target: RouteBuildFlow.Target, failure: RouteBuildFlow.Failure) -> some View {
         HStack(spacing: 12) {
             Image(systemName: "exclamationmark.triangle.fill")
-                .font(.dense(18, .semibold))
+                .font(.dense(19, .semibold))
                 .foregroundStyle(Theme.warning)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {

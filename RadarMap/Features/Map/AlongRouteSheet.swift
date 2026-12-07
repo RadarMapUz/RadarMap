@@ -126,7 +126,7 @@ struct AlongRouteSheet: View {
             UISelectionFeedbackGenerator().selectionChanged()
         } label: {
             Text(verbatim: title)
-                .font(.rounded(14, .semibold))
+                .font(.rounded(15, .semibold))
                 .foregroundStyle(selected ? Theme.onAccentFill : Theme.textPrimary)
                 .fixedSize()
                 .padding(.horizontal, 14)
@@ -205,7 +205,7 @@ struct AlongRouteSheet: View {
                 noteButton(String(localized: "Повторить"), consent: false)
             }
         }
-        .font(.rounded(13))
+        .font(.rounded(12))
         .foregroundStyle(Theme.textSecondary)
         .fixedSize(horizontal: false, vertical: true)
         .listRowBackground(Theme.surface)
@@ -247,7 +247,7 @@ struct AlongRouteSheet: View {
                         .foregroundStyle(Theme.textPrimary)
                         .fixedSize(horizontal: false, vertical: true)
                     Text(verbatim: AlongRouteText.detail(item, ahead: ahead))
-                        .font(.rounded(13))
+                        .font(.rounded(12))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                     if let station, let caption = CngRules.caption(station) {
@@ -259,7 +259,7 @@ struct AlongRouteSheet: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "plus.circle.fill")
-                    .font(.rounded(22))
+                    .font(.rounded(24))
                     .foregroundStyle(Theme.accent)
             }
             .frame(minHeight: Theme.controlSize)

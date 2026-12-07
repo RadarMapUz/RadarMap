@@ -40,12 +40,12 @@ struct MapPointBar: View {
                 } icon: {
                     Image(systemName: "mappin.and.ellipse")
                 }
-                .font(.dense(14, .semibold))
+                .font(.dense(15, .semibold))
                 .foregroundStyle(Theme.textPrimary)
                 Spacer()
                 Button(action: onCancel) {
                     Image(systemName: "xmark.circle.fill")
-                        .font(.dense(20))
+                        .font(.dense(19))
                         .foregroundStyle(Theme.textTertiary)
                         .tapTarget()
                 }
@@ -92,11 +92,11 @@ struct MapPointBar: View {
                 if let chip {
                     TypeChipGlyph(symbol: icon, camera: CameraGlyph(symbol: icon), fill: chip, glyph: glyph)
                 } else {
-                    Image(systemName: icon).font(.dense(18, .semibold))
+                    Image(systemName: icon).font(.dense(19, .semibold))
                         .frame(height: TypeChipGlyph.side)
                 }
                 Text(title)
-                    .font(.dense(10, .medium))
+                    .font(.dense(12, .medium))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
@@ -123,12 +123,12 @@ struct ReportPickerBar: View {
         VStack(spacing: 10) {
             HStack {
                 Label("Что впереди?", systemImage: "eye.fill")
-                    .font(.dense(14, .semibold))
+                    .font(.dense(15, .semibold))
                     .foregroundStyle(Theme.textPrimary)
                 Spacer()
                 Button(action: onCancel) {
                     Image(systemName: "xmark.circle.fill")
-                        .font(.dense(20))
+                        .font(.dense(19))
                         .foregroundStyle(Theme.textTertiary)
                         .tapTarget()
                 }
@@ -157,7 +157,7 @@ struct ReportPickerBar: View {
                             TypeChipGlyph(symbol: kind.symbol, camera: kind.cameraGlyph,
                                           fill: kind.tint, glyph: kind.glyphTint)
                             Text(kind.title)
-                                .font(.dense(10, .medium))
+                                .font(.dense(12, .medium))
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.7)
                         }
@@ -190,7 +190,7 @@ private struct TypeChipGlyph: View {
             CameraCoinView(glyph: camera, fill: fill, ink: glyph, side: Self.side)
         } else {
             Image(systemName: symbol)
-                .font(.dense(13, .bold))
+                .font(.dense(12, .bold))
                 .foregroundStyle(glyph)
                 .frame(width: Self.side, height: Self.side)
                 .background(fill, in: Circle())

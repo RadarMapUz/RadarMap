@@ -28,13 +28,13 @@ struct ArrivalCardView: View {
                     .background(Theme.quietFill, in: Circle())
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Вы на месте!")
-                        .font(.dense(20, .heavy))
+                        .font(.dense(19, .heavy))
                         .foregroundStyle(Theme.textPrimary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                     if !arrival.name.isEmpty {
                         Text(arrival.name)
-                            .font(.dense(13, .medium))
+                            .font(.dense(12, .medium))
                             .foregroundStyle(Theme.textSecondary)
                             .lineLimit(1)
                     }
@@ -111,11 +111,11 @@ struct ArrivalCardView: View {
     private func metric(_ value: String, _ label: String) -> some View {
         VStack(spacing: 2) {
             Text(value)
-                .font(.dense(17, .bold))
+                .font(.dense(19, .bold))
                 .foregroundStyle(Theme.textPrimary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
-            Text(label).font(.dense(11)).foregroundStyle(Theme.textSecondary)
+            Text(label).font(.dense(12)).foregroundStyle(Theme.textSecondary)
         }
         .frame(maxWidth: .infinity)
     }

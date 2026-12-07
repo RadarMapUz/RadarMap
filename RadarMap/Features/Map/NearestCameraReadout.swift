@@ -62,7 +62,7 @@ struct NearestCameraReadout: View {
                 if !compact, let rel = location.relativeBearingToNearest {
                     let angle = CameraDirection.arrowAngle(relativeBearing: rel)
                     Image(systemName: "arrowtriangle.up.fill")
-                        .font(.system(size: 10, weight: .bold))
+                        .font(.dense(12, .bold))
                         .foregroundStyle(alerting ? camera.kind.alertTint : Theme.textSecondary)
                         .offset(y: -27)
                         .rotationEffect(.degrees(angle))
@@ -78,7 +78,7 @@ struct NearestCameraReadout: View {
                     .foregroundStyle(alerting ? Theme.danger : Theme.textPrimary)
                     .liveNumber()
                 SpeedHUDView.caption(for: camera, location: location)
-                    .font(.dense(11, .medium))
+                    .font(.dense(12, .medium))
                     .lineLimit(1)
                     .truncationMode(.tail)
                 // Полоса близости — только в оповещении: заполняется к камере
@@ -133,7 +133,7 @@ struct NearestCameraReadout: View {
                 if !compact {
                     (location.isAuthorized ? Text("Оповещения ждут спутники")
                                            : Text("Камеры на карте видны и без позиции"))
-                        .font(.dense(11))
+                        .font(.dense(12))
                         .foregroundStyle(Theme.textSecondary)
                 }
             }

@@ -131,7 +131,7 @@ struct CarPlayStatusChip: View {
         // а не первой буквой фразы.
         Label {
             Text(chip.text)
-                .font(.dense(14, .semibold))
+                .font(.dense(15, .semibold))
         } icon: {
             Image(systemName: chip.symbol)
                 .font(.dense(15, .bold))
@@ -141,7 +141,7 @@ struct CarPlayStatusChip: View {
         .minimumScaleFactor(0.8)
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background(Theme.background.opacity(0.88), in: Capsule())
+        .background(Theme.background.opacity(0.94), in: Capsule())
         .overlay(Capsule().stroke(chip.tint.opacity(0.35), lineWidth: 1))
     }
 }

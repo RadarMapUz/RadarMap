@@ -30,14 +30,14 @@ struct LongTripMapSection: View {
                 Text(env.offlineMaps.catalog == nil
                      ? String(localized: "Список областей не загрузился — проверьте интернет.")
                      : String(localized: "Считаем области по пути…"))
-                    .font(.rounded(14))
+                    .font(.rounded(15))
                     .foregroundStyle(Theme.textSecondary)
                     .listRowBackground(Theme.surface)
             }
             if let bytes = offer?.graphBytes {
                 row(title: String(localized: "Маршрут без сети"), caption: OfflineMapsView.size(Int64(bytes))) {
                     Image(systemName: "arrow.down.circle")
-                        .font(.rounded(20))
+                        .font(.rounded(19))
                         .foregroundStyle(Theme.textTertiary)
                 }
             }
@@ -48,7 +48,7 @@ struct LongTripMapSection: View {
             }
         } header: {
             Text("Карта без интернета")
-                .font(.rounded(13, .semibold))
+                .font(.rounded(12, .semibold))
                 .foregroundStyle(Theme.textSecondary)
                 .textCase(nil)
         } footer: {
@@ -80,14 +80,14 @@ struct LongTripMapSection: View {
             switch row.status {
             case .ready, .updateAvailable:
                 Image(systemName: "checkmark.circle.fill")
-                    .font(.rounded(20))
+                    .font(.rounded(19))
                     .foregroundStyle(Theme.success)
             case .downloading(let share):
                 ProgressView(value: share)
                     .frame(width: 56)
             case .missing:
                 Image(systemName: "arrow.down.circle")
-                    .font(.rounded(20))
+                    .font(.rounded(19))
                     .foregroundStyle(Theme.textTertiary)
             }
         }
@@ -136,7 +136,7 @@ struct LongTripMapSection: View {
             // Синяя, как у карточки «Карта по пути»: то же действие.
             Text(String(format: String(localized: "Скачать недостающее · %@"),
                         Formatting.unbreakable(OfflineMapsView.size(total))))
-                .font(.rounded(16, .bold))
+                .font(.rounded(15, .bold))
                 .foregroundStyle(Theme.onAccentFill)
                 .frame(maxWidth: .infinity)
                 .frame(minHeight: Theme.controlSize)

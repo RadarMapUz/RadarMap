@@ -94,7 +94,7 @@ struct NearbyCamerasSheet: View {
 
             if let coordinate = env.location.currentCoordinate {
                 Text(Formatting.distance(camera.distance(from: coordinate)))
-                    .font(.rounded(13, .semibold))
+                    .font(.rounded(12, .semibold))
                     .foregroundStyle(Theme.accent)
             }
         }

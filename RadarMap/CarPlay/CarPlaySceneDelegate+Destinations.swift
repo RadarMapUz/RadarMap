@@ -115,7 +115,10 @@ extension CarPlaySceneDelegate {
             guard let self else { return }
             env.route.clear()
             // Ответ словами: молча снятый маршрут читался как промах касания.
-            popToMap { [weak self] in self?.showToast(String(localized: "Маршрут снят"), speakIfHidden: true) }
+            popToMap { [weak self] in
+                guard let self else { return }
+                showToast(CarPlayInfo.routeClearedText(tripActive: env.location.isTripActive), speakIfHidden: true)
+            }
         }
     }
 

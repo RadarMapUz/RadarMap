@@ -310,6 +310,27 @@ extension CarPlaySceneDelegate {
         }
     }
 
+    /// Прибытие — баннером без голоса (голос уже сказал AppEnvironment): со
+    /// звуком, выключенным в машине, или во время звонка карточка манёвра
+    /// исчезала молча (аудит 08.12, круг 2).
+    func observeArrival() {
+        let session = session
+        withObservationTracking {
+            _ = env.route.lastArrival
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self, self.session == session else { return }
+                if let arrival = self.env.route.lastArrival, arrival.at != Self.arrivalShownAt,
+                   Date().timeIntervalSince(arrival.at) < AppConfig.carPlayArrivalFreshSeconds,
+                   Self.activeDelegate === self, self.model.isOnScreen {
+                    let lines = CarPlayInfo.arrivalLines(name: arrival.name, side: arrival.doorSide)
+                    if self.showToast(lines[0], variants: lines) { Self.arrivalShownAt = arrival.at }
+                }
+                self.observeArrival()
+            }
+        }
+    }
+
     /// Поездка сохранилась — итог одной строкой, пока машина стоит и экран
     /// наш (CarPlayTripSummary). Подробности — на телефоне.
     func observeTripSaved() {

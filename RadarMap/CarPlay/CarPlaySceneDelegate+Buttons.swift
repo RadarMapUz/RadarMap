@@ -169,6 +169,9 @@ extension CarPlaySceneDelegate {
         env.location.endTrip()   // ручной стоп снимает и маршрут (NavigationFlow)
         Log.carplay.notice("стоп из машины: маршрут \(hadRoute ? "снят" : "не был", privacy: .public)")
         guard toast else { return }
+        // Поездка сохраняется сразу, и итог встаёт тем же видом баннера: без
+        // этой проверки «Поездка завершена» мелькала и сменялась итогом.
+        if showTripSummaryIfFresh() { return }
         showToast(hadRoute ? String(localized: "Маршрут завершён")
                            : String(localized: "Поездка завершена"), speakIfHidden: true)
     }
@@ -200,7 +203,9 @@ extension CarPlaySceneDelegate {
             if banners.showingKind == .camera {
                 Log.carplay.notice("стоп на ходу: вопрос отложен до конца камеры")
                 // Ответ на касание — коротко голосом: баннер камеры висит весь подъезд.
-                if endConfirmAskedAt == nil { env.alerts.speak(String(localized: "Спрошу после камеры")) }
+                if endConfirmAskedAt == nil, CarPlayInfo.speaksReply(voiceEnabled: env.settings.voiceEnabled) {
+                    env.alerts.speak(String(localized: "Спрошу после камеры"))
+                }
                 endConfirmAskedAt = Date()
                 return
             }

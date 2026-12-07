@@ -2868,6 +2868,9 @@ nonisolated enum AppConfig {
     static let carPlaySceneWaitStep: TimeInterval = 0.15
     /// Прибытие не старше этого — сессия «завершена», иначе «отменена».
     static let carPlayArrivalFreshSeconds: TimeInterval = 10
+    /// «Куда едем?» спрашиваем раз за посадку: переподключение в эти
+    /// пределы (моргание кабеля, заглушил на минуту) — та же посадка.
+    static let carPlayDestinationOfferRepeatSeconds: TimeInterval = 20 * 60
     /// Одна и та же цель маршрута — в этом радиусе.
     static let carPlaySameDestinationMeters: CLLocationDistance = 30
     /// Тема по солнцу пересчитывается с этим шагом, пока на экран смотрят

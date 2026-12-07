@@ -218,7 +218,9 @@ extension CarPlaySceneDelegate {
             secondaryAction: nil,
             duration: AppConfig.carPlayToastSeconds)
         let shown = banners?.show(alert, kind: .info) ?? false
-        if !shown, speakIfHidden { env.alerts.speak(text) }
+        if !shown, speakIfHidden, CarPlayInfo.speaksReply(voiceEnabled: env.settings.voiceEnabled) {
+            env.alerts.speak(text)
+        }
         return shown
     }
 }

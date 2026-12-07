@@ -247,7 +247,8 @@ struct CarPlayClusterView: View {
 
     var body: some View {
         ZStack {
-            if CarPlayCluster.showsMap(onScreen: model.isOnScreen, performance: env.thermal.mode) {
+            if CarPlayCluster.showsMap(onScreen: model.isOnScreen, performance: env.thermal.mode,
+                                       carMapShown: CarPlaySceneDelegate.activeDelegate?.model.isOnScreen ?? false) {
                 #if canImport(MapLibre)
                 CarPlayEngineLayer(model: model, surface: .cluster)
                 #else

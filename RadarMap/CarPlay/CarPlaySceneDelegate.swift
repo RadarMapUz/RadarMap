@@ -98,6 +98,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         panel.onEndRoute = { [weak self] in
             guard let self, env.route.isActive else { return }
             env.route.clear()
+            showToast(CarPlayInfo.routeClearedText(tripActive: env.location.isTripActive), speakIfHidden: true)
         }
         return panel
     }()
@@ -182,7 +183,6 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         rootShown = false
         rootSet = nil
         rootRetried = false
-        offeredDestination = false
         guidanceAttached = false
         guidanceAttachedInBackground = false
         guidingAtConnect = NavigationFlow.phase(hasRoute: env.route.isActive,
@@ -228,6 +228,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         observeJam()
         observeTripSaved()
         observeCalmNote()
+        observeArrival()
         observeReportDraft()
         startFreezeWatch(scene: scene)
         Log.carplay.notice("CarPlay подключён, сцена \(Self.stateName(scene), privacy: .public), метаданные приборки \(self.env.settings.carPlayNavigationMetadata ? "вкл" : "выкл", privacy: .public)")
@@ -442,13 +443,26 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     // MARK: - Итог поездки
 
     /// Сохранение, о котором уже сказали (момент сохранения в TripStats).
-    var summarizedSave: Date?
+    /// Статическое: моргание кабеля не показывает тот же итог второй раз.
+    static var summarizedSave: Date?
+    /// Прибытие, о котором уже сказали баннером.
+    static var arrivalShownAt: Date?
+    var summarizedSave: Date? {
+        get { Self.summarizedSave }
+        set { Self.summarizedSave = newValue }
+    }
 
     // MARK: - «Куда едем?»
 
-    /// Предложение цели уже было в этом подключении — второй раз за одну
-    /// посадку в машину не спрашиваем.
-    var offeredDestination = false
+    /// Предложение цели уже было за эту посадку — второй раз не спрашиваем.
+    /// Время, а не флаг подключения: моргание кабеля — та же посадка
+    /// (`carPlayDestinationOfferRepeatSeconds`).
+    static var destinationOfferedAt: Date?
+    var offeredDestination: Bool {
+        get { CarPlayInfo.stillSpent(at: Self.destinationOfferedAt, now: Date(),
+                                     window: AppConfig.carPlayDestinationOfferRepeatSeconds) }
+        set { Self.destinationOfferedAt = newValue ? Date() : nil }
+    }
     var offerTask: Task<Void, Never>?
 
     // MARK: - Выбор маршрута после остановки

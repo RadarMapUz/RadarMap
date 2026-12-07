@@ -145,6 +145,22 @@
         }
       }
     },
+    "Маршрут снят — слежу за камерами": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Маршрут снят — слежу за камерами"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Marshrut bekor qilindi — kameralarni kuzatyapman"
+          }
+        }
+      }
+    },
     "Остановки по дороге — магазин, заправка — не считаем.": {
       "localizations": {
         "ru": {

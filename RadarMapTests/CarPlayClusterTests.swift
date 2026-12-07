@@ -60,6 +60,9 @@ final class CarPlayClusterTests: XCTestCase {
         XCTAssertTrue(Cluster.showsMap(onScreen: true, performance: .reduced))
         XCTAssertFalse(Cluster.showsMap(onScreen: true, performance: .minimal))
         XCTAssertFalse(Cluster.showsMap(onScreen: false, performance: .full))
+        // Тёплый телефон и карта экрана машины на виду — приборка без своей карты.
+        XCTAssertFalse(Cluster.showsMap(onScreen: true, performance: .reduced, carMapShown: true))
+        XCTAssertTrue(Cluster.showsMap(onScreen: true, performance: .full, carMapShown: true))
     }
 
     func testInactiveDescriptionPromisesWarningsOnlyOnATrip() {

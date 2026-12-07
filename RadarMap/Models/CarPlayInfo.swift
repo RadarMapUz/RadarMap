@@ -23,6 +23,34 @@ nonisolated enum CarPlayInfo {
         speedKmh >= threshold ? .banner : .window
     }
 
+    /// Голосовой ответ машины на касание. Звук выключен (кнопкой бара или в
+    /// настройках голоса) — ответ не звучит: «Без звука» в машине значит без
+    /// звука, а не «кроме ответов» (аудит 08.12, круг 2). Ответ тогда остаётся
+    /// баннером, если он встал.
+    static func speaksReply(voiceEnabled: Bool) -> Bool { voiceEnabled }
+
+    /// Прибытие на экране машины: карточка манёвра исчезает молча, а со
+    /// звуком, выключенным в машине, или во время звонка (только тон) это
+    /// выглядело поломкой. Строки баннера — от полной к короткой.
+    static func arrivalLines(name: String, side: ArrivalDoor.Side?) -> [String] {
+        let phrase = ArrivalDoor.phrase(side)
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty ? [phrase] : [phrase + " · " + name, phrase]
+    }
+
+    /// Ответ на снятый маршрут: поездка идёт — камеры остаются, так и говорим.
+    static func routeClearedText(tripActive: Bool) -> String {
+        tripActive ? String(localized: "Маршрут снят — слежу за камерами") : String(localized: "Маршрут снят")
+    }
+
+    /// Одноразовый показ («Куда едем?») уже потрачен: переживает моргание
+    /// кабеля — новое подключение в пределах окна не спрашивает второй раз.
+    static func stillSpent(at: Date?, now: Date, window: TimeInterval) -> Bool {
+        guard let at else { return false }
+        let age = now.timeIntervalSince(at)
+        return age >= 0 && age < window
+    }
+
     /// Варианты строки баннера: целиком, а не влезет — один заголовок.
     static func bannerVariants(title: String, message: String) -> [String] {
         message.isEmpty ? [title] : [title + ". " + message, title]

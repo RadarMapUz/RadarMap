@@ -61,9 +61,13 @@ nonisolated enum CarPlayCluster {
 
     /// Рисовать ли карту внутри поставленного содержимого. На горячем
     /// телефоне (`.minimal`) приборка остаётся без карты первой: это третья
-    /// по важности картинка после голоса и экрана машины.
-    static func showsMap(onScreen: Bool, performance: PerformanceMode) -> Bool {
-        onScreen && performance != .minimal
+    /// по важности картинка после голоса и экрана машины. Уже на тёплом
+    /// (`.reduced`) — если карта экрана машины на виду: два движка MapLibre
+    /// разом греют телефон в держателе, а знак лимита и компас остаются
+    /// (аудит 08.12, круг 2).
+    static func showsMap(onScreen: Bool, performance: PerformanceMode, carMapShown: Bool = false) -> Bool {
+        guard onScreen, performance != .minimal else { return false }
+        return !(performance == .reduced && carMapShown)
     }
 
     /// Подпись приборки, когда ведения нет (`inactiveDescriptionVariants`):

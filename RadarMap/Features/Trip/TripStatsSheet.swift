@@ -134,6 +134,7 @@ struct TripStatsSheet: View {
     var body: some View {
         let trip = env.trip
         let active = env.location.isTripActive
+        let weeks = ItogiWeekStrip.build(days: trip.days)
         let itogi = current
         let summary = itogi.summary
 
@@ -150,6 +151,20 @@ struct TripStatsSheet: View {
                     }
                     // Пикер и стрелки — ЛИПКАЯ шапка: окно цифр видно всегда.
                     Section {
+                        // Неделю выбирают лентой «Ваши недели» (вариант Е, 07.12):
+                        // стрелки листали по одной, а свайпа по неделе ждали напрасно.
+                        if period == .week {
+                            ItogiWeeksCard(strip: weeks,
+                                           selected: period.interval(containing: anchor).start,
+                                           onSelect: { start in
+                                               withMotion(Motion.standard) {
+                                                   autoShifted = false
+                                                   anchor = start
+                                               }
+                                           },
+                                           onCalendar: { showRingsCalendar = true })
+                                .entrance(1, appeared)
+                        }
                         windowNotice
                         if summary.isEmpty {
                             // Поездок нет вообще или нет именно в этом периоде —
@@ -167,7 +182,7 @@ struct TripStatsSheet: View {
                                 .entrance(1, appeared)
                         }
                         if !summary.isEmpty {
-                            answerCard(itogi: itogi)
+                            answerCard(itogi: itogi, weeks: weeks)
                                 .entrance(1, appeared)
                         }
                         // Первый экран (план 78): рейтинг, штрафы, километры,
@@ -198,7 +213,7 @@ struct TripStatsSheet: View {
                     } header: {
                         VStack(spacing: 8) {
                             periodPicker
-                            periodNavigator
+                            if period != .week { periodNavigator }
                         }
                         .padding(.vertical, 8)
                         .background {

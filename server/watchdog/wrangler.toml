@@ -1,0 +1,17 @@
+name = "radarmap-watchdog"
+main = "worker.mjs"
+compatibility_date = "2026-12-01"
+workers_dev = false
+
+[triggers]
+crons = ["* * * * *"]
+
+[vars]
+BASE = "https://radarmap.uz"
+# Сроки оплаты: [{"what": "оплата VPS", "until": "ГГГГ-ММ-ДД"}, …]
+RENEWALS = "[]"
+
+# id выдаёт `npx wrangler kv namespace create STATE`.
+[[kv_namespaces]]
+binding = "STATE"
+id = "ВПИСАТЬ_ID"

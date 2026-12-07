@@ -1,0 +1,143 @@
+// node --test server/watchdog/
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  DAY, FAILS_TO_ALERT, HOUR, MINUTE, PROBES, REPEAT_EVERY, STATUS_MAX_AGE,
+  decide, evaluate, minutes, reminders, weekly,
+} from "./logic.mjs";
+import { run } from "./worker.mjs";
+
+const NOW = Date.parse("2026-12-08T06:00:00Z");      // вторник, 11:00 по Ташкенту
+const all = (reason) => Object.fromEntries(PROBES.map((p) => [p.id, reason]));
+const probe = (id) => PROBES.find((p) => p.id === id);
+
+function runs(results, count, state = {}, start = NOW) {
+  const messages = [];
+  for (let i = 0; i < count; i++) {
+    const out = decide(state, results, start + i * MINUTE);
+    state = out.state;
+    messages.push(...out.messages);
+  }
+  return { state, messages };
+}
+
+test("одна неудача — не тревога, две подряд — тревога", () => {
+  const bad = { ...all(null), api: "код 500" };
+  assert.deepEqual(runs(bad, FAILS_TO_ALERT - 1).messages, []);
+  const { messages } = runs(bad, FAILS_TO_ALERT);
+  assert.equal(messages.length, 1);
+  assert.match(messages[0], /🔴.*\n• API: код 500/s);
+});
+
+test("одиночный сбой между удачами не будит и не копится", () => {
+  let { state } = runs({ ...all(null), api: "таймаут" }, 1);
+  ({ state } = runs(all(null), 1, state, NOW + MINUTE));
+  assert.equal(state.checks, undefined);
+  assert.deepEqual(runs({ ...all(null), api: "таймаут" }, 1, state, NOW + 2 * MINUTE).messages, []);
+});
+
+test("лёг весь VPS — одно сообщение про сервер, не пять строк", () => {
+  const { messages } = runs(all("код 522 — Cloudflare не достучался до сервера"), FAILS_TO_ALERT);
+  assert.equal(messages.length, 1);
+  assert.match(messages[0], /Сервер \(VPS\) не отвечает/);
+  assert.match(messages[0], /Предупреждения о камерах работают/);
+});
+
+test("пока лежит — тишина до повтора, повтор раз в два часа", () => {
+  const bad = { ...all(null), osrm: "маршрут не построен" };
+  let { state } = runs(bad, FAILS_TO_ALERT);
+  const before = JSON.stringify(state);
+  const quiet = runs(bad, 30, state, NOW + FAILS_TO_ALERT * MINUTE);
+  assert.deepEqual(quiet.messages, []);
+  assert.equal(JSON.stringify(quiet.state), before, "без событий состояние не меняется — KV не пишется");
+  const repeat = decide(state, bad, NOW + (FAILS_TO_ALERT - 1) * MINUTE + REPEAT_EVERY);
+  assert.equal(repeat.messages.length, 1);
+  assert.match(repeat.messages[0], /всё ещё не работает.*Маршруты.*2 ч/s);
+});
+
+test("восстановление — с длительностью и в журнал сбоев", () => {
+  const bad = { ...all(null), tiles: "код 404" };
+  let { state } = runs(bad, 5);
+  const out = decide(state, all(null), NOW + 47 * MINUTE);
+  assert.match(out.messages[0], /🟢.*Тайлы карты — не работало 47 мин/s);
+  assert.equal(out.state.checks, undefined);
+  assert.equal(out.state.incidents.length, 1);
+});
+
+test("несвежий status.json — пульт на сервере остановился", () => {
+  const body = JSON.stringify({ at: (NOW - STATUS_MAX_AGE - MINUTE) / 1000 });
+  assert.match(evaluate(probe("status"), { status: 200, body }, NOW), /не обновлялся 16 мин/);
+  const fresh = JSON.stringify({ at: (NOW - MINUTE) / 1000 });
+  assert.equal(evaluate(probe("status"), { status: 200, body: fresh }, NOW), null);
+});
+
+test("ответы разбираются без исключений", () => {
+  assert.match(evaluate(probe("db"), { status: 521, body: "" }, NOW), /Cloudflare не достучался/);
+  assert.equal(evaluate(probe("db"), { status: 200, body: "<html>" }, NOW), "ответ не разобрался");
+  assert.equal(evaluate(probe("db"), { status: 200, body: '{"version":3}' }, NOW), "нет подписи");
+  assert.equal(evaluate(probe("api"), { error: "нет ответа (таймаут)" }, NOW), "нет ответа (таймаут)");
+  assert.equal(minutes(125 * MINUTE), "2 ч 5 мин");
+});
+
+test("напоминание об оплате — по разу на рубеж, только днём", () => {
+  const renewals = [{ what: "оплата VPS", until: "2026-12-15" }];
+  let out = reminders({}, renewals, NOW);
+  assert.match(out.messages[0], /Через 7 дн\. кончается: оплата VPS \(15\.12\.2026\)/);
+  assert.deepEqual(reminders(out.state, renewals, NOW + HOUR).messages, [], "тот же рубеж второй раз не шлётся");
+  const night = Date.parse("2026-12-12T20:00:00Z");
+  assert.deepEqual(reminders(out.state, renewals, night).messages, [], "ночью не будит");
+  out = reminders(out.state, renewals, Date.parse("2026-12-12T06:00:00Z"));
+  assert.match(out.messages[0], /Через 3 дн\./);
+  out = reminders(out.state, renewals, Date.parse("2026-12-15T06:00:00Z"));
+  assert.match(out.messages[0], /Сегодня кончается/);
+  out = reminders(out.state, renewals, Date.parse("2026-12-16T06:00:00Z"));
+  assert.match(out.messages[0], /Просрочено/);
+  assert.deepEqual(reminders(out.state, renewals, Date.parse("2026-12-16T07:00:00Z")).messages, []);
+  assert.match(reminders(out.state, renewals, Date.parse("2026-12-17T06:00:00Z")).messages[0], /Просрочено/, "просрочку — каждый день");
+});
+
+test("сводка за неделю — по понедельникам, раз, с доступностью", () => {
+  const monday = Date.parse("2026-12-14T05:00:00Z");
+  const state = { incidents: [{ id: "api", start: monday - 2 * DAY, end: monday - 2 * DAY + HOUR },
+                              { id: "osrm", start: monday - 2 * DAY + 30 * MINUTE, end: monday - 2 * DAY + 90 * MINUTE }] };
+  const out = weekly(state, monday);
+  assert.match(out.messages[0], /доступность 99,11 %, сбоев 2, самый долгий 1 ч 0 мин/);
+  assert.deepEqual(weekly(out.state, monday + MINUTE).messages, []);
+  assert.deepEqual(weekly({}, NOW).messages, [], "не понедельник");
+  assert.match(weekly({}, monday).messages[0], /сбоев не было/);
+});
+
+test("воркер: шлёт и пишет состояние только при событии", async () => {
+  const sent = [];
+  let puts = 0, stored = null;
+  const env = {
+    TG_TOKEN: "t", TG_CHAT: "c", RENEWALS: "[]",
+    STATE: { get: async () => stored, put: async (_k, v) => { puts++; stored = v; } },
+  };
+  let down = false;
+  globalThis.fetch = async (url, init) => {
+    if (String(url).startsWith("https://api.telegram.org/")) {
+      sent.push(JSON.parse(init.body).text);
+      return new Response("{}");
+    }
+    if (down) return new Response("", { status: 522 });
+    const path = new URL(url).pathname;
+    const body = path.endsWith("status.json") ? JSON.stringify({ at: Date.now() / 1000 })
+      : path.endsWith("health") ? '{"ok": true}'
+      : path.includes("/osrm/") ? '{"code":"Ok"}' : '{"sig":"x"}';
+    return new Response(body);
+  };
+  await run(env, Date.now());
+  assert.equal(puts, 0, "всё зелёное — KV не трогается");
+  down = true;
+  await run(env, Date.now());
+  await run(env, Date.now() + MINUTE);
+  assert.equal(sent.length, 1);
+  assert.match(sent[0], /VPS/);
+  const writes = puts;
+  await run(env, Date.now() + 2 * MINUTE);
+  assert.equal(puts, writes, "лежит дальше — без записей");
+  down = false;
+  await run(env, Date.now() + 10 * MINUTE);
+  assert.match(sent[1], /🟢/);
+});

@@ -50,6 +50,11 @@ export async function run(env, now = Date.now()) {
   const summary = weekly(reminded.state, now);
   state = summary.state;
   messages = [...messages, ...reminded.messages, ...summary.messages];
+  // Первый прогон после выкладки — проверка, что сообщения доходят.
+  if (!state.started) {
+    state.started = new Date(now).toISOString();
+    messages.unshift("🟢 Сторож RadarMap запущен: проверяю сервер снаружи раз в минуту.");
+  }
 
   // Состояние пишется только после отправки: не ушло сообщение — следующий
   // прогон решит заново и отправит. И только при изменении: у бесплатного KV

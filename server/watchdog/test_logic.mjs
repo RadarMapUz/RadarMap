@@ -128,7 +128,11 @@ test("воркер: шлёт и пишет состояние только пр�
     return new Response(body);
   };
   await run(env, Date.now());
-  assert.equal(puts, 0, "всё зелёное — KV не трогается");
+  assert.match(sent.shift(), /Сторож RadarMap запущен/, "первый прогон — проверка доставки");
+  const first = puts;
+  await run(env, Date.now());
+  assert.equal(puts, first, "всё зелёное — KV не трогается");
+  assert.equal(sent.length, 0);
   down = true;
   await run(env, Date.now());
   await run(env, Date.now() + MINUTE);

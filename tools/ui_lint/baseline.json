@@ -1,0 +1,20 @@
+{
+  "counts": {
+    "plain_buttons": 47,
+    "radius_literals": 42,
+    "raw_curves": 41,
+    "system_fonts": 55
+  },
+  "shares": {
+    "bold_weight.total": 58.4,
+    "small_type.CarPlay": 27.3,
+    "small_type.DesignSystem": 40.0,
+    "small_type.Fines": 61.5,
+    "small_type.Map": 44.1,
+    "small_type.Onboarding": 37.5,
+    "small_type.Search": 32.7,
+    "small_type.Settings": 35.7,
+    "small_type.Trip": 48.2,
+    "small_type.total": 44.1
+  }
+}

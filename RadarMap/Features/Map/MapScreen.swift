@@ -34,6 +34,8 @@ struct MapScreen: View {
     @State var alertCardEdge: CGFloat?
     /// Низ верхней карточки предупреждения (выбор маршрута, 28.K), nil — нет.
     @State var alertTopEdge: CGFloat?
+    /// Панель оповещения на экране (любая из двух кромок есть) — чип камеры молчит.
+    @State var alertPanelShown = false
     /// Сколько кнопок помещается в колонку справа (TripScreenLayout.columnSlots).
     /// Отдельно от кромок и только при смене: кромки body не читает, а это
     /// число — читает, и писать его на каждый пиксель высоты панели значило

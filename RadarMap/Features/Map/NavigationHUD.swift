@@ -80,6 +80,7 @@ struct TripSpeedCluster: View {
 /// живёт капсулой в нижней панели. Правило — в `TripScreenLayout`.
 struct TripCameraChip: View {
     @Environment(AppEnvironment.self) private var env
+    var isAlertPanelShown = false
 
     var body: some View {
         let location = env.location
@@ -88,6 +89,8 @@ struct TripCameraChip: View {
         let shown = TripScreenLayout.showsCameraChip(distance: distance,
                                                      isAlerting: location.alertLevel >= 1,
                                                      isSignalStale: location.isSignalStale)
+            && !TripScreenLayout.hidesCameraChipUnderAlert(isAlertPanelShown: isAlertPanelShown,
+                                                           isSignalStale: location.isSignalStale)
         ZStack {
             if shown {
                 chip

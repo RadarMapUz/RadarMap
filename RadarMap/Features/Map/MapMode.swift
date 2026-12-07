@@ -207,6 +207,14 @@ nonisolated enum TripScreenLayout {
         return distance <= AppConfig.tripCameraChipMeters
     }
 
+    /// Панель оповещения на экране — чип молчит: её дистанция самая крупная, вторая
+    /// такая же цифра сверху только спорит с ней. Панель закрыли «Скрыть» — чип
+    /// снова виден. Устаревший сигнал — виден всегда: «нет GPS» говорит только он.
+    /// `showsCameraChip` не меняется — по ней капсула внизу уступает чипу.
+    static func hidesCameraChipUnderAlert(isAlertPanelShown: Bool, isSignalStale: Bool) -> Bool {
+        isAlertPanelShown && !isSignalStale
+    }
+
     /// Долгий тап по карте (точка «поеду сюда / радар здесь») — только стоя
     /// или медленно (5.4). На ходу это прицел пальцем в движущуюся карту и
     /// второй путь к отметке радара рядом с веером «Радар!», который для того

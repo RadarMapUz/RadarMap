@@ -2549,6 +2549,8 @@ nonisolated enum AppConfig {
     /// Повторное нажатие «Поездки» раньше этого — не решение, а «нажалось
     /// ли?»: пропускаем (журнал 12.10 — старт и конец через 0,6–0,9 с).
     static let carPlayTripToggleGuard: TimeInterval = 2
+    /// Сколько отложенный камерой вопрос «Завершить?» ещё имеет смысл.
+    static let carPlayEndConfirmDeferSeconds: TimeInterval = 60
     /// Предел значка плитки сетки до iOS 26 (с 26 — из
     /// CPGridTemplate.maximumGridButtonImageSize, там те же 40×40).
     static let carPlayGridImageMaxPoints: CGFloat = 40
@@ -3160,6 +3162,8 @@ nonisolated enum AppConfig {
     static let carPlaySearchMaxQueryLength = 120
     /// Список «Поиск на ходу»: многие машины на ходу показывают не больше 12.
     static let carPlayMovingListLimit = 12
+    /// Недавних целей в «Поиске на ходу»: остальное место — видам мест.
+    static let carPlayMovingRecentsMax = 3
     /// Сколько ближайших показывает плитка категории («АЗС»).
     static let searchCategoryLimit = 8
     /// Веса счёта кандидата (план 03.12, 7.9; SearchRank). Совпадение

@@ -115,14 +115,30 @@ nonisolated enum CarPlaySearchEntry {
         case slot(Int), recent(Int), category(Int)
     }
 
-    /// Строки списка «Поиск на ходу». «Ввести адрес» — только когда машина
+    /// Строки списка «Поиск на ходу». Машина показывает первые
+    /// `maximumItemCount` строк и молча режет остальное, поэтому сверху — то,
+    /// что едет одним касанием: Дом/Работа, недавние (не больше
+    /// `recentsMax` — до 08.12 восемь недавних выталкивали все виды, кроме
+    /// первого), виды мест. «Сказать адрес» — последней: касание только
+    /// произносит подсказку для Siri. «Ввести адрес» — первой, когда машина
     /// вернула клавиатуру, пока список открыт.
     static func movingRows(keyboardLimited: Bool, slots: Int, recents: Int,
-                           categories: Int, limit: Int) -> [MovingRow] {
-        var rows: [MovingRow] = keyboardLimited ? [.voice] : [.typeAddress, .voice]
-        rows += (0..<slots).map(MovingRow.slot) + (0..<recents).map(MovingRow.recent)
+                           categories: Int, limit: Int,
+                           recentsMax: Int = AppConfig.carPlayMovingRecentsMax) -> [MovingRow] {
+        var rows: [MovingRow] = keyboardLimited ? [] : [.typeAddress]
+        rows += (0..<slots).map(MovingRow.slot)
+            + (0..<min(recents, max(0, recentsMax))).map(MovingRow.recent)
             + (0..<categories).map(MovingRow.category)
-        return Array(rows.prefix(max(0, limit)))
+        let cut = Array(rows.prefix(max(0, limit - 1)))
+        return limit > 0 ? cut + [.voice] : []
+    }
+
+    /// Ответить шаблону своими строками сразу, не дожидаясь Apple: свой
+    /// ответ уверенный (точное совпадение, начало слова, старое имя) или
+    /// связи нет. Иначе — подождать Apple: догадка по опечатке хуже паузы.
+    /// Ответ Apple в любом случае ляжет в полный список по «Найти».
+    static func replyBeforeApple(ownStrong: Bool, ownCount: Int, online: Bool) -> Bool {
+        !online || (ownStrong && ownCount > 0)
     }
 
     // MARK: - Запрос и ответ

@@ -243,15 +243,22 @@ final class CarPlaySearch: NSObject, CPSearchTemplateDelegate {
         ownReady = false
         task = Task { [weak self] in
             guard let self else { return reply([]) }
-            let own = await self.ownPlaces(query, near: near)
+            let (own, strong) = await self.ownAnswer(query, near: near)
             guard !Task.isCancelled else { return }
             let limit = Self.listLimit
             self.lastResults = Array(own.prefix(limit))
             self.ownReady = true
+            let online = self.env.network.isOnline
+            // Свой ответ уверенный — шаблону сразу (до 08.12 свои строки ждали
+            // Apple: 0,35 с паузы и до 3 с запроса на каждую паузу в наборе).
+            // Apple дальше дополняет полный список по «Найти».
+            if CarPlaySearchEntry.replyBeforeApple(ownStrong: strong, ownCount: own.count, online: online) {
+                reply(own.isEmpty ? [self.emptyRow()] : self.items(own.prefix(limit)))
+            }
             // Apple — вторым и только со связью: без неё запрос лишь задержит
             // ответ, а свои адреса уже готовы.
             var apple: [(SavedPlace, String)] = []
-            if self.env.network.isOnline {
+            if online {
                 await Task.pause(seconds: AppConfig.carPlaySearchAppleDebounceSeconds)
                 guard !Task.isCancelled else { return }
                 apple = await self.apple(query, near: near)
@@ -263,12 +270,17 @@ final class CarPlaySearch: NSObject, CPSearchTemplateDelegate {
                                                                                     ($1.0.title, $1.0.coordinate)) })
             self.lastResults = places
             self.searching = false
-            reply(places.isEmpty ? [self.emptyRow()] : places.map { place, detail in
-                let item = CPListItem(text: place.title, detailText: detail.isEmpty ? nil : detail)
-                item.userInfo = place
-                return item
-            })
+            reply(places.isEmpty ? [self.emptyRow()] : self.items(places))
             if self.listWanted { self.presentList() }
+        }
+    }
+
+    /// Строки шаблону поиска; выбор строки — `userInfo`.
+    private func items<S: Sequence>(_ places: S) -> [CPListItem] where S.Element == (SavedPlace, String) {
+        places.map { place, detail in
+            let item = CPListItem(text: place.title, detailText: detail.isEmpty ? nil : detail)
+            item.userInfo = place
+            return item
         }
     }
 
@@ -276,6 +288,12 @@ final class CarPlaySearch: NSObject, CPSearchTemplateDelegate {
     /// телефоне: совпадение, близость, тип, «своё» (Мои места и недавние цели).
     private func ownPlaces(_ query: String, near: CLLocationCoordinate2D?,
                            waitForIndex: Bool = false) async -> [(SavedPlace, String)] {
+        await ownAnswer(query, near: near, waitForIndex: waitForIndex).places
+    }
+
+    /// То же и уверен ли свой ответ (`SearchIndex.Answer.strong`).
+    private func ownAnswer(_ query: String, near: CLLocationCoordinate2D?,
+                           waitForIndex: Bool = false) async -> (places: [(SavedPlace, String)], strong: Bool) {
         let center = center(near: near)
         let store = env.searchIndexes, roads = env.roads
         let answer: SearchIndex.Answer
@@ -295,7 +313,7 @@ final class CarPlaySearch: NSObject, CPSearchTemplateDelegate {
             answer = await offMain { files?.quickAnswer(query, near: center) ?? .empty }
         }
         let language = env.settings.appLanguage.mapCode
-        return answer.rows.prefix(Self.listLimit).map { row in
+        let places: [(SavedPlace, String)] = answer.rows.prefix(Self.listLimit).map { row in
             switch row {
             case .venue(let venue):
                 let caption = SearchCaption.text(kind: venue.kind, former: answer.formerNames[venue.id],
@@ -311,6 +329,8 @@ final class CarPlaySearch: NSObject, CPSearchTemplateDelegate {
                         caption ?? "")
             }
         }
+        // Быстрый ответ по началу слова (индекс строится) уверенным не считаем.
+        return (places, answer.strong)
     }
 
     /// Индекс клетки — но не дольше `carPlaySiriIndexWaitSeconds`: сборка идёт

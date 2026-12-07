@@ -83,11 +83,10 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     /// Навигационная сессия CarPlay: манёвр, время в пути, полосы, камеры
     /// поверх чужого приложения.
     lazy var guidance = CarPlayGuidance(model: model)
-    /// Панель «…» плашки прибытия (iOS 27, 25.H1): камеры впереди, звук,
+    /// Панель «…» плашки прибытия (iOS 27, 25.H1): камеры впереди и
     /// «Завершить маршрут».
     lazy var optionsPanel: CarPlayOptionsPanel = {
         let panel = CarPlayOptionsPanel()
-        panel.onToggleSound = { [weak self] in self?.toggleSoundFromPanel() }
         panel.onEndRoute = { [weak self] in
             guard let self, env.route.isActive else { return }
             env.route.clear()

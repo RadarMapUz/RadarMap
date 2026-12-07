@@ -313,6 +313,12 @@ final class CarPlayGuidance {
     }
     /// Панель «…» плашки прибытия (iOS 27) — ставит делегат сцены.
     var optionsPanel: CarPlayOptionsPanel?
+    /// Панель «…» сейчас есть у идущей сессии: «Завершить маршрут» и камеры
+    /// впереди живут в ней, и сетка «Куда» их не повторяет.
+    var hasOptionsPanel: Bool {
+        guard #available(iOS 27.0, *) else { return false }
+        return session?.optionsPanel != nil
+    }
     private var generation = 0
     /// Наше приложение на экране машины. От этого зависит, как долго висит
     /// баннер камеры: на нашем экране — весь подъезд, поверх чужого

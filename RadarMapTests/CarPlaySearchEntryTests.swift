@@ -46,19 +46,28 @@ final class CarPlaySearchEntryTests: XCTestCase {
     func testParkedWithoutTripHasTheFullBar() {
         let bar = E.bar(.init(tripActive: false, routeActive: false, panning: false, previewing: false))
         XCTAssertEqual(bar.leading, [.trip(active: false), .sound])
-        XCTAssertEqual(bar.trailing, [.destinations(routeActive: false), .report])
+        XCTAssertEqual(bar.trailing, [.destinations(routeActive: false)])
     }
 
     func testTripWithoutRouteKeepsSearch() {
         let bar = E.bar(.init(tripActive: true, routeActive: false, panning: false, previewing: false))
         XCTAssertEqual(bar.leading, [.trip(active: true), .sound])
-        XCTAssertEqual(bar.trailing, [.destinations(routeActive: false), .report])
+        XCTAssertEqual(bar.trailing, [.destinations(routeActive: false)])
     }
 
     func testGuidingKeepsSearchAndStop() {
         let bar = E.bar(.init(tripActive: true, routeActive: true, panning: false, previewing: false))
         XCTAssertEqual(bar.leading, [.trip(active: true), .sound])
-        XCTAssertEqual(bar.trailing, [.destinations(routeActive: true), .report])
+        XCTAssertEqual(bar.trailing, [.destinations(routeActive: true)])
+    }
+
+    func testEveryBarButtonStandsOnce() {
+        // Одно действие — одно место: в баре нет двух одинаковых кнопок, а
+        // «Отметить» — только кнопкой карты (CarPlayMapButtons).
+        for screen in screens() {
+            let all = E.bar(screen).leading + E.bar(screen).trailing
+            XCTAssertEqual(Set(all).count, all.count, "\(screen)")
+        }
     }
 
     // MARK: - Осмотр
@@ -78,7 +87,7 @@ final class CarPlaySearchEntryTests: XCTestCase {
         let inPanning = E.bar(.init(tripActive: true, routeActive: true, panning: true, previewing: false))
         let after = E.bar(.init(tripActive: true, routeActive: true, panning: false, previewing: false))
         XCTAssertNotEqual(inPanning, after)
-        XCTAssertEqual(after.leading.count + after.trailing.count, 4)
+        XCTAssertEqual(after.leading.count + after.trailing.count, 3)
     }
 
     // MARK: - Выбор маршрута
@@ -125,6 +134,27 @@ final class CarPlaySearchEntryTests: XCTestCase {
     func testGuidingGridKeepsHomeWorkAndCancelOnHybrid() {
         let tiles = E.grid(routeActive: true, slots: 2, stops: 2, recents: 8, limit: 8)
         XCTAssertEqual(tiles, [.search, .cancelRoute, .overview, .cameras, .slot(0), .slot(1), .stop(0), .stop(1)])
+    }
+
+    func testRouteMenuInPanelIsNotRepeatedInTheGrid() {
+        // Панель «…» уже держит «Завершить маршрут» и камеры впереди —
+        // освободившиеся места уходят недавним.
+        let tiles = E.grid(routeActive: true, routeMenuInPanel: true, slots: 2, stops: 2, recents: 8, limit: 8)
+        XCTAssertEqual(tiles, [.search, .overview, .slot(0), .slot(1), .stop(0), .stop(1), .recent(0), .recent(1)])
+        XCTAssertFalse(tiles.contains(.cancelRoute))
+        XCTAssertFalse(tiles.contains(.cameras))
+    }
+
+    func testWithoutPanelTheGridKeepsTheOnlyWayToCancel() {
+        // До iOS 27 и без сессии панели нет: отмена маршрута — только здесь.
+        let tiles = E.grid(routeActive: true, routeMenuInPanel: false, slots: 2, stops: 0, recents: 0, limit: 8)
+        XCTAssertTrue(tiles.contains(.cancelRoute))
+        XCTAssertTrue(tiles.contains(.cameras))
+    }
+
+    func testPanelFlagWithoutRouteChangesNothing() {
+        XCTAssertEqual(E.grid(routeActive: false, routeMenuInPanel: true, slots: 2, stops: 1, recents: 8, limit: 8),
+                       E.grid(routeActive: false, routeMenuInPanel: false, slots: 2, stops: 1, recents: 8, limit: 8))
     }
 
     func testGridWithoutRouteHasRecentsInTheFreePlaces() {

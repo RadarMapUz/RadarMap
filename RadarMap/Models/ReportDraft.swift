@@ -40,8 +40,6 @@ nonisolated struct ReportDraft: Equatable {
         /// Та же кнопка на экране оповещения о камере: экран занят камерой,
         /// выбор не встаёт — тренога уходит сразу.
         case phoneAlert
-        /// Кнопка в баре CarPlay.
-        case carBar
         /// Круглая кнопка карты в машине.
         case carMap
         case watch
@@ -52,7 +50,7 @@ nonisolated struct ReportDraft: Equatable {
         /// тренога уходит сразу, «Отменить» — после.
         var offersChoice: Bool {
             switch self {
-            case .phone, .carBar, .carMap: return true
+            case .phone, .carMap: return true
             case .phoneAlert, .watch, .liveActivity, .siri: return false
             }
         }

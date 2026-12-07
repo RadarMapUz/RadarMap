@@ -83,7 +83,7 @@ final class ReportDraftTests: XCTestCase {
         var draft = ReportDraft()
         _ = draft.tap(touch(.watch), refusal: nil, showsChoice: false)
         XCTAssertTrue(draft.isInFlight)
-        XCTAssertEqual(draft.tap(touch(.carBar), refusal: nil, showsChoice: true), .busy)
+        XCTAssertEqual(draft.tap(touch(.carMap), refusal: nil, showsChoice: true), .busy)
         XCTAssertEqual(draft.explicit(.post, touch: touch(.siri), refusal: nil), .busy)
     }
 
@@ -124,7 +124,7 @@ final class ReportDraftTests: XCTestCase {
         XCTAssertFalse(ReportDraft.Source.watch.offersChoice)
         XCTAssertFalse(ReportDraft.Source.liveActivity.offersChoice)
         XCTAssertFalse(ReportDraft.Source.phoneAlert.offersChoice)
-        XCTAssertTrue(ReportDraft.Source.carBar.offersChoice)
+        XCTAssertTrue(ReportDraft.Source.carMap.offersChoice)
     }
 
     /// Окно «Отменить» — 8 с; потом черновик закрывается сам.
@@ -191,7 +191,7 @@ final class ReportDraftTests: XCTestCase {
     /// Siri — поправка на фразу; остальные — общая реакция.
     func testReactionBySource() {
         XCTAssertEqual(ReportDraft.Source.phone.reactionSeconds, AppConfig.reportReactionSeconds)
-        XCTAssertGreaterThan(ReportDraft.Source.siri.reactionSeconds, ReportDraft.Source.carBar.reactionSeconds)
+        XCTAssertGreaterThan(ReportDraft.Source.siri.reactionSeconds, ReportDraft.Source.carMap.reactionSeconds)
     }
 
     /// Род у каждого типа свой: «Тренога отмечена», «Пост ДПС отмечен».

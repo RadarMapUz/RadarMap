@@ -27,12 +27,12 @@ nonisolated enum CarPlaySearchEntry {
         var previewing: Bool
     }
 
+    /// «Отметить» в баре нет: она одна, кнопкой карты (CarPlayMapButtons).
     enum Bar: Hashable, Sendable {
         case trip(active: Bool)
         case sound
         /// Лупа — «Куда».
         case destinations(routeActive: Bool)
-        case report
         case panDone
         case cancelPreview
     }
@@ -49,7 +49,7 @@ nonisolated enum CarPlaySearchEntry {
         let search = Bar.destinations(routeActive: screen.routeActive)
         if screen.panning { return BarLayout(leading: [search], trailing: [.panDone]) }
         if screen.previewing { return BarLayout(leading: [.cancelPreview], trailing: [search]) }
-        return BarLayout(leading: [.trip(active: screen.tripActive), .sound], trailing: [search, .report])
+        return BarLayout(leading: [.trip(active: screen.tripActive), .sound], trailing: [search])
     }
 
     /// Открыть «Куда» из осмотра — сначала закрыть осмотр: шаблон поверх его
@@ -73,9 +73,12 @@ nonisolated enum CarPlaySearchEntry {
     }
 
     /// «Поиск» — всегда первая: одно место в любом состоянии находится вслепую.
-    static func grid(routeActive: Bool, slots: Int, stops: Int, recents: Int, limit: Int) -> [Tile] {
+    /// `routeMenuInPanel` — у плашки прибытия есть панель «…» с камерами
+    /// впереди и «Завершить маршрут»: вторых таких же плиток здесь нет.
+    static func grid(routeActive: Bool, routeMenuInPanel: Bool = false,
+                     slots: Int, stops: Int, recents: Int, limit: Int) -> [Tile] {
         var tiles: [Tile] = [.search]
-        if routeActive { tiles += [.cancelRoute, .overview, .cameras] }
+        if routeActive { tiles += routeMenuInPanel ? [.overview] : [.cancelRoute, .overview, .cameras] }
         tiles += (0..<slots).map(Tile.slot) + (0..<stops).map(Tile.stop) + (0..<recents).map(Tile.recent)
         return Array(tiles.prefix(limit))
     }

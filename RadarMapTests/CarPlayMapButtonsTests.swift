@@ -2,9 +2,10 @@
 //  CarPlayMapButtonsTests.swift
 //  RadarMapTests
 //
-//  Кнопки карты в машине по состоянию (25.H3). Главное — что «Радар!» в
-//  поездке есть, что лимиты шаблона не превышены и что осмотр остаётся
-//  достижимым: на машинах без сенсора карту двигают только из него.
+//  Кнопки карты в машине по состоянию (25.H3). Главное — что «Отметить»
+//  есть и стоит на одном месте, с поездкой и без, что лимиты шаблона не
+//  превышены и что осмотр остаётся достижимым: на машинах без сенсора карту
+//  двигают только из него.
 //
 
 import XCTest
@@ -15,61 +16,52 @@ final class CarPlayMapButtonsTests: XCTestCase {
 
     private typealias M = CarPlayMapButtons
 
-    private func layout(trip: Bool, following: Bool = true,
-                        panning: Bool = false, previewing: Bool = false) -> [M.Kind] {
-        M.layout(tripActive: trip, following: following, panning: panning, previewing: previewing)
+    private func layout(following: Bool = true, panning: Bool = false, previewing: Bool = false) -> [M.Kind] {
+        M.layout(following: following, panning: panning, previewing: previewing)
     }
 
     /// Все сочетания состояния — для проверок «никогда».
-    private var everyState: [(trip: Bool, following: Bool, panning: Bool, previewing: Bool)] {
-        [false, true].flatMap { trip in [false, true].flatMap { following in
+    private var everyState: [(following: Bool, panning: Bool, previewing: Bool)] {
+        [false, true].flatMap { following in
             [false, true].flatMap { panning in [false, true].map { previewing in
-                (trip, following, panning, previewing) } } } }
+                (following, panning, previewing) } } }
     }
 
-    func testWithoutTripTheSetIsUnchanged() {
-        XCTAssertEqual(layout(trip: false), [.zoomIn, .zoomOut, .pan, .recenter(following: true)])
-        XCTAssertEqual(layout(trip: false, following: false),
-                       [.zoomIn, .zoomOut, .pan, .recenter(following: false)])
+    func testReportIsFirstOnTheMap() {
+        // Первая — и первая в фокусе крутилки. От поездки набор не зависит:
+        // кнопка стоит на одном месте, а отметка работает и без поездки.
+        XCTAssertEqual(layout().first, .report)
+        XCTAssertEqual(layout(following: false).first, .report)
     }
 
-    func testTripPutsReportFirst() {
-        // Первая — и первая в фокусе крутилки.
-        XCTAssertEqual(layout(trip: true).first, .report)
-        XCTAssertEqual(layout(trip: true, following: false).first, .report)
-    }
-
-    func testTripFollowingOffersPanningInsteadOfUselessRecenter() {
+    func testFollowingOffersPanningInsteadOfUselessRecenter() {
         // Карта за машиной — «к себе» ничего не сделает; место у осмотра.
-        XCTAssertEqual(layout(trip: true, following: true), [.report, .zoomIn, .zoomOut, .pan])
+        XCTAssertEqual(layout(following: true), [.report, .zoomIn, .zoomOut, .pan])
     }
 
-    func testTripDetachedOffersTheWayBack() {
+    func testDetachedOffersTheWayBack() {
         // Сдвинули карту — нужен путь назад к машине.
-        XCTAssertEqual(layout(trip: true, following: false),
-                       [.report, .zoomIn, .zoomOut, .recenter(following: false)])
+        XCTAssertEqual(layout(following: false), [.report, .zoomIn, .zoomOut, .recenter(following: false)])
     }
 
     func testPanningShowsOnlyZoom() {
         // В осмотре система показывает не больше двух и прячет лишние с
-        // конца: «Радар!» первой оттеснила бы «−».
-        for trip in [false, true] {
-            for following in [false, true] {
-                XCTAssertEqual(layout(trip: trip, following: following, panning: true), [.zoomIn, .zoomOut])
-            }
+        // конца: «Отметить» первой оттеснила бы «−».
+        for following in [false, true] {
+            XCTAssertEqual(layout(following: following, panning: true), [.zoomIn, .zoomOut])
         }
     }
 
     func testRoutePreviewKeepsZoomAndNoReport() {
         // Выбор маршрута — машина стоит; «+ −» там нужны (аудит 18.10, п. 9).
-        let set = layout(trip: true, previewing: true)
+        let set = layout(previewing: true)
         XCTAssertFalse(set.contains(.report))
-        XCTAssertEqual(Array(set.prefix(2)), [.zoomIn, .zoomOut])
+        XCTAssertEqual(set, [.zoomIn, .zoomOut, .pan, .recenter(following: true)])
     }
 
     func testTemplateLimitsAreNeverExceeded() {
         for s in everyState {
-            let set = layout(trip: s.trip, following: s.following, panning: s.panning, previewing: s.previewing)
+            let set = layout(following: s.following, panning: s.panning, previewing: s.previewing)
             XCTAssertLessThanOrEqual(set.count, M.limit, "\(s)")
             if s.panning { XCTAssertLessThanOrEqual(set.count, M.panningLimit, "\(s)") }
             XCTAssertEqual(Set(set).count, set.count, "без повторов: \(s)")
@@ -78,7 +70,7 @@ final class CarPlayMapButtonsTests: XCTestCase {
 
     func testZoomIsAlwaysThere() {
         for s in everyState {
-            let set = layout(trip: s.trip, following: s.following, panning: s.panning, previewing: s.previewing)
+            let set = layout(following: s.following, panning: s.panning, previewing: s.previewing)
             XCTAssertTrue(set.contains(.zoomIn) && set.contains(.zoomOut), "\(s)")
         }
     }
@@ -87,25 +79,24 @@ final class CarPlayMapButtonsTests: XCTestCase {
         // Осмотр — сразу, либо через «к себе», которое вернёт слежение, а с
         // ним и кнопку осмотра (CarPlayBrowse: .recenter → following).
         for s in everyState where !s.panning {
-            let set = layout(trip: s.trip, following: s.following, panning: false, previewing: s.previewing)
+            let set = layout(following: s.following, panning: false, previewing: s.previewing)
             if set.contains(.pan) { continue }
             XCTAssertTrue(set.contains(.recenter(following: false)), "\(s)")
             var browse = CarPlayBrowse.State(following: s.following, panning: false)
             _ = CarPlayBrowse.reduce(&browse, .recenter, previewing: s.previewing)
-            let after = layout(trip: s.trip, following: browse.following, panning: false, previewing: s.previewing)
+            let after = layout(following: browse.following, panning: false, previewing: s.previewing)
             XCTAssertTrue(after.contains(.pan), "после «к себе» осмотр в один тап: \(s)")
         }
     }
 
     func testLeavingPanningAfterMoveBringsReportBack() {
-        // Осмотр в поездке → двигали → «Готово»: «Радар!» и «к себе» снова на месте.
+        // Осмотр → двигали → «Готово»: «Отметить» и «к себе» снова на месте.
         var browse = CarPlayBrowse.State()
         _ = CarPlayBrowse.reduce(&browse, .panningShown, previewing: false)
-        XCTAssertEqual(layout(trip: true, following: browse.following, panning: browse.panning),
-                       [.zoomIn, .zoomOut])
+        XCTAssertEqual(layout(following: browse.following, panning: browse.panning), [.zoomIn, .zoomOut])
         _ = CarPlayBrowse.reduce(&browse, .moved, previewing: false)
         _ = CarPlayBrowse.reduce(&browse, .panningHidden, previewing: false)
-        XCTAssertEqual(layout(trip: true, following: browse.following, panning: browse.panning),
+        XCTAssertEqual(layout(following: browse.following, panning: browse.panning),
                        [.report, .zoomIn, .zoomOut, .recenter(following: false)])
     }
 
@@ -173,8 +164,7 @@ final class CarPlayMapButtonsTests: XCTestCase {
                 do { try image.pngData()?.write(to: file) } catch { XCTFail("\(error)") }
             }
         }
-        // Макет столбика кнопок карты в поездке и правой половины бара — днём
-        // и ночью. Круги и капсулы рисует здесь тест, а не CarPlay: это
+        // Макет столбика кнопок карты и правой половины бара — днём и ночью. Круги и капсулы рисует здесь тест, а не CarPlay: это
         // приближение, чтобы увидеть картинку среди соседей.
         for night in [false, true] {
             let mock = mockColumn(night: night)
@@ -194,24 +184,15 @@ final class CarPlayMapButtonsTests: XCTestCase {
             let button = night ? UIColor(white: 0.24, alpha: 1) : UIColor.white
             let ink = night ? UIColor.white : UIColor(white: 0.11, alpha: 1)
             map.setFill(); UIRectFill(CGRect(origin: .zero, size: size))
-            // Правая половина бара: «Куда» (лупа) и «Радар!» словом.
-            let font = UIFont.systemFont(ofSize: 15, weight: .semibold)
-            let title = "Радар!" as NSString
-            let titleSize = title.size(withAttributes: [.font: font])
-            let radar = CGRect(x: size.width - 12 - titleSize.width - 24, y: 8,
-                               width: titleSize.width + 24, height: barHeight)
-            let search = CGRect(x: radar.minX - 8 - 52, y: 8, width: 52, height: barHeight)
-            for rect in [search, radar] {
-                button.setFill(); UIBezierPath(roundedRect: rect, cornerRadius: barHeight / 2).fill()
-            }
-            title.draw(at: CGPoint(x: radar.midX - titleSize.width / 2, y: radar.midY - titleSize.height / 2),
-                       withAttributes: [.font: font, .foregroundColor: ink])
+            // Правая половина бара: одна «Куда» (лупа).
+            let search = CGRect(x: size.width - 12 - 52, y: 8, width: 52, height: barHeight)
+            button.setFill(); UIBezierPath(roundedRect: search, cornerRadius: barHeight / 2).fill()
             let symbolConfig = UIImage.SymbolConfiguration(pointSize: 18, weight: .semibold)
             if let glass = UIImage(systemName: "magnifyingglass", withConfiguration: symbolConfig)?
                 .withTintColor(ink, renderingMode: .alwaysOriginal) {
                 glass.draw(at: CGPoint(x: search.midX - glass.size.width / 2, y: search.midY - glass.size.height / 2))
             }
-            // Столбик кнопок карты в поездке: «Радар!», +, −, осмотр.
+            // Столбик кнопок карты: «Отметить», +, −, осмотр.
             let x = size.width - 12 - circle
             var y = barHeight + 24
             let report = CarPlayReportImage.render(title: "Радар!", scale: 3)

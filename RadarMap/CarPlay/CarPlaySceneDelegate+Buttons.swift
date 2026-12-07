@@ -48,11 +48,11 @@ extension CarPlaySceneDelegate {
                 mapTemplate.leadingNavigationBarButtons = bar.leading.map { barButton($0, sound: sound) }
                 mapTemplate.trailingNavigationBarButtons = bar.trailing.map { barButton($0, sound: sound) }
             }
-            // Набор — по состоянию (CarPlayMapButtons): в поездке первой
-            // стоит «Радар!», в осмотре — ровно зум (система показывает там
+            // Набор — по состоянию (CarPlayMapButtons): первой стоит
+            // «Отметить», в осмотре — ровно зум (система показывает там
             // не больше двух и прячет лишние с конца).
-            let buttons = CarPlayMapButtons.layout(tripActive: tripActive, following: following,
-                                                   panning: panning, previewing: previewing)
+            let buttons = CarPlayMapButtons.layout(following: following, panning: panning,
+                                                   previewing: previewing)
             if buttons != sentMapButtons {
                 sentMapButtons = buttons
                 Log.carplay.notice("кнопки карты: \(String(describing: buttons), privacy: .public)")
@@ -79,8 +79,8 @@ extension CarPlaySceneDelegate {
     /// ▶ в круге, ромб и пузырь внутри неё читались тяжёлыми чёрными кляксами
     /// разной формы («иконки красиво нужно», владелец, 12.10). И те же, что
     /// на телефоне: ▶ / ■ — «Начать поездку» и «Стоп», динамик — звук. Один
-    /// глиф на одно действие на обоих экранах. Исключение — «Радар!»: она в
-    /// баре словом (`reportButton`, 25.H3).
+    /// глиф на одно действие на обоих экранах. «Отметить» в баре нет — она
+    /// одна, кнопкой карты (`reportMapButton`).
     func barButton(symbol: String, title: String,
                            handler: @escaping (CPBarButton) -> Void) -> CPBarButton {
         if let image = buttonImage(symbol) {
@@ -94,7 +94,6 @@ extension CarPlaySceneDelegate {
         case .trip(let active): tripButton(active: active)
         case .sound: soundButton(sound)
         case .destinations(let routeActive): destinationsButton(routeActive: routeActive)
-        case .report: reportButton
         case .panDone: panDoneButton
         case .cancelPreview: cancelPreviewButton
         }
@@ -247,17 +246,6 @@ extension CarPlaySceneDelegate {
         }
     }
 
-    /// «Отметить» на ходу (вариант B, 02.11): касание запоминает точку и
-    /// ставит баннер выбора — тренога сама через 3 с, пост и ДТП кнопкой,
-    /// крестик — ничего (`beginReport`). Слово, а не значок (25.H3): значок
-    /// волн без подписи в машине читался как AirPlay (владелец 21.10). Слово
-    /// то же, что на кнопке телефона.
-    var reportButton: CPBarButton {
-        CPBarButton(title: String(localized: "Отметить")) { [weak self] _ in
-            self?.beginReport(source: .carBar)
-        }
-    }
-
     // MARK: - Кнопки карты
 
     func mapButton(_ kind: CarPlayMapButtons.Kind) -> CPMapButton {
@@ -270,10 +258,13 @@ extension CarPlaySceneDelegate {
         }
     }
 
-    /// «Отметить» кнопкой карты в поездке (25.H3): крупная круглая цель у
-    /// края, куда рука идёт вслепую, — бар для этого мелок. Картинка — жёлтый
-    /// диск (`CarPlayReportImage`): со словом, если оно читается (≥ 9 pt), иначе
-    /// значком треноги. Действие — то же, что у бара.
+    /// «Отметить» (вариант B, 02.11) — единственная на экране машины: крупная
+    /// круглая цель у края, куда рука идёт вслепую (25.H3). Касание запоминает
+    /// точку и ставит баннер выбора — тренога сама через 3 с, пост и ДТП
+    /// кнопкой, крестик — ничего (`beginReport`). Картинка — жёлтый диск
+    /// (`CarPlayReportImage`): со словом, если оно читается (≥ 9 pt), иначе
+    /// значком треноги; значок волн без подписи читался как AirPlay
+    /// (владелец 21.10).
     var reportMapButton: CPMapButton {
         let button = CPMapButton { [weak self] _ in self?.beginReport(source: .carMap) }
         let title = String(localized: "Отметить")
@@ -394,19 +385,6 @@ extension CarPlaySceneDelegate {
         Log.carplay.info("звук в машине: \(String(describing: choice), privacy: .public)")
         env.settings.soundEnabled = next.enabled
         env.settings.voiceMode = next.voice
-    }
-
-    /// «Звук» из панели «…» (iOS 27): есть звук — тишина; тишина — то, что
-    /// было до неё в этой машине (CarPlayOptionsPanelContent.soundToggle).
-    func toggleSoundFromPanel() {
-        let current = CarPlaySoundChoice.current(soundEnabled: env.settings.soundEnabled,
-                                                 voiceMode: env.settings.voiceMode)
-        let before = Storage.bool(.carPlayMuted)
-            ? CarPlaySoundChoice.current(
-                soundEnabled: Storage.bool(.carPlaySoundBeforeMute),
-                voiceMode: Storage.string(.carPlayVoiceBeforeMute).flatMap(VoiceMode.init(rawValue:)) ?? .smart)
-            : nil
-        applySound(CarPlayOptionsPanelContent.soundToggle(current: current, before: before))
     }
 
     /// Вышли из машины: звук — атрибут поездки, а не настройка. Без отката

@@ -3,7 +3,7 @@
 //  RadarMapTests
 //
 //  Панель «…» плашки прибытия (25.H1, iOS 27): ближайшие камеры по
-//  маршруту, звук одной строкой; обновление — не на каждом фиксе.
+//  маршруту; обновление — не на каждом фиксе.
 //
 
 import XCTest
@@ -22,7 +22,7 @@ final class CarPlayOptionsPanelContentTests: XCTestCase {
 
     func testRowsAreTheNearestWithDistanceAndAddress() {
         let content = CarPlayOptionsPanelContent.content(ahead: ahead([300, 1200, 2500, 4000, 6000, 9000, 12000]),
-                                                         sound: .smart, limit: 5,
+                                                         limit: 5,
                                                          distance: { "\(Int($0)) м" })
         XCTAssertEqual(content.cameras.count, 5)
         XCTAssertEqual(content.cameras.map(\.id), [1, 2, 3, 4, 5])
@@ -31,16 +31,15 @@ final class CarPlayOptionsPanelContentTests: XCTestCase {
     }
 
     func testNoCamerasAheadMeansAnEmptyList() {
-        XCTAssertTrue(CarPlayOptionsPanelContent.content(ahead: [], sound: .smart).cameras.isEmpty)
+        XCTAssertTrue(CarPlayOptionsPanelContent.content(ahead: []).cameras.isEmpty)
     }
 
     func testRefreshOnlyWhenSomethingChanged() {
         let distance: (Double) -> String = { "\(Int($0)) м" }
-        let first = CarPlayOptionsPanelContent.content(ahead: ahead([300, 900]), sound: .smart, distance: distance)
-        let closer = CarPlayOptionsPanelContent.content(ahead: ahead([280, 880]), sound: .smart, distance: distance)
+        let first = CarPlayOptionsPanelContent.content(ahead: ahead([300, 900]), distance: distance)
+        let closer = CarPlayOptionsPanelContent.content(ahead: ahead([280, 880]), distance: distance)
         let passed = CarPlayOptionsPanelContent.content(ahead: Array(ahead([300, 900]).dropFirst()),
-                                                        sound: .smart, distance: distance)
-        let muted = CarPlayOptionsPanelContent.content(ahead: ahead([300, 900]), sound: .silent, distance: distance)
+                                                        distance: distance)
 
         XCTAssertTrue(CarPlayOptionsPanelContent.shouldRefresh(shown: nil, new: first, sinceLast: 0, visible: false))
         XCTAssertFalse(CarPlayOptionsPanelContent.shouldRefresh(shown: first, new: first, sinceLast: 60, visible: true))
@@ -50,18 +49,7 @@ final class CarPlayOptionsPanelContentTests: XCTestCase {
                                                                sinceLast: AppConfig.carPlayOptionsPanelRefreshSeconds,
                                                                visible: true))
         XCTAssertFalse(CarPlayOptionsPanelContent.shouldRefresh(shown: first, new: closer, sinceLast: 600, visible: false))
-        // Состав: проехали камеру, выключили звук — сразу, открыта или нет.
+        // Состав: проехали камеру — сразу, открыта или нет.
         XCTAssertTrue(CarPlayOptionsPanelContent.shouldRefresh(shown: first, new: passed, sinceLast: 0, visible: false))
-        XCTAssertTrue(CarPlayOptionsPanelContent.shouldRefresh(shown: first, new: muted, sinceLast: 0, visible: true))
-    }
-
-    func testSoundToggle() {
-        XCTAssertEqual(CarPlayOptionsPanelContent.soundToggle(current: .all, before: nil), .silent)
-        XCTAssertEqual(CarPlayOptionsPanelContent.soundToggle(current: .beepOnly, before: nil), .silent)
-        // Из тишины — то, что было до неё в машине.
-        XCTAssertEqual(CarPlayOptionsPanelContent.soundToggle(current: .silent, before: .all), .all)
-        XCTAssertEqual(CarPlayOptionsPanelContent.soundToggle(current: .silent, before: .beepOnly), .beepOnly)
-        XCTAssertEqual(CarPlayOptionsPanelContent.soundToggle(current: .silent, before: nil), .smart)
-        XCTAssertEqual(CarPlayOptionsPanelContent.soundToggle(current: .silent, before: .silent), .smart)
     }
 }

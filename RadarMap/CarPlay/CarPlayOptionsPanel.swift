@@ -20,9 +20,8 @@ final class CarPlayOptionsPanel: NSObject {
     /// Снос без прыжка на актор — тот же обход бага рантайма, что у моделей.
     nonisolated deinit {}
 
-    /// «Звук» — переключить (тишина ↔ прежний звук). Ставит делегат сцены.
-    var onToggleSound: (() -> Void)?
-    /// «Завершить маршрут»: снять маршрут, поездка и камеры остаются.
+    /// «Завершить маршрут»: снять маршрут, поездка и камеры остаются. Ставит
+    /// делегат сцены.
     var onEndRoute: (() -> Void)?
 
     /// CPMapPanel текущей сессии (тип — с iOS 27, поэтому без типа здесь).
@@ -85,9 +84,7 @@ final class CarPlayOptionsPanel: NSObject {
         let route = env.route
         let ahead = RouteCamerasAhead.list(route.camerasOnRoute, progress: route.progressAlong,
                                            limit: AppConfig.carPlayOptionsPanelCameras)
-        let sound = CarPlaySoundChoice.current(soundEnabled: env.settings.soundEnabled,
-                                               voiceMode: env.settings.voiceMode)
-        return CarPlayOptionsPanelContent.content(ahead: ahead, sound: sound)
+        return CarPlayOptionsPanelContent.content(ahead: ahead)
     }
 
     private func estimates() -> CPTravelEstimates {
@@ -109,17 +106,7 @@ final class CarPlayOptionsPanel: NSObject {
             none.isEnabled = false
             cameraItems = [none]
         }
-        let silent = content.sound == .silent
-        let sound = CPListItem(text: silent ? String(localized: "Включить звук") : String(localized: "Выключить звук"),
-                               detailText: String(format: String(localized: "Сейчас: %@"), content.sound.shortTitle),
-                               image: UIImage(systemName: silent ? "speaker.wave.2.fill" : "speaker.slash.fill"))
-        sound.handler = { [weak self] _, completion in
-            Log.carplay.notice("панель «…»: звук")
-            self?.onToggleSound?()
-            completion()
-        }
-        return [CPMapPanelSection(title: String(localized: "Камеры впереди"), items: cameraItems),
-                CPMapPanelSection(title: nil, items: [CPMapPanelItem(listItem: sound)])]
+        return [CPMapPanelSection(title: String(localized: "Камеры впереди"), items: cameraItems)]
     }
 
     private func icon(_ type: CameraType) -> UIImage {

@@ -64,8 +64,9 @@ extension CarPlaySceneDelegate {
         let slots = PlaceSlot.allCases
         let stops = env.settings.vehicleEnergy.stops
         let recent = recentsBesidesPinned()
-        let tiles = CarPlaySearchEntry.grid(routeActive: env.route.isActive, slots: slots.count,
-                                            stops: stops.count, recents: recent.count,
+        let tiles = CarPlaySearchEntry.grid(routeActive: env.route.isActive,
+                                            routeMenuInPanel: guidance.hasOptionsPanel,
+                                            slots: slots.count, stops: stops.count, recents: recent.count,
                                             limit: AppConfig.carPlayGridLimit)
         return tiles.map { tile in
             switch tile {

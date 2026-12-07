@@ -23,14 +23,20 @@ extension TripStatsSheet {
 
     /// Рейтинг «из 100» и за что сняли — тап открывает разбор; ниже факты,
     /// неделя столбиками и «Могут прийти» — тап открывает «Штрафы».
-    func answerCard(itogi: ItogiScreen) -> some View {
-        ItogiAnswerCard(itogi: itogi, period: period,
+    func answerCard(itogi: ItogiScreen, weeks: ItogiWeekStrip.Strip) -> some View {
+        let selected = weeks.weeks.first { $0.start == period.interval(containing: anchor).start }
+        return ItogiAnswerCard(itogi: itogi, period: period,
+                        rangeTitle: period.rangeTitle(containing: anchor),
+                        weekComparison: selected.map { ItogiWeekStrip.comparison($0, usualMeters: weeks.usualMeters) }
+                            ?? .unknown,
+                        weekDirection: weekDirection,
                         onRating: { showRatingInfo = true },
                         onFines: {
                             finesRequest = FinesRequest(window: .period(period, anchor), tab: .possible,
                                                         periodRisk: itogi.summary.fineRisk)
                         },
-                        onOpenDay: { path.append(.day($0)) })
+                        onOpenDay: { path.append(.day($0)) },
+                        onShiftWeek: { step($0) })
     }
 
     // MARK: - 2. Что сделать

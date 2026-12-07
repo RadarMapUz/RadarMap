@@ -54,6 +54,8 @@ struct TripStatsSheet: View {
     /// Какое именно окно показываем: любая дата внутри него. Стрелки листают
     /// якорь, а не «сдвигают окно на N дней» — периоды календарные.
     @State var anchor = Date()
+    /// Куда листнули неделю: карточка недели въезжает с этой стороны.
+    @State var weekDirection = 1
     @State var path: [ItogiRoute] = []
     /// Каскадное появление при открытии (одноразовое).
     @State var appeared = false
@@ -134,6 +136,9 @@ struct TripStatsSheet: View {
     var body: some View {
         let trip = env.trip
         let active = env.location.isTripActive
+        let weeks = period == .week
+            ? ItogiWeekStrip.build(days: trip.days, including: anchor)
+            : ItogiWeekStrip.Strip(weeks: [], usualMeters: nil)
         let itogi = current
         let summary = itogi.summary
 
@@ -150,6 +155,23 @@ struct TripStatsSheet: View {
                     }
                     // Пикер и стрелки — ЛИПКАЯ шапка: окно цифр видно всегда.
                     Section {
+                        // Неделю выбирают лентой «Ваши недели» (вариант Е, 07.12):
+                        // стрелки листали по одной, а свайпа по неделе ждали напрасно.
+                        if period == .week {
+                            ItogiWeeksCard(strip: weeks,
+                                           selected: period.interval(containing: anchor).start,
+                                           onSelect: { start in
+                                               let current = period.interval(containing: anchor).start
+                                               guard start != current else { return }
+                                               weekDirection = start > current ? 1 : -1
+                                               withMotion(Motion.standard) {
+                                                   autoShifted = false
+                                                   anchor = start
+                                               }
+                                           },
+                                           onCalendar: { showRingsCalendar = true })
+                                .entrance(1, appeared)
+                        }
                         windowNotice
                         if summary.isEmpty {
                             // Поездок нет вообще или нет именно в этом периоде —
@@ -167,7 +189,7 @@ struct TripStatsSheet: View {
                                 .entrance(1, appeared)
                         }
                         if !summary.isEmpty {
-                            answerCard(itogi: itogi)
+                            answerCard(itogi: itogi, weeks: weeks)
                                 .entrance(1, appeared)
                         }
                         // Первый экран (план 78): рейтинг, штрафы, километры,
@@ -198,7 +220,7 @@ struct TripStatsSheet: View {
                     } header: {
                         VStack(spacing: 8) {
                             periodPicker
-                            periodNavigator
+                            if period != .week { periodNavigator }
                         }
                         .padding(.vertical, 8)
                         .background {

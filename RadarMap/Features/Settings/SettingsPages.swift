@@ -189,6 +189,8 @@ struct AlertExtrasPage: View {
                 Toggle("Погода утром", isOn: $settings.weatherMorning)
                     .disabled(!settings.weatherToday)
                     .onChange(of: settings.weatherMorning) { _, _ in env.refreshWeatherMorning() }
+                if settings.weatherToday, settings.weatherMorning { NotificationsOffNote() }
+                if settings.weatherToday, !env.config.current.isWeatherTodayEnabled { ServerPausedNote() }
                 SettingsExplainer([
                     "На главном экране — значок и температура ближайшего города или трассы. Если сегодня гололёд, снегопад, туман, сильный ветер, ливень, пыльная буря, жара или мороз — карточка один раз в день и одна спокойная фраза при старте поездки.",
                     "Гололёд считается по температуре дороги, осадкам и точке росы. Официальное предупреждение Узгидромета важнее расчёта и подписано его именем.",
@@ -205,6 +207,7 @@ struct AlertExtrasPage: View {
                     .onChange(of: settings.roadWeatherAlerts) { _, _ in
                         Task { await env.roadWeather.refresh() }
                     }
+                if settings.roadWeatherAlerts, !env.config.current.isRoadWeatherEnabled { ServerPausedNote() }
                 SettingsExplainer([
                     "Перед перевалами Камчик и Тахтакарача и на равнинных участках трасс M39 и A373 приложение один раз скажет, если там снег, гололёд, туман или сильный ветер: «На перевале Камчик туман».",
                     "Фраза звучит за 20–40 км, по маршруту или по ходу движения на трассе, и никогда не перебивает предупреждение о камере.",
@@ -224,6 +227,7 @@ struct AlertExtrasPage: View {
                     .onChange(of: settings.weeklyDigest) { _, enabled in
                         if !enabled { env.notifications.cancelWeeklyDigest() }
                     }
+                NotificationsOffNote()
             } header: {
                 Text("Уведомления")
             }
@@ -780,6 +784,7 @@ struct PrivacySettingsPage: View {
             }
             Section {
                 Toggle("Помогать с пробками", isOn: $settings.trafficContribution)
+                if settings.trafficContribution, !env.config.current.isTrafficEnabled { ServerPausedNote() }
                 SettingsExplainer([
                     "Во время поездки отправляем отрезки пути по километру: где и с какой скоростью ехала машина. Из них сервер считает пробки для всех.",
                     "Без устройства, без поездки и без времени суток. Начало и конец каждой поездки и всё ближе 300 м от дома и работы не уходят никогда.",
@@ -1134,5 +1139,53 @@ struct FineCheckSection: View {
             Text("Оценка, не постановление: пришёл ли штраф, знает только портал.")
         }
         .sheet(isPresented: $showsFines) { FinesScreen() }
+    }
+}
+
+/// Уведомления запрещены в iOS — строка у тумблеров, которые без них молчат,
+/// и кнопка в настройки iPhone. Тумблер включён, а баннер не приходит — без
+/// этой строки это выглядело поломкой приложения (аудит 07.12).
+struct NotificationsOffNote: View {
+    @Environment(AppEnvironment.self) private var env
+
+    var body: some View {
+        if env.notifications.authorizationStatus == .denied {
+            Button {
+                guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+                UIApplication.shared.open(url)
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "bell.slash.fill")
+                        .foregroundStyle(Theme.warning)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Уведомления выключены в настройках iPhone")
+                            .font(.rounded(15, .medium))
+                            .foregroundStyle(Theme.textPrimary)
+                        Text("Без них этих сообщений не будет. Открыть настройки")
+                            .font(.rounded(12))
+                            .foregroundStyle(Theme.accent)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PressableStyle(.row))
+        }
+    }
+}
+
+/// Функцию временно выключили на сервере (пульт): тумблер включён, а она
+/// молчит. Без строки это читалось поломкой (аудит 07.12). Камер не касается
+/// никогда — их пульт выключить не может.
+struct ServerPausedNote: View {
+    var body: some View {
+        Label {
+            Text("Временно выключено на сервере — включится само")
+                .font(.rounded(12))
+                .foregroundStyle(Theme.textSecondary)
+        } icon: {
+            Image(systemName: "pause.circle.fill")
+                .foregroundStyle(Theme.warning)
+        }
     }
 }

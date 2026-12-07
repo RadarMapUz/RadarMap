@@ -13,6 +13,8 @@ import UIKit
 struct MapScreen: View {
     @Environment(AppEnvironment.self) var env
     @State var map = MapState()
+    /// Заглушку «Не удалось загрузить камеры» убрали — дальше без базы.
+    @State var loadErrorHidden = false
     /// Новый заезд, который вытеснит уже выбранный, — ждёт ответа водителя.
     @State var stopToConfirm: PendingStop?
     @State var dismissedApproachID: Int?
@@ -283,7 +285,14 @@ struct MapScreen: View {
             Text("Заезд в маршруте один: новый заменит прежний.")
         }
         .sheet(isPresented: $showRouteCameras) {
-            RouteCamerasSheet(onSelect: { map.focus(on: $0) })
+            RouteCamerasSheet(onSelect: { map.focus(on: $0) },
+                              onNearby: {
+                                  // Второй лист — после того, как уйдёт первый.
+                                  Task {
+                                      await Task.pause(seconds: 0.45)
+                                      map.showNearbySheet = true
+                                  }
+                              })
         }
         .sheet(isPresented: $showAlongRoute) {
             AlongRouteSheet(onPick: { venue in addStop(venue.point, name: venue.title) })
@@ -303,7 +312,8 @@ struct MapScreen: View {
                                            }),
                            drive3D: setting(\.drive3D),
                            zoomButtons: setting(\.mapZoomButtons),
-                           onOverview: routeOverviewAction)
+                           onOverview: routeOverviewAction,
+                           trafficPaused: !env.config.current.isTrafficEnabled)
         }
         .sheet(isPresented: $showMyPlaces) {
             // Те же два пути, что у поиска: с геопозицией — маршрут, без неё —

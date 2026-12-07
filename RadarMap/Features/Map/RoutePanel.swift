@@ -721,6 +721,9 @@ struct RouteCamerasSheet: View {
     @Environment(AppEnvironment.self) private var env
     @Environment(\.dismiss) private var dismiss
     let onSelect: (Camera) -> Void
+    /// «Все рядом» — ближайшие камеры вокруг. С маршрутом плитка меню ведёт
+    /// сюда, и без этой кнопки камер вокруг было не увидеть (аудит 07.12).
+    var onNearby: (() -> Void)? = nil
 
     var body: some View {
         NavigationStack {
@@ -753,9 +756,23 @@ struct RouteCamerasSheet: View {
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .background(Theme.background)
+            .overlay {
+                if env.route.camerasOnRoute.isEmpty {
+                    ContentUnavailableView("На маршруте камер нет", systemImage: Icon.noCameras,
+                                           description: Text("Камеры вокруг — по кнопке «Все рядом»."))
+                }
+            }
             .navigationTitle("Камеры на маршруте")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                if let onNearby {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Все рядом") {
+                            dismiss()
+                            onNearby()
+                        }
+                    }
+                }
                 ToolbarItem(placement: .confirmationAction) { Button("Готово") { dismiss() } }
             }
         }

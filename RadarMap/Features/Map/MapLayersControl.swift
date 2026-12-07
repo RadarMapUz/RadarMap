@@ -62,6 +62,8 @@ struct MapLayersSheet: View {
     @Binding var zoomButtons: Bool
     /// «Весь маршрут» — пока маршрут есть.
     var onOverview: (() -> Void)? = nil
+    /// Пробки выключены на сервере (пульт) — подпись у строки.
+    var trafficPaused = false
 
     @Environment(\.dismiss) private var dismiss
 
@@ -71,7 +73,8 @@ struct MapLayersSheet: View {
                 header
                 viewPicker
                     .padding(.bottom, 8)
-                row("Пробки", Icon.trafficLayer, isOn: $traffic)
+                row("Пробки", Icon.trafficLayer,
+                    caption: trafficPaused && traffic ? "временно выключены на сервере" : nil, isOn: $traffic)
                 row("Места", Icon.placesLayer, isOn: $places)
                 row("Дома", Icon.buildingsLayer, isOn: $houses)
                 row("Вождение 3D", "road.lanes", caption: "в поездке: асфальт и полосы объёмом", isOn: $drive3D)

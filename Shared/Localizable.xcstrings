@@ -42718,6 +42718,118 @@
           }
         }
       }
+    },
+    "Заехать вместо «%@»": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Заехать вместо «%@»"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«%@» oʻrniga kirib oʻtish"
+          }
+        }
+      }
+    },
+    "В маршруте уже есть заезд «%@»": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В маршруте уже есть заезд «%@»"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yoʻnalishda allaqachon «%@» ga kirib oʻtish bor"
+          }
+        }
+      }
+    },
+    "Заехать в «%@» вместо него": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Заехать в «%@» вместо него"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uning oʻrniga «%@» ga kirib oʻtish"
+          }
+        }
+      }
+    },
+    "Оставить «%@»": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Оставить «%@»"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«%@» qolsin"
+          }
+        }
+      }
+    },
+    "Заезд в маршруте один: новый заменит прежний.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Заезд в маршруте один: новый заменит прежний."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yoʻnalishda bitta kirib oʻtish boʻladi: yangisi avvalgisini almashtiradi."
+          }
+        }
+      }
+    },
+    "Новая цель вместо текущей": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Новая цель вместо текущей"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Joriy manzil oʻrniga yangi manzil"
+          }
+        }
+      }
+    },
+    "Заехать по пути или новая цель": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Заехать по пути или новая цель"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yoʻl-yoʻlakay kirib oʻtish yoki yangi manzil"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

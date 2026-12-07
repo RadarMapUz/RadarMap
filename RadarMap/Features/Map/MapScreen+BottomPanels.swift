@@ -364,7 +364,21 @@ extension MapScreen {
 
     /// Построить авто-маршрут от текущей позиции и показать все варианты целиком.
     /// Заезд по пути (АЗС, кафе из плитки категории): цель остаётся прежней.
+    /// Заезд по пути. Заезд у маршрута один: если он уже есть, новый его
+    /// вытеснит — сначала спросить (аудит 07.12). Вопрос — после того, как
+    /// уйдёт лист, из которого выбрали место: поверх листа он не покажется.
     func addStop(_ coordinate: CLLocationCoordinate2D, name: String) {
+        if let current = env.route.stop, current.name != name {
+            Task {
+                await Task.pause(seconds: 0.45)
+                stopToConfirm = PendingStop(coordinate: coordinate, name: name, replacing: current.name)
+            }
+            return
+        }
+        performAddStop(coordinate, name: name)
+    }
+
+    func performAddStop(_ coordinate: CLLocationCoordinate2D, name: String) {
         guard let attempt = env.route.beginBuild(to: coordinate, name: name, purpose: .addStop) else { return }
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         Task {

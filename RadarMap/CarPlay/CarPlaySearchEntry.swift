@@ -112,25 +112,26 @@ nonisolated enum CarPlaySearchEntry {
 
     enum MovingRow: Hashable, Sendable {
         case typeAddress, voice
-        case slot(Int), recent(Int), category(Int)
+        case category(Int)
     }
 
-    /// Строки списка «Поиск на ходу». Машина показывает первые
-    /// `maximumItemCount` строк и молча режет остальное, поэтому сверху — то,
-    /// что едет одним касанием: Дом/Работа, недавние (не больше
-    /// `recentsMax` — до 08.12 восемь недавних выталкивали все виды, кроме
-    /// первого), виды мест. «Сказать адрес» — последней: касание только
-    /// произносит подсказку для Siri. «Ввести адрес» — первой, когда машина
+    /// Строки списка «Поиск на ходу» — того, чего нет в сетке «Куда», откуда
+    /// сюда пришли: виды мест сверх плиток (аптека, банкомат, парковка, еда) и
+    /// подсказка Siri. До 08.12 список повторял Дом, Работу и недавние из той
+    /// же сетки, а виды мест машина срезала (показывает первые
+    /// `maximumItemCount` строк). «Сказать адрес» — последней: касание только
+    /// произносит фразу для Siri. «Ввести адрес» — первой, когда машина
     /// вернула клавиатуру, пока список открыт.
-    static func movingRows(keyboardLimited: Bool, slots: Int, recents: Int,
-                           categories: Int, limit: Int,
-                           recentsMax: Int = AppConfig.carPlayMovingRecentsMax) -> [MovingRow] {
-        var rows: [MovingRow] = keyboardLimited ? [] : [.typeAddress]
-        rows += (0..<slots).map(MovingRow.slot)
-            + (0..<min(recents, max(0, recentsMax))).map(MovingRow.recent)
-            + (0..<categories).map(MovingRow.category)
-        let cut = Array(rows.prefix(max(0, limit - 1)))
-        return limit > 0 ? cut + [.voice] : []
+    static func movingRows(keyboardLimited: Bool, categories: Int, limit: Int) -> [MovingRow] {
+        guard limit > 0 else { return [] }
+        let rows: [MovingRow] = (keyboardLimited ? [] : [.typeAddress]) + (0..<categories).map(MovingRow.category)
+        return Array(rows.prefix(limit - 1)) + [.voice]
+    }
+
+    /// Виды мест для «Поиска на ходу»: без тех, что уже стоят плитками сетки.
+    static func movingCategories(gridStops: [Venue.Kind], extra: [Venue.Kind]) -> [Venue.Kind] {
+        var seen = Set(gridStops)
+        return extra.filter { seen.insert($0).inserted }
     }
 
     /// Ответить шаблону своими строками сразу, не дожидаясь Apple: свой

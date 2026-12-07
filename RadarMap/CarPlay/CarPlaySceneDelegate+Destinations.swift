@@ -101,7 +101,8 @@ extension CarPlaySceneDelegate {
                    titles: [String(localized: "Отменить маршрут"), String(localized: "Стоп")]) { [weak self] in
             guard let self else { return }
             env.route.clear()
-            popToMap()
+            // Ответ словами: молча снятый маршрут читался как промах касания.
+            popToMap { [weak self] in self?.showToast(String(localized: "Маршрут снят"), speakIfHidden: true) }
         }
     }
 
@@ -167,16 +168,12 @@ extension CarPlaySceneDelegate {
     }
 
     func movingSection() -> CPListSection {
-        let slots = PlaceSlot.allCases.compactMap { slot in slotPlace(slot).map { (slot, $0) } }
-        let recent = recentsBesidesPinned()
-        var categories = env.settings.vehicleEnergy.stops
-        for kind in [Venue.Kind.pharmacy, .atm, .parking, .food] where !categories.contains(kind) {
-            categories.append(kind)
-        }
+        let categories = CarPlaySearchEntry.movingCategories(gridStops: env.settings.vehicleEnergy.stops,
+                                                             extra: [.pharmacy, .atm, .parking, .food])
         let limit = CarPlaySearchEntry.listLimit(own: AppConfig.carPlayMovingListLimit,
                                                  maximumItemCount: Int(CPListTemplate.maximumItemCount))
-        let rows = CarPlaySearchEntry.movingRows(keyboardLimited: keyboardLimited, slots: slots.count,
-                                                 recents: recent.count, categories: categories.count, limit: limit)
+        let rows = CarPlaySearchEntry.movingRows(keyboardLimited: keyboardLimited, categories: categories.count,
+                                                 limit: limit)
         let items: [CPListItem] = rows.map { row in
             switch row {
             case .typeAddress:
@@ -187,16 +184,6 @@ extension CarPlaySceneDelegate {
                 let hint = String(localized: "Скажите Siri: «Найди адрес в RadarMap»")
                 return movingItem(String(localized: "Сказать адрес"), detail: hint, symbol: "mic.fill") { [weak self] in
                     self?.env.alerts.speak(hint)
-                }
-            case .slot(let index):
-                let (slot, target) = slots[index]
-                return movingItem(slot.name, detail: target.saved.title, symbol: slot.symbol) { [weak self] in
-                    self?.route(to: target.saved, remember: target.remembers)
-                }
-            case .recent(let index):
-                let place = recent[index]
-                return movingItem(place.title, symbol: "clock.arrow.circlepath") { [weak self] in
-                    self?.route(to: place)
                 }
             case .category(let index):
                 let kind = categories[index]
@@ -462,6 +449,9 @@ extension CarPlaySceneDelegate {
                 break   // ход и ошибка — баннером (CarPlayBuildBanner)
             case .alreadyGuiding:
                 showToast(String(localized: "Маршрут уже идёт"), speakIfHidden: true)
+            case .reclaimed:
+                guidance.refresh(reason: "водитель забрал ведение")
+                showToast(String(localized: "Веду сам по этому маршруту"), speakIfHidden: true)
             case .cancelled:
                 if preview { endPreview(start: false, keepRoute: true, reason: "построение отменено") }
             }

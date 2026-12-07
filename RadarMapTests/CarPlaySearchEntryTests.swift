@@ -172,37 +172,27 @@ final class CarPlaySearchEntryTests: XCTestCase {
         XCTAssertEqual(E.searchTap(keyboardLimited: true), .alternatives)
     }
 
-    func testMovingListPutsOneTapRowsFirstAndTheHintLast() {
-        let rows = E.movingRows(keyboardLimited: true, slots: 2, recents: 2, categories: 2, limit: 12)
-        XCTAssertEqual(rows, [.slot(0), .slot(1), .recent(0), .recent(1), .category(0), .category(1), .voice])
-    }
-
-    func testRecentsNeverPushTheKindsOut() {
-        // Восемь недавних и шесть видов при лимите 12: все виды на месте,
-        // недавних — три, подсказка Siri — последней строкой.
-        let rows = E.movingRows(keyboardLimited: true, slots: 2, recents: 8, categories: 6, limit: 12, recentsMax: 3)
-        XCTAssertEqual(rows.filter { if case .recent = $0 { return true } else { return false } }.count, 3)
-        XCTAssertEqual(rows.filter { if case .category = $0 { return true } else { return false } }.count, 6)
-        XCTAssertEqual(rows.last, .voice)
-        XCTAssertEqual(rows.count, 12)
-    }
-
-    func testShortCarListKeepsHomeAndTheHint() {
-        // Машина с коротким списком на ходу: Дом и Работа первыми, путь
-        // «скажите Siri» не пропадает.
-        let rows = E.movingRows(keyboardLimited: true, slots: 2, recents: 8, categories: 6, limit: 4, recentsMax: 3)
-        XCTAssertEqual(rows, [.slot(0), .slot(1), .recent(0), .voice])
-        XCTAssertTrue(E.movingRows(keyboardLimited: true, slots: 2, recents: 0, categories: 0, limit: 0).isEmpty)
+    func testMovingListAddsOnlyWhatTheGridLacksAndTheHintLast() {
+        let rows = E.movingRows(keyboardLimited: true, categories: 4, limit: 12)
+        XCTAssertEqual(rows, [.category(0), .category(1), .category(2), .category(3), .voice])
     }
 
     func testStoppingAddsTheKeyboardRowFirst() {
-        let rows = E.movingRows(keyboardLimited: false, slots: 1, recents: 0, categories: 1, limit: 12)
-        XCTAssertEqual(rows, [.typeAddress, .slot(0), .category(0), .voice])
+        let rows = E.movingRows(keyboardLimited: false, categories: 1, limit: 12)
+        XCTAssertEqual(rows, [.typeAddress, .category(0), .voice])
     }
 
-    func testMovingListWithoutHomeOrRecentsStillHasAWayOut() {
-        let rows = E.movingRows(keyboardLimited: true, slots: 0, recents: 0, categories: 3, limit: 12)
-        XCTAssertEqual(rows, [.category(0), .category(1), .category(2), .voice])
+    func testShortCarListKeepsTheHint() {
+        XCTAssertEqual(E.movingRows(keyboardLimited: true, categories: 6, limit: 3), [.category(0), .category(1), .voice])
+        XCTAssertEqual(E.movingRows(keyboardLimited: true, categories: 0, limit: 12), [.voice], "путь «скажите Siri» есть всегда")
+        XCTAssertTrue(E.movingRows(keyboardLimited: true, categories: 3, limit: 0).isEmpty)
+    }
+
+    func testMovingKindsSkipTheGridStops() {
+        // АЗС уже плиткой в сетке — в списке её нет; повторы списка — тоже.
+        XCTAssertEqual(E.movingCategories(gridStops: [.fuel, .pharmacy], extra: [.pharmacy, .atm, .parking, .atm]),
+                       [.atm, .parking])
+        XCTAssertEqual(E.movingCategories(gridStops: [], extra: [.pharmacy, .atm]), [.pharmacy, .atm])
     }
 
     func testOwnAnswerGoesFirstWhenItIsSure() {
@@ -247,13 +237,13 @@ final class CarPlaySearchEntryTests: XCTestCase {
 
     func testMovingListNeverExceedsTheTemplate() {
         for limit in [0, 1, 3, 6, 12] {
-            let rows = E.movingRows(keyboardLimited: false, slots: 2, recents: 8, categories: 6, limit: limit)
+            let rows = E.movingRows(keyboardLimited: false, categories: 6, limit: limit)
             XCTAssertLessThanOrEqual(rows.count, limit)
         }
     }
 
-    func testMovingListKeepsVoiceFirstUnderTheSmallestLimit() {
-        XCTAssertEqual(E.movingRows(keyboardLimited: true, slots: 2, recents: 8, categories: 6, limit: 1), [.voice])
+    func testMovingListKeepsTheHintUnderTheSmallestLimit() {
+        XCTAssertEqual(E.movingRows(keyboardLimited: true, categories: 6, limit: 1), [.voice])
     }
 
     // MARK: - Источники

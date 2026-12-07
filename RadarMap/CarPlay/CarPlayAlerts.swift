@@ -179,6 +179,12 @@ extension CarPlaySceneDelegate {
     /// вторую водитель не увидит никогда. Склеиваем в одну строку и даём
     /// короткий запасной вариант для узких экранов.
     func showAlert(title: String, message: String) {
+        // На ходу — баннер с голосом, без лишнего «Понятно» (CarPlayInfo).
+        if CarPlayInfo.channel(speedKmh: env.location.speedKmh) == .banner {
+            showToast(title + ". " + message, variants: CarPlayInfo.bannerVariants(title: title, message: message),
+                      speakIfHidden: true)
+            return
+        }
         let alert = CPAlertTemplate(titleVariants: [title + ". " + message, title],
                                     actions: [CPAlertAction(title: String(localized: "Понятно"),
                                                             style: .cancel) { [weak self] _ in

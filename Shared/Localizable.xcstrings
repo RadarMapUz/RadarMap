@@ -33,6 +33,22 @@
         }
       }
     },
+    "Веду сам по этому маршруту": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Веду сам по этому маршруту"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu marshrutda o‘zim boshlab boraman"
+          }
+        }
+      }
+    },
     "За 7 дней обычно %@ — быстрее обычного": {
       "localizations": {
         "ru": {
@@ -109,6 +125,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Soat %1$@ da chiqqan maʼqul — odatda %2$@, %3$@ tezroq"
+          }
+        }
+      }
+    },
+    "Маршрут снят": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Маршрут снят"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Marshrut bekor qilindi"
           }
         }
       }

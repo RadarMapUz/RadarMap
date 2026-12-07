@@ -3162,8 +3162,6 @@ nonisolated enum AppConfig {
     static let carPlaySearchMaxQueryLength = 120
     /// Список «Поиск на ходу»: многие машины на ходу показывают не больше 12.
     static let carPlayMovingListLimit = 12
-    /// Недавних целей в «Поиске на ходу»: остальное место — видам мест.
-    static let carPlayMovingRecentsMax = 3
     /// Сколько ближайших показывает плитка категории («АЗС»).
     static let searchCategoryLimit = 8
     /// Веса счёта кандидата (план 03.12, 7.9; SearchRank). Совпадение

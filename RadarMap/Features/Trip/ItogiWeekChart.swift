@@ -20,6 +20,8 @@ struct ItogiWeekChart: View {
     let movingDuration: TimeInterval
     var comparison: ItogiWeekStrip.Comparison = .unknown
     var onOpenDay: ((Date) -> Void)? = nil
+    /// Смахнули карточку: −1 — прошлая неделя, +1 — следующая.
+    var onShift: ((Int) -> Void)? = nil
     var now = Date()
 
     @State private var selected: Date?
@@ -52,6 +54,13 @@ struct ItogiWeekChart: View {
                 .buttonStyle(PressableStyle(.row))
             }
         }
+        .contentShape(Rectangle())
+        // Вбок — сменить неделю; вертикальное движение остаётся прокрутке листа.
+        .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { value in
+            let dx = value.translation.width
+            guard let onShift, abs(dx) > 60, abs(dx) > abs(value.translation.height) * 1.5 else { return }
+            onShift(dx < 0 ? 1 : -1)
+        })
         .sensoryFeedback(.selection, trigger: selected)
         .onChange(of: bars) { selected = nil }
     }

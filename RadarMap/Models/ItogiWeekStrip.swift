@@ -49,13 +49,24 @@ nonisolated enum ItogiWeekStrip {
     /// отрезаются: у нового водителя не должно быть одиннадцати пустых столбиков
     /// перед его первой поездкой. Пустые недели в середине остаются — пропуск
     /// тоже факт.
-    static func build(days: [TripDay], count: Int = 12,
+    ///
+    /// `including` — выбранная неделя: лента тянется до неё, даже если она
+    /// старше `count` недель или пустая. Иначе неделю, открытую через «Месяц»
+    /// или автосдвигом, нечем было бы ни показать, ни покинуть — стрелок у
+    /// недели больше нет.
+    static func build(days: [TripDay], count: Int = 12, including selected: Date? = nil,
                       calendar: Calendar = .current, now: Date = Date()) -> Strip {
         guard count > 0, var interval = calendar.dateInterval(of: .weekOfYear, for: now) else {
             return Strip(weeks: [], usualMeters: nil)
         }
+        let selectedStart = selected.flatMap { calendar.dateInterval(of: .weekOfYear, for: $0)?.start }
+        var length = count
+        if let selectedStart, selectedStart < interval.start,
+           let back = calendar.dateComponents([.weekOfYear], from: selectedStart, to: interval.start).weekOfYear {
+            length = max(count, back + 1)
+        }
         var weeks: [Week] = []
-        for index in 0..<count {
+        for index in 0..<length {
             let window = TripDayBook.days(days, in: interval)
             weeks.append(Week(start: interval.start,
                               distanceMeters: window.reduce(0) { $0 + $1.distanceMeters },
@@ -67,7 +78,7 @@ nonisolated enum ItogiWeekStrip {
             interval = previousInterval
         }
         weeks.reverse()
-        if let first = weeks.firstIndex(where: { $0.distanceMeters > 0 || $0.isCurrent }) {
+        if let first = weeks.firstIndex(where: { $0.distanceMeters > 0 || $0.isCurrent || $0.start == selectedStart }) {
             weeks.removeFirst(first)
         }
         let past = weeks.filter { !$0.isCurrent }.suffix(usualWindow).map(\.distanceMeters)

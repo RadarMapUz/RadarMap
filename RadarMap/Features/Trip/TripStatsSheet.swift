@@ -54,6 +54,8 @@ struct TripStatsSheet: View {
     /// Какое именно окно показываем: любая дата внутри него. Стрелки листают
     /// якорь, а не «сдвигают окно на N дней» — периоды календарные.
     @State var anchor = Date()
+    /// Куда листнули неделю: карточка недели въезжает с этой стороны.
+    @State var weekDirection = 1
     @State var path: [ItogiRoute] = []
     /// Каскадное появление при открытии (одноразовое).
     @State var appeared = false
@@ -134,7 +136,9 @@ struct TripStatsSheet: View {
     var body: some View {
         let trip = env.trip
         let active = env.location.isTripActive
-        let weeks = ItogiWeekStrip.build(days: trip.days)
+        let weeks = period == .week
+            ? ItogiWeekStrip.build(days: trip.days, including: anchor)
+            : ItogiWeekStrip.Strip(weeks: [], usualMeters: nil)
         let itogi = current
         let summary = itogi.summary
 
@@ -157,6 +161,9 @@ struct TripStatsSheet: View {
                             ItogiWeeksCard(strip: weeks,
                                            selected: period.interval(containing: anchor).start,
                                            onSelect: { start in
+                                               let current = period.interval(containing: anchor).start
+                                               guard start != current else { return }
+                                               weekDirection = start > current ? 1 : -1
                                                withMotion(Motion.standard) {
                                                    autoShifted = false
                                                    anchor = start

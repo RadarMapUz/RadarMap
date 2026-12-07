@@ -25,12 +25,16 @@ struct ItogiAnswerCard: View {
     var rangeTitle: String = ""
     /// Неделя против обычной («на 8 км больше обычного»).
     var weekComparison: ItogiWeekStrip.Comparison = .unknown
+    /// Куда листнули неделю (+1 вперёд, −1 назад): карточка въезжает оттуда.
+    var weekDirection = 1
     /// Разбор рейтинга.
     var onRating: () -> Void = {}
     /// «Штрафы» на вкладке «Могут прийти».
     var onFines: () -> Void = {}
     /// Выбранный на графике день.
     var onOpenDay: ((Date) -> Void)? = nil
+    /// Смахнули карточку недели: −1 — прошлая неделя, +1 — следующая.
+    var onShiftWeek: ((Int) -> Void)? = nil
 
     private var summary: PeriodSummary { itogi.summary }
 
@@ -41,8 +45,10 @@ struct ItogiAnswerCard: View {
                 ItogiWeekChart(bars: itogi.bars, rangeTitle: rangeTitle,
                                distanceMeters: summary.distance, trips: summary.trips,
                                movingDuration: summary.movingDuration,
-                               comparison: weekComparison, onOpenDay: onOpenDay)
+                               comparison: weekComparison, onOpenDay: onOpenDay, onShift: onShiftWeek)
                     .statCard()
+                    .id(rangeTitle)
+                    .transition(.push(from: weekDirection > 0 ? .trailing : .leading))
             } else if !itogi.bars.isEmpty, summary.distance > 0 {
                 ItogiPeriodChart(bars: itogi.bars, unit: itogi.barUnit, average: itogi.averageKm,
                                  title: totalTitle, value: Formatting.distance(summary.distance),

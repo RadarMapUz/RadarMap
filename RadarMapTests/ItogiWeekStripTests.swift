@@ -60,6 +60,17 @@ final class ItogiWeekStripTests: XCTestCase {
         XCTAssertEqual(strip.weeks.filter { $0.distanceMeters > 0 }.count, 1)
     }
 
+    /// Неделя, открытая через «Месяц» или автосдвигом, всегда есть в ленте —
+    /// даже старше двенадцати недель и даже пустая.
+    func testSelectedWeekIsAlwaysInTheStrip() {
+        let old = date(7, month: 9)
+        let strip = ItogiWeekStrip.build(days: [tripDay(date(1), km: 20)], count: 4, including: old,
+                                         calendar: calendar, now: now)
+        XCTAssertEqual(strip.weeks.first?.start, date(7, month: 9, hour: 0))
+        XCTAssertEqual(strip.weeks.last?.isCurrent, true)
+        XCTAssertEqual(strip.weeks.count, 14)
+    }
+
     func testFineFlagFollowsOverspeedPasses() {
         let days = [tripDay(date(24, month: 11), km: 10, over: 1), tripDay(date(2), km: 10)]
         let strip = ItogiWeekStrip.build(days: days, count: 3, calendar: calendar, now: now)

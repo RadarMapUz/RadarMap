@@ -17,6 +17,8 @@ struct ItogiWeeksCard: View {
     let onSelect: (Date) -> Void
     let onCalendar: () -> Void
 
+    @Namespace private var pill
+
     private let barMax: CGFloat = 96
     private let columnWidth: CGFloat = 50
 
@@ -44,7 +46,7 @@ struct ItogiWeeksCard: View {
                                              .init(color: .black, location: 0.08),
                                              .init(color: .black, location: 1)],
                                      startPoint: .leading, endPoint: .trailing))
-                .onAppear { proxy.scrollTo(selected, anchor: .trailing) }
+                .onAppear { proxy.scrollTo(selected, anchor: .center) }
                 .onChange(of: selected) { _, start in
                     withMotion(Motion.standard) { proxy.scrollTo(start, anchor: .center) }
                 }
@@ -147,10 +149,13 @@ struct ItogiWeeksCard: View {
             .padding(.vertical, 10)
             .frame(width: columnWidth, height: 184)
             .background {
+                // Одна плитка переезжает к выбранной неделе, а не гаснет и
+                // загорается на новом месте: видно, откуда и куда листнули.
                 if on {
                     RoundedRectangle(cornerRadius: 18, style: .continuous)
                         .fill(Theme.accentFill)
                         .shadow(color: Theme.accentFill.opacity(0.45), radius: 11, y: 6)
+                        .matchedGeometryEffect(id: "weekPill", in: pill)
                 }
             }
             .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -179,6 +184,7 @@ struct ItogiWeeksCard: View {
 
     private static func accessibility(_ week: ItogiWeekStrip.Week) -> String {
         var text = StatsPeriod.week.rangeTitle(containing: week.start) + ", " + Formatting.distance(week.distanceMeters)
+        if week.isCurrent { text += ", " + String(localized: "идёт") }
         if week.hasFine { text += ", " + String(localized: "есть превышение") }
         return text
     }

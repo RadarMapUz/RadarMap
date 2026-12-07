@@ -29,12 +29,14 @@ extension TripStatsSheet {
                         rangeTitle: period.rangeTitle(containing: anchor),
                         weekComparison: selected.map { ItogiWeekStrip.comparison($0, usualMeters: weeks.usualMeters) }
                             ?? .unknown,
+                        weekDirection: weekDirection,
                         onRating: { showRatingInfo = true },
                         onFines: {
                             finesRequest = FinesRequest(window: .period(period, anchor), tab: .possible,
                                                         periodRisk: itogi.summary.fineRisk)
                         },
-                        onOpenDay: { path.append(.day($0)) })
+                        onOpenDay: { path.append(.day($0)) },
+                        onShiftWeek: { step($0) })
     }
 
     // MARK: - 2. Что сделать

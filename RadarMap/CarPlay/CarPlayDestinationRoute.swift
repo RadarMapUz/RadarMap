@@ -100,6 +100,9 @@ enum CarPlayRouteRequest {
         case cancelled
         /// Сюда уже ведём: второе построение только сбросило бы ведение.
         case alreadyGuiding
+        /// Сюда ведёт другой навигатор, а водитель выбрал цель у нас: ведение
+        /// снова наше, маршрут тот же.
+        case reclaimed
     }
 
     /// Общая защита обеих сцен.
@@ -116,7 +119,9 @@ enum CarPlayRouteRequest {
         if CarPlayShortcutLook.isAlreadyGuiding(tripActive: env.location.isTripActive,
                                                 destination: env.route.destinationCoordinate,
                                                 place: place.coordinate) {
-            return .alreadyGuiding
+            guard env.guidanceYielded() else { return .alreadyGuiding }
+            env.endGuidanceYield(.driverAsked)
+            return .reclaimed
         }
         let key = CarPlayTapGuard.routeKey(place)
         guard taps.begin(key) else {

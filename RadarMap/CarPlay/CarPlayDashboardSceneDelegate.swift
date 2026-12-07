@@ -222,6 +222,9 @@ final class CarPlayDashboardSceneDelegate: UIResponder, CPTemplateApplicationDas
                                         Formatting.duration(env.route.remainingTime)))
             case .alreadyGuiding:
                 env.alerts.speak(String(localized: "Маршрут уже идёт"))
+            case .reclaimed:
+                CarPlaySceneDelegate.activeDelegate?.guidance.refresh(reason: "водитель забрал ведение с плитки")
+                env.alerts.speak(String(localized: "Веду сам по этому маршруту"))
             case .noFix:
                 // Без точного фикса маршрута нет. Сказать — голосом: у плитки
                 // нет своих диалогов, а тап «Домой» без ответа читается как

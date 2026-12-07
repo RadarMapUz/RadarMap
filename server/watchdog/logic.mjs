@@ -96,7 +96,7 @@ export function decide(state, results, now) {
       const fails = was.fails + 1;
       const since = was.since ?? now;
       if (fails >= FAILS_TO_ALERT) {
-        down.push({ probe, reason });
+        down.push({ probe, reason, since });
         next.checks[probe.id] = { fails, since, alerted: true, repeated: now, reason };
       } else {
         next.checks[probe.id] = { fails, since, reason };

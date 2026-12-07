@@ -141,7 +141,18 @@ export function inDaytime(now) {
   return hour >= QUIET_UTC.from && hour < QUIET_UTC.to;
 }
 
-// renewals: [{what, until: "ГГГГ-ММ-ДД"}] из настройки воркера.
+// Ближайшее число месяца `day` по Ташкенту, сегодня включительно: "ГГГГ-ММ-ДД".
+export function nextMonthly(day, now) {
+  const local = new Date(now + 5 * HOUR);
+  let year = local.getUTCFullYear(), month = local.getUTCMonth();
+  if (local.getUTCDate() > day) month += 1;
+  const date = new Date(Date.UTC(year, month, day));
+  return date.toISOString().slice(0, 10);
+}
+
+// renewals: [{what, until: "ГГГГ-ММ-ДД"}] или [{what, monthly: число}] — оплата
+// каждый месяц в этот день (VPS). У ежемесячной нет «просрочено»: оплачена ли
+// она, сторож не знает, а выключенный сервер он и так увидит.
 export function reminders(state, renewals, now) {
   const next = structuredClone(state ?? {});
   next.reminded ??= {};
@@ -151,7 +162,9 @@ export function reminders(state, renewals, now) {
     return { state: next, messages };
   };
   if (!inDaytime(now)) return done();
-  for (const { what, until } of renewals ?? []) {
+  for (const entry of renewals ?? []) {
+    const what = entry.what;
+    const until = entry.monthly ? nextMonthly(entry.monthly, now) : entry.until;
     const last = Date.parse(`${until}T00:00:00+05:00`);
     if (!Number.isFinite(last)) continue;
     // Дни по календарю Ташкента: «до 15.12» — 15-го ещё работает, 16-го просрочено.

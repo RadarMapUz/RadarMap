@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   DAY, FAILS_TO_ALERT, HOUR, MINUTE, PROBES, REPEAT_EVERY, STATUS_MAX_AGE,
-  decide, evaluate, minutes, reminders, weekly,
+  decide, evaluate, minutes, nextMonthly, reminders, weekly,
 } from "./logic.mjs";
 import { run } from "./worker.mjs";
 
@@ -94,6 +94,21 @@ test("напоминание об оплате — по разу на рубеж
   assert.match(out.messages[0], /Просрочено/);
   assert.deepEqual(reminders(out.state, renewals, Date.parse("2026-12-16T07:00:00Z")).messages, []);
   assert.match(reminders(out.state, renewals, Date.parse("2026-12-17T06:00:00Z")).messages[0], /Просрочено/, "просрочку — каждый день");
+});
+
+test("оплата каждый месяц 6-го — ближайшее 6-е, напоминания по рубежам", () => {
+  assert.equal(nextMonthly(6, NOW), "2027-01-06");
+  assert.equal(nextMonthly(6, Date.parse("2027-01-06T06:00:00Z")), "2027-01-06");
+  assert.equal(nextMonthly(6, Date.parse("2027-01-05T20:00:00Z")), "2027-01-06", "по Ташкенту уже 6-е");
+  const vps = [{ what: "оплата VPS", monthly: 6 }];
+  assert.deepEqual(reminders({}, vps, NOW).messages, [], "за месяц — рано");
+  let out = reminders({}, vps, Date.parse("2026-12-30T06:00:00Z"));
+  assert.match(out.messages[0], /Через 7 дн\. кончается: оплата VPS \(06\.01\.2027\)/);
+  out = reminders(out.state, vps, Date.parse("2027-01-06T06:00:00Z"));
+  assert.match(out.messages[0], /Сегодня кончается/);
+  out = reminders(out.state, vps, Date.parse("2027-01-07T06:00:00Z"));
+  assert.deepEqual(out.messages, [], "после 6-го — следующий месяц, без «просрочено»");
+  assert.match(reminders(out.state, vps, Date.parse("2027-01-23T06:00:00Z")).messages[0], /Через 14 дн\./);
 });
 
 test("сводка за неделю — по понедельникам, раз, с доступностью", () => {

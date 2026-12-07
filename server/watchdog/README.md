@@ -21,9 +21,9 @@
 2. `npx wrangler kv namespace create STATE` — вписать выданный id в `wrangler.toml`.
 3. `npx wrangler secret put TG_TOKEN` и `npx wrangler secret put TG_CHAT` —
    тот же бот и чат, что у `status.py` на сервере.
-4. В `wrangler.toml` вписать сроки в `RENEWALS`, например
-   `[{"what": "оплата VPS", "until": "2027-01-07"}, {"what": "домен radarmap.uz", "until": "2027-10-26"}]`
-   (`until` — последний оплаченный день).
+4. В `wrangler.toml` — сроки в `RENEWALS`: `{"what", "until": "ГГГГ-ММ-ДД"}`
+   (последний оплаченный день) или `{"what", "monthly": 6}` (каждый месяц 6-го).
+   Сейчас: VPS — каждое 6-е, домен radarmap.uz — до 21.07.2027 (whois).
 5. `npx wrangler deploy`.
 
 Проверка после выкладки: в Cloudflare → Workers → radarmap-watchdog → Logs

@@ -8,8 +8,8 @@ crons = ["* * * * *"]
 
 [vars]
 BASE = "https://radarmap.uz"
-# Сроки оплаты: [{"what": "оплата VPS", "until": "ГГГГ-ММ-ДД"}, …]
-RENEWALS = "[]"
+# Сроки оплаты: {"what", "until": "ГГГГ-ММ-ДД"} — разовый срок, {"what", "monthly": N} — каждый месяц N-го.
+RENEWALS = '[{"what": "оплата VPS", "monthly": 6}, {"what": "домен radarmap.uz", "until": "2027-07-21"}]'
 
 # id выдаёт `npx wrangler kv namespace create STATE`.
 [[kv_namespaces]]

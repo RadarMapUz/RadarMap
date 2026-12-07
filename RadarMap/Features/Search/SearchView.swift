@@ -211,7 +211,7 @@ struct SearchView: View {
                     ProgressView().frame(maxWidth: .infinity)
                 } else if model.categoryResults.isEmpty {
                     Text(String(format: String(localized: "%@ рядом не нашлось"), kind.title))
-                        .font(.rounded(13))
+                        .font(.rounded(15))
                         .foregroundStyle(Theme.textSecondary)
                 } else {
                     // «Метан» — сначала где газ есть, «нет газа» в конце (12б.4).
@@ -506,7 +506,7 @@ struct SearchView: View {
                          Попробуйте название улицы или ближайший ориентир. \
                          Свои адреса ищутся и без сети — «улица, номер».
                          """)
-                        .font(.rounded(12))
+                        .font(.rounded(15))
                         .foregroundStyle(Theme.textSecondary)
                 }
                 .padding(.vertical, 4)

@@ -13,6 +13,8 @@ import UIKit
 struct MapScreen: View {
     @Environment(AppEnvironment.self) var env
     @State var map = MapState()
+    /// Новый заезд, который вытеснит уже выбранный, — ждёт ответа водителя.
+    @State var stopToConfirm: PendingStop?
     @State var dismissedApproachID: Int?
     @State var showRouteCameras = false
     /// «По пути» (19.3): заправки, гостиницы, кафе впереди по маршруту.
@@ -267,6 +269,19 @@ struct MapScreen: View {
                        mapCenter: map.focus)
         }
         .sheet(isPresented: $showsWhatsNew) { WhatsNewSheet() }
+        .confirmationDialog(Text(String(format: String(localized: "В маршруте уже есть заезд «%@»"),
+                                        stopToConfirm?.replacing ?? "")),
+                            isPresented: Binding(get: { stopToConfirm != nil },
+                                                 set: { if !$0 { stopToConfirm = nil } }),
+                            titleVisibility: .visible,
+                            presenting: stopToConfirm) { pending in
+            Button(String(format: String(localized: "Заехать в «%@» вместо него"), pending.name)) {
+                performAddStop(pending.coordinate, name: pending.name)
+            }
+            Button(String(format: String(localized: "Оставить «%@»"), pending.replacing), role: .cancel) {}
+        } message: { _ in
+            Text("Заезд в маршруте один: новый заменит прежний.")
+        }
         .sheet(isPresented: $showRouteCameras) {
             RouteCamerasSheet(onSelect: { map.focus(on: $0) })
         }
@@ -500,5 +515,17 @@ struct HintChip: View {
             .liftedBackground(Theme.surface, in: Capsule())
             .overlay(Capsule().stroke(Theme.stroke, lineWidth: 1))
             .transition(.move(edge: .top).combined(with: .opacity))
+    }
+}
+
+/// Заезд, ждущий ответа «заменить прежний?».
+struct PendingStop: Equatable {
+    let coordinate: CLLocationCoordinate2D
+    let name: String
+    let replacing: String
+
+    static func == (a: PendingStop, b: PendingStop) -> Bool {
+        a.name == b.name && a.replacing == b.replacing
+            && a.coordinate.latitude == b.coordinate.latitude && a.coordinate.longitude == b.coordinate.longitude
     }
 }

@@ -286,19 +286,52 @@ struct SearchView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(Text("Заехать по пути"))
-            } else if let onRoute {
+            } else {
+                routeAction(venue.point, venue.title)
+            }
+        }
+    }
+
+    /// Стрелка у строки. Без маршрута — «Маршрут сюда». С маршрутом — выбор
+    /// «Заехать по пути / Новая цель»: стрелка молча заменяла цель поездки, а
+    /// заправка не по пути — тот же заезд, просто с крюком (аудит 07.12).
+    @ViewBuilder
+    private func routeAction(_ point: CLLocationCoordinate2D, _ title: String) -> some View {
+        let glyph = Image(systemName: "arrow.triangle.turn.up.right.circle.fill")
+            .font(.rounded(24))
+            .foregroundStyle(Theme.accent)
+            .tapTarget()
+        if let onAddStop {
+            Menu {
                 Button {
-                    onRoute(venue.point, venue.title)
+                    onAddStop(point, title)
                     dismiss()
                 } label: {
-                    Image(systemName: "arrow.triangle.turn.up.right.circle.fill")
-                        .font(.rounded(24))
-                        .foregroundStyle(Theme.accent)
-                        .tapTarget()
+                    Label("Заехать по пути", systemImage: "plus.circle")
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(Text("Маршрут сюда"))
+                if let onRoute {
+                    Button {
+                        onRoute(point, title)
+                        dismiss()
+                    } label: {
+                        Label("Новая цель вместо текущей", systemImage: "arrow.triangle.turn.up.right.circle")
+                    }
+                }
+            } label: {
+                glyph
             }
+            .menuStyle(.button)
+            .buttonStyle(.borderless)
+            .accessibilityLabel(Text("Заехать по пути или новая цель"))
+        } else if let onRoute {
+            Button {
+                onRoute(point, title)
+                dismiss()
+            } label: {
+                glyph
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel(Text("Маршрут сюда"))
         }
     }
 
@@ -382,19 +415,7 @@ struct SearchView: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.borderless)
-                        if let onRoute {
-                            Button {
-                                onRoute(place.coordinate, place.title)
-                                dismiss()
-                            } label: {
-                                Image(systemName: "arrow.triangle.turn.up.right.circle.fill")
-                                    .font(.rounded(24))
-                                    .foregroundStyle(Theme.accent)
-                                    .tapTarget()
-                            }
-                            .buttonStyle(.borderless)
-                            .accessibilityLabel(Text("Маршрут сюда"))
-                        }
+                        routeAction(place.coordinate, place.title)
                     }
                 }
                 .onDelete { offsets in
@@ -446,18 +467,8 @@ struct SearchView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
 
-            if let onRoute, assigning == nil {
-                Button {
-                    onRoute(address.point, title)
-                    dismiss()
-                } label: {
-                    Image(systemName: "arrow.triangle.turn.up.right.circle.fill")
-                        .font(.rounded(24))
-                        .foregroundStyle(Theme.accent)
-                        .tapTarget()
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(Text("Маршрут сюда"))
+            if assigning == nil {
+                routeAction(address.point, title)
             }
         }
     }
@@ -574,19 +585,9 @@ struct SearchView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
 
-            if let onRoute, assigning == nil {
+            if assigning == nil {
                 // Построить маршрут прямо из поиска — самый короткий путь к цели.
-                Button {
-                    onRoute(item.point, item.title)
-                    dismiss()
-                } label: {
-                    Image(systemName: "arrow.triangle.turn.up.right.circle.fill")
-                        .font(.rounded(24))
-                        .foregroundStyle(Theme.accent)
-                        .tapTarget()
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(Text("Маршрут сюда"))
+                routeAction(item.point, item.title)
             }
         }
     }

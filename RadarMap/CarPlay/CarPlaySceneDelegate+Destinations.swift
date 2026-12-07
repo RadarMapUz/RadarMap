@@ -259,8 +259,10 @@ extension CarPlaySceneDelegate {
             let items = found.map { place, detail, alongRoute -> CPListItem in
                 let item = CPListItem(text: place.title, detailText: detail)
                 item.handler = { [weak self] _, completion in
-                    // Найдено впереди по маршруту — заезд, цель остаётся.
-                    if alongRoute { self?.addStop(place) } else { self?.route(to: place) }
+                    // Впереди по маршруту — заезд, цель остаётся. Не по пути при
+                    // маршруте — спросить «заехать или новая цель»: молча
+                    // строить к заправке значило терять цель (аудит 07.12).
+                    if alongRoute { self?.chooseStop(place) } else { self?.pickFromSearch(place) }
                     completion()
                 }
                 return item
@@ -642,7 +644,7 @@ extension CarPlaySceneDelegate {
             title: Self.shortTitle(place.title),
             message: nil,
             actions: [
-                CPAlertAction(title: String(localized: "Заехать по пути"), style: .default) { [weak self] _ in
+                CPAlertAction(title: Self.stopActionTitle(replacing: env.route.stop?.name), style: .default) { [weak self] _ in
                     self?.dismissTopTemplate { [weak self] in self?.addStop(place) }
                 },
                 CPAlertAction(title: String(localized: "Новая цель"), style: .default) { [weak self] _ in
@@ -656,6 +658,37 @@ extension CarPlaySceneDelegate {
             Task { @MainActor [weak self] in self?.endPush() }
             if let error {
                 Log.carplay.error("presentTemplate(заезд или цель): \(error.localizedDescription, privacy: .public)")
+            }
+        }
+    }
+
+    /// «Заехать по пути» или, когда заезд уже есть, «Заехать вместо «АЗС»»:
+    /// заезд один, и новый вытесняет прежний — водитель должен это видеть.
+    static func stopActionTitle(replacing current: String?) -> String {
+        guard let current else { return String(localized: "Заехать по пути") }
+        return String(format: String(localized: "Заехать вместо «%@»"), shortTitle(current))
+    }
+
+    /// Заезд из списка «по пути»: заезда ещё нет — сразу, есть — спросить.
+    func chooseStop(_ place: SavedPlace) {
+        guard env.route.stop != nil else { return addStop(place) }
+        guard beginPush("замена заезда") else { return }
+        let sheet = CPActionSheetTemplate(
+            title: Self.shortTitle(place.title),
+            message: String(format: String(localized: "В маршруте уже есть заезд «%@»"),
+                            Self.shortTitle(env.route.stop?.name ?? "")),
+            actions: [
+                CPAlertAction(title: Self.stopActionTitle(replacing: env.route.stop?.name), style: .default) { [weak self] _ in
+                    self?.dismissTopTemplate { [weak self] in self?.addStop(place) }
+                },
+                CPAlertAction(title: String(localized: "Отмена"), style: .cancel) { [weak self] _ in
+                    self?.dismissTopTemplate()
+                },
+            ])
+        interfaceController?.presentTemplate(sheet, animated: true) { [weak self] _, error in
+            Task { @MainActor [weak self] in self?.endPush() }
+            if let error {
+                Log.carplay.error("presentTemplate(замена заезда): \(error.localizedDescription, privacy: .public)")
             }
         }
     }

@@ -115,12 +115,7 @@ struct SearchView: View {
             ? env.learnedPlaces.first { $0.kind.rawValue == slot.rawValue } : nil
         let target = place?.coordinate ?? learned?.coordinate
         let usual = env.commute.first { $0.direction == (slot == .work ? .toWork : .toHome) }?.usual
-        return PlaceRow(
-            symbol: slot.symbol, tint: slot.glyphTint(isSet: place != nil), title: slot.name,
-            caption: place?.title
-                ?? (learned != nil ? MyPlacesSheet.learnedSubtitle(usual: usual)
-                                   : String(localized: "Не задано — нажмите, чтобы настроить"))
-        ) {
+        let open: () -> Void = {
             if let target {
                 if let onRoute {
                     onRoute(target, slot.name)
@@ -131,9 +126,19 @@ struct SearchView: View {
             } else {
                 assigning = slot   // не задано — тап настраивает
             }
-        } trailing: {
+        }
+        return PlaceRow(
+            symbol: slot.symbol, tint: slot.glyphTint(isSet: place != nil), title: slot.name,
+            caption: place?.title
+                ?? (learned != nil ? MyPlacesSheet.learnedSubtitle(usual: usual)
+                                   : String(localized: "Не задано — нажмите, чтобы настроить"))
+            , action: open
+        ) {
+            // Стрелка — та же кнопка, что и строка: её мишень 44 иначе съедала касание.
             if target != nil, onRoute != nil {
-                RouteArrowGlyph().accessibilityHidden(true)
+                Button(action: open) { RouteArrowGlyph() }
+                    .buttonStyle(PressableStyle())
+                    .accessibilityHidden(true)
             }
         }
         .contextMenu {

@@ -193,18 +193,25 @@ extension TripStatsSheet {
         } else {
             lines.append(String(localized: "Сняли \(total) баллов — подробнее в разборе"))
         }
-        if let action = itogi.action {
-            lines.append(actionTitle(action))
-        }
         if let words = ItogiRating.deltaWords(itogi.summary.ratingDelta, period: period) {
             lines.append(words)
         }
         return lines
     }
 
-    /// Штрафы периода, пришедшие к оплате и вопрос о старых проездах.
+    /// Совет у камеры, штрафы периода, пришедшие к оплате и вопрос о старых проездах.
     func howItems(_ itogi: ItogiScreen) -> [ItogiRowItem] {
         var items: [ItogiRowItem] = []
+        if let action = itogi.action {
+            // Совет — отдельной строкой во всех периодах: тап ставит камеру на карту.
+            items.append(ItogiRowItem(
+                id: "action", symbol: Icon.cameras, tint: Theme.Icon.camera,
+                title: actionTitle(action),
+                caption: String(format: String(localized: "%1$lld из %2$lld %3$@ выше лимита"),
+                                action.over, action.passes, ItogiWords.passesGenitive(action.passes)),
+                action: { openMap(focus: mapData.markers.first { $0.location == action.location }) },
+                accessibilityHint: String(localized: "Показать камеру на карте")))
+        }
         if let money = moneyItem(itogi) { items.append(money) }
         let dues = FineLedger.dues(env.fines.fines, now: Date())
         if dues.toPay > 0 || dues.overdue > 0 {
@@ -214,7 +221,8 @@ extension TripStatsSheet {
                     ? String(format: String(localized: "К оплате %@"), FineFormat.money(dues.toPay))
                     : String(localized: "Штраф к оплате"),
                 caption: duesCaption(dues),
-                action: { finesRequest = FinesRequest(tab: .received) }))
+                action: { finesRequest = FinesRequest(tab: .received) },
+                accessibilityHint: String(localized: "Открыть штрафы")))
         }
         if itogi.pendingCount > 0, let oldest = itogi.pendingOldest {
             items.append(ItogiRowItem(
@@ -223,7 +231,8 @@ extension TripStatsSheet {
                 caption: String(localized: "Отметьте — сумма «могут прийти» станет точной"),
                 action: {
                     finesRequest = FinesRequest(window: .period(.month, oldest), tab: .possible)
-                }))
+                },
+                accessibilityHint: String(localized: "Открыть штрафы")))
         }
         return items
     }
@@ -245,12 +254,14 @@ extension TripStatsSheet {
                 title: String(format: String(localized: "Могут прийти %@"), ItogiWords.fines(over)),
                 caption: String(format: String(localized: "оценка: %@ · не постановления"), passes),
                 value: "≈\u{00A0}" + Formatting.unbreakable(Formatting.money(summary.fineRisk)),
-                valueTint: Theme.danger, action: open)
+                valueTint: Theme.danger, action: open,
+                accessibilityHint: String(localized: "Открыть штрафы"))
         }
         if over > 0 {
             return ItogiRowItem(id: "money", symbol: Icon.fines,
                                 title: String(localized: "Штрафы периода отмечены"),
-                                caption: passes, action: open)
+                                caption: passes, action: open,
+                                accessibilityHint: String(localized: "Открыть штрафы"))
         }
         if summary.edgePasses > 0 {
             return ItogiRowItem(
@@ -258,13 +269,13 @@ extension TripStatsSheet {
                 title: String(localized: "Штрафуемых превышений нет"),
                 caption: String(format: String(localized: "на грани: %1$lld из %2$lld проездов — штрафа обычно нет, балл снят"),
                                 summary.edgePasses, judged),
-                action: open)
+                action: open, accessibilityHint: String(localized: "Открыть штрафы"))
         }
         return ItogiRowItem(
             id: "money", symbol: PassVerdict.clean.symbol, tint: PassVerdict.clean.tint,
             title: String(localized: "Штрафуемых превышений нет"),
             caption: String(localized: "Пока без превышений: \(judged) проездов"),
-            action: open)
+            action: open, accessibilityHint: String(localized: "Открыть штрафы"))
     }
 
     /// «Пришёл ли старый штраф?» / «Пришли ли 3 старых штрафа?».
@@ -375,7 +386,10 @@ extension TripStatsSheet {
         names += windowItems(itogi).map { $0.title.lowercased(with: Formatting.numberLocale) }
         if !commuteItems().isEmpty { names.append(String(localized: "дорога на работу")) }
         if !carItems().isEmpty { names.append(String(localized: "машина")) }
+        if env.mobile.impactSummary().reports > 0 { names.append(String(localized: "отметки радаров")) }
         if !trip.lifetime.isEmpty, trip.isLifetimeTrusted { names.append(String(localized: "за всё время")) }
+        // Календарь на «Ещё» есть всегда — строка не пропадает.
+        names.append(String(localized: "календарь"))
         return names
     }
 
@@ -390,12 +404,14 @@ extension TripStatsSheet {
         let lifetime = lifetimeItems(trip: trip)
         return ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                if (itogi.goal != nil && showsGoal) || !window.isEmpty {
+                // Цель — про текущую неделю, у неё своё окно и свой заголовок.
+                if let goal = itogi.goal, showsGoal {
+                    ItogiGroupTitle(title: String(localized: "Цель недели"))
+                    WeeklyGoalCard(goal: goal)
+                }
+                if !window.isEmpty {
                     ItogiGroupTitle(title: Self.windowTitle(period, anchor: anchor))
-                    if let goal = itogi.goal, showsGoal {
-                        WeeklyGoalCard(goal: goal)
-                    }
-                    if !window.isEmpty { ItogiRowGroup(items: window) }
+                    ItogiRowGroup(items: window)
                 }
                 if !commute.isEmpty {
                     ItogiGroupTitle(title: String(localized: "Дорога · последняя поездка"))

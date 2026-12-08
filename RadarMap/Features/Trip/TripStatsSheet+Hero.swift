@@ -101,7 +101,6 @@ extension TripStatsSheet {
 
     func step(_ direction: Int) {
         guard direction < 0 || period.canGoForward(from: anchor) else { return }
-        weekDirection = direction
         withMotion(Motion.standard) {
             autoShifted = false
             anchor = period.shifted(anchor, by: direction)

@@ -43972,6 +43972,70 @@
           }
         }
       }
+    },
+    "Оценка, не постановления. Хранится на телефоне и в вашем iCloud": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Оценка, не постановления. Хранится на телефоне и в вашем iCloud"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Baho, qaror emas. Telefonda va iCloudʼingizda saqlanadi"
+          }
+        }
+      }
+    },
+    "Цель недели": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Цель недели"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hafta maqsadi"
+          }
+        }
+      }
+    },
+    "отметки радаров": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "отметки радаров"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "radar belgilari"
+          }
+        }
+      }
+    },
+    "календарь": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "календарь"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "taqvim"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

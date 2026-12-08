@@ -299,7 +299,9 @@ struct FinesScreen: View {
 
     private var footnote: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Оценка, не постановления. Хранится только на телефоне")
+            // Где хранится — по iCloud: штрафы уходят в личный iCloud, когда он включён.
+            (env.cloud.isEnabled ? Text("Оценка, не постановления. Хранится на телефоне и в вашем iCloud")
+                                 : Text("Оценка, не постановления. Хранится только на телефоне"))
                 .font(.rounded(12))
                 .foregroundStyle(Theme.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)

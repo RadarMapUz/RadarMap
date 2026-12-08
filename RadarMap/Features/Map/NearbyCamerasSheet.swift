@@ -83,5 +83,7 @@ struct NearbyCamerasSheet: View {
                        value: env.location.currentCoordinate.map { Formatting.distance(camera.distance(from: $0)) },
                        chevron: true)
         }
+        .frame(minHeight: Theme.controlSize)
+        .contentShape(Rectangle())
     }
 }

@@ -45,8 +45,11 @@ nonisolated enum CarPlayInfo {
 
     /// Одноразовый показ («Куда едем?») уже потрачен: переживает моргание
     /// кабеля — новое подключение в пределах окна не спрашивает второй раз.
-    static func stillSpent(at: Date?, now: Date, window: TimeInterval) -> Bool {
+    static func stillSpent(at: Date?, now: Date, window: TimeInterval, tripSavedAt: Date? = nil) -> Bool {
         guard let at else { return false }
+        // Поездка сохранилась после показа — это уже новая посадка (заехал в
+        // магазин): «Домой» спросим снова.
+        if let tripSavedAt, tripSavedAt > at { return false }
         let age = now.timeIntervalSince(at)
         return age >= 0 && age < window
     }

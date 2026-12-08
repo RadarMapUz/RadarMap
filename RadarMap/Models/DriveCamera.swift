@@ -248,12 +248,12 @@ nonisolated enum DriveCamera {
     }
 
     /// Шаг поправки по «+ / −». В окне подъезда шагаем от действующего
-    /// значения: «−» там не копится (иначе после развилки карта прыгала на
-    /// два уровня мельче), а «+» с отрицательной поправки виден с первого
-    /// нажатия (ревью 08.12).
+    /// значения: «−» там не уходит ниже автозума (иначе после развилки карта
+    /// прыгала на два уровня мельче), но снимает свой «+»; «+» с отрицательной
+    /// поправки виден с первого нажатия (ревью 08.12).
     static func steppedBias(_ bias: Double, zoomIn: Bool, inApproach: Bool, limit: Double) -> Double {
         if inApproach {
-            return zoomIn ? min(limit, max(bias, 0) + 1) : max(bias, 0)
+            return zoomIn ? min(limit, max(bias, 0) + 1) : max(0, max(bias, 0) - 1)
         }
         return min(limit, max(-limit, bias + (zoomIn ? 1 : -1)))
     }

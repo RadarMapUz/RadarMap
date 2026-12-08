@@ -50,4 +50,12 @@ final class CarPlayInfoTests: XCTestCase {
         XCTAssertFalse(CarPlayInfo.stillSpent(at: nil, now: t0, window: 1200))
         XCTAssertFalse(CarPlayInfo.stillSpent(at: t0, now: t0.addingTimeInterval(-5), window: 1200), "часы назад — не потрачен")
     }
+
+    func testATripSavedAfterTheOfferStartsANewRide() {
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        XCTAssertFalse(CarPlayInfo.stillSpent(at: t0, now: t0.addingTimeInterval(600), window: 1200,
+                                              tripSavedAt: t0.addingTimeInterval(300)), "заехал в магазин — спросим снова")
+        XCTAssertTrue(CarPlayInfo.stillSpent(at: t0, now: t0.addingTimeInterval(600), window: 1200,
+                                             tripSavedAt: t0.addingTimeInterval(-300)))
+    }
 }

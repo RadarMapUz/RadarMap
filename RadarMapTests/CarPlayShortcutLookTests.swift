@@ -22,6 +22,16 @@ final class CarPlayShortcutLookTests: XCTestCase {
     }
 
     /// Нажатие — стоя и на ходу одинаково: подпись меняется ещё до GPS и сети.
+    func testSameTargetIgnoresTripState() {
+        // Выбор маршрута — маршрут без поездки: та же цель узнаётся и там.
+        let home = CLLocationCoordinate2D(latitude: 41.31, longitude: 69.28)
+        let near = CLLocationCoordinate2D(latitude: 41.3101, longitude: 69.28)
+        XCTAssertTrue(CarPlayShortcutLook.isSameTarget(home, near))
+        XCTAssertFalse(CarPlayShortcutLook.isSameTarget(nil, near))
+        XCTAssertFalse(CarPlayShortcutLook.isAlreadyGuiding(tripActive: false, destination: home, place: near))
+        XCTAssertTrue(CarPlayShortcutLook.isAlreadyGuiding(tripActive: true, destination: home, place: near))
+    }
+
     func testPressShowsBuildingOnThatButtonOnly() {
         var flow = Flow()
         XCTAssertEqual(status(home, flow), .idle)

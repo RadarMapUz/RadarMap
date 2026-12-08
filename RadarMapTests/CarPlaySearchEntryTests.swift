@@ -24,7 +24,7 @@ final class CarPlaySearchEntryTests: XCTestCase {
     }
 
     private func contains(_ bar: E.BarLayout, destinations route: Bool) -> Bool {
-        (bar.leading + bar.trailing).contains(.destinations(routeActive: route))
+        (bar.leading + bar.trailing).contains(.destinations(routeActive: route, inPanel: false))
     }
 
     // MARK: - Лупа в любом состоянии
@@ -46,19 +46,19 @@ final class CarPlaySearchEntryTests: XCTestCase {
     func testParkedWithoutTripHasTheFullBar() {
         let bar = E.bar(.init(tripActive: false, routeActive: false, panning: false, previewing: false))
         XCTAssertEqual(bar.leading, [.trip(active: false), .sound])
-        XCTAssertEqual(bar.trailing, [.destinations(routeActive: false)])
+        XCTAssertEqual(bar.trailing, [.destinations(routeActive: false, inPanel: false)])
     }
 
     func testTripWithoutRouteKeepsSearch() {
         let bar = E.bar(.init(tripActive: true, routeActive: false, panning: false, previewing: false))
         XCTAssertEqual(bar.leading, [.trip(active: true), .sound])
-        XCTAssertEqual(bar.trailing, [.destinations(routeActive: false)])
+        XCTAssertEqual(bar.trailing, [.destinations(routeActive: false, inPanel: false)])
     }
 
     func testGuidingKeepsSearchAndStop() {
         let bar = E.bar(.init(tripActive: true, routeActive: true, panning: false, previewing: false))
         XCTAssertEqual(bar.leading, [.trip(active: true), .sound])
-        XCTAssertEqual(bar.trailing, [.destinations(routeActive: true)])
+        XCTAssertEqual(bar.trailing, [.destinations(routeActive: true, inPanel: false)])
     }
 
     func testEveryBarButtonStandsOnce() {
@@ -75,7 +75,7 @@ final class CarPlaySearchEntryTests: XCTestCase {
     func testPanningKeepsDoneAndSearch() {
         let bar = E.bar(.init(tripActive: true, routeActive: false, panning: true, previewing: false))
         XCTAssertEqual(bar.trailing, [.panDone], "выход из осмотра — обязательно в баре")
-        XCTAssertEqual(bar.leading, [.destinations(routeActive: false)])
+        XCTAssertEqual(bar.leading, [.destinations(routeActive: false, inPanel: false)])
     }
 
     func testOpeningFromPanningClosesItFirst() {
@@ -95,7 +95,7 @@ final class CarPlaySearchEntryTests: XCTestCase {
     func testPreviewKeepsCancelAndSearch() {
         let bar = E.bar(.init(tripActive: false, routeActive: true, panning: false, previewing: true))
         XCTAssertEqual(bar.leading, [.cancelPreview])
-        XCTAssertEqual(bar.trailing, [.destinations(routeActive: true)])
+        XCTAssertEqual(bar.trailing, [.destinations(routeActive: true, inPanel: false)])
     }
 
     // MARK: - Кэш отправленного бара
@@ -151,6 +151,14 @@ final class CarPlaySearchEntryTests: XCTestCase {
                        String(localized: "Маршрут"))
         XCTAssertEqual(E.destinationsTitle(routeActive: true, routeMenuInPanel: true), String(localized: "Куда"))
         XCTAssertEqual(E.destinationsTitle(routeActive: false, routeMenuInPanel: false), String(localized: "Куда"))
+    }
+
+    func testPanelChangeResendsTheBar() {
+        // Сессия с панелью поднялась — ключ бара другой, подпись лупы переотправится.
+        let without = E.bar(.init(tripActive: true, routeActive: true, panning: false, previewing: false))
+        let with = E.bar(.init(tripActive: true, routeActive: true, panning: false, previewing: false,
+                               routeMenuInPanel: true))
+        XCTAssertNotEqual(without, with)
     }
 
     func testWithoutPanelTheGridKeepsTheOnlyWayToCancel() {

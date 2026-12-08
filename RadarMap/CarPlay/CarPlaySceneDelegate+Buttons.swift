@@ -53,8 +53,10 @@ extension CarPlaySceneDelegate {
             // было кнопкой карты, а бар после осмотра никто не возвращал — и
             // в 2.2.3 он исчезал насовсем: без «Поездки», «Куда» и «Радар!».
             // Лупа — в каждом состоянии (CarPlaySearchEntry).
+            let inPanel = guidance.hasOptionsPanel
             let bar = CarPlaySearchEntry.bar(.init(tripActive: tripActive, routeActive: routeActive,
-                                                   panning: panning, previewing: previewing))
+                                                   panning: panning, previewing: previewing,
+                                                   routeMenuInPanel: inPanel))
             if bar != sentBar || sound != sentSound {
                 sentBar = bar
                 sentSound = sound
@@ -107,7 +109,7 @@ extension CarPlaySceneDelegate {
         switch kind {
         case .trip(let active): tripButton(active: active)
         case .sound: soundButton(sound)
-        case .destinations(let routeActive): destinationsButton(routeActive: routeActive)
+        case .destinations(let routeActive, let inPanel): destinationsButton(routeActive: routeActive, inPanel: inPanel)
         case .panDone: panDoneButton
         case .cancelPreview: cancelPreviewButton
         }
@@ -166,12 +168,13 @@ extension CarPlaySceneDelegate {
     /// отклоняет.
     func endTripAndRoute(toast: Bool = true) {
         let hadRoute = env.route.isActive
+        let endedAt = Date()
         env.location.endTrip()   // ручной стоп снимает и маршрут (NavigationFlow)
         Log.carplay.notice("стоп из машины: маршрут \(hadRoute ? "снят" : "не был", privacy: .public)")
         guard toast else { return }
         // Поездка сохраняется сразу, и итог встаёт тем же видом баннера: без
         // этой проверки «Поездка завершена» мелькала и сменялась итогом.
-        if showTripSummaryIfFresh() { return }
+        if showTripSummaryIfFresh(savedSince: endedAt) { return }
         showToast(hadRoute ? String(localized: "Маршрут завершён")
                            : String(localized: "Поездка завершена"), speakIfHidden: true)
     }
@@ -201,11 +204,9 @@ extension CarPlaySceneDelegate {
             if banners.show(banner, kind: .request) { return }
             // Камера на экране: вопрос — после неё (bannersFreed), не окном поверх.
             if banners.showingKind == .camera {
+                // Голосом не отвечаем: фраза встала бы в общую очередь перед
+                // следующей фразой о камере (ревью 08.12) — камера важнее.
                 Log.carplay.notice("стоп на ходу: вопрос отложен до конца камеры")
-                // Ответ на касание — коротко голосом: баннер камеры висит весь подъезд.
-                if endConfirmAskedAt == nil, CarPlayInfo.speaksReply(voiceEnabled: env.settings.voiceEnabled) {
-                    env.alerts.speak(String(localized: "Спрошу после камеры"))
-                }
                 endConfirmAskedAt = Date()
                 return
             }
@@ -253,10 +254,10 @@ extension CarPlaySceneDelegate {
     /// маршрут»). Лупа в обоих состояниях: кнопка на том же месте с тем же
     /// значком находится вслепую; ромб «маршрут» прежде менял её облик
     /// посреди поездки.
-    func destinationsButton(routeActive: Bool) -> CPBarButton {
+    func destinationsButton(routeActive: Bool, inPanel: Bool) -> CPBarButton {
         barButton(symbol: "magnifyingglass",
                   title: CarPlaySearchEntry.destinationsTitle(routeActive: routeActive,
-                                                              routeMenuInPanel: guidance.hasOptionsPanel)) { [weak self] _ in
+                                                              routeMenuInPanel: inPanel)) { [weak self] _ in
             self?.openDestinations()
         }
     }

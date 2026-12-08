@@ -89,7 +89,19 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     let model = CarPlayMapModel()
     /// Навигационная сессия CarPlay: манёвр, время в пути, полосы, камеры
     /// поверх чужого приложения.
-    lazy var guidance = CarPlayGuidance(model: model)
+    lazy var guidance: CarPlayGuidance = {
+        let guidance = CarPlayGuidance(model: model)
+        // Сессия с панелью «…» поднялась или ушла: подпись лупы и открытая
+        // сетка «Куда» зависят от неё, а наблюдать ведение нечем (ревью 08.12).
+        guidance.onSessionChanged = { [weak self] in
+            // Следующим шагом, не внутри сброса или старта сессии.
+            Task { @MainActor [weak self] in
+                self?.syncTemplate()
+                self?.refreshDestinationsGrid()
+            }
+        }
+        return guidance
+    }()
     /// Панель «…» плашки прибытия (iOS 27, 25.H1): камеры впереди,
     /// «Весь маршрут» и «Завершить маршрут».
     lazy var optionsPanel: CarPlayOptionsPanel = {
@@ -460,7 +472,8 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     static var destinationOfferedAt: Date?
     var offeredDestination: Bool {
         get { CarPlayInfo.stillSpent(at: Self.destinationOfferedAt, now: Date(),
-                                     window: AppConfig.carPlayDestinationOfferRepeatSeconds) }
+                                     window: AppConfig.carPlayDestinationOfferRepeatSeconds,
+                                     tripSavedAt: env.trip.lastSavedAt) }
         set { Self.destinationOfferedAt = newValue ? Date() : nil }
     }
     var offerTask: Task<Void, Never>?

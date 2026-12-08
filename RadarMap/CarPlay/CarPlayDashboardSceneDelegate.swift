@@ -201,11 +201,14 @@ final class CarPlayDashboardSceneDelegate: UIResponder, CPTemplateApplicationDas
     /// Ответ плитки на касание: своих баннеров у неё нет — голосом, а при
     /// выключенном звуке — баннером основного экрана машины.
     private func reply(_ text: String) {
-        if CarPlayInfo.speaksReply(voiceEnabled: env.settings.voiceEnabled) {
+        // Основной сцены нет — баннеру негде встать: это прямой ответ на
+        // касание, и голос тогда звучит и при выключенном звуке (ревью 08.12).
+        guard let main = CarPlaySceneDelegate.activeDelegate, main.model.isOnScreen,
+              !CarPlayInfo.speaksReply(voiceEnabled: env.settings.voiceEnabled) else {
             env.alerts.speak(text)
-        } else {
-            CarPlaySceneDelegate.activeDelegate?.showToast(text)
+            return
         }
+        main.showToast(text)
     }
 
     private static func pointKey(_ place: SavedPlace) -> String {
@@ -223,6 +226,15 @@ final class CarPlayDashboardSceneDelegate: UIResponder, CPTemplateApplicationDas
     private func route(to place: SavedPlace, remember: Bool) {
         Task { @MainActor [weak self] in
             guard let self else { return }
+            // Та же цель, пока на экране машины ждёт «Поехали» (выбор — маршрут
+            // без поездки): касание — это и есть «поехали», а не новое
+            // построение с ожиданием GPS поверх висящего выбора (ревью 08.12).
+            if let main = CarPlaySceneDelegate.activeDelegate, main.model.isPreviewing,
+               CarPlayShortcutLook.isSameTarget(env.route.destinationCoordinate, place.coordinate) {
+                main.endPreview(start: true, keepRoute: true, reason: "та же цель с плитки")
+                reply(String(localized: "Поехали"))
+                return
+            }
             switch await CarPlayRouteRequest.run(env: env, to: place, remember: remember) {
             case .busy, .cancelled:
                 break
@@ -237,14 +249,7 @@ final class CarPlayDashboardSceneDelegate: UIResponder, CPTemplateApplicationDas
                 env.alerts.speak(String(format: String(localized: "Маршрут построен: %@"),
                                         Formatting.duration(env.route.remainingTime)))
             case .alreadyGuiding:
-                // Та же цель, пока на экране машины ждёт «Поехали»: касание —
-                // это и есть «поехали», а не «маршрут уже идёт» без манёвра.
-                if let main = CarPlaySceneDelegate.activeDelegate, main.model.isPreviewing {
-                    main.endPreview(start: true, keepRoute: true, reason: "та же цель с плитки")
-                    reply(String(localized: "Поехали"))
-                } else {
-                    reply(String(localized: "Маршрут уже идёт"))
-                }
+                reply(String(localized: "Маршрут уже идёт"))
             case .reclaimed:
                 CarPlaySceneDelegate.activeDelegate?.guidance.refresh(reason: "водитель забрал ведение с плитки")
                 reply(String(localized: "Веду сам по этому маршруту"))

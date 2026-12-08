@@ -41,7 +41,12 @@ nonisolated enum CarPlayShortcutLook {
     /// Ведём сюда уже сейчас: второе построение только сбросило бы ведение.
     static func isAlreadyGuiding(tripActive: Bool, destination: CLLocationCoordinate2D?,
                                  place: CLLocationCoordinate2D) -> Bool {
-        guard tripActive, let destination else { return false }
+        tripActive && isSameTarget(destination, place)
+    }
+
+    /// Маршрут уже к этой точке (с допуском `routeBuildSameTargetMeters`).
+    static func isSameTarget(_ destination: CLLocationCoordinate2D?, _ place: CLLocationCoordinate2D) -> Bool {
+        guard let destination else { return false }
         return GeoMath.fastDistance(destination.latitude, destination.longitude, place.latitude, place.longitude)
             < AppConfig.routeBuildSameTargetMeters
     }

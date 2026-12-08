@@ -25,14 +25,16 @@ nonisolated enum CarPlaySearchEntry {
         var routeActive: Bool
         var panning: Bool
         var previewing: Bool
+        /// Меню маршрута в панели «…» — от этого подпись лупы.
+        var routeMenuInPanel = false
     }
 
     /// «Отметить» в баре нет: она одна, кнопкой карты (CarPlayMapButtons).
     enum Bar: Hashable, Sendable {
         case trip(active: Bool)
         case sound
-        /// Лупа — «Куда».
-        case destinations(routeActive: Bool)
+        /// Лупа — «Куда» (или «Маршрут», пока меню маршрута в сетке).
+        case destinations(routeActive: Bool, inPanel: Bool)
         case panDone
         case cancelPreview
     }
@@ -46,7 +48,7 @@ nonisolated enum CarPlaySearchEntry {
     static let barSideLimit = 2
 
     static func bar(_ screen: Screen) -> BarLayout {
-        let search = Bar.destinations(routeActive: screen.routeActive)
+        let search = Bar.destinations(routeActive: screen.routeActive, inPanel: screen.routeMenuInPanel)
         if screen.panning { return BarLayout(leading: [search], trailing: [.panDone]) }
         if screen.previewing { return BarLayout(leading: [.cancelPreview], trailing: [search]) }
         return BarLayout(leading: [.trip(active: screen.tripActive), .sound], trailing: [search])

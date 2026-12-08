@@ -322,7 +322,7 @@ extension CarPlaySceneDelegate {
                 guard let self, self.session == session else { return }
                 if let arrival = self.env.route.lastArrival, arrival.at != Self.arrivalShownAt,
                    Date().timeIntervalSince(arrival.at) < AppConfig.carPlayArrivalFreshSeconds,
-                   Self.activeDelegate === self, self.model.isOnScreen {
+                   Self.activeDelegate === self, self.model.isOnScreen, self.shownTemplate == nil {
                     let lines = CarPlayInfo.arrivalLines(name: arrival.name, side: arrival.doorSide)
                     if self.showToast(lines[0], variants: lines) { Self.arrivalShownAt = arrival.at }
                 }
@@ -348,8 +348,9 @@ extension CarPlaySceneDelegate {
 
     /// true — итог показан сейчас.
     @discardableResult
-    func showTripSummaryIfFresh() -> Bool {
+    func showTripSummaryIfFresh(savedSince: Date? = nil) -> Bool {
         guard let saved = env.trip.lastSavedAt, saved != summarizedSave,
+              savedSince.map({ saved >= $0.addingTimeInterval(-1) }) ?? true,
               Date().timeIntervalSince(saved) < AppConfig.tripEndCardFreshSeconds,
               Self.activeDelegate === self, model.isOnScreen, shownTemplate == nil,
               env.location.speedKmh < AppConfig.carPlayPreviewMaxKmh,

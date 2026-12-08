@@ -327,7 +327,9 @@ extension CarPlaySceneDelegate {
     static func presentAssignWhenReady(_ slot: PlaceSlot, onMissed: (@MainActor () -> Void)? = nil) {
         Task { @MainActor in
             for _ in 0..<AppConfig.carPlaySceneWaitAttempts {
-                if let delegate = activeDelegate, delegate.interfaceController != nil {
+                // На экране, а не просто подключена: фоновой сцене CarPlay
+                // поиск и баннер не покажет (ревью 08.12).
+                if let delegate = activeDelegate, delegate.interfaceController != nil, delegate.model.isOnScreen {
                     delegate.presentAssign(slot)
                     return
                 }

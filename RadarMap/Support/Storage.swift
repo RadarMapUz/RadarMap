@@ -94,6 +94,7 @@ enum Storage {
         case cameraNews             // новые камеры на своих дорогах: id и когда нашли (JSON, 31E)
         case personalPaceSamples    // личный темп: проезды по маршруту за 30 дней (PersonalPace.Sample, JSON, 33E)
         case carLogMigrated1        // «Машина и расходы» решено однократно по записям на телефоне (CarLog, план 78)
+        case retiredKnobsReset1     // убранные из настроек ручки (адаптивный GPS, радиус, манёвры на приборке) сброшены к умолчанию
         case weatherTodayDismissed  // «Понятно» на карточке погоды: день и вид явления (WeatherToday.dismissKey)
         case weatherTodaySpoken     // фраза о погоде при старте поездки уже звучала: день и вид явления
     }

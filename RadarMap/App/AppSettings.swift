@@ -414,9 +414,9 @@ enum AppLanguage: String, CaseIterable, Identifiable {
     /// «Системный» переводится под текущий язык интерфейса.
     var title: String {
         switch self {
-        case .system: return String(localized: "Системный")
+        case .system: return String(localized: "Как в iPhone")
         case .ru:     return "Русский"
-        case .uz:     return "O'zbekcha"
+        case .uz:     return "Oʻzbekcha"
         }
     }
 
@@ -501,6 +501,10 @@ final class AppSettings {
             voiceMode = store.string(forKey: Keys.voiceBeforeMute).flatMap(VoiceMode.init(rawValue:)) ?? .smart
         }
     }
+    /// Звук выключен до конца поездки и сам вернётся на финише — плашка
+    /// «Звук выключен до конца поездки» в «Камеры и звук».
+    var isMutedUntilTripEnd: Bool { isMuted && muteEndsWithTrip }
+
     /// Звук выключен из окна оповещения и ждёт конца поездки. Только на этом
     /// телефоне: в iCloud не уходит — поездка у каждого телефона своя.
     private var muteEndsWithTrip: Bool {
@@ -1090,6 +1094,25 @@ final class AppSettings {
             Log.app.error("recentPlaces не декодировались: \(error.localizedDescription, privacy: .public)")
             recentPlaces = []
         }
+        resetRetiredKnobsOnce()
+    }
+
+    // MARK: - Убранные ручки
+
+    /// Ручки, убранные из настроек 08.12: адаптивный GPS, радиус оповещения,
+    /// манёвры на приборке. Выключенное раньше осталось бы навсегда и без
+    /// кнопки назад (без адаптивного GPS телефон жёг бы батарею), поэтому один
+    /// раз при обновлении — к умолчанию.
+    static let retiredKnobKeys = [Keys.adaptive, Keys.radius, Keys.navigationMetadata]
+
+    private func resetRetiredKnobsOnce() {
+        guard !Storage.bool(.retiredKnobsReset1) else { return }
+        for key in Self.retiredKnobKeys { store.removeObject(forKey: key) }
+        adaptiveGPS = store.bool(forKey: Keys.adaptive)
+        alertRadius = store.double(forKey: Keys.radius)
+        carPlayNavigationMetadata = store.bool(forKey: Keys.navigationMetadata)
+        Storage.set(true, for: .retiredKnobsReset1)
+        Log.app.notice("убранные ручки сброшены к умолчанию")
     }
 
     // MARK: - Недавние места
@@ -1236,11 +1259,11 @@ final class AppSettings {
 
 extension AppSettings {
     /// Ключи убранных настроек: в iCloud их клали прежние сборки, «Удалить копию» стирает и их.
-    static let retiredCloudSettingKeys = [Keys.mapModernStyle]
+    static let retiredCloudSettingKeys = [Keys.mapModernStyle, Keys.radius]
 
     static let cloudSettingKinds: [String: CloudSettingsSync.Kind] = [
         Keys.sound: .bool, Keys.voiceMode: .string, Keys.overspeedVoice: .string,
-        Keys.radius: .double, Keys.filter: .string, Keys.volume: .double,
+        Keys.filter: .string, Keys.volume: .double,
         Keys.alternatives: .bool, Keys.personalRoutes: .bool, Keys.turnByTurn: .bool,
         Keys.speedLimits: .bool, Keys.overspeed: .double, Keys.nextCamera: .bool,
         Keys.digest: .bool, Keys.language: .string, Keys.backgroundAlerts: .string,
@@ -1301,7 +1324,6 @@ extension AppSettings {
         case (Keys.sound, .bool(let v)): soundEnabled = v
         case (Keys.voiceMode, .string(let v)): if let mode = VoiceMode(rawValue: v) { voiceMode = mode }
         case (Keys.overspeedVoice, .string(let v)): if let mode = OverspeedVoice(rawValue: v) { overspeedVoice = mode }
-        case (Keys.radius, .double(let v)): alertRadius = v
         case (Keys.filter, .string(let v)): if let mode = CameraFilter(rawValue: v) { filter = mode }
         case (Keys.volume, .double(let v)): alertVolume = v
         case (Keys.alternatives, .bool(let v)): routeAlternatives = v

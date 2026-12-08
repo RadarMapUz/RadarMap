@@ -35,6 +35,15 @@ final class TripProgressTextTests: XCTestCase {
         XCTAssertEqual(TripProgressText.distance(-3), Formatting.distance(0), "отрицательного пробега не бывает")
     }
 
+    /// Плитка, 46 pt: «1 234 км» с разделителем тысяч обрезался бы.
+    func testShortDistanceHasNoThousandsSeparator() {
+        XCTAssertEqual(TripProgressText.shortDistance(12_400), TripProgressText.distance(12_400), "до 100 км — как везде")
+        let long = TripProgressText.shortDistance(1_234_400)
+        XCTAssertTrue(long.contains("1234"), long)
+        XCTAssertEqual(long, Formatting.unbreakable(String(format: String(localized: "%@ км"), "1234")))
+        XCTAssertTrue(TripProgressText.shortDistance(150_600).contains("151"))
+    }
+
     func testZeroCamerasAreNotShown() {
         XCTAssertNil(TripProgressText.cameras(0))
         XCTAssertEqual(TripProgressText.cameras(3), String(format: String(localized: "камер: %lld"), 3))

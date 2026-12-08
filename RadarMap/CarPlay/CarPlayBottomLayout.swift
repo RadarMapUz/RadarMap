@@ -69,36 +69,48 @@ extension CarPlaySurface {
     enum TileLine: Equatable, Sendable {
         /// «Строим маршрут…» — ответ на касание Дом/Работа.
         case building
+        /// Прибытие по маршруту, пока его не рисует системная полоса плитки:
+        /// маршрут без поездки (выбор) или ведение уступлено (09.12).
+        case arrival
         /// Дорога на работу без маршрута (призрак).
         case ghost
         /// Поездка без маршрута: «12,4 км», «в пути 24 мин» (09.12).
         case trip
     }
 
-    /// Какая подпись у прибора: постройка → призрак → поездка. При маршруте ни
+    /// Какая подпись у прибора: постройка → своё прибытие → призрак → поездка.
+    /// При ведении навигационной сессией (`ownsArrival` false) ни прибытия, ни
     /// призрака, ни поездки (Р2): время рисует системная полоса плитки.
-    static func tileLine(building: Bool, hasRoute: Bool, hasGhost: Bool, tripActive: Bool) -> TileLine? {
+    static func tileLine(building: Bool, hasRoute: Bool, ownsArrival: Bool = false, hasGhost: Bool,
+                         tripActive: Bool) -> TileLine? {
         if building { return .building }
-        guard !hasRoute else { return nil }
+        guard !hasRoute else { return ownsArrival ? .arrival : nil }
         if hasGhost { return .ghost }
         return tripActive ? .trip : nil
     }
 
-    /// Как поездка без маршрута встаёт в прибор.
-    enum TileTrip: Equatable, Sendable {
-        /// Широкий прибор: «12,4 км» и «в пути 24 мин» за разделителем.
-        case line
-        /// Полный прибор: только «12,4 км» — в месте счётчика «камер впереди»,
-        /// который без маршрута пуст (плитка 672: 224 + 56 из 288). Широкий
-        /// прибор просит 340 pt правее машины и на обычных плитках не встаёт;
-        /// камеру с расстоянием поездка не вытесняет никогда.
-        case distance
+    /// Рисует ли прибытие на плитке сама машина: только навигационная сессия
+    /// (ведение, не уступленное другому навигатору). Карточки выбора
+    /// `CPTripPreview` — на экране машины, плитке они времени не дают.
+    static func tileSystemDrawsArrival(phase: NavigationFlow.Phase, yielded: Bool) -> Bool {
+        NavigationFlow.carGuides(phase: phase, choosing: false, yielded: yielded)
     }
 
-    static func tileTrip(line: TileLine?, gauge: TileGauge, layout: TileLayout) -> TileTrip? {
-        guard line == .trip else { return nil }
+    /// Как прибытие или поездка встают в прибор.
+    enum TileExtra: Equatable, Sendable {
+        /// Широкий прибор: крупное число и строка под ним за разделителем.
+        case line
+        /// Полный прибор: только число («09:12», «12,4 км») — в месте счётчика
+        /// «камер впереди» (плитка 672: 224 + 56 из 288). Широкий прибор
+        /// просит 340 pt правее машины и на обычных плитках не встаёт; камеру
+        /// с расстоянием они не вытесняют никогда.
+        case short
+    }
+
+    static func tileExtra(line: TileLine?, gauge: TileGauge, layout: TileLayout) -> TileExtra? {
+        guard line == .trip || line == .arrival else { return nil }
         if gauge == .wide { return .line }
-        return layout.fitsCamerasAhead(gauge) ? .distance : nil
+        return layout.fitsCamerasAhead(gauge) ? .short : nil
     }
 
     /// Какой прибор влезает в `room`; `extra` — есть подпись без маршрута.
@@ -199,7 +211,8 @@ extension CarPlaySurface {
         }
 
         /// Сколько займёт вторая капсула: прибытие и поездка — по своей
-        /// ступени (те же ширины), призрак — всё место.
+        /// ступени (те же ширины; подпись поездки обрезается по
+        /// `tripTextWidth`), призрак — всё место.
         func secondUsed(arrival shown: Bool, ghost: Bool, trip: Bool = false) -> Double? {
             if shown || trip, let arrival {
                 return arrival == .full ? AppConfig.carPlayDockEtaWidth : AppConfig.carPlayDockEtaCompactWidth
@@ -232,6 +245,14 @@ extension CarPlaySurface {
 
     enum Arrival: Equatable, Sendable {
         case full, compact
+    }
+
+    /// Потолок текста капсулы поездки на ступени `step`: ступень минус поля
+    /// капсулы (28) и, целиком, значок с зазором (50). Длинная подпись
+    /// («yoʻlda 1 soat 25 daqiqa · kameralar: 12» — около 300 pt) обрезается,
+    /// а не раздвигает док на машину.
+    static func tripTextWidth(_ step: Arrival) -> Double {
+        step == .full ? AppConfig.carPlayDockEtaWidth - 28 - 50 : AppConfig.carPlayDockEtaCompactWidth - 28
     }
 
     /// - Parameters:

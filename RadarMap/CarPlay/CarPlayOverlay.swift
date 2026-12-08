@@ -148,7 +148,7 @@ struct CarPlayOverlay: View {
             } else if items.contains(.trip) {
                 // Поездка без маршрута (09.12): те же слова, что на панели
                 // поездки телефона (TripProgressText).
-                pill { CarTripCell(compact: layout.arrival != .full, maxWidth: second.map { CGFloat($0) - 28 }) }
+                pill { CarTripCell(compact: layout.arrival != .full) }
                     .driveFrameProbe("капсула", surface: CarPlaySurface.car.healthTag)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
@@ -459,23 +459,23 @@ private struct CarEtaCell: View {
 }
 
 /// Капсула поездки без маршрута (09.12): «12,4 км» крупно, «в пути 24 мин» под
-/// ним; целиком — ещё значок и «камер: N» (пройденные за поездку).
+/// ним; целиком — ещё значок и «камер: N» (пройденные за поездку). Текст не
+/// шире ступени капсулы (`CarPlaySurface.tripTextWidth`) — по ней же док
+/// отмеряет место погоде и не лезет на машину.
 private struct CarTripCell: View {
     @Environment(AppEnvironment.self) private var env
     /// Сжатая (окно около 800 pt): без значка и камер.
     var compact = false
-    /// Место под капсулу без её полей: подпись не раздвигает док на машину.
-    var maxWidth: CGFloat?
 
     var body: some View {
+        let textWidth = CGFloat(CarPlaySurface.tripTextWidth(compact ? .compact : .full))
         HStack(spacing: 10) {
             if !compact {
                 CarPlayOverlay.glyphTile("road.lanes", fill: Theme.quietFill, glyph: Theme.Icon.distance)
             }
             VStack(alignment: .leading, spacing: 1) {
-                CarTripDistance()
-                CarTripCaption(cameras: compact ? nil : env.trip.camerasPassed,
-                               maxWidth: maxWidth.map { max(0, $0 - (compact ? 0 : 50)) })
+                CarTripDistance(maxWidth: textWidth)
+                CarTripCaption(cameras: compact ? nil : env.trip.camerasPassed, maxWidth: textWidth)
             }
         }
     }
@@ -484,32 +484,38 @@ private struct CarTripCell: View {
 /// Пробег поездки — меняется на каждом фиксе: свой лист, `liveNumber`.
 private struct CarTripDistance: View {
     @Environment(AppEnvironment.self) private var env
+    let maxWidth: CGFloat
 
     var body: some View {
         Text(verbatim: TripProgressText.distance(env.trip.distanceMeters))
             .font(.denseNumeral(24, .heavy).monospacedDigit())
             .foregroundStyle(Theme.textPrimary)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
             .liveNumber()
+            .frame(maxWidth: maxWidth, alignment: .leading)
     }
 }
 
-/// «в пути 24 мин · камер: 3» — раз в минуту, а не на фиксе.
+/// «в пути 24 мин · камер: 3». Такт — тик GPS, а не TimelineView: в окне
+/// машины такт без экрана машины встаёт при погашенном экране телефона (форум
+/// Apple 777989, CarPlaySceneDelegate+Window), а телефон в CarPlay гасится.
+/// Тот же текст на тике не перерисовывается — меняется раз в минуту.
 private struct CarTripCaption: View {
     @Environment(AppEnvironment.self) private var env
     let cameras: Int?
-    var maxWidth: CGFloat?
+    let maxWidth: CGFloat
 
     var body: some View {
+        let _ = env.location.locationTick
         if let started = env.trip.startedAt {
-            TimelineView(.periodic(from: started, by: 60)) { context in
-                Text(verbatim: TripProgressText.caption(elapsed: max(0, context.date.timeIntervalSince(started)),
-                                                        cameras: cameras))
-                    .font(.dense(12, .semibold).monospacedDigit())
-                    .foregroundStyle(Theme.textSecondary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .frame(maxWidth: maxWidth ?? .infinity, alignment: .leading)
-            }
+            Text(verbatim: TripProgressText.caption(elapsed: max(0, Date().timeIntervalSince(started)),
+                                                    cameras: cameras))
+                .font(.dense(12, .semibold).monospacedDigit())
+                .foregroundStyle(Theme.textSecondary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(maxWidth: maxWidth, alignment: .leading)
         }
     }
 }

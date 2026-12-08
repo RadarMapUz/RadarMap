@@ -16,11 +16,21 @@ final class DesignLintTests: XCTestCase {
     /// Пути от корня проекта: папка или файл.
     private let cleanPaths = [
         "RadarMap/DesignSystem/",
+    private let cleanPaths = [
         "RadarMap/Features/Settings/SettingsView.swift",
         "RadarMap/Features/Settings/SettingsPages.swift",
         "RadarMap/Features/Settings/PermissionsSettingsPage.swift",
         "RadarMap/Features/Search/",
         "RadarMap/Features/Fines/",
+        "RadarMap/Features/Map/CameraDetailSheet.swift",
+        "RadarMap/Features/Map/NearbyCamerasSheet.swift",
+        "RadarMap/Features/Map/AlongRouteSheet.swift",
+        "RadarMap/Features/Map/LongTripSheet.swift",
+        "RadarMap/Features/Map/LongTripMapSection.swift",
+        "RadarMap/Features/Map/TripodPlaceSheet.swift",
+        "RadarMap/Features/Map/WhatsNewSheet.swift",
+        "RadarMap/Features/Map/TrafficLegendViews.swift",
+    ]
     ]
 
     private let scale: Set<Int> = [12, 15, 19, 24, 30, 38, 46]

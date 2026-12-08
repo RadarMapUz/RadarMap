@@ -120,24 +120,10 @@ struct AlongRouteSheet: View {
     }
 
     private func chip(_ value: Filter, title: String) -> some View {
-        let selected = filter == value
-        return Button {
+        ChoiceChip(title: LocalizedStringKey(title), isSelected: filter == value) {
             filter = value
             UISelectionFeedbackGenerator().selectionChanged()
-        } label: {
-            Text(verbatim: title)
-                .font(.rounded(15, .semibold))
-                .foregroundStyle(selected ? Theme.onAccentFill : Theme.textPrimary)
-                .fixedSize()
-                .padding(.horizontal, 14)
-                .frame(minHeight: 36)
-                .background(selected ? AnyShapeStyle(Theme.accentFill) : AnyShapeStyle(Theme.background),
-                            in: Capsule())
-                .overlay(Capsule().stroke(selected ? .clear : Theme.stroke, lineWidth: 1))
-                .tapTarget()
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     // MARK: - Список
@@ -224,7 +210,7 @@ struct AlongRouteSheet: View {
                 .foregroundStyle(Theme.accent)
                 .frame(minHeight: Theme.controlSize)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableStyle(.row))
     }
 
     private func row(_ item: CorridorVenues.Item) -> some View {
@@ -235,37 +221,26 @@ struct AlongRouteSheet: View {
             onPick(venue)
             dismiss()
         } label: {
-            HStack(alignment: .top, spacing: 12) {
-                Image(systemName: venue.kind.symbol)
-                    .font(.rounded(15, .semibold))
-                    .foregroundStyle(Theme.accent)
-                    .frame(width: 36, height: 36)
-                    .background(Theme.quietFill, in: Circle())
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: venue.title)
-                        .font(.rounded(15, .semibold))
-                        .foregroundStyle(Theme.textPrimary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text(verbatim: AlongRouteText.detail(item, ahead: ahead))
-                        .font(.rounded(12))
-                        .foregroundStyle(Theme.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if let station, let caption = CngRules.caption(station) {
-                        Text(verbatim: caption)
-                            .font(.rounded(12, .semibold))
-                            .foregroundStyle(station.status == .nogas ? Theme.textTertiary : Theme.success)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: RowMetrics.gap) {
+                    RowContent(symbol: venue.kind.symbol, tint: Theme.accent, title: venue.title,
+                               caption: AlongRouteText.detail(item, ahead: ahead))
+                    Image(systemName: "plus.circle.fill")
+                        .font(.rounded(24))
+                        .foregroundStyle(Theme.accent)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "plus.circle.fill")
-                    .font(.rounded(24))
-                    .foregroundStyle(Theme.accent)
+                if let station, let caption = CngRules.caption(station) {
+                    Text(verbatim: caption)
+                        .font(.rounded(12, .semibold))
+                        .foregroundStyle(station.status == .nogas ? Theme.textTertiary : Theme.success)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.leading, RowMetrics.dividerLeading)
+                }
             }
             .frame(minHeight: Theme.controlSize)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableStyle(.row))
         .listRowBackground(Theme.surface)
         .listRowSeparatorTint(Theme.stroke)
         // Голосом — одной фразой и словами: «через 47 километров, заправка

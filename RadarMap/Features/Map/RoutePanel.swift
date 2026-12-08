@@ -557,7 +557,7 @@ struct ManeuverBanner: View {
                     .font(.dense(19, .heavy))
                     .foregroundStyle(fill)
                     .frame(width: 44, height: 34)
-                    .background(ink, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .background(ink, in: RoundedRectangle(cornerRadius: Theme.cornerTiny, style: .continuous))
                 Text(LaneAdvice.spoken(edge))
                     .font(.dense(15, .bold))
                     .foregroundStyle(ink)
@@ -599,7 +599,7 @@ struct ManeuverBanner: View {
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 8)
                             .background(lane.isValid ? ink : .clear,
-                                        in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                        in: RoundedRectangle(cornerRadius: Theme.cornerTiny, style: .continuous))
                             .padding(.horizontal, 3)
                             .accessibilityLabel(Text("Полоса \(index + 1)"))
                             .accessibilityValue(lane.isValid ? Text("Подходит для манёвра") : Text("Не подходит для манёвра"))
@@ -674,7 +674,7 @@ struct LaneNoticeBanner: View {
                         .foregroundStyle(lane.isValid ? Theme.onAccentFill : Theme.textTertiary)
                         .frame(width: 26, height: 28)
                         .background(lane.isValid ? Theme.accentFill : .clear,
-                                    in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                    in: RoundedRectangle(cornerRadius: Theme.cornerTiny, style: .continuous))
                         .accessibilityLabel(Text("Полоса \(index + 1)"))
                         .accessibilityValue(lane.isValid ? Text("Подходит для манёвра") : Text("Не подходит для манёвра"))
                 }
@@ -729,8 +729,10 @@ struct RouteCamerasSheet: View {
             .background(Theme.background)
             .overlay {
                 if env.route.camerasOnRoute.isEmpty {
-                    ContentUnavailableView("На маршруте камер нет", systemImage: Icon.noCameras,
-                                           description: Text("Камеры вокруг — по кнопке «Все рядом»."))
+                    EmptyState(symbol: Icon.noCameras, title: String(localized: "На маршруте камер нет"),
+                               message: String(localized: "Камеры вокруг — по кнопке «Все рядом»."),
+                               card: false)
+                        .padding(16)
                 }
             }
             .navigationTitle("Камеры на маршруте")

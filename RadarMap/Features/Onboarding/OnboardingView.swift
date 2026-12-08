@@ -188,7 +188,7 @@ struct OnboardingView: View {
                     Button { go(to: lastPage) } label: {
                         Text("Позже")
                             .font(.rounded(15, .semibold))
-                            .foregroundStyle(Theme.textSecondary)
+                            .foregroundStyle(Theme.accent)
                             .frame(maxWidth: .infinity, minHeight: Theme.controlSize)
                             .contentShape(Rectangle())
                     }
@@ -229,7 +229,7 @@ struct OnboardingView: View {
             withMotion(Motion.standard) { env.settings.appLanguage = language }
         } label: {
             Text(verbatim: title)
-                .font(.dense(13, .bold))
+                .font(.dense(12, .bold))
                 .foregroundStyle(isOn ? Theme.textPrimary : Theme.textSecondary)
                 .frame(width: 44, height: 36)
                 .background {
@@ -237,7 +237,7 @@ struct OnboardingView: View {
                         Capsule().fill(Theme.surface).matchedGeometryEffect(id: "on", in: languageCapsule)
                     }
                 }
-                .contentShape(Capsule())
+                .tapTarget()
         }
         .buttonStyle(PressableStyle())
         .accessibilityLabel(Text(verbatim: language.title))
@@ -254,7 +254,7 @@ struct OnboardingView: View {
                 .padding(.horizontal, 20)
                 .padding(.bottom, isCompactHeight ? 16 : 24)
                 Text("Предупредит о камере заранее")
-                    .font(.rounded(26, .bold))
+                    .font(.rounded(24, .bold))
                     .foregroundStyle(Theme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 24)
@@ -273,9 +273,9 @@ struct OnboardingView: View {
     /// Строки входят по очереди: взгляд идёт сверху вниз вслед за ними.
     private func row(_ index: Int, _ icon: String, _ text: LocalizedStringKey) -> some View {
         HStack(spacing: 12) {
-            IconBadge(symbol: icon, tint: Theme.accent, size: 34)
+            IconBadge(symbol: icon, tint: Theme.accent, size: RowMetrics.badge)
             Text(text)
-                .font(.rounded(14, .medium))
+                .font(.rounded(15))
                 .foregroundStyle(Theme.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
@@ -291,7 +291,7 @@ struct OnboardingView: View {
         scrollingPage {
             VStack(alignment: .leading, spacing: 0) {
                 Text(motionRelevant ? "Разрешите три вещи" : "Разрешите две вещи")
-                    .font(.rounded(26, .bold))
+                    .font(.rounded(24, .bold))
                     .foregroundStyle(Theme.textPrimary)
                     .padding(.horizontal, 20)
                     .padding(.top, 24)
@@ -318,7 +318,7 @@ struct OnboardingView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         OnboardingDialogGuide(playing: page == permissionsIndex)
                         Text("iOS спросит про геолокацию дважды. Выберите «При использовании», затем «Всегда». Переключатель «Точная» не выключайте.")
-                            .font(.rounded(13))
+                            .font(.rounded(12))
                             .foregroundStyle(Theme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -343,8 +343,8 @@ struct OnboardingView: View {
 
     private var scrollingBottomFade: some View {
         VStack(spacing: 0) {
-            Color.black
-            LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+            Color.black // lint:allow маска, не цвет
+            LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom) // lint:allow маска, не цвет
                 .frame(height: 28)
         }
     }
@@ -425,7 +425,7 @@ struct OnboardingView: View {
     private func permissionRow(_ row: Row, icon: String, title: LocalizedStringKey, subtitle: LocalizedStringKey,
                                footnote: LocalizedStringKey? = nil, state: PermState) -> some View {
         HStack(spacing: 12) {
-            IconBadge(symbol: icon, tint: Theme.accent, size: 40)
+            IconBadge(symbol: icon, tint: Theme.accent, size: RowMetrics.badge)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.rounded(15, .semibold)).foregroundStyle(Theme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -442,7 +442,9 @@ struct OnboardingView: View {
             Spacer(minLength: 6)
             status(row, state)
         }
-        .padding(12)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .frame(minHeight: 44)
         .statCard(padding: 0)
         .overlay {
             RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous)
@@ -470,7 +472,7 @@ struct OnboardingView: View {
                 case .blocked:
                     Button { openSystemSettings() } label: {
                         Text("Настройки")
-                            .font(.rounded(13, .semibold))
+                            .font(.rounded(12, .semibold))
                             .foregroundStyle(Theme.warning)
                             .lineLimit(1)
                             .fixedSize()

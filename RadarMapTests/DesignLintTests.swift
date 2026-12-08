@@ -21,6 +21,7 @@ final class DesignLintTests: XCTestCase {
         "RadarMap/Features/Settings/SettingsPages.swift",
         "RadarMap/Features/Settings/PermissionsSettingsPage.swift",
         "RadarMap/Features/Search/",
+    private let cleanPaths = [
         "RadarMap/Features/Fines/",
         "RadarMap/Features/Map/CameraDetailSheet.swift",
         "RadarMap/Features/Map/NearbyCamerasSheet.swift",
@@ -32,6 +33,7 @@ final class DesignLintTests: XCTestCase {
         "RadarMap/Features/Map/TrafficLegendViews.swift",
         "RadarMap/Features/Trip/SpeedProfileChart.swift",
         "RadarMap/Features/Settings/",
+        "RadarMap/Features/Onboarding/",
     ]
     ]
 

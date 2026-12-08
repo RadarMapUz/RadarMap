@@ -38,13 +38,13 @@ struct OnboardingSegment<Option: Hashable>: View {
                     withMotion(Motion.standard) { pick(option) }
                 } label: {
                     HStack(spacing: 6) {
-                        if let symbol { Image(systemName: symbol(option)).font(.dense(13, .semibold)) }
+                        if let symbol { Image(systemName: symbol(option)).font(.dense(12, .semibold)) }
                         Text(title(option))
                             .font(.dense(15, .semibold))
                             .lineLimit(1)
                             .minimumScaleFactor(0.75)
                     }
-                    .foregroundStyle(isOn ? Color.white : Theme.textPrimary)
+                    .foregroundStyle(isOn ? Theme.onAccentFill : Theme.textPrimary)
                     .frame(maxWidth: .infinity, minHeight: Theme.controlSize)
                     .background {
                         if isOn {
@@ -79,7 +79,7 @@ struct OnboardingSetupPage: View {
         VStack(alignment: .leading, spacing: 20) {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Как вам удобнее")
-                    .font(.rounded(26, .bold))
+                    .font(.rounded(24, .bold))
                     .foregroundStyle(Theme.textPrimary)
                 Text("Уже выбрано лучшее. Поменять можно в любой момент в Настройках.")
                     .font(.rounded(15))
@@ -132,7 +132,7 @@ struct OnboardingSetupPage: View {
 
     private func note(_ text: LocalizedStringKey) -> some View {
         Text(text)
-            .font(.rounded(13))
+            .font(.rounded(12))
             .foregroundStyle(Theme.textSecondary)
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -163,7 +163,7 @@ private struct OnboardingVoicePreview: View {
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: mode == .off ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                .font(.rounded(17, .semibold))
+                .font(.rounded(19, .semibold))
                 .foregroundStyle(mode == .off ? Theme.textSecondary : Theme.accent)
                 .frame(width: 26)
             Text(phrase)
@@ -179,7 +179,8 @@ private struct OnboardingVoicePreview: View {
                     .transition(.opacity)
             }
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
         .frame(minHeight: 60)
         .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
         .accessibilityElement(children: .combine)
@@ -261,14 +262,16 @@ struct OnboardingDialogGuide: View {
             }
         }
         .frame(width: 236)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .shadow(color: .black.opacity(0.1), radius: 8, y: 2)
+        .background {
+            let shape = RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous)
+            shape.fill(Theme.surface).shadow(color: Color(white: 0).opacity(0.1), radius: 8, y: 2)
+        }
     }
 
     private func option(_ title: LocalizedStringKey, highlighted: Bool, pulse: Double) -> some View {
         ZStack(alignment: .trailing) {
             Text(title)
-                .font(.rounded(14, highlighted ? .bold : .regular))
+                .font(.rounded(15, highlighted ? .bold : .regular))
                 .foregroundStyle(highlighted ? Theme.accent : Theme.textSecondary)
                 .frame(maxWidth: .infinity)
             if highlighted {

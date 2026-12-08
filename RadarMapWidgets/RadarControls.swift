@@ -42,7 +42,7 @@ struct RadarReportControl: ControlWidget {
             ControlWidgetButton(action: ControlRadarIntent()) {
                 Label("Радар!", systemImage: "exclamationmark.triangle.fill")
             }
-            .tint(SW.action)
+            // Жёлтый — только у «Поездки»: два жёлтых из пяти спорили (каркас D13).
         }
         .displayName("Радар!")
         .description("Отметить радар в текущей точке. Работает в поездке")

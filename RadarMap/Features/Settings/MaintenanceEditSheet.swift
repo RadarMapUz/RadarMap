@@ -15,10 +15,13 @@ struct MaintenanceEditSheet: View {
     @Environment(\.dismiss) private var dismiss
     let kind: MaintenanceKind
     @State private var draft: MaintenanceRecord
+    /// С чем сравнивать черновик: несохранённое смахиванием не выбрасывается.
+    private let original: MaintenanceRecord
 
     init(kind: MaintenanceKind, record: MaintenanceRecord) {
         self.kind = kind
         _draft = State(initialValue: record)
+        original = record
     }
 
     var body: some View {
@@ -29,12 +32,16 @@ struct MaintenanceEditSheet: View {
                 // «Масло двигат…», а узбекские названия длиннее.
                 Section {
                     if Maintenance.canMarkDone(kind, record: draft) {
-                        PrimaryButton(title: doneTitle, systemImage: "checkmark.circle.fill") {
-                            env.maintenance.markDone(kind)
-                            dismiss()
+                        // Действие пишет в черновик, а не закрывает лист:
+                        // правки интервала рядом не теряются, сохраняет «Сохранить».
+                        Button {
+                            var book = env.maintenance.book
+                            book.set(draft, for: kind)
+                            draft = Maintenance.markedDone(book, kind: kind, odometerKm: env.maintenance.odometerKm,
+                                                           now: Date()).record(kind)
+                        } label: {
+                            Label(doneTitle, systemImage: "checkmark.circle.fill")
                         }
-                        .listRowInsets(EdgeInsets())
-                        .listRowBackground(Color.clear)
                     }
                 } header: {
                     HStack(spacing: 12) {
@@ -83,6 +90,7 @@ struct MaintenanceEditSheet: View {
                 }
             }
         }
+        .interactiveDismissDisabled(draft != original)
     }
 
     // MARK: - Работа по пробегу и времени

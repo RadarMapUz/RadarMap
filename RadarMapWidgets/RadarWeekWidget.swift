@@ -80,45 +80,57 @@ private struct RadarWeekView: View {
     private var circular: some View {
         ZStack {
             AccessoryWidgetBackground()
-            if hasWeek {
+            // Шкала — только к известной обычной неделе: без нормы пустая
+            // шкала читалась как «0 %» (каркас D6). Число — с единицей.
+            if hasWeek, state == .full {
                 Gauge(value: progress, in: 0...1) {
                     Image(systemName: "car.fill")
                 } currentValueLabel: {
-                    Text(verbatim: kmNumber)
-                        .font(.system(size: 15, weight: .heavy, design: .rounded))
-                        .minimumScaleFactor(0.7)
+                    kmLabel
                 }
                 .gaugeStyle(.accessoryCircularCapacity)
+            } else if hasWeek {
+                kmLabel
             } else {
                 VStack(spacing: 0) {
                     Image(systemName: "car.fill")
-                        .font(.system(size: 15, weight: .bold))
+                        .font(.widget(15, .bold))
                     Text(verbatim: "—")
-                        .font(.system(size: 15, weight: .heavy, design: .rounded))
+                        .font(.widgetNumeral(15))
                 }
             }
         }
         .widgetURL(URL(string: "radarmap://stats"))
     }
 
+    private var kmLabel: some View {
+        VStack(spacing: -2) {
+            Text(verbatim: kmNumber)
+                .font(.widgetNumeral(15))
+                .minimumScaleFactor(0.7)
+            Text("км")
+                .font(.widget(12, .semibold))
+        }
+    }
+
     private var rectangular: some View {
         VStack(alignment: .leading, spacing: 3) {
             Text("Неделя")
-                .font(.system(size: 12, weight: .semibold))
+                .font(.widget(12, .semibold))
             if hasWeek {
                 Text(verbatim: valueLine)
-                    .font(.system(size: 17, weight: .heavy, design: .rounded))
+                    .font(.widgetNumeral(19))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                 dots
             } else {
                 Text(emptyTitle)
-                    .font(.system(size: 17, weight: .heavy))
+                    .font(.widget(19, .heavy))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                 if let emptyNote {
                     Text(verbatim: emptyNote)
-                        .font(.system(size: 11))
+                        .font(.widget(12))
                         .opacity(0.8)
                         .lineLimit(1)
                 }
@@ -133,7 +145,7 @@ private struct RadarWeekView: View {
             if hasWeek {
                 Text(verbatim: inlineLine)
             } else if state == .noAccess {
-                Text("Нет доступа к данным")
+                Text("Нет данных для виджета")
             } else if state == .empty {
                 Text("Первая поездка")
             } else {
@@ -150,9 +162,9 @@ private struct RadarWeekView: View {
             ForEach(0..<7, id: \.self) { index in
                 Group {
                     switch values[index] {
-                    case .today: Circle().fill(.primary)
-                    case .driven: Circle().fill(.primary.opacity(0.55))
-                    case .none: Circle().stroke(.primary.opacity(0.4), lineWidth: 1)
+                    case .today: Circle().fill(SW.monoInk)
+                    case .driven: Circle().fill(SW.monoInk.opacity(0.55))
+                    case .none: Circle().stroke(SW.monoInk.opacity(0.4), lineWidth: 1)
                     }
                 }
                 .frame(width: 7, height: 7)
@@ -162,7 +174,7 @@ private struct RadarWeekView: View {
 
     private var emptyTitle: LocalizedStringKey {
         switch state {
-        case .noAccess: return "Нет доступа"
+        case .noAccess: return "Нет данных для виджета"
         case .empty: return "Первая поездка"
         default: return "Поездок нет"
         }
@@ -179,7 +191,9 @@ private struct RadarWeekView: View {
     }
 
     private var inlineLine: String {
-        guard snapshot.usualWeekDistance > 1000, state == .full else { return valueLine }
+        // «128 из 115 км» при перепробеге — бессмыслица: сверх нормы — без «из».
+        guard snapshot.usualWeekDistance > 1000, state == .full,
+              snapshot.weekDistance <= snapshot.usualWeekDistance else { return valueLine }
         let usual = "\(Int(snapshot.usualWeekDistance / 1000))"
         if let rating {
             return String(format: String(localized: "%1$@ из %2$@ км · балл %3$lld"), kmNumber, usual, rating)

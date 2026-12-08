@@ -108,13 +108,13 @@ final class CarPlayBuildBanner {
         let canRetry = RouteBuildFlow.canRetry(target, failure)
         let primary = canRetry
             ? CPAlertAction(title: String(localized: "Повторить"), style: .default) { _ in retry(target) }
-            : CPAlertAction(title: String(localized: "Понятно"), style: .cancel) { _ in }
+            : CPAlertAction(title: String(localized: "Скрыть"), style: .cancel) { _ in }
         let next = CPNavigationAlert(
             titleVariants: [title, String(localized: "Маршрут не построен")],
             subtitleVariants: failure.hint.map { [$0] } ?? [],
             image: nil,
             primaryAction: primary,
-            secondaryAction: canRetry ? CPAlertAction(title: String(localized: "Закрыть"), style: .cancel) { _ in } : nil,
+            secondaryAction: canRetry ? CPAlertAction(title: String(localized: "Скрыть"), style: .cancel) { _ in } : nil,
             duration: AppConfig.carPlayBuildFailedSeconds)
         guard banners.show(next, kind: .request) else { return }
         alert = next

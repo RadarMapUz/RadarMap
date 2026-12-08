@@ -54,4 +54,12 @@ final class LocationAccessStepTests: XCTestCase {
         XCTAssertNil(LocationAccessStep.askAlways.hint)
         XCTAssertNil(LocationAccessStep.done.hint)
     }
+
+    /// «Всегда» само не просим ни во время онбординга, ни после «Позже» на
+    /// этом шаге: окно одно, жечь его можно только по кнопке.
+    func testAlwaysIsAskedByItselfOnlyAfterOnboardingAndWithoutLater() {
+        XCTAssertTrue(LocationAccessStep.asksAlwaysByItself(held: false, deferred: false))
+        XCTAssertFalse(LocationAccessStep.asksAlwaysByItself(held: true, deferred: false))
+        XCTAssertFalse(LocationAccessStep.asksAlwaysByItself(held: false, deferred: true))
+    }
 }

@@ -38,9 +38,10 @@ nonisolated enum CarPlayInfo {
         return name.isEmpty ? [phrase] : [phrase + " · " + name, phrase]
     }
 
-    /// Ответ на снятый маршрут: поездка идёт — камеры остаются, так и говорим.
+    /// Ответ на снятый маршрут — тем же глаголом, что кнопка («Завершить
+    /// маршрут», каркас C3): поездка идёт — камеры остаются, так и говорим.
     static func routeClearedText(tripActive: Bool) -> String {
-        tripActive ? String(localized: "Маршрут снят — слежу за камерами") : String(localized: "Маршрут снят")
+        tripActive ? String(localized: "Маршрут завершён, поездка продолжается") : String(localized: "Маршрут завершён")
     }
 
     /// Одноразовый показ («Куда едем?») уже потрачен: переживает моргание

@@ -20,6 +20,9 @@ nonisolated struct JournalForm: Equatable {
     var amount = ""
     var odometer = ""
     var full = false
+    /// Цена за единицу правимой записи: при скрытой стоимости сумма следует
+    /// за количеством по этой цене, а не меняет цену молча.
+    private(set) var originalUnitPrice: Double?
 
     /// Новая запись: сейчас, вид — первый подходящий.
     init(kind: JournalKind, now: Date) {
@@ -35,6 +38,7 @@ nonisolated struct JournalForm: Equatable {
         amount = FineForm.grouped(Int(entry.amount.rounded()))
         odometer = entry.odometerKm.map { FineForm.grouped(Int($0.rounded())) } ?? ""
         full = entry.isFull
+        originalUnitPrice = entry.unitPrice
     }
 
     var quantityValue: Double? { Self.decimal(quantity).flatMap { $0 > 0 ? $0 : nil } }
@@ -50,9 +54,20 @@ nonisolated struct JournalForm: Equatable {
         return amount / quantity
     }
 
-    /// Запись из полей поверх `id` (правка сохраняет свой id).
-    func entry(id: UUID) -> JournalEntry? {
-        guard let quantity = quantityValue, let amount = amountValue else { return nil }
+    /// Запись из полей поверх `id` (правка сохраняет свой id). `needsAmount`
+    /// false — стоимость поездок скрыта (`AppConfig.tripExpensesShown`): поля
+    /// суммы нет; у оплаченной записи цена за единицу остаётся прежней (сумма
+    /// следует за количеством), у новой суммы нет — ноль, «не вписана».
+    func entry(id: UUID, needsAmount: Bool = true) -> JournalEntry? {
+        guard let quantity = quantityValue else { return nil }
+        let amount: Double
+        if !needsAmount {
+            amount = originalUnitPrice.map { (quantity * $0).rounded() } ?? 0
+        } else if let typed = amountValue {
+            amount = typed
+        } else {
+            return nil
+        }
         return JournalEntry(id: id, date: date, kind: kind, quantity: quantity, amount: amount,
                             odometerKm: odometerValue, full: full ? true : nil)
     }

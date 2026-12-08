@@ -29,7 +29,7 @@ import Foundation
 
 nonisolated enum FrequentPlaces {
 
-    enum Kind: String, Equatable {
+    enum Kind: String, Equatable, Codable {
         case home, work
 
         var title: String {
@@ -65,7 +65,7 @@ nonisolated enum FrequentPlaces {
     }
 
     /// Выученное место.
-    struct Place: Equatable, Identifiable {
+    struct Place: Equatable, Identifiable, Codable {
         var kind: Kind
         var lat: Double
         var lon: Double
@@ -87,7 +87,8 @@ nonisolated enum FrequentPlaces {
     static func learn(history: [TripRecord], now: Date,
                       calendar: Calendar = .current,
                       windowDays: Int = AppConfig.placeLearningWindowDays,
-                      minDays: Int = AppConfig.placeMinDistinctDays) -> [Place] {
+                      minDays: Int = AppConfig.placeMinDistinctDays,
+                      rejected: [Place] = []) -> [Place] {
         let since = now.addingTimeInterval(-Double(windowDays) * 86400)
         var clusters: [Cluster] = []
 
@@ -114,7 +115,17 @@ nonisolated enum FrequentPlaces {
         // Дом — сильнейший ночной кластер. Он же исключается из кандидатов на
         // работу: утренний отъезд из дома и утренний приезд на работу выглядят
         // одинаково, и без этого дом побеждал бы в обеих номинациях.
+        // «Это не мой дом»: отвергнутая точка не возвращается ни в какой
+        // роли — дом с вечерними выездами иначе всплыл бы «Работой», — а
+        // кандидатом становится следующий кластер.
+        func isRejected(_ cluster: Cluster) -> Bool {
+            rejected.contains { place in
+                GeoMath.fastDistance(place.lat, place.lon, cluster.lat, cluster.lon)
+                    <= AppConfig.placeClusterMeters
+            }
+        }
         let home = scored
+            .filter { !isRejected($0.cluster) }
             .filter { $0.homeScore > 0 && $0.days >= minDays }
             .max { $0.homeScore < $1.homeScore }
         if let home {
@@ -123,6 +134,7 @@ nonisolated enum FrequentPlaces {
         }
         let work = scored
             .filter { $0.cluster.id != home?.cluster.id }
+            .filter { !isRejected($0.cluster) }
             .filter { $0.workScore > 0 && $0.workDays >= minDays }
             .max { $0.workScore < $1.workScore }
         if let work {

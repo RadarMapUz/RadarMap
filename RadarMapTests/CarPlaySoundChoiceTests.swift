@@ -27,6 +27,22 @@ final class CarPlaySoundChoiceTests: XCTestCase {
         }
     }
 
+    /// Имена — словарь телефона и правда кода (08.12, каркас C10): режим без
+    /// голоса сигнала о камере не даёт (VoiceDirector: `.off` — тишина), так что
+    /// ни одно имя сигнал не обещает; срок выбора — отключение CarPlay.
+    func testNamesTellTheTruth() {
+        let titles = CarPlaySoundChoice.allCases.map(\.title)
+        XCTAssertEqual(Set(titles).count, titles.count)
+        XCTAssertFalse(titles.contains { $0.lowercased().contains("сигнал") })
+        for choice in [CarPlaySoundChoice.all, .smart, .beepOnly] {
+            XCTAssertEqual(choice.title, choice.voiceMode.title, "в машине — имена телефона")
+        }
+        XCTAssertEqual(VoiceMode.smart.title, String(localized: "При превышении"))
+        XCTAssertEqual(VoiceMode.off.title, String(localized: "Без голоса"))
+        XCTAssertTrue(CarPlaySoundChoice.sheetMessage(current: .smart).contains("CarPlay"))
+        XCTAssertFalse(CarPlaySoundChoice.sheetMessage(current: .smart).contains("до конца поездки"))
+    }
+
     /// Каждый выбор виден по значку: промах слепого тапа заметен.
     func testEveryChoiceHasItsOwnGlyph() {
         let symbols = Set(CarPlaySoundChoice.allCases.map(\.symbol))

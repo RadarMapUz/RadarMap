@@ -42,9 +42,6 @@ struct CommuteDetailSheet: View {
                     if summary.trips.count >= 2 {
                         CommuteChartCard(summary: summary)
                     }
-                    if let accuracy = env.commuteProfiles.accuracyStats(summary.direction) {
-                        CommuteAccuracyCard(stats: accuracy)
-                    }
                     let lossCard = CommuteLossCard(direction: summary.direction,
                                                    lastDeparture: summary.last.departure,
                                                    places: losses[summary.last.id] ?? [],

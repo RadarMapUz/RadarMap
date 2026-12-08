@@ -7,6 +7,7 @@
 //  Значения ключей менять нельзя — под ними уже лежат данные пользователей.
 //
 
+import CoreFoundation
 import Foundation
 import os
 
@@ -56,6 +57,8 @@ enum Storage {
         case hintSilenceShown       // разовая подсказка «знакомые камеры не называю вслух» показана
         case hintCarOnlyShown       // разовая подсказка «поездка только в машине — Настройки» показана (26.2)
         case alwaysAccessAsked      // окно повышения до «Всегда» уже запрашивали (LocationAccessStep, 40D)
+        case alwaysPromptDeferred   // «Позже» на шаге «Всегда» в онбординге: само не просим, только с баннера карты
+        case rejectedLearnedPlaces  // догадки Дом/Работа, которые отвергли «Это не мой дом» (FrequentPlaces)
         case offlineOfferAnswered   // на предложение «скачать карту области» ответили (любой ответ; до 09.11 — одно на жизнь)
         case offlineOfferRegions    // области, по которым на предложение уже ответили (id через запятую)
         case mergeSuggestDismissedID // id поездки, для которой «Объединить?» отклонили
@@ -96,6 +99,8 @@ enum Storage {
         case cameraNewsPlaqueSeen   // плашку «Новые камеры на ваших дорогах» коснулись: до какой новости (Date)
         case personalPaceSamples    // личный темп: проезды по маршруту за 30 дней (PersonalPace.Sample, JSON, 33E)
         case carLogMigrated1        // «Машина и расходы» решено однократно по записям на телефоне (CarLog, план 78)
+        case maintenanceDiaryReset1 // без дневника «Напоминать» об обслуживании выключено один раз при обновлении
+        case retiredKnobsReset1     // убранные из настроек ручки (адаптивный GPS, радиус, манёвры на приборке) сброшены к умолчанию
         case weatherTodayDismissed  // «Понятно» на карточке погоды: день и вид явления (WeatherToday.dismissKey)
         case weatherTodaySpoken     // фраза о погоде при старте поездки уже звучала: день и вид явления
     }
@@ -118,6 +123,16 @@ enum Storage {
     static func set(_ value: Date, for key: Key) { defaults.set(value, forKey: key.rawValue) }
     static func set(_ value: Data, for key: Key) { defaults.set(value, forKey: key.rawValue) }
     static func set(_ value: Double, for key: Key) { defaults.set(value, forKey: key.rawValue) }
+
+    /// Первый язык ТЕЛЕФОНА, а не приложения: выбор RU/UZ в приложении пишет
+    /// свой `AppleLanguages` в домен приложения, и `Locale.preferredLanguages`
+    /// отдаёт уже его. Окна iOS идут на языке системы — его и читаем из
+    /// глобального домена. nil — прочитать не удалось.
+    static func systemLanguage() -> String? {
+        let value = CFPreferencesCopyValue("AppleLanguages" as CFString, kCFPreferencesAnyApplication,
+                                           kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
+        return (value as? [String])?.first
+    }
 
     // MARK: - Codable
 

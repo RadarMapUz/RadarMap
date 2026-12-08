@@ -15,7 +15,10 @@
 //  Подпись под булавкой — сначала из своего индекса адресов (без сети и
 //  мгновенно), и только если там пусто — у Apple. Ни Яндекса, ни Google: чужих
 //  источников в приложении нет и ради подписи не появится. Не нашлось ничего —
-//  честное «Точка на карте» с координатами.
+//  «Точка на карте»; координаты названием не становятся никогда (PlaceName).
+//
+//  Два режима: Дом/Работа (сохраняет сама, «Сохранить как Дом») и просто
+//  точка для поиска и «Избранного» (отдаёт точку и имя хозяину).
 //
 //  Карта — наша (7.3), та же, что на главном экране: Apple-карта здесь была
 //  единственным местом с чужими подписями, домами и цветами, и дом,
@@ -25,16 +28,20 @@
 
 import CoreLocation
 import MapKit
-import os
 import SwiftUI
 
 struct PlacePickerMap: View {
     @Environment(AppEnvironment.self) private var env
     @Environment(\.dismiss) private var dismiss
-    let slot: PlaceSlot
-    /// Место сохранено «Готово» (не «Отмена») — хозяину экрана, которому
-    /// после этого есть что закрыть (поиск в режиме выбора адреса).
-    var onSaved: (() -> Void)?
+    private enum Target {
+        case slot(PlaceSlot)
+        case point((CLLocationCoordinate2D, String) -> Void)
+    }
+
+    private let target: Target
+    /// Место сохранено (не «Отмена»): прежнее и новое — хозяину экрана, которому
+    /// после этого есть что закрыть и что предложить отменить.
+    private var onSaved: ((SavedPlace?, SavedPlace) -> Void)?
 
     /// С чего начать и что уже известно о стартовой точке.
     struct Start {
@@ -43,13 +50,18 @@ struct PlacePickerMap: View {
         /// пока карту не сдвинули.
         let title: String?
 
+        init(coordinate: CLLocationCoordinate2D, title: String? = nil) {
+            self.coordinate = coordinate
+            self.title = title
+        }
+
         /// Заданное место — его и правим; иначе выученное по поездкам (скорее
         /// всего, это оно и есть — остаётся нажать «Готово»); иначе где стоим;
         /// иначе центр Ташкента, как у поиска.
         init(for slot: PlaceSlot, env: AppEnvironment) {
             if let place = env.settings.place(for: slot) {
                 coordinate = place.coordinate
-                title = place.title
+                title = PlaceName.isPlaceholder(place.title) ? nil : place.title
             } else if let learned = env.learnedPlaces.first(where: { $0.kind.rawValue == slot.rawValue }) {
                 coordinate = learned.coordinate
                 title = nil
@@ -93,6 +105,12 @@ struct PlacePickerMap: View {
     /// «К себе» снимает его: камера встаёт на «я», булавка — туда, где стоим.
     @State private var lookAt: CLLocationCoordinate2D?
     @State private var recenterToken = 0
+    /// «+ / −»: охват, пока карта следит за точкой, и шаг — когда её уже тянули.
+    @State private var span = AppConfig.placePickerSpanMeters
+    @State private var zoomCommand = 0
+    @State private var zoomDelta = 0.0
+    /// «Сохранить» нажато, ждём адрес (не дольше секунды).
+    @State private var isSaving = false
 
     /// Диаметр головки булавки и длина её ножки, пт.
     private static let pinHead: CGFloat = 44
@@ -100,9 +118,18 @@ struct PlacePickerMap: View {
     /// На сколько булавка приподнимается, пока карту тянут.
     private static let pinLift: CGFloat = 10
 
-    init(slot: PlaceSlot, start: Start, onSaved: (() -> Void)? = nil) {
-        self.slot = slot
+    init(slot: PlaceSlot, start: Start, onSaved: ((SavedPlace?, SavedPlace) -> Void)? = nil) {
+        self.init(target: .slot(slot), start: start)
         self.onSaved = onSaved
+    }
+
+    /// Просто точка: поиск («Выбрать на карте») и «Избранное».
+    init(start: Start, onPick: @escaping (CLLocationCoordinate2D, String) -> Void) {
+        self.init(target: .point(onPick), start: start)
+    }
+
+    private init(target: Target, start: Start) {
+        self.target = target
         _position = State(initialValue: .region(MKCoordinateRegion(
             center: start.coordinate,
             latitudinalMeters: AppConfig.placePickerSpanMeters,
@@ -126,11 +153,12 @@ struct PlacePickerMap: View {
                 panel
             }
             .background(Theme.surface.ignoresSafeArea())
-            .navigationTitle(Text(String(format: String(localized: "%@ на карте"), slot.name)))
+            .navigationTitle(navigationTitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Отмена") { dismiss() }
+                        .disabled(isSaving)
                 }
             }
         }
@@ -142,6 +170,18 @@ struct PlacePickerMap: View {
             lookupTask?.cancel()
             geocoder.cancelGeocode()
         }
+    }
+
+    private var navigationTitle: Text {
+        switch target {
+        case .slot(let slot): return Text(String(format: String(localized: "%@ на карте"), slot.name))
+        case .point: return Text("Выбрать на карте")
+        }
+    }
+
+    private var pinSymbol: String {
+        if case .slot(let slot) = target { return slot.symbol }
+        return "mappin"
     }
 
     // MARK: - Карта и булавка
@@ -163,7 +203,7 @@ struct PlacePickerMap: View {
         return EngineMapView(
             coordinate: me ?? center,
             courseDegrees: env.location.displayCourse,
-            spanMeters: AppConfig.placePickerSpanMeters,
+            spanMeters: span,
             anchorY: 0.5,
             pitchDegrees: 0,
             daylight: env.interfaceIsDaylight,
@@ -175,6 +215,8 @@ struct PlacePickerMap: View {
             performance: env.thermal.mode,
             lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled,
             northUp: true,
+            zoomCommand: zoomCommand,
+            zoomDelta: zoomDelta,
             offline: env.network.isMapOnline ? nil : env.offlineMaps.offlineFiles(at: center),
             places: env.settings.mapPlaces,
             labelLanguage: env.settings.appLanguage.mapCode,
@@ -183,26 +225,44 @@ struct PlacePickerMap: View {
             onGesture: { if !isMoving { isMoving = true } },
             lookAt: lookAt,
             showsPosition: me != nil)
-            .overlay(alignment: .bottomTrailing) { locateButton }
+            .overlay(alignment: .bottomTrailing) { controls }
     }
 
-    /// «К себе» — камера встаёт на «я», булавка — на место, где стоим. Нет
-    /// положения — нет и кнопки: вести её некуда.
-    @ViewBuilder private var locateButton: some View {
-        if env.location.currentCoordinate != nil {
-            Button {
-                lookAt = nil
-                recenterToken += 1
-            } label: {
-                Image(systemName: "location.fill")
-                    .font(.rounded(19, .semibold))
-                    .foregroundStyle(Theme.accent)
-                    .controlCircle()
+    /// Столбик «+ / − / к себе» 44 pt: дом выбирают на крупном масштабе, а
+    /// щипок одной рукой неудобен. «К себе» — камера встаёт на «я», булавка —
+    /// туда, где стоим; без положения этой кнопки нет.
+    private var controls: some View {
+        VStack(spacing: 8) {
+            mapButton("plus", label: "Приблизить") { zoom(by: AppConfig.placePickerZoomStep) }
+            mapButton("minus", label: "Отдалить") { zoom(by: -AppConfig.placePickerZoomStep) }
+            if env.location.currentCoordinate != nil {
+                mapButton("location.fill", label: "Моё местоположение") {
+                    lookAt = nil
+                    recenterToken += 1
+                }
             }
-            .buttonStyle(PressableStyle())
-            .padding(16)
-            .accessibilityLabel(Text("Моё местоположение"))
         }
+        .padding(16)
+    }
+
+    private func mapButton(_ symbol: String, label: LocalizedStringKey, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.rounded(19, .semibold))
+                .foregroundStyle(Theme.accent)
+                .controlCircle()
+        }
+        .buttonStyle(PressableStyle())
+        .accessibilityLabel(Text(label))
+    }
+
+    /// Пока карту не трогали, масштаб задаёт охват вокруг булавки; после
+    /// жеста карта свободна, и шаг масштаба применяет она сама.
+    private func zoom(by levels: Double) {
+        lookAt = center
+        span = min(20_000, max(120, span / pow(2, levels)))
+        zoomDelta = levels
+        zoomCommand += 1
     }
     #else
     private var appleMap: some View {
@@ -242,7 +302,7 @@ struct PlacePickerMap: View {
                 .fill(.black.opacity(0.25)) // lint:allow тень булавки на земле
                 .frame(width: 12, height: 5)
             VStack(spacing: 0) {
-                Image(systemName: slot.symbol)
+                Image(systemName: pinSymbol)
                     .font(.rounded(19, .bold))
                     .foregroundStyle(Theme.onAccentFill)
                     .frame(width: Self.pinHead, height: Self.pinHead)
@@ -267,12 +327,23 @@ struct PlacePickerMap: View {
 
     // MARK: - Панель
 
+    /// Крупно — адрес под булавкой, мелко — подсказка; кнопка ждёт адрес до
+    /// секунды, а не пишет координаты.
     private var panel: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 8) {
-                RowContent(symbol: "mappin.and.ellipse", tint: Theme.accent,
-                           title: titleText, caption: subtitleText)
-                if isBusy {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(titleText)
+                        .font(.rounded(19, .semibold))
+                        .foregroundStyle(Theme.textPrimary)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("Сдвиньте карту, чтобы поправить")
+                        .font(.rounded(12))
+                        .foregroundStyle(Theme.textSecondary)
+                }
+                Spacer(minLength: 8)
+                if isBusy || isSaving {
                     ProgressView().controlSize(.small)
                 }
             }
@@ -280,9 +351,15 @@ struct PlacePickerMap: View {
             .accessibilityElement(children: .combine)
 
             // Отклик — «успех» в confirm(): место сохранено.
-            PrimaryButton(title: "Готово", systemImage: "checkmark", touch: .ownFeedback) { confirm() }
+            PrimaryButton(title: confirmTitle, touch: .ownFeedback) { confirm() }
+                .disabled(isSaving)
         }
         .padding(16)
+    }
+
+    private var confirmTitle: LocalizedStringKey {
+        if case .slot(let slot) = target { return slot.saveTitle }
+        return "Выбрать эту точку"
     }
 
     private var isBusy: Bool {
@@ -294,23 +371,7 @@ struct PlacePickerMap: View {
     private var titleText: String {
         if isBusy { return String(localized: "Ищу адрес…") }
         if case .found(let found) = caption { return found.text }
-        return String(localized: "Точка на карте")
-    }
-
-    /// Откуда подпись — честно: свой индекс работает без сети, Apple — нет, а
-    /// у точки без адреса остаются координаты.
-    private var subtitleText: String? {
-        if isBusy { return nil }
-        guard case .found(let found) = caption else { return Self.coordinateText(center) }
-        switch found.source {
-        case .own:   return String(localized: "Из своей карты · без сети")
-        case .apple: return String(localized: "По данным Apple")
-        case .saved: return Self.coordinateText(found.coordinate)
-        }
-    }
-
-    private static func coordinateText(_ point: CLLocationCoordinate2D) -> String {
-        String(format: "%.5f, %.5f", point.latitude, point.longitude)
+        return PlaceName.placeholder
     }
 
     // MARK: - Подпись под булавкой
@@ -346,47 +407,47 @@ struct PlacePickerMap: View {
             return PinTitle(coordinate: point, text: own, source: .own)
         }
         guard env.network.isOnline, !Task.isCancelled else { return nil }
-        do {
-            let marks = try await geocoder.reverseGeocodeLocation(
-                CLLocation(latitude: point.latitude, longitude: point.longitude))
-            guard let mark = marks.first else { return nil }
-            let name = mark.name ?? [mark.thoroughfare, mark.subThoroughfare]
-                .compactMap(\.self).joined(separator: ", ")
-            return name.isEmpty ? nil : PinTitle(coordinate: point, text: name, source: .apple)
-        } catch {
-            // Отмена (карту сдвинули), нет ответа, лимит геокодера — под
-            // булавкой останется «Точка на карте»: точка от этого не хуже.
-            Log.app.debug("геокодер булавки: \(error.localizedDescription, privacy: .public)")
-            return nil
-        }
+        // Отмена (карту сдвинули), нет ответа, лимит геокодера — под булавкой
+        // останется «Точка на карте»: точка от этого не хуже.
+        guard let name = await PlaceTitle.geocoded(point, geocoder: geocoder) else { return nil }
+        return PinTitle(coordinate: point, text: name, source: .apple)
     }
 
     /// Дом из своего индекса — названием на языке приложения, как в поиске.
     private func ownTitle(at point: CLLocationCoordinate2D) -> String? {
-        guard let address = book?.nearest(to: point, within: AppConfig.placePickerAddressMeters)
-        else { return nil }
-        let street = StreetName.display(address.street, language: env.settings.appLanguage.mapCode)
-        return address.house.isEmpty ? street : "\(street), \(address.house)"
+        guard let book else { return nil }
+        return PlaceTitle.ownAddress(point, in: book, env: env)
     }
 
     // MARK: - Готово
 
     private func confirm() {
         let point = center
-        let title: String
+        var known: String?
         if case .found(let found) = caption,
            GeoMath.fastDistance(found.coordinate.latitude, found.coordinate.longitude,
                                 point.latitude, point.longitude) < 1 {
-            title = found.text
+            known = found.text
         } else {
-            // Нажали, пока подпись ещё искалась: свой индекс отвечает
-            // мгновенно, Apple ждать не будем — координаты честнее паузы.
-            title = ownTitle(at: point) ?? Self.coordinateText(point)
+            known = ownTitle(at: point)
         }
-        env.settings.setPlace(SavedPlace(title: title, lat: point.latitude, lon: point.longitude),
-                              for: slot)
-        UINotificationFeedbackGenerator().notificationOccurred(.success)
-        onSaved?()
-        dismiss()
+        isSaving = true
+        Task {
+            switch target {
+            case .slot(let slot):
+                // Подпись не пришла — ждём её до секунды, потом «Точка на
+                // карте» и дописываем имя, когда придёт (PlaceTitle.assign).
+                let previous = env.settings.place(for: slot)
+                if let saved = await PlaceTitle.assign(slot, point: point, env: env, known: known) {
+                    onSaved?(previous, saved)
+                }
+            case .point(let onPick):
+                var title = known
+                if title == nil { title = await PlaceTitle.resolve(point, env: env) }
+                onPick(point, title ?? PlaceName.placeholder)
+            }
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            dismiss()
+        }
     }
 }

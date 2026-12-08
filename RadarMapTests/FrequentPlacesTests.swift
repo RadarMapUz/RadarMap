@@ -76,6 +76,38 @@ final class FrequentPlacesTests: XCTestCase {
         XCTAssertEqual(learnedHome.days, 3)
     }
 
+    /// «Это не мой дом»: отвергнутая догадка не возвращается, а работа,
+    /// которую не отвергали, остаётся на месте.
+    func testRejectedHomeIsNotLearnedAgain() {
+        let rejected = FrequentPlaces.Place(kind: .home, lat: home.latitude + 0.0003,
+                                            lon: home.longitude, days: 3)
+        let places = FrequentPlaces.learn(history: workWeek(days: weekdaysAgo), now: now,
+                                          calendar: utc, rejected: [rejected])
+        for place in places where place.kind == .home {
+            XCTAssertGreaterThan(GeoMath.fastDistance(place.lat, place.lon, home.latitude, home.longitude),
+                                 AppConfig.placeClusterMeters)
+        }
+        XCTAssertTrue(places.contains { $0.kind == .work })
+    }
+
+    /// Отвергнутый дом не всплывает «Работой»: у дома с вечерними выездами
+    /// и утренними возвращениями (ночная смена) есть и рабочий распорядок.
+    func testRejectedHomeDoesNotComeBackAsWork() {
+        var history: [TripRecord] = []
+        for daysAgo in weekdaysAgo {
+            history.append(trip(to: shop, daysAgo: daysAgo, hour: 21, from: home, startHour: 20))
+            history.append(trip(to: home, daysAgo: daysAgo, hour: 9, from: shop, startHour: 8))
+            history.append(trip(to: home, daysAgo: daysAgo, hour: 23, from: shop, startHour: 22))
+        }
+        let rejected = FrequentPlaces.Place(kind: .home, lat: home.latitude, lon: home.longitude, days: 3)
+        let places = FrequentPlaces.learn(history: history, now: now, calendar: utc, rejected: [rejected])
+        for place in places {
+            XCTAssertGreaterThan(GeoMath.fastDistance(place.lat, place.lon, home.latitude, home.longitude),
+                                 AppConfig.placeClusterMeters,
+                                 "отвергнутый дом вернулся как \(place.kind.rawValue)")
+        }
+    }
+
     /// Частота сама по себе не делает место домом: магазин у дома посещается
     /// чаще работы, но в его распорядке нет ни ночёвок, ни рабочего дня.
     func testFrequentShopDoesNotBecomeHomeOrWork() {

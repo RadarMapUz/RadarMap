@@ -8,14 +8,27 @@
 //  несколько похожих — человек выбирает сам; ничего — штраф сохранится
 //  «без поездки в истории».
 //
+//  Порядок формы (каркас 30): «несколько похожих проездов» — первой
+//  секцией (без выбора сохранить нельзя), дальше текст уведомления,
+//  постановление (сумма первой), когда и где. «Сохранить» недоступна —
+//  причина подписана сразу под навбаром, а не в середине формы.
+//
 //  Вставленный текст разбирается на телефоне и не сохраняется: в нём бывают
 //  номер машины и имя, а штрафу они не нужны.
 //
 
 import SwiftUI
 
+extension EnvironmentValues {
+    /// Экран уже лежит во втором листе подряд (разбор рейтинга поверх
+    /// «Итогов»): форма штрафа открывается уровнем стека, а не третьим листом.
+    @Entry var fineEntryInStack = false
+}
+
 struct FineEntrySheet: View {
     let request: FineEntryRequest
+    /// Втолкнута в чужой стек: без своей навигации; «Отмена» — кнопка «Назад».
+    var pushed = false
     @Environment(AppEnvironment.self) var env
     @Environment(\.dismiss) private var dismiss
 
@@ -26,6 +39,8 @@ struct FineEntrySheet: View {
     @State var choice: Choice?
     @State private var confirmsDelete = false
     @State private var prepared = false
+    /// Сохранено — отклик успеха (`sensoryFeedback`), лист закрывается.
+    @State private var saved = false
 
     enum ParseNote: Equatable {
         /// Не похоже на уведомление о штрафе.
@@ -46,40 +61,62 @@ struct FineEntrySheet: View {
 
     var body: some View {
         let match = currentMatch
-        NavigationStack {
-            Form {
-                pasteSection
-                whenSection
-                matchSection(match)
-                detailsSection
-                if request.editing != nil {
-                    Section {
-                        Button("Удалить штраф", role: .destructive) { confirmsDelete = true }
+        let choosing = needsChoice(match)
+        // Секция сверки остаётся наверху и после выбора — не прыгает из-под пальца.
+        let matchFirst: Bool = { if case .choose? = match { return true } else { return false } }()
+        if pushed {
+            formBody(match, choosing: choosing, matchFirst: matchFirst)
+        } else {
+            NavigationStack {
+                formBody(match, choosing: choosing, matchFirst: matchFirst)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) { Button("Отмена") { dismiss() } }
                     }
+            }
+            .presentationDetents([.large])
+            .presentationDragIndicator(.visible)
+        }
+    }
+
+    private func formBody(_ match: FineMatch.Result?, choosing: Bool, matchFirst: Bool) -> some View {
+        Form {
+            // До prepare() поля ещё пустые — пометка мигнула бы на первом кадре.
+            if prepared, let block = FineSaveBlock.of(hasDay: form.day != nil, needsChoice: choosing) {
+                Section {
+                    FormNote(verbatim: block.reason, symbol: "info.circle")
                 }
             }
-            .scrollDismissesKeyboard(.interactively)
-            .navigationTitle(request.editing == nil ? "Штраф пришёл" : "Штраф")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Отмена") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Сохранить") { save(match) }
-                        .disabled(!canSave(match))
+            if matchFirst { matchSection(match) }
+            pasteSection
+            detailsSection
+            whenSection
+            if !matchFirst { matchSection(match) }
+            if request.editing != nil {
+                Section {
+                    Button("Удалить штраф", role: .destructive) { confirmsDelete = true }
                 }
-            }
-            .confirmationDialog("Удалить штраф?", isPresented: $confirmsDelete, titleVisibility: .visible) {
-                Button("Удалить", role: .destructive) {
-                    if let id = request.editing?.id { env.deleteReceivedFine(id) }
-                    dismiss()
-                }
-                Button("Отмена", role: .cancel) {}
-            } message: {
-                Text("Проезд снова станет «ожидается», напоминание снимется.")
             }
         }
-        .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
+        .scrollDismissesKeyboard(.interactively)
+        .settingsPage()
+        .navigationTitle(request.editing == nil ? "Штраф пришёл" : "Штраф")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Сохранить") { save(match) }
+                    .disabled(!canSave(match))
+            }
+        }
+        .confirmationDialog("Удалить штраф?", isPresented: $confirmsDelete, titleVisibility: .visible) {
+            Button("Удалить", role: .destructive) {
+                if let id = request.editing?.id { env.deleteReceivedFine(id) }
+                dismiss()
+            }
+            Button("Отмена", role: .cancel) {}
+        } message: {
+            Text("Проезд снова станет «ожидается», напоминание снимется.")
+        }
+        .sensoryFeedback(.success, trigger: saved) { _, new in new }
         .onAppear(perform: prepare)
     }
 
@@ -132,11 +169,19 @@ struct FineEntrySheet: View {
         form.canSave && target(match) != nil
     }
 
+    /// Сверка нашла несколько похожих, а человек ещё не выбрал.
+    private func needsChoice(_ match: FineMatch.Result?) -> Bool {
+        guard form.canSave else { return false }
+        return target(match) == nil
+    }
+
     private func save(_ match: FineMatch.Result?) {
         guard let target = target(match) else { return }
         let base = request.editing ?? ReceivedFine(id: stableID)
         env.saveReceivedFine(form.fine(updating: base), target: target)
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        // Исход — `sensoryFeedback` листа (правило 3 каталога): удар
+        // генератором в действии кнопки не пишем.
+        saved = true
         dismiss()
     }
 

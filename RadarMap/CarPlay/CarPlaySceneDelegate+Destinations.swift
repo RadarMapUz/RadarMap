@@ -32,6 +32,9 @@ extension CarPlaySceneDelegate {
         keyboardLimited = limited
         Log.carplay.notice("клавиатура в машине: \(limited ? "недоступна" : "доступна", privacy: .public)")
         movingList?.updateSections([movingSection()])
+        // Подпись незаданного Дома («задать» / «задать на стоянке») — от клавиатуры;
+        // всё задано — сетке меняться нечему, лишний раз её не переписываем.
+        if PlaceSlot.allCases.contains(where: { slotPlace($0) == nil }) { refreshDestinationsGrid() }
     }
 
     /// Ограничение — сейчас, а не с момента подключения: сразу после
@@ -112,7 +115,7 @@ extension CarPlaySceneDelegate {
 
     private func cancelRouteTile() -> CPGridButton {
         gridButton(symbol: "xmark.circle.fill",
-                   titles: [String(localized: "Отменить маршрут"), String(localized: "Стоп")]) { [weak self] in
+                   titles: [String(localized: "Завершить маршрут"), String(localized: "Завершить")]) { [weak self] in
             guard let self else { return }
             env.route.clear()
             // Ответ словами: молча снятый маршрут читался как промах касания.
@@ -152,7 +155,7 @@ extension CarPlaySceneDelegate {
 
     private func recentTile(_ place: SavedPlace) -> CPGridButton {
         gridButton(symbol: "clock.arrow.circlepath",
-                   titles: [place.title, Self.shortTitle(place.title)]) { [weak self] in
+                   titles: [PlaceName.shown(place.title), Self.shortTitle(PlaceName.shown(place.title))]) { [weak self] in
             self?.route(to: place)
         }
     }
@@ -268,7 +271,7 @@ extension CarPlaySceneDelegate {
                                  message: String(localized: "Без сети ищу только по своей карте."))
             }
             let items = found.map { place, detail, alongRoute -> CPListItem in
-                let item = CPListItem(text: place.title, detailText: detail)
+                let item = CPListItem(text: PlaceName.shown(place.title), detailText: detail)
                 item.handler = { [weak self] _, completion in
                     // Впереди по маршруту — заезд, цель остаётся. Не по пути при
                     // маршруте — спросить «заехать или новая цель»: молча
@@ -386,9 +389,16 @@ extension CarPlaySceneDelegate {
             titles = [usual.map { "\(slot.name) · \($0)" },
                       "\(slot.name) · \(String(localized: "по вашим поездкам"))", slot.name].compactMap { $0 }
         case nil:
-            titles = [slot.name]
+            // Незаданный — не как заданный (аудит C6): контурный значок и
+            // подпись действия. На ходу клавиатуры нет — «задать на стоянке»,
+            // касание объяснит голосом, без тупика в поиске.
+            titles = [currentKeyboardLimited()
+                        ? "\(slot.name) · \(String(localized: "задать на стоянке"))"
+                        : "\(slot.name) · \(String(localized: "задать"))",
+                      slot.name]
         }
-        return gridButton(symbol: slot.symbol, titles: titles) { [weak self] in
+        let symbol = place == nil ? slot.symbol.replacingOccurrences(of: ".fill", with: "") : slot.symbol
+        return gridButton(symbol: symbol, titles: titles) { [weak self] in
             guard let self else { return }
             // Не задано — задаём здесь же поиском, как с плитки главного
             // экрана: сценарий в машине обязан проходить без телефона
@@ -446,7 +456,7 @@ extension CarPlaySceneDelegate {
                                                      hasRoute: env.route.isActive,
                                                      failed: env.route.errorMessage != nil) {
                     case .showChoice:
-                        showPreview(name: place.title, destination: place.coordinate)
+                        showPreview(name: PlaceName.shown(place.title), destination: place.coordinate)
                         return false
                     case .nothing:
                         Log.carplay.notice("маршрут достроился после «Отмены» — поездку не начинаю")
@@ -659,7 +669,7 @@ extension CarPlaySceneDelegate {
                 == .askStopOrReplace else { return route(to: place) }
         guard beginPush("заезд или цель") else { return }
         let sheet = CPActionSheetTemplate(
-            title: Self.shortTitle(place.title),
+            title: Self.shortTitle(PlaceName.shown(place.title)),
             message: nil,
             actions: [
                 CPAlertAction(title: Self.stopActionTitle(replacing: env.route.stop?.name), style: .default) { [weak self] _ in
@@ -692,7 +702,7 @@ extension CarPlaySceneDelegate {
         guard env.route.stop != nil else { return addStop(place) }
         guard beginPush("замена заезда") else { return }
         let sheet = CPActionSheetTemplate(
-            title: Self.shortTitle(place.title),
+            title: Self.shortTitle(PlaceName.shown(place.title)),
             message: String(format: String(localized: "В маршруте уже есть заезд «%@»"),
                             Self.shortTitle(env.route.stop?.name ?? "")),
             actions: [
@@ -723,7 +733,7 @@ extension CarPlaySceneDelegate {
             }
             popToMap()
             // Ход и отказ — баннером (CarPlayBuildBanner): маршрут остаётся прежним.
-            await env.route.addStop(place.coordinate, name: place.title,
+            await env.route.addStop(place.coordinate, name: PlaceName.shown(place.title),
                                     from: from, heading: env.location.routeHeading,
                                     cameras: env.cameras.cameras)
         }

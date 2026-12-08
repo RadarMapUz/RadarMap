@@ -70,6 +70,19 @@ final class PassVerdictTests: XCTestCase {
                                           locale: ru), "70")
     }
 
+    /// «+20 км/ч» не может значить два разных БРВ: у ступеней штрафа — десятые.
+    func testSpeedDigitsAtFineSteps() {
+        XCTAssertEqual(PassVerdict.speedDigits(speedKmh: 80.4, limitKmh: 60), 1, "+20,4 — уже 5 БРВ")
+        XCTAssertEqual(PassVerdict.speedDigits(speedKmh: 79.6, limitKmh: 60), 1, "+19,6 — ещё 1 БРВ")
+        XCTAssertEqual(PassVerdict.speedDigits(speedKmh: 100.3, limitKmh: 60), 1, "+40,3 — уже 9 БРВ")
+        XCTAssertEqual(PassVerdict.speedDigits(speedKmh: 90, limitKmh: 60), 0, "+30 — вдали от ступеней")
+        XCTAssertEqual(FineSchedule.fine(overKmh: 20.4), 5 * FineSchedule.brv)
+        XCTAssertEqual(FineSchedule.fine(overKmh: 19.6), FineSchedule.brv)
+        let ru = Locale(identifier: "ru")
+        XCTAssertEqual(Formatting.decimal(80.4 - 60, digits: PassVerdict.speedDigits(speedKmh: 80.4, limitKmh: 60),
+                                          locale: ru), "20,4")
+    }
+
     func testTallyAndWorst() {
         let tally = PassVerdict.tally([pass(55, limit: 60), pass(64, limit: 60),
                                        pass(90, limit: 60), pass(70, limit: nil)])

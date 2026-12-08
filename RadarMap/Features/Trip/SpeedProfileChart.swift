@@ -85,7 +85,10 @@ struct SpeedProfileChart: View {
         if samples.count >= 8 {
             let topSpeed = samples.map(\.speedKmh).max() ?? 60
             VStack(alignment: .leading, spacing: 12) {
-                CardHeader(title: String(localized: "Скорость по маршруту")) { ChartHint() }
+                CardHeader(title: String(localized: "Скорость по маршруту"),
+                           caption: String(format: String(localized: "средняя %1$lld км/ч · максимум %2$lld км/ч"),
+                                           Int(record.averageSpeedKmh.rounded()),
+                                           Int(record.maxSpeedKmh.rounded()))) { ChartHint() }
 
                 Chart {
                     ForEach(samples) { sample in

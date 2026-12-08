@@ -77,7 +77,6 @@ struct SharePreviewSheet: View {
                 .clipShape(RoundedRectangle(cornerRadius: Theme.cornerLarge, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: Theme.cornerLarge, style: .continuous)
                     .stroke(Theme.stroke, lineWidth: 1))
-                .shadow(color: Theme.shadowInk.opacity(0.35), radius: 18, y: 8)
                 .frame(maxHeight: .infinity)
                 .transition(.opacity)
         } else {
@@ -91,31 +90,15 @@ struct SharePreviewSheet: View {
         }
     }
 
+    /// Формат — системный сегмент (каркас 08.12, окно 25): выбор, а не действие.
     private var formatPicker: some View {
-        HStack(spacing: 8) {
+        Picker("", selection: $format.animation(Motion.ok(Motion.quick))) {
             ForEach(ShareFormat.allCases) { item in
-                let selected = format == item
-                Button {
-                    withMotion(Motion.quick) { format = item }
-                } label: {
-                    Label(item.title, systemImage: item.symbol)
-                        .font(.rounded(15, .semibold))
-                        // Выбранный формат — синяя заливка с белым: состояние,
-                        // а не действие. Действие на экране одно — жёлтое
-                        // «Поделиться» ниже; раньше обе плашки были одного
-                        // синего, и выбор формата читался второй главной кнопкой.
-                        .foregroundStyle(selected ? Theme.onAccentFill : Theme.textSecondary)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 11)
-                        .background(selected ? AnyShapeStyle(Theme.accentFill)
-                                             : AnyShapeStyle(Theme.surface),
-                                    in: Capsule())
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(PressableStyle(.choice))
-                .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+                Text(item.title).tag(item)
             }
         }
+        .pickerStyle(.segmented)
+        .accessibilityLabel(Text("Формат"))
     }
 
     /// Единственное главное действие экрана — общий жёлтый `PrimaryButton`,

@@ -7,9 +7,9 @@
 //  печатает. Пробег с панели и «до полного» — по желанию: из них считается
 //  реальный расход.
 //
-//  Перед сохранением — два вопроса, каждый только когда есть о чём спросить:
-//  «30 л за 3 000 сум» — опечатка? (EnergyJournal.doubts) и «обновить цену
-//  в расчёте?» (EnergyJournal.priceUpdate) — цена профиля молча не меняется.
+//  Сомнение («меньше прошлой записи») — строкой под полями, без алерта.
+//  Сумма и цена — только со стоимостью поездок (`AppConfig.tripExpensesShown`);
+//  без неё запись хранит прежнюю сумму, а вопрос о цене в расчёте не звучит.
 //
 
 import SwiftUI
@@ -21,8 +21,6 @@ struct JournalEntrySheet: View {
 
     @State private var form: JournalForm
     @State private var stableID = UUID()
-    /// «Сохранить так?» — запись, которую решили проверить.
-    @State private var doubtful: JournalEntry?
     /// «Обновить цену в расчёте?» — запись и предложение.
     @State private var priceAsk: PriceAsk?
     @State private var confirmsDelete = false
@@ -61,16 +59,21 @@ struct JournalEntrySheet: View {
     private var entryID: UUID { request.editing?.id ?? stableID }
 
     var body: some View {
-        let draft = form.entry(id: entryID)
-        let doubts = draft.map { EnergyJournal.doubts($0, among: env.energyJournal.entries) } ?? []
+        let money = env.showsCarLog(.expenses)
+        let draft = form.entry(id: entryID, needsAmount: money)
+        // Сомнение в цене — о деньгах; без стоимости поездок его не показываем.
+        let doubts = (draft.map { EnergyJournal.doubts($0, among: env.energyJournal.entries) } ?? []).filter {
+            if case .price = $0 { return money }
+            return true
+        }
         NavigationStack {
             Form {
                 whatSection
-                amountSection(doubts: doubts)
+                amountSection(doubts: doubts, money: money)
                 odometerSection
                 if request.editing != nil {
                     Section {
-                        Button("Удалить запись", role: .destructive) { confirmsDelete = true }
+                        SettingsDangerRow(title: "Удалить запись") { confirmsDelete = true }
                     }
                 }
             }
@@ -80,17 +83,9 @@ struct JournalEntrySheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Отмена") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Сохранить") { save(draft, doubts: doubts) }
+                    Button("Сохранить") { save(draft) }
                         .disabled(draft == nil)
                 }
-            }
-            .alert("Сохранить так?", isPresented: Binding(get: { doubtful != nil },
-                                                          set: { if !$0 { doubtful = nil } }),
-                   presenting: doubtful) { entry in
-                Button("Сохранить") { askPrice(entry) }
-                Button("Исправить", role: .cancel) {}
-            } message: { _ in
-                Text(doubts.map { JournalText.doubt($0, kind: form.kind) }.joined(separator: "\n"))
             }
             .alert(priceTitle, isPresented: Binding(get: { priceAsk != nil },
                                                     set: { if !$0 { priceAsk = nil } }),
@@ -148,7 +143,7 @@ struct JournalEntrySheet: View {
         }
     }
 
-    private func amountSection(doubts: [EnergyJournal.Doubt]) -> some View {
+    private func amountSection(doubts: [EnergyJournal.Doubt], money: Bool) -> some View {
         let fuel = form.kind.fuel
         return Section {
             FieldRow(String(format: String(localized: "Количество, %@"), fuel.unit)) {
@@ -159,22 +154,24 @@ struct JournalEntrySheet: View {
                     .frame(minWidth: 80)
                     .accessibilityLabel(Text(verbatim: String(format: String(localized: "Количество, %@"), fuel.unit)))
             }
-            FieldRow(String(localized: "Сумма, сум")) {
-                TextField(Self.zero, text: Binding(get: { form.amount }, set: {
-                    form.amount = FineForm.groupedDigits($0)
-                }))
-                    .keyboardType(.numberPad)
-                    .multilineTextAlignment(.trailing)
-                    .focused($focus, equals: .amount)
-                    .frame(minWidth: 80)
-                    .accessibilityLabel(Text("Сумма, сум"))
-            }
-            if let price = form.unitPrice {
-                LabeledContent {
-                    Text(JournalText.unitPrice(price, fuel))
-                        .foregroundStyle(doubts.isEmpty ? Theme.textSecondary : Theme.warning)
-                } label: {
-                    Text("Цена")
+            if money {
+                FieldRow(String(localized: "Сумма, сум")) {
+                    TextField(Self.zero, text: Binding(get: { form.amount }, set: {
+                        form.amount = FineForm.groupedDigits($0)
+                    }))
+                        .keyboardType(.numberPad)
+                        .multilineTextAlignment(.trailing)
+                        .focused($focus, equals: .amount)
+                        .frame(minWidth: 80)
+                        .accessibilityLabel(Text("Сумма, сум"))
+                }
+                if let price = form.unitPrice {
+                    LabeledContent {
+                        Text(JournalText.unitPrice(price, fuel))
+                            .foregroundStyle(doubts.isEmpty ? Theme.textSecondary : Theme.warning)
+                    } label: {
+                        Text("Цена")
+                    }
                 }
             }
             ForEach(Array(doubts.enumerated()), id: \.offset) { _, doubt in
@@ -205,24 +202,20 @@ struct JournalEntrySheet: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         } footer: {
-            FormFooter("Пробег и «до полного» — для реального расхода: он считается между двумя полными заправками с пробегом.")
+            FormFooter("Пробег и «до полного» — для расхода по факту.")
         }
     }
 
     // MARK: - Сохранение
 
-    private func save(_ draft: JournalEntry?, doubts: [EnergyJournal.Doubt]) {
+    /// Сомнения уже стоят строкой под полями — второй раз алертом не спрашиваем.
+    private func save(_ draft: JournalEntry?) {
         guard let draft else { return }
-        if !doubts.isEmpty {
-            doubtful = draft
-        } else {
-            askPrice(draft)
-        }
+        askPrice(draft)
     }
 
     /// Цена профиля — только по ответу. Правка, где цена не менялась, не спрашивает.
     private func askPrice(_ entry: JournalEntry) {
-        doubtful = nil
         let unchanged = request.editing.map { $0.unitPrice == entry.unitPrice && $0.kind == entry.kind } ?? false
         if !unchanged, env.showsCarLog(.expenses),
            let update = EnergyJournal.priceUpdate(for: entry, profile: env.settings.fuelProfile, now: Date()) {

@@ -333,7 +333,7 @@ struct DesignCatalogPage: View {
             CatalogItem("ChoiceChip", when: "Режим, формат, вариант: PressableStyle(.choice), рисунок 36, мишень 44.") {
                 HStack(spacing: 6) {
                     ForEach(0..<3) { index in
-                        ChoiceChip(title: LocalizedStringKey(["Молча", "Умно", "Обо всех"][index]),
+                        ChoiceChip(title: LocalizedStringKey("\(VoiceMode.allCases[index].title)"),
                                    isSelected: chip == index) { chip = index }
                     }
                 }
@@ -341,7 +341,7 @@ struct DesignCatalogPage: View {
             CatalogItem("ChoiceChip(style: .tile)", when: "Сетка выбора: глиф над подписью, высота 56.") {
                 HStack(spacing: 6) {
                     ForEach(0..<3) { index in
-                        ChoiceChip(title: LocalizedStringKey(["Молча", "Умно", "Обо всех"][index]),
+                        ChoiceChip(title: LocalizedStringKey("\(VoiceMode.allCases[index].title)"),
                                    systemImage: ["speaker.slash.fill", "speaker.wave.1.fill", "speaker.wave.3.fill"][index],
                                    style: .tile, isSelected: chip == index) { chip = index }
                     }

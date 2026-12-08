@@ -31,6 +31,70 @@ struct EnergyTypePicker: View {
     }
 }
 
+// MARK: - Лист «Тип машины»
+
+/// Все шесть типов списком с отметкой: длинные названия на SE и по-узбекски
+/// в сегмент не влезают. Подпись — что изменится в «Куда» и CarPlay
+/// (`VehicleEnergy.stops`); запас хода — только у машин с розеткой.
+struct VehicleTypeSheet: View {
+    @Environment(AppEnvironment.self) private var env
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let settings = env.settings
+        let current = settings.vehicleEnergy
+        let confirmed = !settings.needsHybridQuestion
+        NavigationStack {
+            Form {
+                Section {
+                    ForEach(VehicleEnergy.allCases) { energy in
+                        SettingsChoiceRow(title: energy.title, caption: Self.caption(energy),
+                                          symbol: EnergyText.symbol(energy),
+                                          selected: confirmed && energy == current) {
+                            settings.chooseVehicle(energy)
+                        }
+                    }
+                }
+                if confirmed, current.plugs {
+                    Section {
+                        FieldRow(String(localized: "Запас хода по паспорту, км")) {
+                            NumberField(placeholder: "0", decimals: EnergyNumber.passport.decimals,
+                                        value: EnergyNumber.passport.value(in: settings.fuelProfile)) {
+                                settings.update(.passport, to: $0)
+                            }
+                            .accessibilityLabel(Text("Запас хода по паспорту, км"))
+                        }
+                    } footer: {
+                        FormFooter("У китайских машин паспорт обычно выше реального. Нужен плитке «Зарядка» в CarPlay.")
+                    }
+                }
+            }
+            .settingsPage("Тип машины")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Готово") { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
+    }
+
+    /// «в «Куда» — АГНКС и АЗС».
+    static func caption(_ energy: VehicleEnergy) -> String {
+        let stops = energy.stops.map { kind -> String in
+            switch kind {
+            case .cng:      return String(localized: "АГНКС")
+            case .lpg:      return String(localized: "пропан")
+            case .charging: return String(localized: "зарядки")
+            default:        return String(localized: "АЗС")
+            }
+        }
+        return String(format: String(localized: "в «Куда» — %@"),
+                      stops.joined(separator: " " + String(localized: "и") + " "))
+    }
+}
+
 // MARK: - Как заряжаете
 
 struct EnergyScheduleEditor: View {

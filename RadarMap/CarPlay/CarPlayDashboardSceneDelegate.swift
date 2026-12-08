@@ -162,7 +162,7 @@ final class CarPlayDashboardSceneDelegate: UIResponder, CPTemplateApplicationDas
             switch target {
             case .manual(let place)?:
                 let subtitles = status(of: place)?.subtitles
-                    ?? [usual.map { "\(place.title) · \($0)" }, place.title].compactMap { $0 }
+                    ?? [usual.map { "\(PlaceName.shown(place.title)) · \($0)" }, PlaceName.shown(place.title)].compactMap { $0 }
                 key += [slot.rawValue, Self.pointKey(place)] + subtitles
                 return CPDashboardButton(titleVariants: [slot.name], subtitleVariants: subtitles,
                                          image: image) { [weak self] _ in

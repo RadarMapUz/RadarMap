@@ -138,7 +138,7 @@ struct DestinationGuess: Equatable {
         let fromCrowd = typical == nil ? crowd(direction) : nil
         if let hand = manual(place.kind) {
             return DestinationGuess(kind: place.kind, coordinate: hand.coordinate,
-                                    placeTitle: hand.title, usual: typical, crowdUsual: fromCrowd,
+                                    placeTitle: PlaceName.shown(hand.title), usual: typical, crowdUsual: fromCrowd,
                                     estimate: forNow)
         }
         return DestinationGuess(kind: place.kind, coordinate: place.coordinate,

@@ -309,8 +309,7 @@ private struct CarPlayClusterMarks: View {
             .foregroundStyle(Theme.accent)
             .rotationEffect(.degrees(-heading))
             .frame(width: 30, height: 30)
-            .background(Theme.background.opacity(0.9), in: Circle())
-            .overlay(Circle().stroke(Theme.stroke, lineWidth: 1))
+            .carPanel(Circle())
             .accessibilityHidden(true)
     }
 }

@@ -134,6 +134,14 @@ enum JournalText {
         return parts.joined(separator: " · ")
     }
 
+    /// То же без цены: «18 м³ · 48 200 км · до полного».
+    static func detailWithoutMoney(_ entry: JournalEntry) -> String {
+        var parts: [String] = []
+        if let odometer = entry.odometerKm { parts.append(EnergyText.km(odometer)) }
+        if entry.isFull { parts.append(String(localized: "до полного")) }
+        return parts.joined(separator: " · ")
+    }
+
     /// «14 окт., 20:15».
     static func date(_ date: Date) -> String {
         date.formatted(.dateTime.day().month(.abbreviated).hour().minute().locale(Formatting.numberLocale))

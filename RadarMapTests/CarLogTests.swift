@@ -19,20 +19,25 @@ final class CarLogTests: XCTestCase {
         }
     }
 
-    func testDisabledHidesEverySurface() {
+    /// Без дневника прячутся только журнал, смены и расходы; водитель,
+    /// обслуживание и выгрузки — не бухгалтерия и видны всегда.
+    func testDisabledHidesOnlyTheDiary() {
         let state = CarLog.State(enabled: false)
-        for surface in CarLog.Surface.allCases {
-            XCTAssertFalse(CarLog.shows(surface, state), "\(surface)")
+        for surface in [CarLog.Surface.expenses, .journal, .shifts] {
+            XCTAssertFalse(CarLog.shows(surface, state, expensesShown: true), "\(surface)")
+        }
+        for surface in [CarLog.Surface.workDriver, .maintenance, .export] {
+            XCTAssertTrue(CarLog.shows(surface, state), "\(surface)")
         }
     }
 
-    /// Включённый режим водителя не прячется: иначе его не выключить.
+    /// Включённый режим водителя не прячет свои смены.
     func testActiveWorkDriverStaysReachable() {
         let state = CarLog.State(enabled: false, workDriver: true)
         XCTAssertTrue(CarLog.shows(.workDriver, state))
         XCTAssertTrue(CarLog.shows(.shifts, state))
-        for surface in [CarLog.Surface.expenses, .journal, .maintenance, .export] {
-            XCTAssertFalse(CarLog.shows(surface, state), "\(surface)")
+        for surface in [CarLog.Surface.expenses, .journal] {
+            XCTAssertFalse(CarLog.shows(surface, state, expensesShown: true), "\(surface)")
         }
     }
 

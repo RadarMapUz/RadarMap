@@ -2,118 +2,16 @@
 //  TripHistorySection.swift
 //  RadarMap
 //
-//  Список поездок на экране Итогов: записи с баллом и мини-треком,
-//  сгруппированные по дням. Выборку и заголовок задаёт экран (список подчиняется
-//  фильтру периода), здесь только разметка и действия наверх.
-//
-//  Тап по строке открывает деталку поездки — ровно то, чего от списка ждут.
-//  Раньше тап «применял» поездку к карте периода, а деталка пряталась за вторым
-//  тапом в подписи под картой — красиво, но никто не догадывался. «Показать на
-//  карте» осталось вторым жестом: в контекстном меню (для поездок с треком).
+//  Строка поездки — одна на главный лист «Итогов», страницу «Поездки» и
+//  поездки за всё время — и её правила (самая дорогая камера, цвет балла).
+//  Тап по строке открывает деталь поездки.
 //
 
 import SwiftUI
-import CoreLocation
 
-struct TripHistorySection: View {
-    /// «Поездки за неделю» / «за месяц» / «Последние поездки» — приходит сверху.
-    let title: String
-    let records: [TripRecord]
-    /// Какая поездка сейчас показана на карте.
-    let selectedID: Double?
-    let onShowOnMap: (TripRecord) -> Void
-    let onOpenDetail: (TripRecord) -> Void
-    let onRepeat: ((CLLocationCoordinate2D, String) -> Void)?
-    let onDelete: (TripRecord) -> Void
-    /// Ручная склейка: можно ли и объединить с предыдущей (см. TripMerge).
-    var canMerge: ((TripRecord) -> Bool)? = nil
-    var onMerge: ((TripRecord) -> Void)? = nil
-
-    // Недельной карточки-сводки здесь больше нет: те же цифры (и глубже) даёт
-    // герой периода наверху Итогов — двух источников правды быть не должно.
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            // Без «Всего: N»: число поездок уже сказано в герое («Поездок: 8»),
-            // а обрезанный список называет его на кнопке «Показать все (N)» (6.2).
-            // Пустой заголовок — на странице «Поездки» (34b): навбар и строка
-            // окна над списком уже говорят «поездки за неделю».
-            if !title.isEmpty {
-                SectionHeader(title: title) { EmptyView() }
-            }
-
-            ForEach(TripHistory.dayGroups(records), id: \.day) { group in
-                Text(Formatting.dayTitle(group.day))
-                    .font(.rounded(12, .semibold))
-                    .foregroundStyle(Theme.textTertiary)
-                    .textCase(.uppercase)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.top, 6)
-                // Поездки дня — одной карточкой со строками (6.1): пять
-                // отдельных карточек с тенью читались стопкой, а не списком,
-                // и каждая тень пересчитывалась при прокрутке.
-                VStack(spacing: 0) {
-                    ForEach(Array(group.records.enumerated()), id: \.element.id) { index, record in
-                        if index > 0 {
-                            Divider().overlay(Theme.stroke).padding(.leading, 70)
-                        }
-                        row(record)
-                    }
-                }
-                // Подсветка выбранной строки не выходит за скругление карточки.
-                .clipShape(RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
-                .statCard(padding: 0, radius: Theme.cornerMedium)
-            }
-        }
-    }
-
-    private func row(_ record: TripRecord) -> some View {
-        Button {
-            onOpenDetail(record)
-        } label: {
-            TripListRow(record: record, title: Formatting.clock(record.startedAt),
-                        selected: selectedID == record.id)
-        }
-        .buttonStyle(PressableStyle(.row))
-        // «Проявления» строк при прокрутке (scrollTransition) больше нет: оно
-        // меняло прозрачность и масштаб каждой строки на каждом кадре, и
-        // прокрутка перерисовывала строки целиком вместо того, чтобы их двигать.
-        // Своя подпись затирала время, километры, балл и место — всё, что в
-        // строке и написано. Оставляем производную, назначение — в hint.
-        .accessibilityElement(children: .combine)
-        .accessibilityHint(Text("Открыть подробности"))
-        .contextMenu {
-            // «Подробнее» из меню ушло: это теперь основной тап по строке.
-            if record.hasTrack {
-                Button {
-                    onShowOnMap(record)
-                } label: {
-                    Label("Показать на карте", systemImage: "map")
-                }
-            }
-            if let onRepeat, let end = record.endCoordinate {
-                Button {
-                    onRepeat(end, String(localized: "Как в прошлый раз"))
-                } label: {
-                    Label("Повторить маршрут", systemImage: "arrow.triangle.turn.up.right.circle")
-                }
-            }
-            // Починка лишнего разреза: стоп у магазина по привычке — и одна
-            // поездка стала двумя. Симметрия к «Разделить здесь» в деталке.
-            if let onMerge, canMerge?(record) == true {
-                Button {
-                    onMerge(record)
-                } label: {
-                    Label("Объединить с предыдущей", systemImage: "arrow.triangle.merge")
-                }
-            }
-            Button(role: .destructive) {
-                onDelete(record)
-            } label: {
-                Label("Удалить запись", systemImage: "trash")
-            }
-        }
-    }
-
+/// Правила строки поездки — самая дорогая камера, место ждущего штрафа и
+/// цвет балла; ими пользуются строка списка, карточка «поделиться» и тесты.
+enum TripHistorySection {
     /// Самая дорогая камера поездки — короткий ответ на «почему не 100».
     /// Считается по проездам (их единицы), трек не разбирается: строка списка
     /// не имеет права стоить дороже, чем она читается.
@@ -157,8 +55,6 @@ struct TripListRow: View {
     let title: String
     /// «→ Дом» / «→ Работа» — куда приехали (архив).
     var finish: TripArchive.Finish? = nil
-    /// Поездка «применена» к карте периода.
-    var selected = false
 
     var body: some View {
         HStack(spacing: 12) {
@@ -182,8 +78,6 @@ struct TripListRow: View {
                         .foregroundStyle(Theme.textSecondary)
                     }
                 }
-                // «14,2 км · 41 мин · 6 камер» — одной подписью 13 pt
-                // (аудит 05.11): справа остаются только балл и шеврон.
                 Text(factsLine)
                     .font(.rounded(12))
                     .foregroundStyle(Theme.textSecondary)
@@ -225,26 +119,23 @@ struct TripListRow: View {
             trailingIcon
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
-        // Выбранная поездка подсвечена акцентом — видно, что показано на карте.
-        .background(selected ? Theme.quietFill : .clear)
         .contentShape(Rectangle())
     }
 
+    /// «12,4 км · 29 мин за рулём» — одна длительность во всех «Итогах»
+    /// (movingDuration); у старой поездки — «без трека».
     private var factsLine: String {
-        var parts = [Formatting.distance(record.distanceMeters), Formatting.duration(record.duration)]
-        if record.camerasPassed > 0 {
-            parts.append("\(record.camerasPassed)\u{00A0}" + Formatting.camerasLabel(record.camerasPassed))
-        }
+        var parts = [Formatting.distance(record.distanceMeters),
+                     Formatting.unbreakable(Formatting.duration(record.movingDuration)) + " "
+                        + String(localized: "за рулём")]
+        if !record.hasTrack { parts.append(String(localized: "без трека")) }
         return parts.joined(separator: " · ")
     }
 
-    /// Справа шеврон — тап открывает деталку. У поездки, «применённой» к карте
-    /// периода (через контекстное меню), вместо него залитая карта: видно, чей
-    /// трек сейчас наверху.
     private var trailingIcon: some View {
-        Image(systemName: selected ? "map.fill" : "chevron.right")
-            .font(.rounded(selected ? 15 : 12, .semibold))
-            .foregroundStyle(selected ? Theme.accent : Theme.textTertiary)
+        Image(systemName: "chevron.right")
+            .font(.rounded(12, .semibold))
+            .foregroundStyle(Theme.textTertiary)
             .frame(width: 20)
     }
 

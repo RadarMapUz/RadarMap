@@ -175,21 +175,15 @@ struct CarPlayOverlay: View {
         return CarStreetSlot.Bottom(window: window, leading: leading, trailing: trailing, cursorWidth: cursorWidth)
     }
 
-    /// Общая подложка капсулы низа: тёмное стекло темы, кромка, тень. Размер —
-    /// по содержимому (`fixedSize`): обрезать текст ради ровной сетки нельзя.
-    private func pill<Content: View>(edge: Color = Theme.stroke, edgeWidth: CGFloat = 1,
-                                     @ViewBuilder _ content: () -> Content) -> some View {
+    /// Общая подложка капсулы низа — та же, что у круга скорости и плашек
+    /// (`carPanel`). Размер — по содержимому (`fixedSize`): обрезать текст ради
+    /// ровной сетки нельзя.
+    private func pill<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         content()
             .fixedSize()
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
-            // Подъём без размытия (см. круг скорости выше).
-            .background {
-                CarPlayLift(shape: RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous),
-                            fill: Theme.background.opacity(0.94))
-            }
-            .overlay(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous)
-                .stroke(edge, lineWidth: edgeWidth))
+            .carPanel(Capsule())
     }
 
     /// Влезает ли третья зона (прибытие): ширина дока — ширина HUD без его
@@ -324,24 +318,22 @@ private struct CarSpeedBadge: View {
     var body: some View {
         let limit = env.settings.speedLimitsEnabled ? env.speedLimits.currentLimit : nil
         return ZStack(alignment: .topTrailing) {
-            VStack(spacing: -2) {
-                Text("\(Int(env.location.speedKmh.rounded()))")
-                    .font(.denseNumeral(30, .heavy).monospacedDigit())
-                    .foregroundStyle(speedColor)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                    .liveNumber()
-                Text("км/ч")
-                    .font(.dense(12, .semibold))
-                    .foregroundStyle(Theme.textTertiary)
-            }
-            .frame(width: 78, height: 78)
-            // Подъём — без размытия (аудит 05.11, №4): тень CA без пути — проход
-            // вне экрана на каждом кадре карты машины под HUD (до 30 к/с).
-            // Сдвинутый тёмный диск и мягкое кольцо дают тот же «подъём».
-            .background { CarPlayLift(shape: Circle(), fill: Theme.background.opacity(0.94)) }
-            .overlay(Circle().stroke(speedColor == Theme.textPrimary ? Theme.stroke : speedColor,
-                                     lineWidth: speedColor == Theme.textPrimary ? 1 : 3))
+            // Одна цифра 46 в круге 78 со знаком на углу (каркас C1): «км/ч»
+            // под ней — подпись, которую за рулём не читают, а цифру она мельчила.
+            Text("\(Int(env.location.speedKmh.rounded()))")
+                .font(.denseNumeral(46, .heavy).monospacedDigit())
+                .foregroundStyle(speedColor)
+                .lineLimit(1)
+                .minimumScaleFactor(0.55)
+                .liveNumber()
+                .padding(.horizontal, 6)
+                .frame(width: 78, height: 78)
+                // Подъём — без размытия (аудит 05.11, №4): тень CA без пути — проход
+                // вне экрана на каждом кадре карты машины под HUD (до 30 к/с).
+                .carPanel(Circle())
+                .overlay { if isOver { Circle().strokeBorder(Theme.danger, lineWidth: 3) } }
+                .accessibilityLabel(Text(String(format: String(localized: "%lld км/ч"),
+                                                Int(env.location.speedKmh.rounded()))))
             if let limit {
                 // Свечение — кольцом без размытия (аудит 05.11, №4): тень на
                 // круге знака пересчитывалась на каждом кадре карты под ним.
@@ -392,7 +384,7 @@ private struct CarWeatherBadge: View {
     var body: some View {
         let side = AppConfig.carPlayDockWeatherSide
         WeatherGlyph(symbol: WeatherToday.symbol(window.hazard), tint: WeatherGlyph.tint(window.hazard), size: side)
-            .background { CarPlayLift(shape: Circle(), fill: Theme.background.opacity(0.94)) }
+            .carPanel(Circle())
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(window.title(now: Date())))
             .padding(.bottom, (78 - side) / 2)
@@ -435,7 +427,7 @@ private struct CarEtaCell: View {
                         .font(.dense(12, .semibold).monospacedDigit())
                         .foregroundStyle(Theme.textSecondary)
                     if !compact, camerasAhead > 0 {
-                        Label { Text(verbatim: "\(camerasAhead)") } icon: { SymbolIcon(Icon.cameras, size: 13, weight: .bold) }
+                        Label { Text(verbatim: "\(camerasAhead)") } icon: { SymbolIcon(Icon.cameras, size: 15, weight: .bold) }
                             .font(.dense(12, .bold).monospacedDigit())
                             .foregroundStyle(Theme.Types.camera)
                             .labelStyle(.titleAndIcon)
@@ -451,25 +443,4 @@ private struct CarEtaCell: View {
         RouteCamerasAhead.count(env.route.camerasOnRoute, progress: env.route.progressAlong)
     }
 
-}
-
-/// Подъём панели над картой машины без размытия (аудит 05.11, №4): сдвинутая
-/// вниз тёмная копия фигуры и кромка вокруг. `.shadow` у фигуры без
-/// `shadowPath` — проход вне экрана на каждом кадре окна машины, а карта под
-/// HUD рисуется до 30 раз в секунду. Днём на светлой карте тёмная кромка
-/// читалась жёсткой рамкой (ревью 48, F): днём — полупрозрачная светлая
-/// кромка и сдвиг не темнее 0,15, ночью — тёмный сдвиг и тёмная кромка.
-private struct CarPlayLift<S: Shape>: View {
-    @Environment(\.colorScheme) private var scheme
-    let shape: S
-    let fill: Color
-
-    var body: some View {
-        let day = scheme == .light
-        ZStack {
-            shape.fill(Color.black.opacity(day ? 0.12 : 0.32)).offset(y: day ? 2 : 3) // lint:allow подъём без размытия
-            shape.stroke(day ? Color.white.opacity(0.55) : Color.black.opacity(0.14), lineWidth: day ? 2 : 3) // lint:allow подъём без размытия
-            shape.fill(fill)
-        }
-    }
 }

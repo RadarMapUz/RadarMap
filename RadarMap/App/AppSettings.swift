@@ -107,10 +107,13 @@ enum VoiceMode: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    /// Одни имена везде — телефон, онбординг, машина (08.12): «Без голоса»
+    /// честнее «Молча» — экран и вибрация остаются, а «При превышении» говорит,
+    /// когда голос есть, вместо «Умно».
     var title: String {
         switch self {
-        case .off:    return String(localized: "Молча")
-        case .smart:  return String(localized: "Умно")
+        case .off:    return String(localized: "Без голоса")
+        case .smart:  return String(localized: "При превышении")
         case .always: return String(localized: "Обо всех")
         }
     }
@@ -414,9 +417,9 @@ enum AppLanguage: String, CaseIterable, Identifiable {
     /// «Системный» переводится под текущий язык интерфейса.
     var title: String {
         switch self {
-        case .system: return String(localized: "Системный")
+        case .system: return String(localized: "Как в iPhone")
         case .ru:     return "Русский"
-        case .uz:     return "O'zbekcha"
+        case .uz:     return "Oʻzbekcha"
         }
     }
 
@@ -501,6 +504,12 @@ final class AppSettings {
             voiceMode = store.string(forKey: Keys.voiceBeforeMute).flatMap(VoiceMode.init(rawValue:)) ?? .smart
         }
     }
+    /// Звук или голос поменяли руками (тумблер, профиль): отложенный возврат
+    /// снимается — выбор человека, как обещает TripMute.
+    func cancelPendingUnmute() {
+        muteEndsWithTrip = TripMute.next(pending: muteEndsWithTrip, isMuted: isMuted, on: .muteByHand).pending
+    }
+
     /// Звук выключен из окна оповещения и ждёт конца поездки. Только на этом
     /// телефоне: в iCloud не уходит — поездка у каждого телефона своя.
     private var muteEndsWithTrip: Bool {
@@ -1094,6 +1103,40 @@ final class AppSettings {
             Log.app.error("recentPlaces не декодировались: \(error.localizedDescription, privacy: .public)")
             recentPlaces = []
         }
+        resetRetiredKnobsOnce()
+        silenceMaintenanceWithoutDiaryOnce()
+    }
+
+    // MARK: - Убранные ручки
+
+    /// Ручки, убранные из настроек 08.12: адаптивный GPS, радиус оповещения,
+    /// манёвры на приборке. Выключенное раньше осталось бы навсегда и без
+    /// кнопки назад (без адаптивного GPS телефон жёг бы батарею), поэтому один
+    /// раз при обновлении — к умолчанию.
+    static let retiredKnobKeys = [Keys.adaptive, Keys.radius, Keys.navigationMetadata]
+
+    private func resetRetiredKnobsOnce() {
+        guard !Storage.bool(.retiredKnobsReset1) else { return }
+        for key in Self.retiredKnobKeys { store.removeObject(forKey: key) }
+        adaptiveGPS = store.bool(forKey: Keys.adaptive)
+        alertRadius = store.double(forKey: Keys.radius)
+        carPlayNavigationMetadata = store.bool(forKey: Keys.navigationMetadata)
+        Storage.set(true, for: .retiredKnobsReset1)
+        Log.app.notice("убранные ручки сброшены к умолчанию")
+    }
+
+    /// Обслуживание с 08.12 видно и без автодневника, а «Напоминать» включено
+    /// по умолчанию: кто выключал «Машину и расходы», после обновления
+    /// получил бы «пора менять масло» без спроса. Один раз — выключить им.
+    /// Только у обновившихся: у новой установки перенос дневника ещё впереди
+    /// (`Storage.carLogMigrated1`), и напоминать ей пока не о чем.
+    private func silenceMaintenanceWithoutDiaryOnce() {
+        guard !Storage.bool(.maintenanceDiaryReset1) else { return }
+        if Storage.bool(.carLogMigrated1), !carLog, maintenanceReminders {
+            maintenanceReminders = false
+            Log.app.notice("напоминания об обслуживании выключены: дневник был выключен")
+        }
+        Storage.set(true, for: .maintenanceDiaryReset1)
     }
 
     // MARK: - Недавние места
@@ -1240,11 +1283,11 @@ final class AppSettings {
 
 extension AppSettings {
     /// Ключи убранных настроек: в iCloud их клали прежние сборки, «Удалить копию» стирает и их.
-    static let retiredCloudSettingKeys = [Keys.mapModernStyle]
+    static let retiredCloudSettingKeys = [Keys.mapModernStyle, Keys.radius]
 
     static let cloudSettingKinds: [String: CloudSettingsSync.Kind] = [
         Keys.sound: .bool, Keys.voiceMode: .string, Keys.overspeedVoice: .string,
-        Keys.radius: .double, Keys.filter: .string, Keys.volume: .double,
+        Keys.filter: .string, Keys.volume: .double,
         Keys.alternatives: .bool, Keys.personalRoutes: .bool, Keys.turnByTurn: .bool,
         Keys.speedLimits: .bool, Keys.overspeed: .double, Keys.nextCamera: .bool,
         Keys.digest: .bool, Keys.language: .string, Keys.backgroundAlerts: .string,
@@ -1305,7 +1348,6 @@ extension AppSettings {
         case (Keys.sound, .bool(let v)): soundEnabled = v
         case (Keys.voiceMode, .string(let v)): if let mode = VoiceMode(rawValue: v) { voiceMode = mode }
         case (Keys.overspeedVoice, .string(let v)): if let mode = OverspeedVoice(rawValue: v) { overspeedVoice = mode }
-        case (Keys.radius, .double(let v)): alertRadius = v
         case (Keys.filter, .string(let v)): if let mode = CameraFilter(rawValue: v) { filter = mode }
         case (Keys.volume, .double(let v)): alertVolume = v
         case (Keys.alternatives, .bool(let v)): routeAlternatives = v

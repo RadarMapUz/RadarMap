@@ -474,7 +474,7 @@ extension LocationService {
         hasFullAccuracy = manager.accuracyAuthorization == .fullAccuracy
         switch status {
         case .authorizedWhenInUse:
-            requestAlwaysAccess()
+            if asksAlwaysByItself { requestAlwaysAccess() }
             startBackgroundMonitoring()
             applyLocationMode()
         case .authorizedAlways:

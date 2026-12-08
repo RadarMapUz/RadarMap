@@ -15,7 +15,7 @@
 //  «когда предупреждать» остаются в конвейере оповещений: камера, о которой
 //  здесь говорится, — та же, о которой уже говорит док.
 //
-// lint:allow-file временно: UIKit-рисунок CarPlay, правило голых .white/.black (08.12) — CarPlay переделывает свой этап
+// lint:allow-file R6 временно: UIKit-рисунок CarPlay (UIColor .white/.black), остальные правила действуют
 
 import CarPlay
 import MapKit

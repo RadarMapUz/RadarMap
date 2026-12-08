@@ -5,9 +5,9 @@
 //  «Офлайн-карты»: скачать область, чтобы карта рисовалась без связи.
 //
 //  Первой — область, где человек сейчас (без точки — дом): её и скачивают в
-//  девяти случаях из десяти. Остальные — списком, с размером: трасса
-//  Ташкент — Самарканд — это две-три области, и решение «качать ли по
-//  мобильной сети» человек принимает по числу мегабайт.
+//  девяти случаях из десяти. Остальные — списком, с размером; по мобильной
+//  сети это сказано в подписи области. Удалить одну — смахиванием, все —
+//  красной строкой с подтверждением.
 //
 //  Камеры и оповещения от этого экрана не зависят никак — база камер и так
 //  целиком на телефоне. Здесь только картинка карты.
@@ -18,31 +18,36 @@ import SwiftUI
 
 struct OfflineMapsView: View {
     @Environment(AppEnvironment.self) private var env
+    @State private var confirmsDeleteAll = false
 
     var body: some View {
         let service = env.offlineMaps
         List {
-            Section {
-                Text("Карта области и её адреса сохраняются на телефоне: карта рисуется, а поиск работает без интернета — на трассе, в тоннеле, в роуминге. Камеры предупреждают и без этого: их база всегда на телефоне.")
-                    .font(.rounded(15))
-                    .foregroundStyle(Theme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
             if let catalog = service.catalog {
-                if let mine = recommended(in: catalog) {
+                let mine = recommended(in: catalog)
+                if let mine {
                     Section {
                         row(mine)
                     } header: {
                         FormHeader("Ваша область")
+                    } footer: {
+                        FormFooter("Карта и поиск без интернета.")
                     }
                 }
                 Section {
-                    ForEach(sorted(catalog.regions)) { row($0) }
+                    ForEach(sorted(catalog.regions).filter { $0.id != mine?.id }) { row($0) }
                 } header: {
-                    FormHeader("Все области")
+                    FormHeader(mine == nil ? "Области" : "Остальные области")
                 } footer: {
-                    FormFooter("Занято на телефоне: \(Self.size(service.usedBytes)). Вся страна — \(Self.size(catalog.totalBytes)). Лучше качать по Wi-Fi.")
+                    if service.usedBytes > 0 {
+                        FormFooter(verbatim: String(format: String(localized: "Занято %@."),
+                                                    Formatting.unbreakable(Self.size(service.usedBytes))))
+                    }
+                }
+                if service.usedBytes > 0 {
+                    Section {
+                        SettingsDangerRow(title: "Удалить все карты") { confirmsDeleteAll = true }
+                    }
                 }
             } else if service.isLoadingCatalog {
                 Section {
@@ -54,17 +59,25 @@ struct OfflineMapsView: View {
                 }
             } else {
                 Section {
+                    RowContent(symbol: "wifi.slash", tint: Theme.warning,
+                               title: String(localized: "Не удалось загрузить список областей."),
+                               titleWeight: .regular)
                     Button("Повторить") {
                         Task { await service.refreshCatalog() }
                     }
-                } footer: {
-                    FormFooter("Список областей не загрузился — проверьте интернет.")
                 }
             }
         }
         .navigationTitle("Офлайн-карты")
         .task { await service.refreshCatalog() }
+        .confirmationDialog("Удалить все карты?", isPresented: $confirmsDeleteAll, titleVisibility: .visible) {
+            Button("Удалить все карты", role: .destructive) { env.offlineMaps.deleteAll() }
+            Button("Отмена", role: .cancel) {}
+        } message: {
+            Text("Карта без интернета станет серой; камеры предупреждают и без неё.")
+        }
     }
+
 
     // MARK: - Строка области
 
@@ -100,11 +113,16 @@ struct OfflineMapsView: View {
         // перевода, где его легко сломать экранированием.
         let size = Self.size(region.totalBytes)
         switch state {
-        case .ready:              return String(localized: "Скачано") + " · " + size
-        case .updateAvailable:    return String(localized: "Есть обновление") + " · " + size
-        case .downloading(let p): return String(localized: "Скачивается") + " · \(Int(p * 100)) %"
-        case .failed(let message): return message
-        case .notDownloaded:      return size
+        case .ready:              return String(localized: "смахните, чтобы удалить") + " · " + size
+        case .updateAvailable:    return String(localized: "есть обновление") + " · " + size
+        case .downloading(let p): return String(localized: "скачивается") + " · \(Int(p * 100)) %"
+        case .failed:
+            return env.network.isOnline
+                ? String(localized: "загрузка прервалась")
+                : String(localized: "загрузка прервалась — нет сети")
+        case .notDownloaded:
+            // Объём по мобильной сети — в подписи той области, которую качают.
+            return env.network.isExpensive ? size + " " + String(localized: "по мобильной сети") : size
         }
     }
 
@@ -112,7 +130,9 @@ struct OfflineMapsView: View {
     private func control(_ region: RegionCatalog.Region, state: OfflineMapService.State) -> some View {
         let service = env.offlineMaps
         switch state {
-        case .notDownloaded, .failed:
+        case .failed:
+            PillButton(title: String(localized: "Повторить")) { service.download(region) }
+        case .notDownloaded:
             Button {
                 service.download(region)
             } label: {

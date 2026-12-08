@@ -97,12 +97,13 @@ struct WorkShiftsCard: View {
         return real
     }
 
-    /// «212 км · рейсов 18 · превышений 3 · штрафы ~450 000 сум · расходы ≈ 120 000 сум».
+    /// «212 км · 18 поездок · превышений 3» — превышения словом, только если были.
     private func details(_ shift: WorkShift) -> String {
         var parts = [Formatting.distance(shift.distanceMeters),
-                     String(format: String(localized: "рейсов: %lld"), shift.trips)]
-        parts.append(shift.overspeeds == 0 ? String(localized: "без превышений")
-                     : String(format: String(localized: "превышений: %lld"), shift.overspeeds))
+                     "\(shift.trips)\u{00A0}" + Formatting.tripsLabel(shift.trips)]
+        if shift.overspeeds > 0 {
+            parts.append(String(format: String(localized: "превышений: %lld"), shift.overspeeds))
+        }
         if shift.fineRisk > 0 {
             parts.append(String(format: String(localized: "штрафы ~%@"), Formatting.money(shift.fineRisk)))
         }
@@ -121,10 +122,11 @@ struct WorkShiftsCard: View {
                    Formatting.clock(shift.start), Formatting.clock(shift.end)),
             SpokenUnits.duration(shift.duration),
             SpokenUnits.distance(shift.distanceMeters),
-            String(format: String(localized: "рейсов: %lld"), shift.trips),
-            shift.overspeeds == 0 ? String(localized: "без превышений")
-                : String(format: String(localized: "превышений: %lld"), shift.overspeeds),
+            "\(shift.trips)\u{00A0}" + Formatting.tripsLabel(shift.trips),
         ]
+        if shift.overspeeds > 0 {
+            parts.append(String(format: String(localized: "превышений: %lld"), shift.overspeeds))
+        }
         if shift.fineRisk > 0 {
             parts.append(String(format: String(localized: "штрафы около %@"), Formatting.money(shift.fineRisk)))
         }

@@ -23,16 +23,30 @@ final class CarPlayCameraBannerTests: XCTestCase {
         XCTAssertEqual(text.titles.last, "300 м", "самый короткий — одно расстояние")
     }
 
-    func testLimitLeadsTheSubtitle() {
-        let text = T.text(name: "Радар", kind: "Стационарный радар", distance: "300 м", limit: 60)
-        XCTAssertTrue(text.subtitles.first?.contains("60") == true)
-        XCTAssertTrue(text.subtitles.first?.contains("Стационарный радар") == true)
-        XCTAssertEqual(text.subtitles.last, "Стационарный радар")
+    /// iOS 18–26 (каркас C11a): картинки нет — вид в заголовке, лимит текстом.
+    func testWithoutPictureKindIsTitledAndLimitIsTheSubtitle() {
+        let text = T.text(name: "Радар", kind: "Стационарный радар", distance: "300 м", limit: 60,
+                          street: "ул. Лабзак")
+        XCTAssertEqual(text.titles.first, "Стационарный радар · 300 м")
+        XCTAssertEqual(text.subtitles.count, 1)
+        XCTAssertTrue(text.subtitles[0].contains("60"))
+        XCTAssertFalse(text.subtitles.contains { $0.contains("Лабзак") }, "лимит важнее улицы")
     }
 
-    func testNoLimitMeansJustTheKind() {
+    func testNoLimitWithoutPictureLeavesNoRepeatOfTheKind() {
         let text = T.text(name: "Тренога", kind: "Тренога", distance: "1,2 км", limit: nil)
-        XCTAssertEqual(text.subtitles, ["Тренога"])
+        XCTAssertEqual(text.subtitles, [], "вид уже в заголовке")
+    }
+
+    /// iOS 27 (каркас C11b): знак на картинке — подзаголовок отдан улице.
+    func testSignInPictureGivesTheSubtitleToTheStreet() {
+        let text = T.text(name: "Радар", kind: "Стационарный радар", distance: "300 м", limit: 60,
+                          street: "ул. Лабзак", signInImage: true)
+        XCTAssertEqual(text.subtitles, ["ул. Лабзак"])
+        let noStreet = T.text(name: "Радар", kind: "Стационарный радар", distance: "300 м", limit: 60,
+                              street: "  ", signInImage: true)
+        XCTAssertEqual(noStreet.subtitles.count, 1)
+        XCTAssertTrue(noStreet.subtitles[0].contains("60"))
     }
 
     func testUpdatesOnlyOnANewNumberAndNotTooOften() {

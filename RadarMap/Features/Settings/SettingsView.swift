@@ -2,15 +2,11 @@
 //  SettingsView.swift
 //  RadarMap
 //
-//  Настройки — как «Настройки» iPhone: первый экран — короткий список
-//  разделов с цветными иконками, каждый раздел — своя страница.
-//
-//  Раньше это был один экран на четырнадцать секций и три экрана высотой:
-//  нужный тумблер искали прокруткой, а «Офлайн-карты» терялись в середине
-//  «Карты». Список разделов читается за взгляд, справа у раздела — текущее
-//  значение главного выбора (профиль, тема, язык), чтобы не заходить внутрь
-//  ради проверки. Сами настройки и их поведение не менялись — только место.
-//  Страницы — SettingsPages.swift.
+//  Корень настроек (переделка 08.12): четыре группы — «В дороге», «Моё»,
+//  «Данные и приватность», «Приложение», — справа у строки ответ на вопрос,
+//  ради которого заходят («Авто · +10 км/ч», «По солнцу», «Метан»), и поиск
+//  по всем строкам. Проблема с разрешениями — первой строкой, оранжевым.
+//  Страницы — SettingsPages.swift и соседние файлы, маршруты — SettingsRoute.
 //
 
 import SwiftUI
@@ -20,9 +16,9 @@ struct SettingsView: View {
     @Environment(AppEnvironment.self) private var env
     @Environment(\.dismiss) private var dismiss
     @State private var showFeedback = false
-    /// DEBUG `-settingsPage <alerts|alerts-more|speed|trip|history|route|map|places|learning|advanced|privacy|database|backup|language|energy|maintenance|help>`:
-    /// открыть страницу раздела сразу — на снимок без касаний.
+    /// DEBUG `-settingsPage <маршрут>` (SettingsRoute.page): страница сразу — на снимок без касаний.
     @State private var path = NavigationPath()
+    @State private var query = ""
 
     /// Версия и номер сборки: первое, что спрашивают в ответ на письмо.
     static var appVersion: String {
@@ -32,53 +28,24 @@ struct SettingsView: View {
         return "\(version) (\(build))"
     }
 
+    /// Версия без номера сборки — справа у «О приложении».
+    static var appVersionShort: String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—"
+    }
+
     var body: some View {
-        let settings = env.settings
         NavigationStack(path: $path) {
             List {
-                Section {
-                    link(.permissions, value: permissionsValue) { PermissionsSettingsPage() }
-                    link(.alerts, value: settings.alertProfile.title) { AlertSettingsPage() }
-                    link(.speed, value: settings.speedLimitsEnabled
-                         ? Self.tolerance(settings.overspeedTolerance) : String(localized: "Выкл.")) {
-                        SpeedSettingsPage()
-                    }
-                    link(.trip, value: settings.tripStartMode.title) { TripSettingsPage() }
-                    // Раздел верхнего уровня с 21.10: «Расход и цены» в глубине
-                    // «Поездки» было не найти. Без значения справа: длинное
-                    // название с ним ломалось на две строки уже на 6,1".
-                    link(.vehicle) { EnergySettingsPage() }
-                    link(.route) { RouteSettingsPage() }
-                }
-
-                Section {
-                    link(.map, value: settings.mapAppearance.title) { MapSettingsPage() }
-                    link(.offline, value: offlineValue) { OfflineMapsView().settingsPage() }
-                    link(.places) { PlacesSettingsPage() }
-                }
-
-                Section {
-                    link(.learning) { LearningSettingsPage() }
-                }
-
-                Section {
-                    link(.help) { HelpSettingsPage() }
-                    Button {
-                        showFeedback = true
-                    } label: {
-                        SettingsRow(.feedback)
-                    }
-                    .tint(Theme.textPrimary)
-                    link(.advanced) { AdvancedSettingsPage() }
-                    // Второй этаж (7.4): то, что меняют раз в год или не
-                    // меняют никогда, — база, данные, язык, приватность,
-                    // источники и версия. В корне было 19 строк, и нужная
-                    // терялась среди справочных.
-                    link(.about, value: Self.appVersionShort) { aboutPage }
+                if query.trimmingCharacters(in: .whitespaces).isEmpty {
+                    groups
+                } else {
+                    results
                 }
             }
             .settingsPage("Настройки")
-            .navigationDestination(for: String.self) { Self.debugPage($0) }
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic),
+                        prompt: Text("Поиск в настройках"))
+            .navigationDestination(for: String.self) { SettingsRoute.page($0) }
             .onAppear {
                 env.usage.noteScreen("settings")
                 #if DEBUG
@@ -99,101 +66,100 @@ struct SettingsView: View {
         }
     }
 
-    /// Коротко справа у строки «Разрешения».
-    private var permissionsValue: String {
-        let location = env.location.accessStep == .done && env.location.hasFullAccuracy
-        return location && env.notifications.authorizationStatus != .denied
-            ? String(localized: "Всё включено") : String(localized: "Нужно внимание")
-    }
+    // MARK: - Группы
 
-    /// «О приложении» — второй этаж настроек.
-    private var aboutPage: some View {
+    @ViewBuilder private var groups: some View {
         let settings = env.settings
-        return List {
+        let permissionsOK = SettingsValues.permissionsOK(env)
+        if !permissionsOK {
             Section {
-                link(.database, value: "v\(env.cameras.dbVersion)") { DatabaseSettingsPage() }
-                // Резервная копия поездок. Ссылка пропала 28.08 при
-                // переделке настроек («экран за рулём»), и полтора месяца
-                // сохранить историю перед сменой телефона было нечем:
-                // она живёт только здесь.
-                link(.backup) { BackupSettingsPage() }
-                link(.language, value: settings.appLanguage.title) { LanguageSettingsPage() }
-                link(.privacy) { PrivacySettingsPage() }
+                link(.permissions, value: String(localized: "Нужно внимание"), attention: true)
             }
+        }
+
+        Section {
+            link(.alerts, value: SettingsValues.alerts(settings))
+            link(.trip, value: settings.tripStartMode.title)
+            link(.route)
+            link(.map, value: SettingsValues.appearance(settings.mapAppearance))
+            link(.offline, value: SettingsValues.offline(env))
+        } header: {
+            FormHeader("В дороге")
+        }
+
+        Section {
+            link(.places, value: SettingsValues.places(settings))
+            link(.vehicle, value: settings.vehicleEnergy.title)
+            link(.family, value: SettingsValues.family(env))
+            link(.learning)
+        } header: {
+            FormHeader("Моё")
+        }
+
+        Section {
+            link(.history, value: env.cloud.isEnabled ? String(localized: "В iCloud") : String(localized: "На iPhone"))
+            link(.privacy)
+        } header: {
+            FormHeader("Данные и приватность")
+        }
+
+        Section {
+            link(.language, value: settings.appLanguage.title)
+            let notes = SettingsValues.notifications(env)
+            link(.notifications, value: notes.value, attention: notes.attention)
+            if permissionsOK {
+                link(.permissions, value: String(localized: "Всё включено"))
+            }
+            link(.help)
+            Button {
+                showFeedback = true
+            } label: {
+                SettingsRow(.feedback)
+            }
+            .tint(Theme.textPrimary)
+            link(.about, value: Self.appVersionShort)
+        } header: {
+            FormHeader("Приложение")
+        }
+    }
+
+    // MARK: - Поиск
+
+    @ViewBuilder private var results: some View {
+        let found = SettingsSearch.filter(SettingsSearchIndex.entries, query: query)
+        if found.isEmpty {
             Section {
-                // Страница проекта: что это, откуда данные, политика,
-                // возможность помочь. Внутрь приложения платёжная кнопка
-                // не ставится намеренно — App Review отдельно смотрит на
-                // ссылки, уводящие на стороннюю оплату (Guideline 3.1.1).
-                // Здесь — обычная ссылка на сайт проекта.
-                Link(destination: AppConfig.projectPageURL) {
-                    SettingsRow(.project, accessory: "arrow.up.right")
+                EmptyState(symbol: "magnifyingglass", title: String(localized: "Ничего не нашли"),
+                           message: String(localized: "Попробуйте другое слово."), card: false)
+                    .listRowBackground(Color.clear)
+            }
+        } else {
+            Section {
+                ForEach(found) { entry in
+                    NavigationLink(value: entry.route) {
+                        RowContent(title: entry.title, titleWeight: .regular, value: entry.page, valueKind: .choice)
+                    }
                 }
-                .tint(Theme.textPrimary)
-                // Источники — по строке со ссылкой (ODbL, CC BY, CC BY-SA
-                // требуют сослаться), лицензии кода и шрифтов — полным
-                // текстом (BSD требует воспроизвести его в поставке). 28.F.
-                link(.openData) { DataSourcesPage() }
-                link(.licenses) { LicensesPage() }
-                SettingsRow(.version, value: Self.appVersion)
-            } footer: {
-                FormFooter("Карта — © OpenMapTiles © участники OpenStreetMap. Приложение бесплатное, без рекламы и без слежки.")
             }
         }
-        .settingsPage("О приложении")
     }
 
-    /// Версия без номера сборки — справа у «О приложении».
-    static var appVersionShort: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—"
-    }
-
-    @ViewBuilder private static func debugPage(_ name: String) -> some View {
-        switch name {
-        case "permissions": PermissionsSettingsPage()
-        case "alerts": AlertSettingsPage()
-        case "alerts-more": AlertExtrasPage()
-        case "speed": SpeedSettingsPage()
-        case "trip": TripSettingsPage()
-        case "history": TripHistorySettingsPage()
-        case "route": RouteSettingsPage()
-        case "map": MapSettingsPage()
-        #if DEBUG && canImport(MapLibre)
-        case "roadpilot": RoadPilotPreview()
-        #endif
-        case "places": PlacesSettingsPage()
-        case "learning": LearningSettingsPage()
-        case "advanced", "battery": AdvancedSettingsPage()
-        case "privacy": PrivacySettingsPage()
-        case "database": DatabaseSettingsPage()
-        case "backup": BackupSettingsPage()
-        case "language": LanguageSettingsPage()
-        case "energy", "fuel": EnergySettingsPage()
-        case "journal": EnergyJournalPage()
-        case "maintenance": MaintenancePage()
-        case "family": FamilyShareSettingsPage()
-        case "fines": Form { FineCheckSection() }.settingsPage("Штрафы")
-        case "sources": DataSourcesPage()
-        case "licenses": LicensesPage()
-        case "license-maplibre": LicenseTextPage(license: .mapLibre)
-        case "license-noto": LicenseTextPage(license: .notoSans)
-        default: HelpSettingsPage()
+    private func link(_ item: SettingsItem, value: String? = nil, attention: Bool = false) -> some View {
+        NavigationLink(value: item.route) {
+            SettingsRow(item, value: value, attention: attention)
         }
     }
+}
 
-    private func link<Page: View>(_ item: SettingsItem, value: String? = nil,
-                                  @ViewBuilder page: @escaping () -> Page) -> some View {
-        NavigationLink {
-            page()
-        } label: {
-            SettingsRow(item, value: value)
-        }
-    }
+// MARK: - Значения справа
 
-    /// Справа у «Офлайн-карт»: сколько занято, если что-то скачано.
-    private var offlineValue: String? {
-        let used = env.offlineMaps.usedBytes
-        return used > 0 ? OfflineMapsView.size(used) : nil
+/// Что стоит справа у строк корня — ответ на вопрос, ради которого заходят.
+enum SettingsValues {
+    static func alerts(_ settings: AppSettings) -> String {
+        if settings.isMuted { return String(localized: "Без звука") }
+        let profile = settings.alertProfile.title
+        guard settings.speedLimitsEnabled else { return profile }
+        return profile + " · " + tolerance(settings.overspeedTolerance)
     }
 
     static func tolerance(_ value: Double) -> String {
@@ -201,37 +167,93 @@ struct SettingsView: View {
             ? String(localized: "0 км/ч")
             : String(format: String(localized: "+%lld км/ч"), Int(value))
     }
+
+    /// «По солнцу» вместо «Авто»: в настройках «Авто» значит три разные вещи.
+    static func appearance(_ value: MapAppearance) -> String {
+        switch value {
+        case .light: return String(localized: "Светлая")
+        case .auto:  return String(localized: "По солнцу")
+        case .dark:  return String(localized: "Тёмная")
+        }
+    }
+
+    /// Скачанные области по имени, иначе — сколько занято.
+    static func offline(_ env: AppEnvironment) -> String? {
+        let service = env.offlineMaps
+        guard service.usedBytes > 0 else { return nil }
+        let language = OfflineMapsView.language(env.settings.appLanguage)
+        let names = (service.catalog?.regions ?? []).filter {
+            if case .ready = service.state(for: $0) { return true }
+            if case .updateAvailable = service.state(for: $0) { return true }
+            return false
+        }.map { $0.title(language: language) }
+        guard let first = names.first else { return OfflineMapsView.size(service.usedBytes) }
+        return names.count > 1 ? first + " +\(names.count - 1)" : first
+    }
+
+    /// Первые части адресов Дома и Работы: «Чиланзар, Мирабад».
+    static func places(_ settings: AppSettings) -> String? {
+        let parts = PlaceSlot.allCases.compactMap { slot in
+            settings.place(for: slot).map { place in let title = PlaceName.shown(place.title); return title.split(separator: ",").first.map(String.init) ?? title }
+        }
+        return parts.isEmpty ? String(localized: "не заданы") : parts.joined(separator: ", ")
+    }
+
+    static func family(_ env: AppEnvironment) -> String? {
+        env.family.circle.recipients.isEmpty ? nil : FamilyShareSettingsPage.summary(env.family.circle)
+    }
+
+    /// Одно правило для корня и страницы «Разрешения»: геолокация «Всегда» и
+    /// точная, уведомления и движение не запрещены.
+    static func permissionsOK(_ env: AppEnvironment) -> Bool {
+        let notifications: Bool
+        switch env.notifications.authorizationStatus {
+        case .authorized, .provisional, .ephemeral: notifications = true
+        default: notifications = false
+        }
+        let motion = !MotionService.isAvailable || env.motion.authorizationStatus == .authorized
+        return env.location.accessStep == .done && env.location.hasFullAccuracy && notifications && motion
+    }
+
+    /// «4 из 5» или «Выключены» — уведомления выключены в iPhone.
+    static func notifications(_ env: AppEnvironment) -> (value: String, attention: Bool) {
+        if env.notifications.authorizationStatus == .denied {
+            return (String(localized: "Выключены"), true)
+        }
+        let kinds = NotificationsSettingsPage.kinds(env.settings)
+        let on = kinds.filter { $0 }.count
+        return (String(format: String(localized: "%1$lld из %2$lld"), on, kinds.count), false)
+    }
 }
 
 // MARK: - Строка раздела
 
-/// Раздел настроек: иконка, цвет плитки, название. Один список вместо
-/// разбросанных по строкам `Label(systemImage:)` — цвета разделов не
-/// повторяются у соседей и не спорят с цветами камер.
+/// Раздел настроек: иконка, название, маршрут. Цвета значков не спорят с
+/// цветами камер: красный — только у «Камеры и звук».
 enum SettingsItem {
-    case permissions, alerts, speed, trip, vehicle, route
-    case map, offline, places
-    case learning, advanced, privacy
-    case database, backup, language
+    case permissions, alerts, trip, vehicle, route
+    case map, offline, places, family
+    case learning, history, privacy, notifications
+    case database, language
     case help, feedback, project, version, openData, licenses, about
 
     var title: String {
         switch self {
         case .permissions: return String(localized: "Разрешения")
-        case .alerts:   return String(localized: "Оповещения и звук")
-        case .speed:    return String(localized: "Скорость")
+        case .alerts:   return String(localized: "Камеры и звук")
         case .trip:     return String(localized: "Поездка")
-        case .vehicle:  return String(localized: "Машина и расходы")
-        case .route:    return String(localized: "Маршрут")
-        case .map:      return String(localized: "Карта")
+        case .vehicle:  return String(localized: "Машина")
+        case .route:    return String(localized: "Маршрут и погода")
+        case .map:      return String(localized: "Карта и тема")
         case .offline:  return String(localized: "Офлайн-карты")
-        case .places:   return String(localized: "Мои места")
+        case .places:   return String(localized: "Дом и работа")
+        case .family:   return String(localized: "Близкие видят прибытие")
         case .learning: return String(localized: "Приложение учится")
-        case .advanced: return String(localized: "Для опытных")
+        case .history:  return String(localized: "История поездок")
         case .privacy:  return String(localized: "Конфиденциальность")
+        case .notifications: return String(localized: "Уведомления")
         case .database: return String(localized: "База камер")
-        case .backup:   return String(localized: "Мои данные")
-        case .language: return String(localized: "Язык")
+        case .language: return "Язык · Til"
         case .help:     return String(localized: "Помощь")
         case .feedback: return String(localized: "Написать разработчику")
         case .project:  return String(localized: "Страница проекта")
@@ -246,18 +268,18 @@ enum SettingsItem {
         switch self {
         case .permissions: return "checkmark.shield.fill"
         case .alerts:   return "bell.badge.fill"
-        case .speed:    return "gauge.with.dots.needle.67percent"
         case .trip:     return "car.fill"
         case .vehicle:  return "fuelpump.fill"
         case .route:    return "arrow.triangle.turn.up.right.diamond.fill"
         case .map:      return "map.fill"
         case .offline:  return "arrow.down.circle.fill"
-        case .places:   return Icon.myPlaces
+        case .places:   return "house.fill"
+        case .family:   return "person.2.fill"
         case .learning: return "sparkles"
-        case .advanced: return "wrench.and.screwdriver.fill"
+        case .history:  return "clock.arrow.circlepath"
         case .privacy:  return "hand.raised.fill"
+        case .notifications: return "bell.fill"
         case .database: return "camera.fill"
-        case .backup:   return "externaldrive.fill"
         case .language: return "globe"
         case .help:     return "questionmark.circle.fill"
         case .feedback: return "envelope.fill"
@@ -269,7 +291,33 @@ enum SettingsItem {
         }
     }
 
-    /// Значок раздела — серый, красный только у «Оповещений» (это камера).
+    var route: String {
+        switch self {
+        case .permissions: return "permissions"
+        case .alerts:   return "alerts"
+        case .trip:     return "trip"
+        case .vehicle:  return "energy"
+        case .route:    return "route"
+        case .map:      return "map"
+        case .offline:  return "offline"
+        case .places:   return "places"
+        case .family:   return "family"
+        case .learning: return "learning"
+        case .history:  return "history"
+        case .privacy:  return "privacy"
+        case .notifications: return "notifications"
+        case .database: return "database"
+        case .language: return "language"
+        case .help:     return "help"
+        case .feedback: return "feedback"
+        case .project:  return "project"
+        case .version:  return "version"
+        case .openData: return "sources"
+        case .licenses: return "licenses"
+        case .about:    return "about"
+        }
+    }
+
     var tint: Color { self == .alerts ? Theme.Icon.camera : Theme.textSecondary }
 }
 
@@ -277,17 +325,19 @@ struct SettingsRow: View {
     private let item: SettingsItem
     private let value: String?
     private let accessory: String?
+    private let attention: Bool
 
-    init(_ item: SettingsItem, value: String? = nil, accessory: String? = nil) {
+    init(_ item: SettingsItem, value: String? = nil, accessory: String? = nil, attention: Bool = false) {
         self.item = item
         self.value = value
         self.accessory = accessory
+        self.attention = attention
     }
 
     var body: some View {
         HStack(spacing: 8) {
-            RowContent(symbol: item.symbol, tint: item.tint, title: item.title,
-                       value: value, valueKind: .choice)
+            RowContent(symbol: item.symbol, tint: attention ? Theme.warning : item.tint, title: item.title,
+                       value: value, valueKind: .choice, valueTint: attention ? Theme.warning : nil)
             if let accessory {
                 Image(systemName: accessory)
                     .font(.rounded(12, .semibold))
@@ -297,6 +347,46 @@ struct SettingsRow: View {
         }
         .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] + 42 }
         .contentShape(Rectangle())
+    }
+}
+
+// MARK: - Маршруты страниц
+
+/// Страница по маршруту: корень, поиск, «Помощь» и DEBUG `-settingsPage`
+/// ведут одними и теми же словами. Старые имена (`speed`, `advanced`,
+/// `backup`, …) ведут туда, куда переехало их содержимое.
+enum SettingsRoute {
+    @ViewBuilder static func page(_ name: String) -> some View {
+        switch name {
+        case "permissions": PermissionsSettingsPage()
+        case "alerts", "alerts-more", "speed": CamerasSoundPage()
+        case "trip": TripSettingsPage()
+        case "history", "advanced", "battery", "backup": TripHistorySettingsPage()
+        case "route", "weather": RouteSettingsPage()
+        case "map": MapSettingsPage()
+        case "offline": OfflineMapsView().settingsPage("Офлайн-карты")
+        #if DEBUG && canImport(MapLibre)
+        case "roadpilot": RoadPilotPreview()
+        #endif
+        case "places": PlacesSettingsPage()
+        case "learning": LearningSettingsPage()
+        case "privacy": PrivacySettingsPage()
+        case "notifications": NotificationsSettingsPage()
+        case "database": DatabaseSettingsPage()
+        case "hidden": HiddenCamerasPage()
+        case "language": LanguageSettingsPage()
+        case "energy", "fuel", "vehicle": EnergySettingsPage()
+        case "journal": EnergyJournalPage()
+        case "maintenance": MaintenancePage()
+        case "family": FamilyShareSettingsPage()
+        case "fines": Form { FineCheckSection() }.settingsPage("Штрафы")
+        case "about": AboutSettingsPage()
+        case "sources": DataSourcesPage()
+        case "licenses": LicensesPage()
+        case "license-maplibre": LicenseTextPage(license: .mapLibre)
+        case "license-noto": LicenseTextPage(license: .notoSans)
+        default: HelpSettingsPage()
+        }
     }
 }
 
@@ -329,13 +419,154 @@ private struct SettingsTitle: ViewModifier {
     }
 }
 
+// MARK: - Строки форм
+
+/// Тумблер настроек: название и подпись — что он делает, одной строкой.
+struct SettingsToggle: View {
+    private let title: LocalizedStringResource
+    private let caption: LocalizedStringResource?
+    @Binding private var isOn: Bool
+
+    init(_ title: LocalizedStringResource, caption: LocalizedStringResource? = nil, isOn: Binding<Bool>) {
+        self.title = title
+        self.caption = caption
+        _isOn = isOn
+    }
+
+    var body: some View {
+        Toggle(isOn: $isOn) {
+            RowContent(title: String(localized: title), titleWeight: .regular,
+                       caption: caption.map { String(localized: $0) })
+        }
+        .tint(Theme.accent)
+    }
+}
+
+/// Выбор из немногих вариантов: название над сегментом.
+struct SettingsSegment<Value: Hashable>: View {
+    struct Option {
+        let value: Value
+        let label: String
+    }
+
+    private let title: LocalizedStringResource
+    private let caption: LocalizedStringResource?
+    @Binding private var selection: Value
+    private let options: [Option]
+
+    init(_ title: LocalizedStringResource, caption: LocalizedStringResource? = nil,
+         selection: Binding<Value>, options: [Option]) {
+        self.title = title
+        self.caption = caption
+        _selection = selection
+        self.options = options
+    }
+
+    /// Варианты и подпись к каждому.
+    init(_ title: LocalizedStringResource, caption: LocalizedStringResource? = nil,
+         selection: Binding<Value>, choices: [Value], label: (Value) -> String) {
+        self.init(title, caption: caption, selection: selection,
+                  options: choices.map { Option(value: $0, label: label($0)) })
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            RowContent(title: String(localized: title), titleWeight: .regular,
+                       caption: caption.map { String(localized: $0) })
+            Picker(String(localized: title), selection: $selection) {
+                ForEach(options, id: \.value) { Text($0.label).tag($0.value) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+        }
+        .padding(.vertical, 4)
+    }
+}
+
+/// Вариант из списка с подписью и галочкой у выбранного.
+struct SettingsChoiceRow: View {
+    let title: String
+    var caption: String? = nil
+    var symbol: String? = nil
+    let selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: RowMetrics.gap) {
+                RowContent(symbol: symbol, tint: selected ? Theme.accent : Theme.textSecondary,
+                           title: title, titleWeight: .regular, caption: caption)
+                Image(systemName: "checkmark")
+                    .font(.rounded(15, .semibold))
+                    .foregroundStyle(Theme.accent)
+                    .opacity(selected ? 1 : 0)
+                    .accessibilityHidden(true)
+            }
+            .contentShape(Rectangle())
+        }
+        .tint(Theme.textPrimary)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// Строка-переход к другой странице настроек со значением справа.
+struct SettingsLinkRow: View {
+    let title: String
+    var caption: String? = nil
+    var value: String? = nil
+    var valueTint: Color? = nil
+    let route: String
+
+    var body: some View {
+        NavigationLink(value: route) {
+            RowContent(title: title, titleWeight: .regular, caption: caption,
+                       value: value, valueKind: .choice, valueTint: valueTint)
+        }
+    }
+}
+
+/// Действие, уводящее из приложения (портал, сайт): стрелка ↗ вместо шеврона.
+struct SettingsExternalRow: View {
+    let title: String
+    var caption: String? = nil
+    let url: URL
+
+    var body: some View {
+        Link(destination: url) {
+            HStack(spacing: 8) {
+                RowContent(title: title, titleWeight: .regular, caption: caption)
+                Image(systemName: "arrow.up.right")
+                    .font(.rounded(12, .semibold))
+                    .foregroundStyle(Theme.textTertiary)
+                    .accessibilityHidden(true)
+            }
+            .contentShape(Rectangle())
+        }
+        .tint(Theme.textPrimary)
+    }
+}
+
+/// Красное необратимое действие строкой: «Удалить всю историю», «Убрать».
+struct SettingsDangerRow: View {
+    let title: LocalizedStringResource
+    let action: () -> Void
+
+    var body: some View {
+        Button(role: .destructive, action: action) {
+            Text(title)
+                .foregroundStyle(Theme.danger)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+    }
+}
+
 /// «Как это работает» — подробности, спрятанные за одной строкой.
 ///
 /// Сноски страниц настроек выросли до трёх абзацев под каждой секцией
 /// (снимки 12.10: экран «Поездка» — две трети серого текста). Текст нужен,
 /// но не каждому и не каждый раз: строка раскрывается касанием, а сноска
-/// под секцией остаётся в одно предложение. Так экран читается за взгляд, а
-/// объяснение не потеряно.
+/// под секцией остаётся в одно предложение.
 struct SettingsExplainer: View {
     private let lines: [Text]
     private let title: LocalizedStringKey
@@ -371,7 +602,6 @@ struct SettingsExplainer: View {
         .tint(Theme.accent)
     }
 }
-
 
 /// Пункты с точками — общий вид «Как это работает» и ответов «Помощи».
 struct ExplainerBullets: View {

@@ -203,9 +203,16 @@ enum SettingsValues {
         env.family.circle.recipients.isEmpty ? nil : FamilyShareSettingsPage.summary(env.family.circle)
     }
 
+    /// Одно правило для корня и страницы «Разрешения»: геолокация «Всегда» и
+    /// точная, уведомления и движение не запрещены.
     static func permissionsOK(_ env: AppEnvironment) -> Bool {
-        env.location.accessStep == .done && env.location.hasFullAccuracy
-            && env.notifications.authorizationStatus != .denied
+        let notifications: Bool
+        switch env.notifications.authorizationStatus {
+        case .authorized, .provisional, .ephemeral: notifications = true
+        default: notifications = false
+        }
+        let motion = !MotionService.isAvailable || env.motion.authorizationStatus == .authorized
+        return env.location.accessStep == .done && env.location.hasFullAccuracy && notifications && motion
     }
 
     /// «4 из 5» или «Выключены» — уведомления выключены в iPhone.

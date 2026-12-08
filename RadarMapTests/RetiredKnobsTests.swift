@@ -59,3 +59,48 @@ final class RetiredKnobsTests: XCTestCase {
         XCTAssertTrue(AppSettings.retiredCloudSettingKeys.contains("alertRadius"))
     }
 }
+
+/// Обслуживание видно без дневника: тем, кто дневник выключал, напоминания
+/// после обновления не включаются сами.
+@MainActor
+final class MaintenanceDiaryResetTests: XCTestCase {
+    private let defaults = UserDefaults.standard
+    private let keys = ["carLogEnabled", "maintenanceRemindersOff",
+                        Storage.Key.carLogMigrated1.rawValue, Storage.Key.maintenanceDiaryReset1.rawValue]
+    private var saved: [String: Any?] = [:]
+
+    override func setUp() {
+        super.setUp()
+        for key in keys { saved[key] = defaults.object(forKey: key) }
+        defaults.removeObject(forKey: "maintenanceRemindersOff")
+        defaults.removeObject(forKey: Storage.Key.maintenanceDiaryReset1.rawValue)
+    }
+
+    override func tearDown() {
+        for (key, value) in saved {
+            if let value { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }
+        }
+        super.tearDown()
+    }
+
+    func testUpdatedWithoutDiaryGetsRemindersOffOnce() {
+        defaults.set(true, forKey: Storage.Key.carLogMigrated1.rawValue)
+        defaults.set(false, forKey: "carLogEnabled")
+        XCTAssertFalse(AppSettings().maintenanceReminders)
+        let settings = AppSettings()
+        settings.maintenanceReminders = true
+        XCTAssertTrue(AppSettings().maintenanceReminders, "второй раз выбор не трогаем")
+    }
+
+    func testDiaryOnKeepsReminders() {
+        defaults.set(true, forKey: Storage.Key.carLogMigrated1.rawValue)
+        defaults.set(true, forKey: "carLogEnabled")
+        XCTAssertTrue(AppSettings().maintenanceReminders)
+    }
+
+    func testFreshInstallKeepsDefault() {
+        defaults.removeObject(forKey: Storage.Key.carLogMigrated1.rawValue)
+        defaults.set(false, forKey: "carLogEnabled")
+        XCTAssertTrue(AppSettings().maintenanceReminders)
+    }
+}

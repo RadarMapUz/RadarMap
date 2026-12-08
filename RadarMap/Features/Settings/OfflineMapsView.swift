@@ -71,23 +71,13 @@ struct OfflineMapsView: View {
         .navigationTitle("Офлайн-карты")
         .task { await service.refreshCatalog() }
         .confirmationDialog("Удалить все карты?", isPresented: $confirmsDeleteAll, titleVisibility: .visible) {
-            Button("Удалить все карты", role: .destructive) { deleteAll() }
+            Button("Удалить все карты", role: .destructive) { env.offlineMaps.deleteAll() }
             Button("Отмена", role: .cancel) {}
         } message: {
             Text("Карта без интернета станет серой; камеры предупреждают и без неё.")
         }
     }
 
-    private func deleteAll() {
-        let service = env.offlineMaps
-        for region in service.catalog?.regions ?? [] {
-            switch service.state(for: region) {
-            case .ready, .updateAvailable: service.delete(region)
-            case .downloading: service.cancel(region)
-            case .notDownloaded, .failed: break
-            }
-        }
-    }
 
     // MARK: - Строка области
 

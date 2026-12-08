@@ -117,10 +117,13 @@ struct EnergySettingsPage: View {
                 }
                 .tint(Theme.textPrimary)
                 .accessibilityHint(Text("Изменить тип машины"))
-                SettingsLinkRow(title: String(localized: "Обслуживание"),
-                                caption: MaintenanceText.summary(env.maintenance.states(),
-                                                                 hasOdometer: env.maintenance.odometerKm != nil),
-                                route: "maintenance")
+                // Ссылки — с назначением, не маршрутом: страницу открывают и
+                // из стека «Итогов», где строковых маршрутов нет.
+                NavigationLink { MaintenancePage() } label: {
+                    RowContent(title: String(localized: "Обслуживание"), titleWeight: .regular,
+                               caption: MaintenanceText.summary(env.maintenance.states(),
+                                                                hasOdometer: env.maintenance.odometerKm != nil))
+                }
             }
 
             FineCheckSection()
@@ -130,9 +133,11 @@ struct EnergySettingsPage: View {
                                isOn: $settings.carLog)
                 if settings.carLog {
                     let count = env.energyJournal.entries.count
-                    SettingsLinkRow(title: String(localized: "Журнал заправок"),
-                                    value: count > 0 ? String(format: String(localized: "%lld записей"), count) : nil,
-                                    route: "journal")
+                    NavigationLink { EnergyJournalPage() } label: {
+                        RowContent(title: String(localized: "Журнал заправок"), titleWeight: .regular,
+                                   value: count > 0 ? String(format: String(localized: "%lld записей"), count) : nil,
+                                   valueKind: .choice)
+                    }
                 }
             } header: {
                 FormHeader("Автодневник")

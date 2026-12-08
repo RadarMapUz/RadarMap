@@ -30,9 +30,10 @@ enum SettingsSearchIndex {
             (String(localized: "Допуск к лимиту, км/ч"), [String(localized: "скорость"), String(localized: "превышение")]),
             (String(localized: "Голос о превышении"), [voice, String(localized: "скорость")]),
             (String(localized: "Уведомления о камерах"), [notice, String(localized: "фон")]),
-            (String(localized: "Скрытые камеры"), []),
-            (String(localized: "Выключить звук"), [sound, voice]),
+            (String(localized: "Тихий"), [sound, voice, String(localized: "выключить")]),
         ])
+        all.append(SettingsSearchEntry(title: String(localized: "Скрытые камеры"), page: SettingsItem.alerts.title,
+                                       route: "hidden", keywords: [String(localized: "камера")]))
         all += page(.trip, [
             (String(localized: "Старт поездки"), [String(localized: "автостарт")]),
             (String(localized: "Моя машина"), ["Bluetooth", "CarPlay"]),
@@ -55,7 +56,7 @@ enum SettingsSearchIndex {
             (String(localized: "Следующая камера в панели"), []),
             (String(localized: "Кнопки масштаба"), [String(localized: "зум")]),
         ])
-        all += page(.offline, [(String(localized: "Скачать карту области"), [String(localized: "без интернета")])])
+        all += page(.offline, [(String(localized: "Удалить все карты"), [String(localized: "без интернета")])])
         all += page(.places, [
             (String(localized: "Дом"), []),
             (String(localized: "Работа"), []),
@@ -80,7 +81,7 @@ enum SettingsSearchIndex {
             (String(localized: "Запоминать, где машина"), [String(localized: "парковка")]),
         ])
         all += page(.history, [
-            (String(localized: "Хранить в iCloud"), ["iCloud"]),
+            (String(localized: "В iCloud"), ["iCloud", String(localized: "На iPhone")]),
             (String(localized: "Подробный трек"), [String(localized: "регистратор")]),
             (String(localized: "Сохранить копию в файл"), [String(localized: "перенос")]),
             (String(localized: "Восстановить из файла"), [String(localized: "перенос")]),
@@ -93,18 +94,21 @@ enum SettingsSearchIndex {
             (String(localized: "Помогать с пробками"), [String(localized: "пробки")]),
             (String(localized: "Не называть цель"), [String(localized: "экран блокировки")]),
         ])
-        all += page(.language, [(String(localized: "Язык приложения"), ["Oʻzbekcha", "Русский"])])
+        all += page(.language, [(String(localized: "Как в iPhone"), ["Oʻzbekcha", "Русский"])])
         all += page(.notifications, [
             (String(localized: "Итоги недели"), [notice]),
             (String(localized: "Обслуживание машины"), [notice]),
         ])
         all += page(.permissions, [(String(localized: "Геолокация"), [String(localized: "Всегда")])])
         all += page(.help, [])
-        all += page(.about, [
-            (String(localized: "База камер"), [String(localized: "обновления")]),
-            (String(localized: "Лицензии"), []),
-            (String(localized: "Источники данных"), []),
-        ])
+        all += page(.about, [(String(localized: "Версия"), [])])
+        let about = SettingsItem.about.title
+        all += [
+            SettingsSearchEntry(title: SettingsItem.database.title, page: about, route: SettingsItem.database.route,
+                                keywords: [String(localized: "Проверить обновления"), String(localized: "Скрытые камеры")]),
+            SettingsSearchEntry(title: SettingsItem.licenses.title, page: about, route: SettingsItem.licenses.route),
+            SettingsSearchEntry(title: SettingsItem.openData.title, page: about, route: SettingsItem.openData.route),
+        ]
         return all
     }
 }

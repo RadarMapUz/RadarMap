@@ -136,7 +136,8 @@ nonisolated enum EnergyJournal {
 
     static func spending(_ all: [JournalEntry], in interval: DateInterval) -> Spending {
         var result = Spending()
-        for entry in entries(all, in: interval) {
+        // Запись без суммы (стоимость поездок скрыта) — не трата в 0 сум.
+        for entry in entries(all, in: interval) where entry.amount > 0 {
             result.amount += entry.amount
             if entry.kind.isCharge { result.charges += 1 } else { result.fills += 1 }
             result.quantity[entry.kind.fuel, default: 0] += entry.quantity

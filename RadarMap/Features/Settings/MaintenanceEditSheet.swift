@@ -15,10 +15,13 @@ struct MaintenanceEditSheet: View {
     @Environment(\.dismiss) private var dismiss
     let kind: MaintenanceKind
     @State private var draft: MaintenanceRecord
+    /// С чем сравнивать черновик: несохранённое смахиванием не выбрасывается.
+    private let original: MaintenanceRecord
 
     init(kind: MaintenanceKind, record: MaintenanceRecord) {
         self.kind = kind
         _draft = State(initialValue: record)
+        original = record
     }
 
     var body: some View {
@@ -87,6 +90,7 @@ struct MaintenanceEditSheet: View {
                 }
             }
         }
+        .interactiveDismissDisabled(draft != original)
     }
 
     // MARK: - Работа по пробегу и времени

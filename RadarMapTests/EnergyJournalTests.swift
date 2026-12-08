@@ -87,8 +87,26 @@ final class EnergyJournalTests: XCTestCase {
         XCTAssertEqual(entry.amount, 0)
         XCTAssertNil(entry.unitPrice, "цена без суммы не выдумывается")
         let paid = JournalEntry(date: date(3), kind: .methane, quantity: 17, amount: 85_000)
-        let edited = try! XCTUnwrap(JournalForm(entry: paid).entry(id: paid.id, needsAmount: false))
-        XCTAssertEqual(edited.amount, 85_000)
+        var edit = JournalForm(entry: paid)
+        let same = try! XCTUnwrap(edit.entry(id: paid.id, needsAmount: false))
+        XCTAssertEqual(same.amount, 85_000, "правка без денег сумму не теряет")
+        edit.quantity = "20"
+        let more = try! XCTUnwrap(edit.entry(id: paid.id, needsAmount: false))
+        XCTAssertEqual(more.unitPrice, 5_000, "цена за единицу не меняется молча")
+        XCTAssertEqual(more.amount, 100_000)
+    }
+
+    /// Запись без суммы — не трата в 0 сум и не «0» в выгрузке.
+    func testZeroAmountIsNotSpending() {
+        let paid = JournalEntry(date: date(3), kind: .petrol, quantity: 30, amount: 375_000)
+        let unpaid = JournalEntry(date: date(4), kind: .petrol, quantity: 20, amount: 0)
+        let spent = EnergyJournal.spending([paid, unpaid],
+                                           in: DateInterval(start: date(0), end: date(10)))
+        XCTAssertEqual(spent.amount, 375_000)
+        XCTAssertEqual(spent.fills, 1)
+        let csv = TripExport.journalCSV([unpaid], timeZone: TimeZone(identifier: "Asia/Tashkent")!)
+        let row = csv.components(separatedBy: "\r\n")[1].components(separatedBy: ",")
+        XCTAssertEqual(row[4], "", "сумма не вписана — пустая ячейка")
     }
 
     func testFormRoundTripsEntry() {

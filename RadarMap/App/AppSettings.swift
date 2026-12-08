@@ -505,6 +505,12 @@ final class AppSettings {
     /// «Звук выключен до конца поездки» в «Камеры и звук».
     var isMutedUntilTripEnd: Bool { isMuted && muteEndsWithTrip }
 
+    /// Звук или голос поменяли руками (тумблер, профиль): отложенный возврат
+    /// снимается — выбор человека, как обещает TripMute.
+    func cancelPendingUnmute() {
+        muteEndsWithTrip = TripMute.next(pending: muteEndsWithTrip, isMuted: isMuted, on: .muteByHand).pending
+    }
+
     /// Звук выключен из окна оповещения и ждёт конца поездки. Только на этом
     /// телефоне: в iCloud не уходит — поездка у каждого телефона своя.
     private var muteEndsWithTrip: Bool {
@@ -1095,6 +1101,7 @@ final class AppSettings {
             recentPlaces = []
         }
         resetRetiredKnobsOnce()
+        silenceMaintenanceWithoutDiaryOnce()
     }
 
     // MARK: - Убранные ручки
@@ -1113,6 +1120,20 @@ final class AppSettings {
         carPlayNavigationMetadata = store.bool(forKey: Keys.navigationMetadata)
         Storage.set(true, for: .retiredKnobsReset1)
         Log.app.notice("убранные ручки сброшены к умолчанию")
+    }
+
+    /// Обслуживание с 08.12 видно и без автодневника, а «Напоминать» включено
+    /// по умолчанию: кто выключал «Машину и расходы», после обновления
+    /// получил бы «пора менять масло» без спроса. Один раз — выключить им.
+    /// Только у обновившихся: у новой установки перенос дневника ещё впереди
+    /// (`Storage.carLogMigrated1`), и напоминать ей пока не о чем.
+    private func silenceMaintenanceWithoutDiaryOnce() {
+        guard !Storage.bool(.maintenanceDiaryReset1) else { return }
+        if Storage.bool(.carLogMigrated1), !carLog, maintenanceReminders {
+            maintenanceReminders = false
+            Log.app.notice("напоминания об обслуживании выключены: дневник был выключен")
+        }
+        Storage.set(true, for: .maintenanceDiaryReset1)
     }
 
     // MARK: - Недавние места

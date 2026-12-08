@@ -48340,6 +48340,86 @@
           }
         }
       }
+    },
+    "Звук выключен до начала поездки": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Звук выключен до начала поездки"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ovoz safar boshlanguncha oʻchirilgan"
+          }
+        }
+      }
+    },
+    "Вернётся сам, когда поездка начнётся.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вернётся сам, когда поездка начнётся."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Safar boshlanganda oʻzi qaytadi."
+          }
+        }
+      }
+    },
+    "обезличенно, раз в сутки: счётчики, модель телефона и версия — без координат и маршрутов": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "обезличенно, раз в сутки: счётчики, модель телефона и версия — без координат и маршрутов"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "anonim, kuniga bir marta: hisoblagichlar, telefon modeli va versiya — koordinatalar va yoʻnalishlarsiz"
+          }
+        }
+      }
+    },
+    "Статистика раз в сутки: поездки, километры, оповещения, проезды камер, отметки, открытые экраны; модель телефона, версии iOS и приложения, доступ к геопозиции и номер устройства, который сам меняется раз в 30 дней. Без маршрутов, координат и времени событий.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Статистика раз в сутки: поездки, километры, оповещения, проезды камер, отметки, открытые экраны; модель телефона, версии iOS и приложения, доступ к геопозиции и номер устройства, который сам меняется раз в 30 дней. Без маршрутов, координат и времени событий."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kuniga bir marta statistika: safarlar, kilometrlar, ogohlantirishlar, kameralardan oʻtishlar, belgilar, ochilgan ekranlar; telefon modeli, iOS va ilova versiyalari, geolokatsiyaga ruxsat va 30 kunda bir marta oʻzi almashadigan qurilma raqami. Yoʻnalishlar, koordinatalar va voqealar vaqtisiz."
+          }
+        }
+      }
+    },
+    "выключить": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "выключить"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "oʻchirish"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -19,10 +19,14 @@ struct CamerasSoundPage: View {
         @Bindable var settings = env.settings
         Form {
             if settings.isMutedUntilTripEnd {
+                // Выключен вне поездки — вернётся на старте следующей.
+                let inTrip = env.location.isTripActive
                 Section {
                     RowContent(symbol: "speaker.slash.fill", tint: Theme.warning,
-                               title: String(localized: "Звук выключен до конца поездки"),
-                               caption: String(localized: "Вернётся сам, когда поездка закончится."))
+                               title: inTrip ? String(localized: "Звук выключен до конца поездки")
+                                             : String(localized: "Звук выключен до начала поездки"),
+                               caption: inTrip ? String(localized: "Вернётся сам, когда поездка закончится.")
+                                               : String(localized: "Вернётся сам, когда поездка начнётся."))
                     Button("Включить сейчас") { settings.setMuted(false) }
                 }
             }
@@ -31,6 +35,7 @@ struct CamerasSoundPage: View {
                 ForEach(AlertProfile.allCases) { profile in
                     SettingsChoiceRow(title: profile.title, caption: Self.caption(profile),
                                       selected: settings.alertProfile == profile) {
+                        settings.cancelPendingUnmute()
                         settings.alertProfile = profile
                     }
                 }
@@ -77,7 +82,12 @@ struct CamerasSoundPage: View {
 
             if settings.alertProfile == .custom {
                 Section {
-                    SettingsSegment("Голос о камерах", selection: $settings.voiceMode,
+                    SettingsSegment("Голос о камерах", selection: Binding(
+                        get: { settings.voiceMode },
+                        set: {
+                            settings.cancelPendingUnmute()
+                            settings.voiceMode = $0
+                        }),
                                     choices: VoiceMode.allCases, label: \.title)
                     SettingsSegment("Город или трасса", selection: $settings.alertMode,
                                     choices: AlertMode.allCases, label: \.title)
@@ -103,7 +113,12 @@ struct CamerasSoundPage: View {
                     }
                 }
                 .padding(.vertical, 4)
-                SettingsToggle("Сигнал у камер", caption: "бип и звук уведомления", isOn: $settings.soundEnabled)
+                SettingsToggle("Сигнал у камер", caption: "бип и звук уведомления", isOn: Binding(
+                    get: { settings.soundEnabled },
+                    set: {
+                        settings.cancelPendingUnmute()
+                        settings.soundEnabled = $0
+                    }))
                 SettingsToggle("Вибрация у камер", isOn: $settings.hapticsEnabled)
                 AlertSampleRow()
             } header: {

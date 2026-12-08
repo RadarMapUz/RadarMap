@@ -23,7 +23,7 @@ struct PermissionsSettingsPage: View {
         let locationOK = location.accessStep == .done
         let motionShown = MotionService.isAvailable
         let motionOK = env.motion.authorizationStatus == .authorized
-        let allOK = locationOK && location.hasFullAccuracy && notificationsOK && (!motionShown || motionOK)
+        let allOK = SettingsValues.permissionsOK(env)
         Form {
             Section {
                 row("location.fill", String(localized: "Геолокация"), locationValue, ok: locationOK,
@@ -60,7 +60,10 @@ struct PermissionsSettingsPage: View {
     /// Настройки iPhone (отказ в окне из приложения не отменить).
     private func fix() {
         let location = env.location
-        if location.authorizationStatus == .notDetermined
+        // Отказ в геолокации окном не исправить — сразу в Настройки iPhone.
+        if location.authorizationStatus == .denied || location.authorizationStatus == .restricted {
+            SettingsLinks.openSystemSettings()
+        } else if location.authorizationStatus == .notDetermined
             || (location.authorizationStatus == .authorizedWhenInUse && location.accessStep != .done) {
             location.takeAccessStep()
         } else if location.isAuthorized && !location.hasFullAccuracy {

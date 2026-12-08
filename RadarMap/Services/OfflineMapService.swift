@@ -243,10 +243,25 @@ final class OfflineMapService {
     }
 
     func delete(_ region: RegionCatalog.Region) {
-        cancel(region)
-        errors[region.id] = nil
-        guard let have = installed.removeValue(forKey: region.id) else { return }
-        offlineFilesCache[region.id] = nil
+        delete(id: region.id)
+    }
+
+    /// «Удалить все карты»: всё скачанное, качающееся и прерванное — по
+    /// установленному, а не по каталогу: области, которой нет в новом
+    /// каталоге, иначе было бы не удалить.
+    func deleteAll() {
+        for id in Set(installed.keys).union(progress.keys).union(errors.keys) {
+            delete(id: id)
+        }
+    }
+
+    private func delete(id: String) {
+        tasks[id]?.cancel()
+        tasks[id] = nil
+        progress[id] = nil
+        errors[id] = nil
+        guard let have = installed.removeValue(forKey: id) else { return }
+        offlineFilesCache[id] = nil
         for name in have.files.values {
             Self.remove(name)
         }

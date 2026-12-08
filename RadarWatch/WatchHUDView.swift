@@ -161,7 +161,7 @@ struct WatchHUDView: View {
         case .done(ok: false): return "xmark"
         case .pending, .cancelling: return "ellipsis"
         case .undoable: return "arrow.uturn.backward"
-        case .sending, nil: return "dot.radiowaves.left.and.right"
+        case .sending, nil: return "exclamationmark.triangle.fill"
         }
     }
 
@@ -174,7 +174,7 @@ struct WatchHUDView: View {
         // Тренога по умолчанию (02.11): одно касание — тренога, 8 с — «Отменить».
         case .undoable: Text("Отменить")
         case .cancelling: Text("Отменяем")
-        case .sending, nil: Text("Отметить")
+        case .sending, nil: Text("Радар!")
         }
     }
 

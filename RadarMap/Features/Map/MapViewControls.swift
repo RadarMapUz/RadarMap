@@ -81,16 +81,30 @@ struct MapZoomButtons: View {
     }
 }
 
-/// Звук одной кнопкой: голос и сигналы. Вибрация и экран тревоги остаются —
-/// камера не пропадает, она молчит; перечёркнутый динамик это и говорит.
+/// Круг звука (решение владельца 08.12): одно касание — «Без звука до конца
+/// поездки» (тот же TripMute, что кнопка в окне камеры) и плашка «Вернуть»
+/// внизу; звук выключен — круг янтарный, перечёркнутый, касание возвращает
+/// звук. Долгое нажатие — меню звука («Оповещения»). Вибрация и окно камеры
+/// остаются: камера не пропадает, она молчит.
 struct MapMuteButton: View {
     @Environment(AppEnvironment.self) private var env
+    let map: MapState
+    let onMenu: () -> Void
+    /// Долгое нажатие сработало — отпускание пальца не должно ещё и
+    /// переключить звук.
+    @State private var longPressed = false
 
     var body: some View {
         let muted = env.settings.isMuted
         Button {
-            env.settings.setMuted(!muted)
-            if !muted { env.alerts.hush() }   // тишина сразу, а не после фразы
+            if longPressed { longPressed = false; return }
+            if muted {
+                env.settings.setMuted(false)
+            } else {
+                env.settings.setMuted(true, untilTripEnd: true)
+                env.alerts.hush()   // тишина сразу, а не после фразы
+                withMotion(Motion.standard) { map.noteMutedByCircle() }
+            }
         } label: {
             Image(systemName: muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
                 .font(.dense(19, .semibold))
@@ -98,10 +112,29 @@ struct MapMuteButton: View {
                 // камера и штраф; выключенный звук — «внимание», не «опасность».
                 .foregroundStyle(muted ? Theme.warning : Theme.textPrimary)
                 .controlCircle()
+                .overlay {
+                    if muted { Circle().strokeBorder(Theme.warning, lineWidth: 2) }
+                }
         }
         .buttonStyle(PressableStyle())
         .tapTarget()
-        .accessibilityLabel((muted ? Text("Звук выключен") : Text("Звук включён")))
-        .accessibilityHint((muted ? Text("Включить голос и сигналы") : Text("Выключить голос и сигналы")))
+        .simultaneousGesture(LongPressGesture(minimumDuration: 0.45).onEnded { _ in
+            longPressed = true
+            onMenu()
+        })
+        // Палец отпустили — где угодно, хоть мимо кнопки: флаг долгого нажатия
+        // гаснет чуть позже действия кнопки, иначе следующее касание «без
+        // звука» у камеры проглатывалось бы.
+        .simultaneousGesture(DragGesture(minimumDistance: 0).onEnded { _ in
+            guard longPressed else { return }
+            Task {
+                await Task.pause(seconds: 0.15)
+                longPressed = false
+            }
+        })
+        .accessibilityLabel(muted ? Text("Звук выключен") : Text("Звук включён"))
+        .accessibilityHint(muted ? Text("Включить звук")
+                                 : Text(verbatim: TripMute.title(isTripActive: env.location.isTripActive)))
+        .accessibilityAction(named: Text("Меню звука")) { onMenu() }
     }
 }

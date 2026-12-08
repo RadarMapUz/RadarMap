@@ -75,9 +75,9 @@ struct AddCameraBar: View {
                 HStack(spacing: 12) {
                     SecondaryButton(title: "Отмена", touch: .cancel, action: onCancel)
                     // Отклик — по итогу сохранения или отметки (MapScreen.addPoint).
-                    PrimaryButton(title: kind == .tripod ? LocalizedStringKey("Отметить треногу")
+                    PrimaryButton(title: kind == .tripod ? LocalizedStringKey("Радар!")
                                                          : LocalizedStringKey("Сохранить камеру"),
-                                  systemImage: kind == .tripod ? "exclamationmark.triangle.fill" : "checkmark",
+                                  systemImage: kind == .tripod ? Icon.reportRadar : "checkmark",
                                   tint: Theme.accentFill,
                                   touch: .ownFeedback) {
                         onAdd(kind, kind.isOwnCamera ? name : "")

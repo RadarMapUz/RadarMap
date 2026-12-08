@@ -11,7 +11,7 @@ import XCTest
 @testable import RadarMap
 
 final class IconsTests: XCTestCase {
-    private let all = [Icon.reportRadar, Icon.hazard, Icon.ownCamera, Icon.cameras, Icon.myPlaces,
+    private let all = [Icon.reportRadar, Icon.ownCamera, Icon.cameras, Icon.myPlaces,
                        Icon.pointHere, Icon.pointGone, Icon.pointMisplaced, Icon.placesLayer, Icon.buildingsLayer,
                        Icon.noCameras, Icon.trafficLayer, Icon.sidewalksLayer, Icon.zoomButtons,
                        Icon.alertSignal, Icon.vibration, Icon.noGPSSignal, Icon.noLocationAccess]
@@ -92,11 +92,11 @@ final class IconsTests: XCTestCase {
         return symbols.compactMapValues { releases[$0]?["iOS"] }
     }
 
-    /// «Радар!» — значок передвижного радара, а не треугольник опасности:
-    /// то, что водитель отмечает, и то, что потом видит на карте, совпадают.
-    func testReportRadarMatchesTheMobileRadarMarker() {
-        XCTAssertEqual(Icon.reportRadar, CameraType.mobileRadar.symbolName)
-        XCTAssertNotEqual(Icon.reportRadar, Icon.hazard)
+    /// «Радар!» — треугольник на всех поверхностях (решение владельца 08.12):
+    /// Пункт управления рисовал его и раньше, телефон и часы — волны.
+    func testReportRadarIsTheTriangleEverywhere() {
+        XCTAssertEqual(Icon.reportRadar, "exclamationmark.triangle.fill")
+        XCTAssertEqual(Icon.hazard, Icon.reportRadar)
     }
 
     /// «На месте / нет» — не печать с галочкой: она уже значит «в лимите» и

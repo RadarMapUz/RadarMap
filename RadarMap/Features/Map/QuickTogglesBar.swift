@@ -20,6 +20,10 @@ struct QuickTogglesBar: View {
         VStack(spacing: 12) {
             MapPopoverHeader(title: "Оповещения", onClose: onClose)
 
+            // Первой строкой — то же «Без звука», что круг на карте и окно
+            // камеры (TripMute): одно имя и одно поведение на всём телефоне.
+            muteRow
+
             // «Звук» — сигнал у камеры (писк), голос — шкалой ниже. Колокол,
             // а не динамик: динамиками нарисована шкала голоса, и два
             // одинаковых динамика в одной карточке читались как одно и то же.
@@ -74,6 +78,22 @@ struct QuickTogglesBar: View {
         .mapPopoverCard(activity: Activity(sound: settings.soundEnabled, haptics: settings.hapticsEnabled,
                                            voice: settings.voiceMode),
                         onClose: onClose)
+    }
+
+    private var muteRow: some View {
+        let muted = env.settings.isMuted
+        return PillButton(title: muted ? String(localized: "Включить звук")
+                                       : TripMute.title(isTripActive: env.location.isTripActive),
+                          systemImage: muted ? "speaker.wave.2.fill" : "speaker.slash.fill",
+                          style: muted ? .accent : .quiet, fill: true) {
+            if muted {
+                env.settings.setMuted(false)
+            } else {
+                env.settings.setMuted(true, untilTripEnd: true)
+                env.alerts.hush()
+            }
+        }
+        .typeDensity(.dense)
     }
 
     /// То, что меняют касания внутри карточки: сменилось — отсчёт простоя заново.

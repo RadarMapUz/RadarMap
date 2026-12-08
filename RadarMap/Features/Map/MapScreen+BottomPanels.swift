@@ -97,9 +97,12 @@ extension MapScreen {
                 // прежних плашек. В поездке им становится сама панель поездки
                 // (вариант B, этап 45); кого показать — RoadPromptDriver.
                 RoadPromptStandalone(map: map, tripBarShown: promptsInTripBar, onLateShare: shareLate)
+                // Одна карточка снизу (26б): что из карточек вне очереди видно
+                // рядом с вопросом — MapBottomSlot.
+                let slot = bottomSlot
                 // Итог поездки — сразу после стопа, в момент, когда цифры
                 // интереснее всего (см. maybeShowTripEnd про условия показа).
-                if let record = tripEndRecord {
+                if slot.tripEnd, let record = tripEndRecord {
                     TripEndCard(
                         record: record,
                         onDetail: { chosen in
@@ -115,9 +118,12 @@ extension MapScreen {
                     // «Вы на месте» — НА МЕСТЕ панели поездки, а не поверх
                     // экрана: у карточки своя «Завершить поездку», и второй
                     // «стоп» рядом с ней означал бы вопрос, какой настоящий.
-                    ArrivalCardView(arrival: arrival, onDismiss: {
-                        withMotion(Motion.standard) { env.route.dismissArrival() }
-                    })
+                    // Вопрос на ходу старше — карточка ждёт под ним.
+                    if slot.arrival {
+                        ArrivalCardView(arrival: arrival, onDismiss: {
+                            withMotion(Motion.standard) { env.route.dismissArrival() }
+                        })
+                    }
                 } else if TripScreenLayout.showsTripBar(mode: mode, arrivalShown: arrivalShown) {
                     // Панель поездки — ниже, после всей цепочки: одна на все
                     // ветки (см. там). Здесь ветка лишь занимает её место,
@@ -153,8 +159,10 @@ extension MapScreen {
                     case .driving:
                         // Только старт: подсказка живёт до следующего фикса,
                         // и второе касание через toggle завершало бы поездку.
-                        DrivingHintChip {
-                            if !env.location.isTripActive { toggleTrip() }
+                        if slot.driving {
+                            DrivingHintChip {
+                                if !env.location.isTripActive { toggleTrip() }
+                            }
                         }
                     case .destinations:
                         // Куда поедем — чипами дока (IdleDock), синим — при
@@ -166,7 +174,8 @@ extension MapScreen {
                         // перекрыто?» (20 с), подсказки уступают ему место: на SE
                         // с крупным шрифтом вопрос, «Машина», «Домой» и бар вместе
                         // загоняли обязательные кнопки колонки под карточку.
-                        if map.roadPrompt == nil {
+                        // Машина и карта без интернета — после всех (26б, №11).
+                        if slot.extras {
                             ParkedCarChip(map: map)
                             OfflineOfferCard(ownMap: true)
                         }
@@ -229,8 +238,20 @@ extension MapScreen {
                              blocked: map.isAddingCamera
                                 || (!promptsInTripBar && (map.pressedPoint != nil || reportPoint != nil)),
                              yieldsCorridor: tripEndRecord != nil || arrivalShown,
-                             freesActionBar: mode.showsActionBar)
+                             freesActionBar: mode.showsActionBar,
+                             floor: MapBottomSlot.promptFloor(arrival: arrivalShown,
+                                                              tripEnd: tripEndRecord != nil,
+                                                              driving: bottomHint == .driving))
         }
+    }
+
+    /// Карточки вне очереди, видимые рядом с вопросом на экране (26б).
+    var bottomSlot: MapBottomSlot.Visible {
+        MapBottomSlot.visible(prompt: map.roadPrompt?.kind,
+                              arrival: arrivalShown,
+                              tripEnd: tripEndRecord != nil,
+                              driving: bottomHint == .driving,
+                              extrasWanted: bottomHint == .destinations)
     }
 
     /// Вопрос на ходу встаёт в панель поездки (она на экране) или своей
@@ -261,7 +282,9 @@ extension MapScreen {
             if mode.speedPlacement == .bottomLeading || env.location.isTripActive,
                !arrivalShown, !map.isAddingCamera {
                 HStack(spacing: 8) {
-                    if mode.speedPlacement == .bottomLeading {
+                    // Карточка камеры несёт скорость и знак сама (6б): одно
+                    // число в одном месте.
+                    if mode.speedPlacement == .bottomLeading, !alertPanelShown {
                         hudGestures(TripSpeedCluster())
                             .transition(.move(edge: .leading).combined(with: .opacity))
                     }
@@ -271,14 +294,20 @@ extension MapScreen {
                         .frame(maxWidth: .infinity)
                 }
             }
-            bottomPanels
-                // Рамка стопки — плитки «Ещё» встают над ней (этап 45).
-                .anchorPreference(key: MapPopoverAnchors.self, value: .bounds) { [.tripMenu: $0] }
-                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: {
-                    bottomPanelEdge = $0 - 8
-                    applySketchInsets()
-                    updateColumnSlots()
-                }
+            // Карточка камеры в навигации — над панелью поездки, а не поверх
+            // неё: «Радар!» и «Стоп» остаются под рукой (каркас 6б). В своей
+            // стопке без отступа: пустой гейт не оставляет зазора.
+            VStack(spacing: 0) {
+                approachAlert(.bottomStack)
+                bottomPanels
+                    // Рамка стопки — плитки «Ещё» встают над ней (этап 45).
+                    .anchorPreference(key: MapPopoverAnchors.self, value: .bounds) { [.tripMenu: $0] }
+                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: {
+                        bottomPanelEdge = $0 - 8
+                        applySketchInsets()
+                        updateColumnSlots()
+                    }
+            }
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 8)

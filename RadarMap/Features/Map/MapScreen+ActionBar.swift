@@ -42,33 +42,6 @@ extension MapScreen {
                  onStartTrip: tripStartsByItself ? { toggleTrip() } : nil)
     }
 
-    @ViewBuilder var permissionBanner: some View {
-        if let banner = bannerInfo {
-            // Та же форма, что у баннеров состояния (5.10); без крестика —
-            // без доступа приложение не делает главного.
-            StatusBanner(symbol: "exclamationmark.triangle.fill", tint: Theme.warning,
-                         title: banner.message,
-                         action: StatusBanner.Action(title: banner.button, perform: banner.action))
-        }
-    }
-
-    /// Встроенная база не читается — повтор не поможет (файл тот же), а сервер
-    /// отдаст ту же версию. Поэтому честно: что делать и «Скрыть» — карта,
-    /// маршруты и отметки водителей работают и без базы (аудит 07.12: заглушка
-    /// во весь экран без кнопок была тупиком).
-    @ViewBuilder var loadErrorOverlay: some View {
-        if let error = env.loadError, !loadErrorHidden {
-            EmptyState(symbol: "exclamationmark.triangle",
-                       title: String(localized: "Не удалось загрузить камеры"),
-                       message: error + " " + String(localized: "Карта, маршруты и отметки водителей работают."),
-                       actionTitle: "Скрыть",
-                       action: { withMotion { loadErrorHidden = true } },
-                       card: false)
-            .padding(16)
-            .background(Theme.background.opacity(0.94))
-        }
-    }
-
     // MARK: - Действия
 
     /// Отметка для всех, поставленная пальцем (прицел и «Радар здесь») — одно правило.
@@ -126,40 +99,47 @@ extension MapScreen {
         withMotion { map.isAddingCamera = false }
     }
 
-    var bannerInfo: (message: String, button: String, action: () -> Void)? {
+    /// Плашка доступа к геопозиции — №2 очереди сверху (MapTopQueue.access).
+    var accessNotice: MapNotice? {
         // Приблизительная — первой: без точной фиксы отбрасываются, и оповещений
         // нет ни при каком уровне доступа.
         if env.location.isAuthorized && !env.location.hasFullAccuracy {
-            return (String(localized: "Включите точную геолокацию, иначе оповещения не сработают."),
-                    String(localized: "Включить точную"), { env.location.requestPreciseLocation() })
+            return MapNotice(title: String(localized: "Включите точную геолокацию, иначе оповещения не сработают."),
+                             button: String(localized: "Включить точную"),
+                             action: { env.location.requestPreciseLocation() })
         }
         switch env.location.authorizationStatus {
         case .notDetermined:
-            return (String(localized: "Разрешите геолокацию — без неё не будет оповещений о камерах."),
-                    String(localized: "Разрешить"), { env.location.takeAccessStep() })
+            return MapNotice(title: String(localized: "Разрешите геолокацию — без неё не будет оповещений о камерах."),
+                             button: String(localized: "Разрешить"), action: { env.location.takeAccessStep() })
         case .denied, .restricted:
             if !env.location.locationServicesOn {
-                return (String(localized: "Службы геолокации выключены: Настройки → Конфиденциальность → Службы геолокации."),
-                        String(localized: "Настройки"), openSettings)
+                return MapNotice(title: String(localized: "Службы геолокации выключены: Настройки → Конфиденциальность → Службы геолокации."),
+                                 button: String(localized: "Настройки"), action: openSettings)
             }
-            return (String(localized: "Геолокация выключена. Включите «Всегда» для оповещений о камерах."),
-                    String(localized: "Настройки"), openSettings)
-        case .authorizedWhenInUse:
-            // Через потерю, а не выгоду (40D). «До поездки» — правда: поездка,
-            // начатая на экране, звучит и в фоне (S2), молчит свёрнутое или
-            // погашенное заранее.
-            // Кнопка — тот же шаг, что в онбординге: окно iOS, пока его ещё
-            // покажут, потом Настройки.
-            return (String(localized: "Свернёте или погасите экран до поездки — о камерах промолчу. Нужен доступ «Всегда»."),
-                    String(localized: "Включить"), { env.location.takeAccessStep() })
+            return MapNotice(title: String(localized: "Геолокация выключена. Включите «Всегда» для оповещений о камерах."),
+                             button: String(localized: "Настройки"), action: openSettings)
         default:
-            break
+            return nil
         }
-        if env.notifications.authorizationStatus == .denied {
-            return (String(localized: "Уведомления выключены — вы не услышите сигнал о камере."),
-                    String(localized: "Настройки"), openSettings)
-        }
-        return nil
+    }
+
+    /// Мягкая просьба «Всегда» — ниже сети и камер, с крестиком
+    /// (MapTopQueue.accessAlways). Через потерю, а не выгоду (40D). «До
+    /// поездки» — правда: поездка, начатая на экране, звучит и в фоне (S2),
+    /// молчит свёрнутое или погашенное заранее. Кнопка — тот же шаг, что в
+    /// онбординге.
+    var accessAlwaysNotice: MapNotice? {
+        guard accessNotice == nil, env.location.authorizationStatus == .authorizedWhenInUse else { return nil }
+        return MapNotice(title: String(localized: "Свернёте или погасите экран до поездки — о камерах промолчу. Нужен доступ «Всегда»."),
+                         button: String(localized: "Включить"), action: { env.location.takeAccessStep() })
+    }
+
+    /// Уведомления выключены — №7 очереди сверху (MapTopQueue.notifications).
+    var notificationsNotice: MapNotice? {
+        guard env.notifications.authorizationStatus == .denied else { return nil }
+        return MapNotice(title: String(localized: "Уведомления выключены — вы не услышите сигнал о камере."),
+                         button: String(localized: "Настройки"), action: openSettings)
     }
 
     func openSettings() {

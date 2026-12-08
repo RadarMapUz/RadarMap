@@ -19,35 +19,42 @@ extension MapScreen {
                                       showsTripEnd: tripEndRecord != nil)
     }
 
-    @ViewBuilder var approachOverlay: some View {
+    /// Окно камеры поверх экрана: весь экран и верхняя карточка.
+    var approachOverlay: some View { approachAlert(.overlay) }
+
+    /// Окно камеры в одном из двух мест (ApproachOverlayGate.Placement):
+    /// нижняя карточка навигации живёт в нижней стопке, над панелью поездки.
+    @ViewBuilder func approachAlert(_ placement: ApproachOverlayGate.Placement) -> some View {
         #if DEBUG
         // -hideCameraAlert: снимаем чистые кадры turn-by-turn (алерт камеры
         // полноэкранный и перекрывает баннер манёвра).
-        if ProcessInfo.processInfo.arguments.contains("-hideCameraAlert") {
+        let arguments = ProcessInfo.processInfo.arguments
+        if arguments.contains("-hideCameraAlert") {
             EmptyView()
-        } else if ProcessInfo.processInfo.arguments.contains("-demoAlert"),
+        } else if arguments.contains("-demoAlert"),
                   let camera = env.location.currentCoordinate.flatMap({ env.cameras.nearest(to: $0, limit: 1).first })
                     ?? env.cameras.cameras.first {
-            // Полноэкранное предупреждение на снимок — без поездки и движения.
-            // Раскладка — по тому же правилу, что живое окно: с `-demoRoute`
-            // это верхняя карточка над панелью маршрута (28.K).
-            ApproachAlertView(camera: camera, distance: 240, speedKmh: 67, relativeBearing: 12,
-                              alertRadius: 500,
-                              layout: ProcessInfo.processInfo.arguments.contains("-demoAlertCard")
-                                ? .bottomCard
-                                : .current(isTripActive: env.location.isTripActive,
-                                           hasRoute: env.route.isActive,
-                                           isBuildingRoute: env.route.isBuilding),
-                              onCardEdge: setAlertCardEdge,
-                              onTopCardEdge: setAlertTopEdge,
-                              onDismiss: {})
+            // Предупреждение на снимок — без поездки и движения. Раскладка —
+            // по тому же правилу, что живое окно: с `-demoRoute` это верхняя
+            // карточка над панелью маршрута (28.K).
+            let layout: ApproachAlertView.Layout = arguments.contains("-demoAlertCard")
+                ? .bottomCard
+                : .current(isTripActive: env.location.isTripActive, hasRoute: env.route.isActive,
+                           isBuildingRoute: env.route.isBuilding)
+            if ApproachOverlayGate.shows(layout, in: placement) {
+                ApproachAlertView(camera: camera, distance: 240, speedKmh: 67, relativeBearing: 12,
+                                  alertRadius: 500, layout: layout,
+                                  onCardEdge: setAlertCardEdge,
+                                  onTopCardEdge: setAlertTopEdge,
+                                  onDismiss: {})
+            }
         } else {
-            ApproachOverlayGate(dismissedID: $dismissedApproachID, onCardEdge: setAlertCardEdge,
-                                onTopCardEdge: setAlertTopEdge)
+            ApproachOverlayGate(dismissedID: $dismissedApproachID, placement: placement,
+                                onCardEdge: setAlertCardEdge, onTopCardEdge: setAlertTopEdge)
         }
         #else
-        ApproachOverlayGate(dismissedID: $dismissedApproachID, onCardEdge: setAlertCardEdge,
-                            onTopCardEdge: setAlertTopEdge)
+        ApproachOverlayGate(dismissedID: $dismissedApproachID, placement: placement,
+                            onCardEdge: setAlertCardEdge, onTopCardEdge: setAlertTopEdge)
         #endif
     }
 
@@ -64,6 +71,7 @@ extension MapScreen {
     /// над ней, а не под ней (ревью 19.10).
     func setAlertCardEdge(_ edge: CGFloat?) {
         guard edge != alertCardEdge else { return }
+        if alertCardEdge == nil, edge != nil { send(.alertCardShown) }
         alertCardEdge = edge
         noteAlertPanel()
         applySketchInsets()
@@ -111,15 +119,6 @@ extension MapScreen {
             if mode.speedPlacement == .bottomLeading {
                 TripCameraChip(isAlertPanelShown: alertPanelShown)
             }
-            // Почему приложение работает не в полную силу: объявление сервера,
-            // серая карта без сети, урезанная карта в жару, отсутствие лимитов.
-            // Выше всего, потому что человек должен узнать причину раньше, чем
-            // упрётся в неё сам и решит, что приложение сломалось.
-            MapStatusBanner(modernMap: true)
-            // Доступ к геопозиции — сразу под объявлениями сервера, а не внизу
-            // поверх карты: это причина, по которой приложение не предупреждает
-            // в фоне, и место ей рядом с остальными «почему не в полную силу».
-            permissionBanner
             // Тап по HUD — быстрые тумблеры оповещений (долгий тап — тоже).
             // HUD сверху всегда компактный: в покое главное «куда поедем», а в
             // поездке без маршрута полноразмерная карточка занимала пятую часть
@@ -144,21 +143,27 @@ extension MapScreen {
                         }
                     }
                 }
-                // «Сегодня гололёд» — раз в день, после «Понятно» остаётся чип.
-                if env.weatherToday.isEnabled, env.weatherToday.card != nil {
-                    WeatherTodayCard()
-                }
             }
-            // Разовые подсказки по жестам и экономии — по одной, не простынёй.
-            if let hint = activeHint {
-                HintChip(text: hint.text)
-            }
-            // «Мама увидит, что вы едете домой» — раз в день (22.1).
+            // ОДНА плашка сверху (очередь MapTopQueue, каркас 26а): обновление,
+            // доступ, сеть, сервер карты, камеры, объявление, уведомления,
+            // гололёд, перегрев, батарея, лимиты, подсказки — по старшинству,
+            // остальные ждут. Под прибором (без маршрута) или под манёвром и
+            // чипом камеры: прибор и манёвр — на постоянных местах.
+            MapStatusBanner(modernMap: true,
+                            access: accessNotice,
+                            accessAlways: accessAlwaysNotice,
+                            notifications: notificationsNotice,
+                            camerasError: loadErrorHidden ? nil : env.loadError,
+                            onHideCamerasError: { withMotion { loadErrorHidden = true } },
+                            weatherAllowed: mode.speedPlacement == .top && !Self.screenshotHidesIdleHUD,
+                            hint: activeHint?.text
+                                ?? (showBatterySaverHint
+                                    ? String(localized: "Батарея садится — погасите экран, о камерах скажу голосом")
+                                    : nil),
+                            onHintShown: hintDidAppear)
+            // «Мама увидит, что вы едете домой» — раз в день (22.1). Вне
+            // очереди: человек должен знать, что за ним следят.
             FamilyNoticeChip()
-            if showBatterySaverHint {
-                HintChip(text: String(localized: "Батарея садится — погасите экран, о камерах скажу голосом"),
-                         tint: Theme.success)
-            }
             // «Я в такси»: приложение молчит осознанно — человек должен видеть,
             // почему нет оповещений, и уметь передумать одним тапом.
             if env.location.isPassengerSession {

@@ -45,7 +45,8 @@ struct RoadPromptModel {
         /// VoiceOver — целиком («Да, ещё перекрыто»): голое «Да» пустое слово,
         /// когда фокус дошёл до кнопки отдельно от вопроса.
         var spoken: String? = nil
-        /// Эту кнопку «нажмёт» молчание — отсчёт заливкой внутри неё.
+        /// Эту кнопку «нажмёт» молчание. С 08.12 не рисуется (срок — строкой
+        /// под ответами), но остаётся описанием поведения у владельцев вопроса.
         var pressedBySilence = false
         /// Узкая кнопка-значок (44 pt) — «✕» рядом с плитками типов.
         var narrow = false
@@ -56,7 +57,7 @@ struct RoadPromptModel {
     struct Timer: Equatable {
         let deadline: Date
         let total: TimeInterval
-        /// Полоса — жёлтым у ответа на своё «Отметить», синим у остальных.
+        /// Ответ на своё «Радар!» (срок ведёт ReportFlow).
         var ownTouch = false
     }
 
@@ -88,20 +89,18 @@ struct RoadPromptCard<Trailing: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             header
-            silenceLine
             HStack(alignment: .bottom, spacing: 8) {
                 ForEach(model.actions) { action in
                     button(action)
                 }
                 trailing
             }
+            // Срок — одним местом, под ответами (каркас 7): ни полосы по низу,
+            // ни заливки в кнопке. Заливка в «Уже нет» читалась «нажмётся само»,
+            // а молчание там ничего не шлёт.
+            silenceLine
         }
-        .padding(.horizontal, 12)
-        .padding(.top, 12)
-        .padding(.bottom, model.timer != nil && !hasSilentButton ? 14 : 12)
-        .overlay(alignment: .bottom) {
-            if let timer = model.timer, !hasSilentButton { bar(timer) }
-        }
+        .padding(12)
         .accessibilityElement(children: .contain)
         .onAppear {
             // Вопрос встаёт сам, без касания: VoiceOver о нём не узнал бы, пока
@@ -109,8 +108,6 @@ struct RoadPromptCard<Trailing: View>: View {
             AccessibilityNotification.Announcement(model.question).post()
         }
     }
-
-    private var hasSilentButton: Bool { model.actions.contains { $0.pressedBySilence } }
 
     // MARK: - Шапка
 
@@ -166,28 +163,27 @@ struct RoadPromptCard<Trailing: View>: View {
         }
     }
 
-    /// «14 с · промолчите — ничего не отправлю»: секунды — пока есть срок.
+    /// «Промолчите — ничего не отправлю · ещё 14 с»: секунды — пока есть срок.
     private var silenceLine: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 5) {
-            Image(systemName: "clock")
-                .font(.dense(12, .semibold))
-                .foregroundStyle(Theme.textTertiary)
-                .accessibilityHidden(true)
-            Group {
-                if let timer = model.timer {
-                    TimelineView(.periodic(from: .now, by: 1)) { context in
-                        let left = Int(max(0, timer.deadline.timeIntervalSince(context.date)).rounded(.up))
-                        Text(verbatim: String(format: String(localized: "%@ сек"), "\(left)") + " · " + model.silence)
-                    }
-                } else {
-                    Text(verbatim: model.silence)
+        Group {
+            if let timer = model.timer {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    let left = Int(max(0, timer.deadline.timeIntervalSince(context.date)).rounded(.up))
+                    Text(verbatim: silence + " · " + String(format: String(localized: "ещё %@ с"), "\(left)"))
                 }
+            } else {
+                Text(verbatim: silence)
             }
-            .font(.dense(12, .medium).monospacedDigit())
-            .foregroundStyle(Theme.textSecondary)
-            .lineLimit(2)
-            .fixedSize(horizontal: false, vertical: true)
         }
+        .font(.dense(12, .medium).monospacedDigit())
+        .foregroundStyle(Theme.textTertiary)
+        .lineLimit(2)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// Строка молчания с прописной: служебная строка, а не продолжение фразы.
+    private var silence: String {
+        model.silence.prefix(1).uppercased() + model.silence.dropFirst()
     }
 
     // MARK: - Кнопки
@@ -202,16 +198,7 @@ struct RoadPromptCard<Trailing: View>: View {
                 .frame(width: action.narrow ? Theme.controlSize : nil)
                 .frame(minHeight: model.tiles ? 72 : Self.buttonHeight)
                 .padding(.horizontal, action.narrow ? 0 : (model.tiles ? 3 : 6))
-                .background {
-                    ZStack(alignment: .leading) {
-                        shape.fill(agree ? Theme.accentFill : Theme.quietFill)
-                        if action.pressedBySilence, let timer = model.timer {
-                            SilenceFill(timer: timer, tint: agree ? Theme.onAccentFill.opacity(0.24)
-                                                                  : Theme.accent.opacity(0.18))
-                                .clipShape(shape)
-                        }
-                    }
-                }
+                .background(agree ? Theme.accentFill : Theme.quietFill, in: shape)
                 .overlay(shape.strokeBorder(agree ? Color.clear : Theme.stroke, lineWidth: 1))
                 .contentShape(shape)
         }
@@ -252,7 +239,7 @@ struct RoadPromptCard<Trailing: View>: View {
     }
 
     private func title(_ action: RoadPromptModel.Action, ink: Color, lines: Int,
-                       size: CGFloat = 16) -> some View {
+                       size: CGFloat = 15) -> some View {
         Text(verbatim: action.title)
             .font(.dense(size, .bold))
             .foregroundStyle(ink)
@@ -260,52 +247,11 @@ struct RoadPromptCard<Trailing: View>: View {
             .lineLimit(lines)
             .minimumScaleFactor(0.7)
     }
-
-    /// Полоса по низу — сколько срока осталось. Раз в 0,25 с: секунды
-    /// вопроса, одна полоса, не тик GPS.
-    private func bar(_ timer: RoadPromptModel.Timer) -> some View {
-        TimelineView(.periodic(from: .now, by: 0.25)) { context in
-            let share = timer.total > 0
-                ? max(0, min(1, timer.deadline.timeIntervalSince(context.date) / timer.total)) : 0
-            GeometryReader { proxy in
-                Capsule()
-                    .fill(timer.ownTouch ? Theme.action : Theme.accent)
-                    .frame(width: proxy.size.width * share, height: 4)
-                    .frame(maxHeight: .infinity, alignment: .bottom)
-            }
-        }
-        .frame(height: 4)
-        .padding(.horizontal, 14)
-        .padding(.bottom, 6)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
 }
 
 extension RoadPromptCard where Trailing == EmptyView {
     init(model: RoadPromptModel, eta: String? = nil) {
         self.init(model: model, eta: eta) { EmptyView() }
-    }
-}
-
-/// Заливка кнопки, которую нажмёт молчание: растёт к полной, когда срок
-/// кончится — «нажата».
-private struct SilenceFill: View {
-    let timer: RoadPromptModel.Timer
-    let tint: Color
-
-    var body: some View {
-        TimelineView(.periodic(from: .now, by: 0.25)) { context in
-            let left = max(0, timer.deadline.timeIntervalSince(context.date))
-            let share = timer.total > 0 ? 1 - min(1, left / timer.total) : 1
-            GeometryReader { proxy in
-                Rectangle()
-                    .fill(tint)
-                    .frame(width: proxy.size.width * share)
-            }
-        }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
     }
 }
 

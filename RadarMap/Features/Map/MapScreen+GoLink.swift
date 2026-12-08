@@ -48,6 +48,7 @@ extension MapScreen {
         showsWhatsNew = false
         tripEndDetail = nil
         showFines = false
+        map.showCameraNews = false
     }
 
     private func routeToSaved(_ place: TripLink.GoPlace) {

@@ -16,11 +16,13 @@
 import Foundation
 
 nonisolated enum Icon {
-    /// Отметить передвижной радар («Радар!», меню, карточки) — тот же
-    /// значок, что у маркера передвижного радара на карте.
-    static let reportRadar = "dot.radiowaves.left.and.right"
-    /// Опасность, предупреждение, ДТП — только они.
-    static let hazard = "exclamationmark.triangle.fill"
+    /// «Радар!» — отметка контроля на телефоне, в машине, на часах, в Live
+    /// Activity и Пункте управления (решение владельца 08.12): один значок
+    /// везде. Волны передвижного радара читались как AirPlay.
+    static let reportRadar = "exclamationmark.triangle.fill"
+    /// Опасность, предупреждение, ДТП — тот же треугольник: «Радар!» и есть
+    /// «опасность впереди», отдельного символа у неё нет.
+    static let hazard = reportRadar
     /// Своя камера: добавить, своя на карте.
     static let ownCamera = "plus.viewfinder"
     /// Камеры как счётчик («камер на маршруте», «проездов камер»).

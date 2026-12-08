@@ -53,10 +53,18 @@ final class MapPopoverTests: XCTestCase {
         XCTAssertEqual(MapPopover.next(.quickToggles, on: .cameraAlert), .quickToggles)
     }
 
+    /// Нижняя карточка камеры лежит под слоем меню — любое меню уходит, чтобы
+    /// первое касание «Скрыть до следующей» не съела его ловушка.
+    func testBottomAlertCardClosesEveryMenu() {
+        XCTAssertNil(MapPopover.next(.quickToggles, on: .alertCardShown))
+        XCTAssertNil(MapPopover.next(.tripMenu, on: .alertCardShown))
+    }
+
     /// Ни одно событие, кроме кнопки карточки, не открывает меню само.
     func testOnlyTheCardButtonOpensACard() {
         let events: [MapPopover.Event] = [.outsideTouch, .sheetOpened, .tripStateChanged, .background,
-                                          .cameraAlert, .promptShown, .dismissed(.tripMenu), .dismissed(.quickToggles)]
+                                          .cameraAlert, .alertCardShown, .promptShown, .dismissed(.tripMenu),
+                                          .dismissed(.quickToggles)]
         for event in events {
             XCTAssertNil(MapPopover.next(nil, on: event))
         }

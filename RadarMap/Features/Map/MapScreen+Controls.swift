@@ -53,7 +53,7 @@ extension MapScreen {
             MapCompassButton(map: map)
         }
         if extras.contains(.trafficScore) { trafficScoreChip }
-        MapMuteButton()
+        MapMuteButton(map: map, onMenu: toggleQuickToggles)
     }
 
     /// «…» поездки — на месте «Слоёв»: плитки «Ещё» над нижними панелями
@@ -111,7 +111,7 @@ extension MapScreen {
             MapZoomButtons(map: map)
                 .transition(.scale.combined(with: .opacity))
         }
-        MapMuteButton()
+        MapMuteButton(map: map, onMenu: toggleQuickToggles)
         // Жёлтой кнопки «Радар здесь» здесь БОЛЬШЕ НЕТ: в поездке их было
         // две с разным поведением, осталась та, что в панели поездки
         // (отправка одним тапом с последующим уточнением).

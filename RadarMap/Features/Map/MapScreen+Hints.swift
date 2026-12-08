@@ -50,17 +50,33 @@ extension MapScreen {
             // Не за рулём: подсказка ведёт в настройки.
             offersCarOnly: env.offersCarOnlyMode && !env.location.isTripActive
                 && !env.isCarPlayConnected) else { return }
-        hintConsumedThisLaunch = true
-        switch hint {
-        case .toggles:   Storage.set(true, for: .hintTogglesShown)
-        case .radar:     Storage.set(true, for: .hintRadarShown)
-        case .smartSilence: Storage.set(true, for: .hintSilenceShown)
-        case .carOnlyOffer: Storage.set(true, for: .hintCarOnlyShown)
-        }
+        // Только назначить: подсказка последняя в очереди сверху (MapTopQueue)
+        // и может ждать старших. Показанной её считает hintDidAppear — иначе
+        // она сгорала бы невидимой под баннером доступа или сети.
         withMotion(Motion.standard) { activeHint = hint }
+    }
+
+    /// Подсказка (разовая или «Батарея садится») встала на экран: только
+    /// теперь она показана — флаг в Storage и семь секунд до ухода.
+    func hintDidAppear() {
+        guard !hintTimerArmed else { return }
+        hintTimerArmed = true
+        let shown = activeHint
+        if let hint = shown {
+            hintConsumedThisLaunch = true
+            switch hint {
+            case .toggles:      Storage.set(true, for: .hintTogglesShown)
+            case .radar:        Storage.set(true, for: .hintRadarShown)
+            case .smartSilence: Storage.set(true, for: .hintSilenceShown)
+            case .carOnlyOffer: Storage.set(true, for: .hintCarOnlyShown)
+            }
+        }
         Task {
-            await Task.pause(seconds: 7)
-            withMotion(.easeOut(duration: 0.3)) { activeHint = nil }
+            await Task.pause(seconds: shown == nil ? 8 : 7)
+            withMotion(.easeOut(duration: 0.3)) {
+                if shown != nil { activeHint = nil } else { showBatterySaverHint = false }
+            }
+            hintTimerArmed = false
         }
     }
 
@@ -75,10 +91,7 @@ extension MapScreen {
         guard [.authorizedAlways, .authorizedWhenInUse].contains(env.location.authorizationStatus) else { return }
         let battery = BatteryProbe.snapshot()
         guard let percent = battery.percent, percent < 30, !battery.isCharging else { return }
+        // Срок — с момента, когда совет встал на экран (hintDidAppear).
         withMotion(Motion.standard) { showBatterySaverHint = true }
-        Task {
-            await Task.pause(seconds: 8)
-            withMotion(.easeOut(duration: 0.3)) { showBatterySaverHint = false }
-        }
     }
 }

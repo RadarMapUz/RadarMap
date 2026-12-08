@@ -501,10 +501,6 @@ final class AppSettings {
             voiceMode = store.string(forKey: Keys.voiceBeforeMute).flatMap(VoiceMode.init(rawValue:)) ?? .smart
         }
     }
-    /// Звук выключен до конца поездки и сам вернётся на финише — плашка
-    /// «Звук выключен до конца поездки» в «Камеры и звук».
-    var isMutedUntilTripEnd: Bool { isMuted && muteEndsWithTrip }
-
     /// Звук или голос поменяли руками (тумблер, профиль): отложенный возврат
     /// снимается — выбор человека, как обещает TripMute.
     func cancelPendingUnmute() {
@@ -517,6 +513,10 @@ final class AppSettings {
         get { store.bool(forKey: Keys.muteEndsWithTrip) }
         set { store.set(newValue, forKey: Keys.muteEndsWithTrip) }
     }
+
+    /// Звук выключен «до конца поездки» (окно камеры, круг звука) и вернётся
+    /// сам — плашка «Вернуть» на карте и строка в настройках звука.
+    var isMutedUntilTripEnd: Bool { isMuted && muteEndsWithTrip }
 
     /// Поездка началась или кончилась: вернуть звук, выключенный «до конца
     /// поездки». true — звук вернули.

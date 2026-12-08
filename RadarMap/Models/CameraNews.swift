@@ -134,6 +134,19 @@ nonisolated enum CameraNews {
         return Update(known: ids, found: found)
     }
 
+    /// Камеры с подписью «новая» на карте: найдены не раньше `days` дней назад.
+    static func mapLabeled(_ items: [Item], now: Date, days: Int = AppConfig.cameraNewsMapDays) -> Set<Int> {
+        let since = now.addingTimeInterval(-Double(days) * 86_400)
+        return Set(items.filter { $0.found >= since }.map(\.id))
+    }
+
+    /// Новости для плашки над картой: пришедшие после последнего касания
+    /// плашки («Показать» или «Не сейчас»). Новая пачка — плашка снова.
+    static func plaque(_ items: [Item], seenUpTo: Date?) -> [Item] {
+        guard let seenUpTo else { return items }
+        return items.filter { $0.found > seenUpTo }
+    }
+
     /// Новости к показу: моложе `days` и камера ещё есть в базе.
     static func visible(_ items: [Item], existing: Set<Int>, now: Date,
                         days: Int = AppConfig.cameraNewsShowDays) -> [Item] {

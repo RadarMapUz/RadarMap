@@ -19,11 +19,49 @@ final class RoadPromptPolicyTests: XCTestCase {
         Policy.decide(candidates, covered: covered, standing: standing, minReturn: 5)
     }
 
-    /// Порядок из таблицы дизайнера: своё касание > объезд > вопрос о
-    /// проезде > погода > «опаздываю» > «карта по пути».
+    /// Порядок из таблицы дизайнера (26б): своё касание > «без звука» >
+    /// объезд > вопрос о проезде > погода > «опаздываю» > «карта по пути» >
+    /// новые камеры.
     func testOrderMatchesTheTable() {
         XCTAssertEqual(Policy.Kind.allCases.sorted(by: >),
-                       [.ownTouch, .detour, .passQuestion, .roadWeather, .late, .corridor])
+                       [.ownTouch, .muteNotice, .detour, .passQuestion, .roadWeather, .late, .corridor,
+                        .newCameras])
+    }
+
+    /// «Без звука · Вернуть» вытесняет чужой вопрос, но не «Радар!».
+    func testMuteNoticeSitsBetweenOwnTouchAndDetour() {
+        let mute = Candidate(kind: .muteNotice, id: "m", remaining: 6)
+        XCTAssertEqual(decide([mute, Candidate(kind: .detour, id: "d", remaining: 20)]).shown?.id, "m")
+        XCTAssertEqual(decide([mute, Candidate(kind: .ownTouch, id: "o")]).shown?.id, "o")
+    }
+
+    /// Вытесненная камерой плашка звука возвращается только с остатком ≥ 5 с —
+    /// иначе снимается: звук и так виден янтарным кругом.
+    func testMuteNoticeComesBackOnlyWithTimeLeft() {
+        XCTAssertEqual(decide([Candidate(kind: .muteNotice, id: "m", remaining: 5, preempted: true)]).shown?.id, "m")
+        let gone = decide([Candidate(kind: .muteNotice, id: "m", remaining: 3, preempted: true)])
+        XCTAssertNil(gone.shown)
+        XCTAssertEqual(gone.expired, ["m"])
+    }
+
+    /// Новые камеры — ниже всех и ждут сколько угодно: вытесненные возвращаются.
+    func testNewCamerasAreLowestAndAlwaysComeBack() {
+        let news = Candidate(kind: .newCameras, id: "n", preempted: true)
+        XCTAssertEqual(decide([news]).shown?.id, "n")
+        XCTAssertEqual(decide([news, Candidate(kind: .corridor, id: "c")]).shown?.id, "c")
+    }
+
+    /// Нижний слот занят старшей карточкой (прибытие, итог поездки): младшие
+    /// вопросы ждут и не снимаются, старшие встают.
+    func testFloorMakesYoungerQuestionsWait() {
+        let late = Candidate(kind: .late, id: "l", remaining: 30)
+        let news = Candidate(kind: .newCameras, id: "n")
+        let weather = Candidate(kind: .roadWeather, id: "w", remaining: 15)
+        let blocked = Policy.decide([late, news], covered: false, standing: true, floor: .roadWeather, minReturn: 5)
+        XCTAssertNil(blocked.shown)
+        XCTAssertEqual(blocked.expired, [])
+        XCTAssertEqual(Policy.decide([late, weather], covered: false, standing: true, floor: .roadWeather,
+                                     minReturn: 5).shown?.id, "w")
     }
 
     /// Никогда две сразу: из всех ждущих показан один, старший.

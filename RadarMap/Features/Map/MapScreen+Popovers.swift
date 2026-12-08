@@ -39,6 +39,7 @@ extension MapScreen {
         map.selectedCamera != nil || map.showNearbySheet || map.showSearch || map.showSettings || showLayers
             || map.showStats || showRouteCameras || showAlongRoute || showLongTrip || showMyPlaces || showsWhatsNew
             || showFines || tripEndDetail != nil || etaSharePayload != nil || lateSharePayload != nil
+            || map.showCameraNews
     }
 
     /// Слой меню: ловушка касаний и открытое меню на месте своей кнопки.

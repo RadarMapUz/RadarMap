@@ -106,14 +106,18 @@ final class RemoteConfigService {
 
     /// Плашка для пользователя: объявление сервера или просьба обновиться.
     /// Просьба обновиться важнее объявления — она про неработающую сборку.
-    var banner: RemoteConfig.Message? {
+    var banner: RemoteConfig.Message? { updateBanner ?? current.activeMessage() }
+
+    /// Просьба обновиться — первая в очереди плашек сверху (MapTopQueue.update).
+    var updateBanner: RemoteConfig.Message? {
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
-        if current.requiresUpdate(currentVersion: version) {
-            return current.activeMessage() ?? RemoteConfig.Message(
-                title: String(localized: "Доступна новая версия"),
-                body: String(localized: "Эта версия больше не поддерживается — обновите приложение в App Store."),
-                until: nil)
-        }
-        return current.activeMessage()
+        guard current.requiresUpdate(currentVersion: version) else { return nil }
+        return current.activeMessage() ?? RemoteConfig.Message(
+            title: String(localized: "Доступна новая версия"),
+            body: String(localized: "Эта версия больше не поддерживается — обновите приложение в App Store."),
+            until: nil)
     }
+
+    /// Объявление сервера без просьбы обновиться (MapTopQueue.announcement).
+    var announcement: RemoteConfig.Message? { updateBanner == nil ? current.activeMessage() : nil }
 }

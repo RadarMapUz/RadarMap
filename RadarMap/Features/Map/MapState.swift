@@ -69,6 +69,16 @@ final class MapState {
     /// (RoadPromptDriver). Вне наблюдения: пишутся в обработчиках, вью их не ждут.
     @ObservationIgnored var promptClocks: [String: RoadPromptClock] = [:]
     @ObservationIgnored var promptFrozenRemaining: [String: TimeInterval] = [:]
+    /// Плашка «Без звука до конца поездки · Вернуть» после касания круга
+    /// звука: номер касания (новое касание — новая плашка); nil — нет.
+    var muteNoticeSerial: Int?
+    /// Лист «Новые камеры на ваших дорогах» с плашки над картой (08.12).
+    var showCameraNews = false
+
+    /// Круг звука выключил звук — встаёт плашка «Вернуть».
+    func noteMutedByCircle() {
+        muteNoticeSerial = (muteNoticeSerial ?? 0) + 1
+    }
 
     /// Записать просвет, только если он заметно сменился: читатели будятся
     /// на каждую запись, а кромки дрожат на долю пункта.

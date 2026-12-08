@@ -51,6 +51,10 @@ nonisolated enum MapPopover: Hashable, CaseIterable {
         /// предупреждению. Меню сверху («Оповещения») камере не
         /// мешают: звук выключают как раз у камеры.
         case cameraAlert
+        /// Встала нижняя карточка камеры (навигация, 6б): она живёт в нижней
+        /// стопке, под слоем меню, и ловушка касаний меню забрала бы первое
+        /// «Скрыть» или «Без звука» — закрывается любое меню.
+        case alertCardShown
         /// Встал вопрос на ходу (RoadPromptPolicy): любое меню закрывается —
         /// иначе его ловушка касаний во весь экран забрала бы первое «Да».
         case promptShown
@@ -65,7 +69,7 @@ nonisolated enum MapPopover: Hashable, CaseIterable {
             return current == card ? nil : card
         case .dismissed(let card):
             return current == card ? nil : current
-        case .outsideTouch, .sheetOpened, .tripStateChanged, .background, .promptShown:
+        case .outsideTouch, .sheetOpened, .tripStateChanged, .background, .promptShown, .alertCardShown:
             return nil
         case .cameraAlert:
             return current == .tripMenu ? nil : current

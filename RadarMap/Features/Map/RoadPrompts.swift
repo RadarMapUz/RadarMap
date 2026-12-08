@@ -42,6 +42,7 @@ enum RoadPromptSources {
         switch kind {
         case .passQuestion: return passTotal(voiceOver: voiceOver)
         case .late:         return AppConfig.commuteLatePromptSeconds
+        case .muteNotice:   return AppConfig.muteNoticeSeconds
         default:            return nil
         }
     }
@@ -72,6 +73,21 @@ enum RoadPromptSources {
                                     preempted: preempted(id)))
         case .idle:
             break
+        }
+
+        // «Без звука · Вернуть»: пока звук выключен и плашку не сняли. Срок —
+        // экранный (6 с), под камерой стоит.
+        if let serial = map.muteNoticeSerial, env.settings.isMutedUntilTripEnd {
+            let id = "mute-\(serial)"
+            let remaining = clock(id).remaining(total: AppConfig.muteNoticeSeconds, at: now)
+            result.append(Candidate(kind: .muteNotice, id: id, remaining: remaining, preempted: preempted(id)))
+        }
+
+        // «Новые камеры на ваших дорогах: N» — только в покое (без поездки и
+        // маршрута), ждёт сколько угодно; уходит касанием «Показать» или
+        // «Не сейчас» (RoadMemoryService.markPlaqueSeen).
+        if freesActionBar, !env.location.isTripActive, let key = env.roadMemory.plaqueKey {
+            result.append(Candidate(kind: .newCameras, id: "news-\(key)"))
         }
 
         // Объезд: срок ведёт RouteService; снятый с экрана держит свой остаток здесь.
@@ -167,6 +183,9 @@ struct RoadPromptDriver: View {
     var blocked: Bool
     var yieldsCorridor: Bool
     var freesActionBar: Bool
+    /// Нижний слот занят прибытием, итогом поездки или «Похоже, вы едете»:
+    /// вопросы младше ждут (MapBottomSlot.promptFloor).
+    var floor: RoadPromptPolicy.Kind? = nil
 
     private struct Ref: Equatable {
         let kind: RoadPromptPolicy.Kind
@@ -200,7 +219,8 @@ struct RoadPromptDriver: View {
         let outcome = RoadPromptPolicy.decide(
             candidates,
             covered: covered,
-            standing: speed < AppConfig.commuteLatePromptMaxKmh)
+            standing: speed < AppConfig.commuteLatePromptMaxKmh,
+            floor: floor)
         let kinds = Dictionary(candidates.map { ($0.id, $0.kind) }, uniquingKeysWith: { a, _ in a })
         let decision = Decision(
             shown: outcome.shown.map { RoadPromptShown(kind: $0.kind, id: $0.id) },
@@ -241,6 +261,10 @@ struct RoadPromptDriver: View {
             if let shown = decision.shown { show(shown, at: now) }
             withMotion(Motion.standard) { map.roadPrompt = decision.shown }
         }
+        // Звук вернули где угодно (окно камеры, меню, Siri) или выключили
+        // насовсем — плашка «Вернуть» больше не нужна; следующее выключение
+        // кругом заведёт новую.
+        if map.muteNoticeSerial != nil, !env.settings.isMutedUntilTripEnd { map.muteNoticeSerial = nil }
         // Ответили, истекли, сняли владельцы — их часы больше не нужны.
         for id in map.promptClocks.keys where !decision.pending.contains(id) { forget(id) }
         for id in map.promptFrozenRemaining.keys where !decision.pending.contains(id) { forget(id) }
@@ -288,7 +312,8 @@ struct RoadPromptDriver: View {
         case .detour:       env.route.declineDetour(reason: "нет ответа")
         case .roadWeather:  env.roadWeather.hideBanner()
         case .late:         env.commuteLive.dismissLatePlaque()
-        case .ownTouch, .corridor: break
+        case .muteNotice:   map.muteNoticeSerial = nil
+        case .ownTouch, .corridor, .newCameras: break
         }
         forget(ref.id)
     }
@@ -342,7 +367,51 @@ enum RoadPromptContent {
         case .roadWeather:  return roadWeather(env)
         case .late:         return late(env, timer: timer, onShare: onLateShare)
         case .corridor:     return corridor(env)
+        case .muteNotice:   return muteNotice(env, map: map, timer: timer)
+        case .newCameras:   return newCameras(env, map: map)
         }
+    }
+
+    // «Без звука до конца поездки · Вернуть» — тот же механизм, что кнопка в
+    // окне камеры (TripMute): звук вернётся сам в конце поездки.
+    private static func muteNotice(_ env: AppEnvironment, map: MapState,
+                                   timer: RoadPromptModel.Timer?) -> RoadPromptModel? {
+        guard env.settings.isMutedUntilTripEnd else { return nil }
+        return RoadPromptModel(
+            glyph: .symbol("speaker.slash.fill", tint: Theme.warning),
+            question: TripMute.title(isTripActive: env.location.isTripActive),
+            detail: String(localized: "Вибрация и окно камеры остаются"),
+            silence: String(localized: "промолчите — звук останется выключенным"),
+            actions: [
+                .init(id: "unmute", title: String(localized: "Вернуть"), symbol: "speaker.wave.2.fill",
+                      style: .agree, spoken: String(localized: "Включить звук"),
+                      perform: {
+                          env.settings.setMuted(false)
+                          withMotion(Motion.standard) { map.muteNoticeSerial = nil }
+                      }),
+            ],
+            timer: timer)
+    }
+
+    // «Новые камеры на ваших дорогах: N» — справка в покое; список — тот же
+    // экран, что в «Итогах» (CameraNewsPage).
+    private static func newCameras(_ env: AppEnvironment, map: MapState) -> RoadPromptModel? {
+        let count = env.roadMemory.plaqueItems.count
+        guard count > 0 else { return nil }
+        return RoadPromptModel(
+            glyph: .symbol(Icon.cameras, tint: Theme.Icon.camera),
+            question: String(format: String(localized: "Новые камеры на ваших дорогах: %lld"), count),
+            detail: String(localized: "Две недели отмечены на карте словом «новая»"),
+            silence: String(localized: "промолчите — плашка подождёт"),
+            actions: [
+                .init(id: "show", title: String(localized: "Показать"), symbol: "chevron.right", style: .agree,
+                      perform: {
+                          env.roadMemory.markPlaqueSeen()
+                          map.showCameraNews = true
+                      }),
+                .init(id: "later", title: String(localized: "Не сейчас"), touch: .cancel,
+                      perform: { withMotion(Motion.standard) { env.roadMemory.markPlaqueSeen() } }),
+            ])
     }
 
     /// «Промолчите — ничего не отправлю» — общее для вопросов, где молчание — не ответ.
@@ -433,8 +502,9 @@ enum RoadPromptContent {
             return RoadPromptModel(
                 glyph: .filled(Icon.reportRadar, fill: Theme.action, ink: Theme.onAction),
                 question: String(localized: "Что отметить?"),
-                silence: countsDown ? String(format: String(localized: "промолчите — уйдёт «%@»"),
-                                             ReportWords.title(ReportDraft.defaultKind))
+                // Срок — одной строкой, второе касание «Радар!» сказано словами (7б).
+                silence: countsDown ? String(format: String(localized: "промолчите — уйдёт %@. Ещё раз «Радар!» — сразу"),
+                                             ReportWords.title(ReportDraft.defaultKind).lowercased())
                                     : silentNothing,
                 actions: actions, tiles: true,
                 timer: countsDown ? .init(deadline: deadline, total: AppConfig.reportChooseSeconds, ownTouch: true)

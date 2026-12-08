@@ -129,6 +129,7 @@ struct EngineBaseLayer: View {
                         tripodZone: env.tripodZone(),
                         familiarCameraIDs: env.location.familiarCameraIDs,
                         ownReportIDs: env.mobile.ownFreshIDs,
+                        newCameraIDs: env.roadMemory.newOnMapIDs,
                         route: env.route.routeCoordinates,
                         routeObject: env.route.polyline,
                         routeProgress: env.route.progressAlong,

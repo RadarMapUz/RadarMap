@@ -194,7 +194,7 @@ enum SettingsValues {
     /// Первые части адресов Дома и Работы: «Чиланзар, Мирабад».
     static func places(_ settings: AppSettings) -> String? {
         let parts = PlaceSlot.allCases.compactMap { slot in
-            settings.place(for: slot).map { $0.title.split(separator: ",").first.map(String.init) ?? $0.title }
+            settings.place(for: slot).map { place in let title = PlaceName.shown(place.title); return title.split(separator: ",").first.map(String.init) ?? title }
         }
         return parts.isEmpty ? String(localized: "не заданы") : parts.joined(separator: ", ")
     }

@@ -152,7 +152,7 @@ extension CarPlaySceneDelegate {
 
     private func recentTile(_ place: SavedPlace) -> CPGridButton {
         gridButton(symbol: "clock.arrow.circlepath",
-                   titles: [place.title, Self.shortTitle(place.title)]) { [weak self] in
+                   titles: [PlaceName.shown(place.title), Self.shortTitle(PlaceName.shown(place.title))]) { [weak self] in
             self?.route(to: place)
         }
     }
@@ -268,7 +268,7 @@ extension CarPlaySceneDelegate {
                                  message: String(localized: "Без сети ищу только по своей карте."))
             }
             let items = found.map { place, detail, alongRoute -> CPListItem in
-                let item = CPListItem(text: place.title, detailText: detail)
+                let item = CPListItem(text: PlaceName.shown(place.title), detailText: detail)
                 item.handler = { [weak self] _, completion in
                     // Впереди по маршруту — заезд, цель остаётся. Не по пути при
                     // маршруте — спросить «заехать или новая цель»: молча
@@ -446,7 +446,7 @@ extension CarPlaySceneDelegate {
                                                      hasRoute: env.route.isActive,
                                                      failed: env.route.errorMessage != nil) {
                     case .showChoice:
-                        showPreview(name: place.title, destination: place.coordinate)
+                        showPreview(name: PlaceName.shown(place.title), destination: place.coordinate)
                         return false
                     case .nothing:
                         Log.carplay.notice("маршрут достроился после «Отмены» — поездку не начинаю")
@@ -659,7 +659,7 @@ extension CarPlaySceneDelegate {
                 == .askStopOrReplace else { return route(to: place) }
         guard beginPush("заезд или цель") else { return }
         let sheet = CPActionSheetTemplate(
-            title: Self.shortTitle(place.title),
+            title: Self.shortTitle(PlaceName.shown(place.title)),
             message: nil,
             actions: [
                 CPAlertAction(title: Self.stopActionTitle(replacing: env.route.stop?.name), style: .default) { [weak self] _ in
@@ -692,7 +692,7 @@ extension CarPlaySceneDelegate {
         guard env.route.stop != nil else { return addStop(place) }
         guard beginPush("замена заезда") else { return }
         let sheet = CPActionSheetTemplate(
-            title: Self.shortTitle(place.title),
+            title: Self.shortTitle(PlaceName.shown(place.title)),
             message: String(format: String(localized: "В маршруте уже есть заезд «%@»"),
                             Self.shortTitle(env.route.stop?.name ?? "")),
             actions: [
@@ -723,7 +723,7 @@ extension CarPlaySceneDelegate {
             }
             popToMap()
             // Ход и отказ — баннером (CarPlayBuildBanner): маршрут остаётся прежним.
-            await env.route.addStop(place.coordinate, name: place.title,
+            await env.route.addStop(place.coordinate, name: PlaceName.shown(place.title),
                                     from: from, heading: env.location.routeHeading,
                                     cameras: env.cameras.cameras)
         }

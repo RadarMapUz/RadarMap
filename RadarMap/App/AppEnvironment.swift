@@ -1471,9 +1471,20 @@ final class AppEnvironment {
             return
         }
         // Концы рабочих рейсов — адреса пассажиров, не свои Дом и Работа.
-        learnedPlaces = FrequentPlaces.learn(history: trip.history.filter { $0.work != true }, now: Date())
+        learnedPlaces = FrequentPlaces.learn(history: trip.history.filter { $0.work != true }, now: Date(),
+                                             rejected: Storage.decoded([FrequentPlaces.Place].self,
+                                                                       for: .rejectedLearnedPlaces) ?? [])
         noteLearnedQuietZones()
         refreshCommute()
+    }
+
+    /// «Это не мой дом» (Мои места, Поиск): догадка больше не предлагается,
+    /// её место может занять следующая по распорядку.
+    func rejectLearnedPlace(_ place: FrequentPlaces.Place) {
+        var rejected = Storage.decoded([FrequentPlaces.Place].self, for: .rejectedLearnedPlaces) ?? []
+        rejected.append(place)
+        Storage.encode(Array(rejected.suffix(AppConfig.rejectedLearnedPlacesLimit)), for: .rejectedLearnedPlaces)
+        refreshLearnedPlaces()
     }
 
     /// «Куда едем?» сейчас — одна догадка для телефона и машины

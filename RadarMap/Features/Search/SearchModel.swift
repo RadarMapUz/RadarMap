@@ -91,7 +91,7 @@ final class SearchModel {
     private var origin: CLLocationCoordinate2D?
     /// «Мои места» и недавние цели — «своё» в счёте.
     private var personal: [SearchRank.Personal] = []
-    private var online = true
+    private(set) var online = true
 
     /// Свой ответ по индексу клетки: адреса, места, подписи «бывш.», строка вида.
     private(set) var own = SearchIndex.Answer.empty
@@ -256,15 +256,10 @@ final class SearchModel {
                           missingHouse: own.missingHouse, meters: distance(to: point))
     }
 
-    /// Плитка категории: ближайшие такого вида, а с маршрутом — по пути.
-    /// Повторный тап — свернуть.
+    /// Вид места: ближайшие такого вида, а с маршрутом — сначала по пути,
+    /// следом остальные ближайшие (у них подпись «не по пути»).
     func pick(_ kind: Venue.Kind, route: (points: [MKMapPoint], progress: Double)? = nil) {
         cancelCategory()
-        guard category != kind else {
-            category = nil
-            categoryResults = []
-            return
-        }
         category = kind
         categoryResults = []
         categoryLoading = true
@@ -281,7 +276,9 @@ final class SearchModel {
             guard let self, !Task.isCancelled, self.category == kind else { return }
             defer { self.categoryLoading = false }
             if !along.isEmpty {
-                self.categoryResults = along.map(\.venue)
+                let onWay = Set(along.map(\.venue.id))
+                let rest = (venues?.nearest(kind, to: near) ?? []).filter { !onWay.contains($0.id) }
+                self.categoryResults = along.map(\.venue) + rest
                 self.categoryAhead = Dictionary(uniqueKeysWithValues: along.map { ($0.venue.id, $0.ahead) })
                 self.categoryFromApple = false
                 return
@@ -304,6 +301,41 @@ final class SearchModel {
             guard !Task.isCancelled, self.category == kind else { return }
             self.categoryResults = found
             self.categoryFromApple = true
+        }
+    }
+
+    /// Вышли из списка вида — ответ больше не нужен.
+    func clearCategory() {
+        cancelCategory()
+        category = nil
+        categoryResults = []
+        categoryFromApple = false
+    }
+
+    /// «Искать дальше»: своя карта не нашла — спросить Apple (только в сети).
+    var canSearchFurther: Bool { online && category != nil && !categoryFromApple && !categoryLoading }
+
+    func searchFurther() {
+        guard let kind = category, canSearchFurther else { return }
+        categoryTask?.cancel()
+        categoryLoading = true
+        let near = near ?? origin
+        categoryTask = Task { [weak self] in
+            let found: [Venue]
+            do {
+                found = try await VenueBook.apple(kind, near: near)
+            } catch {
+                Log.app.error("категория у Apple: \(error.localizedDescription, privacy: .public)")
+                found = []
+            }
+            guard let self, !Task.isCancelled, self.category == kind else { return }
+            let known = self.categoryResults
+            let fresh = found.filter { venue in
+                !known.contains { SearchRank.isSamePlace(($0.title, $0.point), (venue.title, venue.point)) }
+            }
+            self.categoryResults = known + fresh
+            self.categoryFromApple = true
+            self.categoryLoading = false
         }
     }
 

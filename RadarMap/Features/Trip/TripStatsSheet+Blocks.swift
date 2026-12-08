@@ -503,7 +503,9 @@ extension TripStatsSheet {
             items.append(ItogiRowItem(
                 id: "shifts", symbol: Icon.shifts,
                 title: String(localized: "Смены"),
-                caption: String(localized: "рейсы, превышения и расходы по сменам"),
+                caption: env.showsCarLog(.expenses)
+                    ? String(localized: "рейсы, превышения и расходы по сменам")
+                    : String(localized: "рейсы и превышения по сменам"),
                 value: "\(shifts.count)",
                 action: { path.append(.shifts) }))
         }

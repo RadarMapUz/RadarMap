@@ -39,7 +39,9 @@ nonisolated enum CarLog {
 
     /// Показывать ли место интерфейса. Включённый режим водителя виден и при
     /// выключенном дневнике: иначе его не выключить, а он меняет голос и учёбу.
-    static func shows(_ surface: Surface, _ state: State) -> Bool {
+    static func shows(_ surface: Surface, _ state: State,
+                      expensesShown: Bool = AppConfig.tripExpensesShown) -> Bool {
+        if surface == .expenses, !expensesShown { return false }
         if state.enabled { return true }
         switch surface {
         case .workDriver, .shifts: return state.workDriver

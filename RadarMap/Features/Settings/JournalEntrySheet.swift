@@ -224,7 +224,7 @@ struct JournalEntrySheet: View {
     private func askPrice(_ entry: JournalEntry) {
         doubtful = nil
         let unchanged = request.editing.map { $0.unitPrice == entry.unitPrice && $0.kind == entry.kind } ?? false
-        if !unchanged,
+        if !unchanged, env.showsCarLog(.expenses),
            let update = EnergyJournal.priceUpdate(for: entry, profile: env.settings.fuelProfile, now: Date()) {
             priceAsk = PriceAsk(entry: entry, update: update)
         } else {

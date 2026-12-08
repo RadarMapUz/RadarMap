@@ -332,7 +332,8 @@ extension TripStatsSheet {
                 title: Self.pendingQuestion(itogi.pendingCount),
                 caption: String(localized: "Отметьте — сумма «могут прийти» станет точной"),
                 action: {
-                    finesRequest = FinesRequest(window: .period(.month, oldest), tab: .possible)
+                    finesRequest = FinesRequest(window: .period(.month, oldest), tab: .possible,
+                                                source: .oldestPending)
                 },
                 accessibilityHint: String(localized: "Открыть штрафы")))
         }

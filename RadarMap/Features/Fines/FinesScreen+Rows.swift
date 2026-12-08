@@ -21,11 +21,11 @@ extension FinesScreen {
     /// после оплаты.
     func receivedRow(_ item: FineLedger.Received) -> some View {
         let fine = item.fine
-        return VStack(alignment: .leading, spacing: 8) {
+        return VStack(alignment: .leading, spacing: 0) {
             Button {
                 entry = FineEntryRequest(editing: fine)
             } label: {
-                ReceivedFineHeader(fine: fine)
+                ReceivedFineHeader(fine: fine).rowHead()
             }
             .buttonStyle(PressableStyle(.row))
             .accessibilityHint(Text("Открыть штраф"))
@@ -135,8 +135,8 @@ extension FinesScreen {
     /// «Пришёл» отмечен кнопкой, постановление не внесено: предложить внести —
     /// тогда появятся сумма, срок и напоминание.
     func markedRow(_ item: FineLedger.Expected) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            passHeader(item.pass)
+        VStack(alignment: .leading, spacing: 0) {
+            passHeader(item.pass).rowHead()
             RowFooter {
                 PillButton(title: String(localized: "Внести постановление"), systemImage: "square.and.pencil") {
                     entry = FineEntryRequest(pass: item.pass, tripID: item.tripID)

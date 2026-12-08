@@ -12,8 +12,8 @@
 //  Шапка одна на обе вкладки и не меняется при их смене (каркас 28–29,
 //  порядок 05.11): крупно — «Могут прийти», оценка за окно, ради которой
 //  экран открывают; мелко под чертой — «К оплате» (только если есть) и
-//  «Пришли». Окно оценки названо над карточкой — с подписью, откуда оно.
-//  Слово «оценка» звучит один раз — в подписи суммы.
+//  «Пришли». Окно оценки названо в подписи суммы, с тем, откуда оно:
+//  «Пришли» и «К оплате» окном не ограничены. «Оценка» звучит один раз.
 //
 //  Окно оценки — `FinesWindow`: из «Итогов» — период экрана (то же число,
 //  что в карточке-ответе), отовсюду ещё — последние `fineExpiresDays` дней:
@@ -30,8 +30,8 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Что открыть в форме штрафа.
-struct FineEntryRequest: Identifiable {
+/// Что открыть в форме штрафа. Hashable по `id` — форма бывает и уровнем стека.
+struct FineEntryRequest: Identifiable, Hashable {
     let id = UUID()
     /// Правка внесённого.
     var editing: ReceivedFine?
@@ -40,6 +40,9 @@ struct FineEntryRequest: Identifiable {
     var tripID: Double?
     /// Снимки экрана: текст, уже вставленный в поле (DEBUG).
     var pastedText: String?
+
+    static func == (lhs: FineEntryRequest, rhs: FineEntryRequest) -> Bool { lhs.id == rhs.id }
+    func hash(into hasher: inout Hasher) { hasher.combine(id) }
 }
 
 /// Вкладка экрана «Штрафы».
@@ -55,12 +58,22 @@ enum FinesWindow: Equatable {
     case recent
 }
 
+/// Откуда взялось окно оценки — подпись под суммой говорит правду о нём.
+enum FinesWindowSource: Equatable {
+    /// Период, открытый в «Итогах».
+    case itogi
+    /// «Пришли ли старые штрафы?» — месяц самого старого неотмеченного проезда.
+    case oldestPending
+}
+
 /// Как открыть экран: окно и вкладка (nil — «Пришли», если там что-то есть).
 /// Hashable — по `id`: «Итоги» вталкивают экран через `navigationDestination(item:)`.
 struct FinesRequest: Identifiable, Hashable {
     let id = UUID()
     var window: FinesWindow = .recent
     var tab: FinesTab? = nil
+    /// Для `.period` — откуда окно; у `.recent` не читается.
+    var source: FinesWindowSource = .itogi
     /// Сумма периода с карточки «Итогов» — по дневным сводкам; если строк
     /// меньше, вкладка говорит об этом, а не показывает другое число молча.
     var periodRisk: Double? = nil
@@ -86,11 +99,15 @@ struct FinesScreen: View {
     @State var selectedPass: PassMapPayload?
     @State var explainerOpen = false
 
-    /// Слепок для перехода: пара (проезд, запись) в момент тапа.
-    struct PassMapPayload: Identifiable {
+    /// Слепок для перехода: пара (проезд, запись) в момент тапа. Hashable по
+    /// id — для `navigationDestination(item:)`: страница уезжает со своим проездом.
+    struct PassMapPayload: Identifiable, Hashable {
         let pass: PassedCamera
         let record: TripRecord
         var id: UUID { pass.id }
+
+        static func == (lhs: PassMapPayload, rhs: PassMapPayload) -> Bool { lhs.id == rhs.id }
+        func hash(into hasher: inout Hasher) { hasher.combine(id) }
     }
 
     var body: some View {
@@ -116,7 +133,6 @@ struct FinesScreen: View {
         let possibleSum = counted.reduce(0.0) { $0 + $1.fine }
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
-                windowHeading
                 summaryCard(ledger, possibleSum: possibleSum, possibleCount: counted.count)
                 Picker("", selection: $tab) {
                     Text("Могут прийти").tag(FinesTab.possible)
@@ -151,9 +167,7 @@ struct FinesScreen: View {
                 }
             }
         }
-        .navigationDestination(isPresented: passBinding) {
-            if let payload = selectedPass { passPage(payload) }
-        }
+        .navigationDestination(item: $selectedPass) { passPage($0) }
         .navigationDestination(isPresented: $explainerOpen) {
             ScrollView {
                 FinesExplainer(interval: explainerInterval).padding(16)
@@ -164,10 +178,10 @@ struct FinesScreen: View {
         }
         .sheet(item: $entry) { request in FineEntrySheet(request: request) }
         .onAppear {
-            if !chosenTab {
-                chosenTab = true
-                tab = request.tab ?? (ledger.arrivedCount > 0 || items.isEmpty ? .received : .possible)
-            }
+            // Один раз на показ экрана, а не на каждый возврат из проезда.
+            guard !chosenTab else { return }
+            chosenTab = true
+            tab = request.tab ?? (ledger.arrivedCount > 0 || items.isEmpty ? .received : .possible)
             env.usage.noteScreen("receivedFines")
             env.refreshFineReminders()
             #if DEBUG
@@ -179,10 +193,6 @@ struct FinesScreen: View {
             }
             #endif
         }
-    }
-
-    private var passBinding: Binding<Bool> {
-        Binding(get: { selectedPass != nil }, set: { if !$0 { selectedPass = nil } })
     }
 
     /// Проезд — следующим уровнем стека, с окном оценки для «А если бы».
@@ -199,35 +209,27 @@ struct FinesScreen: View {
 
     // MARK: - Шапка
 
-    /// Окно крупно: «3–9 ноября», «октябрь 2026», «последние 60 дней». Вход
+    /// Окно оценки: «3–9 ноября», «октябрь 2026», «последние 60 дней». Вход
     /// «Пришли ли старые штрафы?» открывает месяц старейшего проезда — без
-    /// крупной подписи он читался как «эта неделя» (аудит 05.11).
+    /// подписи он читался как «эта неделя» (аудит 05.11).
     var windowTitle: String {
         switch request.window {
         case .period(let period, let anchor): return period.rangeTitle(containing: anchor)
-        case .recent: return String(format: String(localized: "Последние %lld дней"), AppConfig.fineExpiresDays)
+        case .recent: return String(format: String(localized: "последние %lld дней"), AppConfig.fineExpiresDays)
         }
     }
 
-    /// Откуда окно: период «Итогов» или срок, после которого штраф не идёт.
+    /// Откуда окно: период «Итогов», месяц старого проезда или срок, после
+    /// которого штраф обычно не идёт.
     private var windowSource: String {
         switch request.window {
-        case .period: return String(localized: "период из «Итогов»")
+        case .period:
+            switch request.source {
+            case .itogi:         return String(localized: "окно из «Итогов»")
+            case .oldestPending: return String(localized: "месяц самого старого неотмеченного проезда")
+            }
         case .recent: return String(localized: "дольше штраф обычно не приходит")
         }
-    }
-
-    private var windowHeading: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(windowTitle)
-                .font(.rounded(19, .semibold))
-                .foregroundStyle(Theme.textPrimary)
-                .accessibilityAddTraits(.isHeader)
-            Text(windowSource)
-                .font(.rounded(12))
-                .foregroundStyle(Theme.textTertiary)
-        }
-        .padding(.horizontal, 4)
     }
 
     /// Одна шапка на обе вкладки: оценка крупно, факты постановлений мелко.
@@ -238,16 +240,24 @@ struct FinesScreen: View {
                 Text("Могут прийти")
                     .font(.rounded(12, .semibold))
                     .foregroundStyle(Theme.textSecondary)
-                Text(possibleSum > 0 ? "≈\u{00A0}" + FineFormat.money(possibleSum) : String(localized: "ничего"))
+                // Оценка — тем же форматом, что в «Итогах» (Formatting.money):
+                // одно число не пишется на двух экранах по-разному.
+                Text(possibleSum > 0 ? "≈\u{00A0}" + Formatting.money(possibleSum) : String(localized: "ничего"))
                     .font(.numeral(30, .heavy))
                     .foregroundStyle(possibleSum > 0 ? Theme.danger : Theme.textPrimary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.55)
-                Text(possibleCount > 0
-                     ? String(format: String(localized: "оценка по %@"), ItogiWords.passesDative(possibleCount))
-                     : String(localized: "оценка по проездам с достоверным лимитом"))
+                // Окно — здесь, у суммы: «Пришли» и «К оплате» им не ограничены.
+                Text((possibleCount > 0
+                      ? String(format: String(localized: "оценка по %@"), ItogiWords.passesDative(possibleCount))
+                      : String(localized: "оценка по проездам с достоверным лимитом"))
+                     + " · " + windowTitle)
                     .font(.rounded(12))
                     .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(windowSource)
+                    .font(.rounded(12))
+                    .foregroundStyle(Theme.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if owes || ledger.arrivedCount > 0 {
@@ -271,21 +281,24 @@ struct FinesScreen: View {
         .statCard()
     }
 
-    /// Ближайший срок среди неоплаченных: список уже упорядочен по нему.
+    /// Ближайший срок среди неоплаченных (список уже упорядочен по нему) и
+    /// «и без суммы: N» — дописано к сроку, а не вместо него.
     private func duesCaption(_ ledger: FineLedger) -> String? {
-        let first = ledger.received.first { !$0.fine.isPaid }?.status
-        switch first {
+        var parts: [String] = []
+        switch ledger.received.first(where: { !$0.fine.isPaid })?.status {
         case .discount(let until)?:
-            return String(format: String(localized: "льготный — до %@"), FineFormat.day(until))
+            parts.append(String(format: String(localized: "льготный — до %@"), FineFormat.day(until)))
         case .due(let until)?:
-            return String(format: String(localized: "Оплатить до %@"), FineFormat.day(until))
+            parts.append(String(format: String(localized: "Оплатить до %@"), FineFormat.day(until)))
         case .overdue(let since)?:
-            return String(format: String(localized: "Срок оплаты прошёл %@"), FineFormat.day(since))
+            parts.append(String(format: String(localized: "Срок оплаты прошёл %@"), FineFormat.day(since)))
         default:
-            return ledger.unknownAmountCount > 0 && ledger.toPay > 0
-                ? String(format: String(localized: "и без суммы: %lld"), ledger.unknownAmountCount)
-                : nil
+            break
         }
+        if ledger.unknownAmountCount > 0, ledger.toPay > 0 {
+            parts.append(String(format: String(localized: "и без суммы: %lld"), ledger.unknownAmountCount))
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     private func figure(title: String, value: String, caption: String?) -> some View {

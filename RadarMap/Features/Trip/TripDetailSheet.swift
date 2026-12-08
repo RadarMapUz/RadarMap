@@ -256,10 +256,10 @@ struct TripDetailSheet: View {
                 }
                 // Проезд — уровнем стека, а не листом поверх листа: из него
                 // «Пришёл» открывает форму штрафа, и та была бы третьим листом.
-                .navigationDestination(isPresented: Binding(
-                    get: { selectedPass != nil },
-                    set: { if !$0 { selectedPass = nil } })) {
-                    if let pass = selectedPass {
+                .navigationDestination(item: Binding(
+                    get: { selectedPass?.id },
+                    set: { if $0 == nil { selectedPass = nil } })) { id in
+                    if let pass = record.passed.first(where: { $0.id == id }) {
                         PassDetailView(pass: pass, track: record.trackPoints, record: record)
                     }
                 }

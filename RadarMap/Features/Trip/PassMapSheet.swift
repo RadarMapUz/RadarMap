@@ -33,7 +33,11 @@ struct PassDetailView: View {
     var period: StatsPeriod? = nil
 
     @Environment(AppEnvironment.self) private var env
+    /// Уже второй лист подряд (разбор рейтинга): форма — уровнем стека.
+    @Environment(\.fineEntryInStack) private var formInStack
     @State private var appeared = false
+    /// Просмотр экрана считается один раз, не на каждый возврат из «Как считаем».
+    @State private var noted = false
     @State private var isSendingMissed = false
     @State private var missedSent = false
     /// «А если бы» — из .task, не из body: пересчёт рейтинга периода не должен
@@ -42,8 +46,10 @@ struct PassDetailView: View {
     /// Развёрнутая карта проезда.
     @State private var showsFullMap = false
     @State private var showsMethod = false
-    /// «Пришёл» — форма постановления, сверенная с этим проездом.
+    /// «Пришёл» — форма постановления, сверенная с этим проездом: листом или,
+    /// во втором листе подряд, уровнем стека (`pushedEntry`).
     @State private var entry: FineEntryRequest?
+    @State private var pushedEntry: FineEntryRequest?
 
     init(pass: PassedCamera, track: [TrackPoint] = [], record: TripRecord? = nil,
          days: [TripDay] = [], interval: DateInterval? = nil, period: StatsPeriod? = nil) {
@@ -101,7 +107,12 @@ struct PassDetailView: View {
         .navigationTitle("Проезд камеры")
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(isPresented: $showsMethod) { methodPage }
-        .onAppear { env.usage.noteScreen("pass") }
+        .navigationDestination(item: $pushedEntry) { FineEntrySheet(request: $0, pushed: true) }
+        .onAppear {
+            guard !noted else { return }
+            noted = true
+            env.usage.noteScreen("pass")
+        }
         .sheet(isPresented: $showsFullMap) {
             // Своего экрана карты не заводим: PeriodMapSheet уже интерактивен,
             // умеет фокус на камере и карточку места. Здесь он получает ровно
@@ -243,10 +254,16 @@ struct PassDetailView: View {
                 .foregroundStyle(Theme.textSecondary)
                 .padding(.horizontal, 4)
         } else {
-            PillButton(title: String(localized: "Не предупредила о камере"),
-                       systemImage: "speaker.slash", style: style, fill: true,
+            PillButton(title: isSendingMissed ? String(localized: "Отправляем…")
+                                              : String(localized: "Не предупредила о камере"),
+                       systemImage: isSendingMissed ? nil : "speaker.slash", style: style, fill: true,
                        isBusy: isSendingMissed) {
                 sendMissedAlert()
+            }
+            .overlay(alignment: .leading) {
+                if isSendingMissed {
+                    ProgressView().controlSize(.small).padding(.leading, 16)
+                }
             }
         }
     }
@@ -355,7 +372,15 @@ struct PassDetailView: View {
                     }
                     if fine > 0 {
                         if penalty > 0 { RowDivider() }
-                        fineRow(current).rowPadding()
+                        if pass.limitIsCertain {
+                            fineRow(current)
+                        } else {
+                            // Сумма в сумах по догадке о классе дороги была бы
+                            // ложью про деньги (TripRecord.limitIsCertain).
+                            RowContent(symbol: Icon.fines, title: String(localized: "Штраф"),
+                                       caption: String(localized: "лимит предположен — сумму не называем"))
+                                .rowPadding()
+                        }
                     }
                     if penalty == 0 && fine == 0 {
                         RowContent(symbol: "checkmark.circle",
@@ -386,22 +411,30 @@ struct PassDetailView: View {
         case .pending:
             title = String(localized: "Штраф")
             caption = estimate
-            value = "≈\u{00A0}" + FineFormat.money(fine)
+            value = "≈\u{00A0}" + Formatting.money(fine)
             tint = Theme.danger
         case .paid:
             title = String(localized: "Штраф пришёл")
             caption = current.fineAmount != nil ? String(localized: "сумма из постановления") : estimate
-            value = current.fineAmount.map { FineFormat.money($0) } ?? "≈\u{00A0}" + FineFormat.money(fine)
+            value = current.fineAmount.map { FineFormat.money($0) } ?? "≈\u{00A0}" + Formatting.money(fine)
             tint = Theme.textPrimary
         case .dismissed:
             title = String(localized: "Штраф не пришёл")
             caption = String(localized: "в суммы не входит")
-            value = "≈\u{00A0}" + FineFormat.money(fine)
+            value = "≈\u{00A0}" + Formatting.money(fine)
             tint = Theme.textTertiary
         }
-        return VStack(alignment: .leading, spacing: 8) {
-            RowContent(symbol: Icon.fines, title: title, caption: caption,
-                       value: value, valueTint: tint)
+        let hasFooter = current.fineReceiptID != nil || record != nil
+        return VStack(alignment: .leading, spacing: 0) {
+            if hasFooter {
+                RowContent(symbol: Icon.fines, title: title, caption: caption,
+                           value: value, valueTint: tint)
+                    .rowHead()
+            } else {
+                RowContent(symbol: Icon.fines, title: title, caption: caption,
+                           value: value, valueTint: tint)
+                    .rowPadding()
+            }
             if current.fineReceiptID != nil {
                 // Сверен с постановлением: судьбу правит экран «Штрафы» —
                 // там же сумма, срок и оплата.
@@ -423,7 +456,7 @@ struct PassDetailView: View {
             // Две равные кнопки: ни одна не выглядит уже выбранной.
             HStack(spacing: 8) {
                 PillButton(title: String(localized: "Пришёл"), fill: true) {
-                    entry = FineEntryRequest(pass: pass, tripID: tripID)
+                    openEntry(tripID: tripID)
                 }
                 .accessibilityLabel(Text("Штраф пришёл: внести постановление"))
                 PillButton(title: String(localized: "Не пришёл"), style: .quiet, fill: true) {
@@ -435,7 +468,7 @@ struct PassDetailView: View {
             // «Пришёл» кнопкой без постановления (старые отметки) — внести.
             HStack(spacing: 8) {
                 PillButton(title: String(localized: "Внести постановление"), fill: true) {
-                    entry = FineEntryRequest(pass: pass, tripID: tripID)
+                    openEntry(tripID: tripID)
                 }
                 PillButton(title: String(localized: "Вернуть"), style: .quiet) {
                     setOutcome(.pending, tripID: tripID)
@@ -448,6 +481,13 @@ struct PassDetailView: View {
             }
             .accessibilityLabel(Text("Вернуть штраф в сумму"))
         }
+    }
+
+    /// Форма листом; во втором листе подряд — уровнем стека, третьим листом
+    /// форма не бывает.
+    private func openEntry(tripID: Double) {
+        let request = FineEntryRequest(pass: pass, tripID: tripID)
+        if formInStack { pushedEntry = request } else { entry = request }
     }
 
     private func setOutcome(_ outcome: PassedCamera.FineOutcome, tripID: Double) {

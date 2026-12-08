@@ -45604,6 +45604,54 @@
           }
         }
       }
+    },
+    "окно из «Итогов»": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "окно из «Итогов»"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Natijalar»dagi davr"
+          }
+        }
+      }
+    },
+    "месяц самого старого неотмеченного проезда": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "месяц самого старого неотмеченного проезда"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "belgilanmagan eng eski oʻtish oyi"
+          }
+        }
+      }
+    },
+    "лимит предположен — сумму не называем": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "лимит предположен — сумму не называем"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "limit taxminiy — summani aytmaymiz"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

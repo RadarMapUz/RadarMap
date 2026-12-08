@@ -19,8 +19,16 @@
 
 import SwiftUI
 
+extension EnvironmentValues {
+    /// Экран уже лежит во втором листе подряд (разбор рейтинга поверх
+    /// «Итогов»): форма штрафа открывается уровнем стека, а не третьим листом.
+    @Entry var fineEntryInStack = false
+}
+
 struct FineEntrySheet: View {
     let request: FineEntryRequest
+    /// Втолкнута в чужой стек: без своей навигации; «Отмена» — кнопка «Назад».
+    var pushed = false
     @Environment(AppEnvironment.self) var env
     @Environment(\.dismiss) private var dismiss
 
@@ -56,47 +64,58 @@ struct FineEntrySheet: View {
         let choosing = needsChoice(match)
         // Секция сверки остаётся наверху и после выбора — не прыгает из-под пальца.
         let matchFirst: Bool = { if case .choose? = match { return true } else { return false } }()
-        NavigationStack {
-            Form {
-                if let block = FineSaveBlock.of(hasDay: form.day != nil, needsChoice: choosing) {
-                    Section {
-                        FormNote(verbatim: block.reason, symbol: "info.circle")
+        if pushed {
+            formBody(match, choosing: choosing, matchFirst: matchFirst)
+        } else {
+            NavigationStack {
+                formBody(match, choosing: choosing, matchFirst: matchFirst)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) { Button("Отмена") { dismiss() } }
                     }
-                }
-                if matchFirst { matchSection(match) }
-                pasteSection
-                detailsSection
-                whenSection
-                if !matchFirst { matchSection(match) }
-                if request.editing != nil {
-                    Section {
-                        Button("Удалить штраф", role: .destructive) { confirmsDelete = true }
-                    }
+            }
+            .presentationDetents([.large])
+            .presentationDragIndicator(.visible)
+        }
+    }
+
+    private func formBody(_ match: FineMatch.Result?, choosing: Bool, matchFirst: Bool) -> some View {
+        Form {
+            // До prepare() поля ещё пустые — пометка мигнула бы на первом кадре.
+            if prepared, let block = FineSaveBlock.of(hasDay: form.day != nil, needsChoice: choosing) {
+                Section {
+                    FormNote(verbatim: block.reason, symbol: "info.circle")
                 }
             }
-            .scrollDismissesKeyboard(.interactively)
-            .settingsPage()
-            .navigationTitle(request.editing == nil ? "Штраф пришёл" : "Штраф")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Отмена") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Сохранить") { save(match) }
-                        .disabled(!canSave(match))
+            if matchFirst { matchSection(match) }
+            pasteSection
+            detailsSection
+            whenSection
+            if !matchFirst { matchSection(match) }
+            if request.editing != nil {
+                Section {
+                    Button("Удалить штраф", role: .destructive) { confirmsDelete = true }
                 }
-            }
-            .confirmationDialog("Удалить штраф?", isPresented: $confirmsDelete, titleVisibility: .visible) {
-                Button("Удалить", role: .destructive) {
-                    if let id = request.editing?.id { env.deleteReceivedFine(id) }
-                    dismiss()
-                }
-                Button("Отмена", role: .cancel) {}
-            } message: {
-                Text("Проезд снова станет «ожидается», напоминание снимется.")
             }
         }
-        .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
+        .scrollDismissesKeyboard(.interactively)
+        .settingsPage()
+        .navigationTitle(request.editing == nil ? "Штраф пришёл" : "Штраф")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Сохранить") { save(match) }
+                    .disabled(!canSave(match))
+            }
+        }
+        .confirmationDialog("Удалить штраф?", isPresented: $confirmsDelete, titleVisibility: .visible) {
+            Button("Удалить", role: .destructive) {
+                if let id = request.editing?.id { env.deleteReceivedFine(id) }
+                dismiss()
+            }
+            Button("Отмена", role: .cancel) {}
+        } message: {
+            Text("Проезд снова станет «ожидается», напоминание снимется.")
+        }
         .sensoryFeedback(.success, trigger: saved) { _, new in new }
         .onAppear(perform: prepare)
     }

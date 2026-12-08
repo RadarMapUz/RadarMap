@@ -82,6 +82,9 @@ struct RatingDetailSheet: View {
             }
             .navigationDestination(for: RatingRoute.self) { destination($0) }
         }
+        // Разбор — второй лист поверх «Итогов»: «Пришёл» на проезде открывает
+        // форму штрафа уровнем этого стека, а не третьим листом.
+        .environment(\.fineEntryInStack, true)
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         .task(id: DataKey(period: period, anchor: anchor, trips: env.trip.history.count,

@@ -106,7 +106,7 @@ extension FinesScreen {
         let outcome = item.pass.fineOutcome
         let expired = outcome == .pending && Date().timeIntervalSince(item.pass.date)
             > Double(AppConfig.fineExpiresDays) * 86400
-        return VStack(alignment: .leading, spacing: 8) {
+        return VStack(alignment: .leading, spacing: 0) {
             Button {
                 selectedPass = PassMapPayload(pass: item.pass, record: item.record)
             } label: {
@@ -117,7 +117,7 @@ extension FinesScreen {
                                caption: Self.rowCaption(item.pass),
                                chevron: true)
                 }
-                .contentShape(Rectangle())
+                .rowHead()
             }
             .buttonStyle(PressableStyle(.row))
             .accessibilityHint(Text("Открыть проезд"))
@@ -149,7 +149,8 @@ extension FinesScreen {
         if item.pass.fineOutcome == .paid, let amount = item.pass.fineAmount {
             return FineFormat.money(amount)
         }
-        return "≈\u{00A0}" + FineFormat.money(item.fine)
+        // Оценка — форматом «Итогов» (Formatting.money), факт — точной суммой.
+        return "≈\u{00A0}" + Formatting.money(item.fine)
     }
 
     @ViewBuilder

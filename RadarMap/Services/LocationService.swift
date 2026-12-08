@@ -316,6 +316,11 @@ final class LocationService: NSObject {
         didSet { Storage.set(alwaysAccessAsked, for: .alwaysAccessAsked) }
     }
 
+    /// Онбординг просит «Всегда» своим шагом, с подсказкой перед окном iOS
+    /// (B2b): пока он идёт, «При использовании» не тянет за собой окно
+    /// повышения сразу же. После онбординга — как раньше.
+    @ObservationIgnored var holdsAlwaysPrompt = false
+
     /// Службы геолокации устройства включены. Проверяется вне главного потока
     /// при отказе (выключенные iOS отдаёт как `.denied`), см. handleAuthChange.
     var locationServicesOn = true
@@ -421,7 +426,7 @@ final class LocationService: NSObject {
         case .notDetermined:
             manager.requestWhenInUseAuthorization()
         case .authorizedWhenInUse:
-            requestAlwaysAccess()
+            if !holdsAlwaysPrompt { requestAlwaysAccess() }
             startBackgroundMonitoring()
         case .authorizedAlways:
             startBackgroundMonitoring()

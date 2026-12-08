@@ -102,7 +102,8 @@ struct OnboardingRoadScene: View {
     private func voice(on: Bool, moving: Bool) -> some View {
         HStack(spacing: 8) {
             OnboardingVoiceBars(playing: on)
-            Text("«Камера, 300 метров»")
+            // Фраза режима по умолчанию: в сцене 72 при лимите 60 (B1).
+            Text("«Превышение. Камера, 300 метров»")
                 .font(.rounded(14, .semibold)) // lint:allow рисунок
                 .foregroundStyle(Theme.textPrimary)
         }

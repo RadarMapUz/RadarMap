@@ -2,11 +2,13 @@
 //  OnboardingView.swift
 //  RadarMap
 //
-//  Первый запуск — три экрана: зачем это нужно, разрешения одной кнопкой,
-//  два выбора (OnboardingSetup.swift). Раньше страниц было четыре, главная
-//  кнопка называлась «Начать» и вела мимо геолокации, а «Разрешить» была
-//  мелкой в строке: человек попадал на карту без оповещений и не понимал,
-//  почему.
+//  Первый запуск — три экрана: что умеет приложение (B1), разрешения по
+//  шагам (B2: подсказка перед каждым окном iOS, путь через Настройки, если
+//  окна больше не будет) и два выбора (B3, OnboardingSetup.swift). На каждой
+//  странице одна жёлтая кнопка.
+//
+//  Подписи — `LocalizedStringKey` и `\.locale`: выбранный здесь язык виден
+//  сразу, без перезапуска, поэтому `String(localized:)` тут не годится.
 //
 
 import SwiftUI
@@ -25,9 +27,11 @@ struct OnboardingView: View {
     private let permissionsIndex = 1
     private let lastPage = 2
 
-    private enum Row { case location, notifications, motion }
-    /// Какое окно iOS сейчас открыто; nil — цепочка не идёт.
-    @State private var asking: Row?
+    private typealias Step = OnboardingPermissions.Step
+    /// Окно iOS открыто: кнопки ждут ответа.
+    @State private var asking = false
+    /// Шаги, отложенные «Позже» или «Продолжить без фона».
+    @State private var skipped: Set<Step> = []
     /// Для ожидания окон геолокации: `scenePhase` из захваченной вью устарел бы.
     @State private var isActive = true
     @State private var lastInactive = Date.distantPast
@@ -82,6 +86,8 @@ struct OnboardingView: View {
         // него при следующем запуске.
         .environment(\.locale, Locale(identifier: env.settings.appLanguage.mapCode))
         .task {
+            // «Всегда» просим своим шагом, с подсказкой перед окном (B2b).
+            env.location.holdsAlwaysPrompt = true
             await refreshPermissions()
             withMotion(.easeOut(duration: 0.45).delay(0.15)) { rowsShown = true }
         }
@@ -96,13 +102,32 @@ struct OnboardingView: View {
         }
         .overlay(alignment: .topTrailing) {
             if page == 0 {
-                languageSwitch
-                    .padding(.top, 8)
-                    .padding(.trailing, 16)
-                    .transition(.opacity)
+                VStack(alignment: .trailing, spacing: 4) {
+                    languageSwitch
+                    if languageChanged {
+                        Text("Полностью — после перезапуска")
+                            .font(.rounded(12))
+                            .foregroundStyle(Theme.textSecondary)
+                            .multilineTextAlignment(.trailing)
+                            .frame(maxWidth: 180, alignment: .trailing)
+                    }
+                }
+                .padding(.top, 8)
+                .padding(.trailing, 16)
+                .transition(.opacity)
             }
         }
         .sensoryFeedback(.success, trigger: grantedCount) { old, new in new > old }
+    }
+
+    /// Язык сменили здесь: подписи уже на нём, остальное — после перезапуска.
+    private var languageChanged: Bool {
+        Bundle.main.preferredLocalizations.first != env.settings.appLanguage.mapCode
+    }
+
+    private func finish() {
+        env.location.holdsAlwaysPrompt = false
+        onFinish()
     }
 
     private func refreshPermissions() async {
@@ -110,39 +135,57 @@ struct OnboardingView: View {
         await env.notifications.refreshStatus()
     }
 
-    // MARK: - Цепочка окон iOS
+    // MARK: - Окна iOS по шагам
 
-    /// Одно нажатие — все окна по очереди: геолокация (iOS спросит дважды),
-    /// уведомления, движение. Отказ в одном не останавливает остальные.
-    private func runPermissions() async {
-        guard asking == nil else { return }
-        if env.location.accessStep == .askWhenInUse || env.location.accessStep == .askAlways {
-            withMotion(Motion.standard) { asking = .location }
-            env.location.takeAccessStep()
-            await waitForLocationDialogs()
-        }
-        if env.notifications.authorizationStatus == .notDetermined {
-            withMotion(Motion.standard) { asking = .notifications }
-            _ = await env.notifications.requestAuthorizationResult()
-        }
-        if motionPending {
-            withMotion(Motion.standard) { asking = .motion }
-            await env.motion.requestAuthorizationResult()
-        }
-        withMotion(Motion.standard) { asking = nil }
-        if primary == .next {
-            do {
-                try await Task.sleep(for: .milliseconds(650))
-            } catch {
-                return
-            }
-            if page == permissionsIndex { withMotion(Motion.standard) { page += 1 } }
-        }
+    private var step: Step {
+        OnboardingPermissions.step(location: env.location.accessStep,
+                                   whenInUse: env.location.authorizationStatus == .authorizedWhenInUse,
+                                   notificationsAsked: env.notifications.authorizationStatus != .notDetermined,
+                                   motionPending: motionPending, skipped: skipped)
     }
 
-    /// У окон геолокации нет ответа «закрыто», а второе («Всегда») iOS
-    /// показывает сама вслед за первым. Закрытыми считаем их, когда приложение
-    /// снова активно секунду подряд; 2 минуты — предел на забытое окно.
+    /// Подсказка прочитана — показать окно iOS этого шага и дождаться ответа.
+    private func ask(_ step: Step) async {
+        guard !asking else { return }
+        asking = true
+        switch step {
+        case .location, .always:
+            env.location.takeAccessStep()
+            await waitForLocationDialogs()
+        case .notifications:
+            _ = await env.notifications.requestAuthorizationResult()
+        case .motion:
+            await env.motion.requestAuthorizationResult()
+        case .settings, .done:
+            break
+        }
+        asking = false
+        await advanceIfDone()
+    }
+
+    /// «Позже» и «Продолжить без фона»: отказ в одном шаге не останавливает
+    /// следующий. Без геопозиции нечего повышать до «Всегда».
+    private func skip(_ step: Step) {
+        withMotion(Motion.standard) {
+            skipped.insert(step)
+            if step == .location { skipped.insert(.always) }
+        }
+        Task { await advanceIfDone() }
+    }
+
+    private func advanceIfDone() async {
+        guard step == .done, page == permissionsIndex else { return }
+        do {
+            try await Task.sleep(for: .milliseconds(650))
+        } catch {
+            return
+        }
+        if page == permissionsIndex { go(to: lastPage) }
+    }
+
+    /// У окон геолокации нет ответа «закрыто». Закрытыми считаем их, когда
+    /// приложение снова активно секунду подряд; 2 минуты — предел на забытое
+    /// окно. Окно, которое iOS не показала, — та же секунда ожидания.
     private func waitForLocationDialogs() async {
         let start = Date()
         lastInactive = start
@@ -161,45 +204,37 @@ struct OnboardingView: View {
     private var motionRelevant: Bool { MotionService.isAvailable && env.settings.tripStartMode.usesMotion }
     private var motionPending: Bool { motionRelevant && env.motion.authorizationStatus == .notDetermined }
 
-    private var primary: OnboardingPermissions.Primary {
-        OnboardingPermissions.primary(location: env.location.accessStep,
-                                      notificationsAsked: env.notifications.authorizationStatus != .notDetermined,
-                                      motionPending: motionPending)
-    }
-
     @ViewBuilder private var bottomActions: some View {
         switch page {
         case 0:
             PrimaryButton(title: "Продолжить", systemImage: "chevron.right") { go(to: 1) }
         case permissionsIndex:
-            VStack(spacing: 4) {
-                switch primary {
-                case .ask:
-                    PrimaryButton(title: "Разрешить", systemImage: "checkmark.shield.fill") {
-                        Task { await runPermissions() }
-                    }
-                    .disabled(asking != nil)
-                case .openSettings:
-                    PrimaryButton(title: "Открыть Настройки", systemImage: "gearshape.fill") { openSystemSettings() }
-                case .next:
-                    PrimaryButton(title: "Далее", systemImage: "chevron.right") { go(to: lastPage) }
-                }
-                if primary != .next {
-                    Button { go(to: lastPage) } label: {
-                        Text("Позже")
-                            .font(.rounded(15, .semibold))
-                            .foregroundStyle(Theme.accent)
-                            .frame(maxWidth: .infinity, minHeight: Theme.controlSize)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(PressableStyle())
-                    .disabled(asking != nil)
-                }
-            }
+            permissionActions(step)
         default:
-            PrimaryButton(title: env.location.isAuthorized ? "Открыть карту" : "Продолжить без оповещений",
-                          systemImage: "checkmark") { onFinish() }
+            PrimaryButton(title: "Открыть карту", systemImage: "checkmark") { finish() }
         }
+    }
+
+    @ViewBuilder private func permissionActions(_ step: Step) -> some View {
+        VStack(spacing: 8) {
+            switch step {
+            case .location, .always, .notifications, .motion:
+                PrimaryButton(title: "Продолжить", systemImage: "chevron.right") {
+                    Task { await ask(step) }
+                }
+                .disabled(asking)
+                QuietButton(title: "Позже") { skip(step) }
+                    .disabled(asking)
+            case .settings(let reason):
+                PrimaryButton(title: "Открыть Настройки", systemImage: "gearshape.fill") { openSystemSettings() }
+                QuietButton(title: reason == .whenInUse ? "Продолжить без фона" : "Продолжить без оповещений") {
+                    skip(step)
+                }
+            case .done:
+                PrimaryButton(title: "Далее", systemImage: "chevron.right") { go(to: lastPage) }
+            }
+        }
+        .typeDensity(isCompactHeight ? .dense : .reading)
     }
 
     private func go(to index: Int) {
@@ -247,7 +282,8 @@ struct OnboardingView: View {
     private var welcomePage: some View {
         scrollingPage {
             VStack(alignment: .leading, spacing: 0) {
-                Spacer(minLength: 52)
+                // Под переключателем языка — его подпись: сцена ниже, чтобы не наезжать.
+                Spacer(minLength: languageChanged ? 72 : 52)
                 CompactScene(scale: isCompactHeight ? 0.68 : 1) {
                     OnboardingRoadScene(playing: page == 0)
                 }
@@ -259,10 +295,13 @@ struct OnboardingView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 24)
                     .padding(.bottom, 16)
+                // По режиму по умолчанию («При превышении»): заранее — панель и
+                // вибрация, голос — при превышении и о внезапном радаре. Старт
+                // поездки — на третьем экране, там же оговорка про чужую машину.
                 VStack(spacing: 10) {
-                    row(0, "speaker.wave.2.fill", "Голос за 22 секунды до камеры, с учётом скорости")
-                    row(1, "moon.fill", "Работает с погашенным экраном и поверх Яндекса")
-                    row(2, "car.fill", "Поездка начинается сама")
+                    row(0, "iphone.radiowaves.left.and.right", "Покажет камеру и дрогнет заранее")
+                    row(1, "speaker.wave.2.fill", "Голосом — при превышении и о внезапном радаре")
+                    row(2, "moon.fill", "С погашенным экраном — если дать геопозицию «Всегда»")
                 }
                 .padding(.horizontal, 24)
                 Spacer(minLength: 8)
@@ -285,60 +324,30 @@ struct OnboardingView: View {
         .motionAnimation(.easeOut(duration: 0.45).delay(0.2 + Double(index) * 0.12), value: rowsShown)
     }
 
-    // MARK: - Экран 2
+    // MARK: - Экран 2: разрешения по шагам
 
     private var permissionsPage: some View {
         scrollingPage {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(motionRelevant ? "Разрешите три вещи" : "Разрешите две вещи")
-                    .font(.rounded(24, .bold))
-                    .foregroundStyle(Theme.textPrimary)
-                    .padding(.horizontal, 20)
-                    .padding(.top, 24)
-                    .padding(.bottom, 16)
-
-                VStack(spacing: 10) {
-                    permissionRow(.location, icon: "location.fill", title: "Геолокация «Всегда»",
-                                  subtitle: "Иначе с погашенным экраном камеры молчат",
-                                  footnote: accessHint, state: locationState)
-                        .onboardingEntrance(index: 0, shown: page >= permissionsIndex)
-                    permissionRow(.notifications, icon: "bell.badge.fill", title: "Уведомления",
-                                  subtitle: "Сигнал о камере, когда поездка не идёт",
-                                  state: notificationsState)
-                        .onboardingEntrance(index: 1, shown: page >= permissionsIndex)
-                    if motionRelevant {
-                        permissionRow(.motion, icon: "figure.walk.motion", title: "Движение",
-                                      subtitle: "Чтобы поездка начиналась сама", state: motionState)
-                            .onboardingEntrance(index: 2, shown: page >= permissionsIndex)
-                    }
-                }
-                .padding(.horizontal, 20)
-
-                if locationWindowsAhead {
-                    VStack(alignment: .leading, spacing: 8) {
-                        OnboardingDialogGuide(playing: page == permissionsIndex)
-                        Text("iOS спросит про геолокацию дважды. Выберите «При использовании», затем «Всегда». Переключатель «Точная» не выключайте.")
-                            .font(.rounded(12))
-                            .foregroundStyle(Theme.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .padding(.horizontal, 20)
-                    .padding(.top, 14)
-                    .transition(.opacity)
-                }
-
-                Label("История поездок, дом и работа остаются на этом iPhone.", systemImage: "lock.shield.fill")
-                    .font(.rounded(12, .medium))
-                    .foregroundStyle(Theme.textSecondary)
-                    .padding(.horizontal, 24)
-                    .padding(.top, 14)
-                Spacer(minLength: 16)
-            }
+            OnboardingPermissionStep(step: step, motionRelevant: motionRelevant,
+                                     compact: isCompactHeight, summary: summary)
+                .id(step)
+                .transition(.opacity)
+                .motionAnimation(Motion.standard, value: step)
         }
     }
 
-    private var locationWindowsAhead: Bool {
-        env.location.accessStep == .askWhenInUse || env.location.accessStep == .askAlways
+    /// Итог, когда всё решено: что дано, что нет.
+    private var summary: [OnboardingPermissionStep.Summary] {
+        var rows = [
+            OnboardingPermissionStep.Summary(icon: "location.fill", title: "Геопозиция «Всегда»",
+                                             granted: locationState == .granted),
+            OnboardingPermissionStep.Summary(icon: "bell.badge.fill", title: "Уведомления",
+                                             granted: notificationsState == .granted),
+        ]
+        if motionRelevant {
+            rows.append(.init(icon: "figure.walk.motion", title: "Движение", granted: motionState == .granted))
+        }
+        return rows
     }
 
     private var scrollingBottomFade: some View {
@@ -396,16 +405,6 @@ struct OnboardingView: View {
         }
     }
 
-    /// Что выбрать в Настройках: страница приложения открывается сразу, слова
-    /// там системные.
-    private var accessHint: LocalizedStringKey? {
-        switch env.location.accessStep.hint {
-        case .pickAlways: return "Геопозиция → Всегда"
-        case .deviceLimited: return "Геолокация ограничена в настройках устройства"
-        case nil: return nil
-        }
-    }
-
     private var notificationsState: PermState {
         switch env.notifications.authorizationStatus {
         case .authorized, .provisional, .ephemeral: return .granted
@@ -422,75 +421,6 @@ struct OnboardingView: View {
         }
     }
 
-    private func permissionRow(_ row: Row, icon: String, title: LocalizedStringKey, subtitle: LocalizedStringKey,
-                               footnote: LocalizedStringKey? = nil, state: PermState) -> some View {
-        HStack(spacing: 12) {
-            IconBadge(symbol: icon, tint: Theme.accent, size: RowMetrics.badge)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.rounded(15, .semibold)).foregroundStyle(Theme.textPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(subtitle).font(.rounded(12)).foregroundStyle(Theme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let footnote {
-                    Label(footnote, systemImage: "gearshape.fill")
-                        .font(.rounded(12, .semibold))
-                        .foregroundStyle(Theme.textPrimary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.top, 3)
-                }
-            }
-            Spacer(minLength: 6)
-            status(row, state)
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .frame(minHeight: 44)
-        .statCard(padding: 0)
-        .overlay {
-            RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous)
-                .stroke(Theme.accent, lineWidth: 2)
-                .opacity(asking == row ? 1 : 0)
-        }
-        .motionAnimation(Motion.standard, value: asking == row)
-    }
-
-    @ViewBuilder private func status(_ row: Row, _ state: PermState) -> some View {
-        Group {
-            if asking == row {
-                ProgressView().controlSize(.small)
-            } else {
-                switch state {
-                case .granted:
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.rounded(24))
-                        .foregroundStyle(Theme.success)
-                        .transition(.scale(scale: 0.4).combined(with: .opacity))
-                case .partial:
-                    Image(systemName: "exclamationmark.circle.fill")
-                        .font(.rounded(24))
-                        .foregroundStyle(Theme.warning)
-                case .blocked:
-                    Button { openSystemSettings() } label: {
-                        Text("Настройки")
-                            .font(.rounded(12, .semibold))
-                            .foregroundStyle(Theme.warning)
-                            .lineLimit(1)
-                            .fixedSize()
-                            .padding(.horizontal, 12)
-                            .frame(minHeight: Theme.controlSize)
-                            .background(Theme.quietFill, in: Capsule())
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(PressableStyle())
-                case .pending:
-                    Circle()
-                        .stroke(Theme.stroke, lineWidth: 2)
-                        .frame(width: 22, height: 22)
-                }
-            }
-        }
-        .motionAnimation(.spring(response: 0.35, dampingFraction: 0.6), value: state)
-    }
 }
 
 /// Сцена онбординга в масштабе: место в раскладке — по настоящей высоте

@@ -67,9 +67,7 @@ struct MonthCalendarCard: View {
     /// «Пн Вт Ср…» в порядке календаря пользователя и на языке приложения
     /// (NumberFormat.locale), как у цели недели, — не на языке телефона.
     private var weekdayHeader: some View {
-        var localized = calendar
-        localized.locale = NumberFormat.locale
-        let symbols = localized.veryShortStandaloneWeekdaySymbols
+        let symbols = Formatting.weekdaySymbols(calendar: calendar)
         let ordered = (0..<7).map { symbols[($0 + calendar.firstWeekday - 1) % 7] }
         // Без spacing — как у клеток: колонки обязаны совпасть по центрам.
         return HStack(spacing: 0) {

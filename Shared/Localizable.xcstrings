@@ -44116,6 +44116,38 @@
           }
         }
       }
+    },
+    "По часам, км": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "По часам, км"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Soatlar boʻyicha, km"
+          }
+        }
+      }
+    },
+    "По дням, км": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "По дням, км"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kunlar boʻyicha, km"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

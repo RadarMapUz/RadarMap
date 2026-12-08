@@ -17,6 +17,16 @@ enum Formatting {
         NumberFormat.decimal(value, digits: digits, locale: locale)
     }
 
+    /// «Пн Вт Ср…» на языке приложения, по индексу Calendar (0 — воскресенье).
+    /// Одна буква не годится: в русском два «П», два «С» и два «В».
+    static func weekdaySymbols(calendar: Calendar = .current) -> [String] {
+        var localized = calendar
+        localized.locale = NumberFormat.locale
+        return localized.shortStandaloneWeekdaySymbols.map { symbol in
+            symbol.prefix(1).uppercased(with: NumberFormat.locale) + symbol.dropFirst()
+        }
+    }
+
     /// Заголовок дня в истории: «Сегодня» / «Вчера» / дата.
     static func dayTitle(_ day: Date, calendar: Calendar = .current) -> String {
         if calendar.isDateInToday(day) { return String(localized: "Сегодня") }

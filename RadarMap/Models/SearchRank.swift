@@ -95,6 +95,15 @@ nonisolated enum SearchRank {
         return pow(0.5, age / halfLife)
     }
 
+    /// «Своё» для счёта — один сбор на телефон и машину: «Мои места» весом 1,
+    /// недавние цели — с затуханием по давности.
+    static func personal(pinned: [CLLocationCoordinate2D],
+                         recents: [(coordinate: CLLocationCoordinate2D, visitedAt: Date?)],
+                         now: Date) -> [Personal] {
+        pinned.map { Personal(coordinate: $0, weight: 1) }
+            + recents.map { Personal(coordinate: $0.coordinate, weight: recentWeight(visitedAt: $0.visitedAt, now: now)) }
+    }
+
     /// Самый весомый свой пункт рядом с точкой, 0 — ни одного.
     static func own(_ point: CLLocationCoordinate2D, _ personal: [Personal]) -> Double {
         var best = 0.0

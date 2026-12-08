@@ -25,14 +25,16 @@ nonisolated enum CarPlaySearchEntry {
         var routeActive: Bool
         var panning: Bool
         var previewing: Bool
+        /// Меню маршрута в панели «…» — от этого подпись лупы.
+        var routeMenuInPanel = false
     }
 
+    /// «Отметить» в баре нет: она одна, кнопкой карты (CarPlayMapButtons).
     enum Bar: Hashable, Sendable {
         case trip(active: Bool)
         case sound
-        /// Лупа — «Куда».
-        case destinations(routeActive: Bool)
-        case report
+        /// Лупа — «Куда» (или «Маршрут», пока меню маршрута в сетке).
+        case destinations(routeActive: Bool, inPanel: Bool)
         case panDone
         case cancelPreview
     }
@@ -46,10 +48,17 @@ nonisolated enum CarPlaySearchEntry {
     static let barSideLimit = 2
 
     static func bar(_ screen: Screen) -> BarLayout {
-        let search = Bar.destinations(routeActive: screen.routeActive)
+        let search = Bar.destinations(routeActive: screen.routeActive, inPanel: screen.routeMenuInPanel)
         if screen.panning { return BarLayout(leading: [search], trailing: [.panDone]) }
         if screen.previewing { return BarLayout(leading: [.cancelPreview], trailing: [search]) }
-        return BarLayout(leading: [.trip(active: screen.tripActive), .sound], trailing: [search, .report])
+        return BarLayout(leading: [.trip(active: screen.tripActive), .sound], trailing: [search])
+    }
+
+    /// Подпись лупы и заголовок сетки. «Маршрут» — только пока в сетке есть
+    /// меню маршрута (отмена, обзор, камеры); с панелью «…» сетка — одни
+    /// цели, и «Маршрут» вёл бы снимать маршрут в тупик (ревью 08.12).
+    static func destinationsTitle(routeActive: Bool, routeMenuInPanel: Bool) -> String {
+        routeActive && !routeMenuInPanel ? String(localized: "Маршрут") : String(localized: "Куда")
     }
 
     /// Открыть «Куда» из осмотра — сначала закрыть осмотр: шаблон поверх его
@@ -73,9 +82,13 @@ nonisolated enum CarPlaySearchEntry {
     }
 
     /// «Поиск» — всегда первая: одно место в любом состоянии находится вслепую.
-    static func grid(routeActive: Bool, slots: Int, stops: Int, recents: Int, limit: Int) -> [Tile] {
+    /// `routeMenuInPanel` — у плашки прибытия есть панель «…» с камерами
+    /// впереди, «Весь маршрут» и «Завершить маршрут»: вторых таких же плиток
+    /// здесь нет, сетка — только цели.
+    static func grid(routeActive: Bool, routeMenuInPanel: Bool = false,
+                     slots: Int, stops: Int, recents: Int, limit: Int) -> [Tile] {
         var tiles: [Tile] = [.search]
-        if routeActive { tiles += [.cancelRoute, .overview, .cameras] }
+        if routeActive, !routeMenuInPanel { tiles += [.cancelRoute, .overview, .cameras] }
         tiles += (0..<slots).map(Tile.slot) + (0..<stops).map(Tile.stop) + (0..<recents).map(Tile.recent)
         return Array(tiles.prefix(limit))
     }
@@ -109,17 +122,34 @@ nonisolated enum CarPlaySearchEntry {
 
     enum MovingRow: Hashable, Sendable {
         case typeAddress, voice
-        case slot(Int), recent(Int), category(Int)
+        case category(Int)
     }
 
-    /// Строки списка «Поиск на ходу». «Ввести адрес» — только когда машина
+    /// Строки списка «Поиск на ходу» — того, чего нет в сетке «Куда», откуда
+    /// сюда пришли: виды мест сверх плиток (аптека, банкомат, парковка, еда) и
+    /// подсказка Siri. До 08.12 список повторял Дом, Работу и недавние из той
+    /// же сетки, а виды мест машина срезала (показывает первые
+    /// `maximumItemCount` строк). «Сказать адрес» — последней: касание только
+    /// произносит фразу для Siri. «Ввести адрес» — первой, когда машина
     /// вернула клавиатуру, пока список открыт.
-    static func movingRows(keyboardLimited: Bool, slots: Int, recents: Int,
-                           categories: Int, limit: Int) -> [MovingRow] {
-        var rows: [MovingRow] = keyboardLimited ? [.voice] : [.typeAddress, .voice]
-        rows += (0..<slots).map(MovingRow.slot) + (0..<recents).map(MovingRow.recent)
-            + (0..<categories).map(MovingRow.category)
-        return Array(rows.prefix(max(0, limit)))
+    static func movingRows(keyboardLimited: Bool, categories: Int, limit: Int) -> [MovingRow] {
+        guard limit > 0 else { return [] }
+        let rows: [MovingRow] = (keyboardLimited ? [] : [.typeAddress]) + (0..<categories).map(MovingRow.category)
+        return Array(rows.prefix(limit - 1)) + [.voice]
+    }
+
+    /// Виды мест для «Поиска на ходу»: без тех, что уже стоят плитками сетки.
+    static func movingCategories(gridStops: [Venue.Kind], extra: [Venue.Kind]) -> [Venue.Kind] {
+        var seen = Set(gridStops)
+        return extra.filter { seen.insert($0).inserted }
+    }
+
+    /// Ответить шаблону своими строками сразу, не дожидаясь Apple: свой
+    /// ответ уверенный (точное совпадение, начало слова, старое имя) или
+    /// связи нет. Иначе — подождать Apple: догадка по опечатке хуже паузы.
+    /// Ответ Apple в любом случае ляжет в полный список по «Найти».
+    static func replyBeforeApple(ownStrong: Bool, ownCount: Int, online: Bool) -> Bool {
+        !online || (ownStrong && ownCount > 0)
     }
 
     // MARK: - Запрос и ответ

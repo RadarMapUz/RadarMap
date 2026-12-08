@@ -163,7 +163,7 @@ final class CarPlayDashboardSceneDelegate: UIResponder, CPTemplateApplicationDas
             case .manual(let place)?:
                 let subtitles = status(of: place)?.subtitles
                     ?? [usual.map { "\(place.title) · \($0)" }, place.title].compactMap { $0 }
-                key += [slot.rawValue] + subtitles
+                key += [slot.rawValue, Self.pointKey(place)] + subtitles
                 return CPDashboardButton(titleVariants: [slot.name], subtitleVariants: subtitles,
                                          image: image) { [weak self] _ in
                     self?.route(to: place, remember: true)
@@ -171,7 +171,9 @@ final class CarPlayDashboardSceneDelegate: UIResponder, CPTemplateApplicationDas
             case .learned(let place)?:
                 let subtitles = status(of: place)?.subtitles
                     ?? [usual, String(localized: "по вашим поездкам")].compactMap { $0 }
-                key += [slot.rawValue] + subtitles
+                // Точка — в ключе: выученное место сдвинулось после поездки, а
+                // подписи те же — кнопка вела бы к старому.
+                key += [slot.rawValue, Self.pointKey(place)] + subtitles
                 return CPDashboardButton(titleVariants: [slot.name], subtitleVariants: subtitles,
                                          image: image) { [weak self] _ in
                     // Выученное в «недавние» не пишем (см. «Куда»).
@@ -181,12 +183,12 @@ final class CarPlayDashboardSceneDelegate: UIResponder, CPTemplateApplicationDas
                 key += [slot.rawValue, slot.notSetTitle]
                 return CPDashboardButton(titleVariants: [slot.name], subtitleVariants: [slot.notSetTitle],
                                          image: image) { [weak self] _ in
-                    guard let self else { return }
-                    // Ответ — сразу и словами: поиск откроется, только если
-                    // поднимется основная сцена.
-                    env.alerts.speak("\(slot.name) \(slot.notSetTitle)")
+                    guard self != nil else { return }
+                    // Отвечает основная сцена (поиск стоя, справка на ходу);
+                    // плитка говорит, только если та не поднялась — до 08.12
+                    // «Дом не задан» звучало дважды (аудит, круг 2).
                     CarPlaySceneDelegate.presentAssignWhenReady(slot) { [weak self] in
-                        self?.env.alerts.speak(String(localized: "Откройте RadarMap, чтобы задать адрес"))
+                        self?.reply("\(slot.name) \(slot.notSetTitle). " + String(localized: "Откройте RadarMap, чтобы задать адрес"))
                     }
                 }
             }
@@ -194,6 +196,23 @@ final class CarPlayDashboardSceneDelegate: UIResponder, CPTemplateApplicationDas
         guard force || key != sentShortcuts else { return }
         sentShortcuts = key
         controller.shortcutButtons = buttons
+    }
+
+    /// Ответ плитки на касание: своих баннеров у неё нет — голосом, а при
+    /// выключенном звуке — баннером основного экрана машины.
+    private func reply(_ text: String) {
+        // Основной сцены нет — баннеру негде встать: это прямой ответ на
+        // касание, и голос тогда звучит и при выключенном звуке (ревью 08.12).
+        guard let main = CarPlaySceneDelegate.activeDelegate, main.model.isOnScreen,
+              !CarPlayInfo.speaksReply(voiceEnabled: env.settings.voiceEnabled) else {
+            env.alerts.speak(text)
+            return
+        }
+        main.showToast(text)
+    }
+
+    private static func pointKey(_ place: SavedPlace) -> String {
+        String(format: "%.5f,%.5f", place.lat, place.lon)
     }
 
     private func status(of place: SavedPlace) -> CarPlayShortcutLook.Status? {
@@ -207,6 +226,15 @@ final class CarPlayDashboardSceneDelegate: UIResponder, CPTemplateApplicationDas
     private func route(to place: SavedPlace, remember: Bool) {
         Task { @MainActor [weak self] in
             guard let self else { return }
+            // Та же цель, пока на экране машины ждёт «Поехали» (выбор — маршрут
+            // без поездки): касание — это и есть «поехали», а не новое
+            // построение с ожиданием GPS поверх висящего выбора (ревью 08.12).
+            if let main = CarPlaySceneDelegate.activeDelegate, main.model.isPreviewing,
+               CarPlayShortcutLook.isSameTarget(env.route.destinationCoordinate, place.coordinate) {
+                main.endPreview(start: true, keepRoute: true, reason: "та же цель с плитки")
+                reply(String(localized: "Поехали"))
+                return
+            }
             switch await CarPlayRouteRequest.run(env: env, to: place, remember: remember) {
             case .busy, .cancelled:
                 break
@@ -221,17 +249,20 @@ final class CarPlayDashboardSceneDelegate: UIResponder, CPTemplateApplicationDas
                 env.alerts.speak(String(format: String(localized: "Маршрут построен: %@"),
                                         Formatting.duration(env.route.remainingTime)))
             case .alreadyGuiding:
-                env.alerts.speak(String(localized: "Маршрут уже идёт"))
+                reply(String(localized: "Маршрут уже идёт"))
+            case .reclaimed:
+                CarPlaySceneDelegate.activeDelegate?.guidance.refresh(reason: "водитель забрал ведение с плитки")
+                reply(String(localized: "Веду сам по этому маршруту"))
             case .noFix:
                 // Без точного фикса маршрута нет. Сказать — голосом: у плитки
                 // нет своих диалогов, а тап «Домой» без ответа читается как
                 // поломка (аудит CarPlay, 12.10).
                 Log.carplay.error("маршрут с приборной панели: нет точного фикса")
-                env.alerts.speak(String(localized: "Не вижу точного положения — маршрут пока не построить"))
+                reply(String(localized: "Не вижу точного положения — маршрут пока не построить"))
                 closeFailureLater()
             case .failed(let error):
                 Log.carplay.error("маршрут с приборной панели: \(error, privacy: .public)")
-                env.alerts.speak(error.isEmpty ? String(localized: "Маршрут не построился") : error)
+                reply(error.isEmpty ? String(localized: "Маршрут не построился") : error)
                 closeFailureLater()
             }
         }

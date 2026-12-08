@@ -2549,6 +2549,8 @@ nonisolated enum AppConfig {
     /// Повторное нажатие «Поездки» раньше этого — не решение, а «нажалось
     /// ли?»: пропускаем (журнал 12.10 — старт и конец через 0,6–0,9 с).
     static let carPlayTripToggleGuard: TimeInterval = 2
+    /// Сколько отложенный камерой вопрос «Завершить?» ещё имеет смысл.
+    static let carPlayEndConfirmDeferSeconds: TimeInterval = 60
     /// Предел значка плитки сетки до iOS 26 (с 26 — из
     /// CPGridTemplate.maximumGridButtonImageSize, там те же 40×40).
     static let carPlayGridImageMaxPoints: CGFloat = 40
@@ -2866,6 +2868,9 @@ nonisolated enum AppConfig {
     static let carPlaySceneWaitStep: TimeInterval = 0.15
     /// Прибытие не старше этого — сессия «завершена», иначе «отменена».
     static let carPlayArrivalFreshSeconds: TimeInterval = 10
+    /// «Куда едем?» спрашиваем раз за посадку: переподключение в эти
+    /// пределы (моргание кабеля, заглушил на минуту) — та же посадка.
+    static let carPlayDestinationOfferRepeatSeconds: TimeInterval = 20 * 60
     /// Одна и та же цель маршрута — в этом радиусе.
     static let carPlaySameDestinationMeters: CLLocationDistance = 30
     /// Тема по солнцу пересчитывается с этим шагом, пока на экран смотрят
@@ -3141,16 +3146,18 @@ nonisolated enum AppConfig {
     static let searchRegionMeters = 60_000.0
     /// Клетка адресов без GPS и без «Дома» — Ташкент.
     static let searchFallbackCenter = CLLocationCoordinate2D(latitude: 41.3111, longitude: 69.2797)
-    /// Поиск в машине: строк всего и из них своих адресов. Длинный список за
-    /// рулём не листают — первые строки обязаны быть лучшими.
+    /// Поиск в машине: строк всего. Длинный список за рулём не листают —
+    /// первые строки обязаны быть лучшими.
     static let carPlaySearchLimit = 10
-    static let carPlaySearchOwnLimit = 5
     /// Пауза ввода перед запросом к Apple в поиске машины: без неё каждая
     /// буква уходила в сеть (MKLocalSearch), отмена задачи сам запрос не
     /// отменяет, и быстрый набор упирался в `loadingThrottled` (аудит 11.10).
     static let carPlaySearchAppleDebounceSeconds = 0.35
     /// Дольше Apple не ждём: свои адреса важнее его ответа.
     static let carPlaySearchAppleTimeoutSeconds = 3.0
+    /// Сколько фраза Siri «Найди адрес» ждёт индекс клетки, если он ещё
+    /// строится; дальше — ответ по началу слова.
+    static let carPlaySiriIndexWaitSeconds = 2.5
     /// Столько «Найти» ждёт идущий запрос, потом показывает, что есть.
     static let carPlaySearchListWaitSeconds = 1.5
     /// Строк, которые свои адреса оставляют Apple, если он что-то нашёл.

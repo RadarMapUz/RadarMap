@@ -150,7 +150,7 @@ final class NavigationFlowTests: XCTestCase {
     func testEveryEndReturnsTheVoice() {
         let route = NSObject()
         let now = Date(timeIntervalSince1970: 1_800_000_000)
-        let ends: [Flow.Yield.End] = [.carDisconnected, .arrived, .tripStarted, .tripEnded, .routeCleared]
+        let ends: [Flow.Yield.End] = [.carDisconnected, .arrived, .tripStarted, .tripEnded, .routeCleared, .driverAsked]
         for end in ends {
             var yield = Flow.Yield()
             yield.systemCancelled(route: route, now: now)

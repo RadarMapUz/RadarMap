@@ -34,8 +34,8 @@ final class CarPlayScenarioControlsTests: XCTestCase {
         return model
     }
 
-    private func buttons(_ model: CarPlayMapModel, trip: Bool = true, panning: Bool) -> [CarPlayMapButtons.Kind] {
-        CarPlayMapButtons.layout(tripActive: trip, following: model.isFollowing,
+    private func buttons(_ model: CarPlayMapModel, panning: Bool) -> [CarPlayMapButtons.Kind] {
+        CarPlayMapButtons.layout(following: model.isFollowing,
                                  panning: panning, previewing: model.isPreviewing)
     }
 
@@ -119,8 +119,6 @@ final class CarPlayScenarioControlsTests: XCTestCase {
         model.recenter()
         XCTAssertTrue(model.isFollowing)
         XCTAssertEqual(buttons(model, panning: false), [.report, .zoomIn, .zoomOut, .pan])
-        XCTAssertEqual(buttons(model, trip: false, panning: false),
-                       [.zoomIn, .zoomOut, .pan, .recenter(following: true)], "без поездки — прежний набор")
         model.onClosePanning = nil
     }
 

@@ -259,6 +259,12 @@ extension CarPlaySceneDelegate {
         // «Отметка · Отменить», вытесненная камерой, — пока окно открыто.
         syncReportBanner()
         presentPendingConfirmIfNeeded()
+        if CarPlayTripToggle.deferredEndStillWanted(askedAt: endConfirmAskedAt, now: Date(),
+                                                    tripActive: env.location.isTripActive) {
+            confirmEndTrip()
+        } else {
+            endConfirmAskedAt = nil
+        }
     }
 
     /// Баннер снят приложением или так и не встал (CarPlayBanners.onDropped):
@@ -304,6 +310,27 @@ extension CarPlaySceneDelegate {
         }
     }
 
+    /// Прибытие — баннером без голоса (голос уже сказал AppEnvironment): со
+    /// звуком, выключенным в машине, или во время звонка карточка манёвра
+    /// исчезала молча (аудит 08.12, круг 2).
+    func observeArrival() {
+        let session = session
+        withObservationTracking {
+            _ = env.route.lastArrival
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self, self.session == session else { return }
+                if let arrival = self.env.route.lastArrival, arrival.at != Self.arrivalShownAt,
+                   Date().timeIntervalSince(arrival.at) < AppConfig.carPlayArrivalFreshSeconds,
+                   Self.activeDelegate === self, self.model.isOnScreen, self.shownTemplate == nil {
+                    let lines = CarPlayInfo.arrivalLines(name: arrival.name, side: arrival.doorSide)
+                    if self.showToast(lines[0], variants: lines) { Self.arrivalShownAt = arrival.at }
+                }
+                self.observeArrival()
+            }
+        }
+    }
+
     /// Поездка сохранилась — итог одной строкой, пока машина стоит и экран
     /// наш (CarPlayTripSummary). Подробности — на телефоне.
     func observeTripSaved() {
@@ -321,8 +348,9 @@ extension CarPlaySceneDelegate {
 
     /// true — итог показан сейчас.
     @discardableResult
-    func showTripSummaryIfFresh() -> Bool {
+    func showTripSummaryIfFresh(savedSince: Date? = nil) -> Bool {
         guard let saved = env.trip.lastSavedAt, saved != summarizedSave,
+              savedSince.map({ saved >= $0.addingTimeInterval(-1) }) ?? true,
               Date().timeIntervalSince(saved) < AppConfig.tripEndCardFreshSeconds,
               Self.activeDelegate === self, model.isOnScreen, shownTemplate == nil,
               env.location.speedKmh < AppConfig.carPlayPreviewMaxKmh,

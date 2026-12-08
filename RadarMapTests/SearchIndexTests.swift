@@ -433,6 +433,46 @@ final class SearchIndexTests: XCTestCase {
         XCTAssertEqual(VenueBook.kind(for: "мета"), .cng)
     }
 
+    // MARK: - Машина ищет тем же (7.14)
+
+    func testQuickAnswerWhileTheIndexIsBuildingIsOneList() {
+        // Пока индекс клетки строится, телефон и машина отвечают по началу
+        // слова — одной выдачей, места первыми; пусто — пустой ответ, не сбой.
+        let files = SearchIndexStore.Files(book: AddressBook.decode(Data(addressCell.utf8)),
+                                           venues: VenueBook.decode(Data(venueCell.utf8)))
+        let answer = files.quickAnswer("чорсу", near: near)
+        XCTAssertFalse(answer.rows.isEmpty)
+        XCTAssertEqual(answer.rows.count, answer.venues.count + answer.addresses.count)
+        if case .venue = answer.rows.first {} else { XCTFail("места — первыми") }
+        XCTAssertTrue(SearchIndexStore.Files(book: nil, venues: nil).quickAnswer("чорсу", near: near).rows.isEmpty)
+    }
+
+    func testCaptionIsTheSameForPhoneAndCar() {
+        // «Метро · бывш. Хамза · 2,1 км»: вид — у мест, которые по имени не
+        // узнать; у АЗС имя говорит само; расстояния нет без позиции.
+        let metro = SearchCaption.text(kind: .metro, former: "Хамза", meters: 2100)
+        XCTAssertEqual(metro?.components(separatedBy: " · ").count, 3)
+        XCTAssertTrue(metro?.hasPrefix(Venue.Kind.metro.title) ?? false)
+        XCTAssertTrue(metro?.contains("Хамза") ?? false)
+        XCTAssertTrue(metro?.hasSuffix(Formatting.distance(2100)) ?? false)
+        XCTAssertEqual(SearchCaption.text(kind: .fuel, former: nil, meters: 500), Formatting.distance(500))
+        XCTAssertNil(SearchCaption.text(kind: .fuel, former: nil, meters: nil))
+        let street = Address(street: "Botkin ko'chasi", house: "", point: near)
+        XCTAssertEqual(SearchCaption.text(kind: nil, address: street, former: nil, meters: nil)?
+            .components(separatedBy: " · ").count, 1, "улица без дома подписана видом")
+        let house = Address(street: "Botkin ko'chasi", house: "1", point: near)
+        XCTAssertNil(SearchCaption.text(kind: nil, address: house, former: nil, meters: nil))
+    }
+
+    func testCarOrderIsTheScoreOrder() {
+        // Машина берёт `rows` как есть: «метро хамза» — станция по старому
+        // имени, а не улица Хамзы блоком «сначала улицы».
+        let answer = index().search("метро хамза", near: near)
+        guard case .venue(let first)? = answer.rows.first else { return XCTFail("первой — станция") }
+        XCTAssertEqual(first.name, "Новза")
+        XCTAssertEqual(answer.formerNames[first.id], "Хамза")
+    }
+
     func testEmptyAndTooShortQueries() {
         XCTAssertTrue(index().search("", near: near).addresses.isEmpty)
         XCTAssertTrue(index().search("а", near: near).venues.isEmpty)

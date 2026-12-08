@@ -49,9 +49,10 @@ extension CarPlaySceneDelegate {
         guard beginPush("куда") else { return }
         // Заголовок совпадает с кнопкой, которой сюда пришли: тап «Маршрут»,
         // открывший экран «Куда», читался как промах.
-        let grid = CPGridTemplate(title: env.route.isActive ? String(localized: "Маршрут")
-                                                            : String(localized: "Куда"),
+        let grid = CPGridTemplate(title: CarPlaySearchEntry.destinationsTitle(routeActive: env.route.isActive,
+                                                                              routeMenuInPanel: guidance.hasOptionsPanel),
                                   gridButtons: destinationButtons())
+        destinationsGrid = grid
         interfaceController?.pushTemplate(grid, animated: true) { [weak self] _, error in
             Task { @MainActor [weak self] in self?.endPush() }
             if let error {
@@ -60,12 +61,25 @@ extension CarPlaySceneDelegate {
         }
     }
 
+    /// Сетка открыта, а маршрут начался или снят (построили с телефона,
+    /// прибыли, «■»): «Отменить маршрут» на снятом маршруте или его отсутствие
+    /// на новом — тупик (аудит 08.12). Переписываем на месте.
+    func refreshDestinationsGrid() {
+        guard let grid = destinationsGrid, interfaceController?.templates.contains(where: { $0 === grid }) == true
+        else { destinationsGrid = nil; return }
+        Log.carplay.notice("сетка «Куда» переписана: маршрут \(self.env.route.isActive, privacy: .public)")
+        grid.updateTitle(CarPlaySearchEntry.destinationsTitle(routeActive: env.route.isActive,
+                                                              routeMenuInPanel: guidance.hasOptionsPanel))
+        grid.updateGridButtons(destinationButtons())
+    }
+
     func destinationButtons() -> [CPGridButton] {
         let slots = PlaceSlot.allCases
         let stops = env.settings.vehicleEnergy.stops
         let recent = recentsBesidesPinned()
-        let tiles = CarPlaySearchEntry.grid(routeActive: env.route.isActive, slots: slots.count,
-                                            stops: stops.count, recents: recent.count,
+        let tiles = CarPlaySearchEntry.grid(routeActive: env.route.isActive,
+                                            routeMenuInPanel: guidance.hasOptionsPanel,
+                                            slots: slots.count, stops: stops.count, recents: recent.count,
                                             limit: AppConfig.carPlayGridLimit)
         return tiles.map { tile in
             switch tile {
@@ -100,7 +114,11 @@ extension CarPlaySceneDelegate {
                    titles: [String(localized: "Отменить маршрут"), String(localized: "Стоп")]) { [weak self] in
             guard let self else { return }
             env.route.clear()
-            popToMap()
+            // Ответ словами: молча снятый маршрут читался как промах касания.
+            popToMap { [weak self] in
+                guard let self else { return }
+                showToast(CarPlayInfo.routeClearedText(tripActive: env.location.isTripActive), speakIfHidden: true)
+            }
         }
     }
 
@@ -166,16 +184,12 @@ extension CarPlaySceneDelegate {
     }
 
     func movingSection() -> CPListSection {
-        let slots = PlaceSlot.allCases.compactMap { slot in slotPlace(slot).map { (slot, $0) } }
-        let recent = recentsBesidesPinned()
-        var categories = env.settings.vehicleEnergy.stops
-        for kind in [Venue.Kind.pharmacy, .atm, .parking, .food] where !categories.contains(kind) {
-            categories.append(kind)
-        }
+        let categories = CarPlaySearchEntry.movingCategories(gridStops: env.settings.vehicleEnergy.stops,
+                                                             extra: [.pharmacy, .atm, .parking, .food])
         let limit = CarPlaySearchEntry.listLimit(own: AppConfig.carPlayMovingListLimit,
                                                  maximumItemCount: Int(CPListTemplate.maximumItemCount))
-        let rows = CarPlaySearchEntry.movingRows(keyboardLimited: keyboardLimited, slots: slots.count,
-                                                 recents: recent.count, categories: categories.count, limit: limit)
+        let rows = CarPlaySearchEntry.movingRows(keyboardLimited: keyboardLimited, categories: categories.count,
+                                                 limit: limit)
         let items: [CPListItem] = rows.map { row in
             switch row {
             case .typeAddress:
@@ -186,16 +200,6 @@ extension CarPlaySceneDelegate {
                 let hint = String(localized: "Скажите Siri: «Найди адрес в RadarMap»")
                 return movingItem(String(localized: "Сказать адрес"), detail: hint, symbol: "mic.fill") { [weak self] in
                     self?.env.alerts.speak(hint)
-                }
-            case .slot(let index):
-                let (slot, target) = slots[index]
-                return movingItem(slot.name, detail: target.saved.title, symbol: slot.symbol) { [weak self] in
-                    self?.route(to: target.saved, remember: target.remembers)
-                }
-            case .recent(let index):
-                let place = recent[index]
-                return movingItem(place.title, symbol: "clock.arrow.circlepath") { [weak self] in
-                    self?.route(to: place)
                 }
             case .category(let index):
                 let kind = categories[index]
@@ -248,10 +252,16 @@ extension CarPlaySceneDelegate {
         guard actionsInFlight.insert(key).inserted else {
             return Log.carplay.notice("повторное касание — список уже ищется")
         }
+        // Поиск асинхронный: пока он шёл, водитель мог уйти на другой экран —
+        // список встаёт, только если сверху всё ещё тот, откуда касались.
+        let origin = interfaceController?.topTemplate
         Task { @MainActor [weak self] in
             guard let self else { return }
             defer { self.actionsInFlight.remove(key) }
             let found = await search.nearest(kind)
+            guard interfaceController?.topTemplate === origin else {
+                return Log.carplay.notice("\(kind.title, privacy: .public): экран сменился, пока искали — ответ не показываю")
+            }
             guard !found.isEmpty else {
                 return showAlert(title: String(format: String(localized: "%@ рядом не нашлось"), kind.title),
                                  message: String(localized: "Без сети ищу только по своей карте."))
@@ -267,8 +277,10 @@ extension CarPlaySceneDelegate {
                 }
                 return item
             }
+            guard beginPush("ближайшие") else { return }
             let list = CPListTemplate(title: kind.title, sections: [CPListSection(items: items)])
-            interfaceController?.pushTemplate(list, animated: true) { _, error in
+            interfaceController?.pushTemplate(list, animated: true) { [weak self] _, error in
+                Task { @MainActor [weak self] in self?.endPush() }
                 if let error {
                     Log.carplay.error("pushTemplate(\(kind.title, privacy: .public)): \(error.localizedDescription, privacy: .public)")
                 }
@@ -315,7 +327,9 @@ extension CarPlaySceneDelegate {
     static func presentAssignWhenReady(_ slot: PlaceSlot, onMissed: (@MainActor () -> Void)? = nil) {
         Task { @MainActor in
             for _ in 0..<AppConfig.carPlaySceneWaitAttempts {
-                if let delegate = activeDelegate, delegate.interfaceController != nil {
+                // На экране, а не просто подключена: фоновой сцене CarPlay
+                // поиск и баннер не покажет (ревью 08.12).
+                if let delegate = activeDelegate, delegate.interfaceController != nil, delegate.model.isOnScreen {
                     delegate.presentAssign(slot)
                     return
                 }
@@ -453,6 +467,9 @@ extension CarPlaySceneDelegate {
                 break   // ход и ошибка — баннером (CarPlayBuildBanner)
             case .alreadyGuiding:
                 showToast(String(localized: "Маршрут уже идёт"), speakIfHidden: true)
+            case .reclaimed:
+                guidance.refresh(reason: "водитель забрал ведение")
+                showToast(String(localized: "Веду сам по этому маршруту"), speakIfHidden: true)
             case .cancelled:
                 if preview { endPreview(start: false, keepRoute: true, reason: "построение отменено") }
             }

@@ -179,6 +179,17 @@ extension CarPlaySceneDelegate {
     /// вторую водитель не увидит никогда. Склеиваем в одну строку и даём
     /// короткий запасной вариант для узких экранов.
     func showAlert(title: String, message: String) {
+        // На ходу — баннер с голосом, без лишнего «Понятно» (CarPlayInfo).
+        // Баннер живёт на шаблоне карты: под сеткой или списком его не видно,
+        // а очередь его принимает и голос молчит (ревью 08.12) — сначала карта.
+        if CarPlayInfo.channel(speedKmh: env.location.speedKmh) == .banner {
+            let variants = CarPlayInfo.bannerVariants(title: title, message: message)
+            let show = { [weak self] in
+                _ = self?.showToast(title + ". " + message, variants: variants, speakIfHidden: true)
+            }
+            if interfaceController?.topTemplate === mapTemplate { show() } else { popToMap(then: show) }
+            return
+        }
         let alert = CPAlertTemplate(titleVariants: [title + ". " + message, title],
                                     actions: [CPAlertAction(title: String(localized: "Понятно"),
                                                             style: .cancel) { [weak self] _ in
@@ -207,7 +218,9 @@ extension CarPlaySceneDelegate {
             secondaryAction: nil,
             duration: AppConfig.carPlayToastSeconds)
         let shown = banners?.show(alert, kind: .info) ?? false
-        if !shown, speakIfHidden { env.alerts.speak(text) }
+        if !shown, speakIfHidden, CarPlayInfo.speaksReply(voiceEnabled: env.settings.voiceEnabled) {
+            env.alerts.speak(text)
+        }
         return shown
     }
 }

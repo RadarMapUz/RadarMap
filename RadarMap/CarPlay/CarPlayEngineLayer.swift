@@ -160,11 +160,17 @@ struct CarPlayEngineLayer: View {
             viewHeight: height, latitude: me.latitude, clear: clear,
             carY: { Self.meY(surface: surface, size: size, safe: safe, cursor: cursor, share: $0) })
         let frame = model.cameraSmoother.step(toward: target, at: now)
+        let bias = model.isFollowing
+            ? DriveCamera.effectiveBias(model.zoomBias, speedKmh: inputs.speedKmh,
+                                        maneuverDistance: inputs.maneuverDistance)
+            : model.zoomBias
+        model.inApproachWindow = model.isFollowing
+            && DriveCamera.effectiveBias(-1, speedKmh: inputs.speedKmh, maneuverDistance: inputs.maneuverDistance) == 0
         let cue = CarPlayCameraCue.current(env.location)
         let ribbon = drive3D.map { Drive3D.ribbon(surface: $0) } ?? false
         #if DEBUG
         DriveFrameLog.note(surface.healthTag, stop: stop.state, maneuver: maneuverDistance, keep: keep,
-                           also: arrivalKeep.count, target: target, frame: frame, bias: model.zoomBias) {
+                           also: arrivalKeep.count, target: target, frame: frame, bias: bias) {
             frameShot(me: me, size: size, safe: safe, cursor: cursor, frame: frame, clear: clear,
                       courseKnown: course >= 0, alertID: cue.mapAlertID, ribbon: ribbon)
         }
@@ -177,7 +183,7 @@ struct CarPlayEngineLayer: View {
             coordinate: me,
             courseDegrees: course,
             // «+/−» сдвигают масштаб на ступень за нажатие поверх динамики.
-            spanMeters: DriveCamera.span(zoom: frame.zoom + model.zoomBias, viewHeight: height,
+            spanMeters: DriveCamera.span(zoom: frame.zoom + bias, viewHeight: height,
                                          latitude: me.latitude),
             anchorY: Self.meY(surface: surface, size: size, safe: safe, cursor: cursor, share: frame.carShare),
             pitchDegrees: frame.pitchDegrees,

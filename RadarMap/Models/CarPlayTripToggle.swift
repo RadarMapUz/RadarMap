@@ -33,4 +33,25 @@ nonisolated enum CarPlayTripToggle {
             ? String(localized: "Поездка уже идёт — слежу за камерами")
             : String(localized: "Поездка уже завершена"))
     }
+
+    /// Вопрос «Завершить?» на ходу. Камера на экране — вопрос ждёт её конца:
+    /// модальное окно поверх закрыло бы саму камеру, а «Завершить» выключил бы
+    /// её оповещение (аудит 08.12). Вопрос, отложенный дольше
+    /// `carPlayEndConfirmDeferSeconds`, больше не задаём — водитель уже передумал
+    /// или нажмёт ещё раз.
+    static func deferredEndStillWanted(askedAt: Date?, now: Date, tripActive: Bool,
+                                       window: TimeInterval = AppConfig.carPlayEndConfirmDeferSeconds) -> Bool {
+        guard tripActive, let askedAt else { return false }
+        let age = now.timeIntervalSince(askedAt)
+        return age >= 0 && age < window
+    }
+
+    /// Заголовок вопроса: «■» завершает поездку, а с ней и маршрут
+    /// (NavigationFlow), — так и говорим. До 08.12 с маршрутом вопрос звучал
+    /// «Завершить маршрут?», а выключал и оповещения о камерах, тогда как те же
+    /// слова в панели «…» поездку оставляют.
+    static func endTitle(routeActive: Bool) -> String {
+        routeActive ? String(localized: "Завершить поездку и маршрут?")
+                    : String(localized: "Завершить поездку?")
+    }
 }

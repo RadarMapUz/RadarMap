@@ -33,6 +33,22 @@
         }
       }
     },
+    "Веду сам по этому маршруту": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Веду сам по этому маршруту"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu marshrutda oʻzim boshlab boraman"
+          }
+        }
+      }
+    },
     "За 7 дней обычно %@ — быстрее обычного": {
       "localizations": {
         "ru": {
@@ -65,6 +81,22 @@
         }
       }
     },
+    "Завершить поездку и маршрут?": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Завершить поездку и маршрут?"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Safar va marshrutni yakunlaysizmi?"
+          }
+        }
+      }
+    },
     "Когда выезжать": {
       "localizations": {
         "ru": {
@@ -93,6 +125,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "Soat %1$@ da chiqqan maʼqul — odatda %2$@, %3$@ tezroq"
+          }
+        }
+      }
+    },
+    "Маршрут снят": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Маршрут снят"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Marshrut bekor qilindi"
+          }
+        }
+      }
+    },
+    "Маршрут снят — слежу за камерами": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Маршрут снят — слежу за камерами"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Marshrut bekor qilindi — kameralarni kuzatyapman"
           }
         }
       }

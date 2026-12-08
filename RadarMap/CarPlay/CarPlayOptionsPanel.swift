@@ -20,10 +20,11 @@ final class CarPlayOptionsPanel: NSObject {
     /// Снос без прыжка на актор — тот же обход бага рантайма, что у моделей.
     nonisolated deinit {}
 
-    /// «Звук» — переключить (тишина ↔ прежний звук). Ставит делегат сцены.
-    var onToggleSound: (() -> Void)?
-    /// «Завершить маршрут»: снять маршрут, поездка и камеры остаются.
+    /// «Завершить маршрут»: снять маршрут, поездка и камеры остаются. Ставит
+    /// делегат сцены.
     var onEndRoute: (() -> Void)?
+    /// «Весь маршрут» — значок рядом с главной кнопкой панели.
+    var onOverview: (() -> Void)?
 
     /// CPMapPanel текущей сессии (тип — с iOS 27, поэтому без типа здесь).
     private var panel: AnyObject?
@@ -44,7 +45,15 @@ final class CarPlayOptionsPanel: NSObject {
             Log.carplay.notice("панель «…»: завершить маршрут")
             self?.onEndRoute?()
         }
-        let buttons = CPMapPanelButtonConfiguration(primaryAction: end, secondaryButton: nil,
+        // Вторая кнопка — «Весь маршрут» (система берёт только картинку):
+        // всё про текущий маршрут — в одной панели, а «Куда» — только цели.
+        let overview = UIImage(systemName: "map").map { image in
+            CPButton(image: image) { [weak self] _ in
+                Log.carplay.notice("панель «…»: весь маршрут")
+                self?.onOverview?()
+            }
+        }
+        let buttons = CPMapPanelButtonConfiguration(primaryAction: end, secondaryButton: overview,
                                                     travelEstimates: estimates())
         // Над кнопкой система печатает оценки поверх прокручиваемого списка;
         // прибытие и так на плашке, под которой открылась панель.
@@ -61,6 +70,10 @@ final class CarPlayOptionsPanel: NSObject {
     /// На каждом пересчёте ведения: переписать, если пора.
     func refresh(force: Bool = false) {
         guard #available(iOS 27.0, *), let panel = panel as? CPMapPanel else { return }
+        // Закрытая панель переписывается только при смене состава камер, а
+        // строки с расстояниями и адресами на каждом фиксе ни к чему: сперва
+        // дешёвый состав по id (аудит 08.12).
+        if !force, !visible, let shown, shown.shape == aheadIDs() { return }
         let content = currentContent()
         let now = Date()
         guard force || CarPlayOptionsPanelContent.shouldRefresh(shown: shown, new: content,
@@ -81,13 +94,16 @@ final class CarPlayOptionsPanel: NSObject {
 
     // MARK: - Содержимое
 
+    private func aheadIDs() -> [Int] {
+        RouteCamerasAhead.list(env.route.camerasOnRoute, progress: env.route.progressAlong,
+                               limit: AppConfig.carPlayOptionsPanelCameras).map(\.camera.id)
+    }
+
     private func currentContent() -> CarPlayOptionsPanelContent.Content {
         let route = env.route
         let ahead = RouteCamerasAhead.list(route.camerasOnRoute, progress: route.progressAlong,
                                            limit: AppConfig.carPlayOptionsPanelCameras)
-        let sound = CarPlaySoundChoice.current(soundEnabled: env.settings.soundEnabled,
-                                               voiceMode: env.settings.voiceMode)
-        return CarPlayOptionsPanelContent.content(ahead: ahead, sound: sound)
+        return CarPlayOptionsPanelContent.content(ahead: ahead)
     }
 
     private func estimates() -> CPTravelEstimates {
@@ -109,17 +125,7 @@ final class CarPlayOptionsPanel: NSObject {
             none.isEnabled = false
             cameraItems = [none]
         }
-        let silent = content.sound == .silent
-        let sound = CPListItem(text: silent ? String(localized: "Включить звук") : String(localized: "Выключить звук"),
-                               detailText: String(format: String(localized: "Сейчас: %@"), content.sound.shortTitle),
-                               image: UIImage(systemName: silent ? "speaker.wave.2.fill" : "speaker.slash.fill"))
-        sound.handler = { [weak self] _, completion in
-            Log.carplay.notice("панель «…»: звук")
-            self?.onToggleSound?()
-            completion()
-        }
-        return [CPMapPanelSection(title: String(localized: "Камеры впереди"), items: cameraItems),
-                CPMapPanelSection(title: nil, items: [CPMapPanelItem(listItem: sound)])]
+        return [CPMapPanelSection(title: String(localized: "Камеры впереди"), items: cameraItems)]
     }
 
     private func icon(_ type: CameraType) -> UIImage {

@@ -313,6 +313,14 @@ final class CarPlayGuidance {
     }
     /// Панель «…» плашки прибытия (iOS 27) — ставит делегат сцены.
     var optionsPanel: CarPlayOptionsPanel?
+    /// Сессия началась или кончилась — ставит делегат сцены.
+    var onSessionChanged: (() -> Void)?
+    /// Панель «…» сейчас есть у идущей сессии: «Завершить маршрут» и камеры
+    /// впереди живут в ней, и сетка «Куда» их не повторяет.
+    var hasOptionsPanel: Bool {
+        guard #available(iOS 27.0, *) else { return false }
+        return session?.optionsPanel != nil
+    }
     private var generation = 0
     /// Наше приложение на экране машины. От этого зависит, как долго висит
     /// баннер камеры: на нашем экране — весь подъезд, поверх чужого
@@ -564,6 +572,7 @@ final class CarPlayGuidance {
             session.currentLaneGuidance = nil
         }
         self.session = nil
+        onSessionChanged?()
         trip = nil
         maneuver = nil
         upcoming = []
@@ -650,6 +659,7 @@ final class CarPlayGuidance {
         started.pauseTrip(for: .loading, description: nil)
         if #available(iOS 27.0, *) { started.optionsPanel = optionsPanel?.attach() }
         session = started
+        onSessionChanged?()
         maneuver = nil
         upcoming = []
         maneuverStep = nil

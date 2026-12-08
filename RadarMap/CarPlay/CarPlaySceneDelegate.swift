@@ -69,6 +69,13 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     /// Клавиатура сейчас недоступна (на ходу в большинстве машин). Поиск по
     /// адресу тогда — только на стоянке (Руководство CarPlay, стр. 25, 51).
     var keyboardLimited = false
+    /// Поездка и маршрут на прошлой сверке шаблона — по их началу снимаем
+    /// поправку «+ / −» (DriveCamera.biasResets).
+    var lastNavigation: (trip: Bool, route: Bool) = (false, false)
+    /// «■» на ходу, пока на экране камера: вопрос «Завершить?» ждёт её конца.
+    var endConfirmAskedAt: Date?
+    /// Открытая сетка «Куда»: при смене поездки или маршрута — переписать.
+    weak var destinationsGrid: CPGridTemplate?
     /// Открытый список «Поиск на ходу» — машина встала, и в нём появляется
     /// «Ввести адрес».
     weak var movingList: CPListTemplate?
@@ -82,15 +89,28 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     let model = CarPlayMapModel()
     /// Навигационная сессия CarPlay: манёвр, время в пути, полосы, камеры
     /// поверх чужого приложения.
-    lazy var guidance = CarPlayGuidance(model: model)
-    /// Панель «…» плашки прибытия (iOS 27, 25.H1): камеры впереди, звук,
-    /// «Завершить маршрут».
+    lazy var guidance: CarPlayGuidance = {
+        let guidance = CarPlayGuidance(model: model)
+        // Сессия с панелью «…» поднялась или ушла: подпись лупы и открытая
+        // сетка «Куда» зависят от неё, а наблюдать ведение нечем (ревью 08.12).
+        guidance.onSessionChanged = { [weak self] in
+            // Следующим шагом, не внутри сброса или старта сессии.
+            Task { @MainActor [weak self] in
+                self?.syncTemplate()
+                self?.refreshDestinationsGrid()
+            }
+        }
+        return guidance
+    }()
+    /// Панель «…» плашки прибытия (iOS 27, 25.H1): камеры впереди,
+    /// «Весь маршрут» и «Завершить маршрут».
     lazy var optionsPanel: CarPlayOptionsPanel = {
         let panel = CarPlayOptionsPanel()
-        panel.onToggleSound = { [weak self] in self?.toggleSoundFromPanel() }
+        panel.onOverview = { [weak self] in self?.model.showOverview() }
         panel.onEndRoute = { [weak self] in
             guard let self, env.route.isActive else { return }
             env.route.clear()
+            showToast(CarPlayInfo.routeClearedText(tripActive: env.location.isTripActive), speakIfHidden: true)
         }
         return panel
     }()
@@ -175,7 +195,6 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         rootShown = false
         rootSet = nil
         rootRetried = false
-        offeredDestination = false
         guidanceAttached = false
         guidanceAttachedInBackground = false
         guidingAtConnect = NavigationFlow.phase(hasRoute: env.route.isActive,
@@ -221,6 +240,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         observeJam()
         observeTripSaved()
         observeCalmNote()
+        observeArrival()
         observeReportDraft()
         startFreezeWatch(scene: scene)
         Log.carplay.notice("CarPlay подключён, сцена \(Self.stateName(scene), privacy: .public), метаданные приборки \(self.env.settings.carPlayNavigationMetadata ? "вкл" : "выкл", privacy: .public)")
@@ -263,6 +283,9 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         afterPanning = nil
         pushStartedAt = nil
         movingList = nil
+        endConfirmAskedAt = nil
+        lastNavigation = (false, false)
+        destinationsGrid = nil
         search.cancelAll()
         assignSearch?.cancelAll()
         assignSearch = nil
@@ -432,13 +455,27 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     // MARK: - Итог поездки
 
     /// Сохранение, о котором уже сказали (момент сохранения в TripStats).
-    var summarizedSave: Date?
+    /// Статическое: моргание кабеля не показывает тот же итог второй раз.
+    static var summarizedSave: Date?
+    /// Прибытие, о котором уже сказали баннером.
+    static var arrivalShownAt: Date?
+    var summarizedSave: Date? {
+        get { Self.summarizedSave }
+        set { Self.summarizedSave = newValue }
+    }
 
     // MARK: - «Куда едем?»
 
-    /// Предложение цели уже было в этом подключении — второй раз за одну
-    /// посадку в машину не спрашиваем.
-    var offeredDestination = false
+    /// Предложение цели уже было за эту посадку — второй раз не спрашиваем.
+    /// Время, а не флаг подключения: моргание кабеля — та же посадка
+    /// (`carPlayDestinationOfferRepeatSeconds`).
+    static var destinationOfferedAt: Date?
+    var offeredDestination: Bool {
+        get { CarPlayInfo.stillSpent(at: Self.destinationOfferedAt, now: Date(),
+                                     window: AppConfig.carPlayDestinationOfferRepeatSeconds,
+                                     tripSavedAt: env.trip.lastSavedAt) }
+        set { Self.destinationOfferedAt = newValue ? Date() : nil }
+    }
     var offerTask: Task<Void, Never>?
 
     // MARK: - Выбор маршрута после остановки

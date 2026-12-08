@@ -2,7 +2,7 @@
 //  FamilyShareSettingsPage.swift
 //  RadarMap
 //
-//  Настройки → Поездка → «Близкие видят прибытие» (12б.6, 22.1): список
+//  Настройки → «Близкие видят прибытие» (12б.6, 22.1): список
 //  близких со статусом и режимом, «Добавить близкого», имя водителя для них,
 //  «Пауза до завтра». Ссылку отправляет сам водитель — со страницы человека
 //  (FamilyRecipientPage).
@@ -16,6 +16,8 @@ struct FamilyShareSettingsPage: View {
     @State private var newName = ""
     /// Только что добавленный — сразу на его страницу: там «Отправить ссылку».
     @State private var opened: UUID?
+    /// «Убрать» смахиванием спрашивает — как на странице близкого.
+    @State private var removing: FamilyRecipient?
 
     var body: some View {
         let family = env.family
@@ -25,13 +27,15 @@ struct FamilyShareSettingsPage: View {
             if !env.config.current.isEtaShareEnabled {
                 Section { ServerPausedNote() }
             }
-            Section {
-                if circle.recipients.isEmpty {
-                    Text("Добавьте того, кто ждёт вас дома: по ссылке видно, когда вы будете, — и звонить вам за рулём не придётся.")
-                        .font(.rounded(15))
-                        .foregroundStyle(Theme.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
+            if circle.recipients.isEmpty {
+                Section {
+                    EmptyState(symbol: "person.2.fill", title: String(localized: "Близких пока нет"),
+                               message: String(localized: "По ссылке видно, когда вы будете дома."),
+                               actionTitle: "Добавить близкого", action: startAdding, card: false)
+                        .listRowBackground(Color.clear)
                 }
+            } else {
+            Section {
                 ForEach(circle.recipients) { recipient in
                     NavigationLink {
                         FamilyRecipientPage(id: recipient.id)
@@ -40,54 +44,46 @@ struct FamilyShareSettingsPage: View {
                                            isPaused: paused)
                     }
                     .swipeActions {
-                        Button("Убрать", role: .destructive) { family.remove(recipient.id) }
+                        Button("Убрать", role: .destructive) { removing = recipient }
                     }
                     // Свайп VoiceOver не делает — то же действием ротора.
-                    .accessibilityAction(named: Text("Убрать")) { family.remove(recipient.id) }
+                    .accessibilityAction(named: Text("Убрать")) { removing = recipient }
                 }
                 if circle.canAdd {
-                    Button {
-                        newName = ""
-                        adding = true
-                    } label: {
-                        Label("Добавить близкого", systemImage: "person.badge.plus")
-                    }
+                    Button("Добавить близкого", action: startAdding)
                 }
             } header: {
                 FormHeader("Кто видит")
             } footer: {
-                if circle.canAdd {
-                    FormFooter("У каждого своя ссылка: убрали одного — остальные работают.")
-                } else {
+                if circle.recipients.contains(where: { $0.linkLost == true }) {
+                    FormFooter("После переноса на новый iPhone ссылку нужно отправить снова.")
+                } else if !circle.canAdd {
                     FormFooter("Уже пятеро — больше нельзя.")
                 }
             }
-
-            Section {
-                TextField("Водитель", text: Binding(get: { circle.driverName },
-                                                    set: { family.setDriverName($0) }))
-                    .textInputAutocapitalization(.words)
-                    .accessibilityLabel(Text("Как вас назовут близким"))
-            } header: {
-                FormHeader("Как вас назовут близким")
-            } footer: {
-                FormFooter("На странице и в сообщениях: «Азиз едет домой». Пусто — «Водитель».")
             }
 
-            if !circle.recipients.isEmpty {
-                Section {
+            Section {
+                LabeledContent {
+                    TextField("Водитель", text: Binding(get: { circle.driverName },
+                                                        set: { family.setDriverName($0) }))
+                        .textInputAutocapitalization(.words)
+                        .multilineTextAlignment(.trailing)
+                        .accessibilityLabel(Text("Ваше имя для близких"))
+                } label: {
+                    Text("Ваше имя")
+                }
+                if !circle.recipients.isEmpty {
                     if paused {
                         Button("Снять паузу") { family.resumeSharing() }
                     } else {
                         Button("Пауза до завтра") { family.pauseUntilTomorrow() }
                     }
-                } footer: {
-                    if paused {
-                        FormFooter("До завтра поездок не видит никто.")
-                    } else {
-                        FormFooter("Сегодня — никому, с завтрашнего дня — как обычно.")
-                    }
                 }
+            } header: {
+                FormHeader("Для всех близких")
+            } footer: {
+                FormFooter(paused ? "До завтра поездок не видит никто." : "Пусто — «Водитель».")
             }
 
             Section {
@@ -102,6 +98,14 @@ struct FamilyShareSettingsPage: View {
         }
         .settingsPage("Близкие видят прибытие")
         .navigationDestination(item: $opened) { FamilyRecipientPage(id: $0) }
+        .confirmationDialog(Text(String(format: String(localized: "Убрать «%@»?"), removing?.name ?? "")),
+                            isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+                            titleVisibility: .visible, presenting: removing) { recipient in
+            Button("Убрать", role: .destructive) { family.remove(recipient.id) }
+            Button("Отмена", role: .cancel) {}
+        } message: { _ in
+            Text("Ссылка перестанет работать.")
+        }
         .alert("Кто ждёт вас дома?", isPresented: $adding) {
             TextField("Например, «Мама»", text: $newName)
             Button("Добавить") { opened = family.add(name: newName) }
@@ -122,7 +126,12 @@ struct FamilyShareSettingsPage: View {
         #endif
     }
 
-    /// Справа в «Поездке»: кто видит, «пауза до завтра», «выключено» или «нет».
+    private func startAdding() {
+        newName = ""
+        adding = true
+    }
+
+    /// Справа в корне настроек: кто видит, «пауза до завтра», «выключено» или «нет».
     static func summary(_ circle: FamilyCircle, now: Date = Date()) -> String {
         guard !circle.recipients.isEmpty else { return String(localized: "нет") }
         if circle.isPaused(now: now) { return String(localized: "пауза до завтра") }

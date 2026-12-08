@@ -2,9 +2,10 @@
 //  PermissionsSettingsPage.swift
 //  RadarMap
 //
-//  Три разрешения одним списком: что выдано и как включить остальное.
-//  Отказ в окне iOS не отменить из приложения, поэтому кнопка ведёт в
-//  Настройки iPhone, а по возвращении статусы обновляются сами.
+//  Разрешения одним списком: выданное — фактом, проблемное — оранжевым с
+//  подписью, что без него не работает, и одна кнопка в Настройки iPhone.
+//  Отказ в окне iOS не отменить из приложения; по возвращении статусы
+//  обновляются сами.
 //
 
 import CoreMotion
@@ -17,30 +18,34 @@ struct PermissionsSettingsPage: View {
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
+        let location = env.location
+        let always = location.authorizationStatus == .authorizedAlways
+        let locationOK = location.accessStep == .done
+        let motionShown = MotionService.isAvailable
+        let motionOK = env.motion.authorizationStatus == .authorized
+        let allOK = locationOK && location.hasFullAccuracy && notificationsOK && (!motionShown || motionOK)
         Form {
             Section {
-                row("location.fill", "Геолокация", locationValue, ok: env.location.accessStep == .done && env.location.hasFullAccuracy) {
-                    if env.location.isAuthorized && !env.location.hasFullAccuracy {
-                        env.location.requestPreciseLocation()
-                    } else {
-                        env.location.takeAccessStep()
-                    }
+                row("location.fill", String(localized: "Геолокация"), locationValue, ok: locationOK,
+                    caption: locationOK || always ? nil : String(localized: "без «Всегда» нет автостарта"))
+                if location.isAuthorized {
+                    row("scope", String(localized: "Точная геопозиция"),
+                        location.hasFullAccuracy ? String(localized: "Включена") : String(localized: "Выключена"),
+                        ok: location.hasFullAccuracy,
+                        caption: location.hasFullAccuracy ? nil : String(localized: "камеры определяются неточно"))
                 }
-                row("bell.badge.fill", "Уведомления", notificationsValue, ok: notificationsOK) {
-                    if env.notifications.authorizationStatus == .notDetermined {
-                        env.notifications.requestAuthorization()
-                    } else {
-                        openSystemSettings()
-                    }
+                row("bell.badge.fill", String(localized: "Уведомления"), notificationsValue, ok: notificationsOK,
+                    caption: notificationsOK ? nil : String(localized: "без них нет уведомлений о камерах вне поездки"))
+                if motionShown {
+                    row("figure.walk.motion", String(localized: "Движение и фитнес"), motionValue, ok: motionOK,
+                        caption: String(localized: "чтобы поездка начиналась сама"))
                 }
-                if MotionService.isAvailable {
-                    row("figure.walk.motion", "Движение", motionValue, ok: env.motion.authorizationStatus == .authorized) {
-                        if env.motion.authorizationStatus == .notDetermined {
-                            Task { await env.motion.requestAuthorizationResult() }
-                        } else {
-                            openSystemSettings()
-                        }
-                    }
+            }
+            if !allOK {
+                Section {
+                    SecondaryButton(title: "Открыть настройки iPhone") { fix() }
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets())
                 }
             }
         }
@@ -51,14 +56,27 @@ struct PermissionsSettingsPage: View {
         }
     }
 
+    /// Одна кнопка: сначала то, что iOS ещё может спросить окном, потом —
+    /// Настройки iPhone (отказ в окне из приложения не отменить).
+    private func fix() {
+        let location = env.location
+        if location.authorizationStatus == .notDetermined
+            || (location.authorizationStatus == .authorizedWhenInUse && location.accessStep != .done) {
+            location.takeAccessStep()
+        } else if location.isAuthorized && !location.hasFullAccuracy {
+            location.requestPreciseLocation()
+        } else if env.notifications.authorizationStatus == .notDetermined {
+            env.notifications.requestAuthorization()
+        } else if MotionService.isAvailable, env.motion.authorizationStatus == .notDetermined {
+            Task { await env.motion.requestAuthorizationResult() }
+        } else {
+            SettingsLinks.openSystemSettings()
+        }
+    }
+
     private func refresh() async {
         env.motion.refreshAuthorization()
         await env.notifications.refreshStatus()
-    }
-
-    private func openSystemSettings() {
-        guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
-        UIApplication.shared.open(url)
     }
 
     private var notificationsOK: Bool {
@@ -68,40 +86,34 @@ struct PermissionsSettingsPage: View {
         }
     }
 
-    private var locationValue: LocalizedStringKey {
+    private var locationValue: String {
         switch env.location.authorizationStatus {
-        case .authorizedAlways: return env.location.hasFullAccuracy ? "Всегда" : "Приблизительная"
-        case .authorizedWhenInUse: return "При использовании"
-        case .notDetermined: return "Не спрашивали"
-        default: return "Выключено"
+        case .authorizedAlways: return String(localized: "Всегда")
+        case .authorizedWhenInUse: return String(localized: "При использовании")
+        case .notDetermined: return String(localized: "Не спрашивали")
+        default: return String(localized: "Выключено")
         }
     }
 
-    private var notificationsValue: LocalizedStringKey {
-        if notificationsOK { return "Разрешено" }
-        return env.notifications.authorizationStatus == .notDetermined ? "Не спрашивали" : "Выключено"
+    private var notificationsValue: String {
+        if notificationsOK { return String(localized: "Включены") }
+        return env.notifications.authorizationStatus == .notDetermined
+            ? String(localized: "Не спрашивали") : String(localized: "Выключены")
     }
 
-    private var motionValue: LocalizedStringKey {
+    private var motionValue: String {
         switch env.motion.authorizationStatus {
-        case .authorized: return "Разрешено"
-        case .notDetermined: return "Не спрашивали"
-        default: return "Выключено"
+        case .authorized: return String(localized: "Включено")
+        case .notDetermined: return String(localized: "Не спрашивали")
+        default: return String(localized: "Выключено")
         }
     }
 
-    private func row(_ icon: String, _ title: LocalizedStringKey, _ value: LocalizedStringKey, ok: Bool,
-                     action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 12) {
-                IconBadge(symbol: icon, tint: ok ? Theme.textSecondary : Theme.warning, size: RowMetrics.badge)
-                Text(title).foregroundStyle(Theme.textPrimary)
-                Spacer(minLength: 8)
-                Text(value).foregroundStyle(ok ? Theme.textSecondary : Theme.warning)
-                Image(systemName: ok ? "checkmark.circle.fill" : "chevron.right")
-                    .foregroundStyle(ok ? Theme.success : Theme.textSecondary)
-            }
-        }
-        .disabled(ok)
+    /// Выданное — строка-факт без шеврона; проблема — оранжевым с подписью,
+    /// что без неё не работает.
+    private func row(_ icon: String, _ title: String, _ value: String, ok: Bool, caption: String?) -> some View {
+        RowContent(symbol: icon, tint: ok ? Theme.textSecondary : Theme.warning, title: title,
+                   titleWeight: .regular, caption: caption, value: value, valueKind: .choice,
+                   valueTint: ok ? nil : Theme.warning)
     }
 }

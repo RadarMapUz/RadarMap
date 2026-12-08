@@ -34,8 +34,11 @@ final class CarPlaySoundChoiceTests: XCTestCase {
         let titles = CarPlaySoundChoice.allCases.map(\.title)
         XCTAssertEqual(Set(titles).count, titles.count)
         XCTAssertFalse(titles.contains { $0.lowercased().contains("сигнал") })
-        XCTAssertEqual(CarPlaySoundChoice.smart.title, String(localized: "При превышении"))
-        XCTAssertEqual(CarPlaySoundChoice.beepOnly.title, String(localized: "Без голоса"))
+        for choice in [CarPlaySoundChoice.all, .smart, .beepOnly] {
+            XCTAssertEqual(choice.title, choice.voiceMode.title, "в машине — имена телефона")
+        }
+        XCTAssertEqual(VoiceMode.smart.title, String(localized: "При превышении"))
+        XCTAssertEqual(VoiceMode.off.title, String(localized: "Без голоса"))
         XCTAssertTrue(CarPlaySoundChoice.sheetMessage(current: .smart).contains("CarPlay"))
         XCTAssertFalse(CarPlaySoundChoice.sheetMessage(current: .smart).contains("до конца поездки"))
     }

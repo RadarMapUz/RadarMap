@@ -169,7 +169,9 @@ struct WatchHUDView: View {
         .buttonStyle(.plain)
         // Двойное касание пальцами — тоже «Радар!» (watchOS 11): меньше
         // касаний мимо кнопки на 41 мм.
-        .handGestureShortcut(.primaryAction)
+        // Только в покое: в окне отмены или в отправке случайный щипок не должен
+        // ни отменять, ни ставить вторую треногу.
+        .handGestureShortcut(.primaryAction, isEnabled: session.report == nil && !session.isLinkLost)
         .disabled(session.isLinkLost || session.report == .sending || session.report == .cancelling)
     }
 

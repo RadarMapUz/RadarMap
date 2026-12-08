@@ -32,8 +32,9 @@ extension CarPlaySceneDelegate {
         keyboardLimited = limited
         Log.carplay.notice("клавиатура в машине: \(limited ? "недоступна" : "доступна", privacy: .public)")
         movingList?.updateSections([movingSection()])
-        // Подпись незаданного Дома («задать» / «задать на стоянке») — от клавиатуры.
-        refreshDestinationsGrid()
+        // Подпись незаданного Дома («задать» / «задать на стоянке») — от клавиатуры;
+        // всё задано — сетке меняться нечему, лишний раз её не переписываем.
+        if PlaceSlot.allCases.contains(where: { slotPlace($0) == nil }) { refreshDestinationsGrid() }
     }
 
     /// Ограничение — сейчас, а не с момента подключения: сразу после

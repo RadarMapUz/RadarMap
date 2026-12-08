@@ -33,8 +33,9 @@ nonisolated enum CarPlaySearchEntry {
     enum Bar: Hashable, Sendable {
         case trip(active: Bool)
         case sound
-        /// Лупа — «Куда» (или «Маршрут», пока меню маршрута в сетке).
-        case destinations(routeActive: Bool, inPanel: Bool)
+        /// Лупа — всегда «Куда»: в ключе бара нет полей, которые ничего не
+        /// меняют на экране (лишняя переотправка кнопок теряет касание).
+        case destinations
         case panDone
         case cancelPreview
     }
@@ -48,7 +49,7 @@ nonisolated enum CarPlaySearchEntry {
     static let barSideLimit = 2
 
     static func bar(_ screen: Screen) -> BarLayout {
-        let search = Bar.destinations(routeActive: screen.routeActive, inPanel: screen.routeMenuInPanel)
+        let search = Bar.destinations
         if screen.panning { return BarLayout(leading: [search], trailing: [.panDone]) }
         if screen.previewing { return BarLayout(leading: [.cancelPreview], trailing: [search]) }
         return BarLayout(leading: [.trip(active: screen.tripActive), .sound], trailing: [search])

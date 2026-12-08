@@ -111,6 +111,8 @@ final class WatchSession: NSObject {
         // сбиты назад, и меряем толчки от него.
         if let sentAt { lastAppliedAt = sentAt }
         lastReceivedAt = Date()
+        // Данные пришли — связь есть, что бы ни говорила доступность.
+        if !pushed { linkAlive() }
         // Пишем только на смене: каждое присваивание @Observable будит HUD,
         // а контекст с телефона приходит и с совпавшими значениями.
         let active = context["active"] as? Bool ?? false
@@ -151,20 +153,26 @@ extension WatchSession {
     /// мигание (WatchLink.lostAfter) экран не трогает.
     func reachabilityChanged(_ reachable: Bool) {
         if reachable != isReachable { isReachable = reachable }
+        guard !reachable else { return linkAlive() }
         linkTask?.cancel()
-        guard !reachable else {
-            unreachableSince = nil
-            if isLinkLost { isLinkLost = false }
-            return
-        }
         let since = unreachableSince ?? Date()
         unreachableSince = since
         linkTask = Task {
             try? await Task.sleep(for: .seconds(WatchLink.lostAfter))
             guard !Task.isCancelled else { return }
+            // Перечитать перед объявлением: после подъёма запястья доступность
+            // возвращается без события, и «Нет связи» мигнуло бы зря.
+            if WCSession.default.isReachable { return self.linkAlive() }
             let lost = WatchLink.isLost(unreachableSince: self.unreachableSince, now: Date())
             if lost != self.isLinkLost { self.isLinkLost = lost }
         }
+    }
+
+    private func linkAlive() {
+        linkTask?.cancel()
+        linkTask = nil
+        unreachableSince = nil
+        if isLinkLost { isLinkLost = false }
     }
 
     /// «Радар!» с запястья: телефон ставит отметку той же дверью, что кнопка

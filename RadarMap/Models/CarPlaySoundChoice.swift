@@ -102,12 +102,11 @@ enum CarPlaySoundChoice: CaseIterable, Hashable {
         if next.voice != current.voice { settings.voiceMode = next.voice }
     }
 
-    /// Имя — то же, что у режима на телефоне: один выбор — одно слово везде.
+    /// Имя — режим телефона (`VoiceMode.title`): один выбор — одно слово
+    /// везде. «Без звука» — свой, четвёртый: голоса нет и звук выключен.
     var title: String {
         switch self {
-        case .all: return String(localized: "Обо всех")
-        case .smart: return String(localized: "При превышении")
-        case .beepOnly: return String(localized: "Без голоса")
+        case .all, .smart, .beepOnly: return voiceMode.title
         case .silent: return String(localized: "Без звука")
         }
     }

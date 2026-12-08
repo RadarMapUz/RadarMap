@@ -382,13 +382,18 @@ private struct LockScreenView: View {
     var isStale = false
 
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 8) {
             row
             // Без сигнала кнопок нет: где мы — неизвестно, и «Радар!» встал
             // бы не там (а отказ «нет позиции» — лишний звук).
             if !isStale { ActivityButtons(state: state) }
         }
-        .padding(14)
+        .padding(12)
+    }
+
+    /// Полоса видна — строку прибытия не ставим: плашка не выше 160 pt.
+    private var showsBar: Bool {
+        state.nearestTitle != nil && state.since != nil && (state.arrivesAt ?? .distantPast) > (state.since ?? .distantFuture)
     }
 
     private var row: some View {
@@ -422,7 +427,7 @@ private struct LockScreenView: View {
                         .font(.widget(19, .bold))
                         .foregroundStyle(WTheme.primary)
                 }
-                if !isStale { GhostLine(state: state) }
+                if !isStale, !showsBar { GhostLine(state: state) }
             }
             Spacer(minLength: 0)
             // Ограничение дороги (9.1) — сравнить «еду / можно» без приложения.

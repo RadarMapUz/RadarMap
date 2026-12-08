@@ -107,10 +107,13 @@ enum VoiceMode: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    /// Одни имена везде — телефон, онбординг, машина (08.12): «Без голоса»
+    /// честнее «Молча» — экран и вибрация остаются, а «При превышении» говорит,
+    /// когда голос есть, вместо «Умно».
     var title: String {
         switch self {
-        case .off:    return String(localized: "Молча")
-        case .smart:  return String(localized: "Умно")
+        case .off:    return String(localized: "Без голоса")
+        case .smart:  return String(localized: "При превышении")
         case .always: return String(localized: "Обо всех")
         }
     }

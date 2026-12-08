@@ -109,7 +109,7 @@ extension CarPlaySceneDelegate {
         switch kind {
         case .trip(let active): tripButton(active: active)
         case .sound: soundButton(sound)
-        case .destinations(let routeActive, let inPanel): destinationsButton(routeActive: routeActive, inPanel: inPanel)
+        case .destinations: destinationsButton()
         case .panDone: panDoneButton
         case .cancelPreview: cancelPreviewButton
         }
@@ -274,10 +274,9 @@ extension CarPlaySceneDelegate {
     /// маршрут»). Лупа в обоих состояниях: кнопка на том же месте с тем же
     /// значком находится вслепую; ромб «маршрут» прежде менял её облик
     /// посреди поездки.
-    func destinationsButton(routeActive: Bool, inPanel: Bool) -> CPBarButton {
+    func destinationsButton() -> CPBarButton {
         barButton(symbol: "magnifyingglass",
-                  title: CarPlaySearchEntry.destinationsTitle(routeActive: routeActive,
-                                                              routeMenuInPanel: inPanel)) { [weak self] _ in
+                  title: CarPlaySearchEntry.destinationsTitle(routeActive: false, routeMenuInPanel: false)) { [weak self] _ in
             self?.openDestinations()
         }
     }

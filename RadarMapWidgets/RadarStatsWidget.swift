@@ -477,11 +477,12 @@ private struct RadarStatsView: View {
             largeBody(tiles: true, split: true)
             largeBody(tiles: false, split: true)
             largeBody(tiles: false, split: false)
+            largeBody(tiles: false, split: false, risk: false)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
-    private func largeBody(tiles showsTiles: Bool, split showsSplit: Bool) -> some View {
+    private func largeBody(tiles showsTiles: Bool, split showsSplit: Bool, risk showsRisk: Bool = true) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             header(dates: true)
             VStack(alignment: .leading, spacing: 2) {
@@ -493,7 +494,7 @@ private struct RadarStatsView: View {
             if showsBars { bars(height: 40) }
             if showsSplit, let split = WidgetWeek.split(snapshot) { splitRow(split) }
             if showsTiles { tiles }
-            if let place = snapshot.topRiskPlace, snapshot.topRiskPasses > 0 {
+            if showsRisk, let place = snapshot.topRiskPlace, snapshot.topRiskPasses > 0 {
                 riskRow(place: place, passes: snapshot.topRiskPasses)
             }
         }
@@ -585,7 +586,7 @@ private struct RadarStatsView: View {
                 Text("Где теряете баллы")
                     .font(.widget(12))
                     .ink(SW.secondary, mono: 0.72)
-                Text(verbatim: "\(place) · \(String(format: String(localized: "%lld проезд"), passes))")
+                Text(verbatim: "\(place) · \(String(localized: "\(passes) проезд"))")
                     .font(.widget(12, .semibold))
                     .ink(SW.primary)
                     .lineLimit(1)

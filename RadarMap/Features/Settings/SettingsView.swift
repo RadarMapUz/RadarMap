@@ -361,24 +361,34 @@ struct SettingsExplainer: View {
 
     var body: some View {
         DisclosureGroup(isExpanded: $expanded) {
-            VStack(alignment: .leading, spacing: 10) {
-                ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Circle().fill(Theme.textTertiary).frame(width: 5, height: 5)
-                            .padding(.top, 6)
-                        line
-                            .font(.rounded(15))
-                            .foregroundStyle(Theme.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-            }
-            .padding(.vertical, 6)
+            ExplainerBullets(lines: lines)
+                .padding(.vertical, 6)
         } label: {
             Label(title, systemImage: symbol)
                 .font(.rounded(15))
                 .foregroundStyle(Theme.accent)
         }
         .tint(Theme.accent)
+    }
+}
+
+
+/// Пункты с точками — общий вид «Как это работает» и ответов «Помощи».
+struct ExplainerBullets: View {
+    let lines: [Text]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Circle().fill(Theme.textTertiary).frame(width: 5, height: 5)
+                        .padding(.top, 6)
+                    line
+                        .font(.rounded(15))
+                        .foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
     }
 }

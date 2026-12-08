@@ -12568,22 +12568,6 @@
         }
       }
     },
-    "Откройте карточку камеры и нажмите «Камеры больше нет» или «Стоит не там». Модератор проверит и поправит базу для всех. До проверки камера продолжает предупреждать — так безопаснее.": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Откройте карточку камеры и нажмите «Камеры больше нет» или «Стоит не там». Модератор проверит и поправит базу для всех. До проверки камера продолжает предупреждать — так безопаснее."
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kamera kartochkasini oching va «Kamera endi yoʻq» yoki «Notoʻgʻri joyda turibdi» tugmasini bosing. Moderator tekshirib, bazani hamma uchun tuzatadi. Tekshiruvgacha kamera ogohlantirishda davom etadi — bu xavfsizroq."
-          }
-        }
-      }
-    },
     "Откройте приложение — виджет оживёт": {
       "localizations": {
         "ru": {
@@ -13304,22 +13288,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Limitdan ortiq birinchi ~%lld km/soat uchun odatda jarima yozilmaydi. Summalar — birinchi qayd; takroriy buzishlar ancha qimmat."
-          }
-        }
-      }
-    },
-    "Перед перевалами Камчик и Тахтакарача и на равнинных участках трасс M39 и A373 приложение один раз скажет, если там снег, гололёд, туман или сильный ветер: «На перевале Камчик туман».": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Перед перевалами Камчик и Тахтакарача и на равнинных участках трасс M39 и A373 приложение один раз скажет, если там снег, гололёд, туман или сильный ветер: «На перевале Камчик туман»."
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Qamchiq va Taxtaqoracha dovonlari oldidan hamda M39 va A373 trassalarining tekis qismlarida u yerda qor, yaxmalak, tuman yoki kuchli shamol boʻlsa, ilova bir marta aytadi: «Qamchiq dovonida tuman»."
           }
         }
       }
@@ -15227,22 +15195,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bugun uzaytirildi"
-          }
-        }
-      }
-    },
-    "Прогноз — Open-Meteo, обновляется раз в полчаса. Где вы находитесь, сервер не узнаёт: телефон скачивает погоду по всем точкам и решает сам.": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Прогноз — Open-Meteo, обновляется раз в полчаса. Где вы находитесь, сервер не узнаёт: телефон скачивает погоду по всем точкам и решает сам."
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Prognoz — Open-Meteo, har yarim soatda yangilanadi. Server qayerdaligingizni bilmaydi: telefon barcha nuqtalar boʻyicha ob-havoni yuklab oladi va oʻzi hal qiladi."
           }
         }
       }
@@ -19095,22 +19047,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Qayd etadi: %@"
-          }
-        }
-      }
-    },
-    "Фраза звучит за 20–40 км, по маршруту или по ходу движения на трассе, и никогда не перебивает предупреждение о камере.": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Фраза звучит за 20–40 км, по маршруту или по ходу движения на трассе, и никогда не перебивает предупреждение о камере."
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ibora 20–40 km oldin — marshrut boʻyicha yoki trassada harakat yoʻnalishida — eshitiladi va hech qachon kamera haqidagi ogohlantirishni boʻlmaydi."
           }
         }
       }
@@ -25431,54 +25367,6 @@
         }
       }
     },
-    "«Авто» различает город и трассу: в городе короткая фраза, на трассе полная, при превышении — громче и с лимитом.": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "«Авто» различает город и трассу: в городе короткая фраза, на трассе полная, при превышении — громче и с лимитом."
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "«Avto» shahar va trassani ajratadi: shaharda qisqa ibora, trassada toʻliq, tezlik oshganda — balandroq va cheklov bilan."
-          }
-        }
-      }
-    },
-    "О камерах, которые вы каждый день проезжаете спокойно, приложение молчит и только отмечает вибрацией. Подъедете с превышением — заговорит.": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "О камерах, которые вы каждый день проезжаете спокойно, приложение молчит и только отмечает вибрацией. Подъедете с превышением — заговорит."
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Har kuni tinch oʻtadigan kameralaringiz haqida ilova jim turadi va faqat tebranish bilan bildiradi. Tezlikni oshirib yaqinlashsangiz — gapiradi."
-          }
-        }
-      }
-    },
-    "«Голос о превышении» — про фразу без камеры. В режиме «У камер» она звучит, только когда камера впереди по вашей дороге; в остальное время превышение видно цветом скорости.": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "«Голос о превышении» — про фразу без камеры. В режиме «У камер» она звучит, только когда камера впереди по вашей дороге; в остальное время превышение видно цветом скорости."
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "«Tezlikni oshirish haqida ovoz» — kamerasiz ibora haqida. «Kameralar oldida» rejimida u faqat yoʻlingizda oldinda kamera boʻlganda yangraydi; qolgan vaqtda tezlik oshgani tezlik rangidan koʻrinadi."
-          }
-        }
-      }
-    },
     "«Умный» — поездка включается сама только в вашей машине (CarPlay или знакомая магнитола); в чужой сначала спросит «вы за рулём?».": {
       "localizations": {
         "ru": {
@@ -26711,22 +26599,6 @@
         }
       }
     },
-    "Без него поездка не начнётся сама, пока приложение свёрнуто, и о камерах оно промолчит. Поездка, начатая на экране, звучит и в фоне — до первой долгой остановки; доступ «Всегда» снимает это ограничение. На сервер уходят запрос маршрута, ваши отметки и «Поделиться прибытием», а в поездке — обезличенные отрезки пути для пробок; их можно выключить: Настройки → Конфиденциальность → «Помогать с пробками».": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Без него поездка не начнётся сама, пока приложение свёрнуто, и о камерах оно промолчит. Поездка, начатая на экране, звучит и в фоне — до первой долгой остановки; доступ «Всегда» снимает это ограничение. На сервер уходят запрос маршрута, ваши отметки и «Поделиться прибытием», а в поездке — обезличенные отрезки пути для пробок; их можно выключить: Настройки → Конфиденциальность → «Помогать с пробками»."
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Usiz ilova yigʻilgan paytda safar oʻzi boshlanmaydi va kameralar haqida ovoz chiqmaydi. Ekranda boshlangan safar fonda ham ovoz beradi — birinchi uzoq toʻxtashgacha; «Doim» ruxsati bu cheklovni olib tashlaydi. Serverga marshrut soʻrovi, belgilaringiz va «Yetib borish vaqtini ulashish», safar paytida esa tirbandlik uchun shaxssiz yoʻl boʻlaklari yuboriladi; ularni oʻchirish mumkin: Sozlamalar → Maxfiylik → «Tirbandlikni hisoblashga yordam berish»."
-          }
-        }
-      }
-    },
     "Сколько тратится батареи?": {
       "localizations": {
         "ru": {
@@ -26755,22 +26627,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "«?» belgili yarim shaffof belgilar nimani anglatadi"
-          }
-        }
-      }
-    },
-    "Это отметки водителей, которые ещё никто не подтвердил. Приложение предупреждает и о них, но говорит, что это отметка водителей. Подтвердить или опровергнуть можно в карточке отметки или ответом на вопрос «радар ещё стоял?» после проезда.": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Это отметки водителей, которые ещё никто не подтвердил. Приложение предупреждает и о них, но говорит, что это отметка водителей. Подтвердить или опровергнуть можно в карточке отметки или ответом на вопрос «радар ещё стоял?» после проезда."
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bular hali hech kim tasdiqlamagan haydovchilar belgilari. Ilova ular haqida ham ogohlantiradi, lekin bu haydovchilar belgisi ekanini aytadi. Tasdiqlash yoki rad etish mumkin — belgi kartochkasida yoki oʻtgandan keyin «radar hali turibdimi?» savoliga javob berib."
           }
         }
       }
@@ -26819,22 +26675,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nega internetsiz marshrut qurilmaydi?"
-          }
-        }
-      }
-    },
-    "Маршрут считает наш сервер. Без связи карта скачанной области и предупреждения о камерах работают, а новый маршрут — нет.": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Маршрут считает наш сервер. Без связи карта скачанной области и предупреждения о камерах работают, а новый маршрут — нет."
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Marshrutni bizning serverimiz hisoblaydi. Aloqasiz yuklab olingan hudud xaritasi va kameralar haqidagi ogohlantirishlar ishlaydi, yangi marshrut esa — yoʻq."
           }
         }
       }
@@ -27633,16 +27473,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Yandex Navigator bilan birga ishlatsa boʻladimi?"
-          }
-        }
-      }
-    },
-    "Да. Начните поездку в RadarMap (или она начнётся сама), затем откройте Яндекс. RadarMap предупреждает о камерах голосом поверх Яндекса и музыки — для этого нужен доступ к геопозиции «Всегда», и приложение нельзя закрывать смахиванием. В CarPlay на экране будет Яндекс: баннер о камере поверх Яндекса CarPlay показывает, только когда маршрут ведёт RadarMap. Когда ведёт Яндекс, о камере предупредит голос. Пробки и объезды — у того, кто ведёт маршрут.": {
-      "localizations": {
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ha. Safarni RadarMapʼda boshlang (yoki u oʻzi boshlanadi), soʻng Yandexni oching. RadarMap kameralar haqida Yandex va musiqa ustidan ovoz bilan ogohlantiradi — buning uchun joylashuvga «Doim» ruxsati kerak va ilovani surib yopmaslik kerak. CarPlayʼda ekranda Yandex boʻladi: CarPlay kamera bannerini Yandex ustidan faqat yoʻnalishni RadarMap boshqarayotganda koʻrsatadi. Yoʻnalishni Yandex boshqarsa, kamera haqida ovoz ogohlantiradi. Tirbandlik va aylanib oʻtish — yoʻnalishni boshqarayotgan navigatorda."
           }
         }
       }
@@ -31507,22 +31337,6 @@
         }
       }
     },
-    "Время прибытия и километры в карточке CarPlay печатает сама система — на языке iPhone (Настройки → Основные → Язык и регион), а не на языке RadarMap. Подсказки, баннеры и голос RadarMap — на языке приложения.": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Время прибытия и километры в карточке CarPlay печатает сама система — на языке iPhone (Настройки → Основные → Язык и регион), а не на языке RadarMap. Подсказки, баннеры и голос RadarMap — на языке приложения."
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "CarPlay kartochkasidagi yetib borish vaqti va kilometrlarni tizimning oʻzi chiqaradi — iPhone tilida (Sozlamalar → Asosiy → Til va mintaqa), RadarMap tilida emas. RadarMap maslahatlari, bannerlari va ovozi — ilova tilida."
-          }
-        }
-      }
-    },
     "Только в машине": {
       "localizations": {
         "ru": {
@@ -31599,22 +31413,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Safarni faqat mashinada boshlaymizmi?"
-          }
-        }
-      }
-    },
-    "Вы уже подключали CarPlay. Поездка начнётся, когда телефон подключится к машине, и закончится, когда отключится. Такси и автобус не запишутся, а уведомления о камерах вне машины не придут.": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Вы уже подключали CarPlay. Поездка начнётся, когда телефон подключится к машине, и закончится, когда отключится. Такси и автобус не запишутся, а уведомления о камерах вне машины не придут."
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Siz avval CarPlay ulagansiz. Safar telefon mashinaga ulanganda boshlanadi va uzilganda tugaydi. Taksi va avtobus yozilmaydi, mashinadan tashqarida kamera bildirishnomalari kelmaydi."
           }
         }
       }
@@ -32307,22 +32105,6 @@
         }
       }
     },
-    "Включите Настройки → Поездка → История поездок → «Хранить поездки: в iCloud» — на новом iPhone с тем же Apple ID история появится сама. Без iCloud — Настройки → О приложении → Мои данные → «Сохранить копию», затем на новом телефоне «Восстановить из файла». На наш сервер история не уходит ни так, ни так.": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Включите Настройки → Поездка → История поездок → «Хранить поездки: в iCloud» — на новом iPhone с тем же Apple ID история появится сама. Без iCloud — Настройки → О приложении → Мои данные → «Сохранить копию», затем на новом телефоне «Восстановить из файла». На наш сервер история не уходит ни так, ни так."
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sozlamalar → Safar → Safarlar tarixi → «Safarlarni saqlash: iCloudʼda» ni yoqing — xuddi shu Apple ID bilan yangi iPhoneʼda tarix oʻzi paydo boʻladi. iCloudsiz — Sozlamalar → Ilova haqida → Mening maʼlumotlarim → «Nusxani saqlash», soʻng yangi telefonda «Fayldan tiklash». Tarix bizning serverimizga hech qachon yuborilmaydi."
-          }
-        }
-      }
-    },
     "Карта собрана из данных OpenStreetMap по схеме OpenMapTiles.": {
       "localizations": {
         "ru": {
@@ -32707,22 +32489,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Erkak"
-          }
-        }
-      }
-    },
-    "«Записанный голос» — заранее озвученные фразы: голос ровный, без синтезатора в моменте. Фразу, которой в записи нет (например, с названием улицы), целиком прочтёт системный голос.": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "«Записанный голос» — заранее озвученные фразы: голос ровный, без синтезатора в моменте. Фразу, которой в записи нет (например, с названием улицы), целиком прочтёт системный голос."
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "«Yozib olingan ovoz» — oldindan ovozlashtirilgan iboralar: ovoz bir tekis, sintezatorsiz. Yozuvda yoʻq iborani (masalan, koʻcha nomi bilan) tizim ovozi toʻliq oʻqiydi."
           }
         }
       }
@@ -33502,22 +33268,6 @@
         }
       }
     },
-    "Проверьте звук — кнопка с динамиком на карте. О камерах, которые вы часто проезжаете без превышения, приложение молчит намеренно: на карте у них зелёная галочка (Настройки → Приложение учится). Скрытую камеру можно вернуть в Настройках → О приложении → База камер → Скрытые камеры. Если ничего не подошло — нажмите «Не предупредила» на карточке «Поездка сохранена» сразу после стопа или у этого проезда в Итогах, мы разберём случай.": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Проверьте звук — кнопка с динамиком на карте. О камерах, которые вы часто проезжаете без превышения, приложение молчит намеренно: на карте у них зелёная галочка (Настройки → Приложение учится). Скрытую камеру можно вернуть в Настройках → О приложении → База камер → Скрытые камеры. Если ничего не подошло — нажмите «Не предупредила» на карточке «Поездка сохранена» сразу после стопа или у этого проезда в Итогах, мы разберём случай."
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ovozni tekshiring — xaritadagi karnay tugmasi. Tez-tez tezlikni oshirmay oʻtadigan kameralaringiz haqida ilova ataylab jim turadi: xaritada ularda yashil belgi bor (Sozlamalar → Ilova oʻrganadi). Yashirilgan kamerani Sozlamalar → Ilova haqida → Kameralar bazasi → Yashirilgan kameralar boʻlimida qaytarish mumkin. Hech biri toʻgʻri kelmasa — toʻxtagandan keyin «Safar saqlandi» kartochkasidagi yoki Natijalardagi shu oʻtish yonidagi «Ogohlantirmadi» tugmasini bosing, holatni koʻrib chiqamiz."
-          }
-        }
-      }
-    },
     "Экономим батарею": {
       "localizations": {
         "ru": {
@@ -33642,22 +33392,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kechasi qisqaroq"
-          }
-        }
-      }
-    },
-    "«Ночью короче» — после заката о камере говорится коротко: «Камера, 300 метров». Громкость та же, а при превышении фраза звучит целиком.": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "«Ночью короче» — после заката о камере говорится коротко: «Камера, 300 метров». Громкость та же, а при превышении фраза звучит целиком."
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "«Kechasi qisqaroq» — quyosh botgandan keyin kamera haqida qisqa aytiladi: «Kamera, 300 metr». Ovoz balandligi oʻsha-oʻsha, tezlik oshganda esa ibora toʻliq yangraydi."
           }
         }
       }
@@ -40391,22 +40125,6 @@
         }
       }
     },
-    "Вне поездки — почти ничего: приложение просыпается только у камер. В поездке GPS работает постоянно, но вдали от камер точность снижается сама (Настройки → Для опытных). Больше всего тратит экран: если смотреть на карту не нужно, погасите его — при доступе «Всегда» о камерах приложение предупредит голосом и с погашенным экраном.": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Вне поездки — почти ничего: приложение просыпается только у камер. В поездке GPS работает постоянно, но вдали от камер точность снижается сама (Настройки → Для опытных). Больше всего тратит экран: если смотреть на карту не нужно, погасите его — при доступе «Всегда» о камерах приложение предупредит голосом и с погашенным экраном."
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Safardan tashqari — deyarli hech narsa: ilova faqat kameralar yonida uygʻonadi. Safarda GPS doim ishlaydi, lekin kameralardan uzoqda aniqlik oʻzi pasayadi (Sozlamalar → Tajribalilar uchun). Eng koʻp ekran sarflaydi: xaritaga qarash shart boʻlmasa, uni oʻchiring — «Doim» ruxsati boʻlsa, ilova kameralar haqida oʻchgan ekranda ham ovoz bilan ogohlantiradi."
-          }
-        }
-      }
-    },
     "Для опытных": {
       "localizations": {
         "ru": {
@@ -41267,22 +40985,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Uchoyoqlarni nega belgilash kerak?"
-          }
-        }
-      }
-    },
-    "С 30.10.2026 знак перед треногой не обязателен — поэтому отметки водителей важнее. Ответ «Стоит» или «Уже нет» после проезда держит отметку свежей для всех: на карте видно, когда её последний раз подтвердили.": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "С 30.10.2026 знак перед треногой не обязателен — поэтому отметки водителей важнее. Ответ «Стоит» или «Уже нет» после проезда держит отметку свежей для всех: на карте видно, когда её последний раз подтвердили."
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "30.10.2026 dan boshlab uchoyoq oldida belgi qoʻyish majburiy emas — shuning uchun haydovchilar belgilari muhimroq. Oʻtgandan keyin «Turibdi» yoki «Endi yoʻq» javobi belgini hamma uchun yangi saqlaydi: xaritada uni oxirgi marta qachon tasdiqlashgani koʻrinadi."
           }
         }
       }
@@ -42239,38 +41941,6 @@
         }
       }
     },
-    "На главном экране — значок и температура ближайшего города или трассы. Если сегодня гололёд, снегопад, туман, сильный ветер, ливень, пыльная буря, жара или мороз — карточка один раз в день и одна спокойная фраза при старте поездки.": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "На главном экране — значок и температура ближайшего города или трассы. Если сегодня гололёд, снегопад, туман, сильный ветер, ливень, пыльная буря, жара или мороз — карточка один раз в день и одна спокойная фраза при старте поездки."
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bosh ekranda — eng yaqin shahar yoki trassaning belgisi va harorati. Bugun yaxmalak, qor, tuman, kuchli shamol, jala, chang boʻroni, jazirama yoki sovuq boʻlsa — kuniga bir marta kartochka va safar boshida bitta xotirjam ibora."
-          }
-        }
-      }
-    },
-    "Гололёд считается по температуре дороги, осадкам и точке росы. Официальное предупреждение Узгидромета важнее расчёта и подписано его именем.": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Гололёд считается по температуре дороги, осадкам и точке росы. Официальное предупреждение Узгидромета важнее расчёта и подписано его именем."
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Yaxmalak yoʻl harorati, yogʻingarchilik va shudring nuqtasi boʻyicha hisoblanadi. Oʻzgidrometning rasmiy ogohlantirishi hisobdan ustun va uning nomi bilan koʻrsatiladi."
-          }
-        }
-      }
-    },
     "Прогноз, а не факт: о камерах приложение предупреждает всегда, с погодой или без.": {
       "localizations": {
         "ru": {
@@ -42587,22 +42257,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ertalabki ob-havo"
-          }
-        }
-      }
-    },
-    "«Погода утром» — уведомление за 30 минут до обычного выезда на работу, если в дороге застанет гололёд, снег, туман или другое явление. Время выезда приложение узнаёт из ваших поездок и никуда не отправляет; пока оно не выучено, уведомлений нет.": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "«Погода утром» — уведомление за 30 минут до обычного выезда на работу, если в дороге застанет гололёд, снег, туман или другое явление. Время выезда приложение узнаёт из ваших поездок и никуда не отправляет; пока оно не выучено, уведомлений нет."
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "«Ertalabki ob-havo» — ishga odatdagi chiqishingizdan 30 daqiqa oldin bildirishnoma, agar yoʻlda yaxmalak, qor, tuman yoki boshqa hodisa kutilsa. Chiqish vaqtini ilova safarlaringizdan oʻrganadi va hech qayerga yubormaydi; u oʻrganilmaguncha bildirishnoma kelmaydi."
           }
         }
       }
@@ -43675,6 +43329,646 @@
           "stringUnit": {
             "state": "translated",
             "value": "Yuklashni bekor qilish"
+          }
+        }
+      }
+    },
+    "«Авто» различает город и трассу: в городе фраза короткая, на трассе полная, при превышении — громче и с лимитом.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Авто» различает город и трассу: в городе фраза короткая, на трассе полная, при превышении — громче и с лимитом."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Avto» shahar va trassani ajratadi: shaharda ibora qisqa, trassada toʻliq, tezlik oshganda — balandroq va cheklov bilan."
+          }
+        }
+      }
+    },
+    "О камерах, что вы каждый день проезжаете спокойно, молчит — только вибрация. С превышением заговорит.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "О камерах, что вы каждый день проезжаете спокойно, молчит — только вибрация. С превышением заговорит."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Har kuni tinch oʻtadigan kameralar haqida jim turadi — faqat tebranish. Tezlik oshsa, gapiradi."
+          }
+        }
+      }
+    },
+    "«Записанный голос» — готовые фразы без синтезатора; чего нет в записи (например, улицу), прочтёт системный голос.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Записанный голос» — готовые фразы без синтезатора; чего нет в записи (например, улицу), прочтёт системный голос."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Yozib olingan ovoz» — sintezatorsiz tayyor iboralar; yozuvda yoʻqni (masalan, koʻcha nomini) tizim ovozi oʻqiydi."
+          }
+        }
+      }
+    },
+    "«Голос о превышении» — фраза без камеры. В режиме «У камер» она звучит, только когда камера впереди по дороге.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Голос о превышении» — фраза без камеры. В режиме «У камер» она звучит, только когда камера впереди по дороге."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Tezlikni oshirish haqida ovoz» — kamerasiz ibora. «Kameralar oldida» rejimida u faqat yoʻlda oldinda kamera boʻlganda yangraydi."
+          }
+        }
+      }
+    },
+    "В остальное время превышение видно цветом скорости.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В остальное время превышение видно цветом скорости."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Qolgan vaqtda tezlik oshgani tezlik rangidan koʻrinadi."
+          }
+        }
+      }
+    },
+    "«Ночью короче» — после заката: «Камера, 300 метров». Громкость та же, при превышении фраза полная.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Ночью короче» — после заката: «Камера, 300 метров». Громкость та же, при превышении фраза полная."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Kechasi qisqaroq» — quyosh botgach: «Kamera, 300 metr». Ovoz balandligi oʻsha, tezlik oshsa ibora toʻliq."
+          }
+        }
+      }
+    },
+    "На карте — значок и температура. В опасный день — карточка и одна фраза при старте поездки.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "На карте — значок и температура. В опасный день — карточка и одна фраза при старте поездки."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xaritada — belgi va harorat. Xavfli kunda — kartochka va safar boshida bitta ibora."
+          }
+        }
+      }
+    },
+    "Гололёд считаем по температуре дороги и осадкам; предупреждение Узгидромета важнее расчёта.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Гололёд считаем по температуре дороги и осадкам; предупреждение Узгидромета важнее расчёта."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yaxmalakni yoʻl harorati va yogʻingarchilik boʻyicha hisoblaymiz; Oʻzgidromet ogohlantirishi hisobdan ustun."
+          }
+        }
+      }
+    },
+    "«Погода утром» — уведомление за 30 минут до обычного выезда. Время выезда остаётся на телефоне.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Погода утром» — уведомление за 30 минут до обычного выезда. Время выезда остаётся на телефоне."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Ertalabki ob-havo» — odatdagi chiqishdan 30 daqiqa oldin bildirishnoma. Chiqish vaqti telefonda qoladi."
+          }
+        }
+      }
+    },
+    "Перед Камчиком, Тахтакарачой и на равнинах M39 и A373 — одна фраза о снеге, гололёде, тумане или ветре за 20–40 км.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перед Камчиком, Тахтакарачой и на равнинах M39 и A373 — одна фраза о снеге, гололёде, тумане или ветре за 20–40 км."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Qamchiq, Taxtaqoracha oldida va M39, A373 tekisliklarida — qor, yaxmalak, tuman yoki shamol haqida 20–40 km oldin bitta ibora."
+          }
+        }
+      }
+    },
+    "Фраза не перебивает предупреждение о камере. Прогноз Open-Meteo раз в полчаса; где вы, сервер не знает.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Фраза не перебивает предупреждение о камере. Прогноз Open-Meteo раз в полчаса; где вы, сервер не знает."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ibora kamera haqidagi ogohlantirishni boʻlmaydi. Open-Meteo prognozi yarim soatda bir marta; qayerdaligingizni server bilmaydi."
+          }
+        }
+      }
+    },
+    "Проверьте звук — кнопка с динамиком на карте. Скрытую камеру вернёте в Настройки → О приложении → База камер → Скрытые камеры.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверьте звук — кнопка с динамиком на карте. Скрытую камеру вернёте в Настройки → О приложении → База камер → Скрытые камеры."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ovozni tekshiring — xaritadagi karnay tugmasi. Yashirilgan kamerani Sozlamalar → Ilova haqida → Kameralar bazasi → Yashirilgan kameralar boʻlimida qaytarasiz."
+          }
+        }
+      }
+    },
+    "Знакомые камеры без превышений молчат намеренно: на карте у них зелёная галочка (Настройки → Приложение учится).": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Знакомые камеры без превышений молчат намеренно: на карте у них зелёная галочка (Настройки → Приложение учится)."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tanish kameralar tezlik oshmasa ataylab jim turadi: xaritada ularda yashil belgi bor (Sozlamalar → Ilova oʻrganadi)."
+          }
+        }
+      }
+    },
+    "Не подошло — нажмите «Не предупредила» на карточке «Поездка сохранена» или у проезда в Итогах: разберём случай.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не подошло — нажмите «Не предупредила» на карточке «Поездка сохранена» или у проезда в Итогах: разберём случай."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hech biri mos kelmasa — «Safar saqlandi» kartochkasida yoki Natijalardagi oʻtish yonida «Ogohlantirmadi» tugmasini bosing: holatni koʻrib chiqamiz."
+          }
+        }
+      }
+    },
+    "Да. Начните поездку в RadarMap (или она начнётся сама), затем откройте Яндекс: голос о камерах прозвучит поверх него.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Да. Начните поездку в RadarMap (или она начнётся сама), затем откройте Яндекс: голос о камерах прозвучит поверх него."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ha. Safarni RadarMapʼda boshlang (yoki u oʻzi boshlanadi), soʻng Yandexni oching: kameralar haqidagi ovoz uning ustidan yangraydi."
+          }
+        }
+      }
+    },
+    "Нужен доступ к геопозиции «Всегда», и приложение нельзя закрывать смахиванием.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нужен доступ к геопозиции «Всегда», и приложение нельзя закрывать смахиванием."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Joylashuvga «Doim» ruxsati kerak va ilovani surib yopmaslik kerak."
+          }
+        }
+      }
+    },
+    "В CarPlay баннер о камере виден, если маршрут ведёт RadarMap; если Яндекс — предупредит голос. Пробки и объезды — у того, кто ведёт.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В CarPlay баннер о камере виден, если маршрут ведёт RadarMap; если Яндекс — предупредит голос. Пробки и объезды — у того, кто ведёт."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CarPlayʼda kamera banneri yoʻnalishni RadarMap boshqarsa koʻrinadi; Yandex boshqarsa — ovoz ogohlantiradi. Tirbandlik va aylanib oʻtish — yoʻnalishni boshqarayotganda."
+          }
+        }
+      }
+    },
+    "Время прибытия и километры в карточке CarPlay печатает система — на языке iPhone (Настройки → Основные → Язык и регион).": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Время прибытия и километры в карточке CarPlay печатает система — на языке iPhone (Настройки → Основные → Язык и регион)."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CarPlay kartochkasidagi yetib borish vaqti va kilometrlarni tizim iPhone tilida chiqaradi (Sozlamalar → Umumiy → Til va mintaqa)."
+          }
+        }
+      }
+    },
+    "Подсказки, баннеры и голос RadarMap — на языке приложения.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подсказки, баннеры и голос RadarMap — на языке приложения."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "RadarMap maslahatlari, bannerlari va ovozi — ilova tilida."
+          }
+        }
+      }
+    },
+    "Это отметки водителей, которые ещё никто не подтвердил. Приложение предупреждает и о них.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Это отметки водителей, которые ещё никто не подтвердил. Приложение предупреждает и о них."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bular hali hech kim tasdiqlamagan haydovchilar belgilari. Ilova ular haqida ham ogohlantiradi."
+          }
+        }
+      }
+    },
+    "Голос называет их отметкой водителей, а не фактом.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Голос называет их отметкой водителей, а не фактом."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ovoz ularni fakt emas, haydovchilar belgisi deb ataydi."
+          }
+        }
+      }
+    },
+    "Подтвердить или опровергнуть — в карточке отметки или ответом на «радар ещё стоял?» после проезда.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подтвердить или опровергнуть — в карточке отметки или ответом на «радар ещё стоял?» после проезда."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tasdiqlash yoki rad etish — belgi kartochkasida yoki oʻtgandan keyin «radar hali turibdimi?» savoliga javob berib."
+          }
+        }
+      }
+    },
+    "С 30.10.2026 знак перед треногой не обязателен — поэтому отметки водителей важнее.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "С 30.10.2026 знак перед треногой не обязателен — поэтому отметки водителей важнее."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "30.10.2026 dan boshlab uchoyoq oldida belgi majburiy emas — shuning uchun haydovchilar belgilari muhimroq."
+          }
+        }
+      }
+    },
+    "Ответ «Стоит» или «Уже нет» после проезда держит отметку свежей для всех.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ответ «Стоит» или «Уже нет» после проезда держит отметку свежей для всех."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Oʻtgandan keyingi «Turibdi» yoki «Endi yoʻq» javobi belgini hamma uchun yangi saqlaydi."
+          }
+        }
+      }
+    },
+    "На карте видно, когда её последний раз подтвердили.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "На карте видно, когда её последний раз подтвердили."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xaritada uni oxirgi marta qachon tasdiqlashgani koʻrinadi."
+          }
+        }
+      }
+    },
+    "Откройте карточку камеры и нажмите «Камеры больше нет» или «Стоит не там».": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Откройте карточку камеры и нажмите «Камеры больше нет» или «Стоит не там»."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kamera kartochkasini oching va «Kamera endi yoʻq» yoki «Notoʻgʻri joyda turibdi» tugmasini bosing."
+          }
+        }
+      }
+    },
+    "Модератор проверит и поправит базу для всех.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Модератор проверит и поправит базу для всех."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moderator tekshirib, bazani hamma uchun tuzatadi."
+          }
+        }
+      }
+    },
+    "До проверки камера продолжает предупреждать — так безопаснее.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "До проверки камера продолжает предупреждать — так безопаснее."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tekshiruvgacha kamera ogohlantirishda davom etadi — bu xavfsizroq."
+          }
+        }
+      }
+    },
+    "Маршрут считает наш сервер, поэтому без интернета новый маршрут не построить.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Маршрут считает наш сервер, поэтому без интернета новый маршрут не построить."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Marshrutni bizning serverimiz hisoblaydi, shuning uchun internetsiz yangi marshrut qurib boʻlmaydi."
+          }
+        }
+      }
+    },
+    "Карта скачанной области и предупреждения о камерах работают и без связи.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Карта скачанной области и предупреждения о камерах работают и без связи."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yuklab olingan hudud xaritasi va kameralar haqidagi ogohlantirishlar aloqasiz ham ishlaydi."
+          }
+        }
+      }
+    },
+    "Без него поездка не начнётся сама, пока приложение свёрнуто, и о камерах оно промолчит.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Без него поездка не начнётся сама, пока приложение свёрнуто, и о камерах оно промолчит."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usiz ilova yigʻilgan paytda safar oʻzi boshlanmaydi va kameralar haqida ovoz chiqmaydi."
+          }
+        }
+      }
+    },
+    "Поездка, начатая на экране, звучит и в фоне — до первой долгой остановки; «Всегда» снимает это ограничение.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Поездка, начатая на экране, звучит и в фоне — до первой долгой остановки; «Всегда» снимает это ограничение."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ekranda boshlangan safar fonda ham ovoz beradi — birinchi uzoq toʻxtashgacha; «Doim» bu cheklovni olib tashlaydi."
+          }
+        }
+      }
+    },
+    "На сервер уходят запрос маршрута, отметки, «Поделиться прибытием» и обезличенные отрезки пути для пробок — их выключает «Помогать с пробками» (Настройки → Конфиденциальность).": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "На сервер уходят запрос маршрута, отметки, «Поделиться прибытием» и обезличенные отрезки пути для пробок — их выключает «Помогать с пробками» (Настройки → Конфиденциальность)."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Serverga marshrut soʻrovi, belgilar, «Yetib borish vaqtini ulashish» va tirbandlik uchun shaxssiz yoʻl boʻlaklari yuboriladi — ularni «Tirbandlikni hisoblashga yordam berish» oʻchiradi (Sozlamalar → Maxfiylik)."
+          }
+        }
+      }
+    },
+    "Вне поездки — почти ничего: приложение просыпается только у камер.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вне поездки — почти ничего: приложение просыпается только у камер."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Safardan tashqari — deyarli hech narsa: ilova faqat kameralar yonida uygʻonadi."
+          }
+        }
+      }
+    },
+    "В поездке GPS работает постоянно, но вдали от камер точность снижается сама (Настройки → Для опытных).": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В поездке GPS работает постоянно, но вдали от камер точность снижается сама (Настройки → Для опытных)."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Safarda GPS doim ishlaydi, lekin kameralardan uzoqda aniqlik oʻzi pasayadi (Sozlamalar → Tajribalilar uchun)."
+          }
+        }
+      }
+    },
+    "Больше всего тратит экран: при доступе «Всегда» его можно погасить — о камерах предупредит голос.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Больше всего тратит экран: при доступе «Всегда» его можно погасить — о камерах предупредит голос."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eng koʻp ekran sarflaydi: «Doim» ruxsati bilan uni oʻchirib qoʻysangiz ham, kameralar haqida ovoz ogohlantiradi."
+          }
+        }
+      }
+    },
+    "Включите Настройки → Поездка → История поездок → «Хранить поездки: в iCloud» — на новом iPhone с тем же Apple ID история появится сама.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Включите Настройки → Поездка → История поездок → «Хранить поездки: в iCloud» — на новом iPhone с тем же Apple ID история появится сама."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sozlamalar → Safar → Safarlar tarixi → «Safarlarni saqlash: iCloudʼda» ni yoqing — xuddi shu Apple ID bilan yangi iPhoneʼda tarix oʻzi paydo boʻladi."
+          }
+        }
+      }
+    },
+    "Без iCloud — Настройки → О приложении → Мои данные → «Сохранить копию», на новом телефоне «Восстановить из файла».": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Без iCloud — Настройки → О приложении → Мои данные → «Сохранить копию», на новом телефоне «Восстановить из файла»."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iCloudsiz — Sozlamalar → Ilova haqida → Mening maʼlumotlarim → «Nusxani saqlash», yangi telefonda «Fayldan tiklash»."
+          }
+        }
+      }
+    },
+    "На наш сервер история не уходит ни так, ни так.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "На наш сервер история не уходит ни так, ни так."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tarix bizning serverimizga hech qachon yuborilmaydi."
+          }
+        }
+      }
+    },
+    "Поездка начнётся при подключении к машине и закончится при отключении. Такси и автобус не запишутся, а о камерах вне машины уведомления не придут.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Поездка начнётся при подключении к машине и закончится при отключении. Такси и автобус не запишутся, а о камерах вне машины уведомления не придут."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Safar mashinaga ulanganda boshlanadi va uzilganda tugaydi. Taksi va avtobus yozilmaydi, mashinadan tashqarida kamera haqida bildirishnoma kelmaydi."
           }
         }
       }

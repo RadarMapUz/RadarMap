@@ -36,8 +36,15 @@ extension MapScreen {
             } else if let point = map.pressedPoint {
                 MapPointBar(
                     title: point.title,
+                    coordinate: point.coordinate,
                     onRoute: !env.location.hasLocation ? nil : {
                         buildRoute(to: point.coordinate, name: point.title ?? String(localized: "Точка на карте"))
+                        withMotion { map.pressedPoint = nil }
+                    },
+                    // В поездке с маршрутом «Маршрут сюда» молча заменил бы
+                    // маршрут — вместо жёлтой «Заехать по пути» и «Новый маршрут» (8б).
+                    onAddStop: !(env.route.isActive && env.location.isTripActive) ? nil : {
+                        addStop(point.coordinate, name: point.title ?? String(localized: "Точка на карте"))
                         withMotion { map.pressedPoint = nil }
                     },
                     onRadar: {
@@ -134,8 +141,6 @@ extension MapScreen {
                         onShowCameras: { showRouteCameras = true },
                         onTripToggle: { toggleTrip() },
                         onRemoveStop: { removeStop() },
-                        onShareArrival: { shareArrival() },
-                        onShowAlongRoute: { showAlongRoute = true },
                         onShowLongTrip: { showLongTrip = true },
                         onSelectVariant: { id in
                             env.route.selectVariant(id)
@@ -179,12 +184,7 @@ extension MapScreen {
                             ParkedCarChip(map: map)
                             OfflineOfferCard(ownMap: true)
                         }
-                        // Запасной старт — кнопка дока; над доком — только
-                        // жёлтая «Начать поездку» при ручном старте, и не под
-                        // карточкой итога поездки.
-                        if !tripStartsByItself, tripEndRecord == nil {
-                            tripButtonPrimary
-                        }
+                        // «Начать поездку» при ручном старте — кнопкой дока (1в).
                     case .none:
                         EmptyView()
                     }
@@ -219,7 +219,6 @@ extension MapScreen {
                TripScreenLayout.showsTripBar(mode: mode, arrivalShown: arrivalShown) {
                 TripLiveBar(
                     map: map,
-                    onShowCameras: { showRouteCameras = true },
                     onStop: { toggleTrip() },
                     onLateShare: shareLate
                 )
@@ -285,7 +284,7 @@ extension MapScreen {
                     // Карточка камеры несёт скорость и знак сама (6б): одно
                     // число в одном месте.
                     if mode.speedPlacement == .bottomLeading, !alertPanelShown {
-                        hudGestures(TripSpeedCluster())
+                        hudGestures(SpeedHUDView())
                             .transition(.move(edge: .leading).combined(with: .opacity))
                     }
                     // Полоса хода маршрута с 29.G — в самой нижней панели, под

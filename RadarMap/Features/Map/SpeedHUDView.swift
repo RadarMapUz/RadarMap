@@ -2,15 +2,13 @@
 //  SpeedHUDView.swift
 //  RadarMap
 //
-//  Верхний HUD: текущая скорость + ближайшая камера и расстояние до неё.
+//  Прибор скорости (скорость 46 + знак лимита) и общие правила облика
+//  ближайшей камеры — цвет значка по близости и подпись под расстоянием.
 //
 
 import SwiftUI
 
 struct SpeedHUDView: View {
-    /// Второй план: на экране уже есть главный элемент (манёвр в навигации).
-    /// Панель ужимается и приглушается — иерархия внимания важнее симметрии.
-    var secondary = false
     @Environment(AppEnvironment.self) private var env
 
     /// Скорость и знак лимита — только когда едем (поездка или «похоже,
@@ -20,117 +18,82 @@ struct SpeedHUDView: View {
         isTripActive || isProbablyDriving
     }
 
+    /// Прибор скорости — ОДИН облик на всех местах (каркасы 2, 2б, 3): сверху
+    /// без маршрута и внизу слева в навигации. Скорость 46 — главное число на
+    /// ходу, рядом знак лимита 46. До этого их было три: 26/34 в HUD сверху,
+    /// 24 в круге внизу и 23 у камеры — один факт тремя приборами.
+    ///
+    /// Превышение — красная заливка прибора с белой цифрой (это штраф): не
+    /// только цветом цифры — красная цифра против графитовой днём и при
+    /// протанопии ночью почти не отличается, а заливка меняет светлоту всей
+    /// панели (PaletteTests). Пульс знака и виньетка по краям убраны: три
+    /// красных сигнала одного факта читались тревогой сильнее камеры.
     var body: some View {
         let location = env.location
-        let showsSpeed = Self.showsSpeed(isTripActive: location.isTripActive,
-                                         isProbablyDriving: location.isProbablyDriving)
-        // Сплошная, не стекло: под панелью едет карта (см. SolidPanel).
-        SolidPanel(cornerRadius: Theme.cornerPanel) {
-            HStack(spacing: 0) {
-                if showsSpeed {
-                    speedBlock(location.speedKmh)
-
-                    // Знак лимита дороги, по которой едем (данные OSM с нашего сервера).
-                    if env.settings.speedLimitsEnabled, let limit = env.speedLimits.currentLimit {
-                        limitSign(limit)
-                            .padding(.trailing, 6)
-                            .transition(.scale.combined(with: .opacity))
-                    }
-
-                    Rectangle()
-                        .fill(Theme.stroke)
-                        .frame(width: 1, height: secondary ? 30 : 44)
-                        .padding(.horizontal, 4)
+        let stale = location.isSignalStale
+        let over = !stale && env.speedLimits.isOverspeeding
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: -4) {
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    // Нет фиксов — «—»: старая цифра выглядела бы живой.
+                    Text(verbatim: stale ? "—" : "\(Int(location.speedKmh.rounded()))")
+                        .font(.denseNumeral(46, .bold))
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .foregroundStyle(over ? Theme.onAccentFill : Theme.textPrimary)
+                        .liveNumber()
+                    Text("км/ч")
+                        .font(.dense(15, .semibold))
+                        .foregroundStyle(over ? Theme.onAccentFill : Theme.textSecondary)
+                        .lineLimit(1)
                 }
-
-                // «До камеры» — тот же облик, что у чипа на стоянке (33H3).
-                NearestCameraReadout()
+                // Состояние — словом под скоростью, а не молнией 12 pt без слова.
+                if stale {
+                    Text("нет сигнала GPS")
+                        .font(.dense(12, .semibold))
+                        .foregroundStyle(Theme.warning)
+                        .lineLimit(1)
+                } else if location.isLowPowerMode {
+                    // Энергосбережение iOS: точность GPS снижена (голос о камерах — как всегда).
+                    Text("энергосбережение")
+                        .font(.dense(12, .semibold))
+                        .foregroundStyle(Theme.warning)
+                        .lineLimit(1)
+                }
             }
-            .padding(.horizontal, secondary ? 12 : 18)
-            .padding(.vertical, secondary ? 8 : 12)
-            // Ночью — без приглушения прозрачностью (этап 31, 26.10): при
-            // opacity 0,72 (в навигации 0,61) цифры становились серыми, и
-            // карточка выглядела выключенной. Ночь уже приглушает сама тема —
-            // графитовая панель и светлый, а не белый текст.
+            .fixedSize()
+            // Знак лимита дороги, по которой едем (данные OSM с нашего сервера).
+            // Без фиксов знака нет: лимит прошлой дороги рядом с «—» — догадка.
+            if !stale, env.settings.speedLimitsEnabled, let limit = env.speedLimits.currentLimit {
+                SpeedLimitSign(limit: limit, diameter: 46,
+                               isAssumed: env.speedLimits.isCurrentLimitAssumed)
+                    .transition(.scale.combined(with: .opacity))
+            }
         }
-        .fixedSize(horizontal: false, vertical: true)
-        // Синего значка «город/трасса» в углу больше нет: его смысла с дороги
-        // никто не прочёл (docs/plan_drive_ux_2026-10-07.md, п. 5). Режим
-        // по-прежнему виден и меняется в быстрых тумблерах (долгий тап по HUD).
+        .padding(.leading, 14)
+        .padding(.trailing, 8)
+        .frame(minHeight: 62)
+        // Сплошная, не стекло: под прибором едет карта (см. SolidPanel).
+        .liftedBackground(over ? AnyShapeStyle(Theme.dangerFill) : AnyShapeStyle(Theme.surface),
+                          in: RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous)
+            .strokeBorder(Theme.edgePanel, lineWidth: 1))
+        .fixedSize()
         .motionAnimation(Motion.standard, value: env.speedLimits.currentLimit)
-        .motionAnimation(Motion.standard, value: showsSpeedNow)
-        // VoiceOver: весь HUD — одна связная фраза, а не россыпь цифр.
+        // VoiceOver: прибор — одна связная фраза, а не россыпь цифр.
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilitySummary)
     }
 
-    private var showsSpeedNow: Bool {
-        Self.showsSpeed(isTripActive: env.location.isTripActive,
-                        isProbablyDriving: env.location.isProbablyDriving)
-    }
-
-    /// «Скорость 47 км/ч. Лимит 60. Радар через 360 метров» — для VoiceOver.
+    /// «Скорость 47 км/ч. Лимит 60» — для VoiceOver.
     private var accessibilitySummary: String {
-        var parts: [String] = []
-        if showsSpeedNow {
-            parts.append(String(format: String(localized: "Скорость %lld км/ч"),
-                                Int(env.location.speedKmh.rounded())))
-            if env.settings.speedLimitsEnabled, let limit = env.speedLimits.currentLimit {
-                parts.append(String(format: String(localized: "Лимит %lld"), limit))
-            }
-        }
-        if env.location.isSignalStale {
-            parts.append(String(localized: "Нет сигнала GPS"))
-        } else if let camera = env.location.displayNearestCamera,
-                  let distance = env.location.displayDistanceToNearest {
-            parts.append("\(camera.kind.displayName) — \(Formatting.distance(distance))")
-            if env.location.isPositionCoarse {
-                parts.append(String(localized: "уточняем положение"))
-            }
-        } else {
-            parts.append(String(localized: "Камер рядом нет"))
+        if env.location.isSignalStale { return String(localized: "Нет сигнала GPS") }
+        var parts = [String(format: String(localized: "Скорость %lld км/ч"),
+                            Int(env.location.speedKmh.rounded()))]
+        if env.settings.speedLimitsEnabled, let limit = env.speedLimits.currentLimit {
+            parts.append(String(format: String(localized: "Лимит %lld"), limit))
         }
         return parts.joined(separator: ". ")
-    }
-
-    /// Круглый знак «ограничение скорости»; при превышении пульсирует красным.
-    private func limitSign(_ limit: Int) -> some View {
-        let over = env.speedLimits.isOverspeeding
-        return SpeedLimitSign(limit: limit,
-                              isAssumed: env.speedLimits.isCurrentLimitAssumed,
-                              glow: over ? Theme.danger.opacity(0.9) : .black.opacity(0.3),
-                              glowRadius: over ? 10 : 3)
-            .scaleEffect(over ? 1.08 : 1.0)
-            // Шесть качков и стоп: «пока превышаешь» длится десятки минут, а
-            // вечный пульс с тенью поверх живой карты — офскрин-проход GPU
-            // каждый кадр. Красная тень остаётся — сигнал не исчезает.
-            .motionAnimation(over ? .easeInOut(duration: 0.55).repeatCount(6, autoreverses: true)
-                            : .easeOut(duration: 0.25),
-                       value: over)
-    }
-
-    private func speedBlock(_ speed: Double) -> some View {
-        VStack(spacing: 0) {
-            // Крупно: за рулём HUD читается взглядом <1 сек. На втором плане
-            // цифра меньше — но остаётся читаемой.
-            Text("\(Int(speed.rounded()))")
-                .font(.denseNumeral(secondary ? 26 : 34, .bold))
-                .monospacedDigit()
-                .foregroundStyle(env.speedLimits.isOverspeeding ? Theme.danger : Theme.textPrimary)
-                .liveNumber()
-            HStack(spacing: 3) {
-                Text("км/ч")
-                    .font(.dense(12, .medium))
-                    .foregroundStyle(Theme.textSecondary)
-                if env.location.isLowPowerMode {
-                    // Энергосбережение iOS: точность GPS снижена (голос о камерах — как всегда).
-                    Image(systemName: "bolt.fill")
-                        .font(.dense(12))
-                        .foregroundStyle(Theme.warning)
-                }
-            }
-        }
-        .frame(width: 74)
     }
 
     /// Цвет значка по БЛИЗОСТИ и правилам C (93). Красный — только в зоне

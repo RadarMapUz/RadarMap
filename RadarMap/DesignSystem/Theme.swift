@@ -373,6 +373,9 @@ enum Theme {
     /// Тень панели над картой: днём заметнее, чем нужно карточке, ночью — отрыв
     /// от тёмной карты.
     static let panelShadow = adaptive(0x0B1B33, 0x000000, lightAlpha: 0.14, darkAlpha: 0.30)
+    /// Чёрный для теней и рисунка (виньетка, кромка значка) — один на всё,
+    /// вместо сырого `.black` в экранах.
+    static let shadowInk = Color(uiColor: rgb(0x000000))
 
     static let textPrimary   = adaptive(WidgetPalette.primary)
     static let textSecondary = adaptive(WidgetPalette.secondary)

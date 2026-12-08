@@ -32,28 +32,33 @@ extension MapScreen {
         .motionAnimation(Motion.standard, value: mode.keepsMapToolsInMenu)
     }
 
-    /// В поездке — три кнопки: «…», ориентация, звук. Слои, 3D, «весь
-    /// маршрут» и разделы приложения — плитками «Ещё». Семь кругов столбиком закрывали
-    /// треть карты справа, а на ходу из них нажимают звук и «к машине»
-    /// (docs/plan_drive_ux_2026-10-07.md, п. 4). Компас — только когда карту
-    /// повернули руками.
-    ///
-    /// Порядок — ТОТ ЖЕ, что в покое (33H3, 28.10): сверху «…» (с этапа 45 —
-    /// и в покое), потом «к себе», то, что по делу, и звук
-    /// внизу. Раньше звук в поездке прыгал наверх, а «к себе» — на второе
-    /// место с третьего: рука искала кнопку там, где её только что не было.
+    /// В поездке — «…», ориентация и звук (каркасы 2, 3); в навигации между
+    /// ними круг «Весь маршрут» — из листа «Слои» он ушёл сюда. Слои, поиск и
+    /// разделы приложения — строками «…». Компас — только когда карту
+    /// повернули руками. Порядок тот же, что в покое: рука ищет кнопку там,
+    /// где её только что видела.
     @ViewBuilder var tripControls: some View {
         let extras = TripScreenLayout.columnExtras(
-            slots: columnSlots, fixed: AppConfig.mapColumnFixedButtons,
+            slots: columnSlots, fixed: AppConfig.mapColumnFixedButtons(navigating: mode == .navigating),
             candidates: (map.isRotated ? [(.compass, 1)] : []) + trafficScoreCandidate)
-        layersButton
         tripMenu
+        if mode == .navigating { routeOverviewButton }
         orientationControl
         if extras.contains(.compass) {
             MapCompassButton(map: map)
         }
         if extras.contains(.trafficScore) { trafficScoreChip }
         MapMuteButton(map: map, onMenu: toggleQuickToggles)
+    }
+
+    /// «Весь маршрут» — пока маршрут есть.
+    @ViewBuilder var routeOverviewButton: some View {
+        if let overview = routeOverviewAction {
+            CircleControl(systemName: "point.topleft.down.to.point.bottomright.curvepath",
+                          tint: Theme.textPrimary,
+                          accessibilityLabel: "Весь маршрут", action: overview)
+                .transition(.scale.combined(with: .opacity))
+        }
     }
 
     /// «…» поездки — на месте «Слоёв»: плитки «Ещё» над нижними панелями
@@ -70,14 +75,11 @@ extension MapScreen {
             .transition(.scale.combined(with: .opacity))
     }
 
-    /// Покой — ТРИ постоянные кнопки (этап 31, 26.10): «…», «к себе» и звук.
-    /// Шесть кругов (слои, 3D, к себе, +, −, звук) накрывали камеры у правого
-    /// края. Панель «Карта» — плитка «…» (этап 45), в ней же
-    /// «Объёмный вид» (переключают раз в месяц, а не каждую поездку);
-    /// «к себе» нужна после каждого сдвига карты; звук — то, что
-    /// выключают на ходу. Масштаб — щипком, кнопки +/− включаются в панели
-    /// «Карта» → «Масштаб» (по умолчанию выключены). По делу появляются
-    /// компас (карта повёрнута) и «весь маршрут» (маршрут построен).
+    /// Покой — ТРИ постоянные кнопки (этап 31, каркас 1): «…», «к себе» и
+    /// звук. Лист «Слои» — первой строкой «…»; «к себе» нужна после каждого
+    /// сдвига карты; звук — то, что выключают на ходу. Масштаб — щипком,
+    /// кнопки +/− включаются в «Слоях» (по умолчанию выключены). По делу
+    /// появляются компас (карта повёрнута) и «весь маршрут» (маршрут построен).
     @ViewBuilder var idleControls: some View {
         // Остальное — по важности, пока есть место до нижних панелей
         // (TripScreenLayout.columnExtras).
@@ -87,8 +89,8 @@ extension MapScreen {
                 + trafficScoreCandidate
                 + (env.route.isActive ? [(.overview, 1)] : [])
                 + (env.settings.mapZoomButtons ? [(.zoom, 2)] : []))
-        // «Слои» — первой (этап 155), «…» — под ней; так же в поездке.
-        layersButton
+        // «…» — первой (в ней «Слои», Настройки, «Добавить камеру»): три
+        // круга справа вместо четырёх (каркас 1); так же в поездке.
         tripMenu
         // Вид карты, как у навигаторов: 2D/3D, «моё местоположение»
         // (1-й тап — к машине, 2-й — по ходу движения), компас — только
@@ -99,14 +101,7 @@ extension MapScreen {
         }
         if extras.contains(.trafficScore) { trafficScoreChip }
         // «Весь маршрут» — пока он есть: посмотреть его целиком до старта.
-        if extras.contains(.overview), env.route.isActive, let polyline = env.route.polyline {
-            CircleControl(systemName: "point.topleft.down.to.point.bottomright.curvepath",
-                          tint: Theme.textPrimary,
-                          accessibilityLabel: "Весь маршрут") {
-                map.showRouteOverview(rect: polyline.boundingMapRect)
-            }
-            .transition(.scale.combined(with: .opacity))
-        }
+        if extras.contains(.overview) { routeOverviewButton }
         if extras.contains(.zoom) {
             MapZoomButtons(map: map)
                 .transition(.scale.combined(with: .opacity))
@@ -115,14 +110,6 @@ extension MapScreen {
         // Жёлтой кнопки «Радар здесь» здесь БОЛЬШЕ НЕТ: в поездке их было
         // две с разным поведением, осталась та, что в панели поездки
         // (отправка одним тапом с последующим уточнением).
-    }
-
-    /// «Слои» — лист снизу; меню «…», если открыто, закрывается.
-    var layersButton: some View {
-        MapLayersButton(isOpen: showLayers) {
-            send(.sheetOpened)
-            showLayers = true
-        }
     }
 
     /// Балл пробок города (33H, как «9» у Яндекса): только при включённых

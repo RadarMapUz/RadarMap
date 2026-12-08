@@ -2,7 +2,8 @@
 //  NavigationHUD.swift
 //  RadarMap
 //
-//  HUD в навигации: скорость внизу слева, камера — чипом под манёвром.
+//  Чип камеры под манёвром в навигации; прибор скорости внизу слева —
+//  общий SpeedHUDView.
 //
 //  В навигации сверху стояли две крупные карточки: манёвр и под ним HUD
 //  скорости и камеры. Вместе — треть экрана, и обе спорили за взгляд. У
@@ -17,67 +18,9 @@
 
 import SwiftUI
 
-/// Скорость и знак лимита в левом нижнем углу — как у навигаторов.
-struct TripSpeedCluster: View {
-    @Environment(AppEnvironment.self) private var env
-
-    var body: some View {
-        let speed = Int(env.location.speedKmh.rounded())
-        let over = env.speedLimits.isOverspeeding
-        HStack(spacing: 8) {
-            VStack(spacing: -2) {
-                Text("\(speed)")
-                    .font(.denseNumeral(24, .bold))
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                    .foregroundStyle(over ? Theme.onAccentFill : Theme.textPrimary)
-                    .liveNumber()
-                HStack(spacing: 2) {
-                    Text("км/ч")
-                        .lineLimit(1)
-                    if env.location.isLowPowerMode {
-                        // Энергосбережение iOS: точность GPS снижена (голос о камерах — как всегда).
-                        Image(systemName: "bolt.fill")
-                            .foregroundStyle(Theme.warning)
-                    }
-                }
-                .font(.dense(12, .medium))
-                .minimumScaleFactor(0.7)
-                .foregroundStyle(over ? Theme.onAccentFillSecondary : Theme.textSecondary)
-            }
-            .padding(6)
-            .frame(width: 62, height: 62)
-            .liftedBackground(over ? AnyShapeStyle(Theme.danger) : AnyShapeStyle(Theme.surface),
-                              in: Circle())
-            .overlay(Circle().strokeBorder(Theme.edgeControl, lineWidth: 1))
-
-            if env.settings.speedLimitsEnabled, let limit = env.speedLimits.currentLimit {
-                SpeedLimitSign(limit: limit, diameter: 46,
-                               isAssumed: env.speedLimits.isCurrentLimitAssumed,
-                               glow: over ? Theme.danger.opacity(0.9) : .black.opacity(0.3),
-                               glowRadius: over ? 10 : 3)
-                    .transition(.scale.combined(with: .opacity))
-            }
-        }
-        .motionAnimation(Motion.standard, value: env.speedLimits.currentLimit)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(accessibilitySummary)
-    }
-
-    private var accessibilitySummary: String {
-        var parts = [String(format: String(localized: "Скорость %lld км/ч"),
-                            Int(env.location.speedKmh.rounded()))]
-        if env.settings.speedLimitsEnabled, let limit = env.speedLimits.currentLimit {
-            parts.append(String(format: String(localized: "Лимит %lld"), limit))
-        }
-        return parts.joined(separator: ". ")
-    }
-}
-
 /// Камера впереди — компактным чипом под карточкой манёвра: только на подходе
-/// (`AppConfig.tripCameraChipMeters`) или пока камера говорит. Дальше камера
-/// живёт капсулой в нижней панели. Правило — в `TripScreenLayout`.
+/// (`AppConfig.tripCameraChipMeters`) или пока камера говорит. Весь список —
+/// «Камеры на маршруте» в «…». Правило — в `TripScreenLayout`.
 struct TripCameraChip: View {
     @Environment(AppEnvironment.self) private var env
     var isAlertPanelShown = false
@@ -103,9 +46,9 @@ struct TripCameraChip: View {
 
     /// Тот же облик «до камеры» и та же капсула, что у чипа на стоянке (33H3).
     private var chip: some View {
-        NearestCameraReadout(compact: true)
-            .padding(.vertical, 5)
-            .mapChip(glyph: true, tappable: true)
+        NearestCameraReadout()
+            .padding(.vertical, 3)
+            .mapChip(glyph: true)
             .accessibilityElement(children: .combine)
     }
 }

@@ -296,7 +296,7 @@ struct SystemDialogPicture: View {
         .background {
             RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous)
                 .fill(Theme.surface)
-                .shadow(color: Color(white: 0).opacity(0.1), radius: 8, y: 2)
+                .shadow(color: Theme.shadowInk.opacity(0.1), radius: 8, y: 2)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: ([title] + buttons).joined(separator: ". ")))

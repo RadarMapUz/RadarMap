@@ -36,46 +36,26 @@ struct RouteBuildCard: View {
             ProgressView()
                 .controlSize(.regular)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(verbatim: stage.title)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: String(format: String(localized: "Строим маршрут: %@"), target.name))
                     .font(.dense(15, .semibold))
                     .foregroundStyle(Theme.textPrimary)
-                    .contentTransition(.opacity)
-                Text(verbatim: slow ? String(localized: "Сеть медленная, ещё немного…") : target.name)
+                    .lineLimit(1)
+                Text(verbatim: slow ? String(localized: "Сеть медленная, ещё немного…") : stage.title)
                     .font(.dense(12, .medium))
                     .foregroundStyle(slow ? Theme.warning : Theme.textSecondary)
                     .lineLimit(1)
                     .contentTransition(.opacity)
-                stages(stage)
             }
             Spacer(minLength: 0)
-            Button { env.route.cancelBuild() } label: {
-                Text("Отмена")
-                    .font(.dense(15, .semibold))
-                    .foregroundStyle(Theme.accent)
-                    .padding(.horizontal, 8)
-                    .frame(minHeight: Theme.controlSize)
-                    .contentShape(Rectangle())
+            PillButton(title: String(localized: "Отмена"), style: .quiet, touch: .cancel) {
+                env.route.cancelBuild()
             }
-            .buttonStyle(PressableStyle(.cancel))
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .mapSurface(shape)
         .accessibilityElement(children: .contain)
-    }
-
-    /// Ход — три отрезка: положение, расчёт, сравнение вариантов.
-    private func stages(_ stage: RouteBuildFlow.Stage) -> some View {
-        HStack(spacing: 4) {
-            ForEach(RouteBuildFlow.Stage.allCases, id: \.self) { step in
-                Capsule()
-                    .fill(step <= stage ? Theme.accent : Theme.edgePanel)
-                    .frame(height: 3)
-            }
-        }
-        .frame(maxWidth: 120)
-        .accessibilityHidden(true)
     }
 
     private func failed(_ target: RouteBuildFlow.Target, failure: RouteBuildFlow.Failure) -> some View {
@@ -99,15 +79,7 @@ struct RouteBuildCard: View {
             }
             Spacer(minLength: 0)
             if RouteBuildFlow.canRetry(target, failure) {
-                Button { onRetry(target) } label: {
-                    Text("Повторить")
-                        .font(.dense(15, .semibold))
-                        .foregroundStyle(Theme.accent)
-                        .padding(.horizontal, 8)
-                        .frame(minHeight: Theme.controlSize)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(PressableStyle(.primary))
+                PillButton(title: String(localized: "Повторить"), touch: .primary) { onRetry(target) }
             }
             CloseButton { env.route.dismissBuildFailure() }
         }

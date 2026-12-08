@@ -139,7 +139,8 @@ enum RoadPromptSources {
             let fits = CorridorOfferPlacement.fits(
                 room: map.columnRoom, cardHeight: map.corridorCardHeight,
                 shown: map.roadPrompt?.id == id,
-                freed: freesActionBar ? map.actionBarHeight : 0)
+                freed: freesActionBar ? map.actionBarHeight : 0,
+                fixed: AppConfig.mapColumnFixedButtons(navigating: env.location.isTripActive && env.route.isActive))
             if RouteCorridor.shouldOffer(situation, offer: pending.offer), fits {
                 result.append(Candidate(kind: .corridor, id: id, preempted: preempted(id)))
             }

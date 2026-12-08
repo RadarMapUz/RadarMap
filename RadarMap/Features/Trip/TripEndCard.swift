@@ -116,7 +116,7 @@ struct TripEndCard: View {
             if let limit = pass.limitKmh {
                 if pass.verdict == .clean {
                     picture.dots.append(.init(coordinate: coordinate, diameter: 16, fill: Theme.success,
-                                              ringWidth: 1.5, labelColor: .white, symbol: "checkmark"))
+                                              ringWidth: 1.5, labelColor: Theme.onAccentFill, symbol: "checkmark"))
                 } else {
                     over.append(.init(coordinate: coordinate, diameter: pass.verdict == .over ? 22 : 20,
                                       fill: PassStyle.color(speed: pass.speedKmh, limit: limit),

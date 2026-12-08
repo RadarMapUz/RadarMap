@@ -138,13 +138,16 @@ final class RouteCorridorTests: XCTestCase {
     }
 
     func testCardNeverPushesTheFixedButtonsUnder() {
-        // Обязательных кнопок колонки четыре (слои, звук, «к себе», «…»).
-        // Просвет 298 pt — пять мест. Карточка в 120 pt одна не встаёт…
-        XCTAssertFalse(CorridorOfferPlacement.fits(room: 298, cardHeight: 120, shown: false))
-        // …а на месте бара в 70 pt — встаёт: колонке остаются четыре обязательных.
-        XCTAssertTrue(CorridorOfferPlacement.fits(room: 298, cardHeight: 120, shown: false, freed: 70))
-        // SE, обычный шрифт: просвет 242 — даже на месте бара не встаёт, ждёт «Поехали».
-        XCTAssertFalse(CorridorOfferPlacement.fits(room: 242, cardHeight: 120, shown: false, freed: 70))
+        // Обязательных кнопок колонки три («…», «к себе», звук; «Слои» — строка «…»).
+        // Просвет 280 pt — пять мест. Карточка в 120 pt одна не встаёт…
+        XCTAssertFalse(CorridorOfferPlacement.fits(room: 280, cardHeight: 120, shown: false))
+        // …а на месте бара в 70 pt — встаёт: колонке остаются три обязательных.
+        XCTAssertTrue(CorridorOfferPlacement.fits(room: 280, cardHeight: 120, shown: false, freed: 70))
+        // SE, обычный шрифт: просвет 242 — на месте бара теперь встаёт (кругом меньше)…
+        XCTAssertTrue(CorridorOfferPlacement.fits(room: 242, cardHeight: 120, shown: false, freed: 70))
+        // …а в навигации, где обязательных четыре («Весь маршрут»), — нет.
+        XCTAssertFalse(CorridorOfferPlacement.fits(room: 242, cardHeight: 120, shown: false, freed: 70,
+                                                   fixed: AppConfig.mapColumnFixedButtons(navigating: true)))
         // SE, крупный шрифт: просвет 182, карточка 150, бар 97 — не встаёт и
         // на месте бара: ждёт «Поехали».
         XCTAssertFalse(CorridorOfferPlacement.fits(room: 182, cardHeight: 150, shown: false, freed: 97))

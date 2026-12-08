@@ -60,7 +60,7 @@ struct MapZoomButtons: View {
         // Тень у капсулы, а не у глифов поверх неё (см. View.statCard).
         .background {
             Capsule().fill(Theme.surface)
-                .shadow(color: .black.opacity(0.18), radius: 8, y: 3)
+                .shadow(color: Theme.shadowInk.opacity(0.18), radius: 8, y: 3)
         }
         .overlay(Capsule().strokeBorder(Theme.edgeControl, lineWidth: 1))
     }

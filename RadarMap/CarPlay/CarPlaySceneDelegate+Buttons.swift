@@ -4,6 +4,7 @@
 //
 //  Кнопки шаблона: панель, карта, поездка, звук, иконки.
 //
+// lint:allow-file R6 временно: UIKit-рисунок CarPlay (UIColor .white/.black), остальные правила действуют
 
 import CarPlay
 import SwiftUI

@@ -2,19 +2,21 @@
 //  TripMenuPanel.swift
 //  RadarMap
 //
-//  Меню «…» плитками 3 × 2 (на стоянке 3 × 3) — в слое меню над картой
-//  (MapScreen+Popovers), над нижними панелями (этап 45, вариант A).
+//  Меню «…» строками 44 (каркас 13; на ходу шесть, стоя девять) — в слое
+//  меню над картой (MapScreen+Popovers), над нижними панелями (этап 45).
 //
 //  Не системный `Menu` и не лист: те живут в своём окне поверх всего и
 //  накрыли бы карточку камеры. Слой меню лежит ПОД предупреждением о камере,
 //  а подъехали к камере — меню закрывается само (MapPopover.Event.cameraAlert).
-//  Места плиток — TripMenuSlots: неприменимая бледнеет, а не исчезает.
+//  Места строк — TripMenuSlots: неприменимая бледнеет, а не исчезает.
 //
 
 import SwiftUI
 
 struct TripMenuPanel: View {
     let tiles: [TripMenuSlots.Tile]
+    /// Не выше зазора до верхней стопки; не влезли строки — прокрутка.
+    var maxHeight: CGFloat = .infinity
     /// Свой вид топлива для «… рядом» без маршрута (АЗС, Метан, Зарядка).
     var stopKind: Venue.Kind = .fuel
     /// Символ «По пути» по виду машины (заправка или зарядка).
@@ -27,28 +29,37 @@ struct TripMenuPanel: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous)
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 2) {
             MapPopoverHeader(title: shareChoice == nil ? "Ещё" : "Поделиться", onClose: onClose)
-                .padding(.trailing, -6)
-            if let choice = shareChoice {
-                shareChoiceRow(choice)
-            } else {
-                Grid(horizontalSpacing: 8, verticalSpacing: 8) {
-                    ForEach(rows.indices, id: \.self) { index in
-                        GridRow {
-                            ForEach(rows[index]) { tile in tileButton(tile) }
-                        }
-                    }
-                }
+                .padding(.leading, 16)
+                .padding(.trailing, 6)
+            // Строки 44 с подписью 15, а не сетка плиток (каркас 13): десять
+            // равных плиток с подписью 12 за три секунды на светофоре не прочесть.
+            ViewThatFits(in: .vertical) {
+                rows
+                ScrollView { rows }
+                    .scrollBounceBehavior(.basedOnSize)
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.bottom, 12)
+        .frame(maxHeight: maxHeight)
         .padding(.top, 4)
+        .padding(.bottom, 6)
         // Сплошная, как все панели над живой картой: стекло пересчитывало бы
         // размытие каждый кадр.
         .mapSurface(shape)
         .mapPopoverCard(activity: ActivityKey(tiles: tiles.count, choosing: shareChoice != nil), onClose: onClose)
+    }
+
+    private var rows: some View {
+        VStack(spacing: 0) {
+            ForEach(Array(shownTiles.enumerated()), id: \.offset) { index, tile in
+                if index > 0 {
+                    Divider().overlay(Theme.stroke)
+                        .padding(.leading, RowMetrics.dividerLeading)
+                }
+                row(tile)
+            }
+        }
     }
 
     private struct ActivityKey: Equatable {
@@ -56,46 +67,39 @@ struct TripMenuPanel: View {
         let choosing: Bool
     }
 
-    /// Две плитки вместо сетки: «Поделиться прибытием» (или «Не делиться») и
-    /// «Еду домой», и «Назад» к плиткам.
-    private func shareChoiceRow(_ choice: (arrivalEnabled: Bool, sharing: Bool)) -> some View {
+    /// Строки на экране: плитки меню или короткий выбор «Поделиться» —
+    /// прибытием (или «Не делиться»), «Еду домой» и «Назад».
+    private var shownTiles: [TripMenuSlots.Tile] {
+        guard let choice = shareChoice else { return tiles }
         let arrival: TripMenuSlots.Action = choice.sharing ? .stopSharing : .shareArrival
-        return Grid(horizontalSpacing: 8, verticalSpacing: 8) {
-            GridRow {
-                tileButton(.init(slot: .search, action: .back, enabled: true))
-                tileButton(.init(slot: .myPlaces, action: arrival, enabled: choice.arrivalEnabled))
-                tileButton(.init(slot: .along, action: .goingHome, enabled: true))
-            }
-        }
+        return [.init(slot: .search, action: .back, enabled: true),
+                .init(slot: .myPlaces, action: arrival, enabled: choice.arrivalEnabled),
+                .init(slot: .along, action: .goingHome, enabled: true)]
     }
 
-    private var rows: [[TripMenuSlots.Tile]] {
-        stride(from: 0, to: tiles.count, by: 3).map { Array(tiles[$0..<min($0 + 3, tiles.count)]) }
-    }
-
-    private func tileButton(_ tile: TripMenuSlots.Tile) -> some View {
+    private func row(_ tile: TripMenuSlots.Tile) -> some View {
         let face = Self.face(tile.action, stopKind: stopKind, alongSymbol: alongSymbol)
         return Button { pick(tile.action) } label: {
-            VStack(spacing: 6) {
+            HStack(spacing: RowMetrics.gap) {
                 Image(systemName: face.symbol)
-                    .font(.dense(19, .semibold))
-                    .foregroundStyle(Theme.accent)
-                    .frame(height: 26)
+                    .font(.dense(15, .semibold))
+                    .foregroundStyle(Theme.textSecondary)
+                    .frame(width: RowMetrics.badge, height: RowMetrics.badge)
+                    .background(Theme.quietFill, in: Circle())
+                    .accessibilityHidden(true)
                 face.title
-                    .font(.dense(12, .semibold))
+                    .font(.dense(15, .semibold))
                     .foregroundStyle(Theme.textPrimary)
-                    .multilineTextAlignment(.center)
-                    .lineLimit(2)
+                    .lineLimit(1)
                     .minimumScaleFactor(0.85)
+                Spacer(minLength: 0)
             }
-            .frame(maxWidth: .infinity, minHeight: 76)
-            .padding(.horizontal, 4)
-            .background(Theme.quietFill,
-                        in: RoundedRectangle(cornerRadius: Theme.cornerControl, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: Theme.cornerControl, style: .continuous))
+            .padding(.horizontal, RowMetrics.horizontal)
+            .frame(minHeight: Theme.controlSize)
+            .contentShape(Rectangle())
         }
         // Бледнеет стилем (PressableStyle) — своей прозрачности не добавлять.
-        .buttonStyle(PressableStyle())
+        .buttonStyle(PressableStyle(.row))
         .disabled(!tile.enabled)
         .accessibilityLabel(face.title)
     }
@@ -117,11 +121,13 @@ struct TripMenuPanel: View {
         // Text с ключом каталога, а не готовая строка: превью и экран идут
         // за языком окружения.
         switch action {
+        case .layers:        return (Icon.layers, Text("Слои"))
+        case .startTrip:     return ("play.fill", Text("Начать поездку"))
         case .search:        return ("magnifyingglass", Text("Поиск"))
         case .myPlaces:      return (Icon.myPlaces, Text("Мои места"))
         case .alongRoute:    return (alongSymbol, Text("По пути"))
         case .nearbyStops:   return (stopKind.symbol, Text("\(stopKind.title) рядом"))
-        case .routeCameras:  return (Icon.cameras, Text("Камеры впереди"))
+        case .routeCameras:  return (Icon.cameras, Text("Камеры на маршруте"))
         case .nearbyCameras: return (Icon.cameras, Text("Ближайшие камеры"))
         case .shareArrival:  return ("square.and.arrow.up", Text("Поделиться прибытием"))
         case .shareChoice:   return ("square.and.arrow.up", Text("Поделиться"))
@@ -141,6 +147,7 @@ struct TripMenuHost: View {
     @Environment(AppEnvironment.self) private var env
     /// Док с полем поиска сейчас на экране (простой без маршрута).
     var searchOnScreen = false
+    var maxHeight: CGFloat = .infinity
     let onPick: (TripMenuSlots.Action) -> Void
     let onClose: () -> Void
 
@@ -149,7 +156,7 @@ struct TripMenuHost: View {
 
     var body: some View {
         let speed = env.location.speedKmh
-        return TripMenuPanel(tiles: tiles,
+        return TripMenuPanel(tiles: tiles, maxHeight: maxHeight,
                       stopKind: env.settings.vehicleEnergy.stops.first ?? .fuel,
                       alongSymbol: AlongRouteText.symbol(env.settings.vehicleEnergy),
                       onPick: onPick, onClose: onClose)
@@ -173,7 +180,8 @@ struct TripMenuHost: View {
                                                          pausedThisTrip: env.family.pausedThisTrip,
                                                          headingHome: env.family.isHeadingHome, now: Date()),
             parked: parked ?? TripScreenLayout.tripMenuShowsParkedItems(speedKmh: location.speedKmh),
-            searchOnScreen: searchOnScreen))
+            searchOnScreen: searchOnScreen,
+            canStartTrip: !location.isTripActive))
     }
 }
 

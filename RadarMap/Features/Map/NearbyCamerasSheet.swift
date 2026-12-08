@@ -16,33 +16,30 @@ struct NearbyCamerasSheet: View {
         // Один раз за тело: список читался дважды, и каждый раз — полная
         // сортировка с геодезикой на каждое сравнение (аудит 11.10).
         let cameras = sortedCameras
-        NavigationStack {
-            Group {
-                if cameras.isEmpty {
-                    emptyState
-                } else {
-                    List(cameras) { camera in
-                        Button { onSelect(camera); dismiss() } label: { row(camera) }
-                            .buttonStyle(PressableStyle(.row))
-                            .listRowBackground(Theme.surface)
-                            .listRowSeparatorTint(Theme.stroke)
+        SheetPage(title: Text("Ближайшие камеры")) {
+            if cameras.isEmpty {
+                emptyState
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(Array(cameras.enumerated()), id: \.element.id) { index, camera in
+                        if index > 0 {
+                            Divider().overlay(Theme.stroke)
+                                .padding(.leading, RowMetrics.dividerLeading)
+                        }
+                        row(camera)
                     }
-                    .listStyle(.plain)
-                    .scrollContentBackground(.hidden)
                 }
-            }
-            .background(Theme.background)
-            .onAppear { env.usage.noteScreen("nearby") }
-            .navigationTitle("Ближайшие камеры")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Готово") { dismiss() }
-                }
+                .statCard(padding: 0, radius: Theme.cornerMedium)
             }
         }
+        .onAppear { env.usage.noteScreen("nearby") }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
+    }
+
+    /// Повторное касание ведёт в Настройки, а не к окну iOS — кнопка так и называется.
+    private var opensSettings: Bool {
+        env.location.accessStep == .openSettings || env.location.accessStep == .deviceLimited
     }
 
     /// Пусто — по причине. «Двигайтесь» без доступа к геопозиции или до первой
@@ -51,18 +48,17 @@ struct NearbyCamerasSheet: View {
         if !env.location.isAuthorized {
             EmptyState(symbol: "location.slash", title: String(localized: "Нет доступа к геопозиции"),
                        message: String(localized: "Без него приложение не знает, какие камеры рядом."),
-                       actionTitle: "Разрешить") { env.location.takeAccessStep() }
-                .padding(16)
+                       actionTitle: opensSettings ? "Настройки" : "Разрешить") {
+                env.location.takeAccessStep()
+            }
         } else if env.location.currentCoordinate == nil {
             EmptyState(symbol: "location", title: String(localized: "Ищем ваше положение"),
                        message: String(localized: "Камеры появятся, как только телефон увидит спутники."),
                        card: false)
-                .padding(16)
         } else {
             EmptyState(symbol: Icon.noCameras, title: String(localized: "Рядом камер нет"),
                        message: String(localized: "Вокруг вас камер не нашлось. Двигайтесь — список обновится сам."),
                        card: false)
-                .padding(16)
         }
     }
 
@@ -76,14 +72,24 @@ struct NearbyCamerasSheet: View {
             .map(\.0)
     }
 
+    /// Касание показывает камеру на карте и закрывает лист — шеврона нет.
     private func row(_ camera: Camera) -> some View {
-        HStack(spacing: RowMetrics.gap) {
-            CameraIcon(kind: camera.kind, side: 30)
-            RowContent(title: camera.displayTitle, caption: camera.subtitle,
-                       value: env.location.currentCoordinate.map { Formatting.distance(camera.distance(from: $0)) },
-                       chevron: true)
+        let caption = [camera.kind.displayName, camera.city].filter { !$0.isEmpty }.joined(separator: " · ")
+        return Button {
+            onSelect(camera)
+            dismiss()
+        } label: {
+            HStack(spacing: RowMetrics.gap) {
+                CameraIcon(kind: camera.kind, side: RowMetrics.badge)
+                RowContent(title: camera.displayTitle, caption: caption,
+                           value: env.location.currentCoordinate.map { Formatting.distance(camera.distance(from: $0)) })
+            }
+            .padding(.horizontal, RowMetrics.horizontal)
+            .padding(.vertical, RowMetrics.vertical)
+            .frame(minHeight: Theme.controlSize)
+            .contentShape(Rectangle())
         }
-        .frame(minHeight: Theme.controlSize)
-        .contentShape(Rectangle())
+        .buttonStyle(PressableStyle(.row))
+        .accessibilityElement(children: .combine)
     }
 }

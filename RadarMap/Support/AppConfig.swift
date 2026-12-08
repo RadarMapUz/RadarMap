@@ -268,9 +268,20 @@ nonisolated enum AppConfig {
     static let mapColumnSlotHeight: CGFloat = 56
     static let mapColumnSpacing: CGFloat = 12
     /// Обязательных кнопок в колонке — в покое и в поездке одни и те же
-    /// («Слои», «…», «к себе», звук): они не прячутся никогда, и карточкам
-    /// внизу нельзя загонять их под себя.
-    static let mapColumnFixedButtons = 4
+    /// («…», «к себе», звук; «Слои» с 08.12 — строка «…»): они не прячутся
+    /// никогда, и карточкам внизу нельзя загонять их под себя. В навигации
+    /// к ним добавляется «Весь маршрут» — см. `mapColumnFixedButtons(navigating:)`.
+    static let mapColumnFixedButtons = 3
+
+    /// «Приехали» в поездке сворачивается сама, когда поехали дальше (искать
+    /// парковку): быстрее этого, км/ч, или дальше этого от цели, м. Иначе
+    /// карточка до конца поездки прятала «Стоп», «Радар!» и колонку.
+    static let arrivalCardCollapseKmh: Double = 20
+    static let arrivalCardCollapseMeters: Double = 300
+
+    static func mapColumnFixedButtons(navigating: Bool) -> Int {
+        mapColumnFixedButtons + (navigating ? 1 : 0)
+    }
     /// Меню на карте («Карта», «Оповещения») закрывается само через столько
     /// секунд без касаний внутри. Открытое, оно перехватывает касания всей
     /// карты (касание мимо только закрывает его — MapPopover), а водитель,
@@ -4330,15 +4341,6 @@ nonisolated enum AppConfig {
     /// Смена асфальта на старте и конце поездки — переход цвета слоёв, с.
     /// Мгновенная перекраска всего полотна на старте читалась миганием.
     static let driveAsphaltTransitionSeconds: TimeInterval = 0.6
-
-    /// Полоса хода маршрута в нижней панели поездки (29.G; в 29.B стояла
-    /// вертикально справа): высота строки, толщина шкалы, значки, pt.
-    static let routeStripHeight: CGFloat = 14
-    static let routeStripTrackHeight: CGFloat = 5
-    static let routeStripCameraSize: CGFloat = 9
-    static let routeStripMeSize: CGFloat = 14
-    /// Шаг отметки «я», pt: перерисовка не чаще одного шага.
-    static let routeStripStepPoints: Double = 1
 
     /// Знак смены лимита у машины: ближе этого к точке смены — уже проехали, м.
     static let limitBadgeGoneMeters: Double = 12

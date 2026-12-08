@@ -44133,6 +44133,1206 @@
         }
       }
     },
+    "Скрыть до следующей": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Скрыть до следующей"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keyingisigacha yashirish"
+          }
+        }
+      }
+    },
+    "на %lld выше лимита": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "на %lld выше лимита"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "limitdan %lld km/soat yuqori"
+          }
+        }
+      }
+    },
+    "не подтверждена": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "не подтверждена"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "tasdiqlanmagan"
+          }
+        }
+      }
+    },
+    "Без звука до начала поездки": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Без звука до начала поездки"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Safar boshlanguncha ovozsiz"
+          }
+        }
+      }
+    },
+    "Вибрация и окно камеры остаются": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вибрация и окно камеры остаются"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tebranish va kamera oynasi qoladi"
+          }
+        }
+      }
+    },
+    "промолчите — звук останется выключенным": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "промолчите — звук останется выключенным"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "javob bermasangiz — ovoz oʻchiqligicha qoladi"
+          }
+        }
+      }
+    },
+    "Новые камеры на ваших дорогах: %lld": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Новые камеры на ваших дорогах: %lld"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yoʻllaringizdagi yangi kameralar: %lld"
+          }
+        }
+      }
+    },
+    "Две недели отмечены на карте словом «новая»": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Две недели отмечены на карте словом «новая»"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ikki hafta xaritada «yangi» deb belgilanadi"
+          }
+        }
+      }
+    },
+    "промолчите — плашка подождёт": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "промолчите — плашка подождёт"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "javob bermasangiz — xabar kutib turadi"
+          }
+        }
+      }
+    },
+    "новая": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "новая"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "yangi"
+          }
+        }
+      }
+    },
+    "промолчите — уйдёт %@. Ещё раз «Радар!» — сразу": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "промолчите — уйдёт %@. Ещё раз «Радар!» — сразу"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "javob bermasangiz — %@ yuboriladi. Yana «Radar!» — darhol"
+          }
+        }
+      }
+    },
+    "ещё %@ с": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ещё %@ с"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "yana %@ s"
+          }
+        }
+      }
+    },
+    "Что отметить здесь?": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Что отметить здесь?"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu yerda nimani belgilaymiz?"
+          }
+        }
+      }
+    },
+    "Камеры не загрузились": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Камеры не загрузились"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kameralar yuklanmadi"
+          }
+        }
+      }
+    },
+    "Меню звука": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Меню звука"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ovoz menyusi"
+          }
+        }
+      }
+    },
+    "%@ назад": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ назад"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ orqada"
+          }
+        }
+      }
+    },
+    "Позади": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Позади"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Orqada"
+          }
+        }
+      }
+    },
+    "впереди %lld": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "впереди %lld"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "oldinda: %lld"
+          }
+        }
+      }
+    },
+    "Все камеры рядом": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Все камеры рядом"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atrofdagi barcha kameralar"
+          }
+        }
+      }
+    },
+    "Камеры вокруг — в строке «Все камеры рядом».": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Камеры вокруг — в строке «Все камеры рядом»."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atrofdagi kameralar — «Atrofdagi barcha kameralar» qatorida."
+          }
+        }
+      }
+    },
+    "Заехать": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Заехать"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Burilib kirish"
+          }
+        }
+      }
+    },
+    "заправка с метаном": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "заправка с метаном"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "metanli yoqilgʻi quyish shoxobchasi"
+          }
+        }
+      }
+    },
+    "заправки с метаном": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "заправки с метаном"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "metanli yoqilgʻi quyish shoxobchasi"
+          }
+        }
+      }
+    },
+    "заправок с метаном": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "заправок с метаном"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "metanli yoqilgʻi quyish shoxobchasi"
+          }
+        }
+      }
+    },
+    "заправка с пропаном": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "заправка с пропаном"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "propanli yoqilgʻi quyish shoxobchasi"
+          }
+        }
+      }
+    },
+    "заправки с пропаном": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "заправки с пропаном"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "propanli yoqilgʻi quyish shoxobchasi"
+          }
+        }
+      }
+    },
+    "заправок с пропаном": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "заправок с пропаном"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "propanli yoqilgʻi quyish shoxobchasi"
+          }
+        }
+      }
+    },
+    "зарядка": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "зарядка"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "quvvatlash stansiyasi"
+          }
+        }
+      }
+    },
+    "зарядки": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "зарядки"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "quvvatlash stansiyasi"
+          }
+        }
+      }
+    },
+    "зарядок": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "зарядок"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "quvvatlash stansiyasi"
+          }
+        }
+      }
+    },
+    "заправки": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "заправки"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "yoqilgʻi quyish shoxobchasi"
+          }
+        }
+      }
+    },
+    "заправок": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "заправок"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "yoqilgʻi quyish shoxobchasi"
+          }
+        }
+      }
+    },
+    "Участок дороги": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Участок дороги"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yoʻl uchastkasi"
+          }
+        }
+      }
+    },
+    "Частое место треноги": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Частое место треноги"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uchoyoq tez-tez qoʻyiladigan joy"
+          }
+        }
+      }
+    },
+    "%lld из 10 — свободно": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld из 10 — свободно"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "10 dan %lld — erkin"
+          }
+        }
+      }
+    },
+    "%lld из 10 — медленно": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld из 10 — медленно"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "10 dan %lld — sekin"
+          }
+        }
+      }
+    },
+    "%lld из 10 — пробки": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld из 10 — пробки"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "10 dan %lld — tirbandlik"
+          }
+        }
+      }
+    },
+    "в разные дни: %lld": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "в разные дни: %lld"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "turli kunlarda: %lld"
+          }
+        }
+      }
+    },
+    "Вибрация": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вибрация"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vibratsiya"
+          }
+        }
+      }
+    },
+    "Сигнал у камеры": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сигнал у камеры"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kamera oldida signal"
+          }
+        }
+      }
+    },
+    "У камер — только экран": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "У камер — только экран"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kameralarda — faqat ekran"
+          }
+        }
+      }
+    },
+    "Поездка не сохранится": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Поездка не сохранится"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Safar saqlanmaydi"
+          }
+        }
+      }
+    },
+    "Карта стоя": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Карта стоя"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toʻxtaganda xarita"
+          }
+        }
+      }
+    },
+    "Кафе и магазины": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Кафе и магазины"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kafe va doʻkonlar"
+          }
+        }
+      }
+    },
+    "Здания": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Здания"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Binolar"
+          }
+        }
+      }
+    },
+    "В поездке": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В поездке"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Safarda"
+          }
+        }
+      }
+    },
+    "Асфальт и полосы объёмом": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Асфальт и полосы объёмом"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Asfalt va qatorlar hajmli"
+          }
+        }
+      }
+    },
+    "Наклон в поездке подбирается по скорости сам": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Наклон в поездке подбирается по скорости сам"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Safarda qiyalik tezlikka qarab oʻzi tanlanadi"
+          }
+        }
+      }
+    },
+    "Отметка водителей": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отметка водителей"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Haydovchilar belgisi"
+          }
+        }
+      }
+    },
+    "лимит": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "лимит"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "cheklov"
+          }
+        }
+      }
+    },
+    "%@ от вас": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ от вас"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "sizdan %@"
+          }
+        }
+      }
+    },
+    "Подтвердили водители: %lld": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подтвердили водители: %lld"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Haydovchilar tasdiqladi: %lld"
+          }
+        }
+      }
+    },
+    "Место уточняется — предупреждаем с запасом": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Место уточняется — предупреждаем с запасом"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Joy aniqlanmoqda — zaxira bilan ogohlantiramiz"
+          }
+        }
+      }
+    },
+    "Камера на месте?": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Камера на месте?"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kamera joyidami?"
+          }
+        }
+      }
+    },
+    "На месте": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "На месте"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Joyida"
+          }
+        }
+      }
+    },
+    "Её нет": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Её нет"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "U yoʻq"
+          }
+        }
+      }
+    },
+    "Скрыть на моей карте": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Скрыть на моей карте"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mening xaritamda yashirish"
+          }
+        }
+      }
+    },
+    "Камера замолчит. Спросим подтверждение": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Камера замолчит. Спросим подтверждение"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kamera jim boʻladi. Tasdiqlashni soʻraymiz"
+          }
+        }
+      }
+    },
+    "Прибытие": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Прибытие"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yetib borish"
+          }
+        }
+      }
+    },
+    "Прибытие · %@": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Прибытие · %@"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yetib borish · %@"
+          }
+        }
+      }
+    },
+    "Приехали": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Приехали"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yetib keldik"
+          }
+        }
+      }
+    },
+    "Приехали: %@": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Приехали: %@"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yetib keldik: %@"
+          }
+        }
+      }
+    },
+    "Завершится сама, когда встанете": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Завершится сама, когда встанете"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toʻxtaganingizda oʻzi tugaydi"
+          }
+        }
+      }
+    },
+    "На ходу — двойным касанием": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "На ходу — двойным касанием"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yoʻlda — ikki marta bosing"
+          }
+        }
+      }
+    },
+    "Свернуть": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Свернуть"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yigʻish"
+          }
+        }
+      }
+    },
+    "Новый маршрут": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Новый маршрут"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yangi marshrut"
+          }
+        }
+      }
+    },
+    "Заменить «%1$@» на «%2$@»?": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Заменить «%1$@» на «%2$@»?"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«%1$@» oʻrniga «%2$@» qoʻyilsinmi?"
+          }
+        }
+      }
+    },
+    "Заменить": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Заменить"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Almashtirish"
+          }
+        }
+      }
+    },
+    "нет сигнала GPS": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "нет сигнала GPS"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GPS signali yoʻq"
+          }
+        }
+      }
+    },
+    "энергосбережение": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "энергосбережение"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "quvvat tejash"
+          }
+        }
+      }
+    },
+    "в пути %@": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "в пути %@"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "yoʻlda %@"
+          }
+        }
+      }
+    },
+    "Через: %@": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Через: %@"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Orqali: %@"
+          }
+        }
+      }
+    },
+    "Без запретов поворотов и подсказок манёвров. Появится связь — заменю точным": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Без запретов поворотов и подсказок манёвров. Появится связь — заменю точным"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Burilish taqiqlari va manyovr maslahatlarisiz. Aloqa paydo boʻlsa — aniq marshrutga almashtiraman"
+          }
+        }
+      }
+    },
+    "прибытие %@": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "прибытие %@"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "yetib kelish %@"
+          }
+        }
+      }
+    },
+    "затем": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "затем"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "keyin"
+          }
+        }
+      }
+    },
     "Выгрузить период": {
       "localizations": {
         "ru": {
@@ -46401,22 +47601,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "«Haydovchi boʻlib ishlayman» — taksi va yetkazib berish uchun: smena birinchi reysdan bir soatdan uzoq turishgacha, «Uyga» va «Ishga» maslahatlarisiz."
-          }
-        }
-      }
-    },
-    "В поездке": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "В поездке"
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Safarda"
           }
         }
       }
@@ -49173,22 +50357,6 @@
         }
       }
     },
-    "зарядки": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "зарядки"
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "quvvatlash shoxobchalari"
-          }
-        }
-      }
-    },
     "в «Куда» — %@": {
       "localizations": {
         "ru": {
@@ -50213,22 +51381,6 @@
         }
       }
     },
-    "Заехать": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Заехать"
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kirib oʻtish"
-          }
-        }
-      }
-    },
     "Сдвиньте карту, чтобы поправить": {
       "localizations": {
         "ru": {
@@ -50848,7 +52000,7 @@
         "uz": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tezlik oshganda"
+            "value": "Oshirganda"
           }
         }
       }
@@ -50864,7 +52016,7 @@
         "uz": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ovozsiz"
+            "value": "Ovozli xabarsiz"
           }
         }
       }
@@ -50981,246 +52133,6 @@
         }
       }
     },
-    "Скрыть до следующей": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Скрыть до следующей"
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Keyingisigacha yashirish"
-          }
-        }
-      }
-    },
-    "на %lld выше лимита": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "на %lld выше лимита"
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "limitdan %lld km/soat yuqori"
-          }
-        }
-      }
-    },
-    "не подтверждена": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "не подтверждена"
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "tasdiqlanmagan"
-          }
-        }
-      }
-    },
-    "Без звука до начала поездки": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Без звука до начала поездки"
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Safar boshlanguncha ovozsiz"
-          }
-        }
-      }
-    },
-    "Вибрация и окно камеры остаются": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Вибрация и окно камеры остаются"
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tebranish va kamera oynasi qoladi"
-          }
-        }
-      }
-    },
-    "промолчите — звук останется выключенным": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "промолчите — звук останется выключенным"
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "javob bermasangiz — ovoz oʻchiqligicha qoladi"
-          }
-        }
-      }
-    },
-    "Новые камеры на ваших дорогах: %lld": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Новые камеры на ваших дорогах: %lld"
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Yoʻllaringizdagi yangi kameralar: %lld"
-          }
-        }
-      }
-    },
-    "Две недели отмечены на карте словом «новая»": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Две недели отмечены на карте словом «новая»"
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ikki hafta xaritada «yangi» deb belgilanadi"
-          }
-        }
-      }
-    },
-    "промолчите — плашка подождёт": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "промолчите — плашка подождёт"
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "javob bermasangiz — xabar kutib turadi"
-          }
-        }
-      }
-    },
-    "новая": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "новая"
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "yangi"
-          }
-        }
-      }
-    },
-    "промолчите — уйдёт %@. Ещё раз «Радар!» — сразу": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "промолчите — уйдёт %@. Ещё раз «Радар!» — сразу"
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "javob bermasangiz — %@ yuboriladi. Yana «Radar!» — darhol"
-          }
-        }
-      }
-    },
-    "ещё %@ с": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ещё %@ с"
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "yana %@ s"
-          }
-        }
-      }
-    },
-    "Что отметить здесь?": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Что отметить здесь?"
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bu yerda nimani belgilaymiz?"
-          }
-        }
-      }
-    },
-    "Камеры не загрузились": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Камеры не загрузились"
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kameralar yuklanmadi"
-          }
-        }
-      }
-    },
-    "Меню звука": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Меню звука"
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ovoz menyusi"
-          }
-        }
-      }
-    },
     "%1$@ · %2$lld с": {
       "localizations": {
         "ru": {
@@ -51249,22 +52161,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@ · %2$lld s dan keyin"
-          }
-        }
-      }
-    },
-    "Без голоса": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Без голоса"
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ovozli xabarsiz"
           }
         }
       }
@@ -51461,22 +52357,6 @@
         }
       }
     },
-    "При превышении": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "При превышении"
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Oshirganda"
-          }
-        }
-      }
-    },
     "Радар! — нет связи": {
       "localizations": {
         "ru": {
@@ -51553,22 +52433,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "kameralar oldida oshirishsiz"
-          }
-        }
-      }
-    },
-    "задать": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "задать"
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "belgilash"
           }
         }
       }
@@ -51657,6 +52521,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld ta oʻtish"
+          }
+        }
+      }
+    },
+    "в пути меньше минуты": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "в пути меньше минуты"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "yoʻlda bir daqiqadan kam"
           }
         }
       }

@@ -114,18 +114,21 @@ struct IdleDockContent: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            HStack(spacing: 8) {
-                searchField
-                statsSquare
-            }
+            searchField
+            // Догадки — серыми чипами (это догадка, а не выбор), «Мои места»
+            // и «Итоги» — кругами 44 (каркас 1).
             HStack(spacing: 8) {
                 ForEach(chips) { chip in chipButton(chip) }
                 Spacer(minLength: 0)
-                circleButton(Icon.myPlaces, tint: Theme.accent, label: "Мои места", action: onMyPlaces)
-                if let onStartTrip {
-                    circleButton("play.fill", tint: Theme.textPrimary, label: "Начать поездку",
-                                 touch: .primary, action: onStartTrip)
-                }
+                circleButton(Icon.myPlaces, tint: Theme.textPrimary, label: "Мои места", action: onMyPlaces)
+                circleButton("chart.bar.fill", tint: Theme.textPrimary, label: "Итоги", action: onStats)
+            }
+            // Ручной старт: без нажатия поездки не будет — второй кнопкой
+            // дока, не жёлтой (1в); где поездка начнётся сама, кнопки нет.
+            if let onStartTrip {
+                SecondaryButton(title: "Начать поездку", systemImage: "play.fill",
+                                touch: .primary, action: onStartTrip)
+                    .typeDensity(.dense)
             }
         }
         .padding(8)
@@ -135,7 +138,7 @@ struct IdleDockContent: View {
         .mapSurface(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
     }
 
-    // MARK: - Поле и «Итоги»
+    // MARK: - Поле
 
     private var searchField: some View {
         let shape = RoundedRectangle(cornerRadius: Theme.cornerControl, style: .continuous)
@@ -160,27 +163,6 @@ struct IdleDockContent: View {
         .accessibilityHint(Text("Поиск адреса и мест"))
     }
 
-    private var statsSquare: some View {
-        let shape = RoundedRectangle(cornerRadius: Theme.cornerControl, style: .continuous)
-        return Button(action: onStats) {
-            VStack(spacing: 3) {
-                Image(systemName: "chart.bar.fill")
-                    .font(.dense(19, .semibold))
-                    .foregroundStyle(Theme.accent)
-                Text("Итоги")
-                    .font(.dense(12, .semibold))
-                    .foregroundStyle(Theme.textPrimary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-            }
-            .padding(.horizontal, 2)
-            .frame(width: Self.fieldHeight, height: Self.fieldHeight)
-            .background(Theme.quietFill, in: shape)
-            .contentShape(shape)
-        }
-        .buttonStyle(PressableStyle())
-    }
-
     // MARK: - Чипы «Домой» / «На работу»
 
     private func chipButton(_ chip: DestinationChips.Chip) -> some View {
@@ -196,11 +178,10 @@ struct IdleDockContent: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
-            .foregroundStyle(chip.guessed ? Theme.onAccentFill : Theme.textPrimary)
+            .foregroundStyle(Theme.textPrimary)
             .padding(.horizontal, 14)
             .frame(minHeight: Theme.controlSize)
-            .background(chip.guessed ? AnyShapeStyle(Theme.accentFill) : AnyShapeStyle(Theme.quietFill),
-                        in: Capsule())
+            .background(Theme.quietFill, in: Capsule())
             .contentShape(Capsule())
         }
         .buttonStyle(PressableStyle())

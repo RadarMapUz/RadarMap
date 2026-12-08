@@ -160,22 +160,6 @@ final class TripScreenLayoutTests: XCTestCase {
                                                                   isSignalStale: true))
     }
 
-    /// Одно расстояние до одной камеры: на подходе говорит чип сверху,
-    /// капсула той же камеры внизу молчит; другая камера — капсула остаётся.
-    func testCapsuleYieldsToTheChipForTheSameCamera() {
-        func shows(_ chipID: Int?, chip: Bool, stale: Bool = false) -> Bool {
-            TripScreenLayout.showsCameraCapsule(capsuleCameraID: 7, chipCameraID: chipID,
-                                                chipShown: chip, isSignalStale: stale)
-        }
-        XCTAssertFalse(shows(7, chip: true))
-        XCTAssertTrue(shows(7, chip: false), "далеко — чипа нет, камера живёт капсулой")
-        XCTAssertTrue(shows(9, chip: true), "ближайшая по прямой — не та, что на маршруте")
-        // Без сигнала ближайшая камера не стирается до следующего тика —
-        // но капсула молчит по другой причине: её расстояние замерло.
-        XCTAssertFalse(shows(7, chip: true, stale: true))
-        XCTAssertFalse(shows(9, chip: true, stale: true))
-    }
-
     /// Долгий тап на ходу выключен: в поездке на скорости и при «похоже,
     /// едем» без поездки; стоя и медленно — работает.
     func testMapLongPressOnlyStandingOrSlow() {
@@ -217,5 +201,15 @@ final class TripScreenLayoutTests: XCTestCase {
                                                        now: now))
         XCTAssertFalse(TripScreenLayout.isTripEndFresh(savedAt: now.addingTimeInterval(60),
                                                        now: now), "время из будущего не верим")
+    }
+
+    /// «Приехали» уходит сама, когда поехали дальше, — и только в поездке.
+    func testArrivalCollapsesWhenDrivingOn() {
+        XCTAssertFalse(TripScreenLayout.collapsesArrival(isTripActive: true, speedKmh: 5, metersFromTarget: 40))
+        XCTAssertTrue(TripScreenLayout.collapsesArrival(isTripActive: true, speedKmh: 25, metersFromTarget: 40))
+        XCTAssertTrue(TripScreenLayout.collapsesArrival(isTripActive: true, speedKmh: 5, metersFromTarget: 450))
+        XCTAssertFalse(TripScreenLayout.collapsesArrival(isTripActive: true, speedKmh: 5, metersFromTarget: nil))
+        XCTAssertFalse(TripScreenLayout.collapsesArrival(isTripActive: false, speedKmh: 60, metersFromTarget: 900),
+                       "без поездки карточку гасит её таймер")
     }
 }

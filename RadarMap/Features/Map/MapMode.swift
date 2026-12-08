@@ -233,16 +233,14 @@ nonisolated enum TripScreenLayout {
         speedKmh < AppConfig.speakSpeedThresholdKmh
     }
 
-    /// Капсула следующей камеры маршрута в нижней панели. Пока чип сверху
-    /// показывает ТУ ЖЕ камеру, капсула молчит: два «240 м» об одной камере
-    /// на одном экране (5.1). Чип — на подходе и наверху, рядом с манёвром,
-    /// поэтому уступает капсула; дальше подхода камера снова живёт внизу.
-    /// Без сигнала GPS капсулы нет: её расстояние замерло, а чип честно
-    /// говорит «нет сигнала» — застывшая цифра внизу спорила бы с ним.
-    static func showsCameraCapsule(capsuleCameraID: Int, chipCameraID: Int?,
-                                   chipShown: Bool, isSignalStale: Bool) -> Bool {
-        if isSignalStale { return false }
-        return !(chipShown && chipCameraID == capsuleCameraID)
+    /// «Приехали» в поездке уходит сама, когда поехали дальше: быстрее порога
+    /// или дальше от цели (`AppConfig.arrivalCardCollapse*`). Без поездки её
+    /// гасит свой таймер.
+    static func collapsesArrival(isTripActive: Bool, speedKmh: Double, metersFromTarget: Double?) -> Bool {
+        guard isTripActive else { return false }
+        if speedKmh >= AppConfig.arrivalCardCollapseKmh { return true }
+        if let metersFromTarget, metersFromTarget > AppConfig.arrivalCardCollapseMeters { return true }
+        return false
     }
 
     /// Свежа ли сохранённая поездка для карточки «Поездка сохранена».

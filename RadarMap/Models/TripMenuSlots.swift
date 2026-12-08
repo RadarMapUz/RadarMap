@@ -2,15 +2,15 @@
 //  TripMenuSlots.swift
 //  RadarMap
 //
-//  Меню «…» — плитки 3 × 2 с постоянными местами (этап 45, вариант A
-//  дизайнера, выбор владельца 05.11).
+//  Меню «…» — строки с постоянными местами (этап 45, вариант A дизайнера,
+//  выбор владельца 05.11; с каркаса 13 — строки 44, а не сетка плиток).
 //
 //  До 45 это был системный `Menu` до четырнадцати строк, пять из них
 //  условные: пункт то был, то нет, и строки ниже съезжали — рука искала
 //  «Поделиться» там, где минуту назад стояло «Рядом». Здесь у каждой плитки
 //  своё место навсегда: неприменимая бледнеет, а не исчезает, и что она
-//  делает, зависит от того, есть ли маршрут. На стоянке добавляется третий
-//  ряд — первые два не двигаются.
+//  делает, зависит от того, есть ли маршрут. На стоянке снизу добавляются
+//  ещё три строки — первые шесть не двигаются.
 //
 //  Чистая логика — TripMenuSlotsTests.
 //
@@ -21,15 +21,21 @@ nonisolated enum TripMenuSlots {
 
     /// Место плитки — по порядку на экране, слева направо, сверху вниз.
     enum Slot: Int, CaseIterable, Sendable {
-        case search, myPlaces, along
-        // Шестое место — «Итоги»: слои с этапа 155 — своя кнопка в колонке.
-        case cameras, share, stats
-        // Третий ряд — только на стоянке.
-        case addCamera, settings
+        // На ходу — шесть строк, «Слои» первой (каркас 13): круг «Слои» из
+        // колонки ушёл сюда, в колонке остались «…», ориентация и звук.
+        case layers, search, myPlaces, along, cameras, share
+        // Стоя — ещё: запасной старт поездки (только без поездки) и экраны на
+        // минуту чтения.
+        case startTrip, stats, addCamera, settings
     }
 
     /// Что делает плитка сейчас.
     enum Action: Equatable, Sendable {
+        /// Лист «Слои».
+        case layers
+        /// Запасной ручной старт: автостарт мог не сработать, а без поездки
+        /// нет оповещений в фоне.
+        case startTrip
         case search
         case myPlaces
         /// Заправки, гостиницы, кафе впереди по маршруту.
@@ -76,6 +82,8 @@ nonisolated enum TripMenuSlots {
         /// Поле «Куда едем?» уже на экране (док в простое): первая плитка —
         /// «Настройки», а не второй поиск.
         var searchOnScreen = false
+        /// Поездки нет — строка «Начать поездку» (в любом режиме старта).
+        var canStartTrip = false
     }
 
     /// Третий ряд с гистерезисом: появляется ниже `enter`, уходит от `leave`.
@@ -88,13 +96,16 @@ nonisolated enum TripMenuSlots {
     }
 
     static func tiles(_ situation: Situation) -> [Tile] {
-        let slots = Slot.allCases.filter { situation.parked || $0.rawValue < Slot.addCamera.rawValue }
+        let slots = Slot.allCases.filter { situation.parked || $0.rawValue < Slot.startTrip.rawValue }
+            .filter { $0 != .startTrip || situation.canStartTrip }
         // «Настройки» уже первой плиткой — второй в третьем ряду не нужно.
         return slots.filter { !(situation.searchOnScreen && $0 == .settings) }.map { tile($0, situation) }
     }
 
     private static func tile(_ slot: Slot, _ s: Situation) -> Tile {
         switch slot {
+        case .layers:    return Tile(slot: slot, action: .layers, enabled: true)
+        case .startTrip: return Tile(slot: slot, action: .startTrip, enabled: true)
         case .search:    return Tile(slot: slot, action: s.searchOnScreen ? .settings : .search, enabled: true)
         case .myPlaces:  return Tile(slot: slot, action: .myPlaces, enabled: true)
         case .along:     return Tile(slot: slot, action: s.hasRoute ? .alongRoute : .nearbyStops, enabled: true)

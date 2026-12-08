@@ -67,8 +67,8 @@ enum GhostText {
     /// жёлтый только на заметной задержке.
     static func tint(_ ghost: CommuteLiveService.Display) -> Color {
         switch ghost.slack?.shown {
-        case .late: return Theme.danger
-        case .tight: return Theme.warning
+        // Опоздание — янтарём: красный — только камеры и штрафы.
+        case .late, .tight: return Theme.warning
         case .comfortable: return Theme.textSecondary
         case nil: return ghost.deltaMinutes >= AppConfig.commuteGhostLateMinutes ? Theme.warning : Theme.textSecondary
         }

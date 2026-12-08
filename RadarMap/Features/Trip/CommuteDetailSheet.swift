@@ -120,9 +120,7 @@ struct CommuteDetailSheet: View {
 
     private var tripsCard: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("Последние поездки")
-                .font(.rounded(14, .bold))
-                .foregroundStyle(Theme.textPrimary)
+            CardHeader(title: String(localized: "Последние поездки"))
                 .padding(.bottom, summary.week?.isNoticeable == true ? 2 : 8)
             if let week = summary.week, week.isNoticeable {
                 // Неделя (8.8.15) — только когда она вне обычного разброса.
@@ -143,7 +141,7 @@ struct CommuteDetailSheet: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(String(format: String(localized: "Поездок за 30 дней: %1$lld · %2$@ · топливо ≈ %3$@"),
                                 month.trips, Formatting.distance(month.meters), Formatting.money(month.cost)))
-                        .font(.rounded(13, .semibold))
+                        .font(.rounded(12, .semibold))
                         .foregroundStyle(Theme.textPrimary)
                         .fixedSize(horizontal: false, vertical: true)
                     Text("Топливо — по расходу и цене из настроек машины")
@@ -151,50 +149,38 @@ struct CommuteDetailSheet: View {
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                .padding(.top, 10)
+                .padding(.top, 12)
             }
         }
         .statCard()
     }
 
     private func tripRow(_ trip: Commute.Trip) -> some View {
-        HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(CommuteCard.dayLine(trip.departure))
-                    .font(.rounded(14, .semibold))
-                    .foregroundStyle(Theme.textPrimary)
-                Text("\(Formatting.clock(trip.departure)) → \(Formatting.clock(trip.arrival))")
-                    .font(.rounded(12))
-                    .monospacedDigit()
-                    .foregroundStyle(Theme.textSecondary)
-                // Самое дорогое место медленной поездки (8.8.8) — у последней
-                // весь список в карточке выше. Без минут: место меряется
-                // медианой этого часа, а «+11 мин» справа — медианой месяца.
-                if trip.id != summary.last.id, let place = losses[trip.id]?.first {
-                    Text(String(format: String(localized: "больше всего — %@"),
-                                place.street ?? CommuteLossCard.fromStartText(place.fromStart,
-                                                                              direction: summary.direction)))
-                        .font(.rounded(12, .medium))
-                        .foregroundStyle(Theme.warning)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+        let verdict = rowVerdict(trip)
+        // Самое дорогое место медленной поездки (8.8.8) — у последней
+        // весь список в карточке выше. Без минут: место меряется
+        // медианой этого часа, а «+11 мин» справа — медианой месяца.
+        let place = trip.id != summary.last.id ? losses[trip.id]?.first : nil
+        return VStack(alignment: .leading, spacing: 2) {
+            RowContent(title: CommuteCard.dayLine(trip.departure),
+                       caption: "\(Formatting.clock(trip.departure)) → \(Formatting.clock(trip.arrival))",
+                       value: Formatting.duration(trip.duration))
+            if let usual = summary.usual {
+                Text(Self.shortDelta(Commute.shownDelta(trip.duration, usual)))
+                    .font(.rounded(12, .semibold).monospacedDigit())
+                    .foregroundStyle(CommuteCard.tint(verdict, confident: summary.range != nil))
             }
-            Spacer(minLength: 8)
-            VStack(alignment: .trailing, spacing: 2) {
-                Text(Formatting.duration(trip.duration))
-                    .font(.rounded(15, .bold))
-                    .monospacedDigit()
-                    .foregroundStyle(Theme.textPrimary)
-                if let usual = summary.usual {
-                    let verdict = rowVerdict(trip)
-                    Text(Self.shortDelta(Commute.shownDelta(trip.duration, usual)))
-                        .font(.rounded(12, .semibold))
-                        .monospacedDigit()
-                        .foregroundStyle(CommuteCard.tint(verdict, confident: summary.range != nil))
-                }
+            if let place {
+                Text(String(format: String(localized: "больше всего — %@"),
+                            place.street ?? CommuteLossCard.fromStartText(place.fromStart,
+                                                                          direction: summary.direction)))
+                    .font(.rounded(12, .medium))
+                    .foregroundStyle(Theme.warning)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(.vertical, 9)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
     }
 

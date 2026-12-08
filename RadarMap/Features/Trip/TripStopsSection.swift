@@ -38,9 +38,7 @@ struct TripStopsSection: View {
                 ForEach(stops) { stop in
                     row(stop)
                     if stop.id != stops.last?.id {
-                        Rectangle()
-                            .fill(Theme.textTertiary.opacity(0.18))
-                            .frame(height: 1)
+                        Divider().overlay(Theme.stroke)
                     }
                 }
             }
@@ -69,40 +67,27 @@ struct TripStopsSection: View {
     }
 
     private var header: some View {
-        HStack {
-            Label("Остановки в пути", systemImage: "pause.circle.fill")
-                .font(.rounded(14, .semibold))
-                .foregroundStyle(Theme.textSecondary)
-            Spacer()
+        CardHeader(symbol: "pause.circle.fill", title: String(localized: "Остановки в пути")) {
             Text("\(stops.count)")
-                .font(.rounded(15, .bold))
+                .font(.rounded(15, .bold).monospacedDigit())
                 .foregroundStyle(Theme.textPrimary)
         }
     }
 
     private func row(_ stop: TripStop) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(Formatting.duration(stop.duration))
-                    .font(.rounded(17, .bold))
-                    .foregroundStyle(Theme.textPrimary)
-                Spacer()
-                Button {
-                    splitCandidate = stop
-                } label: {
-                    // Мишень внутри label: модификаторы снаружи кнопки область
-                    // касания не растят, и строка в 15 pt оставалась ~20 pt.
-                    Text("Разделить здесь")
-                        .font(.rounded(15, .semibold))
-                        .foregroundStyle(Theme.accent)
-                        .tapTarget()
-                }
-                .buttonStyle(PressableStyle())
+        HStack(spacing: 8) {
+            RowContent(title: Formatting.duration(stop.duration), caption: subtitle(for: stop))
+            Button {
+                splitCandidate = stop
+            } label: {
+                // Мишень внутри label: модификаторы снаружи кнопки область
+                // касания не растят, и строка в 15 pt оставалась ~20 pt.
+                Text("Разделить здесь")
+                    .font(.rounded(15, .semibold))
+                    .foregroundStyle(Theme.accent)
+                    .tapTarget()
             }
-            Text(subtitle(for: stop))
-                .font(.rounded(15))
-                .foregroundStyle(Theme.textTertiary)
-                .lineLimit(2)
+            .buttonStyle(PressableStyle())
         }
         .accessibilityElement(children: .combine)
     }

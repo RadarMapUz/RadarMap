@@ -50,7 +50,7 @@ struct TripEndCard: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Theme.cornerLarge, style: .continuous)
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             if record.hasTrack {
                 picture
             }
@@ -64,7 +64,7 @@ struct TripEndCard: View {
             missedAlertRow
             reportsRow
         }
-        .padding(12)
+        .padding(16)
         .liftedBackground(Theme.surface, in: shape)
         .overlay(shape.strokeBorder(Theme.edgePanel, lineWidth: 1))
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
@@ -149,17 +149,17 @@ struct TripEndCard: View {
                     heroScore
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Поездка сохранена")
-                            .font(.rounded(12, .semibold))
+                            .font(.dense(12, .semibold))
                             .foregroundStyle(Theme.textSecondary)
                         Text(verbatim: factsLine)
-                            .font(.rounded(15, .bold).monospacedDigit())
+                            .font(.dense(15, .bold).monospacedDigit())
                             .foregroundStyle(Theme.textPrimary)
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)
                     }
                     Spacer(minLength: 0)
                     Image(systemName: "chevron.right")
-                        .font(.rounded(12, .bold))
+                        .font(.dense(12, .bold))
                         .foregroundStyle(Theme.textTertiary)
                 }
                 .contentShape(Rectangle())
@@ -202,7 +202,7 @@ struct TripEndCard: View {
                              action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.rounded(12, .bold))
+                .font(.dense(12, .bold))
                 .foregroundStyle(tint)
                 .frame(width: 30, height: 30)
                 .background(Theme.surface, in: Circle())
@@ -230,13 +230,13 @@ struct TripEndCard: View {
         if let score = record.score.map({ Int($0) }) {
             VStack(spacing: -2) {
                 Text(verbatim: "\(score)")
-                    .font(.numeral(46, .heavy).monospacedDigit())
+                    .font(.denseNumeral(46, .heavy).monospacedDigit())
                     .foregroundStyle(Theme.score(score))
                     .minimumScaleFactor(0.7)
                 // «Рейтинг» — только у недели и месяца (аудит 05.11, п. 4):
                 // у поездки свой балл, и звать его надо так же, как в Итогах.
                 Text("балл поездки")
-                    .font(.rounded(11, .semibold))
+                    .font(.dense(12, .semibold))
                     .foregroundStyle(Theme.textTertiary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
@@ -247,11 +247,9 @@ struct TripEndCard: View {
             .accessibilityLabel(Text(String(format: String(localized: "Балл поездки: %lld"), score)))
         } else {
             let clean = record.verdict == .clean
-            Image(systemName: clean ? "checkmark.seal.fill" : "checkmark.circle.fill")
-                .font(.rounded(30, .bold))
-                .foregroundStyle(clean ? Theme.success : Theme.accent)
+            IconBadge(symbol: clean ? "checkmark.seal.fill" : "checkmark.circle.fill",
+                      tint: clean ? Theme.success : Theme.accent, size: 44)
                 .frame(width: 84, height: 72)
-                .background(Theme.quietFill, in: RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
         }
     }
 
@@ -289,15 +287,15 @@ struct TripEndCard: View {
 
     private func rewardRow(_ line: TripReward.Line) -> some View {
         let face = rewardFace(line)
-        return HStack(spacing: 10) {
+        return HStack(spacing: 12) {
             Image(systemName: face.symbol)
-                .font(.rounded(14, .bold))
+                .font(.dense(15, .bold))
                 .foregroundStyle(face.tint)
                 .frame(width: 30, height: 30)
                 .background(Theme.quietFill, in: Circle())
                 .accessibilityHidden(true)
             Text(verbatim: face.text)
-                .font(.rounded(15, .semibold))
+                .font(.dense(15, .semibold))
                 .foregroundStyle(face.textTint)
                 .lineLimit(2)
                 .minimumScaleFactor(0.85)
@@ -376,27 +374,27 @@ struct TripEndCard: View {
         Button {
             confirmsMerge = true
         } label: {
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
                 Image(systemName: "arrow.triangle.merge")
-                    .font(.rounded(15, .bold))
+                    .font(.dense(15, .bold))
                     .foregroundStyle(Theme.accent)
                     .frame(width: 30, height: 30)
                     .background(Theme.quietFill, in: Circle())
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Похоже, это продолжение прошлой")
-                        .font(.rounded(15, .semibold))
+                        .font(.dense(15, .semibold))
                         .foregroundStyle(Theme.textPrimary)
                     Text(String(format: String(localized: "Объединить с поездкой в %@"),
                                 Formatting.clock(previous.startedAt)))
-                        .font(.rounded(11))
+                        .font(.dense(12))
                         .foregroundStyle(Theme.textSecondary)
                 }
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right")
-                    .font(.rounded(11, .bold))
+                    .font(.dense(12, .bold))
                     .foregroundStyle(Theme.textTertiary)
             }
-            .padding(10)
+            .padding(12)
             .background(Theme.quietFill,
                         in: RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
             .contentShape(Rectangle())
@@ -413,22 +411,22 @@ struct TripEndCard: View {
         let lost = env.mobile.undeliveredCount
         let waiting = env.mobile.pendingCount
         if lost > 0 || waiting > 0 {
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
                 Image(systemName: lost > 0 ? "antenna.radiowaves.left.and.right.slash" : "clock.arrow.circlepath")
-                    .font(.rounded(14, .bold))
+                    .font(.dense(15, .bold))
                     .foregroundStyle(lost > 0 ? Theme.warning : Theme.textSecondary)
                     .frame(width: 30, height: 30)
                     .background(Theme.background, in: Circle())
                 Text(verbatim: lost > 0
                      ? String(format: String(localized: "Не ушло отметок: %lld — связи не было"), lost)
                      : String(format: String(localized: "Ждут связи: %lld — отправлю, когда появится"), waiting))
-                    .font(.rounded(13, .semibold))
+                    .font(.dense(12, .semibold))
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(2)
                     .minimumScaleFactor(0.85)
                 Spacer(minLength: 0)
             }
-            .padding(10)
+            .padding(12)
             .background(Theme.quietFill,
                         in: RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
             .accessibilityElement(children: .combine)
@@ -445,26 +443,26 @@ struct TripEndCard: View {
             // Две строки, а не одна: на SE заголовок и кнопка в одну строку
             // обрезались оба («Промолчала о ка…», «Не преду…»).
             VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 10) {
+                HStack(spacing: 12) {
                     Image(systemName: missed.isEmpty ? "checkmark.circle.fill" : "speaker.slash.fill")
-                        .font(.rounded(14, .bold))
+                        .font(.dense(15, .bold))
                         .foregroundStyle(missed.isEmpty ? Theme.success : Theme.warning)
                         .frame(width: 30, height: 30)
                         .background(Theme.background, in: Circle())
                     if missed.isEmpty {
                         Text("Спасибо — разберёмся")
-                            .font(.rounded(15, .semibold))
+                            .font(.dense(15, .semibold))
                             .foregroundStyle(Theme.textPrimary)
                     } else {
                         VStack(alignment: .leading, spacing: 1) {
                             Text(verbatim: MissedAlertPrompt.title(count: missed.count))
-                                .font(.rounded(15, .semibold))
+                                .font(.dense(15, .semibold))
                                 .foregroundStyle(Theme.textPrimary)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.8)
                             if missed.count == 1, let first = missed.first {
                                 Text(verbatim: first.location.isEmpty ? first.kind.displayName : first.location)
-                                    .font(.rounded(11))
+                                    .font(.dense(12))
                                     .foregroundStyle(Theme.textSecondary)
                                     .lineLimit(1)
                             }
@@ -479,7 +477,7 @@ struct TripEndCard: View {
                                 ProgressView().controlSize(.small)
                             } else {
                                 Label("Не предупредила", systemImage: "exclamationmark.bubble.fill")
-                                    .font(.rounded(15, .semibold))
+                                    .font(.dense(15, .semibold))
                                     .foregroundStyle(Theme.warning)
                                     .lineLimit(1)
                                     .minimumScaleFactor(0.8)
@@ -495,7 +493,7 @@ struct TripEndCard: View {
                     .accessibilityHint(Text("Отправит место, скорость и лимит этого проезда"))
                 }
             }
-            .padding(10)
+            .padding(12)
             .background(Theme.quietFill,
                         in: RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
             .transition(.opacity)

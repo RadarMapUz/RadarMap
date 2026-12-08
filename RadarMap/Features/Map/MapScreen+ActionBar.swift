@@ -58,16 +58,13 @@ extension MapScreen {
     /// во весь экран без кнопок была тупиком).
     @ViewBuilder var loadErrorOverlay: some View {
         if let error = env.loadError, !loadErrorHidden {
-            ContentUnavailableView {
-                Label("Не удалось загрузить камеры", systemImage: "exclamationmark.triangle")
-            } description: {
-                Text(error + " " + String(localized: "Карта, маршруты и отметки водителей работают."))
-            } actions: {
-                SecondaryButton(title: "Скрыть") {
-                    withMotion { loadErrorHidden = true }
-                }
-                .frame(maxWidth: 220)
-            }
+            EmptyState(symbol: "exclamationmark.triangle",
+                       title: String(localized: "Не удалось загрузить камеры"),
+                       message: error + " " + String(localized: "Карта, маршруты и отметки водителей работают."),
+                       actionTitle: "Скрыть",
+                       action: { withMotion { loadErrorHidden = true } },
+                       card: false)
+            .padding(16)
             .background(Theme.background.opacity(0.94))
         }
     }

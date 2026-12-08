@@ -23,6 +23,7 @@ struct NearbyCamerasSheet: View {
                 } else {
                     List(cameras) { camera in
                         Button { onSelect(camera); dismiss() } label: { row(camera) }
+                            .buttonStyle(PressableStyle(.row))
                             .listRowBackground(Theme.surface)
                             .listRowSeparatorTint(Theme.stroke)
                     }
@@ -48,20 +49,20 @@ struct NearbyCamerasSheet: View {
     /// точки было советом, которому нечего исполнить (аудит 07.12).
     @ViewBuilder private var emptyState: some View {
         if !env.location.isAuthorized {
-            ContentUnavailableView {
-                Label("Нет доступа к геопозиции", systemImage: "location.slash")
-            } description: {
-                Text("Без него приложение не знает, какие камеры рядом.")
-            } actions: {
-                PrimaryButton(title: "Разрешить", systemImage: "location.fill") { env.location.takeAccessStep() }
-                    .frame(maxWidth: 260)
-            }
+            EmptyState(symbol: "location.slash", title: String(localized: "Нет доступа к геопозиции"),
+                       message: String(localized: "Без него приложение не знает, какие камеры рядом."),
+                       actionTitle: "Разрешить") { env.location.takeAccessStep() }
+                .padding(16)
         } else if env.location.currentCoordinate == nil {
-            ContentUnavailableView("Ищем ваше положение", systemImage: "location",
-                                   description: Text("Камеры появятся, как только телефон увидит спутники."))
+            EmptyState(symbol: "location", title: String(localized: "Ищем ваше положение"),
+                       message: String(localized: "Камеры появятся, как только телефон увидит спутники."),
+                       card: false)
+                .padding(16)
         } else {
-            ContentUnavailableView("Рядом камер нет", systemImage: Icon.noCameras,
-                                   description: Text("Вокруг вас камер не нашлось. Двигайтесь — список обновится сам."))
+            EmptyState(symbol: Icon.noCameras, title: String(localized: "Рядом камер нет"),
+                       message: String(localized: "Вокруг вас камер не нашлось. Двигайтесь — список обновится сам."),
+                       card: false)
+                .padding(16)
         }
     }
 
@@ -76,28 +77,11 @@ struct NearbyCamerasSheet: View {
     }
 
     private func row(_ camera: Camera) -> some View {
-        HStack(spacing: 14) {
-            CameraIcon(kind: camera.kind, side: 40)
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(camera.displayTitle)
-                    .font(.rounded(15, .semibold))
-                    .foregroundStyle(Theme.textPrimary)
-                    .lineLimit(2)
-                Text(camera.subtitle)
-                    .font(.rounded(12))
-                    .foregroundStyle(Theme.textSecondary)
-                    .lineLimit(2)
-            }
-
-            Spacer(minLength: 8)
-
-            if let coordinate = env.location.currentCoordinate {
-                Text(Formatting.distance(camera.distance(from: coordinate)))
-                    .font(.rounded(12, .semibold))
-                    .foregroundStyle(Theme.accent)
-            }
+        HStack(spacing: RowMetrics.gap) {
+            CameraIcon(kind: camera.kind, side: 30)
+            RowContent(title: camera.displayTitle, caption: camera.subtitle,
+                       value: env.location.currentCoordinate.map { Formatting.distance(camera.distance(from: $0)) },
+                       chevron: true)
         }
-        .padding(.vertical, 4)
     }
 }

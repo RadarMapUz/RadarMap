@@ -17,37 +17,32 @@ struct WhatsNewSheet: View {
         // и любой следующий выпуск подлиннее уже обрезался бы. Кнопка — под
         // прокруткой, всегда на виду.
         ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: 16) {
                 Text("Что нового")
-                    .font(.rounded(30, .bold))
+                    .font(.rounded(24, .bold))
                     .foregroundStyle(Theme.textPrimary)
                     .accessibilityAddTraits(.isHeader)
                     .padding(.top, 28)
                 ForEach(WhatsNew.items) { item in
-                    HStack(alignment: .top, spacing: 14) {
-                        IconBadge(symbol: item.symbol, tint: Theme.accent, size: 40)
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(item.title)
-                                .font(.rounded(15, .semibold))
-                                .foregroundStyle(Theme.textPrimary)
-                                .fixedSize(horizontal: false, vertical: true)
-                            Text(item.text)
-                                .font(.rounded(15))
-                                .foregroundStyle(Theme.textSecondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
+                    VStack(alignment: .leading, spacing: 2) {
+                        RowContent(symbol: item.symbol, tint: Theme.accent, title: item.title)
+                        Text(item.text)
+                            .font(.rounded(15))
+                            .foregroundStyle(Theme.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.leading, RowMetrics.dividerLeading)
                     }
                     .accessibilityElement(children: .combine)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 24)
+            .padding(.horizontal, 16)
             .padding(.bottom, 12)
         }
         .scrollBounceBehavior(.basedOnSize)
         .safeAreaInset(edge: .bottom) {
             PrimaryButton(title: "Понятно", systemImage: "checkmark") { dismiss() }
-                .padding(.horizontal, 24)
+                .padding(.horizontal, 16)
                 .padding(.top, 12)
                 .padding(.bottom, 24)
                 // Сплошной цвет края градиента, а не сам градиент: радиальный

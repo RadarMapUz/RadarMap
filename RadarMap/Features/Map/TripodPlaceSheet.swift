@@ -25,7 +25,7 @@ struct TripodPlaceSheet: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Text(verbatim: place.detail)
-                    .font(.rounded(19))
+                    .font(.rounded(15))
                     .foregroundStyle(Theme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(place.own ? "По вашим отметкам — хранится только на телефоне"

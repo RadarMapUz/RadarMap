@@ -124,7 +124,10 @@ struct LongTripMapSection: View {
     }
 
     private func downloadButton(total: Int64, offer: RouteCorridor.Offer?) -> some View {
-        Button {
+        // Синяя, как у карточки «Карта по пути»: то же действие.
+        PillButton(title: String(format: String(localized: "Скачать недостающее · %@"),
+                                 Formatting.unbreakable(OfflineMapsView.size(total))),
+                   isBusy: !env.network.isOnline) {
             guard let points = env.route.selected?.points,
                   let destination = env.route.destinationCoordinate else { return }
             let key = RouteCorridor.routeKey(destination: destination)
@@ -132,19 +135,7 @@ struct LongTripMapSection: View {
                 env.corridor.download(offer ?? RouteCorridor.Offer(regions: [], graphBytes: nil),
                                       key: key, points: points)
             }
-        } label: {
-            // Синяя, как у карточки «Карта по пути»: то же действие.
-            Text(String(format: String(localized: "Скачать недостающее · %@"),
-                        Formatting.unbreakable(OfflineMapsView.size(total))))
-                .font(.rounded(15, .bold))
-                .foregroundStyle(Theme.onAccentFill)
-                .frame(maxWidth: .infinity)
-                .frame(minHeight: Theme.controlSize)
-                .background(Theme.accentFill, in: RoundedRectangle(cornerRadius: Theme.cornerMedium,
-                                                                  style: .continuous))
         }
-        .buttonStyle(PressableStyle())
-        .disabled(!env.network.isOnline)
         .listRowBackground(Theme.surface)
         .accessibilityLabel(Text(String(format: String(localized: "Скачать недостающее, %@"),
                                         CorridorOfferText.spokenSize(total))))

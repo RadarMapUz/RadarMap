@@ -56,7 +56,7 @@ struct CameraDetailSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 16) {
                     header
                     if camera.isApproximate { approximateBanner }
                     addressBlock
@@ -69,7 +69,7 @@ struct CameraDetailSheet: View {
                     actionsBlock
                     violationsBlock
                 }
-                .padding(20)
+                .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .background(Theme.background)
@@ -135,11 +135,11 @@ struct CameraDetailSheet: View {
 
     private var header: some View {
         HStack(spacing: 12) {
-            CameraIcon(kind: camera.kind, side: 46, shadow: true)
+            CameraIcon(kind: camera.kind, side: 44, shadow: true)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(camera.kind.displayName)
-                    .font(.rounded(19, .bold))
+                    .font(.rounded(19, .semibold))
                     .foregroundStyle(Theme.textPrimary)
                 if let coordinate = env.location.currentCoordinate {
                     Text("в \(Formatting.distance(camera.distance(from: coordinate))) от вас")
@@ -151,16 +151,11 @@ struct CameraDetailSheet: View {
                 // сроке — и карточка честно говорит, что это пока слух.
                 if let trust = env.mobile.confirmation(for: camera.id) {
                     if trust.confirmed {
-                        Label(String(format: String(localized: "Подтвердили: %@ водит."),
-                                     String(trust.upvotes + 1)),
-                              systemImage: "person.2.fill")
-                            .font(.rounded(12, .medium))
-                            .foregroundStyle(Theme.success)
+                        StatusTag(title: String(format: String(localized: "Подтвердили: %@ водит."),
+                                                String(trust.upvotes + 1)),
+                                  level: .normal)
                     } else {
-                        Label(String(localized: "Ещё не подтверждена"),
-                              systemImage: "questionmark.circle")
-                            .font(.rounded(12, .medium))
-                            .foregroundStyle(Theme.textSecondary)
+                        StatusTag(title: String(localized: "Ещё не подтверждена"), level: .neutral)
                     }
                     // Возраст отметки — половина её ценности: тренога — это
                     // «сейчас» (владелец, 02.11), и «отмечена 10 мин назад»
@@ -175,9 +170,7 @@ struct CameraDetailSheet: View {
                             .foregroundStyle(Theme.textSecondary)
                     }
                     if let doubt = TripodFreshness.doubt(fresh) {
-                        Label(doubt, systemImage: Icon.pointGone)
-                            .font(.rounded(12, .medium))
-                            .foregroundStyle(Theme.textSecondary)
+                        StatusTag(title: doubt, level: .neutral)
                     }
                 }
             }
@@ -185,7 +178,7 @@ struct CameraDetailSheet: View {
             // Лимит дороги, на которой стоит камера (данные OSM) — сразу видно,
             // сколько можно на этом участке.
             if let limit = env.speedLimits.limit(near: camera.coordinate) {
-                SpeedLimitSign(limit: limit, diameter: 46)
+                SpeedLimitSign(limit: limit, diameter: 44)
             }
         }
     }
@@ -211,9 +204,7 @@ struct CameraDetailSheet: View {
     /// стационарных камер показывал один и тот же список из восьми пунктов.
     private var violationsBlock: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Что умеет такой комплекс")
-                .font(.rounded(15, .semibold))
-                .foregroundStyle(Theme.textSecondary)
+            GroupTitle(title: String(localized: "Что умеет такой комплекс"))
             // На языке интерфейса (в базе — узбекская кириллица из egov).
             ForEach(camera.localizedViolations, id: \.self) { violation in
                 HStack(alignment: .top, spacing: 10) {
@@ -302,34 +293,21 @@ struct CameraDetailSheet: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let mine = env.mobile.cancellableReportID(),
                env.mobile.idOffsetApplied(mine) == camera.id {
-                destructiveButton(title: "Убрать мою отметку", icon: "trash") {
+                QuietButton(title: "Убрать мою отметку", systemImage: "trash", role: .destructive) {
                     confirmation = .cancelMark(mine)
                 }
             }
         } else if env.mobile.isMobile(camera) {
             // Краудсорсинг: подтверждение продлевает жизнь отметки, «нет радара» — гасит.
+            // Ответ — не «хорошо/плохо»: синий и тихий, не зелёный с красным.
             HStack(spacing: 12) {
-                Button {
+                SecondaryButton(title: "Стоит", systemImage: Icon.pointHere) {
                     Task { await env.mobile.vote(cameraID: camera.id, stillThere: true) }
                     dismiss()
-                } label: {
-                    Label("Стоит", systemImage: Icon.pointHere)
-                        .font(.rounded(15, .semibold))
-                        .foregroundStyle(Theme.success)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
-                        .background(Theme.quietFill, in: RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
                 }
-                Button {
+                QuietButton(title: "Уже нет", systemImage: Icon.pointGone) {
                     Task { await env.mobile.vote(cameraID: camera.id, stillThere: false) }
                     dismiss()
-                } label: {
-                    Label("Уже нет", systemImage: Icon.pointGone)
-                        .font(.rounded(15, .semibold))
-                        .foregroundStyle(Theme.danger)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
-                        .background(Theme.quietFill, in: RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
                 }
             }
             // «Радар есть, но стоит не там» — третий, отдельный ответ. Раньше
@@ -338,30 +316,21 @@ struct CameraDetailSheet: View {
             // предупреждает о засаде, и стирать её за неточность — потерять
             // предупреждение. Сервер считает этот голос обычным дизлайком по
             // сроку жизни, но показывает модератору отдельно, и тот двигает.
-            Button {
+            QuietButton(title: "Стоит не там", systemImage: Icon.pointMisplaced) {
                 Task {
                     await env.mobile.vote(cameraID: camera.id, stillThere: false,
                                           origin: "misplaced")
                 }
                 dismiss()
-            } label: {
-                Label("Стоит не там", systemImage: Icon.pointMisplaced)
-                    .font(.rounded(15, .semibold))
-                    .foregroundStyle(Theme.textSecondary)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-                    .background(Theme.surface,
-                                in: RoundedRectangle(cornerRadius: Theme.cornerMedium,
-                                                     style: .continuous))
             }
             if let mine = env.mobile.cancellableReportID(),
                env.mobile.idOffsetApplied(mine) == camera.id {
-                destructiveButton(title: "Убрать мою отметку", icon: "trash") {
+                QuietButton(title: "Убрать мою отметку", systemImage: "trash", role: .destructive) {
                     confirmation = .cancelMark(mine)
                 }
             }
         } else if env.cameras.isCustom(camera) {
-            destructiveButton(title: "Удалить камеру", icon: "trash") {
+            QuietButton(title: "Удалить камеру", systemImage: "trash", role: .destructive) {
                 confirmation = .deleteCustom
             }
         } else {
@@ -378,9 +347,7 @@ struct CameraDetailSheet: View {
     /// кнопкой подтверждения, и вернуть — в Настройках.
     @ViewBuilder private var reportBlock: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Что-то не так с этой камерой?")
-                .font(.rounded(15, .semibold))
-                .foregroundStyle(Theme.textSecondary)
+            GroupTitle(title: String(localized: "Что-то не так с этой камерой?"))
 
             switch reportState {
             case .sent, .queued:
@@ -391,9 +358,7 @@ struct CameraDetailSheet: View {
                     .font(.rounded(15, .semibold))
                     .foregroundStyle(Theme.success)
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 14)
-                    .background(Theme.quietFill,
-                                in: RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
+                    .statePanel(Theme.success, radius: Theme.cornerMedium, padding: 14)
                     .transition(.scale(scale: 0.9).combined(with: .opacity))
             case .sending:
                 HStack(spacing: 10) {
@@ -408,16 +373,16 @@ struct CameraDetailSheet: View {
                 HStack(spacing: 8) {
                     // Краудсорс в обе стороны: подтверждение «на месте» гасит ложные
                     // gone-репорты — база чистится голосами водителей, а не только жалобами.
-                    reportButton(title: "Камера на месте", icon: Icon.pointHere,
-                                 tint: Theme.success) {
+                    ChoiceChip(title: "Камера на месте", systemImage: Icon.pointHere,
+                               style: .tile, isSelected: false) {
                         sendReport(.stillHere)
                     }
-                    reportButton(title: "Камеры больше нет", icon: Icon.pointGone,
-                                 tint: Theme.warning) {
+                    ChoiceChip(title: "Камеры больше нет", systemImage: Icon.pointGone,
+                               style: .tile, isSelected: false) {
                         confirmation = .gone
                     }
-                    reportButton(title: "Стоит не там", icon: Icon.pointMisplaced,
-                                 tint: Theme.warning) {
+                    ChoiceChip(title: "Стоит не там", systemImage: Icon.pointMisplaced,
+                               style: .tile, isSelected: false) {
                         sendReport(.wrongLocation)
                     }
                 }
@@ -431,32 +396,10 @@ struct CameraDetailSheet: View {
                         .frame(minHeight: Theme.controlSize)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressableStyle(.row))
             }
         }
         .motionAnimation(Motion.standard, value: reportState)
-    }
-
-    /// Плитка репорта: фиксированная высота и две строки текста — три плитки в ряду
-    /// всегда ровные, ничего не расползается.
-    private func reportButton(title: LocalizedStringKey, icon: String, tint: Color,
-                              action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 7) {
-                Image(systemName: icon).font(.rounded(19, .semibold))
-                Text(title)
-                    .font(.rounded(12, .semibold))
-                    .multilineTextAlignment(.center)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.85)
-                    .frame(minHeight: 30)       // две строки у всех плиток; крупный кегль растит
-            }
-            .foregroundStyle(tint)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 12)
-            .background(Theme.quietFill,
-                        in: RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
-        }
     }
 
     /// Кнопки подтверждения. Глушащее действие — `.destructive`, и у жалобы
@@ -501,17 +444,6 @@ struct CameraDetailSheet: View {
             }
             await Task.pause(seconds: 1.4)
             dismiss()
-        }
-    }
-
-    private func destructiveButton(title: LocalizedStringKey, icon: String, action: @escaping () -> Void) -> some View {
-        Button(role: .destructive, action: action) {
-            Label(title, systemImage: icon)
-                .font(.rounded(15, .semibold))
-                .foregroundStyle(Theme.danger)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 14)
-                .background(Theme.quietFill, in: RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
         }
     }
 }

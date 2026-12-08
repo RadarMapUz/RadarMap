@@ -150,24 +150,13 @@ struct LongTripSheet: View {
             HStack(spacing: 12) {
                 kmLabel(checkpoint.along)
                 CameraIcon(kind: checkpoint.lead.kind, side: 30, dashedRim: checkpoint.lead.isUnconfirmedMobile)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: LongTripText.title(checkpoint))
-                        .font(.rounded(15, .semibold))
-                        .foregroundStyle(Theme.textPrimary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if !checkpoint.lead.displayTitle.isEmpty {
-                        Text(verbatim: checkpoint.lead.displayTitle)
-                            .font(.rounded(12))
-                            .foregroundStyle(Theme.textSecondary)
-                            .lineLimit(2)
-                    }
-                }
-                Spacer(minLength: 0)
+                RowContent(title: LongTripText.title(checkpoint),
+                           caption: checkpoint.lead.displayTitle)
             }
             .frame(minHeight: Theme.controlSize)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableStyle(.row))
         .listRowBackground(Theme.surface)
         .listRowSeparatorTint(Theme.stroke)
         .accessibilityLabel(Text(verbatim: LongTripText.spoken(checkpoint)))
@@ -236,24 +225,10 @@ struct LongTripSheet: View {
     private var fuelChips: some View {
         HStack(spacing: 8) {
             ForEach(kinds, id: \.self) { kind in
-                let selected = kind == shownKind
-                Button {
+                ChoiceChip(title: LocalizedStringKey(kind.title), isSelected: kind == shownKind) {
                     fuelKind = kind
                     UISelectionFeedbackGenerator().selectionChanged()
-                } label: {
-                    Text(verbatim: kind.title)
-                        .font(.rounded(15, .semibold))
-                        .foregroundStyle(selected ? Theme.onAccentFill : Theme.textPrimary)
-                        .fixedSize()
-                        .padding(.horizontal, 14)
-                        .frame(minHeight: 36)
-                        .background(selected ? AnyShapeStyle(Theme.accentFill) : AnyShapeStyle(Theme.background),
-                                    in: Capsule())
-                        .overlay(Capsule().stroke(selected ? .clear : Theme.stroke, lineWidth: 1))
-                        .tapTarget()
                 }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
         .listRowBackground(Theme.surface)
@@ -269,21 +244,13 @@ struct LongTripSheet: View {
             HStack(alignment: .top, spacing: 12) {
                 kmLabel(item.along)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: venue.title)
-                        .font(.rounded(15, .semibold))
-                        .foregroundStyle(Theme.textPrimary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text(verbatim: LongTripText.venueDetail(item))
-                        .font(.rounded(12))
-                        .foregroundStyle(Theme.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    RowContent(title: venue.title, caption: LongTripText.venueDetail(item))
                     if let station, let caption = CngRules.caption(station) {
                         Text(verbatim: caption)
                             .font(.rounded(12, .semibold))
                             .foregroundStyle(station.status == .nogas ? Theme.textTertiary : Theme.success)
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "plus.circle.fill")
                     .font(.rounded(24))
                     .foregroundStyle(Theme.accent)
@@ -291,7 +258,7 @@ struct LongTripSheet: View {
             .frame(minHeight: Theme.controlSize)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableStyle(.row))
         .listRowBackground(Theme.surface)
         .listRowSeparatorTint(Theme.stroke)
         .accessibilityLabel(Text(verbatim: LongTripText.spoken(item)))

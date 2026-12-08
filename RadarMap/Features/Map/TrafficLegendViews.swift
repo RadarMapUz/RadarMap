@@ -126,7 +126,7 @@ struct TrafficTapSheet: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Text(details)
-                    .font(.rounded(19))
+                    .font(.rounded(15))
                     .foregroundStyle(Theme.textPrimary)
                 Text(tap.usual ? "По прошлым неделям и модели дороги — не данные сейчас"
                                : "По данным водителей за последние 15 минут")

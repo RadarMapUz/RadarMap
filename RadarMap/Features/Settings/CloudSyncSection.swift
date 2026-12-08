@@ -2,51 +2,29 @@
 //  CloudSyncSection.swift
 //  RadarMap
 //
-//  «Хранить поездки: только на iPhone / в iCloud» (27.F) — в «Истории
-//  поездок», рядом с экспортом и удалением: это решение о тех же данных.
-//  И одноразовое предложение в «Итогах»: включать молча нельзя — это
-//  история человека, и куда её класть, решает он.
+//  «На iPhone / В iCloud» (27.F) — первой строкой «Истории поездок»: это
+//  решение о тех же данных, что копия и удаление. И одноразовое предложение
+//  в «Итогах»: включать молча нельзя — куда класть историю, решает человек.
 //
 
 import SwiftUI
 
-struct CloudSyncSection: View {
+/// «На iPhone / В iCloud» сегментом. Переход на iPhone спрашивает, что
+/// делать с копией в iCloud.
+struct CloudModePicker: View {
     @Environment(AppEnvironment.self) private var env
     @State private var confirmsOff = false
 
     var body: some View {
         let cloud = env.cloud
-        Section {
-            Picker(selection: Binding(get: { cloud.mode ?? .local }, set: choose)) {
-                Label("Только на iPhone", systemImage: "iphone").tag(CloudSyncMode.local)
-                Label("В iCloud", systemImage: "icloud").tag(CloudSyncMode.iCloud)
-            } label: {
-                Text("Хранить поездки")
-            }
-            .pickerStyle(.inline)
-            // Заголовок секции — то же «Хранить поездки»: строка-подпись дублировала бы его.
-            .labelsHidden()
-            CloudStatusRow(status: cloud.status, remoteWiped: cloud.remoteWiped)
-            if cloud.isEnabled {
-                Button {
-                    cloud.syncNow()
-                } label: {
-                    Label("Сохранить сейчас", systemImage: "arrow.triangle.2.circlepath.icloud")
-                        .foregroundStyle(Theme.textPrimary)
-                }
-            }
-            SettingsExplainer([
-                "Поездки с треками, места, журнал заправок, штрафы и профиль машины шифруются ключом вашего Apple ID. Ни мы, ни наш сервер их не видим.",
-                "Новый iPhone с тем же Apple ID получит историю сам — она сложится с тем, что уже есть на телефоне.",
-                "В поездке iCloud молчит: связь нужна предупреждениям о камерах. Сохранение — после остановки.",
-                "Близкие переносятся без ссылок: на новом телефоне ссылку им нужно отправить заново.",
-                "«Удалить всю историю» стирает и копию в iCloud.",
-            ])
-        } header: {
-            FormHeader("Хранить поездки")
-        } footer: {
-            FormFooter("В iCloud история переживёт смену телефона. Настройки приложения — тоже.")
+        Picker(selection: Binding(get: { cloud.mode ?? .local }, set: choose)) {
+            Text("На iPhone").tag(CloudSyncMode.local)
+            Text("В iCloud").tag(CloudSyncMode.iCloud)
+        } label: {
+            Text("Хранить поездки")
         }
+        .pickerStyle(.segmented)
+        .labelsHidden()
         .confirmationDialog("Перестать хранить в iCloud?", isPresented: $confirmsOff, titleVisibility: .visible) {
             Button("Оставить копию в iCloud") { cloud.setMode(.local) }
             Button("Удалить копию из iCloud", role: .destructive) { cloud.turnOffAndDeleteCloudCopy() }
@@ -65,23 +43,15 @@ struct CloudSyncSection: View {
     }
 }
 
-/// Строка состояния — честно, что происходит и что сделать человеку.
+/// Строка состояния — одной строкой: ошибка оранжевым, ожидание серым.
 struct CloudStatusRow: View {
     let status: CloudStatus
     var remoteWiped = false
 
     var body: some View {
         let line = remoteWiped && status == .off ? CloudStatus.remoteWiped.line : status.line
-        Label {
-            Text(line.text)
-                .font(.rounded(15))
-                .foregroundStyle(Theme.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-        } icon: {
-            Image(systemName: line.symbol)
-                .foregroundStyle(line.tint)
-        }
-        .accessibilityElement(children: .combine)
+        RowContent(symbol: line.symbol, tint: line.tint, title: line.text, titleWeight: .regular)
+            .accessibilityElement(children: .combine)
     }
 }
 
@@ -90,6 +60,8 @@ extension CloudStatus {
         let symbol: String
         let text: String
         let tint: Color
+        /// Исправить может только человек — в Настройках iPhone.
+        var needsSettings = false
     }
 
     var line: Line {
@@ -100,20 +72,18 @@ extension CloudStatus {
         case .checking:
             return Line(symbol: "icloud", text: String(localized: "Проверяем iCloud…"), tint: Theme.accent)
         case .noAccount:
-            return Line(symbol: "icloud.slash",
-                        text: String(localized: "iCloud выключен. Войдите в Apple ID и включите iCloud для RadarMap в Настройках iPhone — пока поездки хранятся на телефоне."),
-                        tint: Theme.warning)
+            return Line(symbol: "icloud.slash", text: String(localized: "iCloud выключен — поездки пока на iPhone."),
+                        tint: Theme.warning, needsSettings: true)
         case .restricted:
             return Line(symbol: "icloud.slash",
-                        text: String(localized: "iCloud ограничен на этом iPhone (Экранное время или профиль) — поездки хранятся на телефоне."),
-                        tint: Theme.warning)
+                        text: String(localized: "iCloud ограничен на этом iPhone — поездки пока на iPhone."),
+                        tint: Theme.warning, needsSettings: true)
         case .temporarilyUnavailable:
             return Line(symbol: "icloud.slash", text: String(localized: "iCloud временно недоступен — повторим позже."),
-                        tint: Theme.warning)
+                        tint: Theme.textTertiary)
         case .notProvisioned:
-            return Line(symbol: "icloud.slash",
-                        text: String(localized: "В этой версии iCloud ещё не подключён — поездки хранятся на телефоне."),
-                        tint: Theme.warning)
+            return Line(symbol: "icloud.slash", text: String(localized: "В этой версии iCloud ещё не подключён."),
+                        tint: Theme.textTertiary)
         case .waitingForTrip:
             return Line(symbol: "car.fill", text: String(localized: "Идёт поездка — сохраним после остановки."),
                         tint: Theme.textTertiary)
@@ -130,14 +100,14 @@ extension CloudStatus {
             let text = pending > 0
                 ? String(localized: "Нет сети. Ждут отправки: \(pending)")
                 : String(localized: "Нет сети — сохраним, когда появится.")
-            return Line(symbol: "icloud.slash", text: text, tint: Theme.warning)
+            return Line(symbol: "icloud.slash", text: text, tint: Theme.textTertiary)
         case .quota:
             return Line(symbol: "exclamationmark.icloud.fill",
-                        text: String(localized: "В iCloud закончилось место — освободите хранилище в Настройках iPhone."),
-                        tint: Theme.danger)
+                        text: String(localized: "В iCloud закончилось место — поездки пока на iPhone."),
+                        tint: Theme.warning, needsSettings: true)
         case .remoteWiped:
             return Line(symbol: "exclamationmark.icloud.fill",
-                        text: String(localized: "Копию в iCloud удалили на другом устройстве, хранение выключено. Включите снова, чтобы сохранить поездки этого iPhone."),
+                        text: String(localized: "Копию в iCloud удалили на другом устройстве — хранение выключено."),
                         tint: Theme.warning)
         case .failed:
             return Line(symbol: "exclamationmark.icloud.fill",

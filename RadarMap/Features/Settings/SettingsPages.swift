@@ -2,95 +2,62 @@
 //  SettingsPages.swift
 //  RadarMap
 //
-//  Страницы разделов настроек (список разделов — SettingsView). Каждая —
-//  одна тема; содержимое и поведение перенесены со старого общего экрана
-//  без изменений.
+//  Страницы группы «В дороге»: «Камеры и звук» (влиты бывшие «Скорость» и
+//  «Дополнительно»), «Поездка», «Маршрут и погода», «Карта и тема», и
+//  сводная «Уведомления». Каркас — доска «Настройки», 08.12.
 //
 
 import SwiftUI
-import UniformTypeIdentifiers
 import UIKit
 
-// MARK: - Оповещения и звук
+// MARK: - Камеры и звук
 
-struct AlertSettingsPage: View {
+struct CamerasSoundPage: View {
     @Environment(AppEnvironment.self) private var env
 
     var body: some View {
         @Bindable var settings = env.settings
         Form {
-            Section {
-                Toggle("Звук", isOn: $settings.soundEnabled)
-                if settings.soundEnabled {
-                    HStack(spacing: 10) {
-                        Image(systemName: "speaker.fill").foregroundStyle(Theme.textSecondary)
-                        Slider(value: $settings.alertVolume, in: 0.2...1.0).tint(Theme.accent)
-                        Image(systemName: "speaker.wave.3.fill").foregroundStyle(Theme.textSecondary)
-                    }
-                    // Ползунок без прослушивания — это гадание: громкость
-                    // оповещения зависит и от него, и от системного звука,
-                    // и от того, играет ли музыка. Проверять это на дороге,
-                    // когда камера уже рядом, поздно.
-                    Button {
-                        env.alerts.beep(count: 1)
-                        env.alerts.speak(String(localized: "Камера, триста метров"))
-                    } label: {
-                        Label("Прослушать оповещение", systemImage: "play.circle.fill")
-                            .foregroundStyle(Theme.accent)
-                    }
+            if settings.isMutedUntilTripEnd {
+                // Выключен вне поездки — вернётся на старте следующей.
+                let inTrip = env.location.isTripActive
+                Section {
+                    RowContent(symbol: "speaker.slash.fill", tint: Theme.warning,
+                               title: inTrip ? String(localized: "Звук выключен до конца поездки")
+                                             : String(localized: "Звук выключен до начала поездки"),
+                               caption: inTrip ? String(localized: "Вернётся сам, когда поездка закончится.")
+                                               : String(localized: "Вернётся сам, когда поездка начнётся."))
+                    Button("Включить сейчас") { settings.setMuted(false) }
                 }
-                Toggle("Вибрация у камер", isOn: $settings.hapticsEnabled)
-            } footer: {
-                FormFooter("Звук и вибрация предупреждают о камере всегда. Голос настраивается отдельно.")
             }
 
-            Section { AlertSampleButton() }
-
             Section {
-                // Один профиль вместо четырёх перечислений. Раньше поведение
-                // задавали голос, режим город/трасса, фоновые баннеры и старт
-                // поездки, и в трёх из них было своё «Авто»/«Умно» с разным
-                // смыслом — предсказать комбинацию было нельзя.
-                Picker("Профиль", selection: $settings.alertProfile) {
-                    ForEach(AlertProfile.allCases) { Text($0.title).tag($0) }
-                }
-                FormNote(verbatim: settings.alertProfile.detail)
-
-                // «Свой» — для тех, кто хочет разобрать поведение по частям.
-                if settings.alertProfile == .custom {
-                    Picker("Голос о камерах", selection: $settings.voiceMode) {
-                        ForEach(VoiceMode.allCases) { Text($0.title).tag($0) }
-                    }
-                    FormNote(verbatim: settings.voiceMode.detail)
-                    Picker("Город или трасса", selection: $settings.alertMode) {
-                        ForEach(AlertMode.allCases) { Text($0.title).tag($0) }
+                ForEach(AlertProfile.allCases) { profile in
+                    SettingsChoiceRow(title: profile.title, caption: Self.caption(profile),
+                                      selected: settings.alertProfile == profile) {
+                        settings.cancelPendingUnmute()
+                        settings.alertProfile = profile
                     }
                 }
-
-                // Записанный голос (этап 16): строка есть, только когда для
-                // языка приложения в сборке есть пакет диктора.
+                SettingsToggle("Ночью короче", caption: "после заката «Камера, 300 метров»",
+                               isOn: $settings.nightVoice)
                 if env.alerts.recorded.isAvailable {
-                    Picker("Голос оповещений", selection: Binding(
+                    SettingsSegment("Голос диктора", selection: Binding(
                         get: { VoiceSource.effective(choice: settings.voiceSourceChoice, packAvailable: true) },
-                        set: { settings.voiceSourceChoice = $0 })) {
-                        ForEach(VoiceSource.allCases) { Text($0.title).tag($0) }
-                    }
-                    // Женский или мужской набор (28.M) — когда в сборке оба
-                    // и звучит запись.
+                        set: { settings.voiceSourceChoice = $0 }),
+                        options: [.init(value: .recorded, label: String(localized: "Записанный")),
+                                  .init(value: .system, label: String(localized: "Системный"))])
                     if env.alerts.recorded.genders.count > 1, env.alerts.recorded.isActive {
-                        Picker("Голос", selection: Binding(
+                        SettingsSegment("Голос", selection: Binding(
                             get: { settings.voiceGender },
                             set: {
                                 settings.voiceGender = $0
                                 env.alerts.recorded.reload()
-                            })) {
-                            ForEach(VoiceGender.allCases) { Text($0.title).tag($0) }
-                        }
+                            }),
+                            choices: VoiceGender.allCases, label: \.title)
                     }
                 }
                 #if DEBUG
-                // Ключ запуска -voicePlaceholder включает заглушку и без
-                // переключателя — показываем то, что действует на деле.
                 Toggle(isOn: Binding(
                     get: { settings.placeholderVoiceAllowed },
                     set: {
@@ -103,180 +70,138 @@ struct AlertSettingsPage: View {
                 SettingsExplainer([
                     "«Авто» различает город и трассу: в городе фраза короткая, на трассе полная, при превышении — громче и с лимитом.",
                     "О камерах, что вы каждый день проезжаете спокойно, молчит — только вибрация. С превышением заговорит.",
-                ] + (env.alerts.recorded.isAvailable ? [
-                    "«Записанный голос» — готовые фразы без синтезатора; чего нет в записи (например, улицу), прочтёт системный голос.",
-                ] : []))
+                    "«Ночью короче» — после заката фраза короче, громкость та же; при превышении фраза полная.",
+                ])
             } header: {
-                FormHeader("Голос")
+                FormHeader("Как говорить")
             } footer: {
-                FormFooter("Что и как говорить о камерах и превышении.")
+                if env.alerts.recorded.isAvailable {
+                    FormFooter("Голос читает и камеры, и повороты.")
+                }
+            }
+
+            if settings.alertProfile == .custom {
+                Section {
+                    SettingsSegment("Голос о камерах", selection: Binding(
+                        get: { settings.voiceMode },
+                        set: {
+                            settings.cancelPendingUnmute()
+                            settings.voiceMode = $0
+                        }),
+                                    choices: VoiceMode.allCases, label: \.title)
+                    SettingsSegment("Город или трасса", selection: $settings.alertMode,
+                                    choices: AlertMode.allCases, label: \.title)
+                } header: {
+                    FormHeader("Профиль «Свой»")
+                } footer: {
+                    FormFooter(verbatim: settings.voiceMode.detail)
+                }
             }
 
             Section {
                 VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Text("Радиус оповещения")
-                        Spacer()
-                        Text("\(Int(settings.alertRadius)) м")
-                            .font(.rounded(15, .semibold).monospacedDigit())
-                            .foregroundStyle(Theme.textPrimary)
+                    RowContent(title: String(localized: "Громкость голоса и сигнала"), titleWeight: .regular,
+                               value: EnergyText.percent(settings.alertVolume), valueKind: .choice)
+                    HStack(spacing: 10) {
+                        Image(systemName: "speaker.fill").foregroundStyle(Theme.textSecondary)
+                            .accessibilityHidden(true)
+                        Slider(value: $settings.alertVolume, in: 0.2...1.0)
+                            .tint(Theme.accent)
+                            .accessibilityLabel(Text("Громкость голоса и сигнала"))
+                        Image(systemName: "speaker.wave.3.fill").foregroundStyle(Theme.textSecondary)
+                            .accessibilityHidden(true)
                     }
-                    Slider(value: $settings.alertRadius, in: 200...1000, step: 50)
-                        .tint(Theme.accent)
-                        .onChange(of: settings.alertRadius) { _, _ in
-                            env.location.refreshMonitoring()
-                        }
                 }
+                .padding(.vertical, 4)
+                SettingsToggle("Сигнал у камер", caption: "бип и звук уведомления", isOn: Binding(
+                    get: { settings.soundEnabled },
+                    set: {
+                        settings.cancelPendingUnmute()
+                        settings.soundEnabled = $0
+                    }))
+                SettingsToggle("Вибрация у камер", isOn: $settings.hapticsEnabled)
+                AlertSampleRow()
             } header: {
-                FormHeader("Дистанция")
-            } footer: {
-                FormFooter("За сколько метров до камеры предупреждать. Голос отсчитывает пороги по мере приближения.")
+                FormHeader("Звук")
             }
 
             Section {
-                NavigationLink {
-                    AlertExtrasPage()
-                } label: {
-                    Text("Дополнительно")
-                }
-            } footer: {
-                FormFooter("Голос о превышении, погода на перевалах, уведомления.")
-            }
-        }
-        .settingsPage("Оповещения и звук")
-    }
-}
-
-/// Второй этаж «Оповещений»: то, что настраивают один раз.
-struct AlertExtrasPage: View {
-    @Environment(AppEnvironment.self) private var env
-    @State private var showsRecall = false
-
-    var body: some View {
-        @Bindable var settings = env.settings
-        Form {
-            Section {
-                // Голос о САМОМ превышении — отдельно от голоса о камерах:
-                // просьба из реальной поездки — фраза без камеры впереди
-                // воспринимается как ворчание, штраф-то возможен у камеры.
-                Picker("Голос о превышении", selection: $settings.overspeedVoice) {
-                    ForEach(OverspeedVoice.allCases) { Text($0.title).tag($0) }
-                }
-                // Ночной голос (12.6): короче, но не тише.
-                Toggle("Ночью короче", isOn: $settings.nightVoice)
-                SettingsExplainer([
-                    "«Голос о превышении» — фраза без камеры. В режиме «У камер» она звучит, только когда камера впереди по дороге.",
-                    "В остальное время превышение видно цветом скорости.",
-                    "«Ночью короче» — после заката: «Камера, 300 метров». Громкость та же, при превышении фраза полная.",
-                ])
-            } header: {
-                FormHeader("Голос")
-            }
-
-            Section {
-                Toggle("Погода на дороге", isOn: $settings.weatherToday)
-                    .onChange(of: settings.weatherToday) { _, _ in
-                        Task { await env.weatherToday.refresh() }
-                    }
-                Toggle("Погода утром", isOn: $settings.weatherMorning)
-                    .disabled(!settings.weatherToday)
-                    .onChange(of: settings.weatherMorning) { _, _ in env.refreshWeatherMorning() }
-                if settings.weatherToday, settings.weatherMorning { NotificationsOffNote() }
-                if settings.weatherToday, !env.config.current.isWeatherTodayEnabled { ServerPausedNote() }
-                SettingsExplainer([
-                    "На карте — значок и температура. В опасный день — карточка и одна фраза при старте поездки.",
-                    "Гололёд считаем по температуре дороги и осадкам; предупреждение Узгидромета важнее расчёта.",
-                    "«Погода утром» — уведомление за 30 минут до обычного выезда. Время выезда остаётся на телефоне.",
-                ])
-            } header: {
-                FormHeader("Погода")
-            } footer: {
-                FormFooter("Прогноз, а не факт: о камерах приложение предупреждает всегда, с погодой или без.")
-            }
-
-            Section {
-                Toggle("Погода на перевалах", isOn: $settings.roadWeatherAlerts)
-                    .onChange(of: settings.roadWeatherAlerts) { _, _ in
-                        Task { await env.roadWeather.refresh() }
-                    }
-                if settings.roadWeatherAlerts, !env.config.current.isRoadWeatherEnabled { ServerPausedNote() }
-                SettingsExplainer([
-                    "Перед Камчиком, Тахтакарачой и на равнинах M39 и A373 — одна фраза о снеге, гололёде, тумане или ветре за 20–40 км.",
-                    "Фраза не перебивает предупреждение о камере. Прогноз Open-Meteo раз в полчаса; где вы, сервер не знает.",
-                ])
-            } header: {
-                FormHeader("Дальняя дорога")
-            } footer: {
-                FormFooter("Одна спокойная фраза и баннер о погоде на перевале впереди.")
-            }
-
-            Section {
-                Picker("Баннеры в фоне", selection: $settings.backgroundAlerts) {
-                    ForEach(BackgroundAlertMode.allCases) { Text($0.title).tag($0) }
-                }
-                Toggle("Итоги недели по воскресеньям", isOn: $settings.weeklyDigest)
-                    .onChange(of: settings.weeklyDigest) { _, enabled in
-                        if !enabled { env.notifications.cancelWeeklyDigest() }
-                    }
-                NotificationsOffNote()
-            } header: {
-                FormHeader("Уведомления")
-            }
-
-            // Охват предупреждений — про работу приложения, не про вождение:
-            // переехал сюда из «Итогов» (П5 плана 34).
-            let tally = env.trip.alertRecall
-            if let recall = tally.recall, tally.ours >= AppConfig.recallMinPassesToShow {
-                Section {
-                    Button {
-                        showsRecall = true
-                    } label: {
-                        HStack {
-                            Text("Камер названо заранее")
-                                .foregroundStyle(Theme.textPrimary)
-                            Spacer()
-                            Text(String(format: String(localized: "%1$lld %% · %2$lld из %3$lld"),
-                                        Int((recall * 100).rounded()), tally.warned, tally.ours))
-                                .monospacedDigit()
-                                .foregroundStyle(recall >= AppConfig.recallGoodShare ? Theme.success : Theme.warning)
-                        }
-                    }
-                } header: {
-                    FormHeader("Как сработали предупреждения")
-                } footer: {
-                    FormFooter("За всё время: о скольких камерах на вашей дороге приложение сказало дальше 80 метров.")
-                }
-            }
-        }
-        .settingsPage("Дополнительно")
-        .sheet(isPresented: $showsRecall) { AlertRecallInfoSheet(tally: env.trip.alertRecall) }
-    }
-}
-
-// MARK: - Скорость
-
-struct SpeedSettingsPage: View {
-    @Environment(AppEnvironment.self) private var env
-
-    var body: some View {
-        @Bindable var settings = env.settings
-        Form {
-            Section {
-                Toggle("Лимиты скорости", isOn: $settings.speedLimitsEnabled)
+                SettingsToggle("Лимиты скорости", caption: "знак лимита и фраза о превышении",
+                               isOn: $settings.speedLimitsEnabled)
                 if settings.speedLimitsEnabled {
-                    Picker("Допуск превышения", selection: $settings.overspeedTolerance) {
-                        Text("0 км/ч").tag(0.0)
-                        Text("+5 км/ч").tag(5.0)
-                        Text("+10 км/ч").tag(10.0)
-                        Text("+15 км/ч").tag(15.0)
-                        Text("+20 км/ч").tag(20.0)
-                    }
+                    SettingsSegment("Допуск к лимиту, км/ч", selection: $settings.overspeedTolerance,
+                                    choices: [0.0, 5, 10, 15, 20],
+                                    label: { $0 == 0 ? "0" : "+\(Int($0))" })
+                    SettingsSegment("Голос о превышении", selection: $settings.overspeedVoice,
+                                    choices: OverspeedVoice.allCases, label: \.title)
                 }
+            } header: {
+                FormHeader("Превышение")
             } footer: {
-                FormFooter("Допуск — на сколько можно превысить, прежде чем приложение сочтёт это превышением.")
+                if settings.speedLimitsEnabled, settings.overspeedVoice == .nearCameras {
+                    FormFooter("Вне камер превышение видно цветом скорости.")
+                }
+            }
+
+            Section {
+                SettingsSegment("Уведомления о камерах", selection: $settings.backgroundAlerts,
+                                options: [.init(value: .all, label: String(localized: "Все")),
+                                          .init(value: .radarsOnly, label: String(localized: "Радары и треноги")),
+                                          .init(value: .off, label: String(localized: "Выкл."))])
+                if settings.backgroundAlerts != .off { NotificationsOffNote() }
+                let hidden = env.cameras.hiddenIDs.count
+                if hidden > 0 {
+                    SettingsLinkRow(title: String(localized: "Скрытые камеры"), value: "\(hidden)", route: "hidden")
+                }
+            } header: {
+                FormHeader("Когда поездка не идёт")
+            } footer: {
+                FormFooter("Дома, на стоянке и пешком — тишина.")
             }
         }
-        .settingsPage("Скорость")
+        .settingsPage("Камеры и звук")
+    }
+
+    /// Профиль — одной строкой: чем он отличается от соседних.
+    static func caption(_ profile: AlertProfile) -> String {
+        switch profile {
+        case .auto:    return String(localized: "город коротко, трасса полной фразой")
+        case .city:    return String(localized: "всегда коротко")
+        case .highway: return String(localized: "полная фраза и заранее")
+        case .quiet:   return String(localized: "ни слова: панель и вибрация")
+        case .custom:  return String(localized: "голос и режим вручную")
+        }
+    }
+}
+
+/// «Прослушать и показать пример»: полноэкранный пример со звуком. В поездке
+/// пример перекрыл бы настоящее оповещение — строка гаснет и говорит почему.
+struct AlertSampleRow: View {
+    @Environment(AppEnvironment.self) private var env
+    /// DEBUG `-alertSample` (вместе с `-settingsPage alerts`) — пример открыт сразу, на снимок.
+    @State private var shown = Self.openedAtLaunch
+
+    private static var openedAtLaunch: Bool {
+        #if DEBUG
+        ProcessInfo.processInfo.arguments.contains("-alertSample")
+        #else
+        false
+        #endif
+    }
+
+    var body: some View {
+        let allowed = AlertSample.canShow(isTripActive: env.location.isTripActive,
+                                          isApproachingCamera: env.location.isApproachingCamera)
+        Button {
+            shown = true
+        } label: {
+            RowContent(symbol: "play.circle.fill", tint: allowed ? Theme.accent : Theme.textTertiary,
+                       title: String(localized: "Прослушать и показать пример"), titleWeight: .regular,
+                       caption: allowed ? nil : String(localized: "недоступно в поездке"))
+                .contentShape(Rectangle())
+        }
+        .disabled(!allowed)
+        .alertSample(isPresented: $shown)
     }
 }
 
@@ -291,19 +216,21 @@ struct TripSettingsPage: View {
             CarOnlyOfferSection()
 
             Section {
-                Picker("Старт поездки", selection: $settings.tripStartMode) {
-                    ForEach(TripStartMode.allCases) { Text($0.title).tag($0) }
+                ForEach(TripStartMode.allCases) { mode in
+                    SettingsChoiceRow(title: mode.title, caption: Self.caption(mode),
+                                      selected: settings.tripStartMode == mode) {
+                        guard settings.tripStartMode != mode else { return }
+                        settings.tripStartMode = mode
+                        env.setTripStartMode(mode)
+                    }
                 }
-                .onChange(of: settings.tripStartMode) { _, mode in env.setTripStartMode(mode) }
                 SettingsExplainer([
-                    "«Только в машине» — поездка начинается при подключении к CarPlay или к магнитоле, выбранной ниже, и заканчивается при отключении. В такси не пишется.",
-                    "«Умный» — поездка включается сама только в вашей машине (CarPlay или знакомая магнитола); в чужой сначала спросит «вы за рулём?».",
-                    "«Авто» — сама, как только тронулись; если магнитола выбрана ниже, а её нет — сначала спросит. «Ручной» — только кнопкой, слежение за движением выключено совсем.",
-                    "Уведомления о камерах без поездки приходят, только когда понятно, что вы едете на машине: дома, на стоянке и пешком — тишина.",
+                    "«Умный» стартует сам в вашей машине — CarPlay или знакомая магнитола; в чужой сначала спросит «вы за рулём?».",
+                    "«Авто» пишет любую поездку на машине, и в такси тоже. «Ручной» — только кнопкой, слежение за движением выключено.",
                     "Заезд по пути — магазин, заправка — новой поездкой не становится: это остановка внутри той же.",
                 ])
-            } footer: {
-                FormFooter("Когда поездка начинается сама.")
+            } header: {
+                FormHeader("Старт поездки")
             }
 
             if settings.tripStartMode != .manual {
@@ -311,142 +238,106 @@ struct TripSettingsPage: View {
             }
 
             Section {
-                NavigationLink {
-                    FamilyShareSettingsPage()
-                } label: {
-                    LabeledContent("Близкие видят прибытие") {
-                        Text(FamilyShareSettingsPage.summary(env.family.circle))
-                            .lineLimit(1)
-                    }
-                }
-            } footer: {
-                FormFooter("Время прибытия — тем, кто ждёт: у каждого своя ссылка.")
-            }
-
-            if env.showsCarLog(.workDriver) {
-                Section {
-                    Toggle("Работаю водителем", isOn: $settings.workDriverMode)
-                        .onChange(of: settings.workDriverMode) { _, _ in env.refreshLearnedPlaces() }
-                    SettingsExplainer([
-                        "Для такси и доставки. Поездки собираются в смены — от первого рейса до простоя дольше часа; в «Итогах» появляются «Смены»: часы, километры, превышения, штрафы по замерам и топливо.",
-                        "В смене нет подсказок «Домой» и «На работу», рейсы не учатся как дорога на работу и не меняют выученные Дом и Работу.",
-                        "Голос о камерах — короткий, если режим оповещений «Авто».",
-                        "Выключение режима прошлые поездки не трогает.",
-                    ])
-                } footer: {
-                    FormFooter("Такси, доставка: день — это смена, а не поездки.")
-                }
-            }
-
-            // Автодневник — только при включённых «Машине и расходах» (CarLog).
-            if env.showsCarLog(.journal) {
-                Section {
-                    // Машина, расход и цены переехали в раздел верхнего уровня
-                    // (21.10); ссылка здесь — на релиз, чтобы привычный путь вёл туда.
-                    NavigationLink {
-                        EnergySettingsPage()
-                    } label: {
-                        LabeledContent("Машина и расходы") {
-                            Text(EnergyText.shortTitle(settings.vehicleEnergy))
-                        }
-                    }
-                    NavigationLink {
-                        MaintenancePage()
-                    } label: {
-                        LabeledContent("Обслуживание") {
-                            Text(MaintenanceText.summary(env.maintenance.states(),
-                                                         hasOdometer: env.maintenance.odometerKm != nil))
-                        }
-                    }
-                } footer: {
-                    FormFooter("Тип машины, расход и цены — теперь в разделе «Машина и расходы» в начале настроек.")
-                }
-            }
-
-            FineCheckSection()
-
-            Section {
-                NavigationLink {
-                    TripHistorySettingsPage()
-                } label: {
-                    LabeledContent("История поездок") {
-                        Text(Formatting.decimal(Double(env.trip.storedTripCount), digits: 0))
-                    }
-                }
-            } footer: {
-                if env.showsCarLog(.export) {
-                    FormFooter("Выгрузить все поездки одним архивом или стереть историю.")
-                } else {
-                    FormFooter("Сколько поездок хранится и как стереть историю.")
-                }
-            }
-
-            Section {
-                Toggle("Не гасить экран в поездке", isOn: $settings.keepScreenOn)
+                SettingsToggle("Не гасить экран", isOn: $settings.keepScreenOn)
                     .onChange(of: settings.keepScreenOn) { _, keepOn in
                         if env.location.isTripActive {
                             UIApplication.shared.isIdleTimerDisabled = keepOn
                         }
                     }
+                SettingsToggle("Работаю водителем", caption: "поездки собираются в смены, голос короче",
+                               isOn: $settings.workDriverMode)
+                    .onChange(of: settings.workDriverMode) { _, _ in env.refreshLearnedPlaces() }
+                SettingsExplainer([
+                    "Экран гаснет по таймеру iOS, а о камерах скажет голос.",
+                    "«Работаю водителем» — для такси и доставки: смена от первого рейса до простоя дольше часа, без подсказок «Домой» и «На работу».",
+                ])
             } header: {
-                FormHeader("Экран")
-            } footer: {
-                FormFooter("Выключите — экран погаснет по таймеру iOS, а о камерах скажет голос.")
+                FormHeader("В поездке")
             }
         }
         .settingsPage("Поездка")
     }
+
+    /// Подпись режима — по коду: что он делает на самом деле.
+    static func caption(_ mode: TripStartMode) -> String {
+        switch mode {
+        case .auto:    return String(localized: "сама, как поедете, — и в такси")
+        case .smart:   return String(localized: "сама в своей машине, в чужой спросит")
+        case .carOnly: return String(localized: "по Bluetooth и CarPlay")
+        case .manual:  return String(localized: "только кнопкой")
+        }
+    }
 }
 
-// MARK: - Маршрут
+// MARK: - Маршрут и погода
 
 struct RouteSettingsPage: View {
     @Environment(AppEnvironment.self) private var env
+    @State private var forget: ForgetRequest?
 
     var body: some View {
         @Bindable var settings = env.settings
         Form {
             Section {
-                Toggle("Голосовая навигация", isOn: $settings.turnByTurnVoice)
-                Toggle("Варианты маршрута", isOn: $settings.routeAlternatives)
-                Toggle("Следующая камера в панели", isOn: $settings.showNextCamera)
-            } footer: {
-                FormFooter("Подсказки «через 300 м направо» и выбор из вариантов при построении.")
-            }
-
-            Section {
-                Toggle("Учитывать мои поездки", isOn: $settings.personalRoutes)
+                SettingsToggle("Повороты голосом", isOn: $settings.turnByTurnVoice)
+                SettingsToggle("Предлагать варианты", isOn: $settings.routeAlternatives)
+                SettingsToggle("Учитывать мои поездки",
+                               caption: settings.routeAlternatives
+                                   ? "знакомые дороги — выше" : "работает, когда предлагаются варианты",
+                               isOn: $settings.personalRoutes)
                     .disabled(!settings.routeAlternatives)
+                SettingsToggle("Время прибытия по моей езде", caption: "считается на телефоне",
+                               isOn: ForgetRequest.binding(settings.personalPace, into: $forget,
+                                   message: String(localized: "Забудем расчёт прибытия по вашей езде. Включите снова — начнём с нуля."),
+                                   set: { on in
+                                       settings.personalPace = on
+                                       if !on { env.personalPace.erase() }
+                                   }))
                 SettingsExplainer([
-                    "Варианты сравниваются с вашими поездками: «Знакомый» — путь, которым вы уже ездили, «Спокойнее» — без камер, где вы раньше превышали.",
-                    "«Моя дорога» — домой и на работу тем путём, которым вы ездите каждый день, даже если сервер предложил другой. Время — по вашим поездкам в этот час.",
-                    "Моя дорога и знакомый предлагаются первыми, если они ненамного дольше быстрого с учётом пробок.",
+                    "«Знакомый» — путь, которым вы уже ездили, «Спокойнее» — без камер, где вы раньше превышали.",
+                    "Время прибытия поправляется на ваш темп по свободной дороге — не больше 15 %, после 50 км поездок.",
                     "Всё считается на телефоне и никуда не отправляется.",
                 ])
-            } footer: {
-                FormFooter("Метки «Моя дорога», «Знакомый» и «Спокойнее» на вариантах маршрута.")
+            } header: {
+                FormHeader("Маршрут")
             }
 
-            // 33E: личный темп — только время прибытия, не выбор пути.
             Section {
-                Toggle("Учитывать мою манеру езды", isOn: $settings.personalPace)
-                    .onChange(of: settings.personalPace) { _, isOn in
-                        if !isOn { env.personalPace.erase() }
+                SettingsToggle("Погода на карте", caption: "и фраза при старте в опасный день",
+                               isOn: $settings.weatherToday)
+                    .onChange(of: settings.weatherToday) { _, _ in
+                        Task { await env.weatherToday.refresh() }
                     }
+                SettingsToggle("Погода утром",
+                               caption: settings.weatherToday ? "за 30 минут до выезда на работу" : "нужна погода на карте",
+                               isOn: $settings.weatherMorning)
+                    .disabled(!settings.weatherToday)
+                    .onChange(of: settings.weatherMorning) { _, _ in env.refreshWeatherMorning() }
+                if settings.weatherToday, settings.weatherMorning { NotificationsOffNote() }
+                if settings.weatherToday, !env.config.current.isWeatherTodayEnabled { ServerPausedNote() }
+                SettingsToggle("На перевалах", caption: "Камчик, Тахтакарача — одна фраза",
+                               isOn: $settings.roadWeatherAlerts)
+                    .onChange(of: settings.roadWeatherAlerts) { _, _ in
+                        Task { await env.roadWeather.refresh() }
+                    }
+                if settings.roadWeatherAlerts, !env.config.current.isRoadWeatherEnabled { ServerPausedNote() }
                 SettingsExplainer([
-                    "Приложение сравнивает, за сколько вы проезжаете маршрут, со временем, которое считает навигатор, — только по свободной дороге, без пробок.",
-                    "Город и трасса считаются отдельно; поправка — не больше 15 % и появляется после 50 км поездок.",
-                    "Влияет только на время прибытия, не на выбор пути. Всё считается на телефоне и никуда не отправляется; выключение стирает расчёт.",
+                    "Гололёд считаем по температуре дороги и осадкам; предупреждение Узгидромета важнее расчёта.",
+                    "На перевалах — фраза о снеге, гололёде, тумане или ветре за 20–40 км; она не перебивает предупреждение о камере.",
+                    "Время выезда остаётся на телефоне; где вы, сервер погоды не знает.",
                 ])
+            } header: {
+                FormHeader("Погода")
             } footer: {
-                FormFooter("Время прибытия — с поправкой на то, как быстро вы обычно едете.")
+                FormFooter("Прогноз, а не факт: о камерах приложение предупреждает всегда.")
             }
         }
-        .settingsPage("Маршрут")
+        .settingsPage("Маршрут и погода")
+        .forgetDialog($forget)
     }
 }
 
-// MARK: - Карта
+// MARK: - Карта и тема
 
 struct MapSettingsPage: View {
     @Environment(AppEnvironment.self) private var env
@@ -456,708 +347,166 @@ struct MapSettingsPage: View {
         Form {
             Section {
                 Picker("Тема", selection: $settings.mapAppearance) {
-                    ForEach(MapAppearance.allCases) { Text($0.title).tag($0) }
+                    ForEach([MapAppearance.light, .auto, .dark]) {
+                        Text(SettingsValues.appearance($0)).tag($0)
+                    }
                 }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+            } header: {
+                FormHeader("Тема")
             } footer: {
-                FormFooter("«Авто» — днём светлые панели и карта (тёмное на солнце бликует), ночью графитовые. Экран тревоги тёмный всегда.")
+                FormFooter("Для всего приложения, не только карты.")
             }
 
             Section {
                 CursorStylePicker(selection: $settings.cursorStyle)
             } header: {
                 FormHeader("Значок на карте")
-            } footer: {
-                FormFooter("Так вы выглядите на карте — на телефоне и в CarPlay. Значок поворачивается по ходу движения.")
             }
 
             Section {
-                Picker("Тип камер", selection: $settings.filter) {
-                    ForEach(CameraFilter.allCases) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.segmented)
-            } header: {
-                FormHeader("Камеры на карте")
-            }
-
-            Section {
+                SettingsSegment("Камеры на карте", selection: $settings.filter,
+                                options: [.init(value: .all, label: String(localized: "Все")),
+                                          .init(value: .radars, label: String(localized: "Радары")),
+                                          .init(value: .cameras, label: String(localized: "Камеры нарушений"))])
+                SettingsToggle("Следующая камера в панели", isOn: $settings.showNextCamera)
+                SettingsToggle("Кнопки масштаба", isOn: $settings.mapZoomButtons)
                 #if DEBUG && canImport(MapLibre)
-                NavigationLink("Пилот дорог · черновик") { RoadPilotPreview() }
+                NavigationLink(value: "roadpilot") { Text(verbatim: "Пилот дорог · черновик") }
                 #endif
-                Toggle("Кнопки масштаба", isOn: $settings.mapZoomButtons)
-                NavigationLink {
-                    OfflineMapsView().settingsPage()
-                } label: {
-                    Text("Офлайн-карты")
-                }
-            }
-        }
-        .settingsPage("Карта")
-    }
-}
-
-// MARK: - Мои места
-
-struct PlacesSettingsPage: View {
-    @Environment(AppEnvironment.self) private var env
-    @State private var assignSlot: PlaceSlot?
-    /// «Выбрать на карте» — тот же экран, что у «Моих мест» в баре.
-    @State private var pickSlot: PlaceSlot?
-
-    var body: some View {
-        Form {
-            Section {
-                ForEach(PlaceSlot.allCases) { slot in
-                    placeRow(slot)
-                }
+            } header: {
+                FormHeader("На карте")
             } footer: {
-                FormFooter("Маршрут в один тап — кнопкой «Мои места» на карте или из «Поиска». Адрес можно найти словами или показать на карте.")
-            }
-            // Срок работает через призрак: без «Время дороги на работу» он
-            // ничего бы не дал.
-            if hasWork, env.settings.commuteLearning {
-                arrivalTargetSection
+                FormFooter("Фильтр скрывает только значки, голос — обо всех.")
             }
         }
-        .settingsPage("Мои места")
-        .sheet(item: $assignSlot) { slot in
-            SearchView(initialAssign: slot)
-        }
-        .fullScreenCover(item: $pickSlot) { slot in
-            PlacePickerMap(slot: slot, start: .init(for: slot, env: env))
-        }
-    }
-
-    /// Работа известна — заданная или выученная: срок без работы не к чему.
-    private var hasWork: Bool {
-        env.settings.place(for: .work) != nil || env.learnedPlaces.contains { $0.kind == .work }
-    }
-
-    /// «Быть на работе к 9:00» (8.6): запас в дороге вместо «как обычно».
-    private var arrivalTargetSection: some View {
-        let settings = env.settings
-        let enabled = Binding<Bool>(
-            get: { settings.workArrivalTarget != nil },
-            set: { on in
-                settings.workTargetAsked = true
-                settings.workArrivalTarget = on
-                    ? ArrivalTarget(minute: env.workTargetSuggestion ?? AppConfig.arrivalTargetDefaultMinute)
-                    : nil
-            })
-        let time = Binding<Date>(
-            get: {
-                let minute = settings.workArrivalTarget?.minute ?? AppConfig.arrivalTargetDefaultMinute
-                return Calendar.current.date(bySettingHour: minute / 60, minute: minute % 60, second: 0,
-                                             of: Date()) ?? Date()
-            },
-            set: { settings.workArrivalTarget?.minute = Commute.minuteOfDay($0) })
-        let saturday = Binding<Bool>(
-            get: { settings.workArrivalTarget?.saturday ?? false },
-            set: { settings.workArrivalTarget?.saturday = $0 })
-        return Section {
-            Toggle("Быть на работе к сроку", isOn: enabled)
-            if settings.workArrivalTarget != nil {
-                DatePicker("Срок", selection: time, displayedComponents: .hourAndMinute)
-                Toggle("И по субботам", isOn: saturday)
-            }
-        } header: {
-            FormHeader("Работа")
-        } footer: {
-            FormFooter("В дороге на работу будет видно, успеваете ли: «с запасом 9 мин» или «впритык». Без срока — только «как обычно», и никогда «опоздаете». Срок не уходит с телефона.")
-        }
-    }
-
-    private func placeRow(_ slot: PlaceSlot) -> some View {
-        let place = env.settings.place(for: slot)
-        return HStack(spacing: 12) {
-            Image(systemName: slot.symbol)
-                .foregroundStyle(place == nil ? Theme.textSecondary : Theme.accent)
-                .frame(width: 24)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(slot.name)
-                if let place {
-                    Text(place.title)
-                        .font(.rounded(12))
-                        .foregroundStyle(Theme.textSecondary)
-                        .lineLimit(1)
-                }
-            }
-            Spacer()
-            // Два пути вместо одного: раньше «Задать» вело только в поиск, а
-            // дом без номера в OSM словами не находится («там выбор по карте
-            // нет»).
-            PlaceAssignMenu(onSearch: { assignSlot = slot }, onMap: { pickSlot = slot },
-                            onCurrent: PlaceTitle.currentAssigner(slot, env: env)) {
-                PlaceAssignLabel(isSet: place != nil)
-            }
-        }
-        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-            if place != nil {
-                Button(role: .destructive) {
-                    env.settings.setPlace(nil, for: slot)
-                } label: {
-                    Label("Удалить", systemImage: "trash")
-                }
-            }
-        }
+        .settingsPage("Карта и тема")
     }
 }
 
-// MARK: - Приложение учится
+// MARK: - Уведомления
 
-/// Что приложение выучивает само. Эти вещи меняют поведение молча (камера
-/// перестала называться вслух, на экране появилась подсказка «Домой»),
-/// поэтому им нужен и тумблер, и объяснение: необъяснённая догадка
-/// читается как сбой.
-struct LearningSettingsPage: View {
+/// Одна точка ответа на «как это выключить»: каждый вид уведомлений со своим
+/// выключателем. Главное место у функции, здесь — те же тумблеры.
+struct NotificationsSettingsPage: View {
     @Environment(AppEnvironment.self) private var env
+    @Environment(\.scenePhase) private var scenePhase
+
+    /// Включён ли каждый вид — для «4 из 5» в корне.
+    static func kinds(_ settings: AppSettings) -> [Bool] {
+        [settings.backgroundAlerts != .off, settings.weeklyDigest,
+         settings.weatherToday && settings.weatherMorning, settings.departureReminders,
+         settings.maintenanceReminders]
+    }
 
     var body: some View {
         @Bindable var settings = env.settings
+        let denied = env.notifications.authorizationStatus == .denied
         Form {
             Section {
-                Toggle("Умная тишина у знакомых камер", isOn: $settings.smartSilence)
-                    .onChange(of: settings.smartSilence) { _, _ in
-                        env.location.refreshFamiliarCameras()
+                RowContent(symbol: denied ? "bell.slash.fill" : "bell.badge.fill",
+                           tint: denied ? Theme.warning : Theme.textSecondary,
+                           title: String(localized: "Уведомления iPhone"), titleWeight: .regular,
+                           value: denied ? String(localized: "Выключены") : String(localized: "Включены"),
+                           valueKind: .choice, valueTint: denied ? Theme.warning : nil)
+                if denied {
+                    Button("Открыть настройки iPhone") { SettingsLinks.openSystemSettings() }
+                }
+            }
+
+            Section {
+                SettingsLinkRow(title: String(localized: "О камерах без поездки"),
+                                value: Self.backgroundTitle(settings.backgroundAlerts), route: "alerts")
+                SettingsToggle("Итоги недели", caption: "по воскресеньям", isOn: $settings.weeklyDigest)
+                    .onChange(of: settings.weeklyDigest) { _, enabled in
+                        if !enabled { env.notifications.cancelWeeklyDigest() }
                     }
-                Toggle("Подсказка «Домой» и «На работу»", isOn: $settings.destinationSuggestions)
-                    .onChange(of: settings.destinationSuggestions) { _, _ in
-                        env.refreshLearnedPlaces()
-                    }
-                Toggle("Время дороги на работу", isOn: $settings.commuteLearning)
-                    .onChange(of: settings.commuteLearning) { _, _ in
-                        env.commuteLearningChanged()
-                    }
-                // «Выезжайте раньше»: только когда выгоднее выехать в другое
-                // время или нужен срок — обычное «пора ехать» не шлём.
-                Toggle("Когда выезжать на работу", isOn: Binding(
+                SettingsToggle("Погода утром",
+                               caption: settings.weatherToday ? "за 30 минут до выезда" : "нужна погода на карте",
+                               isOn: $settings.weatherMorning)
+                    .disabled(!settings.weatherToday)
+                    .onChange(of: settings.weatherMorning) { _, _ in env.refreshWeatherMorning() }
+                SettingsToggle("Когда выезжать на работу", caption: "по будням", isOn: Binding(
                     get: { settings.departureReminders },
                     set: { env.setDepartureReminders($0) }))
-                // Выключенная настройка не должна оставлять данные лежать:
-                // человек выключил подсказки — значит и списку мест на
-                // диске взяться неоткуда.
-                Toggle("Подсказки о треногах по памяти", isOn: $settings.tripodHints)
-                    .onChange(of: settings.tripodHints) { _, enabled in
-                        if enabled {
-                            Task { await env.hotspots.refresh() }
-                        } else {
-                            env.hotspots.clear()
-                            env.tripodMemory.clear()
-                        }
-                    }
-                Toggle("Заранее о частых местах треног", isOn: $settings.tripodHabitVoice)
-                    .disabled(!settings.tripodHints)
-                Toggle("Где оставили машину", isOn: $settings.parkedCarHint)
-                    .onChange(of: settings.parkedCarHint) { _, enabled in
-                        if !enabled { env.location.forgetParkedCar() }
-                    }
-                SettingsExplainer([
-                    "Камеру, которую вы проезжаете шесть и больше раз за месяц и ни разу с превышением, приложение перестаёт называть вслух. На карте у неё галочка, предупреждение остаётся.",
-                    "Одно превышение — и она снова говорит. О передвижных радарах, треногах и ДТП голос звучит всегда.",
-                    "Дом и работа определяются по распорядку: куда вы приезжаете вечером и куда утром буднего дня.",
-                    "Время дороги дом–работа запоминается по участкам — из него получится прогноз «приеду в 9:12, как обычно». Только обычное время, не лучшее: гнать ради цифры незачем.",
-                    "«Где оставили машину»: после поездки, когда вы отошли дальше 150 м, на карте появляются метка машины и строка с расстоянием и стрелкой. Точка забывается, когда вы вернулись к машине, начали поездку или прошло трое суток.",
-                    "«Заранее о частых местах треног»: где разные водители в разные дни отмечали треногу в одно и то же время суток, голос один раз за поездку скажет «Здесь вечером часто стоит тренога». Это память о прошлом, а не отметка: стоит ли тренога сейчас, приложение не знает.",
-                    "Где вы сами в два разных дня отметили треногу или ответили «стоит», на карте появляется серый ромб «здесь часто ставят треногу». Эта память только на телефоне, выключатель подсказок о треногах её стирает.",
-                    "«Когда выезжать на работу» напоминает по будням, только если выехать в другое время выгоднее или нужно успеть к сроку «быть к».",
-                    "Всё считается на телефоне и никуда не отправляется.",
-                ])
-            } footer: {
-                FormFooter("Выключенная настройка стирает и то, что приложение выучило.")
+                SettingsToggle("Обслуживание машины", caption: "ТО и документы", isOn: Binding(
+                    get: { settings.maintenanceReminders },
+                    set: { env.setMaintenanceReminders($0) }))
             }
+            .disabled(denied)
         }
-        .settingsPage("Приложение учится")
+        .settingsPage("Уведомления")
+        .task { await env.notifications.refreshStatus() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { await env.notifications.refreshStatus() } }
+        }
     }
-}
 
-// MARK: - Для опытных
-
-/// Инженерные переключатели со всех разделов — одной страницей в конце настроек.
-struct AdvancedSettingsPage: View {
-    @Environment(AppEnvironment.self) private var env
-    @State private var allTracks: ShareFilePayload?
-
-    var body: some View {
-        @Bindable var settings = env.settings
-        Form {
-            Section {
-                Toggle("Адаптивный GPS", isOn: $settings.adaptiveGPS)
-                    .onChange(of: settings.adaptiveGPS) { _, _ in
-                        // Иначе выключение в поездке залипало бы на последнем тире.
-                        env.location.refreshLocationMode()
-                    }
-            } header: {
-                FormHeader("Батарея")
-            } footer: {
-                FormFooter("Вдали от камер GPS бережёт батарею, у камеры работает в полную силу.")
-            }
-
-            Section {
-                Toggle("Вождение 3D", isOn: $settings.drive3D)
-            } header: {
-                FormHeader("Карта")
-            } footer: {
-                FormFooter("Наклонная карта в поездке и маршрут во всю полосу — на телефоне и в машине.")
-            }
-
-            // 26.4: метаданные ведения CarPlay. Действует сразу — идущее
-            // ведение в машине начинается заново (CarPlayGuidance).
-            Section {
-                Toggle("Манёвры на приборке и HUD", isOn: $settings.carPlayNavigationMetadata)
-            } header: {
-                Text(verbatim: "CarPlay")
-            } footer: {
-                FormFooter("Стрелка поворота на приборной панели, если машина умеет. Ряд полос на экране CarPlay при этом скрыт.")
-            }
-
-            Section {
-                Toggle("Подробный трек для регистратора", isOn: $settings.recordTimedTrack)
-                    .onChange(of: settings.recordTimedTrack) { _, on in
-                        env.trip.recordsTimedTrack = on
-                    }
-                // Выгрузка — часть автодневника (CarLog), запись трека — нет.
-                let exports = env.showsCarLog(.export)
-                if exports {
-                    Button("Выгрузить все поездки (GPX)") {
-                        if let url = TimedTrackStore.gpxFile(forAll: env.trip.history) {
-                            allTracks = ShareFilePayload(url: url)
-                        }
-                    }
-                    .disabled(env.trip.history.isEmpty)
-                }
-                SettingsExplainer([
-                    "Точка каждую секунду со временем — чтобы видео с регистратора можно было поставить на карту. Хранится только на телефоне 30 дней.",
-                ] + (exports ? [
-                    "«Выгрузить все поездки» отдаёт один файл GPX: линии поездок последней недели и проезды камер за месяц.",
-                ] : []))
-            } header: {
-                FormHeader("Регистратор")
-            } footer: {
-                FormFooter("Точка каждую секунду — чтобы положить видео регистратора на карту.")
-            }
-        }
-        .settingsPage("Для опытных")
-        .sheet(item: $allTracks) { payload in
-            ActivityFileSheet(url: payload.url)
-                .presentationDetents([.medium, .large])
+    static func backgroundTitle(_ mode: BackgroundAlertMode) -> String {
+        switch mode {
+        case .all:        return String(localized: "Все камеры")
+        case .radarsOnly: return String(localized: "Радары и треноги")
+        case .off:        return String(localized: "Выкл.")
         }
     }
 }
 
-// MARK: - Конфиденциальность
+// MARK: - Помощники
 
-struct PrivacySettingsPage: View {
-    @Environment(AppEnvironment.self) private var env
-
-    var body: some View {
-        @Bindable var settings = env.settings
-        Form {
-            Section {
-                Toggle("Помогать улучшать приложение", isOn: $settings.usageStatsEnabled)
-            } footer: {
-                FormFooter("Раз в сутки — обезличенные числа: поездки, километры, оповещения. Без маршрутов и координат.")
-            }
-            Section {
-                Toggle("Приватный экран блокировки", isOn: $settings.lockScreenPrivate)
-                    .onChange(of: settings.lockScreenPrivate) { _, _ in
-                        env.lockScreenPrivacyChanged()
-                    }
-            } footer: {
-                FormFooter("На экране блокировки вместо «На работу» и «Домой» — «Дорога», а плашка поездки не называет цель.")
-            }
-            Section {
-                Toggle("Помогать с пробками", isOn: $settings.trafficContribution)
-                if settings.trafficContribution, !env.config.current.isTrafficEnabled { ServerPausedNote() }
-                SettingsExplainer([
-                    "Во время поездки отправляем отрезки пути по километру: где и с какой скоростью ехала машина. Из них сервер считает пробки для всех.",
-                    "Без устройства, без поездки и без времени суток. Начало и конец каждой поездки и всё ближе 300 м от дома и работы не уходят никогда.",
-                    "На оповещения о камерах это не влияет.",
-                ])
-            } footer: {
-                FormFooter("Отрезки пути без устройства и времени — из них считаются пробки.")
-            }
-            Section {
-                Link(destination: AppConfig.privacyPolicyURL) {
-                    HStack {
-                        Text("Политика конфиденциальности")
-                            .foregroundStyle(Theme.textPrimary)
-                        Spacer()
-                        Image(systemName: "arrow.up.right")
-                            .foregroundStyle(Theme.textTertiary)
-                    }
-                }
-            } footer: {
-                FormFooter("Что уходит на сервер и что остаётся только на телефоне.")
-            }
-        }
-        .settingsPage("Конфиденциальность")
+enum SettingsLinks {
+    static func openSystemSettings() {
+        guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+        UIApplication.shared.open(url)
     }
 }
 
-// MARK: - Помощь
+/// «Выключить и забыть?» — тумблер, чьё выключение стирает выученное.
+struct ForgetRequest: Identifiable {
+    let id = UUID()
+    let message: String
+    let confirm: () -> Void
 
-/// Ответы на вопросы, которые чаще всего приходят в «Написать разработчику».
-/// Каждый ответ ведёт к месту в приложении, где это решается, — а не
-/// объясняет устройство: за рулём нужен путь, а не теория.
-struct HelpSettingsPage: View {
-    private struct Item {
-        let icon: String
-        let question: LocalizedStringResource
-        let answer: [LocalizedStringKey]
-    }
-    private struct Group {
-        let title: LocalizedStringKey
-        let items: [Item]
-    }
-
-    /// По темам, с значком у вопроса: список из восьми одинаковых строк
-    /// искали глазами сверху вниз; тема и значок дают найти ответ быстрее
-    /// (снимок 12.10).
-    private let groups: [Group] = [
-        Group(title: "За рулём", items: [
-            Item(icon: "speaker.slash.fill", question: "Почему приложение не сказало о камере?",
-                 answer: [
-                    "Проверьте звук — кнопка с динамиком на карте. Скрытую камеру вернёте в Настройки → О приложении → База камер → Скрытые камеры.",
-                    "Знакомые камеры без превышений молчат намеренно: на карте у них зелёная галочка (Настройки → Приложение учится).",
-                    "Не подошло — нажмите «Не предупредила» на карточке «Поездка сохранена» или у проезда в Итогах: разберём случай.",
-                 ]),
-            // Вместе с Яндексом ездит большинство: маршрут у него, камеры у нас.
-            // Ответ честный — что работает всегда и чего CarPlay может не дать.
-            Item(icon: "square.2.layers.3d.top.filled", question: "Можно ли пользоваться вместе с Яндекс Навигатором?",
-                 answer: [
-                    "Да. Начните поездку в RadarMap (или она начнётся сама), затем откройте Яндекс: голос о камерах прозвучит поверх него.",
-                    "Нужен доступ к геопозиции «Всегда», и приложение нельзя закрывать смахиванием.",
-                    "В CarPlay баннер о камере виден, если маршрут ведёт RadarMap; если Яндекс — предупредит голос. Пробки и объезды — у того, кто ведёт.",
-                 ]),
-            // «19:40 arrival · 0.7 km» в машине (снимок 63): эту карточку
-            // печатает CarPlay, и язык у неё — телефона, не приложения.
-            Item(icon: "character.bubble", question: "Почему в CarPlay «arrival» и «km» не по-русски?",
-                 answer: [
-                    "Время прибытия и километры в карточке CarPlay печатает система — на языке iPhone (Настройки → Основные → Язык и регион).",
-                    "Подсказки, баннеры и голос RadarMap — на языке приложения.",
-                 ]),
-            Item(icon: "questionmark.circle.fill", question: "Что значат полупрозрачные отметки с «?»",
-                 answer: [
-                    "Это отметки водителей, которые ещё никто не подтвердил. Приложение предупреждает и о них.",
-                    "Голос называет их отметкой водителей, а не фактом.",
-                    "Подтвердить или опровергнуть — в карточке отметки или ответом на «радар ещё стоял?» после проезда.",
-                 ]),
-            Item(icon: "exclamationmark.triangle.fill", question: "Зачем отмечать треноги?",
-                 answer: [
-                    "С 30.10.2026 знак перед треногой не обязателен — поэтому отметки водителей важнее.",
-                    "Ответ «Стоит» или «Уже нет» после проезда держит отметку свежей для всех.",
-                    "На карте видно, когда её последний раз подтвердили.",
-                 ]),
-            Item(icon: "mappin.slash", question: "Камеры уже нет или она стоит не там",
-                 answer: [
-                    "Откройте карточку камеры и нажмите «Камеры больше нет» или «Стоит не там».",
-                    "Модератор проверит и поправит базу для всех.",
-                    "До проверки камера продолжает предупреждать — так безопаснее.",
-                 ]),
-            Item(icon: "wifi.slash", question: "Почему маршрут не строится без интернета?",
-                 answer: [
-                    "Маршрут считает наш сервер, поэтому без интернета новый маршрут не построить.",
-                    "Карта скачанной области и предупреждения о камерах работают и без связи.",
-                 ]),
-        ]),
-        Group(title: "Телефон", items: [
-            // Честно: фон при «При использовании» живёт до авто-стопа, и на сервер уходит перечень (40D).
-            Item(icon: "location.fill", question: "Зачем доступ к геопозиции «Всегда»?",
-                 answer: [
-                    "Без него поездка не начнётся сама, пока приложение свёрнуто, и о камерах оно промолчит.",
-                    "Поездка, начатая на экране, звучит и в фоне — до первой долгой остановки; «Всегда» снимает это ограничение.",
-                    "На сервер уходят запрос маршрута, отметки, «Поделиться прибытием» и обезличенные отрезки пути для пробок — их выключает «Помогать с пробками» (Настройки → Конфиденциальность).",
-                 ]),
-            Item(icon: "battery.75percent", question: "Сколько тратится батареи?",
-                 answer: [
-                    "Вне поездки — почти ничего: приложение просыпается только у камер.",
-                    "В поездке GPS работает постоянно, но вдали от камер точность снижается сама (Настройки → Для опытных).",
-                    "Больше всего тратит экран: при доступе «Всегда» его можно погасить — о камерах предупредит голос.",
-                 ]),
-            Item(icon: "externaldrive.fill", question: "Как перенести поездки на новый телефон?",
-                 answer: [
-                    "Включите Настройки → Поездка → История поездок → «Хранить поездки: в iCloud» — на новом iPhone с тем же Apple ID история появится сама.",
-                    "Без iCloud — Настройки → О приложении → Мои данные → «Сохранить копию», на новом телефоне «Восстановить из файла».",
-                    "На наш сервер история не уходит ни так, ни так.",
-                 ]),
-        ]),
-    ]
-
-    var body: some View {
-        Form {
-            ForEach(Array(groups.enumerated()), id: \.offset) { _, group in
-                Section {
-                    ForEach(Array(group.items.enumerated()), id: \.offset) { _, item in
-                        DisclosureGroup {
-                            ExplainerBullets(lines: item.answer.map { Text($0) })
-                                .padding(.vertical, 4)
-                        } label: {
-                            RowContent(symbol: item.icon, title: String(localized: item.question))
-                        }
-                        .tint(Theme.accent)
-                    }
-                } header: {
-                    FormHeader(group.title)
-                }
+    /// Включение — сразу; выключение — только после подтверждения.
+    static func binding(_ value: Bool, into request: Binding<ForgetRequest?>, message: String,
+                        set: @escaping (Bool) -> Void) -> Binding<Bool> {
+        Binding(get: { value }, set: { on in
+            if on {
+                set(true)
+            } else {
+                request.wrappedValue = ForgetRequest(message: message) { set(false) }
             }
-            Section {
-                Text("Не нашли ответа — напишите нам: Настройки → Написать разработчику.")
-            }
-        }
-        .settingsPage("Помощь")
+        })
     }
 }
 
-// MARK: - Мои данные
-
-/// Резервная копия поездок и своих камер: сохранить файл и восстановить из
-/// него (BackupSection — сама логика и тексты).
-struct BackupSettingsPage: View {
-    var body: some View {
-        Form {
-            BackupSection()
-        }
-        .settingsPage("Мои данные")
-    }
-}
-
-// MARK: - Скрытые камеры
-
-/// Камеры, которые человек скрыл у себя. Скрытая камера не только пропадает с
-/// карты, но и МОЛЧИТ — поэтому список говорит об этом прямо и возвращает
-/// камеру одним касанием. До него скрытие было необратимым.
-struct HiddenCamerasPage: View {
-    @Environment(AppEnvironment.self) private var env
-
-    var body: some View {
-        let cameras = env.cameras.hiddenCameras
-        Form {
-            Section {
-                ForEach(cameras) { camera in
-                    HStack(spacing: 12) {
-                        CameraIcon(kind: camera.kind, side: 30)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(camera.displayTitle)
-                                .font(.rounded(15, .semibold))
-                                .foregroundStyle(Theme.textPrimary)
-                                .lineLimit(2)
-                            Text(camera.kind.displayName)
-                                .font(.rounded(12))
-                                .foregroundStyle(Theme.textSecondary)
-                        }
-                        Spacer(minLength: 8)
-                        PillButton(title: String(localized: "Вернуть")) { env.cameras.unhide(id: camera.id) }
-                    }
-                }
-            } footer: {
-                FormFooter("Скрытая камера не показывается на карте и не предупреждает.")
-            }
-            if env.cameras.hiddenIDs.count > cameras.count || cameras.count > 1 {
-                Section {
-                    Button("Вернуть все") { env.cameras.unhideAll() }
-                }
-            }
-        }
-        .settingsPage("Скрытые камеры")
-    }
-}
-
-// MARK: - База камер
-
-struct DatabaseSettingsPage: View {
-    @Environment(AppEnvironment.self) private var env
-
-    var body: some View {
-        Form {
-            Section {
-                LabeledContent("Версия базы", value: "v\(env.cameras.dbVersion)")
-                LabeledContent("Своих камер", value: "\(env.cameras.custom.count)")
-                if !env.cameras.hiddenIDs.isEmpty {
-                    NavigationLink {
-                        HiddenCamerasPage()
-                    } label: {
-                        LabeledContent("Скрытые камеры", value: "\(env.cameras.hiddenIDs.count)")
-                    }
-                }
-                Button {
-                    Task { await env.sync.check(force: true) }
-                } label: {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Проверить обновления")
-                            // Длинная причина на узком SE не помещалась в одну
-                            // строку с заголовком — она под ним.
-                            if env.sync.state == .failed { syncFailureView }
-                        }
-                        Spacer()
-                        if env.sync.state != .failed { syncStatusView }
-                    }
-                }
-                .disabled(env.sync.state == .checking || env.sync.state == .downloading)
-            } footer: {
-                if let date = env.sync.lastCheckDate {
-                    FormFooter("Последняя проверка: \(Formatting.dateAndClock(date))")
-                }
-            }
-        }
-        .settingsPage("База камер")
-    }
-
-    @ViewBuilder private var syncStatusView: some View {
-        switch env.sync.state {
-        case .checking, .downloading:
-            ProgressView().controlSize(.small)
-        case .upToDate:
-            Label("Актуальна", systemImage: "checkmark.circle.fill")
-                .font(.rounded(12)).foregroundStyle(Theme.success).labelStyle(.titleAndIcon)
-        case .updated:
-            Label("Обновлено", systemImage: "arrow.down.circle.fill")
-                .font(.rounded(12)).foregroundStyle(Theme.accent).labelStyle(.titleAndIcon)
-        case .failed:
-            syncFailureView
-        case .idle:
-            EmptyView()
-        }
-    }
-
-    /// Подпись, разбор, место — не «сеть»: своя причина и значок (S23).
-    private var syncFailureView: some View {
-        let failure = env.sync.failure ?? .network
-        return Label { Text(verbatim: failure.message) } icon: { Image(systemName: failure.symbol) }
-            .font(.rounded(12)).foregroundStyle(Theme.danger).labelStyle(.titleAndIcon)
-            .fixedSize(horizontal: false, vertical: true)
-    }
-}
-
-// MARK: - Язык
-
-struct LanguageSettingsPage: View {
-    @Environment(AppEnvironment.self) private var env
-    @State private var showRestart = false
-
-    var body: some View {
-        @Bindable var settings = env.settings
-        Form {
-            Section {
-                Picker("Язык приложения", selection: $settings.appLanguage) {
-                    ForEach(AppLanguage.allCases) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.inline)
-                .labelsHidden()
-                .onChange(of: settings.appLanguage) { _, _ in
-                    showRestart = true
-                }
-            } footer: {
-                FormFooter("Язык применяется полностью после перезапуска приложения.")
-            }
-        }
-        .settingsPage("Язык")
-        .alert("Язык изменён", isPresented: $showRestart) {
-            Button("OK", role: .cancel) { }
-        } message: {
-            Text("Перезапустите приложение, чтобы язык применился полностью.")
-        }
-    }
-}
-
-// MARK: - Портал штрафов
-
-/// Госномер и кнопка на официальный портал (FineCheck, 12б.8). Номер — только
-/// в буфер, не в адрес ссылки; рядом своя оценка с честной пометкой.
-struct FineCheckSection: View {
-    @Environment(AppEnvironment.self) private var env
-    @Environment(\.openURL) private var openURL
-    @State private var copied = false
-
-    var body: some View {
-        @Bindable var settings = env.settings
-        let plate = FineCheck.normalizedPlate(settings.licensePlate)
-        let estimate = FineCheck.estimate(days: env.trip.days, now: Date())
-        Section {
-            TextField("Госномер, например 01 A 123 BC", text: $settings.licensePlate)
-                .textInputAutocapitalization(.characters)
-                .autocorrectionDisabled()
-                .onSubmit {
-                    if let plate { settings.licensePlate = FineCheck.displayPlate(plate) }
-                }
-            if !settings.licensePlate.isEmpty, plate == nil {
-                FormNote("Не похоже на номер Узбекистана — проверьте буквы и цифры.", tint: Theme.warning)
-            }
-            Button {
-                if let plate {
-                    UIPasteboard.general.setItems(
-                        [[UTType.plainText.identifier: FineCheck.displayPlate(plate)]],
-                        options: [.localOnly: true,
-                                  .expirationDate: Date().addingTimeInterval(AppConfig.fineCheckClipboardSeconds)])
-                    copied = true
-                }
-                openURL(AppConfig.fineCheckPortalURL)
-            } label: {
-                // Название — что кнопка делает на деле: штрафы показывает портал, не приложение.
-                Label {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Открыть портал штрафов")
-                        Text(plate == nil ? String(localized: "Откроется в браузере")
-                                          : String(localized: "Скопируем номер — вставьте его на портале"))
-                            .font(.rounded(12))
-                            .foregroundStyle(Theme.textSecondary)
-                    }
-                } icon: {
-                    Image(systemName: "arrow.up.right.square")
-                }
-            }
-            // Кнопка уводит из приложения в браузер — об этом говорится до
-            // нажатия, а не после.
-            .accessibilityHint(Text("Откроет портал госуслуг в браузере"))
-            if copied {
-                FormNote("Номер скопирован — вставьте его на портале.")
-            }
-            LabeledContent("По нашим замерам за 30 дней") {
-                Text(estimate > 0 ? Formatting.money(estimate) : String(localized: "без штрафов"))
-                    .foregroundStyle(estimate > 0 ? Theme.danger : Theme.success)
-            }
-            // «Мои штрафы» — уровнем стека настроек: листом поверх бывает
-            // только форма штрафа.
-            NavigationLink {
-                FinesScreen(pushed: true)
-            } label: {
-                LabeledContent {
-                    let unpaid = env.fines.fines.count { !$0.isPaid }
-                    if unpaid > 0 {
-                        Text(String(format: String(localized: "не оплачено: %lld"), unpaid))
-                    }
-                } label: {
-                    Label("Мои штрафы", systemImage: "doc.text")
-                }
-            }
-            .foregroundStyle(Theme.textPrimary)
-            SettingsExplainer([
-                "Приложение не узнаёт о штрафах само: кнопка копирует госномер и открывает официальный портал в браузере.",
-                "Пришедший штраф внесите в «Мои штрафы» — сверим с поездкой и напомним о сроке.",
-                "Номер машины хранится только на телефоне. Штрафы — тоже, а при включённом iCloud ещё и в вашем iCloud.",
-            ])
-        } header: {
-            FormHeader("Штрафы")
-        } footer: {
-            FormFooter("Оценка, не постановление: пришёл ли штраф, знает только портал.")
+extension View {
+    func forgetDialog(_ request: Binding<ForgetRequest?>) -> some View {
+        confirmationDialog("Выключить и забыть?",
+                           isPresented: Binding(get: { request.wrappedValue != nil },
+                                                set: { if !$0 { request.wrappedValue = nil } }),
+                           titleVisibility: .visible, presenting: request.wrappedValue) { pending in
+            Button("Выключить и забыть", role: .destructive) { pending.confirm() }
+            Button("Отмена", role: .cancel) {}
+        } message: { pending in
+            Text(pending.message)
         }
     }
 }
 
 /// Уведомления запрещены в iOS — строка у тумблеров, которые без них молчат,
-/// и кнопка в настройки iPhone. Тумблер включён, а баннер не приходит — без
-/// этой строки это выглядело поломкой приложения (аудит 07.12).
+/// и кнопка в настройки iPhone.
 struct NotificationsOffNote: View {
     @Environment(AppEnvironment.self) private var env
 
     var body: some View {
         if env.notifications.authorizationStatus == .denied {
             Button {
-                guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
-                UIApplication.shared.open(url)
+                SettingsLinks.openSystemSettings()
             } label: {
                 RowContent(symbol: "bell.slash.fill", tint: Theme.warning,
-                           title: String(localized: "Уведомления выключены в настройках iPhone"),
-                           caption: String(localized: "Без них этих сообщений не будет. Открыть настройки"))
+                           title: String(localized: "Уведомления выключены в iPhone"), titleWeight: .regular,
+                           caption: String(localized: "Открыть настройки iPhone"))
                     .contentShape(Rectangle())
             }
             .buttonStyle(PressableStyle(.row))
@@ -1166,8 +515,7 @@ struct NotificationsOffNote: View {
 }
 
 /// Функцию временно выключили на сервере (пульт): тумблер включён, а она
-/// молчит. Без строки это читалось поломкой (аудит 07.12). Камер не касается
-/// никогда — их пульт выключить не может.
+/// молчит. Камер не касается никогда — их пульт выключить не может.
 struct ServerPausedNote: View {
     var body: some View {
         FormNote("Временно выключено на сервере — включится само",

@@ -2,10 +2,10 @@
 //  EnergyJournalPage.swift
 //  RadarMap
 //
-//  «Машина и расходы» → «Журнал заправок» (21.6): кнопки «Заправился» /
-//  «Зарядился» сверху, расход по факту, записи по месяцам с суммой месяца.
-//  Тап по записи — правка, смахивание — удаление. Всё считает EnergyJournal;
-//  страница только показывает.
+//  «Машина» → «Журнал заправок» (21.6): «Записать заправку» сверху, расход
+//  по факту, записи по месяцам. Суммы записей и месяцев — только со
+//  стоимостью поездок. Тап по записи — правка, удаление — в листе записи.
+//  Всё считает EnergyJournal; страница только показывает.
 //
 
 import SwiftUI
@@ -17,41 +17,43 @@ struct EnergyJournalPage: View {
     var body: some View {
         let entries = env.energyJournal.entries
         let months = EnergyJournal.months(entries, calendar: .current)
+        let money = env.showsCarLog(.expenses)
         Form {
+            if entries.isEmpty {
+                Section {
+                    EmptyState(symbol: "list.bullet.rectangle", title: String(localized: "Записей пока нет"),
+                               message: String(localized: "Две заправки «до полного» с пробегом — и появится расход по факту."),
+                               card: false)
+                        .listRowBackground(Color.clear)
+                }
+            }
             Section {
                 JournalActionRows { request = $0 }
-            } footer: {
-                if entries.isEmpty {
-                    FormFooter("Впишите заправку или зарядку — «Итоги» покажут реальные траты, а не оценку. Всё остаётся на телефоне.")
-                }
             }
             measuredSection(entries)
             ForEach(months) { month in
                 Section {
                     ForEach(month.entries) { entry in
-                        Button { request = .edit(entry) } label: { JournalRow(entry: entry) }
+                        Button { request = .edit(entry) } label: { JournalRow(entry: entry, showsMoney: money) }
                             .tint(Theme.textPrimary)
-                            .swipeActions {
-                                Button(role: .destructive) {
-                                    env.deleteJournalEntry(entry.id)
-                                } label: {
-                                    Label("Удалить", systemImage: "trash")
-                                }
-                            }
                     }
                 } header: {
                     // Сумма месяца не ломается: не влезает рядом — уходит
                     // под месяц (крупный шрифт: «811 100 / soʻm»).
-                    ViewThatFits(in: .horizontal) {
-                        HStack(alignment: .firstTextBaseline) {
-                            Text(verbatim: JournalText.month(month.start))
-                            Spacer(minLength: 8)
-                            Text(verbatim: Formatting.money(month.amount)).fixedSize()
+                    if money {
+                        ViewThatFits(in: .horizontal) {
+                            HStack(alignment: .firstTextBaseline) {
+                                Text(verbatim: JournalText.month(month.start))
+                                Spacer(minLength: 8)
+                                Text(verbatim: Formatting.money(month.amount)).fixedSize()
+                            }
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(verbatim: JournalText.month(month.start))
+                                Text(verbatim: Formatting.money(month.amount))
+                            }
                         }
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(verbatim: JournalText.month(month.start))
-                            Text(verbatim: Formatting.money(month.amount))
-                        }
+                    } else {
+                        FormHeader(verbatim: JournalText.month(month.start))
                     }
                 }
             }
@@ -108,7 +110,7 @@ struct EnergyJournalPage: View {
             } header: {
                 FormHeader("Расход по факту")
             } footer: {
-                FormFooter("Между двумя заправками «до полного» с пробегом с панели: всё залитое между ними ушло на эти километры.")
+                FormFooter("Между заправками «до полного» с пробегом с панели.")
             }
         }
     }
@@ -132,12 +134,16 @@ struct JournalActionRows: View {
 /// Строка записи: вид, когда, сколько и по чём, сумма.
 struct JournalRow: View {
     let entry: JournalEntry
+    /// Суммы скрыты вместе со стоимостью поездок (`AppConfig.tripExpensesShown`).
+    var showsMoney = AppConfig.tripExpensesShown
 
     var body: some View {
         let title = Text(JournalText.title(entry.kind))
             .font(.rounded(15, .semibold))
             .foregroundStyle(Theme.textPrimary)
-        let money = Text(Formatting.money(entry.amount))
+        let amount = showsMoney ? Formatting.money(entry.amount)
+                                : EnergyText.amount(entry.quantity, entry.kind.fuel)
+        let money = Text(amount)
             .font(.rounded(15, .semibold))
             .foregroundStyle(Theme.textPrimary)
         HStack(alignment: .top, spacing: 12) {
@@ -159,18 +165,21 @@ struct JournalRow: View {
                 Text(JournalText.date(entry.date))
                     .font(.rounded(12))
                     .foregroundStyle(Theme.textSecondary)
-                Text(JournalText.detail(entry))
-                    .font(.rounded(12))
-                    .foregroundStyle(Theme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                let detail = showsMoney ? JournalText.detail(entry) : JournalText.detailWithoutMoney(entry)
+                if !detail.isEmpty {
+                    Text(detail)
+                        .font(.rounded(12))
+                        .foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
         .padding(.vertical, 2)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: [JournalText.title(entry.kind), Formatting.money(entry.amount),
-                                            JournalText.date(entry.date), JournalText.detail(entry)]
-            .joined(separator: ", ")))
+        .accessibilityLabel(Text(verbatim: [JournalText.title(entry.kind), amount, JournalText.date(entry.date),
+                                            showsMoney ? JournalText.detail(entry) : JournalText.detailWithoutMoney(entry)]
+            .filter { !$0.isEmpty }.joined(separator: ", ")))
         .accessibilityHint(Text("Изменить запись"))
     }
 }

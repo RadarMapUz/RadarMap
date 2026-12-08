@@ -37,15 +37,16 @@ nonisolated enum CarLog {
         var workDriver = false
     }
 
-    /// Показывать ли место интерфейса. Включённый режим водителя виден и при
-    /// выключенном дневнике: иначе его не выключить, а он меняет голос и учёбу.
+    /// Показывать ли место интерфейса. «Работаю водителем», обслуживание и
+    /// выгрузки видны и без дневника (переделка настроек 08.12): это не
+    /// бухгалтерия, а дневник прячет только журнал, смены и расходы.
     static func shows(_ surface: Surface, _ state: State,
                       expensesShown: Bool = AppConfig.tripExpensesShown) -> Bool {
-        if surface == .expenses, !expensesShown { return false }
-        if state.enabled { return true }
         switch surface {
-        case .workDriver, .shifts: return state.workDriver
-        case .expenses, .journal, .maintenance, .export: return false
+        case .workDriver, .maintenance, .export: return true
+        case .expenses: return expensesShown && state.enabled
+        case .journal: return state.enabled
+        case .shifts: return state.enabled || state.workDriver
         }
     }
 

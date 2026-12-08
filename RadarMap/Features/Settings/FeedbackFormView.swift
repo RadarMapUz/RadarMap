@@ -37,7 +37,7 @@ struct FeedbackFormView: View {
                 .padding(16)
             }
             .background(Theme.background)
-            .navigationTitle("Написать разработчику")
+            .navigationTitle("Письмо")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 // «Закрыть» и смахивание вниз выбрасывали набранное сообщение
@@ -46,6 +46,12 @@ struct FeedbackFormView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Отмена") {
                         if hasDraft { confirmsDiscard = true } else { dismiss() }
+                    }
+                }
+                if state == .idle {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Отправить") { send() }
+                            .disabled(message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
                 }
             }
@@ -84,7 +90,12 @@ struct FeedbackFormView: View {
                 }
             }
 
-        TextField("Контакт для ответа (необязательно)", text: $contact)
+        Text("Контакт для ответа (необязательно)")
+            .font(.rounded(12, .semibold))
+            .foregroundStyle(Theme.textSecondary)
+            .padding(.bottom, -8)
+        TextField("Телефон или Telegram", text: $contact)
+            .accessibilityLabel(Text("Контакт для ответа (необязательно)"))
             .font(.rounded(15))
             .foregroundStyle(Theme.textPrimary)
             .textInputAutocapitalization(.never)
@@ -103,8 +114,9 @@ struct FeedbackFormView: View {
             .frame(maxWidth: .infinity)
             .padding(.vertical, 12)
         } else {
-            PrimaryButton(title: "Отправить", systemImage: "paperplane.fill") { send() }
-                .disabled(message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            Text(String(format: String(localized: "К письму приложим версию %@."), SettingsView.appVersionShort))
+                .font(.rounded(12))
+                .foregroundStyle(Theme.textTertiary)
         }
     }
 

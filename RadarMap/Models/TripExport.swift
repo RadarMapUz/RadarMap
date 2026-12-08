@@ -94,7 +94,8 @@ nonisolated enum TripExport {
                 entry.kind.rawValue,
                 String(format: "%.2f", entry.quantity),
                 unit(entry.kind.fuel),
-                String(format: "%.0f", entry.amount),
+                // Сумма 0 — не вписана (стоимость поездок скрыта), а не бесплатно.
+                entry.amount > 0 ? String(format: "%.0f", entry.amount) : "",
                 entry.unitPrice.map { String(format: "%.0f", $0) } ?? "",
                 entry.odometerKm.map { String(format: "%.0f", $0) } ?? "",
                 entry.isFull ? "1" : "0",

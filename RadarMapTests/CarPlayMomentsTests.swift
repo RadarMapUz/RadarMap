@@ -37,17 +37,31 @@ final class CarPlayMomentsTests: XCTestCase {
         }
     }
 
+    private func places(_ state: M.State) -> [M.Action: [M.Place]] {
+        Dictionary(grouping: M.entries(state), by: \.action).mapValues { $0.map(\.place) }
+    }
+
     func testRouteMenuLivesInThePanelWhenThereIsOne() {
-        let guiding = M.State(tripActive: true, routeActive: true, panel: true)
-        let places = Dictionary(grouping: M.entries(guiding), by: \.action).mapValues { $0.map(\.place) }
-        XCTAssertEqual(places[.endRoute], [.panel])
-        XCTAssertEqual(places[.camerasAhead], [.panel])
-        XCTAssertEqual(places[.overview], [.panel])
+        let guiding = places(M.State(tripActive: true, routeActive: true, panel: true))
+        XCTAssertEqual(guiding[.camerasAhead], [.panel])
+        XCTAssertEqual(guiding[.overview], [.panel])
         // Без панели (до iOS 27) — в сетке «Куда», и только там.
-        let old = M.State(tripActive: true, routeActive: true, panel: false)
-        let oldPlaces = Dictionary(grouping: M.entries(old), by: \.action).mapValues { $0.map(\.place) }
-        XCTAssertEqual(oldPlaces[.endRoute], [.grid])
-        XCTAssertEqual(oldPlaces[.camerasAhead], [.grid])
+        let old = places(M.State(tripActive: true, routeActive: true, panel: false))
+        XCTAssertEqual(old[.camerasAhead], [.grid])
+        XCTAssertEqual(old[.overview], [.grid])
+    }
+
+    func testStopEndsTheRouteWhileThereIsOne() {
+        // Владелец 08.12: ■ снимает только маршрут — и это единственное место.
+        for panel in [false, true] {
+            let guiding = places(M.State(tripActive: true, routeActive: true, panel: panel))
+            XCTAssertEqual(guiding[.endRoute], [.bar], "панель \(panel)")
+            XCTAssertNil(guiding[.tripToggle], "с маршрутом ■ поездку не завершает")
+        }
+        // Маршрут без поездки: ■ нет (▶ начинает поездку) — снять его можно в сетке.
+        let idleRoute = places(M.State(tripActive: false, routeActive: true))
+        XCTAssertEqual(idleRoute[.endRoute], [.grid])
+        XCTAssertEqual(idleRoute[.tripToggle], [.bar])
     }
 
     // MARK: - Частое — рядом
@@ -55,7 +69,9 @@ final class CarPlayMomentsTests: XCTestCase {
     func testFrequentActionsAreOneTapAway() {
         for state in drivingStates {
             XCTAssertEqual(M.taps(.report, in: state), 1, "\(state)")
-            XCTAssertEqual(M.taps(.tripToggle, in: state), 1, "\(state)")
+            // ■ с маршрутом снимает маршрут; поездка завершается следующим ■.
+            let stopAction: M.Action = state.tripActive && state.routeActive ? .endRoute : .tripToggle
+            XCTAssertEqual(M.taps(stopAction, in: state), 1, "\(state)")
             XCTAssertEqual(M.taps(.sound, in: state), 1, "\(state)")
             XCTAssertEqual(M.taps(.zoomIn, in: state), 1, "\(state)")
             XCTAssertEqual(M.taps(.zoomOut, in: state), 1, "\(state)")

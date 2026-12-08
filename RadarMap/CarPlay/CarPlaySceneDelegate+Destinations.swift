@@ -79,6 +79,7 @@ extension CarPlaySceneDelegate {
         let recent = recentsBesidesPinned()
         let tiles = CarPlaySearchEntry.grid(routeActive: env.route.isActive,
                                             routeMenuInPanel: guidance.hasOptionsPanel,
+                                            stopEndsRoute: env.location.isTripActive,
                                             slots: slots.count, stops: stops.count, recents: recent.count,
                                             limit: AppConfig.carPlayGridLimit)
         return tiles.map { tile in

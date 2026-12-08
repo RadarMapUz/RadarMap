@@ -132,13 +132,15 @@ extension CarPlaySceneDelegate {
             // завершает без вопроса. Кнопка «не работала».
             // Ответ — баннером о том, что уже сделано (CarPlayTripToggle).
             if case .repeated(let message) = CarPlayTripToggle.decide(lastToggle: lastTripToggle, now: Date(),
-                                                                     tripActive: location.isTripActive) {
+                                                                     tripActive: location.isTripActive,
+                                                                     routeCleared: lastStopClearedRoute) {
                 let since = lastTripToggle.map { Date().timeIntervalSince($0) } ?? 0
                 Log.carplay.notice("поездка: повторное нажатие через \(since, format: .fixed(precision: 1), privacy: .public) с — не переключаю, отвечаю баннером")
                 showToast(message, speakIfHidden: true)
                 return
             }
             lastTripToggle = Date()
+            lastStopClearedRoute = false
             guard location.isTripActive else {
                 location.startTrip()
                 // Ответ на нажатие — словами: смена значка в баре доходит до
@@ -149,23 +151,38 @@ extension CarPlaySceneDelegate {
                 return
             }
             // На ходу — подтверждение: «Завершить» соседствует со звуком, и
-            // промах слепого тапа молча выключал бы оповещения о камерах.
-            // На стоянке тап осознанный — завершаем сразу, как раньше.
+            // промах слепого тапа молча снял бы маршрут или выключил бы
+            // оповещения о камерах. На стоянке тап осознанный — сразу.
             if location.speedKmh >= AppConfig.carPlayEndTripConfirmKmh {
                 confirmEndTrip()
             } else {
-                endTripAndRoute()
+                stop()
             }
         }
     }
 
-    /// «Стоп» в машине — конец ведения целиком, как «Завершить» в Apple Maps.
-    /// До 12.10 маршрут переживал стоп, и машина продолжала по нему вести —
-    /// карточка «Поверните налево», прибытие — под тостом «Поездка
-    /// завершена» и кнопкой ▶ («пишет завершена, но не сбрасывается»).
-    /// `toast` — ответ словами на слепой тап; после диалога «Завершить?»
-    /// ответ уже дан, а второй модальный шаблон вслед закрывающемуся CarPlay
-    /// отклоняет.
+    /// ■: с маршрутом — снять маршрут, поездка идёт; без — завершить поездку
+    /// (CarPlayTripToggle.stop). Решается в момент действия: за время вопроса
+    /// маршрут мог кончиться сам.
+    func stop(toast: Bool = true) {
+        switch CarPlayTripToggle.stop(routeActive: env.route.isActive) {
+        case .endRoute:
+            lastStopClearedRoute = true
+            env.route.clear()
+            Log.carplay.notice("стоп из машины: снят маршрут, поездка идёт")
+            if toast {
+                showToast(CarPlayInfo.routeClearedText(tripActive: env.location.isTripActive), speakIfHidden: true)
+            }
+        case .endTrip:
+            endTripAndRoute(toast: toast)
+        }
+    }
+
+    /// Конец поездки из машины. Ручной стоп снимает и маршрут, если тот ещё
+    /// есть (NavigationFlow): до 12.10 машина вела по нему под тостом «Поездка
+    /// завершена». `toast` — ответ словами на слепой тап; после окна
+    /// «Завершить?» ответ уже дан, а второй модальный шаблон вслед
+    /// закрывающемуся CarPlay отклоняет.
     func endTripAndRoute(toast: Bool = true) {
         let hadRoute = env.route.isActive
         let endedAt = Date()
@@ -196,7 +213,8 @@ extension CarPlaySceneDelegate {
                 image: nil,
                 primaryAction: CPAlertAction(title: String(localized: "Завершить"),
                                              style: .destructive) { [weak self] _ in
-                    self?.endTripAndRoute(toast: false)
+                    // Баннер уходит сам — ответ встаёт следующим баннером.
+                    self?.stop()
                 },
                 secondaryAction: CPAlertAction(title: String(localized: "Продолжить"),
                                                style: .cancel) { _ in },
@@ -217,7 +235,7 @@ extension CarPlaySceneDelegate {
                 CPAlertAction(title: String(localized: "Завершить"),
                               style: .destructive) { [weak self] _ in
                     self?.dismissTopTemplate()
-                    self?.endTripAndRoute(toast: false)
+                    self?.stop(toast: false)
                 },
                 CPAlertAction(title: String(localized: "Отмена"),
                               style: .cancel) { [weak self] _ in

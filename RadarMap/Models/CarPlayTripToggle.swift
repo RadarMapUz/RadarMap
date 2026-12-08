@@ -26,13 +26,24 @@ nonisolated enum CarPlayTripToggle {
         case repeated(message: String)
     }
 
-    static func decide(lastToggle: Date?, now: Date, tripActive: Bool,
+    /// `routeCleared` — первое нажатие сняло маршрут, а не поездку: второе
+    /// поездку не завершает, а отвечает тем же «маршрут снят».
+    static func decide(lastToggle: Date?, now: Date, tripActive: Bool, routeCleared: Bool = false,
                        guardSeconds: TimeInterval = AppConfig.carPlayTripToggleGuard) -> Tap {
         guard let lastToggle, now.timeIntervalSince(lastToggle) < guardSeconds else { return .toggle }
+        if routeCleared, tripActive { return .repeated(message: CarPlayInfo.routeClearedText(tripActive: true)) }
         return .repeated(message: tripActive
             ? String(localized: "Поездка уже идёт — слежу за камерами")
             : String(localized: "Поездка уже завершена"))
     }
+
+    /// Что делает ■ (владелец, 08.12: «пусть снимает только маршрут»). С
+    /// маршрутом — снимает маршрут, поездка и оповещения о камерах остаются;
+    /// без маршрута — завершает поездку. Конец поездки с маршрутом — два
+    /// нажатия, и второе уже без маршрута на экране.
+    enum Stop: Equatable, Sendable { case endRoute, endTrip }
+
+    static func stop(routeActive: Bool) -> Stop { routeActive ? .endRoute : .endTrip }
 
     /// Вопрос «Завершить?» на ходу. Камера на экране — вопрос ждёт её конца:
     /// модальное окно поверх закрыло бы саму камеру, а «Завершить» выключил бы
@@ -46,12 +57,11 @@ nonisolated enum CarPlayTripToggle {
         return age >= 0 && age < window
     }
 
-    /// Заголовок вопроса: «■» завершает поездку, а с ней и маршрут
-    /// (NavigationFlow), — так и говорим. До 08.12 с маршрутом вопрос звучал
-    /// «Завершить маршрут?», а выключал и оповещения о камерах, тогда как те же
-    /// слова в панели «…» поездку оставляют.
+    /// Заголовок вопроса на ходу — ровно то, что сделает «Завершить».
     static func endTitle(routeActive: Bool) -> String {
-        routeActive ? String(localized: "Завершить поездку и маршрут?")
-                    : String(localized: "Завершить поездку?")
+        switch stop(routeActive: routeActive) {
+        case .endRoute: String(localized: "Завершить маршрут?")
+        case .endTrip: String(localized: "Завершить поездку?")
+        }
     }
 }

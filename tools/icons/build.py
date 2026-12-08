@@ -22,6 +22,10 @@ MASTERS = os.path.join(HERE, "masters")
 OUT = os.path.join(HERE, "out")
 REPO = os.path.dirname(os.path.dirname(HERE))
 SHEET = os.path.join(REPO, "docs", "icons", "sheet_styles_2026-12-04.png")
+# Копия контуров в приложении: EnginePlaceIcons рисует по ним значки мест и дороги стилем Б.
+APP_PATHS = os.path.join(REPO, "RadarMap", "DesignSystem", "IconPaths.swift")
+# Семейства, что приложение рисует из набора (камеры и тренога — свои растры CameraMarkerArt).
+APP_FAMILIES = ("places", "road", "route")
 
 STYLES = {
     "a": "плоская плашка, белый глиф",
@@ -43,6 +47,8 @@ SHADOW = {"day": (0, 1.0, 2.5, (0, 0, 0, 0.28)), "night": (0, 1.0, 2.5, (0, 0, 0
 # Ночью белый кант во всю силу превращал каждое место в наклейку — полупрозрачный.
 RIM_COLOUR = {"day": ("#FFFFFF", 1.0), "night": ("#FFFFFF", 0.42)}
 ROLE_RIM_PT = 1.5
+# Поле под мягкую тень стиля Б вокруг формы (pt).
+PLATE_PAD = 3.5
 GHOST_DASH = (2.2, 1.6)
 
 
@@ -347,7 +353,7 @@ def icon_ops(icon, style, theme, size_pt, glyphs, carriers, palette):
     noglyph = "noglyph" in flags
     pad = 1.0
     if style == "b" and not bare:
-        pad = 3.5
+        pad = PLATE_PAD
     if bare:
         pad = HALO_PT + 1.0
 
@@ -456,7 +462,7 @@ def job(ops, w_pt, h_pt, scale_, out):
 
 # ---------------------------------------------------------------- Swift-контуры
 
-def swift_file(glyphs, carriers):
+def swift_file(glyphs, carriers, palette=None, icons=()):
     lines = [
         "// Сгенерировано tools/icons/build.py из tools/icons/masters — руками не править.",
         "// Контуры на сетке 24 (носители — в своих единицах): только M/L/C/Z, абсолютные.",
@@ -501,8 +507,42 @@ def swift_file(glyphs, carriers):
         gx, gy, gs = c["glyph"]
         lines.append(f'        "{name}": Carrier(width: {c["w"]}, height: {c["h"]}, glyph: ({gx}, {gy}, {gs}), '
                      f'anchorBottom: {str(c["anchor"] == "bottom").lower()}, d: "{d_string(segs_of(c["shape"], IDENTITY))}"),')
-    lines += ["    ]", "",
-              "    /// Путь из строки d (M/L/C/Z) в прямоугольнике rect при сетке grid.",
+    lines += ["    ]", ""]
+    if palette is not None:
+        def hx(value):
+            return "0x" + value.lstrip("#").upper()
+        lines += ["    struct Colours: Sendable {", "        let fill: UInt32", "        let ink: UInt32",
+                  "        /// Глиф без плашки, точка места и подпись места.", "        let bare: UInt32", "    }", "",
+                  "    /// Цветовые роли набора по теме (masters/palette.json).",
+                  "    static let roles: [String: (day: Colours, night: Colours)] = ["]
+        for name, role in palette["roles"].items():
+            if not all("fill" in role[th] and "ink" in role[th] for th in THEMES):
+                continue
+            day, night = role["day"], role["night"]
+            lines.append(f'        "{name}": (Colours(fill: {hx(day["fill"])}, ink: {hx(day["ink"])}, bare: {hx(day["bare"])}), '
+                         f'Colours(fill: {hx(night["fill"])}, ink: {hx(night["ink"])}, bare: {hx(night["bare"])})),')
+        lines += ["    ]", "", "    struct Icon: Sendable {", "        let carrier: String", "        let glyph: String",
+                  "        let role: String", "        /// Доля номинального размера.", "        let factor: Double", "    }", "",
+                  "    /// Значки, что приложение рисует из набора (masters/icons.json).",
+                  "    static let icons: [String: Icon] = ["]
+        for name, family, carrier, glyph, role, factor, _flags in icons:
+            if family in APP_FAMILIES:
+                lines.append(f'        "{name}": Icon(carrier: "{carrier}", glyph: "{glyph}", role: "{role}", factor: {factor}),')
+        sx, sy_day, blur_day, col_day = SHADOW["day"]
+        _sx, sy_night, blur_night, col_night = SHADOW["night"]
+        lines += ["    ]", "",
+                  "    /// Стиль Б: кант и мягкая тень под формой (pt).",
+                  "    enum Plate {",
+                  f"        static let rimWidth = (day: {RIM_PT['day']}, night: {RIM_PT['night']})",
+                  f"        static let rimAlpha = (day: {RIM_COLOUR['day'][1]}, night: {RIM_COLOUR['night'][1]})",
+                  f"        static let shadowOffset = (day: {sy_day}, night: {sy_night})",
+                  f"        static let shadowBlur = (day: {blur_day}, night: {blur_night})",
+                  f"        static let shadowAlpha = (day: {col_day[3]}, night: {col_night[3]})",
+                  "        /// Поле под тень вокруг формы.",
+                  f"        static let pad = {PLATE_PAD}",
+                  f"        static let minLine = {MIN_LINE_PT}",
+                  "    }", ""]
+    lines += ["    /// Путь из строки d (M/L/C/Z) в прямоугольнике rect при сетке grid.",
               "    static func path(_ d: String, in rect: CGRect, grid: Double = 24) -> CGPath {",
               "        let path = CGMutablePath()",
               "        let k = rect.width / grid",
@@ -566,8 +606,10 @@ def build_all():
     rasterize(jobs, "icons")
     with open(os.path.join(OUT, "manifest.json"), "w", encoding="utf-8") as handle:
         json.dump(manifest, handle, ensure_ascii=False, indent=0)
-    with open(os.path.join(OUT, "IconPaths.swift"), "w", encoding="utf-8") as handle:
-        handle.write(swift_file(glyphs, carriers))
+    paths = swift_file(glyphs, carriers, palette, icons)
+    for target in (os.path.join(OUT, "IconPaths.swift"), APP_PATHS):
+        with open(target, "w", encoding="utf-8") as handle:
+            handle.write(paths)
     os.makedirs(os.path.join(OUT, "svg"), exist_ok=True)
     for name in glyphs:
         with open(os.path.join(OUT, "svg", f"{name}.svg"), "w") as handle:

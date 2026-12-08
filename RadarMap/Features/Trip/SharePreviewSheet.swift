@@ -77,7 +77,7 @@ struct SharePreviewSheet: View {
                 .clipShape(RoundedRectangle(cornerRadius: Theme.cornerLarge, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: Theme.cornerLarge, style: .continuous)
                     .stroke(Theme.stroke, lineWidth: 1))
-                .shadow(color: .black.opacity(0.35), radius: 18, y: 8)
+                .shadow(color: Theme.shadowInk.opacity(0.35), radius: 18, y: 8)
                 .frame(maxHeight: .infinity)
                 .transition(.opacity)
         } else {

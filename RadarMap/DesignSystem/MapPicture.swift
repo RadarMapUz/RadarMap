@@ -38,11 +38,11 @@ struct MapPicture {
         var coordinate: CLLocationCoordinate2D
         var diameter: CGFloat
         var fill: Color
-        var ring: Color = .white
+        var ring: Color = Theme.onAccentFill
         var ringWidth: CGFloat = 1.5
         /// Короткая подпись внутри точки (скорость проезда).
         var label: String? = nil
-        var labelColor: Color = .white
+        var labelColor: Color = Theme.onAccentFill
         /// SF Symbol внутри точки (цветом `labelColor`) — вместо юникод-значка
         /// вроде «✓»: тот рисовался шрифтом и выглядел чужим рядом с глифами
         /// приложения.
@@ -261,8 +261,8 @@ struct MapPictureView: View {
 /// на карте — наоборот.
 enum TripEndpoints {
     static func dots(start: CLLocationCoordinate2D, finish: CLLocationCoordinate2D) -> [MapPicture.Dot] {
-        [MapPicture.Dot(coordinate: start, diameter: 11, fill: .white, ring: Theme.route, ringWidth: 3),
-         MapPicture.Dot(coordinate: finish, diameter: 15, fill: Theme.route, ring: .white, ringWidth: 2.5)]
+        [MapPicture.Dot(coordinate: start, diameter: 11, fill: Theme.onAccentFill, ring: Theme.route, ringWidth: 3),
+         MapPicture.Dot(coordinate: finish, diameter: 15, fill: Theme.route, ring: Theme.onAccentFill, ringWidth: 2.5)]
     }
 }
 

@@ -50,7 +50,7 @@ nonisolated enum PeriodExportPDF {
                 if y + height > page.height - margin - 24 { newPage() }
             }
             @discardableResult
-            func draw(_ text: String, font: UIFont, color: UIColor = .black, x: CGFloat = margin,
+            func draw(_ text: String, font: UIFont, color: UIColor = .black, x: CGFloat = margin,  // lint:allow PDF рисуется UIKit на белой бумаге
                       width w: CGFloat? = nil) -> CGFloat {
                 let style = NSMutableParagraphStyle()
                 style.lineBreakMode = .byWordWrapping

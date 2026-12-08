@@ -154,7 +154,7 @@ extension ReportKind {
         }
     }
     var glyphTint: Color {
-        isRoadEvent ? .white : cameraType.glyphTint
+        isRoadEvent ? Theme.onAccentFill : cameraType.glyphTint
     }
     /// Глиф камеры (29.C); nil — событие дороги со своим символом.
     var cameraGlyph: CameraGlyph? {

@@ -4,6 +4,7 @@
 //
 //  Кнопки шаблона: панель, карта, поездка, звук, иконки.
 //
+// lint:allow-file временно: UIKit-рисунок CarPlay, правило голых .white/.black (08.12) — CarPlay переделывает свой этап
 
 import CarPlay
 import SwiftUI

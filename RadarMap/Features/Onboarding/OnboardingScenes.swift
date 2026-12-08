@@ -166,7 +166,7 @@ private struct CameraMark: View {
                     .font(.rounded(11, .heavy)).foregroundStyle(.white) // lint:allow рисунок
                     .frame(width: 18, height: 18)
                     .background(Theme.Types.post, in: Circle())
-                    .overlay(Circle().strokeBorder(.white, lineWidth: 1.5))
+                    .overlay(Circle().strokeBorder(Theme.onAccentFill, lineWidth: 1.5))
                     .offset(x: 4, y: -2)
             }
         }

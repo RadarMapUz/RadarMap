@@ -161,7 +161,7 @@ struct PeriodMapSheet: View {
                     .foregroundStyle(Theme.background)
             }
         }
-        .overlay(Circle().stroke(.white.opacity(isSelected ? 1 : 0.85),
+        .overlay(Circle().stroke(Theme.onAccentFill.opacity(isSelected ? 1 : 0.85),
                                  lineWidth: isSelected ? 3 : 1.5))
         .scaleEffect(isSelected ? 1.25 : 1)
         // Без тени: белое кольцо и так отделяет точку от подложки, а тень на

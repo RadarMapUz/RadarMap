@@ -176,7 +176,7 @@ struct PassDetailView: View {
         if let camera = pass.coordinate {
             picture.dots.append(.init(coordinate: camera, diameter: 30, fill: honestyColor,
                                       ringWidth: 2.5, label: "\(Int(pass.speedKmh.rounded()))",
-                                      labelColor: .white))
+                                      labelColor: Theme.onAccentFill))
         }
         return picture
     }

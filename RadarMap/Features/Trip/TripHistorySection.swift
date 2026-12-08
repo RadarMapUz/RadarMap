@@ -243,7 +243,7 @@ struct TripListRow: View {
     /// трек сейчас наверху.
     private var trailingIcon: some View {
         Image(systemName: selected ? "map.fill" : "chevron.right")
-            .font(.rounded(selected ? 14 : 12, .semibold))
+            .font(.rounded(selected ? 15 : 12, .semibold))
             .foregroundStyle(selected ? Theme.accent : Theme.textTertiary)
             .frame(width: 20)
     }

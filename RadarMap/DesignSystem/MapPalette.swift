@@ -234,7 +234,7 @@ nonisolated enum MapPalette {
     /// на дневных снимках она съедала десятую часть кадра с каждой стороны и
     /// читалась как поломка экрана.
     static var edgeFade: Color {
-        daylight ? groundTone.color : .black
+        daylight ? groundTone.color : Theme.shadowInk
     }
 
     /// Створ камеры: куда она смотрит. Полупрозрачный и холодный — он даёт

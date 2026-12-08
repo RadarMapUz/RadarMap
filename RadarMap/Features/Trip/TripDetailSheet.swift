@@ -194,12 +194,12 @@ struct TrackCanvas: View {
             let d = endpointSize, r = d / 2
             let start = project(points[0].lat, points[0].lon)
             let startDot = Path(ellipseIn: CGRect(x: start.x - r, y: start.y - r, width: d, height: d))
-            context.fill(startDot, with: .color(.white))
+            context.fill(startDot, with: .color(Theme.onAccentFill))
             context.stroke(startDot, with: .color(Theme.route), lineWidth: max(1.5, d * 0.2))
             let end = project(points[points.count - 1].lat, points[points.count - 1].lon)
             let endDot = Path(ellipseIn: CGRect(x: end.x - r, y: end.y - r, width: d, height: d))
             context.fill(endDot, with: .color(Theme.route))
-            context.stroke(endDot, with: .color(.white), lineWidth: max(1.5, d * 0.18))
+            context.stroke(endDot, with: .color(Theme.onAccentFill), lineWidth: max(1.5, d * 0.18))
 
             // Проезды камер — цвет по честности проезда.
             for pass in passes {
@@ -209,7 +209,7 @@ struct TrackCanvas: View {
                 context.fill(Path(ellipseIn: CGRect(x: pt.x - 5, y: pt.y - 5, width: 10, height: 10)),
                              with: .color(color))
                 context.stroke(Path(ellipseIn: CGRect(x: pt.x - 5, y: pt.y - 5, width: 10, height: 10)),
-                               with: .color(.white.opacity(0.85)), lineWidth: 1.5)
+                               with: .color(Theme.onAccentFill.opacity(0.85)), lineWidth: 1.5)
             }
         }
     }

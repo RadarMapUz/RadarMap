@@ -434,7 +434,7 @@ nonisolated enum EngineMapStyle {
             "id": "stop-controls", "type": "symbol", "source": "near", "source-layer": "points",
             "minzoom": 17, "filter": ["==", ["get", "kind"], 7],
             "layout": ["icon-image": "radar-stop", "icon-allow-overlap": false,
-                       "icon-padding": 8, "icon-anchor": "bottom",
+                       "icon-padding": 8, "icon-anchor": "bottom", "icon-offset": [0, IconPaths.Plate.pad],
                        "icon-pitch-alignment": "viewport"],
         ])
         out.append([
@@ -784,7 +784,12 @@ nonisolated enum EngineMapStyle {
         // Флаг цели и точка долгого тапа — поверх камер, но под «я».
         out.append([
             "id": "marks", "type": "symbol", "source": "marks",
+            // Флаг цели — булавка набора: остриё на точке («anchor»: bottom).
             "layout": ["icon-image": ["get", "icon"], "icon-allow-overlap": true,
+                       "icon-anchor": ["coalesce", ["get", "anchor"], "center"],
+                       // Поле тени вокруг булавки — остриё ровно на точке.
+                       "icon-offset": ["case", ["==", ["get", "anchor"], "bottom"],
+                                       ["literal", [0, IconPaths.Plate.pad]], ["literal", [0, 0]]],
                        "icon-ignore-placement": true, "icon-pitch-alignment": "viewport"],
         ])
         // Пустой с 11.10: стрелка «я» — вид поверх карты (EngineMapView,

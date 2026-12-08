@@ -2,69 +2,103 @@
 //  EnginePlaceIcons.swift
 //  RadarMap
 //
-//  Значки мест на карте — те же символы, что в поиске и в «Куда» CarPlay
-//  (Venue.Kind.symbol), одной сетки 22 pt (план 4.7, 20.10). Раньше АЗС
-//  рисовалась значком «fuel_11» чужого спрайта выпуска, а парковка — буквой
-//  «P» на синем ореоле текста: на одной карте три разных языка значков.
+//  Значки мест и дороги на карте — один набор (tools/icons, стиль Б, этап 5
+//  плана 09.12) вместо трёх источников: значков «_11» спрайта выпуска, SF
+//  Symbols на плашках и STOP текстом поверх восьмиугольника. Рисует
+//  PlaceIconArt по IconPaths; встают в стиль под своими именами «radar-*» —
+//  спрайт выпуска, пришедший с сервера позже стиля, их не перебьёт.
 //
-//  Рисуются в приложении и встают в стиль под своими именами — как светофор
-//  (EngineMapView.trafficLightIcon): спрайт выпуска, пришедший с сервера
-//  позже стиля, их не перебьёт, и выпуск спрайта ради них не нужен.
+//  Картинки — только текущей темы: тема меняется перезагрузкой стиля, и на
+//  ней набор рисуется заново (≈ 45 значков, один раз на тему, не на фикс).
 //
 
 #if canImport(MapLibre)
+import MapLibre
+import os
 import UIKit
 
 enum EnginePlaceIcons {
     // nonisolated: имена читает сборка стиля (EngineModernStyle) вне main.
-    nonisolated static let fuel = "radar-place-fuel"
-    nonisolated static let parking = "radar-place-parking"
+    nonisolated static let fuel = PoiClassIcons.iconName("fuel")
+    nonisolated static let parking = PoiClassIcons.iconName("parking")
 
-    /// Сторона значка, pt. Слой масштабирует его по зуму (EngineModernStyle).
-    static let side: CGFloat = 22
+    /// Значки дороги и маршрута из набора — под прежними именами стиля
+    /// (слои и точки источников их уже называют).
+    static let roadIcons: [(name: String, icon: String)] = [
+        ("radar-stop", "stop"), ("radar-roadwork", "roadworks"), ("radar-closure", "closure"),
+        ("radar-flag", "route-flag"), ("radar-parked", "route-parked"),
+    ]
 
-    static var all: [(name: String, image: UIImage)] {
-        [(fuel, icon(symbol: Venue.Kind.fuel.symbol, fill: Theme.rgb(MapIconColors.graphite))),
-         (parking, icon(symbol: Venue.Kind.parking.symbol, fill: Theme.rgb(MapIconColors.accentFill)))]
-    }
+    /// Флаг цели — булавка: остриё на точке (слой marks берёт якорь из свойства).
+    static let flagAnchor = "bottom"
 
-    /// Сторона глифа места без плашки, pt — как у значков «_11» спрайта выпуска.
-    static let glyphSide: CGFloat = 17
-
-    /// Свои значки вместо значков спрайта по классу (PoiClassIcons): серый
-    /// глиф без плашки, как соседние места. Фотоаппарат и кинокамера Maki на
-    /// карте камер читались камерой: достопримечательность — звезда, кино — попкорн.
-    static var classGlyphs: [(name: String, image: UIImage)] {
-        [(PoiClassIcons.attraction, glyph(symbol: "star.fill")),
-         (PoiClassIcons.cinema, glyph(symbol: "popcorn.fill"))]
-    }
-
-    static func glyph(symbol: String) -> UIImage {
-        UIGraphicsImageRenderer(size: CGSize(width: glyphSide, height: glyphSide)).image { _ in
-            let configuration = UIImage.SymbolConfiguration(pointSize: 10, weight: .semibold)
-            guard let glyph = UIImage(systemName: symbol, withConfiguration: configuration)?
-                .withTintColor(Theme.rgb(MapIconColors.poiGlyph), renderingMode: .alwaysOriginal) else { return }
-            glyph.draw(at: CGPoint(x: (glyphSide - glyph.size.width) / 2, y: (glyphSide - glyph.size.height) / 2))
+    /// Значок набора для вида места поиска и «Куда» (EngineMapDetail);
+    /// у аэропорта своего значка нет — знак транспорта (вокзал), у «местности»
+    /// (на карту не идёт) — графит служб.
+    static func setIcon(_ kind: Venue.Kind) -> String {
+        switch kind {
+        case .fuel: return "fuel"
+        case .parking: return "parking"
+        case .carWash: return "car-wash"
+        case .carRepair: return "car-repair"
+        case .tyres: return "tyres"
+        case .charging: return "charging"
+        case .food: return "food"
+        case .pharmacy: return "pharmacy"
+        case .atm: return "atm"
+        case .supermarket: return "supermarket"
+        case .hotel: return "hotel"
+        case .cng: return "cng"
+        case .lpg: return "lpg"
+        case .metro: return "metro"
+        case .mall: return "mall"
+        case .market: return "bazaar"
+        case .hospital: return "hospital"
+        case .university: return "university"
+        case .government: return "government"
+        case .station, .airport: return "railway"
+        case .place: return "government"
         }
     }
 
-    /// Скруглённый квадрат цвета места с белой кромкой и белым символом: та
-    /// же графитовая гамма, что у светофора, — красный и цвета типов на этой
-    /// карте заняты камерами. Парковка — синяя, как дорожный знак.
-    static func icon(symbol: String, fill: UIColor) -> UIImage {
-        UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { _ in
-            let shell = UIBezierPath(roundedRect: CGRect(x: 0.75, y: 0.75, width: side - 1.5, height: side - 1.5),
-                                     cornerRadius: 5.5)
-            fill.setFill()
-            shell.fill()
-            UIColor.white.withAlphaComponent(0.9).setStroke()
-            shell.lineWidth = 1.2
-            shell.stroke()
-            let configuration = UIImage.SymbolConfiguration(pointSize: 11.5, weight: .semibold)
-            guard let glyph = UIImage(systemName: symbol, withConfiguration: configuration)?
-                .withTintColor(.white, renderingMode: .alwaysOriginal) else { return }
-            glyph.draw(at: CGPoint(x: (side - glyph.size.width) / 2, y: (side - glyph.size.height) / 2))
+    /// Все картинки набора для темы: значки мест, точки групп, дорога.
+    static func images(daylight: Bool) -> [(name: String, image: UIImage)] {
+        var out: [(name: String, image: UIImage)] = []
+        for icon in PoiClassIcons.icons {
+            guard let image = PlaceIconArt.icon(icon, daylight: daylight) else {
+                Log.app.error("значок места \(icon, privacy: .public) не нарисован: нет в наборе")
+                continue
+            }
+            out.append((PoiClassIcons.iconName(icon), image))
         }
+        for group in PoiClassIcons.Group.allCases {
+            out.append((PoiClassIcons.dotName(group), PlaceIconArt.dot(group, daylight: daylight)))
+        }
+        for item in roadIcons {
+            guard let image = PlaceIconArt.icon(item.icon, daylight: daylight) else {
+                Log.app.error("значок дороги \(item.icon, privacy: .public) не нарисован: нет в наборе")
+                continue
+            }
+            out.append((item.name, image))
+        }
+        return out
+    }
+
+    /// Имена, что регистрирует `images` (EngineCameraMarkersTests и проверки стиля).
+    static var imageNames: [String] { PoiClassIcons.imageNames + roadIcons.map(\.name) }
+
+    /// Набор одной темы на процесс: на смене темы заменяется, а не копится.
+    private static var cache: (daylight: Bool, images: [(name: String, image: UIImage)])?
+
+    static func install(in style: MLNStyle, daylight: Bool) {
+        let images: [(name: String, image: UIImage)]
+        if let cache, cache.daylight == daylight {
+            images = cache.images
+        } else {
+            images = Self.images(daylight: daylight)
+            cache = (daylight, images)
+        }
+        for item in images { style.setImage(item.image, forName: item.name) }
     }
 }
 #endif

@@ -2,8 +2,9 @@
 //  EnginePlaceIconsTests.swift
 //  RadarMapTests
 //
-//  АЗС и парковка на карте — значками приложения (план 4.7): слои стиля
-//  берут свои имена, буква «P» на ореоле уходит.
+//  Значки мест и дороги на карте — один набор стилем Б (этап 5 плана 09.12):
+//  АЗС и парковка берут свои имена (буква «P» на ореоле ушла), STOP, флаг,
+//  ремонт и перекрытие — из того же набора под прежними именами.
 //
 
 #if canImport(MapLibre)
@@ -30,16 +31,25 @@ final class EnginePlaceIconsTests: XCTestCase {
     }
 
     @MainActor
-    func testIconsAreDrawn() {
-        for place in EnginePlaceIcons.all {
-            XCTAssertEqual(place.image.size, CGSize(width: EnginePlaceIcons.side, height: EnginePlaceIcons.side),
-                           place.name)
+    func testSetIsDrawnForOneTheme() {
+        for daylight in [true, false] {
+            let images = EnginePlaceIcons.images(daylight: daylight)
+            XCTAssertEqual(images.map(\.name), EnginePlaceIcons.imageNames, "каждое имя нарисовано, без пропусков")
+            XCTAssertEqual(Set(images.map(\.name)).count, images.count, "имена не повторяются")
+            for item in images {
+                XCTAssertTrue(item.name.hasPrefix("radar-"), item.name)
+                XCTAssertGreaterThan(item.image.size.width, 0, item.name)
+            }
+            // Память: набор одной темы — порядка 0,5 МБ при @3x, не мегабайты.
+            let bytes = images.reduce(0) { sum, item in
+                sum + Int(item.image.size.width * item.image.scale * item.image.size.height * item.image.scale) * 4
+            }
+            XCTAssertLessThan(bytes, 2_000_000, "набор одной темы \(bytes) байт")
         }
-        // Свои значки мест вместо значков спрайта по классу — каждый нарисован.
-        XCTAssertEqual(Set(EnginePlaceIcons.classGlyphs.map(\.name)), Set(PoiClassIcons.own.values))
-        for place in EnginePlaceIcons.classGlyphs {
-            XCTAssertEqual(place.image.size, CGSize(width: EnginePlaceIcons.glyphSide, height: EnginePlaceIcons.glyphSide),
-                           place.name)
+        XCTAssertTrue(EnginePlaceIcons.imageNames.contains(EnginePlaceIcons.fuel))
+        XCTAssertTrue(EnginePlaceIcons.imageNames.contains(EnginePlaceIcons.parking))
+        for kind in Venue.Kind.allCases {
+            XCTAssertNotNil(IconPaths.icons[EnginePlaceIcons.setIcon(kind)], "\(kind)")
         }
     }
 

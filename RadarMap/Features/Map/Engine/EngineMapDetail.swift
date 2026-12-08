@@ -69,6 +69,12 @@ final class EngineMapDetail {
         if !installed { install(in: style) }
         if paintedDaylight != daylight {
             paintedDaylight = daylight
+            // Значки мест — набор стиля Б той же темы, что карта (EnginePlaceIcons).
+            for kind in Venue.Kind.allCases {
+                if let image = PlaceIconArt.icon(EnginePlaceIcons.setIcon(kind), daylight: daylight) {
+                    style.setImage(image, forName: Self.iconName(kind))
+                }
+            }
             let route = Theme.rgb(daylight ? RouteColors.body.day : RouteColors.body.night)
             if let halo = style.layer(withIdentifier: Self.haloLayer) as? MLNCircleStyleLayer {
                 halo.circleColor = NSExpression(forConstantValue: route)
@@ -106,13 +112,6 @@ final class EngineMapDetail {
 
     private func install(in style: MLNStyle) {
         installed = true
-        for kind in Venue.Kind.allCases where style.image(forName: Self.iconName(kind)) == nil {
-            // Парковка — синяя, как дорожный знак; остальное — графит, как у
-            // заправок слоя тайлов (EnginePlaceIcons): красный и цвета типов
-            // на этой карте заняты камерами.
-            let fill = Theme.rgb(kind == .parking ? MapIconColors.accentFill : MapIconColors.graphite)
-            style.setImage(EnginePlaceIcons.icon(symbol: kind.symbol, fill: fill), forName: Self.iconName(kind))
-        }
         let places = source(Self.sourceID, in: style)
         let target = source(Self.targetSourceID, in: style)
         // Над маршрутом, под камерами: первый из слоёв камер, что есть в стиле.

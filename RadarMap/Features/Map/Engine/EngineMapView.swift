@@ -939,7 +939,9 @@ struct EngineMapView: UIViewRepresentable {
                 style.setImage(Self.routeArrowIcon(rim: daylight ? RouteColors.casing.day : RouteColors.casing.night),
                                forName: EngineMapStyle.routeArrowImage(daylight: daylight))
             }
-            for place in EnginePlaceIcons.all { style.setImage(place.image, forName: place.name) }
+            for place in EnginePlaceIcons.all + EnginePlaceIcons.classGlyphs {
+                style.setImage(place.image, forName: place.name)
+            }
             // Шевроны пробок (33H): по уровню, теме и источнику — цвет от линии.
             let chevrons = [true, false].flatMap { daylight in
                 [false, true].flatMap { usual in
@@ -955,7 +957,7 @@ struct EngineMapView: UIViewRepresentable {
                          EngineModernStyle.trafficLightNightImage, EngineModernStyle.routeGuardImage, "radar-stop", "radar-flag",
                          "radar-pin", "radar-parked", "radar-closure", "radar-roadwork",
                          EngineMapStyle.routeArrowImage(daylight: true), EngineMapStyle.routeArrowImage(daylight: false)]
-                + EnginePlaceIcons.all.map(\.name)
+                + (EnginePlaceIcons.all + EnginePlaceIcons.classGlyphs).map(\.name)
                 + Self.cameraImageNames
             for name in names { Self.iconCache[name] = style.image(forName: name) }
         }

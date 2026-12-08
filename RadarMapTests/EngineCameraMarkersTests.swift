@@ -344,11 +344,32 @@ struct EngineCameraMarkersTests {
             #expect(((anchor?[1] as? [Any])?.last as? String) == "anchor", "\(name): якорь не из точки")
             let halo = try #require(layers.first { $0["id"] as? String == "camera-halo-pin" }, "\(name): нет ореола булавки")
             let translate = try #require((halo["paint"] as? [String: Any])?["circle-translate"] as? [Any])
-            #expect(translate.first as? String == "step", "\(name): ореол не следует за точкой на обзоре")
-            #expect(translate[3] as? Double == EngineMapStyle.cameraIconMinZoom)
-            let head = ((translate[4] as? [Any])?[1] as? [Any])?.last as? Double
+            #expect(translate.first as? String == "interpolate", "\(name): ореол не следует за точкой на обзоре")
+            // Ниже шва — без сдвига (точка), со шва — к голове булавки.
+            let seam = try #require(translate.firstIndex { ($0 as? Double) == EngineMapStyle.cameraIconMinZoom })
+            let head = ((translate[seam + 1] as? [Any])?[1] as? [Any])?.last as? Double
             #expect(head == -CameraMarkerLook.pinHeadLift(side: CameraMarkerLook.pinAlertSide))
+            let overview = ((translate[seam - 1] as? [Any])?[1] as? [Any])?.last as? Double
+            #expect(overview == 0)
         }
+    }
+
+    @Test("Места новой карты: фотоаппарат спрайта не рисуется — у достопримечательности свой значок")
+    @MainActor func attractionIsNotACamera() throws {
+        let registered = Set((EnginePlaceIcons.all + EnginePlaceIcons.classGlyphs).map(\.name))
+        var checked = 0
+        for (name, layers) in try drivingStyles() {
+            for layer in layers where MapDetailLayers.placeRows.contains(layer["id"] as? String ?? "") {
+                let image = (layer["layout"] as? [String: Any])?["icon-image"]
+                #expect(image as? String != PoiClassIcons.spriteToken, "\(name): \(layer["id"] ?? "")")
+                guard let match = image as? [Any], let at = match.firstIndex(where: { $0 as? String == "attraction" })
+                else { continue }
+                let own = match[at + 1] as? String ?? ""
+                #expect(registered.contains(own), "\(name): значка «\(own)» нет в стиле")
+                checked += 1
+            }
+        }
+        #expect(checked > 0, "в стилях с «Местами» нет слоёв мест")
     }
 
     @Test("Слои камер не гасятся ни на горячем телефоне, ни на ходу")

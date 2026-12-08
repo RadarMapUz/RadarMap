@@ -35,6 +35,12 @@ final class EnginePlaceIconsTests: XCTestCase {
             XCTAssertEqual(place.image.size, CGSize(width: EnginePlaceIcons.side, height: EnginePlaceIcons.side),
                            place.name)
         }
+        // Свои значки мест вместо значков спрайта по классу — каждый нарисован.
+        XCTAssertEqual(Set(EnginePlaceIcons.classGlyphs.map(\.name)), Set(PoiClassIcons.own.values))
+        for place in EnginePlaceIcons.classGlyphs {
+            XCTAssertEqual(place.image.size, CGSize(width: EnginePlaceIcons.glyphSide, height: EnginePlaceIcons.glyphSide),
+                           place.name)
+        }
     }
 }
 #endif

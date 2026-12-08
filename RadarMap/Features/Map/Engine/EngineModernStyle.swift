@@ -132,6 +132,8 @@ nonisolated enum EngineModernStyle {
         layers = layers.map { Self.ownTrafficLight($0, daylight: daylight) }
         // АЗС и парковка — значками приложения (EnginePlaceIcons, план 4.7).
         layers = layers.map(Self.ownPlaceIcons)
+        // Фотоаппарат «attraction_11» спрайта путали с камерой — своя звезда.
+        layers = layers.map(PoiClassIcons.withOwnIcons)
 
         if seed != nil { layers = withSeed(layers, daylight: daylight) }
 

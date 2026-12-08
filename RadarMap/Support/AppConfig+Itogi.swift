@@ -71,6 +71,9 @@ extension AppConfig {
     nonisolated static let roadMemoryDays = 60
     /// Сколько дней показывать новость о камере.
     nonisolated static let cameraNewsShowDays = 30
+    /// Сколько дней новая камера на своей дороге подписана на карте «новая»
+    /// (решение владельца 08.12) — независимо от «Понятно» в «Итогах».
+    nonisolated static let cameraNewsMapDays = 14
     /// Больше новых id за раз — это пересборка базы, а не новые камеры:
     /// сказать «у вас 900 новых камер» было бы неправдой.
     nonisolated static let cameraNewsMaxBatch = 150

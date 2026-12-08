@@ -508,6 +508,10 @@ final class AppSettings {
         set { store.set(newValue, forKey: Keys.muteEndsWithTrip) }
     }
 
+    /// Звук выключен «до конца поездки» (окно камеры, круг звука) и вернётся
+    /// сам — плашка «Вернуть» на карте и строка в настройках звука.
+    var isMutedUntilTripEnd: Bool { isMuted && muteEndsWithTrip }
+
     /// Поездка началась или кончилась: вернуть звук, выключенный «до конца
     /// поездки». true — звук вернули.
     @discardableResult

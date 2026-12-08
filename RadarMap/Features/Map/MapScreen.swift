@@ -271,6 +271,18 @@ struct MapScreen: View {
                        mapCenter: map.focus)
         }
         .sheet(isPresented: $showsWhatsNew) { WhatsNewSheet() }
+        // «Новые камеры на ваших дорогах» с плашки над картой — тот же экран,
+        // что строка в «Итогах» (CameraNewsPage).
+        .sheet(isPresented: $map.showCameraNews) {
+            NavigationStack {
+                CameraNewsPage(items: env.roadMemory.news)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Готово") { map.showCameraNews = false }
+                        }
+                    }
+            }
+        }
         .confirmationDialog(Text(String(format: String(localized: "В маршруте уже есть заезд «%@»"),
                                         stopToConfirm?.replacing ?? "")),
                             isPresented: Binding(get: { stopToConfirm != nil },
@@ -354,7 +366,6 @@ struct MapScreen: View {
                 buildRoute(to: coord, name: name)
             })
         }
-        .overlay { loadErrorOverlay }
         // Окно камеры читает дистанцию каждый тик — в фоне его не держим
         // (то же правило, что у слоёв выше).
         .overlay { if scenePhase != .background { approachOverlay } }
@@ -515,7 +526,8 @@ struct MapScreen: View {
 /// Однострочная подсказка-капсула под HUD (см. OneTimeHints).
 struct HintChip: View {
     let text: String
-    var tint: Color = Theme.accent
+    /// Справка — текстом интерфейса: синий только у нажимаемого.
+    var tint: Color = Theme.textPrimary
 
     var body: some View {
         Text(text)

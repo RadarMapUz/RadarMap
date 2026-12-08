@@ -70,4 +70,27 @@ final class ApproachAlertLayoutTests: XCTestCase {
             }
         }
     }
+
+    // MARK: - Скелет окна (каркас 6а–6в)
+
+    /// Расстояние — общей функцией: «240 м», «1,2 км» — число и единица отдельно.
+    func testDistanceSplitsIntoNumberAndUnit() {
+        let near = ApproachAlertView.parts(of: 240)
+        XCTAssertEqual(near.number, "240")
+        XCTAssertFalse(near.unit.isEmpty)
+        let far = ApproachAlertView.parts(of: 1_234)
+        XCTAssertTrue(far.number.hasPrefix("1"), far.number)
+        XCTAssertNotEqual(far.unit, near.unit, "дальше километра — километры, а не «1234 м»")
+    }
+
+    /// Восемь делений: на краю радиуса горит одно (окно уже на экране),
+    /// у камеры — все; ближе — больше.
+    func testSegmentsFillTowardsTheCamera() {
+        XCTAssertEqual(ApproachAlertView.litSegments(distance: 500, radius: 500, count: 8), 1)
+        XCTAssertEqual(ApproachAlertView.litSegments(distance: 0, radius: 500, count: 8), 8)
+        XCTAssertEqual(ApproachAlertView.litSegments(distance: 900, radius: 500, count: 8), 1)
+        let far = ApproachAlertView.litSegments(distance: 400, radius: 500, count: 8)
+        let near = ApproachAlertView.litSegments(distance: 100, radius: 500, count: 8)
+        XCTAssertLessThan(far, near)
+    }
 }

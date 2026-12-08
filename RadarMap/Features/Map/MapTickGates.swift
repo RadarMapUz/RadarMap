@@ -34,16 +34,35 @@ struct OverspeedVignetteGate: View {
     }
 }
 
-/// Полноэкранное предупреждение о камере (со своим «закрыть до следующей»).
+/// Предупреждение о камере (со своим «Скрыть до следующей»).
+///
+/// Одно условие, два места: весь экран и верхняя карточка — оверлеем экрана,
+/// нижняя карточка навигации — в нижней стопке над панелью поездки (каркас
+/// 6б: «Радар!» и «Стоп» остаются под ней). Каждое место рисует только свою
+/// раскладку — окно никогда не встаёт дважды.
 struct ApproachOverlayGate: View {
+    enum Placement { case overlay, bottomStack }
+
     @Environment(AppEnvironment.self) private var env
     @Binding var dismissedID: Int?
+    var placement: Placement = .overlay
     var onCardEdge: (CGFloat?) -> Void = { _ in }
     var onTopCardEdge: (CGFloat?) -> Void = { _ in }
 
+    static func shows(_ layout: ApproachAlertView.Layout, in placement: Placement) -> Bool {
+        (layout == .bottomCard) == (placement == .bottomStack)
+    }
+
     var body: some View {
+        // То же правило, что у баннера манёвра (ManeuverBannerGate): карточка
+        // снизу — ровно когда манёвр на экране; при выборе маршрута — сверху,
+        // над «Поехали» (28.K).
+        let layout = ApproachAlertView.Layout.current(isTripActive: env.location.isTripActive,
+                                                      hasRoute: env.route.isActive,
+                                                      isBuildingRoute: env.route.isBuilding)
         ZStack {
-            if env.location.isApproachingCamera,
+            if Self.shows(layout, in: placement),
+               env.location.isApproachingCamera,
                let camera = env.location.nearestCamera,
                let distance = env.location.distanceToNearest,
                dismissedID != camera.id {
@@ -53,24 +72,17 @@ struct ApproachOverlayGate: View {
                     speedKmh: env.location.speedKmh,
                     relativeBearing: env.location.relativeBearingToNearest,
                     // Радиус — ЭФФЕКТИВНЫЙ, а не базовый из настроек. С базовым
-                    // кольцо приближения показывало ноль, пока водитель не
-                    // въедет в 400 м, хотя предупреждение уже прозвучало на
-                    // 794 (130 км/ч). Одиннадцать секунд экран говорил «ещё
-                    // далеко» про камеру, о которой уже сказал голос.
+                    // деления показывали ноль, пока водитель не въедет в 400 м,
+                    // хотя предупреждение уже прозвучало на 794 (130 км/ч).
                     alertRadius: env.location.effectiveAlertRadius,
-                    // То же правило, что у баннера манёвра (ManeuverBannerGate):
-                    // карточка снизу — ровно когда манёвр на экране; при
-                    // выборе маршрута — сверху, над «Поехали» (28.K).
-                    layout: .current(isTripActive: env.location.isTripActive,
-                                     hasRoute: env.route.isActive,
-                                     isBuildingRoute: env.route.isBuilding),
+                    layout: layout,
                     onCardEdge: onCardEdge,
                     onTopCardEdge: onTopCardEdge,
                     onDismiss: { dismissedID = camera.id }
                 )
-                // Экран тревоги тёмный при любой теме: на полностью затемнённой
-                // карте крупная цифра и цвет типа читаются за долю секунды, а
-                // белая простыня посреди дня ослепляла бы.
+                // Экран тревоги тёмный при любой теме: на затемнённой карте
+                // крупная цифра читается за долю секунды, а белая простыня
+                // посреди дня ослепляла бы.
                 .environment(\.colorScheme, .dark)
             }
         }

@@ -21,6 +21,26 @@ final class RoadMemoryService {
 
     /// Новые камеры на своих дорогах, ещё не убранные человеком.
     private(set) var news: [CameraNews.Item] = Storage.decoded([CameraNews.Item].self, for: .cameraNews) ?? []
+    /// Те же новости для подписи «новая» на карте: живут 14 дней и не
+    /// исчезают от «Понятно» в «Итогах» (решение владельца 08.12). До 08.12
+    /// своего списка не было — тогда берём нынешние новости.
+    @ObservationIgnored private var mapNews: [CameraNews.Item] =
+        Storage.decoded([CameraNews.Item].self, for: .cameraNewsMap)
+            ?? Storage.decoded([CameraNews.Item].self, for: .cameraNews) ?? []
+    /// Камеры с подписью «новая» на карте (EngineMapView.newCameraIDs).
+    private(set) var newOnMapIDs: Set<Int> = []
+    /// До какой новости коснулись плашки над картой; nil — ещё ни разу.
+    private(set) var plaqueSeenUpTo: Date? = Storage.date(.cameraNewsPlaqueSeen)
+
+    /// Новости для плашки «Новые камеры на ваших дорогах: N».
+    var plaqueItems: [CameraNews.Item] { CameraNews.plaque(news, seenUpTo: plaqueSeenUpTo) }
+
+    /// Ключ пачки для очереди плашек; nil — показывать нечего.
+    var plaqueKey: String? {
+        let items = plaqueItems
+        guard let newest = items.map(\.found).max() else { return nil }
+        return "\(items.count)-\(Int(newest.timeIntervalSince1970))"
+    }
 
     @ObservationIgnored private var roads = RoadCells()
     @ObservationIgnored private var isLoaded = false
@@ -35,6 +55,7 @@ final class RoadMemoryService {
     }
 
     init() {
+        newOnMapIDs = CameraNews.mapLabeled(mapNews, now: Date())
         Task { await load() }
     }
 
@@ -86,15 +107,29 @@ final class RoadMemoryService {
             if !update.found.isEmpty {
                 news = (news + update.found).sorted { $0.found > $1.found }
                 Storage.encode(news, for: .cameraNews)
+                mapNews = (mapNews + update.found).sorted { $0.found > $1.found }
                 Log.cameras.notice("новые камеры на своих дорогах: \(update.found.count, privacy: .public)")
             }
         }
         // Камеры, снятые с базы, и старые новости — долой.
-        let visible = CameraNews.visible(news, existing: Set(points.map(\.id)), now: now)
+        let existing = Set(points.map(\.id))
+        let visible = CameraNews.visible(news, existing: existing, now: now)
         if visible != news {
             news = visible
             Storage.encode(news, for: .cameraNews)
         }
+        mapNews = CameraNews.visible(mapNews, existing: existing, now: now, days: AppConfig.cameraNewsMapDays)
+        Storage.encode(mapNews, for: .cameraNewsMap)
+        let labeled = CameraNews.mapLabeled(mapNews, now: now)
+        if labeled != newOnMapIDs { newOnMapIDs = labeled }
+    }
+
+    /// Плашку над картой коснулись («Показать» или «Не сейчас»): до новой
+    /// пачки она не встанет. Строка в «Итогах» и подписи на карте остаются.
+    func markPlaqueSeen() {
+        let upTo = news.map(\.found).max() ?? Date()
+        plaqueSeenUpTo = upTo
+        Storage.set(upTo, for: .cameraNewsPlaqueSeen)
     }
 
     /// «Понятно» на карточке.
@@ -107,7 +142,10 @@ final class RoadMemoryService {
     func eraseRoads() {
         roads = RoadCells()
         news = []
+        mapNews = []
+        newOnMapIDs = []
         Storage.remove(.cameraNews)
+        Storage.remove(.cameraNewsMap)
         // Той же очередью, что и запись: стирание не обгонит отложенную запись.
         JSONFile.removeOrdered(at: Self.fileURL, log: Log.trips)
     }
@@ -116,6 +154,8 @@ final class RoadMemoryService {
     /// Снимки «Итогов» (`-itogiDemo`): новость без обновления базы.
     func seedDemo(ids: [Int]) {
         news = ids.map { CameraNews.Item(id: $0, found: Date().addingTimeInterval(-3600)) }
+        mapNews = news
+        newOnMapIDs = Set(ids)
     }
     #endif
 

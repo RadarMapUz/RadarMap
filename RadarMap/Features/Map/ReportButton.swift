@@ -2,7 +2,9 @@
 //  ReportButton.swift
 //  RadarMap
 //
-//  Кнопка «Отметить» — то, чем водитель отвечает приложению.
+//  Кнопка «Радар!» — то, чем водитель отвечает приложению. Имя и значок
+//  (треугольник) одни на телефоне, в машине, на часах, в Live Activity и
+//  Пункте управления (решение владельца 08.12); тип уточняет плитка.
 //
 //  Вариант B (выбор владельца 02.11, docs/team/specs/tripod-report.md):
 //  касание ничего не отправляет, а запоминает точку и открывает над панелью
@@ -45,7 +47,7 @@ struct ReportButton: View {
             .disabled(draft.isInFlight)
             .motionAnimation(Motion.quick, value: draft.choosing != nil)
             .motionAnimation(.easeOut(duration: 0.25), value: refusedFlash)
-            .accessibilityLabel(Text("Отметить"))
+            .accessibilityLabel(Text("Радар!"))
             .accessibilityHint(Text("Открывает выбор: тренога, пост ДПС или ДТП. Без выбора через 3 секунды — тренога"))
             // VoiceOver пальцем по плиткам не ведёт: для него типы — действия.
             .accessibilityActions {
@@ -88,19 +90,13 @@ struct ReportButton: View {
             // Отказ — событие: крестик вздрагивает один раз.
             Image(systemName: "xmark").font(.dense(19, .bold))
                 .symbolEffect(.wiggle, options: .nonRepeating, isActive: !Motion.isReduced)
-        } else if draft.choosing != nil {
-            // Выбор открыт: второе касание — тренога сразу; кнопка это и говорит.
-            CameraGlyphView(glyph: CameraType.tripod.glyph, ink: Theme.onAction, side: 20)
-            Text(ReportKind.tripod.reportTitleKey)
-                .font(.dense(12, .heavy))
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
         } else {
+            // Подпись не меняется и на время выбора (7б): две «Тренога» рядом —
+            // плитка и сменившая слово жёлтая — спрашивали, какая настоящая.
+            // Второе касание — тренога сразу; это сказано строкой под плитками.
             Image(systemName: Icon.reportRadar)
                 .font(.dense(19, .bold))
-            // Слово всегда: жёлтый квадрат с волнами без слова не читается
-            // кнопкой «отметить» (владелец назвал волны «AirPlay», 21.10).
-            Text("Отметить")
+            Text("Радар!")
                 .font(.dense(12, .heavy))
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)

@@ -30,6 +30,9 @@ nonisolated enum RoadPromptPolicy {
 
     /// Вид вопроса — по возрастанию важности.
     enum Kind: Int, Comparable, CaseIterable, Sendable, CustomStringConvertible {
+        /// «Новые камеры на ваших дорогах: N» — только без поездки и
+        /// маршрута, ниже всех: справка, а не вопрос (решение владельца 08.12).
+        case newCameras
         /// «Карта по пути без интернета» — стоя, ждёт ответа сколько угодно.
         case corridor
         /// «Опаздываю — предупредить?» — стоя, раз за поездку.
@@ -40,7 +43,10 @@ nonisolated enum RoadPromptPolicy {
         case passQuestion
         /// Объезд пробки — решение про маршрут.
         case detour
-        /// Ответ на своё касание «Отметить»: выбор типа, затем «Отменить».
+        /// «Без звука до конца поездки · Вернуть» — ответ на касание круга
+        /// звука: старше чужих вопросов (своё касание), младше «Радар!».
+        case muteNotice
+        /// Ответ на своё касание «Радар!»: выбор типа, затем «Отменить».
         /// Перебивает его только камера: пропавший выбор читался бы как
         /// «касание не сработало».
         case ownTouch
@@ -49,11 +55,13 @@ nonisolated enum RoadPromptPolicy {
 
         var description: String {
             switch self {
+            case .newCameras:   return "новые камеры"
             case .corridor:     return "карта по пути"
             case .late:         return "опаздываю"
             case .roadWeather:  return "погода на перевале"
             case .passQuestion: return "вопрос о проезде"
             case .detour:       return "объезд"
+            case .muteNotice:   return "без звука"
             case .ownTouch:     return "своё касание"
             }
         }
@@ -62,9 +70,9 @@ nonisolated enum RoadPromptPolicy {
         var comeback: Comeback {
             switch self {
             case .ownTouch:                          return .ownWindow
-            case .detour, .passQuestion, .roadWeather: return .ifTimeLeft
+            case .muteNotice, .detour, .passQuestion, .roadWeather: return .ifTimeLeft
             case .late:                              return .nextStop
-            case .corridor:                          return .always
+            case .corridor, .newCameras:             return .always
             }
         }
     }
@@ -115,13 +123,19 @@ nonisolated enum RoadPromptPolicy {
     /// - `covered`: экран занят камерой (или своим действием водителя —
     ///   точкой на карте, прицелом камеры): никого не показываем, отсчёт стоит.
     /// - `standing`: машина стоит — для «опаздываю», вытесненного на ходу.
+    /// - `floor`: нижний слот занят старшей карточкой вне очереди (прибытие,
+    ///   итог поездки, «Похоже, вы едете» — MapBottomSlot): вопросы младше
+    ///   `floor` ждут, их отсчёт стоит, как под камерой.
     static func decide(_ candidates: [Candidate], covered: Bool, standing: Bool,
+                       floor: Kind? = nil,
                        minReturn: TimeInterval = AppConfig.roadPromptMinReturnSeconds) -> Outcome {
         var outcome = Outcome()
         var eligible: [Candidate] = []
         for candidate in candidates {
             switch verdict(candidate, standing: standing, minReturn: minReturn) {
-            case .show:   eligible.append(candidate)
+            case .show:
+                if let floor, candidate.kind < floor { continue }
+                eligible.append(candidate)
             case .wait:   break
             case .expire: outcome.expired.append(candidate.id)
             }

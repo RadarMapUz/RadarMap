@@ -50,13 +50,9 @@ struct MapPointBar: View {
                     action("Маршрут сюда", "arrow.triangle.turn.up.right.circle.fill",
                            tint: Theme.accent, action: onRoute)
                 }
-                // Отметка водителей — янтарный ромб с глифом радара, как на
-                // карте (93); подпись — обычным текстом.
-                action("Радар здесь", "dot.radiowaves.left.and.right",
-                       tint: Theme.textPrimary, chip: CameraType.mobileRadar.tint,
-                       glyph: CameraType.mobileRadar.glyphTint, action: onRadar)
+                // «Радар!» — то же имя и значок, что у кнопки поездки (08.12).
+                action("Радар!", Icon.reportRadar, tint: Theme.textPrimary, action: onRadar)
                     .disabled(radarNote != nil)
-                    .opacity(radarNote == nil ? 1 : 0.55)
                 action("Своя камера", "plus.viewfinder",
                        tint: Theme.textPrimary, action: onOwnCamera)
             }
@@ -115,7 +111,7 @@ struct ReportPickerBar: View {
     var body: some View {
         VStack(spacing: 10) {
             HStack {
-                Label("Что впереди?", systemImage: "eye.fill")
+                Label("Что отметить здесь?", systemImage: Icon.reportRadar)
                     .font(.dense(15, .semibold))
                     .foregroundStyle(Theme.textPrimary)
                 Spacer()

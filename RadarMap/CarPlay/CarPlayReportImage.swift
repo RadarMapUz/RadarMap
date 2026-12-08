@@ -27,7 +27,7 @@ nonisolated enum CarPlayReportImage {
 
     /// Отрисовать диск диаметром `diameter` pt в масштабе экрана машины.
     static func render(title: String,
-                       symbol: String = CameraType.tripod.symbolName,
+                       symbol: String = Icon.reportRadar,
                        diameter: CGFloat = AppConfig.carPlayReportButtonPoints,
                        scale: CGFloat,
                        focused: Bool = false) -> UIImage {

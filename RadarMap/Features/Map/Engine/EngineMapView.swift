@@ -76,6 +76,9 @@ struct EngineMapView: UIViewRepresentable {
     var familiarCameraIDs: Set<Int> = []
     /// Свои свежие отметки водителя — без «?» (CameraMarkerLook.isGhost).
     var ownReportIDs: Set<Int> = []
+    /// Новые камеры на своих дорогах — подпись «новая» под значком 14 дней
+    /// (RoadMemoryService.newOnMapIDs, решение владельца 08.12). Только телефон.
+    var newCameraIDs: Set<Int> = []
     /// Подпись «400 м» у значка алерт-камеры — только в машине
     /// (CarPlayCameraCue); на телефоне nil, там расстояние в своём HUD.
     var cameraLabel: CarPlayCameraCue.Label?
@@ -360,6 +363,7 @@ struct EngineMapView: UIViewRepresentable {
         private var lastCameraPoints: [Int: CameraOnLine.Point] = [:]
         private var lastFamiliarIDs: Set<Int> = []
         private var lastOwnReportIDs: Set<Int> = []
+        private var lastNewIDs: Set<Int> = []
         /// Тема, в которой собраны точки камер (графит спокойных — свой днём и ночью).
         private var camerasDaylight: Bool?
         /// Линия маршрута и срез пройденного под значком (27.A).
@@ -2149,7 +2153,7 @@ struct EngineMapView: UIViewRepresentable {
             }
             guard cachedCameras != lastCameras || model.alertCameraID != lastAlertID || cachedLimits != lastLimits
                     || model.pathCameraIDs != lastPathIDs || model.familiarCameraIDs != lastFamiliarIDs
-                    || model.ownReportIDs != lastOwnReportIDs
+                    || model.ownReportIDs != lastOwnReportIDs || model.newCameraIDs != lastNewIDs
                     || model.cameraPoints != lastCameraPoints
                     || model.daylight != camerasDaylight else { return }
             lastCameras = cachedCameras
@@ -2159,6 +2163,7 @@ struct EngineMapView: UIViewRepresentable {
             lastCameraPoints = model.cameraPoints
             lastFamiliarIDs = model.familiarCameraIDs
             lastOwnReportIDs = model.ownReportIDs
+            lastNewIDs = model.newCameraIDs
             camerasDaylight = model.daylight
             let points = cachedCameras.map { camera in
                 let point = MLNPointFeature()
@@ -2168,6 +2173,7 @@ struct EngineMapView: UIViewRepresentable {
                                                          path: model.pathCameraIDs,
                                                          familiar: model.familiarCameraIDs,
                                                          own: model.ownReportIDs,
+                                                         new: model.newCameraIDs,
                                                          daylight: model.daylight,
                                                          limit: cachedLimits[camera.id],
                                                          markers: model.carScale?.markers ?? 1)
@@ -2443,7 +2449,7 @@ struct EngineMapView: UIViewRepresentable {
         ///   в `iconScale` — множитель этого облика с нижним пределом (CameraMarkerLook.iconScale),
         ///   его читают `icon-size` значка и пометки (EngineCarScale).
         static func cameraAttributes(_ camera: Camera, alert: Int?, path: Set<Int>, familiar: Set<Int>,
-                                     own: Set<Int> = [], daylight: Bool, limit: Int?,
+                                     own: Set<Int> = [], new: Set<Int> = [], daylight: Bool, limit: Int?,
                                      markers: Double = 1) -> [String: Any] {
             let tier = CameraMarkerLook.tier(id: camera.id, alert: alert, path: path)
             let glyph = camera.kind.glyph
@@ -2464,7 +2470,10 @@ struct EngineMapView: UIViewRepresentable {
                     "place": CameraMarkerLook.badgePlace(figure, tier: tier),
                     "iconScale": CameraMarkerLook.iconScale(figure, tier: tier, markers: markers),
                     "limit": limit.map(String.init) ?? "",
-                    "fresh": camera.mobileFresh.map(TripodFreshness.mapLabel) ?? "",
+                    // Подпись под значком (слой camera-fresh): возраст отметки
+                    // водителей, а у новой камеры своей дороги — «новая».
+                    "fresh": camera.mobileFresh.map(TripodFreshness.mapLabel)
+                        ?? (new.contains(camera.id) ? String(localized: "новая") : ""),
                     "unconfirmed": ghost]
             // Машина: вблизи спокойная — диск с глифом (EngineCarScale), кант обзорной точки — по теме.
             if markers < 1 {

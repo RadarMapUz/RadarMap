@@ -92,6 +92,8 @@ enum Storage {
         case cloudSettingsPushed    // настройки, уже отправленные в iCloud (CloudSettingsSync, JSON) — с чем сверять свои
         case cameraKnownIDs         // id камер базы, уже виденные телефоном (CameraNews, JSON, 31E)
         case cameraNews             // новые камеры на своих дорогах: id и когда нашли (JSON, 31E)
+        case cameraNewsMap          // те же новости для подписи «новая» на карте, 14 дней, без «Понятно» (JSON, 08.12)
+        case cameraNewsPlaqueSeen   // плашку «Новые камеры на ваших дорогах» коснулись: до какой новости (Date)
         case personalPaceSamples    // личный темп: проезды по маршруту за 30 дней (PersonalPace.Sample, JSON, 33E)
         case carLogMigrated1        // «Машина и расходы» решено однократно по записям на телефоне (CarLog, план 78)
         case weatherTodayDismissed  // «Понятно» на карточке погоды: день и вид явления (WeatherToday.dismissKey)

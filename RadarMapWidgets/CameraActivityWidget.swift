@@ -450,7 +450,7 @@ private struct ActivityButtons: View {
         switch state.reportFlash {
         case true?: return "checkmark"
         case false?: return "xmark"
-        case nil: return "dot.radiowaves.left.and.right"
+        case nil: return "exclamationmark.triangle.fill"
         }
     }
 

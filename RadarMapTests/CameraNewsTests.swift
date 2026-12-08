@@ -71,4 +71,25 @@ final class CameraNewsTests: XCTestCase {
         let shown = CameraNews.visible(items, existing: [1, 2], now: now)
         XCTAssertEqual(shown.map(\.id), [1], "старая новость, снятая камера или дубль остались на экране")
     }
+
+    /// Подпись «новая» на карте — 14 дней с находки (решение владельца 08.12).
+    func testMapLabelLastsTwoWeeks() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let day: TimeInterval = 86_400
+        let items = [CameraNews.Item(id: 1, found: now.addingTimeInterval(-13 * day)),
+                     CameraNews.Item(id: 2, found: now.addingTimeInterval(-15 * day)),
+                     CameraNews.Item(id: 3, found: now)]
+        XCTAssertEqual(CameraNews.mapLabeled(items, now: now, days: 14), [1, 3])
+    }
+
+    /// Плашка над картой: до первого касания — все новости, после — только
+    /// пришедшие позже; новая пачка — плашка снова.
+    func testPlaqueShowsOnlyNewsAfterTheLastTouch() {
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        let old = CameraNews.Item(id: 1, found: t0)
+        let fresh = CameraNews.Item(id: 2, found: t0.addingTimeInterval(3600))
+        XCTAssertEqual(CameraNews.plaque([old], seenUpTo: nil).map(\.id), [1])
+        XCTAssertEqual(CameraNews.plaque([old], seenUpTo: t0), [])
+        XCTAssertEqual(CameraNews.plaque([fresh, old], seenUpTo: t0).map(\.id), [2])
+    }
 }

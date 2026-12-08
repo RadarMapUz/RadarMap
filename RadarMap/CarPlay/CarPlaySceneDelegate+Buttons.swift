@@ -304,7 +304,7 @@ extension CarPlaySceneDelegate {
         }
     }
 
-    /// «Отметить» (вариант B, 02.11) — единственная на экране машины: крупная
+    /// «Радар!» (вариант B, 02.11; имя — решение владельца 08.12) — единственная на экране машины: крупная
     /// круглая цель у края, куда рука идёт вслепую (25.H3). Касание запоминает
     /// точку и ставит баннер выбора — тренога сама через 3 с, пост и ДТП
     /// кнопкой, крестик — ничего (`beginReport`). Картинка — жёлтый диск
@@ -313,10 +313,11 @@ extension CarPlaySceneDelegate {
     /// (владелец 21.10).
     var reportMapButton: CPMapButton {
         let button = CPMapButton { [weak self] _ in self?.beginReport(source: .carMap) }
-        let title = String(localized: "Отметить")
+        let title = String(localized: "Радар!")
         let scale = interfaceController?.carTraitCollection.displayScale ?? 2
-        button.image = CarPlayReportImage.render(title: title, scale: scale)
-        button.focusedImage = CarPlayReportImage.render(title: title, scale: scale, focused: true)
+        button.image = CarPlayReportImage.render(title: title, symbol: Icon.reportRadar, scale: scale)
+        button.focusedImage = CarPlayReportImage.render(title: title, symbol: Icon.reportRadar, scale: scale,
+                                                        focused: true)
         return button
     }
 

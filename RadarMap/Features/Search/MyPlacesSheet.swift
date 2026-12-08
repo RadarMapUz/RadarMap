@@ -11,8 +11,9 @@
 //  «Поиске» и страницей в Настройках, и задать их можно было только адресом
 //  из поиска — «там выбор по карте нет».
 //
-//  Здесь: заданное место — тап строит маршрут; незаданное — «Задать» двумя
-//  путями (найти адрес или показать на карте); ниже — недавние цели.
+//  Здесь, как в поиске: плитка или строка показывает место на карте, стрелка
+//  строит маршрут; незаданное место — выбор адреса (A4); ниже — Избранное и
+//  недавние цели.
 //
 
 import CoreLocation
@@ -22,29 +23,39 @@ struct MyPlacesSheet: View {
     @Environment(AppEnvironment.self) private var env
     @Environment(\.dismiss) private var dismiss
     /// Маршрут — тот же путь, что у поиска (MapScreen.buildRoute). nil — нет
-    /// геопозиции, строить не от чего: тогда место показывается на карте.
+    /// геопозиции, строить не от чего: стрелок нет, строка показывает точку.
     var onRoute: ((CLLocationCoordinate2D, String) -> Void)?
     /// Показать точку на карте (с её панелью «Маршрут сюда» / «Радар здесь»).
     var onShow: ((CLLocationCoordinate2D, String) -> Void)?
 
     @State private var searchSlot: PlaceSlot?
     @State private var pickSlot: PlaceSlot?
-    /// «Избранное»: поиск адреса для нового места и имя перед сохранением.
+    /// «Избранное»: поиск точки для нового места и имя перед сохранением.
     @State private var searchingFavorite = false
     @State private var pendingFavorite: SavedPlace?
     @State private var favoriteName = ""
     /// Выбранное в поиске — имя спросим, когда лист поиска закроется.
     @State private var pickedFavorite: SavedPlace?
+    @State private var undo: PlaceUndo?
+    /// Положение на момент открытия — подпись расстояния «Дача · 32 км».
+    @State private var here: CLLocationCoordinate2D?
 
     var body: some View {
         NavigationStack {
             List {
                 Section {
-                    ForEach(PlaceSlot.allCases) { slot in
-                        slotRow(slot)
+                    HStack(alignment: .top, spacing: 8) {
+                        ForEach(PlaceSlot.allCases) { slot in
+                            PlaceSlotCard(slot: slot,
+                                          onShow: { show($0, $1) },
+                                          onRoute: onRoute.map { route in { route($0, $1); dismiss() } },
+                                          onChange: { searchSlot = $0 },
+                                          undo: $undo)
+                        }
                     }
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
                 }
-                .listRowBackground(Theme.surface)
                 favoritesSection
                 recentsSection
             }
@@ -58,11 +69,13 @@ struct MyPlacesSheet: View {
                     Button("Готово") { dismiss() }
                 }
             }
+            .placeUndoToast($undo)
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .onAppear {
             env.usage.noteScreen("places")
+            here = env.location.currentCoordinate
             #if DEBUG
             // Снимки экрана: сразу открыть выбор Дома на карте.
             if ProcessInfo.processInfo.arguments.contains("-pickHome") {
@@ -71,150 +84,55 @@ struct MyPlacesSheet: View {
             #endif
         }
         .sheet(item: $searchSlot) { slot in
-            SearchView(initialAssign: slot)
+            SearchView(initialAssign: slot, onAssigned: { slot, previous, saved in
+                undo = .saved(slot, previous: previous, now: saved, settings: env.settings)
+            })
         }
         .sheet(isPresented: $searchingFavorite, onDismiss: {
             // После закрытия, а не по таймеру: алерт поверх уходящего листа
             // не показывается, и выбор пропадал на медленной анимации.
             if let picked = pickedFavorite {
                 pickedFavorite = nil
-                favoriteName = picked.title
+                favoriteName = ""
                 pendingFavorite = picked
             }
         }) {
             SearchView(onSelect: { coordinate, title in
                 pickedFavorite = SavedPlace(title: title, lat: coordinate.latitude,
                                             lon: coordinate.longitude)
-            }, showsPlaces: false)
+            }, favoritePick: true)
         }
-        .alert("Название места", isPresented: Binding(get: { pendingFavorite != nil },
-                                                      set: { if !$0 { pendingFavorite = nil } })) {
-            TextField("Например, Дача", text: $favoriteName)
-            Button("Сохранить") {
-                if var place = pendingFavorite {
-                    let name = favoriteName.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !name.isEmpty { place.title = name }
-                    env.settings.addFavorite(place)
-                }
-                pendingFavorite = nil
-            }
+        // Поле пустое, адрес — в сообщении и в плейсхолдере: выделить текст
+        // в поле системного алерта нельзя, а «Дача» пишется без стирания.
+        .alert("Как назвать?", isPresented: Binding(get: { pendingFavorite != nil },
+                                                    set: { if !$0 { pendingFavorite = nil } }),
+               presenting: pendingFavorite) { place in
+            TextField(PlaceName.shown(place.title), text: $favoriteName)
+            Button("Сохранить") { saveFavorite(place) }
             Button("Отмена", role: .cancel) { pendingFavorite = nil }
+        } message: { place in
+            Text(verbatim: PlaceName.shown(place.title) + "\n" + String(localized: "Пусто — сохраним адрес"))
         }
         .fullScreenCover(item: $pickSlot) { slot in
-            PlacePickerMap(slot: slot, start: .init(for: slot, env: env))
-        }
-    }
-
-    // MARK: - Дом и Работа
-
-    @ViewBuilder
-    private func slotRow(_ slot: PlaceSlot) -> some View {
-        let place = env.settings.place(for: slot)
-        // Выученное по поездкам — только пока слот пуст: заданный рукой адрес
-        // старше догадки (то же правило, что у подсказки «Домой»).
-        let learned = place == nil ? learnedPlace(for: slot) : nil
-        if let target = place?.coordinate ?? learned?.coordinate {
-            HStack(spacing: 8) {
-                Button {
-                    go(to: target, name: slot.name)
-                } label: {
-                    // Выученное — коротко и с пользой: «По вашим поездкам ·
-                    // обычно 39 мин». Прежнее «Выучено по поездкам — адрес не
-                    // задан» не помещалось и обрезалось (обзор экранов, 12.10).
-                    slotLabel(slot, isSet: place != nil,
-                              subtitle: place?.title ?? Self.learnedSubtitle(usual: usualTime(for: slot)),
-                              showsRoute: onRoute != nil)
-                }
-                .buttonStyle(.borderless) // lint:allow строка List
-                .accessibilityHint(onRoute != nil ? Text("Маршрут сюда") : Text(verbatim: ""))
-                PlaceAssignMenu(onSearch: { searchSlot = slot }, onMap: { pickSlot = slot },
-                            onCurrent: currentAssigner(slot)) {
-                    PlaceAssignLabel(isSet: place != nil)
-                }
-            }
-            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                if place != nil {
-                    Button(role: .destructive) {
-                        env.settings.setPlace(nil, for: slot)
-                    } label: {
-                        Label("Удалить", systemImage: "trash")
-                    }
-                }
-            }
-        } else {
-            // Ни адреса, ни догадки — строка целиком и есть «Задать»: тап
-            // мимо маленькой кнопки не должен уходить в пустоту.
-            PlaceAssignMenu(onSearch: { searchSlot = slot }, onMap: { pickSlot = slot },
-                            onCurrent: currentAssigner(slot)) {
-                HStack(spacing: 8) {
-                    slotLabel(slot, isSet: false,
-                              subtitle: String(localized: "Не задано — нажмите, чтобы настроить"),
-                              showsRoute: false)
-                    PlaceAssignLabel(isSet: false)
-                }
+            PlacePickerMap(slot: slot, start: .init(for: slot, env: env)) { previous, saved in
+                undo = .saved(slot, previous: previous, now: saved, settings: env.settings)
             }
         }
-    }
-
-    /// «По вашим поездкам · обычно 39 мин».
-    static func learnedSubtitle(usual: TimeInterval?) -> String {
-        [String(localized: "По вашим поездкам"),
-         usual.map { String(format: String(localized: "обычно %@"),
-                            Formatting.unbreakable(Formatting.duration($0))) }]
-            .compactMap { $0 }.joined(separator: " · ")
-    }
-
-    /// Медиана своих поездок к месту (Commute); nil — истории мало.
-    private func usualTime(for slot: PlaceSlot) -> TimeInterval? {
-        env.commute.first { $0.direction == (slot == .work ? .toWork : .toHome) }?.usual
-    }
-
-    private func slotLabel(_ slot: PlaceSlot, isSet: Bool, subtitle: String,
-                           showsRoute: Bool) -> some View {
-        HStack(spacing: 8) {
-            RowContent(symbol: slot.symbol, tint: slot.glyphTint(isSet: isSet),
-                       title: slot.name, caption: subtitle)
-                // Внутри Menu многострочная подпись центрировалась.
-                .multilineTextAlignment(.leading)
-            if showsRoute {
-                RouteArrowGlyph()
-            }
-        }
-        .frame(minHeight: Theme.controlSize)
-        .contentShape(Rectangle())
-        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] + RowMetrics.badge + RowMetrics.gap }
-    }
-
-    private func learnedPlace(for slot: PlaceSlot) -> FrequentPlaces.Place? {
-        guard env.settings.destinationSuggestions else { return nil }
-        return env.learnedPlaces.first { $0.kind.rawValue == slot.rawValue }
     }
 
     // MARK: - Недавние
 
     @ViewBuilder private var recentsSection: some View {
         if !env.settings.recentPlaces.isEmpty {
-            Section("Недавние") {
+            Section {
                 ForEach(env.settings.recentPlaces, id: \.title) { place in
-                    Button {
-                        go(to: place.coordinate, name: place.title)
-                    } label: {
-                        HStack(spacing: 8) {
-                            RowContent(symbol: "clock.arrow.circlepath", title: place.title)
-                            if onRoute != nil {
-                                RouteArrowGlyph()
-                            }
-                        }
-                        .frame(minHeight: Theme.controlSize)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(PressableStyle(.row))
-                    .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] + RowMetrics.badge + RowMetrics.gap }
-                    .accessibilityHint(onRoute != nil ? Text("Маршрут сюда") : Text(verbatim: ""))
+                    placeRow(symbol: "clock.arrow.circlepath", tint: Theme.textSecondary, place: place)
                 }
                 .onDelete { offsets in
                     env.settings.recentPlaces.remove(atOffsets: offsets)
                 }
+            } header: {
+                FormHeader("Недавние")
             }
             .listRowBackground(Theme.surface)
         }
@@ -222,77 +140,69 @@ struct MyPlacesSheet: View {
 
     // MARK: - Избранное
 
-    /// Свои места с именем (7.2). Добавить — текущее место или адрес из
-    /// поиска; имя спрашиваем сразу, адрес остаётся подсказкой в поле.
+    /// Свои места с именем (7.2): строка показывает, стрелка ведёт.
     @ViewBuilder private var favoritesSection: some View {
-        Section {
-            // По позиции, не по имени: два «Текущих места» в разных
-            // концах страны давали одинаковый id (ревью 19.10).
-            ForEach(Array(env.settings.favoritePlaces.enumerated()), id: \.offset) { _, place in
-                Button {
-                    go(to: place.coordinate, name: place.title)
-                } label: {
-                    HStack(spacing: 8) {
-                        RowContent(symbol: Icon.myPlaces, tint: Theme.warning, title: place.title)
-                        if onRoute != nil {
-                            RouteArrowGlyph()
-                        }
-                    }
-                    .frame(minHeight: Theme.controlSize)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(PressableStyle(.row))
-                .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] + RowMetrics.badge + RowMetrics.gap }
-                .accessibilityHint(onRoute != nil ? Text("Маршрут сюда") : Text(verbatim: ""))
+        if env.settings.favoritePlaces.isEmpty {
+            Section {
+                EmptyState(symbol: Icon.myPlaces, tint: Theme.accent,
+                           title: String(localized: "Избранного пока нет"),
+                           message: String(localized: "Дача, спортзал, родители — маршрут в одно касание"),
+                           actionTitle: "Добавить место", action: { searchingFavorite = true }, card: false)
+            } header: {
+                FormHeader("Избранное")
             }
-            .onDelete { offsets in
-                env.settings.favoritePlaces.remove(atOffsets: offsets)
-            }
-            Menu {
-                if env.location.hasLocation {
-                    Button { addCurrentAsFavorite() } label: {
-                        Label("Текущее место", systemImage: "location.fill")
-                    }
+            .listRowBackground(Color.clear)
+        } else {
+            Section {
+                // По позиции, не по имени: два места с одним именем в разных
+                // концах страны давали одинаковый id (ревью 19.10).
+                ForEach(Array(env.settings.favoritePlaces.enumerated()), id: \.offset) { _, place in
+                    placeRow(symbol: Icon.myPlaces, tint: Theme.accent, place: place)
                 }
-                Button { searchingFavorite = true } label: {
-                    Label("Найти адрес", systemImage: "magnifyingglass")
+                .onDelete { offsets in
+                    env.settings.favoritePlaces.remove(atOffsets: offsets)
                 }
-            } label: {
-                Label("Добавить место", systemImage: "plus.circle.fill")
-                    .font(.rounded(15))
-                    .foregroundStyle(Theme.accent)
-                    .frame(minHeight: Theme.controlSize)
+                PlaceActionRow(symbol: "plus", title: String(localized: "Добавить место")) {
+                    searchingFavorite = true
+                }
+            } header: {
+                FormHeader("Избранное")
             }
-        } header: {
-            FormHeader("Избранное")
+            .listRowBackground(Theme.surface)
         }
-        .listRowBackground(Theme.surface)
     }
 
-    /// Задать Дом/Работу текущим местом; без положения пункта нет.
-    private func currentAssigner(_ slot: PlaceSlot) -> (() -> Void)? {
-        PlaceTitle.currentAssigner(slot, env: env)
+    private func placeRow(symbol: String, tint: Color, place: SavedPlace) -> some View {
+        let title = PlaceName.shown(place.title)
+        let distance = here.map {
+            Formatting.distance(GeoMath.fastDistance($0.latitude, $0.longitude, place.lat, place.lon))
+        }
+        return PlaceRow(symbol: symbol, tint: tint, title: title, caption: distance) {
+            show(place.coordinate, title)
+        } trailing: {
+            if let onRoute {
+                RouteArrowButton {
+                    onRoute(place.coordinate, title)
+                    dismiss()
+                }
+            }
+        }
     }
 
-    /// «Текущее место» — с адресом из своего адресника, если он рядом.
-    private func addCurrentAsFavorite() {
-        guard let point = env.location.currentCoordinate else { return }
-        Task {
-            let title = await PlaceTitle.resolve(point, env: env)
-            favoriteName = title
-            pendingFavorite = SavedPlace(title: title, lat: point.latitude, lon: point.longitude)
-        }
+    private func saveFavorite(_ place: SavedPlace) {
+        var place = place
+        let name = favoriteName.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Пусто — адрес; адреса нет — заглушка пустым именем (PlaceName.stored).
+        place.title = name.isEmpty ? PlaceName.stored(PlaceName.isPlaceholder(place.title) ? nil : place.title)
+                                   : name
+        env.settings.addFavorite(place)
+        pendingFavorite = nil
     }
 
     // MARK: - Действие
 
-    private func go(to coordinate: CLLocationCoordinate2D, name: String) {
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        if let onRoute {
-            onRoute(coordinate, name)
-        } else {
-            onShow?(coordinate, name)
-        }
+    private func show(_ coordinate: CLLocationCoordinate2D, _ name: String) {
+        onShow?(coordinate, name)
         dismiss()
     }
 }

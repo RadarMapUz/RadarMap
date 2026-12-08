@@ -908,9 +908,10 @@ final class AppEnvironment {
             guard let self else { return [] }
             // Выученные места считаются и при выключенных подсказках: зона
             // нужна для защиты, а не для подсказки, и никуда не сохраняется.
-            let learned = self.learnedPlaces.isEmpty
+            // Отвергнутые «это не мой дом» тоже: отказ — от подсказки, не от защиты.
+            let learned = self.learnedProtectedPlaces.isEmpty
                 ? FrequentPlaces.learn(history: self.trip.history, now: Date())
-                : self.learnedPlaces
+                : self.learnedProtectedPlaces
             var zones = learned.map(\.coordinate)
             zones += [self.settings.place(for: .home), self.settings.place(for: .work)]
                 .compactMap { $0?.coordinate }
@@ -1342,6 +1343,9 @@ final class AppEnvironment {
     /// событийный: на старте сцены и в конце поездки. Распорядок за 30 дней
     /// меняется медленно, считать его в body главного экрана незачем.
     private(set) var learnedPlaces: [FrequentPlaces.Place] = []
+    /// Те же места без отказов «Это не мой дом» — только для зон защиты
+    /// (пробки, тихий фон): отказ касается подсказки, а не приватности.
+    private(set) var learnedProtectedPlaces: [FrequentPlaces.Place] = []
 
     /// Дорога на работу и домой (Commute) за 30 дней — пересчитывается там же,
     /// где места: на старте сцены, в конце поездки, после загрузки истории и
@@ -1466,14 +1470,28 @@ final class AppEnvironment {
             // домашний адрес, которым не пользуемся, незачем. Дорога на работу
             // остаётся только по заданным вручную местам.
             learnedPlaces = []
+            learnedProtectedPlaces = []
             noteLearnedQuietZones()
             refreshCommute()
             return
         }
         // Концы рабочих рейсов — адреса пассажиров, не свои Дом и Работа.
-        learnedPlaces = FrequentPlaces.learn(history: trip.history.filter { $0.work != true }, now: Date())
+        let history = trip.history.filter { $0.work != true }
+        let rejected = Storage.decoded([FrequentPlaces.Place].self, for: .rejectedLearnedPlaces) ?? []
+        learnedProtectedPlaces = FrequentPlaces.learn(history: history, now: Date())
+        learnedPlaces = rejected.isEmpty ? learnedProtectedPlaces
+            : FrequentPlaces.learn(history: history, now: Date(), rejected: rejected)
         noteLearnedQuietZones()
         refreshCommute()
+    }
+
+    /// «Это не мой дом» (Мои места, Поиск): догадка больше не предлагается,
+    /// её место может занять следующая по распорядку.
+    func rejectLearnedPlace(_ place: FrequentPlaces.Place) {
+        var rejected = Storage.decoded([FrequentPlaces.Place].self, for: .rejectedLearnedPlaces) ?? []
+        rejected.append(place)
+        Storage.encode(Array(rejected.suffix(AppConfig.rejectedLearnedPlacesLimit)), for: .rejectedLearnedPlaces)
+        refreshLearnedPlaces()
     }
 
     /// «Куда едем?» сейчас — одна догадка для телефона и машины

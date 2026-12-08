@@ -316,6 +316,23 @@ final class LocationService: NSObject {
         didSet { Storage.set(alwaysAccessAsked, for: .alwaysAccessAsked) }
     }
 
+    /// Онбординг просит «Всегда» своим шагом, с подсказкой перед окном iOS
+    /// (B2b): пока он не пройден, «При использовании» не тянет за собой окно
+    /// повышения. Значение — до `manager.delegate = self` в init: iOS шлёт
+    /// смену доступа сразу, раньше любого `.task` онбординга (повторный
+    /// запуск после «При использовании» сжигал окно без подсказки).
+    @ObservationIgnored var holdsAlwaysPrompt = !Storage.bool(.hasCompletedOnboarding)
+
+    /// Просить ли «Всегда» само (LocationAccessStep.asksAlwaysByItself).
+    var asksAlwaysByItself: Bool {
+        LocationAccessStep.asksAlwaysByItself(held: holdsAlwaysPrompt, deferred: Storage.bool(.alwaysPromptDeferred))
+    }
+
+    /// «Позже» на шаге геопозиции или «Всегда» в онбординге.
+    func deferAlwaysPrompt() {
+        Storage.set(true, for: .alwaysPromptDeferred)
+    }
+
     /// Службы геолокации устройства включены. Проверяется вне главного потока
     /// при отказе (выключенные iOS отдаёт как `.denied`), см. handleAuthChange.
     var locationServicesOn = true
@@ -421,7 +438,7 @@ final class LocationService: NSObject {
         case .notDetermined:
             manager.requestWhenInUseAuthorization()
         case .authorizedWhenInUse:
-            requestAlwaysAccess()
+            if asksAlwaysByItself { requestAlwaysAccess() }
             startBackgroundMonitoring()
         case .authorizedAlways:
             startBackgroundMonitoring()

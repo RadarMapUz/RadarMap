@@ -2,11 +2,13 @@
 //  OnboardingSetup.swift
 //  RadarMap
 //
-//  Третий экран знакомства — два выбора с готовыми значениями, и показ окон
-//  iOS на экране разрешений. Пройти можно одним нажатием.
+//  Третий экран знакомства (B3) — два выбора с готовыми значениями: список с
+//  галкой и строкой-пояснением под каждым режимом (узбекские имена в
+//  сегмент не влезали). Пройти можно одним нажатием.
 //
 
 import SwiftUI
+import UIKit
 
 extension View {
     /// Блоки входят снизу по очереди; при «Уменьшении движения» просто появляются.
@@ -14,52 +16,6 @@ extension View {
         opacity(shown ? 1 : 0)
             .offset(y: shown ? 0 : 12)
             .motionAnimation(.easeOut(duration: 0.4).delay(0.08 + Double(index) * 0.09), value: shown)
-    }
-}
-
-// MARK: - Переключатель
-
-/// Варианты с общей подвижной капсулой: выбранная плашка переезжает, а не
-/// вспыхивает на новом месте.
-struct OnboardingSegment<Option: Hashable>: View {
-    let options: [Option]
-    let selected: Option
-    let title: (Option) -> LocalizedStringKey
-    var symbol: ((Option) -> String)? = nil
-    let pick: (Option) -> Void
-
-    @Namespace private var capsule
-
-    var body: some View {
-        HStack(spacing: 4) {
-            ForEach(options, id: \.self) { option in
-                let isOn = option == selected
-                Button {
-                    withMotion(Motion.standard) { pick(option) }
-                } label: {
-                    HStack(spacing: 6) {
-                        if let symbol { Image(systemName: symbol(option)).font(.dense(12, .semibold)) }
-                        Text(title(option))
-                            .font(.dense(15, .semibold))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.75)
-                    }
-                    .foregroundStyle(isOn ? Theme.onAccentFill : Theme.textPrimary)
-                    .frame(maxWidth: .infinity, minHeight: Theme.controlSize)
-                    .background {
-                        if isOn {
-                            Capsule().fill(Theme.accentFill).matchedGeometryEffect(id: "on", in: capsule)
-                        }
-                    }
-                    .contentShape(Capsule())
-                }
-                .buttonStyle(PressableStyle())
-                .accessibilityAddTraits(isOn ? .isSelected : [])
-            }
-        }
-        .padding(4)
-        .background(Theme.quietFill, in: Capsule())
-        .sensoryFeedback(.selection, trigger: selected)
     }
 }
 
@@ -78,51 +34,42 @@ struct OnboardingSetupPage: View {
         let start: TripStart = settings.tripStartMode == .manual ? .button : .itself
         VStack(alignment: .leading, spacing: 20) {
             VStack(alignment: .leading, spacing: 6) {
-                Text("Как вам удобнее")
+                Text("Настроим под вас")
                     .font(.rounded(24, .bold))
                     .foregroundStyle(Theme.textPrimary)
-                Text("Уже выбрано лучшее. Поменять можно в любой момент в Настройках.")
+                Text("Поменять можно в Настройках")
                     .font(.rounded(15))
                     .foregroundStyle(Theme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
 
             VStack(alignment: .leading, spacing: 10) {
-                Text("Голос").font(.rounded(15, .semibold)).foregroundStyle(Theme.textPrimary)
-                OnboardingSegment(options: [VoiceMode.smart, .always, .off], selected: settings.voiceMode,
-                                  title: Self.title) { settings.voiceMode = $0 }
+                header("Голос о камерах")
+                OnboardingChoiceList(options: [VoiceMode.smart, .always, .off], selected: settings.voiceMode,
+                                     title: Self.title, note: Self.note) { settings.voiceMode = $0 }
                 OnboardingVoicePreview(mode: settings.voiceMode, playing: playing)
-                SecondaryButton(title: "Показать, как выглядит оповещение", systemImage: "play.rectangle.fill") {
+                SecondaryButton(title: "Показать пример оповещения", systemImage: "play.rectangle.fill") {
                     showsSample = true
                 }
                 .disabled(!AlertSample.canShow(isTripActive: env.location.isTripActive,
                                                isApproachingCamera: env.location.isApproachingCamera))
-                note(Self.note(settings.voiceMode)).id(settings.voiceMode)
-                    .transition(.opacity)
             }
             .onboardingEntrance(index: 0, shown: playing)
 
             VStack(alignment: .leading, spacing: 10) {
-                Text("Начало поездки").font(.rounded(15, .semibold)).foregroundStyle(Theme.textPrimary)
-                OnboardingSegment(options: [TripStart.itself, .button], selected: start,
-                                  title: { $0 == .itself ? "Сама" : "Кнопкой" },
-                                  symbol: { $0 == .itself ? "wand.and.stars" : "hand.tap.fill" }) {
+                header("Начало поездки")
+                OnboardingChoiceList(options: [TripStart.itself, .button], selected: start,
+                                     title: { $0 == .itself ? "Само" : "Кнопкой" },
+                                     note: { $0 == .itself ? "В своей машине начнётся сама, в чужой спросит"
+                                                           : "Только когда нажмёте кнопку на карте" }) {
                     let mode: TripStartMode = $0 == .itself ? .smart : .manual
                     settings.tripStartMode = mode
                     env.setTripStartMode(mode)
                 }
-                note(start == .itself ? "В своей машине начнётся сама, в чужой спросит."
-                                      : "Только когда нажмёте кнопку на карте.")
-                    .id(start)
-                    .transition(.opacity)
             }
             .onboardingEntrance(index: 1, shown: playing)
 
-            if Bundle.main.preferredLocalizations.first != settings.appLanguage.mapCode {
-                Text("Язык применяется полностью после перезапуска приложения.")
-                    .font(.rounded(12))
-                    .foregroundStyle(Theme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+            if !env.location.isAlwaysAuthorized {
+                alwaysWarning
             }
         }
         .padding(.horizontal, 20)
@@ -130,27 +77,99 @@ struct OnboardingSetupPage: View {
         .alertSample(isPresented: $showsSample)
     }
 
-    private func note(_ text: LocalizedStringKey) -> some View {
-        Text(text)
-            .font(.rounded(12))
-            .foregroundStyle(Theme.textSecondary)
-            .fixedSize(horizontal: false, vertical: true)
+    private func header(_ text: LocalizedStringKey) -> some View {
+        Text(text).font(.rounded(15, .semibold)).foregroundStyle(Theme.textPrimary)
     }
 
+    /// Без «Всегда» — обычным текстом и ссылкой, без жёлтого: жёлтая на
+    /// странице одна, «Открыть карту».
+    private var alwaysWarning: some View {
+        HStack(alignment: .center, spacing: 8) {
+            FormNote(env.location.isAuthorized ? "Без «Всегда» в фоне камеры молчат"
+                                               : "Без геопозиции камер не будет",
+                     symbol: "exclamationmark.triangle.fill", tint: Theme.warning)
+            Spacer(minLength: 4)
+            Button {
+                guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+                UIApplication.shared.open(url)
+            } label: {
+                Text("Настройки")
+                    .font(.rounded(15, .semibold))
+                    .foregroundStyle(Theme.accent)
+                    .tapTarget()
+            }
+            .buttonStyle(PressableStyle())
+        }
+    }
+
+    /// Имена — те же, что у звука в машине; «Без голоса» — потому что режим
+    /// молчит и сигналом (VoiceDirector: `.off` — тишина, только вибрация).
     private static func title(_ mode: VoiceMode) -> LocalizedStringKey {
         switch mode {
-        case .smart:  return "Умно"
+        case .smart:  return "При превышении"
         case .always: return "Обо всех"
-        case .off:    return "Молча"
+        case .off:    return "Без голоса"
         }
     }
 
+    /// Ничего сверх кода: «При превышении» в городе молчит в лимите, но на
+    /// трассе говорит (AlertPolicy), и о внезапном радаре — всегда.
     private static func note(_ mode: VoiceMode) -> LocalizedStringKey {
         switch mode {
-        case .smart:  return "Молчит, пока вы едете в лимите. Скажет при превышении и о внезапном радаре."
-        case .always: return "Скажет о каждой камере."
-        case .off:    return "Камеру покажет панель, предупредит вибрация."
+        case .smart:  return "В городе молчит, пока едете в лимите. Скажет при превышении, о внезапном радаре и на трассе"
+        case .always: return "О каждой камере, в городе коротко"
+        case .off:    return "Без слов: камеру покажет панель, предупредит вибрация"
         }
+    }
+}
+
+/// Выбор из 2–3 вариантов: строка с именем, пояснение под ним и галка у
+/// выбранного. Строки не ниже 44, узбекские имена переносятся, а не режутся.
+struct OnboardingChoiceList<Option: Hashable>: View {
+    let options: [Option]
+    let selected: Option
+    let title: (Option) -> LocalizedStringKey
+    let note: (Option) -> LocalizedStringKey
+    let pick: (Option) -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(Array(options.enumerated()), id: \.element) { index, option in
+                if index > 0 {
+                    Divider().overlay(Theme.stroke).padding(.leading, RowMetrics.horizontal)
+                }
+                let isOn = option == selected
+                Button {
+                    withMotion(Motion.standard) { pick(option) }
+                } label: {
+                    HStack(spacing: RowMetrics.gap) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(title(option))
+                                .font(.rounded(15, .semibold))
+                                .foregroundStyle(Theme.textPrimary)
+                            Text(note(option))
+                                .font(.rounded(12))
+                                .foregroundStyle(Theme.textSecondary)
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 8)
+                        Image(systemName: "checkmark")
+                            .font(.rounded(15, .bold))
+                            .foregroundStyle(Theme.accent)
+                            .opacity(isOn ? 1 : 0)
+                            .accessibilityHidden(true)
+                    }
+                    .padding(.horizontal, RowMetrics.horizontal)
+                    .padding(.vertical, 10)
+                    .frame(minHeight: Theme.controlSize)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(PressableStyle(.choice))
+                .accessibilityAddTraits(isOn ? .isSelected : [])
+            }
+        }
+        .statCard(padding: 0)
+        .sensoryFeedback(.selection, trigger: selected)
     }
 }
 
@@ -188,7 +207,7 @@ private struct OnboardingVoicePreview: View {
 
     private var phrase: LocalizedStringKey {
         switch mode {
-        case .smart:  return "«Превышение. Камера, 300 метров»"
+        case .smart:  return "«Камера, 300 метров. Ваша скорость 72, лимит 60»"
         case .always: return "«Камера, 300 метров»"
         case .off:    return "Только панель и вибрация"
         }
@@ -212,77 +231,5 @@ struct OnboardingVoiceBars: View {
             .frame(height: 22)
         }
         .accessibilityHidden(true)
-    }
-}
-
-// MARK: - Показ окон iOS
-
-/// Картинка окон iOS с указателем на нужный пункт: первое окно и второе по
-/// очереди. Подписи повторяют подсказку под картинкой, чтобы текст и
-/// рисунок говорили одно и то же.
-struct OnboardingDialogGuide: View {
-    var playing = true
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private static let stageSeconds = 2.8
-
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !playing || reduceMotion)) { context in
-            let moving = playing && !reduceMotion
-            let raw = moving ? context.date.timeIntervalSinceReferenceDate / Self.stageSeconds : 0
-            let stage = Int(raw.rounded(.down)) % 2
-            let phase = raw - raw.rounded(.down)
-            let fade = moving ? min(1, min(phase, 1 - phase) * 8) : 1
-            let pulse = moving ? 0.5 + 0.5 * sin(context.date.timeIntervalSinceReferenceDate * 5) : 0.6
-            card(stage: stage, pulse: pulse).opacity(fade)
-        }
-        .frame(height: 148)
-        .frame(maxWidth: .infinity)
-        .background(Theme.quietFill, in: RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
-        .accessibilityHidden(true)
-    }
-
-    private func card(stage: Int, pulse: Double) -> some View {
-        VStack(spacing: 0) {
-            Text(stage == 0 ? "Окно 1 из 2" : "Окно 2 из 2")
-                .font(.rounded(12, .bold))
-                .foregroundStyle(Theme.textSecondary)
-                .padding(.vertical, 7)
-            Divider()
-            if stage == 0 {
-                option("При использовании", highlighted: true, pulse: pulse)
-                Divider()
-                option("Один раз", highlighted: false, pulse: pulse)
-                Divider()
-                option("Запретить", highlighted: false, pulse: pulse)
-            } else {
-                option("Всегда", highlighted: true, pulse: pulse)
-                Divider()
-                option("Оставить как есть", highlighted: false, pulse: pulse)
-            }
-        }
-        .frame(width: 236)
-        .background {
-            let shape = RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous)
-            shape.fill(Theme.surface).shadow(color: Color(white: 0).opacity(0.1), radius: 8, y: 2)
-        }
-    }
-
-    private func option(_ title: LocalizedStringKey, highlighted: Bool, pulse: Double) -> some View {
-        ZStack(alignment: .trailing) {
-            Text(title)
-                .font(.rounded(15, highlighted ? .bold : .regular))
-                .foregroundStyle(highlighted ? Theme.accent : Theme.textSecondary)
-                .frame(maxWidth: .infinity)
-            if highlighted {
-                ZStack {
-                    Circle().stroke(Theme.accent.opacity(0.5 * (1 - pulse)), lineWidth: 2)
-                        .frame(width: 18 + 12 * pulse, height: 18 + 12 * pulse)
-                    Circle().fill(Theme.accent).frame(width: 14, height: 14)
-                }
-                .padding(.trailing, 14)
-            }
-        }
-        .frame(height: 36)
     }
 }

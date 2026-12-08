@@ -50,6 +50,30 @@ nonisolated enum Perf {
         /// Тактильный сигнал оповещения: без синхронного запуска движка
         /// должен укладываться в доли миллисекунды (отчёт качества 22.10, п. 1).
         static let haptic: StaticString = "haptic"
+
+        // Постоянные счётчики пересборок (этап 4 плана 09.12): в 26.10 их
+        // ставили временно, и повторить счёт после переделки было нечем.
+        // Считает `tools/perf_counts/count.sh`.
+        static let speedHUD: StaticString = "speedHUD"
+        static let cameraChip: StaticString = "cameraChip"
+        static let tripBar: StaticString = "tripBar"
+        static let maneuver: StaticString = "maneuver"
+        static let approachView: StaticString = "approachView"
+        static let roadPromptDriver: StaticString = "roadPromptDriver"
+        static let idleDock: StaticString = "idleDock"
+        static let statusBanner: StaticString = "statusBanner"
+        static let carEta: StaticString = "carEta"
+        /// Тело `EngineBaseLayer` — пересборка всей модели карты.
+        static let engineBody: StaticString = "engineBody"
+        /// `EngineMapView.Coordinator.apply` на телефоне — модель ушла в движок.
+        static let engineApply: StaticString = "engineApply"
+        /// То же на карте машины и плитке (`healthTag` задан).
+        static let carEngineApply: StaticString = "carEngineApply"
+        /// Запись полей `MapFrameState.insets` (после порога).
+        static let panelInsets: StaticString = "panelInsets"
+        /// Замер кромок панелей, сменивший поля, — столько было бы записей
+        /// без порога.
+        static let panelEdges: StaticString = "panelEdges"
     }
 
     /// Замерить участок. В релизе — прямой вызов `body` без единой обёртки.

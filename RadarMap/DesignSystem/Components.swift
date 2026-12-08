@@ -209,8 +209,18 @@ extension View {
         frame(width: size, height: size)
             // Тень у круга, а не у глифа поверх него (см. statCard).
             .background {
+                #if DEBUG
+                if PanelLift.flat {
+                    PanelLift.Flat(shape: Circle(), fill: Theme.surface,
+                                   ink: Theme.shadowInk.opacity(0.18), y: 2)
+                } else {
+                    Circle().fill(Theme.surface)
+                        .shadow(color: Theme.shadowInk.opacity(0.18), radius: 8, y: 3)
+                }
+                #else
                 Circle().fill(Theme.surface)
                     .shadow(color: Theme.shadowInk.opacity(0.18), radius: 8, y: 3)
+                #endif
             }
             .overlay(Circle().strokeBorder(Theme.edgeControl, lineWidth: 1))
     }
@@ -238,12 +248,21 @@ extension View {
     /// рисуется один раз и не ложится на текст поверх.
     func liftedBackground<S: Shape, F: ShapeStyle>(_ style: F, in shape: S) -> some View {
         background {
+            #if DEBUG
+            if PanelLift.flat {
+                PanelLift.Flat(shape: shape, fill: style, ink: Theme.panelShadow, y: 3)
+            } else {
+                shape.fill(style)
+                    .shadow(color: Theme.panelShadow, radius: 14, y: 6)
+            }
+            #else
             shape.fill(style)
                 // Тень панели над картой (Theme.panelShadow: днём 0,16): 0,3
                 // была подобрана под тёмную тему и днём лежала грязным
                 // пятном под каждой панелью (4.3). Все пользователи — панели
                 // над картой; карточки контента тени не носят (statCard).
                 .shadow(color: Theme.panelShadow, radius: 14, y: 6)
+            #endif
         }
     }
 
@@ -463,3 +482,28 @@ struct ActivityFileSheet: UIViewControllerRepresentable {
 
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
+
+#if DEBUG
+/// Ключ `-flatPanels` (только DEBUG, этап 4 плана 09.12): тени панелей и
+/// кругов над картой — сдвинутой копией формы без размытия, как `CarPlayLift`.
+/// Для замера `backboardd`: размытая тень у формы без `shadowPath` — проход
+/// вне экрана на каждом кадре карты. Облик по умолчанию не меняется; решать,
+/// менять ли его, — владельцу по замеру.
+enum PanelLift {
+    static let flat = ProcessInfo.processInfo.arguments.contains("-flatPanels")
+
+    struct Flat<S: Shape, F: ShapeStyle>: View {
+        let shape: S
+        let fill: F
+        let ink: Color
+        let y: CGFloat
+
+        var body: some View {
+            ZStack {
+                shape.fill(ink).offset(y: y)
+                shape.fill(fill)
+            }
+        }
+    }
+}
+#endif

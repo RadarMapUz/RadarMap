@@ -493,6 +493,14 @@ struct MapScreen: View {
         }
     }
 
+    /// Открыт лист только на всю высоту (Итоги, Настройки, поиск…): карты
+    /// под ним не видно, рисовать её на полной частоте незачем. Листы на
+    /// `.medium` сюда не входят — над ними карта видна.
+    var fullSheetShown: Bool {
+        map.showSettings || map.showStats || map.showSearch || map.showCameraNews
+            || showsWhatsNew || showLongTrip || showFines || tripEndDetail != nil || debugCommute != nil
+    }
+
     @ViewBuilder
     func mapBase(scheme: ColorScheme) -> some View {
         #if canImport(MapLibre)
@@ -502,7 +510,7 @@ struct MapScreen: View {
         EngineBaseLayer(onSelectCamera: { map.select($0) },
                         onSelectTraffic: { map.selectedTraffic = $0 },
                         onLongPress: { selectPoint(at: $0) },
-                        state: frame, map: map)
+                        state: frame, map: map, sheetCovers: fullSheetShown)
             .ignoresSafeArea()
         #else
         // Без пакета движка карты нет вовсе: это сборочный выключатель, а не

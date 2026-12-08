@@ -1509,7 +1509,8 @@ final class AppEnvironment {
                       now.timeIntervalSince(at) <= AppConfig.commuteEstimateMaxAgeSeconds else { return nil }
                 return departureEstimates[direction]
             },
-            from: location.currentCoordinate, now: now)
+            // Грубая точка: «у места» — 250 м, а точная будила док каждым фиксом.
+            from: location.coarseCoordinate, now: now)
     }
 
     /// Пересчитать «сейчас ~44 мин», если что-то поменялось: пробки (или их

@@ -34,6 +34,8 @@ struct EngineBaseLayer: View {
     /// Общий вид главного экрана: ориентация, 3D, масштаб кнопками — одни на
     /// карту Apple и движок, чтобы кнопки на карте значили одно и то же.
     let map: MapState
+    /// Карту накрыл лист во всю высоту (MapScreen.fullSheetShown).
+    var sheetCovers = false
     @State private var recenterToken = 0
     /// Экран выбора варианта: маршрут есть, вариантов больше одного, не едем.
     private var choosing: Bool { env.route.variants.count > 1 && !env.location.isTripActive }
@@ -65,6 +67,7 @@ struct EngineBaseLayer: View {
     }
 
     var body: some View {
+        let _ = Perf.event(Perf.Name.engineBody)
         // Без геопозиции («Никогда», ещё нет фикса) карта — не пустая подложка,
         // а город: камеры, поиск и «Итоги» работают и так (12в A10: до 20.10
         // экран был чёрным под двумя баннерами). Значка «я» тогда нет.
@@ -88,7 +91,7 @@ struct EngineBaseLayer: View {
             // компилятор выводить типы минутами.
             // Сервер карты лёг при живой связи — тоже на область (S22).
             let offlineFiles: OfflineFiles? = env.network.isMapOnline
-                ? nil : env.offlineMaps.offlineFiles(at: me)
+                ? nil : env.offlineMaps.offlineFiles(at: env.location.coarseCoordinate ?? me)
             GeometryReader { geo in
                 // Что показывать сейчас (MapDetailPolicy, 29.H): вне поездки —
                 // всё, как было; в поездке — как в машине, чуть плотнее.
@@ -154,7 +157,8 @@ struct EngineBaseLayer: View {
                         // полноэкранным окном: в навигации предупреждение —
                         // карточка снизу, при выборе маршрута — сверху, и карта
                         // видна (19.10, 28.K).
-                        covered: approachCoversMap,
+                        // Лист во всю высоту — то же: карты под ним не видно.
+                        covered: approachCoversMap || sheetCovers,
                         // Ровный ход и развилка — частота кадров (EngineFrames, 36A).
                         maneuverMeters: maneuverDistance,
                         detail: detail.decision,

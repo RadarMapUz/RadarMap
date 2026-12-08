@@ -1326,6 +1326,8 @@ struct EngineMapView: UIViewRepresentable {
         }
 
         func apply(_ model: EngineMapView, to view: MLNMapView) {
+            // Телефон и машина — раздельно: замер телефона не смешивается с CarPlay.
+            if model.healthTag == nil { Perf.event(Perf.Name.engineApply) } else { Perf.event(Perf.Name.carEngineApply) }
             os_signpost(.begin, log: performanceLog, name: "Map apply")
             defer { os_signpost(.end, log: performanceLog, name: "Map apply") }
             current = model

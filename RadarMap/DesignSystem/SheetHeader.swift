@@ -102,6 +102,10 @@ struct SheetPage<Content: View, Accessory: View>: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Theme.background)
+        // Тот же сплошной фон и у самого листа: содержимое и так закрывает
+        // его целиком, а системное стекло iOS 26 на `.medium` пересчитывало
+        // бы размытие едущей под листом карты на каждом её кадре.
+        .presentationBackground(Theme.background)
     }
 }
 

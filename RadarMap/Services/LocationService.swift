@@ -88,8 +88,14 @@ final class LocationService: NSObject {
         didSet {
             let has = currentCoordinate != nil
             if has != hasLocation { hasLocation = has }
+            if CoarseCoordinate.moved(from: coarseCoordinate, to: currentCoordinate) {
+                coarseCoordinate = currentCoordinate
+            }
         }
     }
+    /// Позиция с шагом `coarseCoordinateStepMeters` — для дока и плашки «нет
+    /// сети»: чтение `currentCoordinate` будило их на каждом фиксе.
+    private(set) var coarseCoordinate: CLLocationCoordinate2D?
     /// «Позиция известна» — меняется только на переходе nil ↔ есть. Для вью,
     /// которым нужен сам факт (кнопка «маршрут сюда» есть или нет): чтение
     /// `currentCoordinate` в body подписывало весь экран с картой на каждый

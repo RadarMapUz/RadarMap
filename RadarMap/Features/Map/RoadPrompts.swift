@@ -209,6 +209,7 @@ struct RoadPromptDriver: View {
     }
 
     var body: some View {
+        let _ = Perf.event(Perf.Name.roadPromptDriver)
         let now = Date()
         let speed = env.location.speedKmh
         let candidates = RoadPromptSources.candidates(

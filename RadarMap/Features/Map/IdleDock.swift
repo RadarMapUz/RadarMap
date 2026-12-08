@@ -35,6 +35,7 @@ struct IdleDock: View {
     var onStartTrip: (() -> Void)? = nil
 
     var body: some View {
+        let _ = Perf.event(Perf.Name.idleDock)
         let guess = Self.guess(env)
         IdleDockContent(chips: chips(guess),
                         guessSpoken: guess.map { guess in
@@ -84,7 +85,7 @@ struct IdleDock: View {
             manual: manual,
             learned: settings.destinationSuggestions ? env.learnedPlaces : [],
             guess: guess.map { ($0.kind, $0.estimate?.seconds ?? $0.usual ?? $0.crowdUsual) },
-            here: env.location.currentCoordinate.map { ($0.latitude, $0.longitude) })
+            here: env.location.coarseCoordinate.map { ($0.latitude, $0.longitude) })
     }
 
     /// Уверенная догадка «куда сейчас» — общая с машиной (DestinationGuess):

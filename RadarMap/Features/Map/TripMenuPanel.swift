@@ -174,16 +174,13 @@ struct TripMenuHost: View {
     @State private var parked: Bool?
 
     var body: some View {
-        let speed = env.location.speedKmh
-        return TripMenuPanel(tiles: tiles, maxHeight: maxHeight,
+        TripMenuPanel(tiles: tiles, maxHeight: maxHeight,
                       stopKind: env.settings.vehicleEnergy.stops.first ?? .fuel,
                       alongSymbol: AlongRouteText.symbol(env.settings.vehicleEnergy),
                       onPick: onPick, onClose: onClose)
-            .onChange(of: speed, initial: true) { _, now in
-                let next = TripMenuSlots.parked(speedKmh: now,
-                                                wasParked: parked ?? TripScreenLayout.tripMenuShowsParkedItems(speedKmh: now))
-                if next != parked { parked = next }
-            }
+            // Скорость читает пустая вью сбоку: иначе каждый фикс перемерял
+            // бы `ViewThatFits` панели, пока меню открыто.
+            .background { TripMenuParkedDriver(parked: $parked) }
     }
 
     private var tiles: [TripMenuSlots.Tile] {
@@ -201,6 +198,24 @@ struct TripMenuHost: View {
             parked: parked ?? TripScreenLayout.tripMenuShowsParkedItems(speedKmh: location.speedKmh),
             searchOnScreen: searchOnScreen,
             canStartTrip: !location.isTripActive))
+    }
+}
+
+/// «Стоим ли» для меню: читает скорость и пишет `parked` только на смене.
+private struct TripMenuParkedDriver: View {
+    @Environment(AppEnvironment.self) private var env
+    @Binding var parked: Bool?
+
+    var body: some View {
+        let speed = env.location.speedKmh
+        Color.clear
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .onChange(of: speed, initial: true) { _, now in
+                let next = TripMenuSlots.parked(speedKmh: now,
+                                                wasParked: parked ?? TripScreenLayout.tripMenuShowsParkedItems(speedKmh: now))
+                if next != parked { parked = next }
+            }
     }
 }
 

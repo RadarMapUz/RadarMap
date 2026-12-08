@@ -20,7 +20,9 @@ final class RoadMemoryService {
     nonisolated deinit {}
 
     /// Новые камеры на своих дорогах, ещё не убранные человеком.
-    private(set) var news: [CameraNews.Item] = Storage.decoded([CameraNews.Item].self, for: .cameraNews) ?? []
+    private(set) var news: [CameraNews.Item] = Storage.decoded([CameraNews.Item].self, for: .cameraNews) ?? [] {
+        didSet { refreshPlaque() }
+    }
     /// Те же новости для подписи «новая» на карте: живут 14 дней и не
     /// исчезают от «Понятно» в «Итогах» (решение владельца 08.12). До 08.12
     /// своего списка не было — тогда берём нынешние новости.
@@ -30,16 +32,22 @@ final class RoadMemoryService {
     /// Камеры с подписью «новая» на карте (EngineMapView.newCameraIDs).
     private(set) var newOnMapIDs: Set<Int> = []
     /// До какой новости коснулись плашки над картой; nil — ещё ни разу.
-    private(set) var plaqueSeenUpTo: Date? = Storage.date(.cameraNewsPlaqueSeen)
+    private(set) var plaqueSeenUpTo: Date? = Storage.date(.cameraNewsPlaqueSeen) {
+        didSet { refreshPlaque() }
+    }
 
-    /// Новости для плашки «Новые камеры на ваших дорогах: N».
-    var plaqueItems: [CameraNews.Item] { CameraNews.plaque(news, seenUpTo: plaqueSeenUpTo) }
+    /// Новости для плашки «Новые камеры на ваших дорогах: N». Хранятся, а не
+    /// считаются: ключ читает очередь вопросов на каждом тике поездки.
+    private(set) var plaqueItems: [CameraNews.Item] = []
 
     /// Ключ пачки для очереди плашек; nil — показывать нечего.
-    var plaqueKey: String? {
-        let items = plaqueItems
-        guard let newest = items.map(\.found).max() else { return nil }
-        return "\(items.count)-\(Int(newest.timeIntervalSince1970))"
+    private(set) var plaqueKey: String?
+
+    private func refreshPlaque() {
+        let items = CameraNews.plaque(news, seenUpTo: plaqueSeenUpTo)
+        if items != plaqueItems { plaqueItems = items }
+        let key = items.map(\.found).max().map { "\(items.count)-\(Int($0.timeIntervalSince1970))" }
+        if key != plaqueKey { plaqueKey = key }
     }
 
     @ObservationIgnored private var roads = RoadCells()
@@ -56,6 +64,7 @@ final class RoadMemoryService {
 
     init() {
         newOnMapIDs = CameraNews.mapLabeled(mapNews, now: Date())
+        refreshPlaque()
         Task { await load() }
     }
 

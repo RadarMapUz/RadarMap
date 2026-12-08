@@ -521,6 +521,7 @@ struct ManeuverBanner: View {
     nonisolated static func showsLanePhrase(laneCount: Int) -> Bool { laneCount >= 5 }
 
     var body: some View {
+        let _ = Perf.event(Perf.Name.maneuver)
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 Image(systemName: step.icon)

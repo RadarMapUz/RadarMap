@@ -129,8 +129,9 @@ extension MapScreen {
                                                isProbablyDriving: env.location.isProbablyDriving) {
                         hudGestures(SpeedHUDView())
                     }
-                    HStack(alignment: .top, spacing: 8) {
-                        // Чип камеры и погода — справка, не кнопки (каркас 1).
+                    HStack(alignment: .center, spacing: 8) {
+                        // Чип камеры и погода — справка, не кнопки (каркас 1),
+                        // обе по 36: разная высота давала разные низы.
                         IdleCameraChip()
                         if env.weatherToday.isEnabled, env.weatherToday.showsChip {
                             WeatherTodayChip()

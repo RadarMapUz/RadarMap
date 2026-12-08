@@ -191,12 +191,15 @@ enum SettingsValues {
         return names.count > 1 ? first + " +\(names.count - 1)" : first
     }
 
-    /// Первые части адресов Дома и Работы: «Чиланзар, Мирабад».
+    /// Задано ли: адреса целиком — на странице, корню хватает ответа
+    /// (два адреса через запятую сжимали заголовок в столбик).
     static func places(_ settings: AppSettings) -> String? {
-        let parts = PlaceSlot.allCases.compactMap { slot in
-            settings.place(for: slot).map { place in let title = PlaceName.shown(place.title); return title.split(separator: ",").first.map(String.init) ?? title }
+        switch (settings.place(for: .home) != nil, settings.place(for: .work) != nil) {
+        case (true, true):   return String(localized: "заданы")
+        case (true, false):  return String(localized: "только дом")
+        case (false, true):  return String(localized: "только работа")
+        case (false, false): return String(localized: "не заданы")
         }
-        return parts.isEmpty ? String(localized: "не заданы") : parts.joined(separator: ", ")
     }
 
     static func family(_ env: AppEnvironment) -> String? {

@@ -136,7 +136,9 @@ struct FamilyShareSettingsPage: View {
         guard !circle.recipients.isEmpty else { return String(localized: "нет") }
         if circle.isPaused(now: now) { return String(localized: "пауза до завтра") }
         let names = circle.recipients.filter(\.enabled).map(\.name)
-        return names.isEmpty ? String(localized: "выключено") : names.joined(separator: ", ")
+        guard let first = names.first else { return String(localized: "выключено") }
+        // Первое имя и сколько ещё: список имён сжимал заголовок строки.
+        return names.count > 1 ? first + " +\(names.count - 1)" : first
     }
 }
 

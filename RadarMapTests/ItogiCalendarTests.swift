@@ -46,6 +46,18 @@ final class ItogiCalendarTests: XCTestCase {
         XCTAssertEqual(months.map { calendar.component(.month, from: $0.start) }, [9, 10, 11])
     }
 
+    func testCellCarriesKmAndMarksAndMonthSumsCells() throws {
+        let days = [tripDay(date(2), km: 41, over: 1), tripDay(date(3), km: 36, edge: 1), tripDay(date(4), km: 52)]
+        let month = try XCTUnwrap(ItogiCalendar.months(days: days, now: date(9), calendar: calendar).first)
+        XCTAssertEqual(month.cells[1].km, 41, accuracy: 0.001)
+        XCTAssertTrue(month.cells[1].over)
+        XCTAssertFalse(month.cells[1].edge)
+        XCTAssertTrue(month.cells[2].edge)
+        XCTAssertFalse(month.cells[3].over || month.cells[3].edge)
+        XCTAssertEqual(month.cells[0].km, 0)
+        XCTAssertEqual(month.km, 41 + 36 + 52, accuracy: 0.001)
+    }
+
     func testFutureDaysAreMarked() throws {
         let month = try XCTUnwrap(ItogiCalendar.months(days: [], now: date(9), calendar: calendar).first)
         XCTAssertFalse(month.cells[8].isFuture)

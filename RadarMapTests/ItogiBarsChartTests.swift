@@ -36,6 +36,13 @@ final class ItogiBarsChartTests: XCTestCase {
         XCTAssertEqual(ItogiBarsChart.labeledColumns(bars, unit: .day), [])
     }
 
+    func testMonthLabelsOnlyItsPeak() {
+        let bars = week([47, 0, 78, 12, 0, 0, 0])
+        XCTAssertEqual(ItogiBarsChart.peakColumn(bars, unit: .day), 2)
+        XCTAssertNil(ItogiBarsChart.peakColumn(bars, unit: .weekday))
+        XCTAssertNil(ItogiBarsChart.peakColumn(week([0, 0, 0, 0, 0, 0, 0]), unit: .day))
+    }
+
     func testHourLabelsSkipNeighbour() {
         let bars = week([5, 6, 7, 0, 3, 0, 2])
         XCTAssertEqual(ItogiBarsChart.labeledColumns(bars, unit: .hour), [0, 2, 4, 6])

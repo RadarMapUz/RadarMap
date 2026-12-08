@@ -48,15 +48,19 @@ nonisolated enum PassVerdict: Equatable, Sendable {
     // MARK: - Скорость на экране
 
     /// Знаков после запятой у скорости проезда: один — когда до границы «на
-    /// грани» (+2) или «превышение» (+5) меньше 1 км/ч, иначе ноль. Вердикт
-    /// судит по точной скорости, как балл и штраф (DrivingScore, FineSchedule),
-    /// а целое «65» при лимите 60 бывало и жёлтым (64,6), и красным (65,4):
-    /// у границы видно число, которое судили.
+    /// грани» (+2), «превышение» (+5) или ступени штрафа (+20 → 5 БРВ, +40 →
+    /// 9 БРВ) меньше 1 км/ч, иначе ноль. Вердикт и штраф судят по точной
+    /// скорости (DrivingScore, FineSchedule), а целое «65» при лимите 60
+    /// бывало и жёлтым (64,6), и красным (65,4), «+20» — и 1, и 5 БРВ: у
+    /// границы видно число, которое судили.
     static func speedDigits(speedKmh: Double, limitKmh: Int?) -> Int {
         guard let limitKmh else { return 0 }
         let over = speedKmh - Double(limitKmh)
-        return [2.0, FineSchedule.toleranceKmh].contains { abs(over - $0) < 1 } ? 1 : 0
+        return boundaries.contains { abs(over - $0) < 1 } ? 1 : 0
     }
+
+    /// Превышения, на которых меняется вердикт или ступень штрафа.
+    private static let boundaries: [Double] = [2, FineSchedule.toleranceKmh, 20, 40]
 
     /// «65,4» / «70» — скорость проезда по правилу `speedDigits`, запятая по
     /// языку приложения.

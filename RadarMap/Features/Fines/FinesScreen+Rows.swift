@@ -3,7 +3,8 @@
 //  RadarMap
 //
 //  Строки вкладки «Пришли» экрана «Штрафы»: пришедший штраф (срок, сверка,
-//  «Оплатить») и проезд, отмеченный «пришёл» без постановления. Строки
+//  «Оплатить») и проезд, отмеченный «пришёл» без постановления — строками
+//  одной группы (`ActionRowGroup`), а не карточкой на строку. Строки
 //  «Могут прийти» — в FinesScreen+Possible.swift.
 //  Кнопки — РЯДОМ с кнопкой строки, не внутри: вложенные кнопки в SwiftUI
 //  ненадёжны (как в «Возможных штрафах»).
@@ -15,42 +16,45 @@ extension FinesScreen {
 
     // MARK: - Пришедший штраф
 
+    /// Строка группы «Пришли»: шапка (тап — правка), срок, связь с поездкой
+    /// и «Оплатить / Оплачен» — кнопкой, а не свайпом: это главное действие
+    /// после оплаты.
     func receivedRow(_ item: FineLedger.Received) -> some View {
         let fine = item.fine
-        return VStack(alignment: .leading, spacing: 12) {
+        return VStack(alignment: .leading, spacing: 0) {
             Button {
                 entry = FineEntryRequest(editing: fine)
             } label: {
-                ReceivedFineHeader(fine: fine)
+                ReceivedFineHeader(fine: fine).rowHead()
             }
             .buttonStyle(PressableStyle(.row))
             .accessibilityHint(Text("Открыть штраф"))
 
-            statusLine(item)
-            linkLine(item.link)
-
-            if !fine.isPaid {
-                HStack(spacing: 8) {
-                    PillButton(title: String(localized: "Оплатить"), systemImage: "creditcard",
-                               fill: true) { pay(fine) }
-                    PillButton(title: String(localized: "Оплачен"), systemImage: "checkmark.circle",
-                               style: .quiet, fill: true) {
-                        env.setReceivedFinePaid(fine.id, paid: true)
+            RowFooter {
+                statusLine(item)
+                linkLine(item.link)
+                if !fine.isPaid {
+                    HStack(spacing: 8) {
+                        PillButton(title: String(localized: "Оплатить"), systemImage: "creditcard",
+                                   fill: true) { pay(fine) }
+                        PillButton(title: String(localized: "Оплачен"), systemImage: "checkmark.circle",
+                                   style: .quiet, fill: true) {
+                            env.setReceivedFinePaid(fine.id, paid: true)
+                        }
                     }
-                }
-                if copiedFor == fine.id {
-                    Text("Номер постановления скопирован — вставьте его на портале.")
-                        .font(.rounded(12))
-                        .foregroundStyle(Theme.textSecondary)
-                }
-            } else {
-                PillButton(title: String(localized: "Не оплачен"), systemImage: "arrow.uturn.backward.circle",
-                           style: .quiet, fill: true) {
-                    env.setReceivedFinePaid(fine.id, paid: false)
+                    if copiedFor == fine.id {
+                        Text("Номер постановления скопирован — вставьте его на портале.")
+                            .font(.rounded(12))
+                            .foregroundStyle(Theme.textSecondary)
+                    }
+                } else {
+                    PillButton(title: String(localized: "Не оплачен"), systemImage: "arrow.uturn.backward.circle",
+                               style: .quiet) {
+                        env.setReceivedFinePaid(fine.id, paid: false)
+                    }
                 }
             }
         }
-        .statCard()
     }
 
     /// Срок: льготный, обычный, прошёл, оплачен — и напоминание, если стоит.
@@ -131,34 +135,23 @@ extension FinesScreen {
     /// «Пришёл» отмечен кнопкой, постановление не внесено: предложить внести —
     /// тогда появятся сумма, срок и напоминание.
     func markedRow(_ item: FineLedger.Expected) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            passHeader(item.pass)
-            PillButton(title: String(localized: "Внести постановление"), systemImage: "square.and.pencil",
-                       fill: true) {
-                entry = FineEntryRequest(pass: item.pass, tripID: item.tripID)
+        VStack(alignment: .leading, spacing: 0) {
+            passHeader(item.pass).rowHead()
+            RowFooter {
+                PillButton(title: String(localized: "Внести постановление"), systemImage: "square.and.pencil") {
+                    entry = FineEntryRequest(pass: item.pass, tripID: item.tripID)
+                }
             }
         }
-        .statCard()
     }
 
     private func passHeader(_ pass: PassedCamera) -> some View {
         HStack(spacing: RowMetrics.gap) {
             CameraIcon(kind: pass.kind, side: RowMetrics.badge)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(pass.location.isEmpty ? pass.kind.displayName : pass.location)
-                    .font(.rounded(15, .semibold))
-                    .foregroundStyle(Theme.textPrimary)
-                    .lineLimit(2)
-                Text(FineFormat.moment(pass.date, withTime: true))
-                    .font(.rounded(12))
-                    .foregroundStyle(Theme.textTertiary)
-            }
-            Spacer(minLength: 8)
-            if let limit = pass.limitKmh { SpeedLimitSign(limit: limit, diameter: 26) }
-            Text("\(Int(pass.speedKmh.rounded())) км/ч")
-                .font(.rounded(15, .bold).monospacedDigit())
-                .foregroundStyle(PassStyle.color(speed: pass.speedKmh, limit: pass.limitKmh))
+            RowContent(title: pass.location.isEmpty ? pass.kind.displayName : pass.location,
+                       caption: Self.rowCaption(pass))
         }
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -209,8 +202,8 @@ struct ReceivedFineHeader: View {
     var bare = ReceivedFine(addedAt: Date())
     bare.place = "г. Ташкент, ул. Мукими"
     return VStack(spacing: 12) {
-        ReceivedFineHeader(fine: fine).statCard()
-        ReceivedFineHeader(fine: bare).statCard()
+        ReceivedFineHeader(fine: fine).rowPadding().statCard(padding: 0)
+        ReceivedFineHeader(fine: bare).rowPadding().statCard(padding: 0)
     }
     .padding(16)
     .frame(width: 375)

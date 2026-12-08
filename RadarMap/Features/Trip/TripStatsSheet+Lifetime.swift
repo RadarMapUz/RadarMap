@@ -2,136 +2,146 @@
 //  TripStatsSheet+Lifetime.swift
 //  RadarMap
 //
-//  Итоги: «за всё время», вклад в рейтинг, достижения и ближайшая цель, отправка карточки.
+//  «Всё время» — третий сегмент «Итогов» (каркас 08.12, окно 17): герой —
+//  пробег и время за рулём, рекорд без штрафа, «Поездки по месяцам ›» (бывший
+//  архив), полученные достижения строками и «Впереди» с прогрессом. Здесь же
+//  отправка карточки периода.
 //
 
 import SwiftUI
-import Charts
-import MapKit
-import CoreLocation
 
 extension TripStatsSheet {
 
-    // MARK: - За всё время (страница, 34b)
+    // MARK: - Всё время
 
-    func lifetimeStrip(trip: TripStats) -> some View {
-        let cells: [(String, LocalizedStringKey, String, Color)] = [
-            // Значки — словарь Icon, нейтральные (34b); красная — только
-            // камера, тот же глиф, что на карте.
-            ("\(trip.lifetime.trips)", LocalizedStringKey(Formatting.tripsLabel(trip.lifetime.trips)),
-             Icon.trips, Theme.textSecondary),
-            (Formatting.distance(trip.lifetime.distanceMeters), "пройдено",
-             "point.topleft.down.to.point.bottomright.curvepath", Theme.textSecondary),
-            // «Проездов», а не «камер»: счётчик — проезды. «Серия» — только у
-            // недель (цель недели); здесь — рекорд поездок подряд без штрафа.
-            ("\(trip.lifetime.camerasInLimit)", "проездов в лимите", Icon.cameras, Theme.Icon.camera),
-            ("\(trip.lifetime.bestStreak)", "рекорд: поездок подряд без штрафа", Icon.record, Theme.textSecondary),
-        ]
-        return VStack(spacing: 12) {
-            // Две на две, а не четыре в ряд. Четыре колонки на 390 pt дают по
-            // 87 pt: узбекские подписи там переносились, а «2 590 км» просто
-            // обрезалось троеточием. ViewThatFits тут не помогает — любой
-            // maxWidth: .infinity внутри кандидата делает его «влезающим»
-            // всегда, и мерить оказывается нечего. Сетка 2×2 честно даёт
-            // каждому числу половину ширины и выглядит одинаково на обоих
-            // языках; цена — сорок точек высоты.
-            VStack(spacing: 14) {
-                HStack(spacing: 0) {
-                    StatStripCell(value: cells[0].0, label: cells[0].1, icon: cells[0].2,
-                                  tint: cells[0].3)
-                    StatStripDivider()
-                    StatStripCell(value: cells[1].0, label: cells[1].1, icon: cells[1].2,
-                                  tint: cells[1].3)
-                }
-                HStack(spacing: 0) {
-                    StatStripCell(value: cells[2].0, label: cells[2].1, icon: cells[2].2,
-                                  tint: cells[2].3)
-                    StatStripDivider()
-                    StatStripCell(value: cells[3].0, label: cells[3].1, icon: cells[3].2,
-                                  tint: cells[3].3)
-                }
+    @ViewBuilder
+    func lifetimeBody(trip: TripStats) -> some View {
+        if trip.isLifetimeTrusted {
+            let stats = trip.lifetime
+            // Пока дневные итоги не сложены — без нулей в герое.
+            if let facts = lifetimeFacts {
+                lifetimeHero(facts)
             }
+            ItogiRowGroup(items: lifetimeRows(stats, trip: trip))
+            achievementGroups(stats)
+        } else {
+            // До переноса старых счётчиков цифры «всего» — не ответ (S9).
+            EmptyState(symbol: Icon.lifetime,
+                       title: String(localized: "Считаем итоги за всё время"),
+                       message: String(localized: "Это займёт несколько секунд"))
         }
-        .statCard(padding: 14)
+    }
+
+    /// Пробег, время и поездки — из дневных итогов, как «с …» в шапке.
+    private func lifetimeHero(_ facts: ItogiLifetimeFacts) -> some View {
+        let parts = ItogiPeriodHero<EmptyView>.split(Formatting.distance(facts.distanceMeters))
+        let moving = facts.movingDuration
+        let rest = " " + String(localized: "за рулём") + " · \(facts.trips)\u{00A0}" + Formatting.tripsLabel(facts.trips)
+        return VStack(alignment: .leading, spacing: 4) {
+            Text("Пробег")
+                .font(.rounded(15, .semibold))
+                .foregroundStyle(Theme.textSecondary)
+                .accessibilityAddTraits(.isHeader)
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(parts.number)
+                    .font(.numeral(38, .heavy))
+                    .foregroundStyle(Theme.textPrimary)
+                Text(parts.unit)
+                    .font(.rounded(19, .semibold))
+                    .foregroundStyle(Theme.textSecondary)
+            }
+            (Text(Formatting.unbreakable(Formatting.duration(moving)))
+                .font(.rounded(15, .semibold)).foregroundStyle(Theme.textPrimary)
+             + Text(rest).foregroundStyle(Theme.textSecondary))
+                .font(.rounded(15))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .statCard()
+        .accessibilityElement(children: .combine)
+    }
+
+    private func lifetimeRows(_ stats: LifetimeStats, trip: TripStats) -> [ItogiRowItem] {
+        var items: [ItogiRowItem] = []
+        if stats.bestStreak > 0 {
+            items.append(ItogiRowItem(
+                id: "record", symbol: Icon.record,
+                title: String(localized: "Рекорд без штрафа"),
+                value: "\(stats.bestStreak)\u{00A0}" + Formatting.tripsLabel(stats.bestStreak) + " "
+                    + String(localized: "подряд")))
+        }
+        items.append(ItogiRowItem(
+            id: "archive", symbol: Icon.archive,
+            title: String(localized: "Поездки по месяцам"),
+            value: "\(trip.storedTripCount)", valueTint: Theme.textSecondary,
+            action: { path.append(.archive) }))
+        return items
     }
 
     // MARK: - Достижения
 
-    func achievementsSection(trip: TripStats) -> some View {
-        // Без своего заголовка: живёт на странице «За всё время» (34b).
-        VStack(alignment: .leading, spacing: 16) {
-            // Лента бейджей показывает всё сразу и не отвечает «а что дальше» —
-            // ближайшая цель с прогрессом отвечает.
-            if let next = Achievements.next(for: trip.lifetime) {
-                nextGoalRow(next)
-            }
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 12) {
-                    ForEach(Achievements.all(for: trip.lifetime)) { badge in
-                        // Тап — что это за достижение и сколько осталось.
-                        Button {
-                            selectedBadge = badge
-                        } label: {
-                            AchievementBadge(badge: badge)
+    /// Полученные — строками, впереди — с прогрессом. Тап — лист достижения.
+    @ViewBuilder
+    private func achievementGroups(_ stats: LifetimeStats) -> some View {
+        let all = Achievements.all(for: stats)
+        let earned = all.filter(\.earned)
+        let ahead = all.filter { !$0.earned }
+        if !earned.isEmpty {
+            group(String(format: String(localized: "Достижения · получено %lld"), earned.count),
+                  earned.map { badge in
+                      ItogiRowItem(id: badge.id, symbol: badge.icon, tint: Theme.success,
+                                   title: badge.title,
+                                   action: { selectedBadge = badge })
+                  })
+        }
+        if !ahead.isEmpty {
+            VStack(alignment: .leading, spacing: 14) {
+                ItogiGroupTitle(title: String(localized: "Впереди"))
+                VStack(spacing: 0) {
+                    ForEach(Array(ahead.prefix(AppConfig.itogiAchievementsAhead).enumerated()), id: \.element.id) { index, badge in
+                        if index > 0 {
+                            Divider().overlay(Theme.stroke).padding(.leading, RowMetrics.dividerLeading)
                         }
-                        .buttonStyle(PressableStyle(.card))
+                        aheadRow(badge)
                     }
                 }
-                .padding(.vertical, 2)
+                .statCard(padding: 0, radius: Theme.cornerMedium)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// Ближайшая цель: иконка, название, полоса прогресса и «830 / 1 000».
-    func nextGoalRow(_ badge: Achievement) -> some View {
+    /// «15 000 км · 12 480 из 15 000 · 83 %» и полоса под строкой.
+    private func aheadRow(_ badge: Achievement) -> some View {
         Button {
             selectedBadge = badge
         } label: {
-            HStack(spacing: 12) {
-                IconBadge(symbol: badge.icon, tint: Theme.textSecondary, size: 30)
-                VStack(alignment: .leading, spacing: 5) {
-                    // Подпись и название — в столбик: на узбекском «Eng yaqin
-                    // maqsad» и «Ketma-ket 5 toza» вставали вплотную и читались
-                    // как одна слипшаяся фраза.
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("Ближайшая цель")
-                            .font(.rounded(12, .medium))
-                            .foregroundStyle(Theme.textTertiary)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                        Text(badge.title)
-                            .font(.rounded(15, .bold))
-                            .foregroundStyle(Theme.textPrimary)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                    }
-                    Capsule()
-                        .fill(Theme.stroke)
-                        .frame(height: 5)
-                        .overlay(alignment: .leading) {
-                            GeometryReader { geometry in
-                                Capsule()
-                                    .fill(Theme.accent)
-                                    .frame(width: max(6, geometry.size.width * badge.fraction))
-                            }
-                        }
-                        .clipShape(Capsule())
-                }
-                Text(badge.progressText)
-                    .font(.rounded(15, .semibold).monospacedDigit())
-                    .foregroundStyle(Theme.textSecondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+            VStack(alignment: .leading, spacing: 8) {
+                RowContent(symbol: badge.icon, title: badge.title,
+                           caption: badge.progressText,
+                           value: Formatting.decimal(badge.fraction * 100, digits: 0) + "\u{00A0}%",
+                           valueKind: .choice, chevron: true)
+                MeterBar(value: badge.fraction)
+                    .padding(.leading, RowMetrics.badge + RowMetrics.gap)
             }
-            .statCard(padding: 14, radius: Theme.cornerMedium)
+            .padding(.horizontal, RowMetrics.horizontal)
+            .padding(.vertical, RowMetrics.vertical)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressableStyle(.row))
         .accessibilityElement(children: .combine)
     }
 
-    // MARK: - Шеринг периода
+    // MARK: - Шеринг
+
+    /// «Всё время» — та же карточка периода по дневным итогам с первого дня.
+    func shareLifetime() {
+        guard let first = lifetimeFacts?.firstDay else { return }
+        let summary = TripDayBook.summary(env.trip.days, in: DateInterval(start: first, end: Date()))
+        guard !summary.isEmpty else { return }
+        let title = String(format: String(localized: "с %@"),
+                           first.formatted(.dateTime.day().month(.wide).year().locale(Formatting.numberLocale)))
+        shareSubject = ShareSubjectBox(subject: .period(summary, title: title, map: nil))
+    }
 
     /// Рендерим карточку в момент тапа — данные всегда свежие, открытие не тормозим.
     func share(summary: PeriodSummary) {

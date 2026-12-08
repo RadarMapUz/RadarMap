@@ -2,8 +2,8 @@
 //  TripStatsSheet+Road.swift
 //  RadarMap
 //
-//  Итоги (31E, 34b): «Пробки и лимит» — время в пробках и путь выше лимита
-//  вне камер. Одна строка раздела; тап — лист «где и когда» с вкладками.
+//  Итоги (31E, каркас 08.12): «Пробки» и «Скорость вне камер» — время в
+//  пробках и путь выше лимита вне камер, каждая тема — своя страница стека.
 //
 //  Всё здесь — своё, с телефона: пробки — по собственным трекам
 //  (TrafficTime), превышения — по лимиту дороги, который и так считается в
@@ -41,14 +41,14 @@ extension TripStatsSheet {
     }
 }
 
-/// Лист «Пробки и лимит» (34b): одна строка раздела — один лист, две
-/// вкладки, если есть и то, и другое. Раньше это были две строки и два входа.
-struct RoadHabitSheet: View {
+/// «Пробки» и «Скорость вне камер» — две страницы стека «Итогов» (каркас
+/// 08.12, окна 15 и 15б): пробки открываются подписью героя «из них … в
+/// пробках ›», скорость — строкой группы «Дорога». Сегмента нет: у каждой
+/// темы своя страница.
+struct RoadHabitPage: View {
     @Environment(AppEnvironment.self) private var env
-    @Environment(\.dismiss) private var dismiss
     let payload: RoadHabitPayload
-    @State private var kind: RoadHabitPayload.Kind = .jams
-    @State private var chosen = false
+    private var kind: RoadHabitPayload.Kind { payload.kind }
 
     /// Строки мест с подписью улицы — после адресника, слитые по улице (34):
     /// две пробки на одной улице были двумя строками «улица Навои» подряд.
@@ -56,60 +56,28 @@ struct RoadHabitSheet: View {
     @State private var named: [PlaceRow]?
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    if hasJams && hasOverLimit {
-                        Picker("", selection: $kind) {
-                            Text("Пробки").tag(RoadHabitPayload.Kind.jams)
-                            Text("Скорость вне камер").tag(RoadHabitPayload.Kind.overLimit)
-                        }
-                        .pickerStyle(.segmented)
-                    }
-                    headline
-                    placesCard
-                    if kind == .jams { hoursCard }
-                    explanation
-                }
-                .padding(20)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                headline
+                placesCard
+                if kind == .jams { hoursCard }
+                explanation
             }
-            .background(Theme.background)
-            // Заголовок — той строки, с которой пришли (аудит 05.11: две строки
-            // «Пробки» и «Скорость вне камер» вместо одной «Пробки и лимит»).
-            .navigationTitle(Text(kind == .jams ? String(localized: "Пробки")
-                                                : String(localized: "Скорость вне камер")))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Готово") { dismiss() } }
-            }
-            .task(id: kind) {
-                named = nil
-                await loadStreets()
-            }
+            .padding(16)
         }
-        .presentationDetents([.large])
-        .onAppear {
-            guard !chosen else { return }
-            chosen = true
-            // Вкладка — той строки, с которой пришли (было `kind = kind`, и
-            // «Скорость вне камер» открывалась на «Пробках»).
-            kind = payload.kind
+        .background(Theme.background)
+        .navigationTitle(Text(kind == .jams ? String(localized: "Пробки")
+                                            : String(localized: "Скорость вне камер")))
+        .navigationBarTitleDisplayMode(.inline)
+        .task(id: payload.periodTitle) {
+            named = nil
+            await loadStreets()
         }
-    }
-
-    private var hasJams: Bool {
-        (payload.summary.jamSeconds ?? 0) >= AppConfig.jamMinPeriodSeconds
-    }
-    private var hasOverLimit: Bool { payload.summary.overLimitShare != nil }
-
-    /// Подпись листа — то, что раньше было названием: «Время в пробках».
-    private var kindTitle: String {
-        kind == .jams ? String(localized: "Время в пробках") : String(localized: "Выше лимита вне камер")
     }
 
     private var headline: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(kindTitle + " · " + payload.periodTitle)
+            Text(payload.periodTitle)
                 .font(.rounded(12))
                 .foregroundStyle(Theme.textSecondary)
             Text(headlineValue)
@@ -137,10 +105,10 @@ struct RoadHabitSheet: View {
     private var headlineCaption: String {
         switch kind {
         case .jams:
-            return String(format: String(localized: "Стояли и ползли медленнее 10 км/ч, из %@ в пути"),
+            return String(format: String(localized: "в пробках из %@ за рулём · стояли и ползли медленнее 10 км/ч"),
                           Formatting.duration(payload.summary.movingDuration))
         case .overLimit:
-            return String(format: String(localized: "%1$@ из %2$@ пути с известным лимитом"),
+            return String(format: String(localized: "%1$@ из %2$@ пути с известным лимитом · заметные превышения — на 10 км/ч и больше; путь у камер не входит"),
                           Formatting.distance(payload.summary.overLimitMeters),
                           Formatting.distance(payload.summary.limitKnownMeters))
         }

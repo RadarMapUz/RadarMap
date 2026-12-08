@@ -9,11 +9,12 @@
 //  Если новая запись похожа на продолжение предыдущей (заехал в магазин, по
 //  привычке нажал «Завершить») — склейка предлагается прямо здесь.
 //
-//  Облик — «путь + балл» (этап 45, вариант A, выбор владельца 05.11): снимок
-//  своего пути с камерами (картинка, не живая карта), крупный балл, «12,4 км ·
-//  18 мин» и не больше двух строк заработанного (TripReward): о вождении — «Все
-//  8 камер — без превышения» или факт превышения без похвалы, о сообществе —
-//  подтверждения своей отметки. Вся шапка — вход в подробности.
+//  Облик (решение владельца 08.12): шапка «Поездка сохранена · Поделиться ·
+//  ×», снимок своего пути с камерами (картинка, не живая карта), пробег и
+//  время за рулём крупно, балл вторым в цвете Theme.score и не больше двух
+//  строк заработанного (TripReward): о вождении — «Все 8 камер — без
+//  превышения» или факт превышения без похвалы, о сообществе — подтверждения
+//  своей отметки. Строка пробега — вход в подробности.
 //
 //  Показывается только на переднем плане и только для свежесохранённой
 //  записи (см. MapScreen.maybeShowTripEnd): автозавершение в кармане
@@ -51,6 +52,7 @@ struct TripEndCard: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Theme.cornerLarge, style: .continuous)
         VStack(alignment: .leading, spacing: 12) {
+            topBar
             if record.hasTrack {
                 picture
             }
@@ -93,16 +95,10 @@ struct TripEndCard: View {
         let shape = RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous)
         return MapPictureView(key: "tripend|\(record.id)|\(record.passed.count)",
                               picture: Self.picture(record),
-                              height: width > 0 && width < AppConfig.tripEndCompactWidth ? 96 : 120)
+                              height: width > 0 && width < AppConfig.tripEndCompactWidth ? 88 : 120)
             .clipShape(shape)
             .overlay(shape.strokeBorder(Theme.stroke, lineWidth: 1))
-            .overlay(alignment: .topTrailing) {
-                HStack(spacing: 0) {
-                    shareButton
-                    closeButton
-                }
-            }
-            .accessibilityElement(children: .contain)
+            .accessibilityHidden(true)
     }
 
     /// Трек цветом маршрута; камера в лимите — зелёная точка с галочкой,
@@ -140,76 +136,75 @@ struct TripEndCard: View {
         return picture
     }
 
-    // MARK: - Балл и путь словами
+    // MARK: - Шапка
 
+    /// «Поездка сохранена» · «Поделиться» словом · крестик — общие компоненты,
+    /// различимые с первого взгляда (раньше — два одинаковых круга).
+    private var topBar: some View {
+        HStack(spacing: 8) {
+            Text("Поездка сохранена")
+                .font(.dense(15, .semibold))
+                .foregroundStyle(Theme.textSecondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            Spacer(minLength: 4)
+            PillButton(title: String(localized: "Поделиться"), systemImage: Icon.export, style: .quiet,
+                       action: share)
+                .accessibilityLabel(Text("Поделиться поездкой"))
+            CloseButton(label: "Скрыть итог поездки") {
+                // Сказали — счётчик протухших отметок в ноль.
+                env.mobile.acknowledgeUndelivered()
+                onDismiss()
+            }
+        }
+        .padding(.vertical, -6)
+    }
+
+    // MARK: - Пробег, время и балл
+
+    /// Решение 08.12: пробег и время за рулём крупно, балл — вторым, в цвете
+    /// `Theme.score`. Вся строка — вход в подробности («из чего ›»).
     private var header: some View {
-        HStack(spacing: 12) {
-            Button { onDetail(record) } label: {
-                HStack(spacing: 12) {
-                    heroScore
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("Поездка сохранена")
-                            .font(.dense(12, .semibold))
-                            .foregroundStyle(Theme.textSecondary)
-                        Text(verbatim: factsLine)
-                            .font(.dense(15, .bold).monospacedDigit())
+        let parts = ItogiPeriodHero<EmptyView>.split(Formatting.distance(record.distanceMeters))
+        return Button { onDetail(record) } label: {
+            HStack(alignment: .lastTextBaseline, spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        Text(verbatim: parts.number)
+                            .font(.denseNumeral(38, .heavy).monospacedDigit())
                             .foregroundStyle(Theme.textPrimary)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
+                        Text(verbatim: parts.unit)
+                            .font(.dense(19, .semibold))
+                            .foregroundStyle(Theme.textSecondary)
                     }
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.right")
-                        .font(.dense(12, .bold))
-                        .foregroundStyle(Theme.textTertiary)
+                    (Text(Formatting.unbreakable(Formatting.duration(record.movingDuration)))
+                        .font(.dense(15, .semibold)).foregroundStyle(Theme.textPrimary)
+                     + Text(" " + String(localized: "за рулём")).foregroundStyle(Theme.textSecondary))
+                        .font(.dense(15))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                 }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(PressableStyle(.card))
-            .accessibilityHint(Text("Подробнее"))
-            // Без снимка (короткая поездка без трека) крестик и «поделиться» — здесь.
-            if !record.hasTrack {
-                VStack(spacing: 0) {
-                    closeButton
-                    shareButton
+                Spacer(minLength: 8)
+                VStack(alignment: .trailing, spacing: 2) {
+                    if let score = record.score.map({ Int($0) }) {
+                        Text(String(format: String(localized: "балл %lld"), score))
+                            .font(.dense(19, .bold).monospacedDigit())
+                            .foregroundStyle(Theme.score(score))
+                    }
+                    HStack(spacing: 2) {
+                        Text("из чего")
+                        Image(systemName: "chevron.right")
+                            .accessibilityHidden(true)
+                    }
+                    .font(.dense(12, .semibold))
+                    .foregroundStyle(Theme.accent)
                 }
             }
+            .contentShape(Rectangle())
         }
-    }
-
-    private var closeButton: some View {
-        roundButton("xmark", tint: Theme.textSecondary, touch: .cancel) {
-            // Сказали — счётчик протухших отметок в ноль.
-            env.mobile.acknowledgeUndelivered()
-            onDismiss()
-        }
-        .accessibilityLabel(Text("Скрыть итог поездки"))
-    }
-
-    private var shareButton: some View {
-        roundButton("square.and.arrow.up", tint: Theme.accent, action: share)
-            .accessibilityLabel(Text("Поделиться поездкой"))
-    }
-
-    /// «12,4 км · 18 мин» — камеры сказаны строкой заработанного и точками
-    /// на снимке.
-    private var factsLine: String {
-        [Formatting.distance(record.distanceMeters),
-         Formatting.duration(record.movingDuration)].joined(separator: " · ")
-    }
-
-    /// Крестик и «поделиться» — малые круги 30 pt, мишень 44.
-    private func roundButton(_ symbol: String, tint: Color, touch: TouchRole = .regular,
-                             action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.dense(12, .bold))
-                .foregroundStyle(tint)
-                .frame(width: 30, height: 30)
-                .background(Theme.surface, in: Circle())
-                .overlay(Circle().strokeBorder(Theme.stroke, lineWidth: 1))
-                .tapTarget()
-        }
-        .buttonStyle(PressableStyle(touch))
+        .buttonStyle(PressableStyle(.card))
+        .accessibilityElement(children: .combine)
+        .accessibilityHint(Text("Подробнее"))
     }
 
     private func share() {
@@ -218,38 +213,6 @@ struct TripEndCard: View {
                                                    passes: record.passed,
                                                    size: CGSize(width: 1032, height: 840))
             shareSubject = ShareSubjectBox(subject: .trip(record, map: map))
-        }
-    }
-
-    // MARK: - Балл
-
-    /// Балл крупно, без кольца: число и есть итог, а его цвет (Theme.score —
-    /// тот же, что в Итогах и на карточке «поделиться») говорит «хорошо /
-    /// плохо». Без балла — печать вердикта на той же плашке.
-    @ViewBuilder private var heroScore: some View {
-        if let score = record.score.map({ Int($0) }) {
-            VStack(spacing: -2) {
-                Text(verbatim: "\(score)")
-                    .font(.denseNumeral(46, .heavy).monospacedDigit())
-                    .foregroundStyle(Theme.score(score))
-                    .minimumScaleFactor(0.7)
-                // «Рейтинг» — только у недели и месяца (аудит 05.11, п. 4):
-                // у поездки свой балл, и звать его надо так же, как в Итогах.
-                Text("балл поездки")
-                    .font(.dense(12, .semibold))
-                    .foregroundStyle(Theme.textTertiary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-            }
-            .frame(width: 84, height: 72)
-            .background(Theme.quietFill, in: RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(String(format: String(localized: "Балл поездки: %lld"), score)))
-        } else {
-            let clean = record.verdict == .clean
-            IconBadge(symbol: clean ? "checkmark.seal.fill" : "checkmark.circle.fill",
-                      tint: clean ? Theme.success : Theme.accent, size: 44)
-                .frame(width: 84, height: 72)
         }
     }
 

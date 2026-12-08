@@ -55,9 +55,11 @@ struct PeriodShareCard: View {
             // зелёная печать — только без штрафов И без «на грани».
             Group {
                 switch ItogiRating.shareChip(summary) {
-                case .risk(let place):
+                case .risk:
+                    // Место превышения наружу не уходит (каркас 08.12, окно 26):
+                    // карточка публикуется, а «где» — часть чужого маршрута.
                     chip(symbol: PassVerdict.over.symbol, tint: PassVerdict.over.tint,
-                         text: String(format: String(localized: "Зона риска: %@"), place))
+                         text: String(format: String(localized: "Штрафуемых превышений: %lld"), summary.overPasses))
                 case .overspeed(let count):
                     chip(symbol: PassVerdict.over.symbol, tint: PassVerdict.over.tint,
                          text: String(format: String(localized: "Штрафуемых превышений: %lld"), count))

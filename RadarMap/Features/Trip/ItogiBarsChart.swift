@@ -201,7 +201,7 @@ struct ItogiBarsChart: View {
 
     private var header: some View {
         HStack(spacing: 8) {
-            Text(unit == .hour ? String(localized: "По часам") : String(localized: "По дням"))
+            Text(unit == .hour ? String(localized: "По часам, км") : String(localized: "По дням, км"))
                 .font(.rounded(12, .semibold))
                 .foregroundStyle(Theme.textSecondary)
             Spacer(minLength: 8)
@@ -314,9 +314,7 @@ struct ItogiBarsChart: View {
     }
 
     static func weekday(_ day: Date) -> String {
-        var calendar = Calendar.current
-        calendar.locale = NumberFormat.locale
-        return calendar.veryShortStandaloneWeekdaySymbols[calendar.component(.weekday, from: day) - 1]
+        Formatting.weekdaySymbols()[Calendar.current.component(.weekday, from: day) - 1]
     }
 }
 

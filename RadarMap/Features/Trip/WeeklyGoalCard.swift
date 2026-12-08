@@ -92,12 +92,11 @@ struct WeeklyGoalCard: View {
         }
     }
 
-    /// Буквы дней — по календарю пользователя (первый день недели) и языку
+    /// Дни недели — по календарю пользователя (первый день недели) и языку
     /// приложения, а не системы.
     static var weekdays: [String] {
-        var calendar = Calendar.current
-        calendar.locale = NumberFormat.locale
-        let symbols = calendar.veryShortStandaloneWeekdaySymbols
+        let calendar = Calendar.current
+        let symbols = Formatting.weekdaySymbols(calendar: calendar)
         let first = calendar.firstWeekday - 1
         return Array(symbols[first...] + symbols[..<first])
     }

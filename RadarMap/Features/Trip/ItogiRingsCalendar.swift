@@ -46,9 +46,7 @@ struct ItogiRingsCalendar: View {
     }
 
     private var weekdays: some View {
-        var calendar = Calendar.current
-        calendar.locale = NumberFormat.locale
-        let symbols = calendar.veryShortStandaloneWeekdaySymbols
+        let symbols = Formatting.weekdaySymbols()
         let ordered = Array(symbols[1...]) + [symbols[0]]
         return LazyVGrid(columns: columns, spacing: 0) {
             ForEach(Array(ordered.enumerated()), id: \.offset) { _, symbol in

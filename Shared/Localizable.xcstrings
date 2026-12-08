@@ -44101,21 +44101,34 @@
         }
       }
     },
-    "По часам": {
+    "По часам, км": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "По часам"
+            "value": "По часам, км"
           }
         },
         "uz": {
           "stringUnit": {
             "state": "translated",
-            "value": {
-              "ru": "По часам",
-              "uz": "Soatlar boʻyicha"
-            }
+            "value": "Soatlar boʻyicha, km"
+          }
+        }
+      }
+    },
+    "По дням, км": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "По дням, км"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kunlar boʻyicha, km"
           }
         }
       }

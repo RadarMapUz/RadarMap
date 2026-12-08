@@ -49,6 +49,22 @@ enum ItogiWords {
         PluralRu.form(count) == .one ? String(localized: "проезда") : String(localized: "проездов")
     }
 
+    /// После «по»: «по 1 поездке», «по 8 поездкам».
+    static func tripsDative(_ count: Int) -> String {
+        PluralRu.form(count) == .one ? String(localized: "поездке") : String(localized: "поездкам")
+    }
+
+    /// «серия 1 неделя», «серия 3 недели», «серия 5 недель».
+    static func streakWeeks(_ count: Int) -> String {
+        let word: String
+        switch PluralRu.form(count) {
+        case .one:  word = String(localized: "неделя")
+        case .few:  word = String(localized: "недели")
+        case .many: word = String(localized: "недель")
+        }
+        return String(format: String(localized: "серия %@"), "\(count)\u{00A0}" + word)
+    }
+
     /// «3 раза» — плюрализация «раз» (аудит: «4 раз» в отметках).
     static func times(_ count: Int) -> String {
         let word: String
@@ -134,10 +150,11 @@ struct ItogiPreviewFrame<Content: View>: View {
     ItogiPreviewFrame(locale: "ru", scheme: .dark) {
         ItogiPeriodHero(period: .week, distanceMeters: screen.summary.distance,
                         movingDuration: screen.summary.movingDuration, trips: screen.summary.trips,
-                        comparison: "на 18 км больше обычного", bars: screen.bars, unit: screen.barUnit,
+                        comparison: "на 18 км больше обычной недели", jamSeconds: 7_800, onJams: {},
+                        bars: screen.bars, unit: screen.barUnit,
                         selectedDay: $day,
                         dayFacts: { TripStatsSheet.dayFacts($0, trips: screen.trips) }) {
-            RoundedRectangle(cornerRadius: Theme.cornerMedium).fill(Theme.quietFill).frame(height: 168)
+            EmptyView()
         }
     }
 }

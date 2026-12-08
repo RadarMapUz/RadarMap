@@ -2,8 +2,9 @@
 //  TripDetailSheet.swift
 //  RadarMap
 //
-//  Деталка поездки: карта трека с проездами камер, метрики, честные скорости
-//  с лимитами дорог и шеринг-карточка для мессенджеров.
+//  Деталь поездки (каркас 08.12, окна 6, 6б): сколько, карта трека с
+//  проездами камер, балл с арифметикой, камеры одним списком, скорость по
+//  маршруту, остановки и шеринг-карточка для мессенджеров.
 //
 
 import SwiftUI
@@ -50,8 +51,10 @@ struct PassRow: View {
     /// Стрелка-подсказка: тап по строке открывает карту проезда.
     var showsChevron = false
     /// «риск ≈ …» у строки. Камера со штрафом в поездке одна — сумма уже
-    /// стоит в карточке балла над списком (34: та же цифра второй раз).
+    /// стоит отдельной строкой над списком (34: та же цифра второй раз).
     var showsRisk = true
+    /// Сколько этот проезд снял с балла поездки; nil — ничего.
+    var points: Int? = nil
 
     var body: some View {
         HStack(spacing: 12) {
@@ -61,7 +64,9 @@ struct PassRow: View {
                     .font(.rounded(15, .semibold))
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(2)
-                Text(Formatting.clock(pass.date))
+                Text(points.map { Formatting.clock(pass.date) + " · "
+                        + String(format: String(localized: "%@ к баллу"), "−\($0)") }
+                     ?? Formatting.clock(pass.date))
                     .font(.rounded(12))
                     .foregroundStyle(Theme.textTertiary)
             }
@@ -130,16 +135,17 @@ struct PassRowButton: View {
     let pass: PassedCamera
     var onTap: ((PassedCamera) -> Void)?
     var showsRisk = true
+    var points: Int? = nil
 
     var body: some View {
         if pass.coordinate != nil, let onTap {
             Button { onTap(pass) } label: {
-                PassRow(pass: pass, showsChevron: true, showsRisk: showsRisk)
+                PassRow(pass: pass, showsChevron: true, showsRisk: showsRisk, points: points)
                     .contentShape(Rectangle())
             }
             .buttonStyle(PressableStyle(.row))
         } else {
-            PassRow(pass: pass, showsRisk: showsRisk)
+            PassRow(pass: pass, showsRisk: showsRisk, points: points)
         }
     }
 }
@@ -264,10 +270,14 @@ struct TripDetailSheet: View {
     }
 }
 
-/// Содержимое деталки без собственной навигации — чтобы её можно было и
-/// показать шитом, и втолкнуть в стек разбора рейтинга. Во втором случае
-/// «Назад» возвращает в разложение, а не выбрасывает на экран Итогов, как
-/// делал шит поверх шита.
+/// Содержимое детали без собственной навигации — чтобы её можно было и
+/// показать листом, и втолкнуть в стек «Итогов» или разбора рейтинга.
+///
+/// Порядок по каркасу 08.12 (окна 6, 6б): сверху «сколько» — км, время за
+/// рулём (одна длительность — movingDuration), стоянка; карта (или «Трек
+/// хранится неделю»); балл с арифметикой «100 − 25 − 6 = 69» и вкладом в
+/// рейтинг окна; деньги отдельной строкой; «Повторить маршрут»; камеры одним
+/// списком; скорость по маршруту; остановки.
 struct TripDetailContent: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(AppEnvironment.self) private var env
@@ -275,54 +285,47 @@ struct TripDetailContent: View {
     /// Открыто из разбора рейтинга — показываем, что поездка отняла у периода.
     var rating: TripRatingContext? = nil
     var onRoute: ((CLLocationCoordinate2D, String) -> Void)? = nil
-    /// Тап по камере: шит показывает карту проезда, стек разбора — толкает её
+    /// Тап по камере: лист показывает карту проезда, стек — толкает её
     /// следующим уровнем.
     var onOpenPass: ((PassedCamera) -> Void)? = nil
 
     @State private var shareSubject: ShareSubjectBox?
     @State private var gpxFile: ShareFilePayload?
-    @State private var appeared = false
-    @State private var calmExpanded = false
+
+    /// Строки снятых баллов — один разбор на экран, не на каждую строку.
+    private var penalties: [DrivingScore.Penalty] {
+        record.score == nil ? [] : DrivingScore.breakdown(
+            passed: record.passed, trackSpeeds: record.trackPoints.map(\.speedKmh),
+            score: record.score)
+    }
 
     var body: some View {
+        let items = penalties
         ScrollView {
             ScrollViewReader { proxy in
             VStack(spacing: 16) {
-                // Порядок (аудит 05.11): карта → балл → камеры → метрики →
-                // график → расходы → остановки. Камеры — сразу за баллом: это
-                // ответ на «за что сняли», а метрики — справка.
-                // «Повторить маршрут» — в шапке.
+                factsHeader
                 mapSection
-                    .entrance(0, appeared)
-                scoreCard
-                    .entrance(1, appeared)
-                ratingCard
-                    .entrance(1, appeared)
+                scoreCard(items)
+                moneyRow
+                repeatButton
                 if !record.passed.isEmpty {
-                    passesSection
-                        .entrance(2, appeared)
+                    passesSection(items)
                 }
-                metricsCard
-                    .entrance(2, appeared)
                 SpeedProfileChart(record: record)
-                    .entrance(3, appeared)
                     .id("chart")
-                // Во что обошлась дорога (21.4): электричество и бензин по
-                // дням, «как посчитано» — раскрывается.
+                // Во что обошлась дорога (21.4) — скрыто флагом tripExpensesShown.
                 if env.showsCarLog(.expenses) {
                     TripEnergyCard(record: record)
-                        .entrance(3, appeared)
                         .id("energy")
                 }
                 TripStopsSection(record: record) { dismiss() }
-                    .entrance(4, appeared)
             }
-            .padding(20)
+            .padding(16)
             #if DEBUG
             .onAppear {
                 // Скриншот-автоматизация: прокрутить к графику скорости.
                 let args = ProcessInfo.processInfo.arguments
-                // `-scrollEnergy` — к стоимости поездки (21.4).
                 let target = args.contains("-scrollEnergy") ? "energy" : "chart"
                 guard args.contains("-scrollChart") || args.contains("-scrollEnergy") else { return }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
@@ -332,37 +335,25 @@ struct TripDetailContent: View {
             #endif
             }
         }
+        #if DEBUG
         .onAppear {
-            appeared = true
-            #if DEBUG
             // Скриншот-автоматизация: сразу открыть системный шэр.
             if ProcessInfo.processInfo.arguments.contains("-shareTrip") { share() }
-            #endif
         }
+        #endif
         // Тот же жёсткий край прокрутки, что и в Итогах: карта поездки
         // не должна просвечивать сквозь панель с заголовком.
         .backport.scrollEdgeEffectStyle(.hard, for: .top)
         .background(Theme.background)
         .toolbar {
-            if let onRoute, let end = record.endCoordinate {
-                ToolbarItem(placement: .primaryAction) {
-                    Button {
-                        dismiss()
-                        onRoute(end, String(localized: "Как в прошлый раз"))
-                    } label: {
-                        Image(systemName: "arrow.triangle.turn.up.right.circle")
-                    }
-                    .accessibilityLabel(Text("Повторить маршрут"))
-                }
-            }
             ToolbarItem(placement: .primaryAction) {
                 // Карточка — для людей, GPX — для разбора видео регистратора
                 // и редакторов OSM. Трек уходит с телефона только так, руками.
-                Menu {
-                    Button { share() } label: {
-                        Label("Поделиться поездкой", systemImage: "photo")
-                    }
-                    if record.hasTrack, env.showsCarLog(.export) {
+                if record.hasTrack, env.showsCarLog(.export) {
+                    Menu {
+                        Button { share() } label: {
+                            Label("Поделиться поездкой", systemImage: "photo")
+                        }
                         Button {
                             if let url = TimedTrackStore.gpxFile(for: record) {
                                 gpxFile = ShareFilePayload(url: url)
@@ -370,11 +361,16 @@ struct TripDetailContent: View {
                         } label: {
                             Label("Трек GPX", systemImage: "point.topleft.down.to.point.bottomright.curvepath")
                         }
+                    } label: {
+                        Image(systemName: Icon.export)
                     }
-                } label: {
-                    Image(systemName: "square.and.arrow.up")
+                    .accessibilityLabel(Text("Поделиться поездкой"))
+                } else {
+                    Button { share() } label: {
+                        Image(systemName: Icon.export)
+                    }
+                    .accessibilityLabel(Text("Поделиться поездкой"))
                 }
-                .accessibilityLabel(Text("Поделиться поездкой"))
             }
         }
         .sheet(item: $shareSubject) { box in
@@ -386,44 +382,41 @@ struct TripDetailContent: View {
         }
     }
 
-    // MARK: Вклад в рейтинг периода
+    // MARK: Сколько
 
-    /// Что поездка сняла с рейтинга окна — словами, без «недобор × доля»
-    /// (формула — в «Как считаем рейтинг»). Видно, почему короткая поездка с
-    /// баллом 55 сняла меньше длинной с 70.
-    @ViewBuilder private var ratingCard: some View {
-        if let rating {
-            let item = rating.contribution
-            HStack(spacing: 12) {
-                IconBadge(symbol: Icon.contribution, tint: Theme.danger, size: 30)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(Self.contributionTitle(rating.period))
-                        .font(.rounded(15, .semibold))
-                        .foregroundStyle(Theme.textPrimary)
-                    Text(String(format: String(localized: "длинные поездки весят больше: %1$@ из %2$@ %3$@"),
-                                Formatting.distance(item.distanceMeters),
-                                Formatting.distance(rating.periodDistance),
-                                rating.periodCaption))
-                        .font(.rounded(15))
-                        .foregroundStyle(Theme.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 8)
-                Text(Formatting.points(item.points))
-                    .font(.numeral(19, .heavy).monospacedDigit())
-                    .foregroundStyle(Theme.danger)
+    /// «12,4 км» крупно, «29 мин за рулём · стоянка 12 мин», «08:42 → 09:23».
+    private var factsHeader: some View {
+        let parts = ItogiPeriodHero<EmptyView>.split(Formatting.distance(record.distanceMeters))
+        var rest: [String] = []
+        if record.stoppedDuration >= 60 {
+            rest.append(String(format: String(localized: "стоянка %@"),
+                               Formatting.unbreakable(Formatting.duration(record.stoppedDuration))))
+        }
+        if let drop = record.batteryDropPercent {
+            rest.append(String(format: String(localized: "заряда −%lld %%"), drop))
+        }
+        let tail = rest.isEmpty ? "" : " · " + rest.joined(separator: " · ")
+        return VStack(alignment: .leading, spacing: 4) {
+            Text(Formatting.clock(record.startedAt) + " → " + Formatting.clock(record.endedAt))
+                .font(.rounded(12, .medium))
+                .foregroundStyle(Theme.textSecondary)
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(parts.number)
+                    .font(.numeral(38, .heavy))
+                    .foregroundStyle(Theme.textPrimary)
+                Text(parts.unit)
+                    .font(.rounded(19, .semibold))
+                    .foregroundStyle(Theme.textSecondary)
             }
-            .statCard()
-            .accessibilityElement(children: .combine)
+            (Text(Formatting.unbreakable(Formatting.duration(record.movingDuration)))
+                .font(.rounded(15, .semibold)).foregroundStyle(Theme.textPrimary)
+             + Text(" " + String(localized: "за рулём") + tail).foregroundStyle(Theme.textSecondary))
+                .font(.rounded(15))
+                .fixedSize(horizontal: false, vertical: true)
         }
-    }
-
-    static func contributionTitle(_ period: StatsPeriod) -> String {
-        switch period {
-        case .day:   return String(localized: "Сняла с рейтинга дня")
-        case .week:  return String(localized: "Сняла с рейтинга недели")
-        case .month: return String(localized: "Сняла с рейтинга месяца")
-        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 4)
+        .accessibilityElement(children: .combine)
     }
 
     // MARK: Карта трека
@@ -431,14 +424,12 @@ struct TripDetailContent: View {
     @ViewBuilder private var mapSection: some View {
         let points = record.trackPoints
         if points.count >= 2 {
-            // Картинка, а не живая карта: жестов здесь не было и раньше, а
-            // полсотни SwiftUI-кружков с цифрами стоили прокрутке как карта.
-            // Легенда — под картинкой, а не на ней: капсулой в углу она
-            // накрывала подписи самой карты («…ашкент», снимок этапа 31), а
-            // подписи снимка рисует MapKit, и отодвинуть их нельзя.
+            // Картинка, а не живая карта: жестов здесь нет, а полсотни
+            // SwiftUI-кружков с цифрами стоили прокрутке как карта. Легенда —
+            // под картинкой: подписи снимка рисует MapKit, сдвинуть их нельзя.
             VStack(alignment: .leading, spacing: 8) {
                 MapPictureView(key: "trip|\(record.id)|\(record.passed.count)",
-                               picture: tripPicture(points), height: 230)
+                               picture: tripPicture(points), height: 220)
                     .clipShape(RoundedRectangle(cornerRadius: Theme.cornerLarge, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: Theme.cornerLarge, style: .continuous)
                         .strokeBorder(Theme.stroke, lineWidth: 1))
@@ -446,22 +437,16 @@ struct TripDetailContent: View {
                     .padding(.horizontal, 4)
             }
         } else {
-            HStack(spacing: 12) {
-                Image(systemName: "point.bottomleft.forward.to.point.topright.scurvepath")
-                    .foregroundStyle(Theme.textTertiary)
-                Text("Трек не записан — появится у новых поездок")
-                    .font(.rounded(15))
-                    .foregroundStyle(Theme.textSecondary)
-            }
-            .frame(maxWidth: .infinity)
-            .statCard()
+            // Трек старой поездки удалён — балл и проезды остаются (окно 6б).
+            RowGroup(items: [ListRowItem(
+                id: "noTrack", symbol: "point.bottomleft.forward.to.point.topright.scurvepath",
+                title: String(localized: "Трек хранится неделю"),
+                caption: String(localized: "карта и скорость по маршруту удалены, балл и проезды остаются"))])
         }
     }
 
     /// Трек одним цветом маршрута; чистые проезды — маленькие зелёные точки,
-    /// превышения — крупные, со скоростью внутри и поверх всего. Полсотни
-    /// одинаковых кружков с цифрами лежали кучей, и найти в ней превышение
-    /// было нельзя, а превышение — ровно то, ради чего на карту смотрят.
+    /// превышения — крупные, со скоростью внутри и поверх всего.
     private func tripPicture(_ points: [TrackPoint]) -> MapPicture {
         var picture = MapPicture()
         picture.lines = [.init(coordinates: points.map {
@@ -470,13 +455,11 @@ struct TripDetailContent: View {
         var over: [MapPicture.Dot] = []
         for pass in record.passed {
             guard let coordinate = pass.coordinate else { continue }
-            // Лимит неизвестен — серая точка, как на карте периода и в Итогах:
-            // ни «в лимите», ни «превышение» про неё сказать нельзя.
+            // Лимит неизвестен — серая точка, как на карте периода и в Итогах.
             if pass.limitKmh == nil {
                 picture.dots.append(.init(coordinate: coordinate, diameter: 9,
                                           fill: Theme.textTertiary, ringWidth: 1.5))
             } else if pass.verdict != .clean {
-                // «На грани» и превышение — со скоростью, цветом состояния.
                 over.append(.init(coordinate: coordinate, diameter: pass.verdict == .over ? 24 : 21,
                                   fill: PassStyle.color(speed: pass.speedKmh, limit: pass.limitKmh),
                                   ringWidth: 2, label: "\(Int(pass.speedKmh.rounded()))",
@@ -495,136 +478,83 @@ struct TripDetailContent: View {
         return picture
     }
 
-    /// Легенда на самой карте: без неё зелёная точка и красный круг с числом
-    /// — догадка, а не знание.
+    /// «превышение 1 · в лимите 2 · лимит неизвестен 0» — те же слова, что в
+    /// списке камер ниже.
     @ViewBuilder private var mapLegend: some View {
-        // Три состояния (PassVerdict) — те же слова, что в списке камер ниже:
-        // «превышений: 2» над списком «Без штрафа» читались про разное.
         let tally = record.cameraTally
         if !record.passed.isEmpty {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) { legendKeys(tally) }
-                VStack(alignment: .leading, spacing: 4) { legendKeys(tally) }
-            }
+            ChartLegend(items: [
+                tally.over > 0 ? ChartLegendItem.dot(PassVerdict.over.mark,
+                                                     "\(PassVerdict.over.word) \(tally.over)") : nil,
+                tally.edge > 0 ? ChartLegendItem.dot(PassVerdict.edge.mark,
+                                                     "\(PassVerdict.edge.word) \(tally.edge)") : nil,
+                ChartLegendItem.dot(PassVerdict.clean.mark, "\(PassVerdict.clean.word) \(tally.clean)"),
+                ChartLegendItem.dot(Theme.textTertiary, "\(PassVerdict.unknown.word) \(tally.unknown)"),
+            ].compactMap { $0 })
         }
     }
 
-    @ViewBuilder private func legendKeys(_ tally: PassVerdict.Tally) -> some View {
-        if tally.clean > 0 {
-            legendDot(PassVerdict.clean.mark, String(format: String(localized: "в лимите: %lld"), tally.clean))
-        }
-        if tally.edge > 0 {
-            legendDot(PassVerdict.edge.mark, String(format: String(localized: "на грани: %lld"), tally.edge))
-        }
-        if tally.over > 0 {
-            legendDot(PassVerdict.over.mark, String(format: String(localized: "превышений: %lld"), tally.over))
-        }
-        if tally.unknown > 0 {
-            legendDot(Theme.textTertiary, String(format: String(localized: "лимит неизвестен: %lld"), tally.unknown))
-        }
-    }
+    // MARK: Балл поездки
 
-    private func legendDot(_ color: Color, _ text: String) -> some View {
-        HStack(spacing: 4) {
-            Circle().fill(color).frame(width: 8, height: 8)
-            Text(text)
-                .font(.rounded(12, .semibold).monospacedDigit())
-                .foregroundStyle(Theme.textSecondary)
-        }
-    }
-
-    // MARK: Рейтинг поездки и риск штрафов
-
-    /// Балл поездки и то, из чего он сложился, — одна карточка, как герой
-    /// Итогов: число и его объяснение не должны жить в разных коробках.
-    /// Внизу — сама арифметика «100 − 10 = 90»: разбор проверяется сложением.
-    @ViewBuilder private var scoreCard: some View {
-        let risk = TripHistory.fineRisk(of: record.passed)
-        if record.score != nil || risk > 0 {
-            let items = record.score == nil ? [] : DrivingScore.breakdown(
-                passed: record.passed, trackSpeeds: record.trackPoints.map(\.speedKmh),
-                score: record.score)
-            VStack(alignment: .leading, spacing: 16) {
+    /// Свой балл и его арифметика «100 − 25 − 6 = 69» — потом вклад в
+    /// рейтинг окна. Камеры, снявшие баллы, — в списке камер (там же их
+    /// «−25 к баллу»), здесь — только то, что не про камеру.
+    @ViewBuilder private func scoreCard(_ items: [DrivingScore.Penalty]) -> some View {
+        if let score = record.score.map({ Int($0) }) {
+            let other = items.filter { $0.passID == nil }
+            VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 16) {
-                    if let score = record.score {
-                        RatingRing(rating: Int(score), compact: true)
-                            .frame(width: 56, height: 56)
-                    }
-                    VStack(alignment: .leading, spacing: 4) {
-                        // «Балл поездки», не рейтинг (аудит, п. 4).
-                        if let score = record.score {
-                            Text("балл поездки")
-                                .font(.rounded(12, .medium))
+                    RatingRing(rating: score, compact: true)
+                        .frame(width: 56, height: 56)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(String(format: String(localized: "Балл поездки %lld"), score))
+                            .font(.rounded(19, .semibold))
+                            .foregroundStyle(Theme.textPrimary)
+                        Text(ItogiRating.Level(rating: score).title)
+                            .font(.rounded(15, .semibold))
+                            .foregroundStyle(Theme.score(score))
+                        if let formula = Self.formula(items, score: score) {
+                            Text(verbatim: formula)
+                                .font(.rounded(12, .medium).monospacedDigit())
                                 .foregroundStyle(Theme.textSecondary)
-                            Text(ItogiRating.Level(rating: Int(score)).title)
-                                .font(.rounded(19, .semibold))
-                                .foregroundStyle(Theme.score(Int(score)))
-                        }
-                        if risk > 0 {
-                            Label(String(format: String(localized: "Могут прийти ≈ %@ · оценка, не постановления"),
-                                         Formatting.money(risk)),
-                                  systemImage: PassVerdict.over.symbol)
-                                .font(.rounded(12, .medium))
-                                .foregroundStyle(Theme.danger)
-                        } else if record.cameraTally.edge > 0 {
-                            Label(String(format: String(localized: "Штрафа нет, но на грани у камер: %lld"),
-                                         record.cameraTally.edge),
-                                  systemImage: PassVerdict.edge.symbol)
-                                .font(.rounded(12, .medium))
-                                .foregroundStyle(PassVerdict.edge.tint)
-                        } else {
-                            Label("Без штрафуемых превышений", systemImage: "checkmark.shield.fill")
-                                .font(.rounded(12, .medium))
-                                .foregroundStyle(Theme.success)
                         }
                     }
-                    .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                 }
-                if !items.isEmpty {
-                    Divider().overlay(Theme.stroke)
-                    // «Сняли 10 за …» словами; формула «100 − 10 = 90» —
-                    // только в «Как считаем рейтинг» (аудит, п. 4).
-                    let taken = items.reduce(0) { $0 + $1.points }
-                    Text(taken > 0 ? String(localized: "Сняли \(taken) баллов — за что") : String(localized: "За что сняли"))
-                        .font(.rounded(12, .semibold))
-                        .foregroundStyle(Theme.textSecondary)
-                    ForEach(items) { item in
-                        penaltyRow(item)
+                if !other.isEmpty || rating != nil {
+                    VStack(spacing: 0) {
+                        ForEach(other) { item in
+                            Divider().overlay(Theme.stroke)
+                            penaltyContent(item)
+                                .padding(.vertical, 10)
+                        }
+                        if let rating {
+                            Divider().overlay(Theme.stroke)
+                            ratingLine(rating)
+                                .padding(.vertical, 10)
+                        }
                     }
                 }
             }
             .statCard()
+            .accessibilityElement(children: .contain)
         }
     }
 
-    /// Строка снятых баллов. Если снял конкретный проезд — строка ведёт к нему:
-    /// «−25 за Юнусабад» без возможности посмотреть сам проезд остаётся
-    /// утверждением, которое нечем проверить.
-    @ViewBuilder private func penaltyRow(_ item: DrivingScore.Penalty) -> some View {
-        let pass = item.passID.flatMap { id in record.passed.first { $0.id == id } }
-        if let pass, let onOpenPass {
-            Button {
-                onOpenPass(pass)
-            } label: {
-                penaltyContent(item, openable: true)
-            }
-            .buttonStyle(PressableStyle(.row))
-            .accessibilityElement(children: .combine)
-        } else {
-            // Не кнопка: выключенная кнопка рисуется системой бледной, и
-            // строка «Резкие разгоны» читалась как недоступная, а не как факт.
-            penaltyContent(item, openable: false)
-                .accessibilityElement(children: .combine)
-        }
+    /// «100 − 25 − 6 = 69» — только когда сходится; «вернули» — плюсом.
+    nonisolated static func formula(_ items: [DrivingScore.Penalty], score: Int) -> String? {
+        guard !items.isEmpty else { return nil }
+        let total = items.reduce(0) { $0 + $1.points }
+        guard 100 - total == score else { return nil }
+        let parts = items.map { $0.points >= 0 ? " − \($0.points)" : " + \(-$0.points)" }
+        return "100" + parts.joined() + " = \(score)"
     }
 
-    private func penaltyContent(_ item: DrivingScore.Penalty, openable: Bool) -> some View {
-        // Отрицательные баллы = «вернули» (потолок штрафа) — зелёный плюс.
+    private func penaltyContent(_ item: DrivingScore.Penalty) -> some View {
+        // Отрицательные баллы = «вернули» (потолок штрафа) — плюсом.
         let returned = item.points < 0
-        let tint = returned ? Theme.success : Theme.danger
         return HStack(alignment: .top, spacing: 12) {
-            IconBadge(symbol: item.icon, tint: tint, size: 30)
+            IconBadge(symbol: item.icon, tint: Theme.textSecondary, size: 30)
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.title)
                     .font(.rounded(15, .semibold))
@@ -640,86 +570,98 @@ struct TripDetailContent: View {
             Spacer(minLength: 8)
             Text(returned ? "+\(-item.points)" : "−\(item.points)")
                 .font(.rounded(15, .heavy).monospacedDigit())
-                .foregroundStyle(tint)
+                .foregroundStyle(returned ? Theme.success : Theme.textPrimary)
                 .padding(.top, 4)
-            if openable {
-                Image(systemName: "chevron.right")
-                    .font(.rounded(12, .semibold))
-                    .foregroundStyle(Theme.textTertiary)
-                    .padding(.top, 6)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    /// «В рейтинге недели −1,6» — что поездка сняла с окна; длинные весят больше.
+    private func ratingLine(_ rating: TripRatingContext) -> some View {
+        let item = rating.contribution
+        return HStack(spacing: 12) {
+            IconBadge(symbol: Icon.contribution, tint: Theme.textSecondary, size: 30)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(Self.contributionTitle(rating.period))
+                    .font(.rounded(15, .semibold))
+                    .foregroundStyle(Theme.textPrimary)
+                Text(String(format: String(localized: "длинные поездки весят больше: %1$@ из %2$@ %3$@"),
+                            Formatting.distance(item.distanceMeters),
+                            Formatting.distance(rating.periodDistance),
+                            rating.periodCaption))
+                    .font(.rounded(12))
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 8)
+            Text(Formatting.points(item.points))
+                .font(.rounded(15, .heavy).monospacedDigit())
+                .foregroundStyle(Theme.textPrimary)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    static func contributionTitle(_ period: StatsPeriod) -> String {
+        switch period {
+        case .day:   return String(localized: "В рейтинге дня")
+        case .week:  return String(localized: "В рейтинге недели")
+        case .month: return String(localized: "В рейтинге месяца")
+        }
+    }
+
+    // MARK: Деньги
+
+    /// «Штраф может прийти ≈ 2 200 000» — отдельной строкой: оценка по
+    /// ступеням FineSchedule, не постановление. Пришедший — «Штраф пришёл».
+    @ViewBuilder private var moneyRow: some View {
+        let risk = TripHistory.fineRisk(of: record.passed)
+        let paid = record.passed.compactMap { $0.fineOutcome == .paid ? $0.paidAmount : nil }.reduce(0, +)
+        if risk > 0 {
+            RowGroup(items: [ListRowItem(
+                id: "risk", symbol: Icon.fines, tint: Theme.danger,
+                title: String(format: String(localized: "Штраф может прийти ≈ %@"), Formatting.money(risk)),
+                caption: String(localized: "оценка по проездам поездки · не постановление"))])
+        } else if paid > 0 {
+            RowGroup(items: [ListRowItem(
+                id: "paid", symbol: Icon.fines,
+                title: String(format: String(localized: "Штраф пришёл · %@"), Formatting.money(paid)),
+                caption: String(localized: "постановление — в «Штрафах»"))])
+        }
+    }
+
+    // MARK: Повторить
+
+    /// «Повторить маршрут» — сразу после балла; у поездки без трека не показываем.
+    @ViewBuilder private var repeatButton: some View {
+        if let onRoute, let end = record.endCoordinate, record.hasTrack {
+            PillButton(title: String(localized: "Повторить маршрут"),
+                       systemImage: "arrow.triangle.turn.up.right.circle", fill: true) {
+                dismiss()
+                onRoute(end, String(localized: "Как в прошлый раз"))
             }
         }
-        .contentShape(Rectangle())
     }
 
-    // MARK: Метрики
+    // MARK: Камеры
 
-    /// Шесть чисел одной карточкой в две колонки. Было четыре-пять плиток
-    /// с крупной иконкой своего цвета у каждой: цвет ничего не значил, а
-    /// плитки занимали экран ради четырёх цифр.
-    private var metricsCard: some View {
-        var items: [MetricsCard.Item] = [
-            .init(value: Formatting.duration(record.duration), label: String(localized: "в пути"),
-                  icon: "clock"),
-            .init(value: Formatting.distance(record.distanceMeters), label: String(localized: "пройдено"),
-                  icon: "point.topleft.down.to.point.bottomright.curvepath"),
-            .init(value: "\(record.camerasPassed)", label: Formatting.passesLabel(record.camerasPassed),
-                  icon: Icon.cameras),
-            .init(value: "\(Int(record.maxSpeedKmh))", label: String(localized: "максимум, км/ч"),
-                  icon: "gauge.with.dots.needle.100percent"),
-            .init(value: "\(Int(record.averageSpeedKmh))", label: String(localized: "средняя, км/ч"),
-                  icon: "gauge.with.dots.needle.33percent"),
-        ]
-        // Стоимость дороги — отдельной карточкой ниже (TripEnergyCard, 21.4):
-        // в плитку не помещалось «27 км на электричестве · ≈ 4,3 кВт·ч».
-        // Цена поездки в заряде — цифрой, а не верой (есть не у всех записей).
-        if let drop = record.batteryDropPercent {
-            items.append(.init(value: "−\(drop) %", label: String(localized: "заряда за поездку"),
-                               icon: "battery.75percent"))
-        }
-        return MetricsCard(items: items)
-    }
-
-    /// Превышения и «на грани» — раскрыты, остальные свёрнуты одной строкой
-    /// (6.5): из двадцати камер поездки смотрят те, что стоили баллов.
-    /// Строки — в одной карточке, без своей тени у каждой.
-    private var passesSection: some View {
+    /// Все проезды одним списком, по порядку поездки; у снявших баллы — «−25
+    /// к баллу», тап — проезд.
+    private func passesSection(_ items: [DrivingScore.Penalty]) -> some View {
         let passes = Array(record.passed.reversed())
-        let costly = passes.filter { $0.verdict == .over || $0.verdict == .edge }
-        let calm = passes.filter { $0.verdict == .clean || $0.verdict == .unknown }
-        let allClean = calm.allSatisfy { $0.verdict == .clean }
-        return VStack(alignment: .leading, spacing: 12) {
-            GroupTitle(title: String(localized: "Пройденные камеры"))
-            if !costly.isEmpty { passCard(costly) }
-            if !calm.isEmpty {
-                // Без снятых баллов свёрнутому списку нечего уступать.
-                if costly.isEmpty || calmExpanded {
-                    passCard(calm)
-                }
-                if !costly.isEmpty {
-                    RowGroup(items: [ListRowItem(
-                        id: "calm",
-                        symbol: allClean ? PassVerdict.clean.symbol : "list.bullet",
-                        tint: allClean ? PassVerdict.clean.tint : Theme.textSecondary,
-                        title: allClean
-                            ? String(format: String(localized: "В лимите: %lld"), calm.count)
-                            : String(format: String(localized: "Остальные камеры: %lld"), calm.count),
-                        action: { withMotion(Motion.standard) { calmExpanded.toggle() } },
-                        expanded: calmExpanded)])
+        var points: [UUID: Int] = [:]
+        for item in items { if let id = item.passID { points[id, default: 0] += item.points } }
+        let showsRisk = record.passed.filter(Self.isFined).count > 1
+        return VStack(alignment: .leading, spacing: 14) {
+            GroupTitle(title: String(format: String(localized: "Камеры · %lld"), passes.count))
+            LazyVStack(spacing: 0) {
+                ForEach(Array(passes.enumerated()), id: \.element.id) { index, pass in
+                    if index > 0 { Divider().overlay(Theme.stroke).padding(.leading, RowMetrics.dividerLeading) }
+                    PassRowButton(pass: pass, onTap: onOpenPass, showsRisk: showsRisk,
+                                  points: points[pass.id].flatMap { $0 > 0 ? $0 : nil })
                 }
             }
+            .statCard(padding: 0, radius: Theme.cornerMedium)
         }
-    }
-
-    private func passCard(_ passes: [PassedCamera]) -> some View {
-        LazyVStack(spacing: 0) {
-            ForEach(Array(passes.enumerated()), id: \.element.id) { index, pass in
-                if index > 0 { Divider().overlay(Theme.stroke).padding(.leading, RowMetrics.dividerLeading) }
-                PassRowButton(pass: pass, onTap: onOpenPass,
-                              showsRisk: record.passed.filter(Self.isFined).count > 1)
-            }
-        }
-        .statCard(padding: 0, radius: Theme.cornerMedium)
     }
 
     /// Штрафуемый проезд: лимит известен и превышение дошло до ступени штрафа.
@@ -730,9 +672,8 @@ struct TripDetailContent: View {
 
     // MARK: Шеринг-карточка
 
-    /// Готовим тему для превью: снимаем карту с треком (виден район и улицы),
-    /// а саму карточку рисует SharePreviewSheet — там же выбирается формат.
-    /// Карта не загрузилась (офлайн) — фолбэк на неоновый трек внутри карточки.
+    /// Готовим тему для превью: снимаем карту с треком, а саму карточку
+    /// рисует SharePreviewSheet — там же выбирается формат.
     private func share() {
         Task {
             let map = await TripMapSnapshot.render(track: record.trackPoints,

@@ -2,88 +2,66 @@
 //  TripStatsSheet+Pages.swift
 //  RadarMap
 //
-//  Страницы разделов «Итогов» (34b, Г-A): сюда переехало всё, что раньше
-//  висело на главном листе лентой. Страница — часть стека листа, «Назад»
-//  возвращает к ответу. Шапка страницы — окно периода одной строкой: на
-//  главном листе оно в липкой шапке, здесь его иначе не видно.
-//
-//    «Поездки»      — карта-снимок, по дням (график недели или календарь
-//                     месяца — над списком), склейка, список со свайпом
-//                     удаления, средние, часы риска; день календаря — уровнем
-//                     ниже в том же стеке;
-//    «За всё время» — пожизненные цифры, архив, ближайшая цель и достижения;
-//    «Смены»        — рабочие рейсы таксиста;
-//    «Новые камеры» — список и «Понятно».
+//  Страницы стека «Итогов» (каркас 08.12): «Поездки» окна, «Поездки» за всё
+//  время (по месяцам — бывший архив) и «Смены». Шапка push-страниц —
+//  системная «‹ Итоги» слева. Глубина — не больше трёх уровней:
+//  Итоги → Поездки → Поездка → Проезд.
 //
 
 import SwiftUI
 
 extension TripStatsSheet {
 
-    // MARK: - Поездки
+    // MARK: - Поездки окна
 
-    /// Страница окна: карта-снимок → по дням (календарь месяца или столбики
-    /// недели — над списком, аудит 05.11) → список с удалением свайпом →
-    /// средние и часы риска. Список — `List`: свайп удаления есть только у
-    /// него, а прятать удаление в долгое нажатие значило не дать его вовсе.
+    /// Подпись окна под заголовком, дни обычным регистром — одна группа на
+    /// день. Свайп влево — «Удалить», долгое нажатие — повтор и склейка.
+    /// Список — `List`: свайп удаления есть только у него.
     var tripsPage: some View {
         let itogi = current
         let summary = itogi.summary
-        return ScrollViewReader { proxy in
-            List {
-                Section {
-                    pageWindowLine
-                        .itogiPlainRow()
-                    mapCard
-                        .id("map")
-                        .itogiPlainRow()
-                    // У месяца — календарь (тап — день следующим уровнем стека);
-                    // столбики недели уже стоят в итоге на главном листе.
-                    if period == .month {
-                        MonthCalendarCard(days: env.trip.days, anchor: anchor) { day in
-                            path.append(.day(day))
-                        }
-                        .id("calendar")
-                        .itogiPlainRow()
-                    }
-                    if let pair = mergeSuggestion {
-                        mergeSuggestionCard(pair)
-                            .itogiPlainRow()
-                    }
-                }
-                tripRows(itogi.trips, proxy: proxy)
-                Section {
-                    if !summary.isEmpty {
-                        KPIStrip(summary: summary, activeDaysText: activeDaysText(summary))
-                            .itogiPlainRow()
-                    }
-                    RiskHoursCard(summary: summary)
+        return List {
+            Section {
+                Text(windowCaption(summary))
+                    .font(.rounded(12))
+                    .foregroundStyle(Theme.textSecondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 4)
+                    .itogiPlainRow()
+                if let pair = mergeSuggestion {
+                    mergeSuggestionCard(pair)
                         .itogiPlainRow()
                 }
             }
-            .listStyle(.insetGrouped)
-            .listSectionSpacing(.compact)
-            .scrollContentBackground(.hidden)
-            .environment(\.defaultMinListRowHeight, 0)
+            tripRows(itogi.trips)
         }
+        .listStyle(.insetGrouped)
+        .listSectionSpacing(.compact)
+        .scrollContentBackground(.hidden)
+        .environment(\.defaultMinListRowHeight, 0)
         .background(Theme.background)
         .navigationTitle("Поездки")
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    /// Поездки по дням: секция на день, строка — карточкой, свайп влево —
-    /// «Удалить» (полный свайп выключен: поездка не должна исчезать от
-    /// неловкого жеста), долгое нажатие — карта, повтор, склейка.
+    /// «30 ноя – 6 дек · 14 поездок · 248 км».
+    func windowCaption(_ summary: PeriodSummary) -> String {
+        [period.rangeTitle(containing: anchor),
+         "\(summary.trips)\u{00A0}" + Formatting.tripsLabel(summary.trips),
+         Formatting.distance(summary.distance)].joined(separator: " · ")
+    }
+
+    /// Поездки по дням: секция на день, свайп влево — «Удалить» (полный свайп
+    /// выключен: поездка не должна исчезать от неловкого жеста).
     @ViewBuilder
-    func tripRows(_ records: [TripRecord], proxy: ScrollViewProxy?) -> some View {
+    func tripRows(_ records: [TripRecord]) -> some View {
         ForEach(TripHistory.dayGroups(records.filter { !deletedTripIDs.contains($0.id) }), id: \.day) { group in
             Section {
                 ForEach(group.records) { record in
                     Button {
                         path.append(.trip(record.id))
                     } label: {
-                        TripListRow(record: record, title: Formatting.clock(record.startedAt),
-                                    selected: mapSelection?.id == record.id)
+                        TripListRow(record: record, title: Formatting.clock(record.startedAt))
                     }
                     .buttonStyle(PressableStyle(.row))
                     .accessibilityElement(children: .combine)
@@ -98,7 +76,7 @@ extension TripStatsSheet {
                             Label("Удалить", systemImage: "trash")
                         }
                     }
-                    .contextMenu { tripMenu(record, proxy: proxy) }
+                    .contextMenu { tripMenu(record) }
                     .confirmationDialog(Text("Удалить поездку?"),
                                         isPresented: Binding(get: { pendingDeleteID == record.id },
                                                              set: { if !$0 { pendingDeleteID = nil } }),
@@ -110,24 +88,27 @@ extension TripStatsSheet {
                     }
                 }
             } header: {
-                Text(Formatting.dayTitle(group.day))
+                Text(Self.dayHeader(group.day))
                     .font(.rounded(12, .semibold))
-                    .foregroundStyle(Theme.textTertiary)
-                    .textCase(.uppercase)
+                    .foregroundStyle(Theme.textSecondary)
+                    .textCase(nil)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }
 
-    @ViewBuilder
-    func tripMenu(_ record: TripRecord, proxy: ScrollViewProxy?) -> some View {
-        if record.hasTrack, let proxy {
-            Button {
-                showOnMap(record, proxy: proxy)
-            } label: {
-                Label("Показать на карте", systemImage: "map")
-            }
+    /// «Сегодня, 6 декабря» / «Пт, 4 декабря» — обычным регистром.
+    static func dayHeader(_ day: Date) -> String {
+        let calendar = Calendar.current
+        let date = day.formatted(.dateTime.day().month(.wide).locale(Formatting.numberLocale))
+        if calendar.isDateInToday(day) || calendar.isDateInYesterday(day) {
+            return Formatting.dayTitle(day) + ", " + date
         }
+        return day.formatted(.dateTime.weekday(.abbreviated).locale(Formatting.numberLocale)) + ", " + date
+    }
+
+    @ViewBuilder
+    func tripMenu(_ record: TripRecord) -> some View {
         if let onRoute, let end = record.endCoordinate {
             Button {
                 dismiss()
@@ -163,79 +144,13 @@ extension TripStatsSheet {
         withMotion {
             guard env.trip.deleteRecord(id: record.id) else { return }
             deletedTripIDs.insert(record.id)
-            if mapSelection?.id == record.id { clearMapSelection() }
         }
     }
 
-    // MARK: - День
+    // MARK: - Поездки за всё время
 
-    /// День из календаря месяца — следующий уровень того же стека, а не
-    /// подмена периода: «Назад» возвращает в месяц, где и нажали.
-    func dayPage(_ day: Date) -> some View {
-        let interval = StatsPeriod.day.interval(containing: day)
-        let records = env.trip.history.filter { interval.contains($0.startedAt) }
-        let summary = TripDayBook.summary(env.trip.days, in: interval)
-        return List {
-            Section {
-                ItogiFactStrip(facts: [
-                    .init(id: "km", value: Formatting.distance(summary.distance),
-                          caption: String(localized: "пройдено")),
-                    .init(id: "trips", value: "\(summary.trips)", caption: Formatting.tripsLabel(summary.trips)),
-                    .init(id: "time", value: Formatting.duration(summary.movingDuration),
-                          caption: String(localized: "за рулём")),
-                ])
-                .statCard()
-                .itogiPlainRow()
-                if records.isEmpty {
-                    Text(summary.isEmpty ? String(localized: "В этот день поездок не было")
-                                         : String(localized: "Полные записи за этот день уже удалены — остались дневные итоги."))
-                        .font(.rounded(12))
-                        .foregroundStyle(Theme.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .itogiPlainRow()
-                }
-            }
-            tripRows(records, proxy: nil)
-        }
-        .listStyle(.insetGrouped)
-        .listSectionSpacing(.compact)
-        .scrollContentBackground(.hidden)
-        .environment(\.defaultMinListRowHeight, 0)
-        .background(Theme.background)
-        .navigationTitle(Formatting.dayTitle(day))
-        .navigationBarTitleDisplayMode(.inline)
-    }
-
-    /// «26 окт.–1 нояб.» — окно, за которое страница.
-    var pageWindowLine: some View {
-        Text(period.rangeTitle(containing: anchor))
-            .font(.rounded(12))
-            .foregroundStyle(Theme.textSecondary)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 4)
-    }
-
-    // MARK: - За всё время
-
-    var lifetimePage: some View {
-        let trip = env.trip
-        return ScrollView {
-            VStack(spacing: 16) {
-                lifetimeStrip(trip: trip)
-                ItogiRowGroup(items: [
-                    ItogiRowItem(id: "archive", symbol: Icon.archive,
-                                 title: String(localized: "Архив поездок"),
-                                 caption: String(localized: "Все сохранённые поездки по месяцам"),
-                                 value: "\(trip.storedTripCount)",
-                                 action: { showAllTrips = true }),
-                ])
-                achievementsSection(trip: trip)
-            }
-            .padding(16)
-        }
-        .background(Theme.background)
-        .navigationTitle("За всё время")
-        .navigationBarTitleDisplayMode(.inline)
+    var archivePage: some View {
+        ArchiveTripsPage { record in path.append(.trip(record.id)) }
     }
 
     // MARK: - Смены
@@ -253,9 +168,8 @@ extension TripStatsSheet {
     }
 }
 
-/// «Новые камеры на ваших дорогах» (31E, 12.2) — страница раздела: список и
-/// «Понятно». Раньше — карточка во всю ширину с широкой кнопкой, самым
-/// крупным элементом своего блока.
+/// «Новые камеры на ваших дорогах» — список. Из «Итогов» вход убран (решение
+/// 08.12: камеры переезжают на карту); экран остаётся для плашки на карте.
 struct CameraNewsPage: View {
     @Environment(AppEnvironment.self) private var env
     @Environment(\.dismiss) private var dismiss

@@ -2,8 +2,8 @@
 //  ItogiCalendar.swift
 //  RadarMap
 //
-//  Календарь колец «Итогов»: на каждый день внешнее кольцо — аккуратность,
-//  внутреннее — пробег относительно обычного дня водителя. Здесь же мелкие
+//  Календарь «Итогов»: клетка дня — дата, километры и точка превышения
+//  (кольца аккуратности и пробега — в `Ring`). Здесь же мелкие
 //  правила графика: среднее за день и короткое имя места.
 //
 //  Чистая логика, время — параметром; покрыто ItogiCalendarTests.
@@ -26,6 +26,11 @@ nonisolated enum ItogiCalendar {
         let day: Date
         let ring: Ring?
         let isFuture: Bool
+        /// Километры дня — подпись клетки.
+        var km: Double = 0
+        /// Штрафуемое превышение у камеры / «на грани» без штрафа.
+        var over = false
+        var edge = false
         var id: Date { day }
     }
 
@@ -34,6 +39,8 @@ nonisolated enum ItogiCalendar {
         /// Пустых клеток перед первым числом.
         let leading: Int
         let cells: [Cell]
+        /// Сумма клеток месяца, км.
+        var km: Double = 0
         var id: Date { start }
     }
 
@@ -74,9 +81,14 @@ nonisolated enum ItogiCalendar {
             let leading = (weekday - calendar.firstWeekday + 7) % 7
             let cells = range.compactMap { number -> Cell? in
                 guard let day = calendar.date(byAdding: .day, value: number - 1, to: cursor) else { return nil }
-                return Cell(day: day, ring: byDay[day].map { ring($0, usualKm: usual) }, isFuture: day > today)
+                let driven = byDay[day]
+                return Cell(day: day, ring: driven.map { ring($0, usualKm: usual) }, isFuture: day > today,
+                            km: (driven?.distanceMeters ?? 0) / 1000,
+                            over: (driven?.overPasses ?? 0) > 0,
+                            edge: (driven?.edgePasses ?? 0) > 0)
             }
-            result.append(Month(start: cursor, leading: leading, cells: cells))
+            result.append(Month(start: cursor, leading: leading, cells: cells,
+                                km: cells.reduce(0) { $0 + $1.km }))
             guard let next = calendar.date(byAdding: .month, value: 1, to: cursor) else { break }
             cursor = next
         }

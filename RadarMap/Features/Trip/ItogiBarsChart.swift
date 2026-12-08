@@ -6,7 +6,11 @@
 //  часы дня, дни недели, числа месяца. Тап по столбику выбирает его, повторный
 //  тап снимает выбор; над выбранным — его значение. У месяца и часов столбики
 //  уже пальца: там касание и протяжка по всей полосе берут ближайший столбик.
-//  Над столбиками недели и часов — их километры, пунктир — средний день.
+//  Над столбиками недели и часов — их километры, пунктир — средний день;
+//  у месяца — число над максимумом и выбранным и линия максимума. Прошедший
+//  день без поездок — «—» без столбика, будущий — пусто. Под графиком —
+//  легенда только тех точек, что на нём есть (каркас 08.12: «на грани» —
+//  полый красный кружок, жёлтого нет).
 //
 
 import SwiftUI
@@ -33,7 +37,11 @@ struct ItogiBarsChart: View {
     }
 
     private var average: Double? { Self.dailyAverage(bars, unit: unit, now: now) }
-    private var labeled: Set<Int> { Self.labeledColumns(bars, unit: unit) }
+    private var labeled: Set<Int> {
+        var set = Self.labeledColumns(bars, unit: unit)
+        if let peak = Self.peakColumn(bars, unit: unit) { set.insert(peak) }
+        return set
+    }
 
     var body: some View {
         VStack(spacing: 6) {
@@ -45,6 +53,14 @@ struct ItogiBarsChart: View {
                 }
             }
             .frame(height: barMax + 22, alignment: .bottom)
+            .overlay(alignment: .bottom) {
+                if unit == .day, Self.peakColumn(bars, unit: unit) != nil {
+                    peakLine
+                        .padding(.bottom, barMax)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
             .overlay(alignment: .bottom) {
                 if let average {
                     averageLine
@@ -70,6 +86,8 @@ struct ItogiBarsChart: View {
                 }
             }
             axis
+            legend
+                .padding(.top, 6)
         }
         .sensoryFeedback(.selection, trigger: selected)
         .sensoryFeedback(.selection, trigger: scrubbedHour)
@@ -102,6 +120,7 @@ struct ItogiBarsChart: View {
             ? scrubbedHour == bar.day
             : selected.map { Calendar.current.isDate($0, inSameDayAs: bar.day) } ?? false
         let showValue = bar.km > 0 && state != .future && (isSelected || labeled.contains(index))
+        let showDash = state == .empty && unit == .weekday
         let content = VStack(spacing: 4) {
             Group {
                 if showValue {
@@ -114,6 +133,10 @@ struct ItogiBarsChart: View {
                     }
                     .lineLimit(1)
                     .fixedSize()
+                } else if showDash {
+                    Text(verbatim: "—")
+                        .font(ChartStyle.valueFont)
+                        .foregroundStyle(Theme.textTertiary)
                 } else {
                     mark(bar)
                 }
@@ -163,19 +186,8 @@ struct ItogiBarsChart: View {
     @ViewBuilder private func shape(_ bar: DayBar, state: BarState, isSelected: Bool) -> some View {
         let radius = unit == .weekday ? ChartStyle.barRadius : 2
         switch state {
-        case .future:
-            if unit == .weekday {
-                RoundedRectangle(cornerRadius: 3, style: .continuous) // lint:allow ячейка графика мельче 28 pt
-                    .strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
-                    .foregroundStyle(ChartStyle.future)
-                    .frame(height: 6)
-            } else {
-                Color.clear.frame(height: 3)
-            }
-        case .empty:
-            RoundedRectangle(cornerRadius: 1.5, style: .continuous) // lint:allow ячейка графика мельче 28 pt
-                .fill(ChartStyle.empty)
-                .frame(height: 3)
+        case .future, .empty:
+            Color.clear.frame(height: 3)
         case .data:
             RoundedRectangle(cornerRadius: radius, style: .continuous)
                 .fill(isSelected ? ChartStyle.selected
@@ -184,14 +196,15 @@ struct ItogiBarsChart: View {
         }
     }
 
-    /// Точка над столбиком: превышение у камеры — красная, «на грани» — жёлтая.
+    /// Точка над столбиком: превышение у камеры — красная, «на грани» — полый
+    /// красный кружок (штрафа нет, но это про камеру и скорость).
     @ViewBuilder private func mark(_ bar: DayBar) -> some View {
         if bar.overPasses > 0 {
             Circle().fill(ChartStyle.over)
                 .frame(width: ChartStyle.markDiameter, height: ChartStyle.markDiameter)
         } else if bar.edgePasses > 0 {
-            Circle().fill(ChartStyle.edge)
-                .frame(width: ChartStyle.markDiameter, height: ChartStyle.markDiameter)
+            Circle().strokeBorder(ChartStyle.over, lineWidth: 1.2)
+                .frame(width: ChartStyle.markDiameter + 1, height: ChartStyle.markDiameter + 1)
         } else {
             Color.clear.frame(width: 1, height: 1)
         }
@@ -201,7 +214,7 @@ struct ItogiBarsChart: View {
 
     private var header: some View {
         HStack(spacing: 8) {
-            Text(unit == .hour ? String(localized: "По часам, км") : String(localized: "По дням, км"))
+            Text(unit == .hour ? String(localized: "По часам, км") : String(localized: "Километры по дням"))
                 .font(.rounded(12, .semibold))
                 .foregroundStyle(Theme.textSecondary)
             Spacer(minLength: 8)
@@ -220,6 +233,37 @@ struct ItogiBarsChart: View {
             }
         }
         .accessibilityElement(children: .combine)
+    }
+
+    /// Линия максимума месяца с подписью «78 км» справа.
+    private var peakLine: some View {
+        HStack(spacing: 6) {
+            Rectangle()
+                .fill(ChartStyle.grid)
+                .frame(height: 1)
+            Text(Formatting.distance(peak * 1000))
+                .font(ChartStyle.valueFont)
+                .foregroundStyle(Theme.textTertiary)
+                .fixedSize()
+        }
+        .frame(height: 14)
+        .offset(y: 7)
+    }
+
+    /// Легенда точек — только тех, что есть на графике; у месяца — ещё линия.
+    @ViewBuilder private var legend: some View {
+        let over = bars.contains { $0.overPasses > 0 }
+        let edge = bars.contains { $0.overPasses == 0 && $0.edgePasses > 0 }
+        let peakShown = unit == .day && Self.peakColumn(bars, unit: unit) != nil
+        if over || edge || peakShown {
+            ChartLegend(items: [
+                over ? ChartLegendItem.dot(ChartStyle.over, unit == .day ? String(localized: "штрафуемое превышение")
+                                                                        : String(localized: "штрафуемое превышение у камеры")) : nil,
+                edge ? ChartLegendItem.ring(ChartStyle.over, String(localized: "на грани: +2…5 км/ч, штрафа нет")) : nil,
+                peakShown ? ChartLegendItem.dash(String(localized: "линия сверху — максимум месяца"),
+                                                 color: ChartStyle.grid) : nil,
+            ].compactMap { $0 })
+        }
     }
 
     private var averageLine: some View {
@@ -257,6 +301,13 @@ struct ItogiBarsChart: View {
         return result
     }
 
+    /// Месяц подписывает свой максимум — точку отсчёта для 31 столбика без чисел.
+    nonisolated static func peakColumn(_ bars: [DayBar], unit: ItogiBarUnit) -> Int? {
+        guard unit == .day else { return nil }
+        guard let index = bars.indices.max(by: { bars[$0].km < bars[$1].km }), bars[index].km > 0 else { return nil }
+        return index
+    }
+
     /// «24» и «3,6»: от десяти километров десятые — шум.
     nonisolated static func value(_ km: Double) -> String {
         let whole = km >= 10 || abs(km - km.rounded()) < 0.05
@@ -272,8 +323,9 @@ struct ItogiBarsChart: View {
                 ForEach(bars) { bar in
                     let today = Calendar.current.isDate(bar.day, inSameDayAs: now)
                     Text(Self.weekday(bar.day))
-                        .font(ChartStyle.axisFont)
-                        .foregroundStyle(today ? Theme.textPrimary : ChartStyle.axisColor)
+                        .font(today ? .rounded(12, .heavy) : ChartStyle.axisFont)
+                        .foregroundStyle(today ? Theme.textPrimary
+                                         : (state(of: bar) == .future ? ChartStyle.future : ChartStyle.axisColor))
                         .frame(maxWidth: .infinity)
                 }
             }

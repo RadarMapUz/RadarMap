@@ -98,14 +98,16 @@ private struct ItogiScreenPreview<Content: View>: View {
         let env = ItogiPreviewEnv.env
         let itogi = ItogiScreen.build(days: env.trip.days, history: env.trip.history,
                                       period: .week, anchor: Date(), now: Date())
-        RoadHabitSheet(payload: RoadHabitPayload(kind: .overLimit, summary: itogi.summary, jams: itogi.jams,
-                                                 places: itogi.overLimitPlaces,
-                                                 periodTitle: StatsPeriod.week.rangeTitle(containing: Date())))
+        NavigationStack {
+            RoadHabitPage(payload: RoadHabitPayload(kind: .overLimit, summary: itogi.summary, jams: itogi.jams,
+                                                    places: itogi.overLimitPlaces,
+                                                    periodTitle: StatsPeriod.week.rangeTitle(containing: Date())))
+        }
     }
 }
 
 #Preview("Итоги · архив поездок · SE") {
-    ItogiScreenPreview { AllTripsSheet() }
+    ItogiScreenPreview { NavigationStack { ArchiveTripsPage { _ in } } }
 }
 
 #Preview("Итог поездки · SE · ночь") {

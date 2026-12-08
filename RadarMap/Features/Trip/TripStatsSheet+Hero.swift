@@ -2,71 +2,33 @@
 //  TripStatsSheet+Hero.swift
 //  RadarMap
 //
-//  Итоги: шапка периода — выбор периода, стрелки окна и подпись подменённого окна.
-//  Итог периода — ItogiPeriodHero.
+//  Итоги: строка окна под сегментом — стрелки и синяя дата с ▾ (вход в
+//  календарь), подпись подменённого окна, начало «всего времени» и пустые
+//  состояния. Итог периода — ItogiPeriodHero.
 //
 
 import SwiftUI
-import Charts
-import MapKit
-import CoreLocation
 
 extension TripStatsSheet {
 
-    // MARK: - Фильтр периода
+    // MARK: - Окно
 
-    /// Сегменты на общей дорожке: выделение переезжает между ними, а не
-    /// перекрашивается на месте — сразу видно, что это один переключатель.
-    var periodPicker: some View {
-        HStack(spacing: 2) {
-            ForEach(StatsPeriod.allCases) { item in
-                let selected = period == item
-                Button {
-                    withMotion(Motion.standard) {
-                        autoShifted = false
-                        period = item
-                    }
-                } label: {
-                    Text(item.title)
-                        .font(.rounded(15, .semibold))
-                        // Белое на accentFill: ночной accent светлый (он бывает
-                        // текстом), и графитовый Theme.background на нём был
-                        // текстом цвета фона, а не контрастной подписью.
-                        .foregroundStyle(selected ? Theme.onAccentFill : Theme.textSecondary)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 9)
-                        .background {
-                            if selected {
-                                Capsule().fill(Theme.accentFill)
-                                    .matchedGeometryEffect(id: "periodPill", in: periodPill)
-                            }
-                        }
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(PressableStyle(.choice))
-                .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
-            }
-        }
-        .padding(4)
-        .background(Theme.surface, in: Capsule())
-    }
-
-    /// Строка периода со стрелками: «‹ 5–11 августа ›». Без неё календарные
-    /// периоды бессмысленны — непонятно, какое окно на экране и что листаешь.
+    /// «‹ 30 ноя – 6 дек ▾ ›»: дата синяя — она нажимается и открывает
+    /// календарь; стрелки листают окна.
     var periodNavigator: some View {
         HStack(spacing: 8) {
             navArrow("chevron.left", enabled: true) { step(-1) }
-            Button { showRingsCalendar = true } label: {
-                HStack(spacing: 6) {
+            Button { path.append(.calendar) } label: {
+                HStack(spacing: 4) {
                     Text(period.rangeTitle(containing: anchor))
                         .font(.rounded(15, .semibold))
-                        .foregroundStyle(Theme.textPrimary)
                         .contentTransition(.numericText())
                         .motionAnimation(Motion.quick, value: anchor)
-                    Image(systemName: "calendar")
-                        .font(.rounded(15, .semibold))
-                        .foregroundStyle(Theme.accent)
+                    Image(systemName: "chevron.down")
+                        .font(.rounded(12, .bold))
+                        .accessibilityHidden(true)
                 }
+                .foregroundStyle(Theme.accent)
                 .frame(maxWidth: .infinity, minHeight: Theme.controlSize)
                 .contentShape(Rectangle())
             }
@@ -79,14 +41,11 @@ extension TripStatsSheet {
     }
 
     func navArrow(_ symbol: String, enabled: Bool,
-                          action: @escaping () -> Void) -> some View {
+                  action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.rounded(15, .bold))
                 .foregroundStyle(enabled ? Theme.accent : Theme.textTertiary)
-                // Голая стрелка: капсулы-подложки делали из строки периода
-                // третий ряд «кнопочной» мебели подряд. Мишень — полные 44 pt:
-                // при 36×32 соседний период пролистывался мимо пальца.
                 .frame(width: Theme.controlSize, height: Theme.controlSize)
                 .contentShape(Rectangle())
         }
@@ -107,26 +66,69 @@ extension TripStatsSheet {
         }
     }
 
-    // MARK: - Подменённое окно
-
     /// «На этой неделе поездок ещё нет — показана прошлая»: при открытии
     /// пустое идущее окно молча менялось на прошлое, и чужие километры
     /// читались как эти (аудит 05.11). Строка живёт, пока водитель сам не
     /// листнул окно или не сменил период.
     @ViewBuilder var windowNotice: some View {
         if autoShifted, let text = ItogiWindow.notice(period: period, shown: anchor, now: Date()) {
-            HStack(spacing: 8) {
-                Image(systemName: Icon.byDays)
-                    .font(.rounded(12, .semibold))
-                    .foregroundStyle(Theme.textSecondary)
-                    .accessibilityHidden(true)
-                Text(text)
-                    .font(.rounded(12, .medium))
-                    .foregroundStyle(Theme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 4)
+            Text(text)
+                .font(.rounded(12, .medium))
+                .foregroundStyle(Theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .center)
+                .padding(.horizontal, 4)
         }
+    }
+
+    /// «с 9 декабря 2025» — откуда считается «всё время».
+    @ViewBuilder var lifetimeSince: some View {
+        if let first = lifetimeFacts?.firstDay {
+            Text(String(format: String(localized: "с %@"),
+                        first.formatted(.dateTime.day().month(.wide).year().locale(Formatting.numberLocale))))
+                .font(.rounded(15, .semibold))
+                .foregroundStyle(Theme.textSecondary)
+                .frame(maxWidth: .infinity, minHeight: Theme.controlSize)
+        }
+    }
+
+    // MARK: - Пустые состояния
+
+    /// Первый запуск: значок, заголовок, одна строка — запись начнётся сама.
+    var firstRunState: some View {
+        EmptyState(symbol: Icon.trips,
+                   title: String(localized: "Здесь появятся ваши поездки"),
+                   message: firstRunText)
+    }
+
+    /// По режиму старта (Н13 плана 34): при «Авто» поездка начинается сама,
+    /// и «нажмите» было неправдой о приложении.
+    var firstRunText: String {
+        switch env.settings.tripStartMode {
+        case .auto, .smart:
+            return String(localized: "Поездка запишется сама, когда поедете")
+        case .carOnly:
+            return String(localized: "Поездка запишется сама, когда телефон подключится к вашей машине.")
+        case .manual:
+            return String(localized: "Нажмите «Поездка» внизу карты — поездка запишется")
+        }
+    }
+
+    /// Поездки есть, но не в этом окне: ссылка на ближайшее окно с поездками.
+    var emptyPeriodState: some View {
+        let nearest = ItogiWindow.nearestAnchor(days: env.trip.days, period: period, anchor: anchor)
+        return EmptyState(
+            symbol: Icon.byDays,
+            title: String(localized: "В этом периоде поездок не было"),
+            actionTitle: nearest.map { LocalizedStringKey(String(format: String(localized: "Показать: %@"),
+                                                                  period.rangeTitle(containing: $0))) },
+            action: nearest.map { target in
+                {
+                    withMotion(Motion.standard) {
+                        autoShifted = false
+                        anchor = target
+                    }
+                }
+            })
     }
 }

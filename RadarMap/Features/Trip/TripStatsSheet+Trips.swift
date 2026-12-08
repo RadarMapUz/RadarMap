@@ -6,9 +6,6 @@
 //
 
 import SwiftUI
-import Charts
-import MapKit
-import CoreLocation
 
 extension TripStatsSheet {
 
@@ -51,35 +48,14 @@ extension TripStatsSheet {
                 Spacer(minLength: 0)
             }
             HStack(spacing: 10) {
-                Button {
-                    merge(next: pair.next)
-                } label: {
-                    Text("Объединить")
-                        .font(.rounded(15, .semibold))
-                        .foregroundStyle(Theme.onAccentFill)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 10)
-                        // 15 pt + 2×10 давали ~40 pt — мимо мишени пальца.
-                        .frame(minHeight: Theme.controlSize)
-                        .background(Theme.accentFill, in: Capsule())
-                        .contentShape(Capsule())
-                }
                 // Средняя вибрация — в merge(): тот же путь у контекстного меню.
-                .buttonStyle(PressableStyle(.ownFeedback))
-                Button {
+                PillButton(title: String(localized: "Объединить"), fill: true, touch: .ownFeedback) {
+                    merge(next: pair.next)
+                }
+                PillButton(title: String(localized: "Это разные"), style: .quiet, fill: true, touch: .cancel) {
                     Storage.set(pair.next.id, for: .mergeSuggestDismissedID)
                     withMotion(Motion.standard) { mergeSuggestionHidden = true }
-                } label: {
-                    Text("Это разные")
-                        .font(.rounded(15, .semibold))
-                        .foregroundStyle(Theme.textSecondary)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 10)
-                        .frame(minHeight: Theme.controlSize)
-                        .background(Theme.surface, in: Capsule())
-                        .contentShape(Capsule())
                 }
-                .buttonStyle(PressableStyle(.cancel))
             }
         }
         .statCard()
@@ -89,9 +65,6 @@ extension TripStatsSheet {
     func merge(next record: TripRecord) {
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         withMotion(Motion.standard) {
-            // Любая из двух записей могла быть «применена» к карте — слепок
-            // после склейки не существует, выбор снимаем.
-            clearMapSelection()
             env.trip.mergeWithPrevious(id: record.id)
         }
     }

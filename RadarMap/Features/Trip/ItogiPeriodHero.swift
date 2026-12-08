@@ -2,57 +2,78 @@
 //  ItogiPeriodHero.swift
 //  RadarMap
 //
-//  Итог периода — вариант А «Карта периода» (план 169, выбор 08.12): первым
-//  пробег и время за рулём, под ними снимок карты маршрутов и столбики. Тап по
-//  дню меняет число на дневное и подсвечивает маршруты этого дня на карте.
+//  Герой «Итогов» по каркасу 08.12: «Пробег» — километры крупно, «за рулём ·
+//  поездки», под временем «из них в пробках ›», сравнение с обычной неделей,
+//  график по дням с легендой точек и строка «Карта проездов». Касание
+//  столбика выбирает день: число и подписи — про него, справа чип «Чт, 3 дек ×»
+//  — единственный способ снять выбор.
 //
 
 import SwiftUI
 
-struct ItogiPeriodHero<MapContent: View>: View {
+struct ItogiPeriodHero<MapRow: View>: View {
     let period: StatsPeriod
     let distanceMeters: Double
     let movingDuration: TimeInterval
     let trips: Int
     /// «на 18 км больше обычного» / «неделя идёт»; nil — без строки.
     let comparison: String?
+    /// Время в пробках окна; nil — строки нет.
+    let jamSeconds: TimeInterval?
+    var onJams: (() -> Void)? = nil
     let bars: [DayBar]
     let unit: ItogiBarUnit
     @Binding var selectedDay: Date?
     /// Факты выбранного дня: метры, время за рулём, поездки.
     let dayFacts: (Date) -> (meters: Double, moving: TimeInterval, trips: Int)
-    var onOpenDay: ((Date) -> Void)? = nil
-    @ViewBuilder var map: MapContent
+    @ViewBuilder var mapRow: MapRow
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            titleRow
             headline
-            map
-                .padding(.top, 16)
+                .padding(.top, 4)
             if !bars.isEmpty {
                 ItogiBarsChart(bars: bars, unit: unit, selected: $selectedDay)
                     .padding(.top, 16)
             }
-            if let day = selectedDay, let onOpenDay {
-                Divider().overlay(Theme.stroke).padding(.top, 12)
-                Button { onOpenDay(day) } label: {
-                    HStack {
-                        Text("Открыть день")
-                            .font(.rounded(15, .semibold))
-                            .foregroundStyle(Theme.accent)
-                        Spacer(minLength: 8)
-                        Image(systemName: "chevron.right")
-                            .font(.rounded(12, .semibold))
-                            .foregroundStyle(Theme.textTertiary)
-                    }
-                    .frame(minHeight: Theme.controlSize)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(PressableStyle(.row))
-            }
+            mapRow
         }
         .padding(16)
         .statCard(padding: 0, radius: Theme.cornerMedium)
+    }
+
+    // MARK: - Заголовок и чип дня
+
+    private var titleRow: some View {
+        HStack(spacing: 8) {
+            Text("Пробег")
+                .font(.rounded(15, .semibold))
+                .foregroundStyle(Theme.textSecondary)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 8)
+            if let day = selectedDay {
+                Button {
+                    withMotion(Motion.standard) { selectedDay = nil }
+                } label: {
+                    HStack(spacing: 6) {
+                        Text(Self.shortDay(day))
+                        Image(systemName: "xmark")
+                            .font(.rounded(12, .bold))
+                    }
+                    .font(.rounded(12, .semibold))
+                    .foregroundStyle(Theme.onAccentFill)
+                    .padding(.horizontal, 10)
+                    .frame(minHeight: 28)
+                    .background(Theme.accentFill, in: Capsule())
+                    .tapTarget()
+                }
+                .buttonStyle(PressableStyle(.choice))
+                .accessibilityLabel(Text(String(format: String(localized: "%@. Снять выбор дня"),
+                                                Formatting.dayTitle(day))))
+            }
+        }
+        .frame(minHeight: 28)
     }
 
     // MARK: - Число и время
@@ -63,51 +84,73 @@ struct ItogiPeriodHero<MapContent: View>: View {
         let moving = facts?.moving ?? movingDuration
         let count = facts?.trips ?? trips
         let parts = Self.split(Formatting.distance(meters))
-        return VStack(alignment: .leading, spacing: 6) {
+        return VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(parts.number)
                     .font(.numeral(38, .heavy))
-                    .foregroundStyle(Theme.textPrimary)
+                    .foregroundStyle(selectedDay == nil ? Theme.textPrimary : Theme.accent)
                     .contentTransition(.numericText())
                 Text(parts.unit)
                     .font(.rounded(19, .semibold))
                     .foregroundStyle(Theme.textSecondary)
-                Spacer(minLength: 8)
-                if selectedDay != nil {
-                    Button {
-                        withMotion(Motion.standard) { selectedDay = nil }
-                    } label: {
-                        Text(period == .month ? String(localized: "Весь месяц") : String(localized: "Вся неделя"))
-                            .font(.rounded(12, .semibold))
-                            .foregroundStyle(Theme.accent)
-                            .tapTarget()
-                    }
-                    .buttonStyle(PressableStyle())
-                }
             }
             .motionAnimation(Motion.quick, value: meters)
-            factsLine(moving: moving, count: count, day: selectedDay)
-            if selectedDay == nil, let comparison {
-                Text(comparison)
+            .accessibilityElement(children: .combine)
+            factsLine(moving: moving, count: count)
+            if selectedDay != nil {
+                Text(totalLine)
                     .font(.rounded(12))
                     .foregroundStyle(Theme.textTertiary)
-                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                jamsLink
+                if let comparison {
+                    Text(comparison)
+                        .font(.rounded(12))
+                        .foregroundStyle(Theme.textTertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
-        .accessibilityElement(children: .combine)
     }
 
-    /// «Чт, 3 дек · 1 ч 20 мин за рулём · 3 поездки» — время жирнее: это
-    /// второе главное число экрана.
-    private func factsLine(moving: TimeInterval, count: Int, day: Date?) -> some View {
-        let prefix = day.map { Self.shortDay($0) + " · " } ?? ""
+    /// «8 ч 30 мин за рулём · 14 поездок» — время жирнее: это второе
+    /// главное число экрана. Узбекский может уйти во вторую строку — время не режем.
+    private func factsLine(moving: TimeInterval, count: Int) -> some View {
         let rest = " " + String(localized: "за рулём") + " · \(count)\u{00A0}" + Formatting.tripsLabel(count)
-        return (Text(prefix).foregroundStyle(Theme.textSecondary)
-                + Text(Formatting.unbreakable(Formatting.duration(moving)))
+        return (Text(Formatting.unbreakable(Formatting.duration(moving)))
                     .font(.rounded(15, .semibold)).foregroundStyle(Theme.textPrimary)
                 + Text(rest).foregroundStyle(Theme.textSecondary))
             .font(.rounded(15))
             .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// «из 248 км за неделю» под днём — итог окна строкой.
+    private var totalLine: String {
+        let total = Formatting.distance(distanceMeters)
+        return period == .month
+            ? String(format: String(localized: "из %@ за месяц"), total)
+            : String(format: String(localized: "из %@ за неделю"), total)
+    }
+
+    /// «из них 2 ч 10 мин в пробках ›» — вход в страницу пробок.
+    @ViewBuilder private var jamsLink: some View {
+        if let jamSeconds, jamSeconds >= AppConfig.jamMinPeriodSeconds, let onJams {
+            Button(action: onJams) {
+                HStack(spacing: 4) {
+                    Text(String(format: String(localized: "из них %@ в пробках"),
+                                Formatting.unbreakable(Formatting.duration(jamSeconds))))
+                        .font(.rounded(12, .semibold))
+                    Image(systemName: "chevron.right")
+                        .font(.rounded(12, .bold))
+                        .accessibilityHidden(true)
+                }
+                .foregroundStyle(Theme.accent)
+                .frame(minHeight: Theme.controlSize)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PressableStyle())
+            .padding(.vertical, -10)
+        }
     }
 
     static func shortDay(_ day: Date) -> String {

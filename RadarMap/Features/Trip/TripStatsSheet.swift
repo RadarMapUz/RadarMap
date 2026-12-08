@@ -2,25 +2,18 @@
 //  TripStatsSheet.swift
 //  RadarMap
 //
-//  «Итоги» — вариант Г-A «Ответ и разделы» (34b, выбор владельца 28.10).
-//  До 34 лист был лентой из 18 карточек на 7 экранов SE: сумма возможных
-//  штрафов стояла в восьми местах, камера-лидер — в девяти, а на главный
-//  вопрос «как я съездил и что с этим делать» отвечали три разных блока.
+//  «Итоги» — главный лист по каркасу 08.12 (доска «Итоги, поездки и штрафы»):
+//    · сегмент «Неделя · Месяц · Всё время» и синяя дата окна — вход в календарь;
+//    · герой — пробег и время за рулём, под ним пробки, график по дням и
+//      строка «Карта проездов»; день выбирается касанием столбика, снимается
+//      чипом «Чт, 3 дек ×»;
+//    · группы по одной оси: «Как ездили», «Деньги», «Дорога», три поездки.
+//  Страницы «Ещё» и дня нет: каждое их содержимое переехало туда, где его
+//  ищут (цель — в «Как ездили», дорога и скорость вне камер — в «Дорогу»,
+//  пробки — подписью героя, за всё время и архив — сегментом).
 //
-//  Теперь четыре слоя, и каждое число живёт в одном месте:
-//    1. карточка-ответ — рейтинг, километры, уровень, сдвиг к прошлому и одна
-//       строка денег (тап — «Штрафы» на вкладке «Могут прийти»);
-//    2. «Сделать» — до трёх дел по важности: сбавить у камеры, оплатить
-//       пришедший штраф, отметить, пришёл ли старый;
-//    3. дорога на работу и домой и последние поездки (план 78 — первый экран);
-//    4. «Разделы» — строки с одним числом: новые камеры, пробки и лимит,
-//       расходы, машина, смены, сообщество, за всё время. Расходы, машина и
-//       смены — только при «Машине и расходах» (CarLog). Подробности — на
-//       страницах разделов (стек: «Назад» возвращает сюда, а не на карту).
-//
-//  Периоды КАЛЕНДАРНЫЕ и листаются стрелками (anchor, StatsPeriod), шапка
-//  с периодом липкая. Все цифры приходят готовыми из ItogiScreen (вне main)
-//  и моделей — вьюха не считает (ARCHITECTURE.md: данные в модели).
+//  Все цифры приходят готовыми из ItogiScreen (вне main) и моделей — вьюха
+//  не считает (ARCHITECTURE.md: данные в модели).
 //
 
 import SwiftUI
@@ -31,15 +24,31 @@ import CoreLocation
 /// Куда проваливаться из «Итогов». Путь — идентификаторы: записи достаются
 /// из истории в момент показа.
 enum ItogiRoute: Hashable {
-    case trips, lifetime, shifts, expenses, expensesJournal, expensesSettings, cameraNews, maintenance
-    /// Всё, что не итог периода: цель недели, пробки, дорога, машина, камеры.
-    case more
+    /// Поездки окна; в сегменте «Всё время» — по месяцам (это и есть архив).
+    case trips
+    case archive
+    case calendar
+    case road(RoadHabitPayload.Kind)
+    case shifts, expenses, expensesJournal, expensesSettings
     case trip(Double)
     case pass(trip: Double, pass: UUID)
-    /// День из календаря месяца — уровнем ниже, а не подменой периода.
-    case day(Date)
     /// DEBUG: сетка значков раздела (`-itogiIcons`); в релизе пусто.
     case iconGallery
+}
+
+/// Сегмент шапки: два календарных окна и «всё время».
+enum ItogiSegment: Hashable, CaseIterable, Identifiable {
+    case week, month, lifetime
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .week:     return String(localized: "Неделя")
+        case .month:    return String(localized: "Месяц")
+        case .lifetime: return String(localized: "Всё время")
+        }
+    }
 }
 
 struct TripStatsSheet: View {
@@ -49,30 +58,27 @@ struct TripStatsSheet: View {
     var onRoute: ((CLLocationCoordinate2D, String) -> Void)? = nil
 
     @State var period: StatsPeriod = .week
+    /// Третий сегмент: пожизненные цифры вместо окна.
+    @State var lifetime = false
     /// Окно открылось не идущим, потому что в идущем пусто (понедельник утром) —
-    /// над карточкой об этом строка (ItogiWindow.notice). Сбрасывает любое
+    /// над датой об этом строка (ItogiWindow.notice). Сбрасывает любое
     /// листание и смена периода.
     @State var autoShifted = false
     /// Какое именно окно показываем: любая дата внутри него. Стрелки листают
     /// якорь, а не «сдвигают окно на N дней» — периоды календарные.
     @State var anchor = Date()
-    /// Выбранный в итоге день (столбик): число и карта — про него.
+    /// Выбранный в итоге день (столбик): число и группы — про него.
     @State var selectedDay: Date?
+    /// День из календаря: ставится после смены окна (смена окна снимает выбор).
+    @State var pendingDay: Date?
+    /// Сводка выбранного дня — деньги дня, вне main.
+    @State var dayScreen: ItogiScreen?
     @State var path: [ItogiRoute] = []
-    /// Каскадное появление при открытии (одноразовое).
-    @State var appeared = false
     @State var shareSubject: ShareSubjectBox?
-    /// «Очистить историю» стирает все поездки разом — только после вопроса.
-    @State var confirmsClear = false
     @State var showRatingInfo = false
-    @State var showRingsCalendar = false
     /// Один экран «Штрафы» (Ш-A) — окно и вкладка задаются входом.
     @State var finesRequest: FinesRequest?
     @State var selectedBadge: Achievement?
-    /// Вся сохранённая история отдельным экраном.
-    @State var showAllTrips = false
-    /// Список поездок показан целиком (иначе — первые statsTripsPreview).
-    @State var tripsExpanded = false
     /// «Это разные» по карточке склейки — прячем её сразу (Storage не observable).
     @State var mergeSuggestionHidden = false
     /// Удалённые свайпом — прячем сразу: строки берутся из пересчитываемого
@@ -87,20 +93,16 @@ struct TripStatsSheet: View {
     @State var mapData = PeriodMapData()
     /// Чьи это данные карты: ключ кэша картинки (ставится вместе с mapData).
     @State var mapStamp = ""
-    /// Поездка, «применённая» к карте тапом по списку (nil — весь период).
-    @State var mapSelection: TripRecord?
-    /// Скользящая пилюля фильтра периода.
-    @Namespace var periodPill
     /// Открытая «Дорога на работу/домой».
     @State var commuteDetail: Commute.Summary?
     /// «Заправился» / «Зарядился» со страницы расходов (21.6).
     @State var journalRequest: JournalEntryRequest?
-    /// «Пробки и лимит» (31E) — лист с вкладками.
-    @State var roadHabit: RoadHabitPayload?
     /// Выгрузка периода (31E): готовые файлы для «Поделиться» и признак работы.
     @State var exportShare: ShareFilesPayload?
     @State var exporting = false
     @State var exportFailed = false
+    /// Пожизненный пробег за рулём и первый день — по дневным итогам, вне body.
+    @State var lifetimeFacts: ItogiLifetimeFacts?
 
     /// Сводка, выводы, напоминание о штрафах и поездки периода — посчитанные
     /// вне main на смену периода или данных (ItogiScreen, 6.4).
@@ -110,6 +112,11 @@ struct TripStatsSheet: View {
     struct ScreenKey: Equatable {
         let period: StatsPeriod
         let anchor: Date
+        let revision: Int
+    }
+
+    struct DayKey: Equatable {
+        let day: Date?
         let revision: Int
     }
 
@@ -138,6 +145,26 @@ struct TripStatsSheet: View {
         let latest: Double?
     }
 
+    /// Поездок ещё не было ни одной: экран-приглашение без даты и стрелок.
+    var isFirstRun: Bool {
+        env.trip.history.isEmpty && env.trip.lifetime.isEmpty
+    }
+
+    var segment: Binding<ItogiSegment> {
+        Binding {
+            lifetime ? .lifetime : (period == .month ? .month : .week)
+        } set: { value in
+            withMotion(Motion.standard) {
+                autoShifted = false
+                switch value {
+                case .week:     lifetime = false; period = .week
+                case .month:    lifetime = false; period = .month
+                case .lifetime: lifetime = true
+                }
+            }
+        }
+    }
+
     var body: some View {
         let trip = env.trip
         let active = env.location.isTripActive
@@ -149,69 +176,32 @@ struct TripStatsSheet: View {
                 ScrollViewReader { proxy in
                 LazyVStack(spacing: 16, pinnedViews: [.sectionHeaders]) {
                     // Живая поездка — вне периодов. Отдельная вью: она читает
-                    // скорость (каждый тик GPS), а в body листа это пересчитывало
-                    // бы сводку периода ежесекундно.
+                    // метрики поездки, а в body листа это пересчитывало бы
+                    // сводку периода на каждый тик.
                     if active {
-                        LiveTripCard()
-                            .entrance(0, appeared)
+                        LiveTripRow()
                     }
                     Section {
-                        windowNotice
-                        if summary.isEmpty {
-                            // Поездок нет вообще или нет именно в этом периоде —
-                            // это разные подсказки.
-                            if trip.history.isEmpty {
-                                if !active { emptyHint.entrance(1, appeared) }
-                            } else {
-                                emptyPeriodHint.entrance(1, appeared)
-                            }
+                        if isFirstRun {
+                            if !active { firstRunState }
+                        } else if lifetime {
+                            lifetimeBody(trip: trip)
                         } else {
-                            // Вариант А (план 169): пробег и время первыми, под
-                            // ними карта и дни; затем «как ездили» одной карточкой.
-                            periodHero(itogi)
-                                .entrance(1, appeared)
-                            howCard(itogi)
-                                .entrance(2, appeared)
-                                .id("how")
+                            periodBody(itogi)
                         }
-                        recentTrips(itogi)
-                            .entrance(2, appeared)
-                            .id("trips")
-                        moreRow(itogi, trip: trip)
-                            .entrance(3, appeared)
-                            .id("more")
                         // «Сохранять поездки в iCloud?» — вопрос, а не итог: внизу.
                         if !active, env.cloud.shouldOffer(storedTrips: trip.storedTripCount) {
                             CloudOfferCard()
-                                .entrance(3, appeared)
                         }
                     } header: {
-                        VStack(spacing: 8) {
-                            periodPicker
-                            periodNavigator
-                        }
-                        .padding(.vertical, 8)
-                        .background {
-                            // Под шапкой проезжают карточки — свой фон и
-                            // волосяная линия снизу, чтобы срез был намеренным.
-                            Rectangle()
-                                .fill(Theme.background)
-                                .padding(.horizontal, -16)
-                                .padding(.top, -16)
-                                .overlay(alignment: .bottom) {
-                                    Rectangle()
-                                        .fill(Theme.stroke)
-                                        .frame(height: 1)
-                                }
-                        }
-                        .entrance(0, appeared)
+                        sheetHeader
                     }
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 16)
                 #if DEBUG
                 .onAppear {
-                    // `-scrollTo todo|sections` — снимки «сверху донизу».
+                    // `-scrollTo how|trips` — снимки «сверху донизу».
                     let args = ProcessInfo.processInfo.arguments
                     if let index = args.firstIndex(of: "-scrollTo"), index + 1 < args.count {
                         let target = args[index + 1]
@@ -229,41 +219,29 @@ struct TripStatsSheet: View {
             .navigationTitle("Итоги")
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: ItogiRoute.self) { destination($0) }
-            // Тот же лист и то же удаление, что в Настройки → Поездка →
-            // «История поездок» (15.3, 15.6).
-            .sheet(isPresented: $confirmsClear) { EraseHistorySheet() }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Готово") { dismiss() } }
-                if !trip.history.isEmpty {
+                if !isFirstRun, !lifetime, !summary.isEmpty {
                     ToolbarItemGroup(placement: .primaryAction) {
-                        // «…» — действия над историей, а не цифры: выгрузка
-                        // (была строкой в блоке «Машина и работа») и очистка.
-                        Menu {
-                            // Выгрузка — часть автодневника (CarLog).
-                            if !summary.isEmpty, env.showsCarLog(.export) {
+                        // Выгрузка — часть автодневника и закрыта тем же
+                        // флагом, что расходы (tripExpensesShown).
+                        if AppConfig.tripExpensesShown, env.showsCarLog(.export) {
+                            Menu {
                                 Button("Выгрузить период — CSV", systemImage: "tablecells") {
                                     export(.csv, summary: summary)
                                 }
                                 Button("Выгрузить период — PDF", systemImage: "doc.richtext") {
                                     export(.pdf, summary: summary)
                                 }
+                            } label: {
+                                if exporting { ProgressView() } else { Image(systemName: "ellipsis.circle") }
                             }
-                            Button("Очистить историю", systemImage: "trash", role: .destructive) {
-                                confirmsClear = true
-                            }
-                            // До чтения истории и переноса старых счётчиков
-                            // очистка отклоняется (S9).
-                            .disabled(!trip.isLoaded || !trip.isLifetimeTrusted)
-                        } label: {
-                            if exporting { ProgressView() } else { Image(systemName: "ellipsis.circle") }
+                            .accessibilityLabel(Text("Выгрузить период"))
                         }
-                        .accessibilityLabel(Text("Ещё"))
-                        if !summary.isEmpty {
-                            Button { share(summary: summary) } label: {
-                                Image(systemName: Icon.export)
-                            }
-                            .accessibilityLabel(Text("Поделиться итогами"))
+                        Button { share(summary: summary) } label: {
+                            Image(systemName: Icon.export)
                         }
+                        .accessibilityLabel(Text("Поделиться итогами"))
                     }
                 }
             }
@@ -278,6 +256,17 @@ struct TripStatsSheet: View {
             screen = built
             screenKey = key
         }
+        // Деньги выбранного дня — тем же расчётом, что у периода.
+        .task(id: DayKey(day: selectedDay, revision: env.trip.dataRevision)) {
+            guard let day = selectedDay else {
+                dayScreen = nil
+                return
+            }
+            let built = await ItogiScreen.screen(days: env.trip.days, history: env.trip.history,
+                                                 period: .day, anchor: day, now: Date())
+            guard selectedDay == day else { return }
+            dayScreen = built
+        }
         // Треки и слой частоты — один пересчёт на смену периода/истории.
         .task(id: MapDataKey(period: period, anchor: anchor, count: trip.history.count,
                              latest: trip.history.first?.id)) {
@@ -287,22 +276,19 @@ struct TripStatsSheet: View {
             mapData = data
             mapStamp = stamp
         }
+        .task(id: trip.dataRevision) {
+            lifetimeFacts = await ItogiLifetimeFacts.build(days: env.trip.days)
+        }
         .onChange(of: period) {
-            withMotion(Motion.standard) {
-                selectedDay = nil
-                clearMapSelection()
-                tripsExpanded = false
-            }
+            withMotion(Motion.standard) { selectedDay = nil }
         }
         .onChange(of: anchor) {
             withMotion(Motion.standard) {
-                selectedDay = nil
-                clearMapSelection()
-                tripsExpanded = false
+                selectedDay = pendingDay
+                pendingDay = nil
             }
         }
         .onAppear {
-            appeared = true
             // Дневная воронка: какие экраны вообще открывают. Только имя.
             env.usage.noteScreen("stats")
             // Понедельник утром текущая неделя пуста — открываем там, где
@@ -321,10 +307,6 @@ struct TripStatsSheet: View {
             PeriodMapSheet(data: payload.data, focus: payload.focus,
                            periodTitle: period.rangeTitle(containing: anchor))
         }
-        // Расшифровка получает ТУ ЖЕ сводку, что показала карточка-ответ.
-        .sheet(isPresented: $showRingsCalendar) {
-            ItogiRingsCalendar(days: env.trip.days) { path.append(.day($0)) }
-        }
         .sheet(isPresented: $showRatingInfo) {
             RatingDetailSheet(summary: current.summary,
                               period: period,
@@ -341,16 +323,9 @@ struct TripStatsSheet: View {
             CommuteDetailSheet(summary: commute)
                 .presentationDetents([.large])
         }
-        // Поездки открываются внутри своего стека «Архива» (6.10).
-        .sheet(isPresented: $showAllTrips) {
-            AllTripsSheet(onRepeat: onRoute.map { route in
-                { coord, name in dismiss(); route(coord, name) }
-            })
-        }
         .sheet(item: $shareSubject) { box in
             SharePreviewSheet(subject: box.subject)
         }
-        .sheet(item: $roadHabit) { payload in RoadHabitSheet(payload: payload) }
         .sheet(item: $exportShare) { payload in
             ActivityFilesSheet(payload: payload)
                 .presentationDetents([.medium, .large])
@@ -371,20 +346,73 @@ struct TripStatsSheet: View {
         period == .week && period.interval(containing: anchor).contains(Date())
     }
 
+    // MARK: - Шапка
+
+    /// Сегмент и дата окна. Первый запуск — только сегмент: листать нечего.
+    var sheetHeader: some View {
+        VStack(spacing: 8) {
+            Picker("", selection: segment) {
+                ForEach(ItogiSegment.allCases) { item in
+                    Text(item.title).tag(item)
+                }
+            }
+            .pickerStyle(.segmented)
+            .accessibilityLabel(Text("Период"))
+            if !isFirstRun {
+                if lifetime {
+                    lifetimeSince
+                } else {
+                    windowNotice
+                    periodNavigator
+                }
+            }
+        }
+        .padding(.vertical, 8)
+        .background {
+            // Под шапкой проезжают карточки — свой фон и волосяная линия
+            // снизу, чтобы срез был намеренным.
+            Rectangle()
+                .fill(Theme.background)
+                .padding(.horizontal, -16)
+                .padding(.top, -16)
+                .overlay(alignment: .bottom) {
+                    Rectangle()
+                        .fill(Theme.stroke)
+                        .frame(height: 1)
+                }
+        }
+    }
+
+    // MARK: - Окно периода
+
+    @ViewBuilder
+    func periodBody(_ itogi: ItogiScreen) -> some View {
+        if itogi.summary.isEmpty {
+            emptyPeriodState
+        } else {
+            periodHero(itogi)
+            if let day = selectedDay {
+                dayGroups(itogi, day: day)
+            } else {
+                periodGroups(itogi)
+            }
+        }
+    }
+
     // MARK: - Страницы
 
     @ViewBuilder func destination(_ route: ItogiRoute) -> some View {
         switch route {
         case .trips: tripsPage
-        case .lifetime: lifetimePage
+        case .archive: archivePage
+        case .calendar:
+            ItogiCalendarPage(days: env.trip.days) { day in pick(day: day) }
+        case .road(let kind):
+            RoadHabitPage(payload: payload(kind, current))
         case .shifts: shiftsPage
         case .expenses: expensesPage
         case .expensesJournal: EnergyJournalPage()
         case .expensesSettings: EnergySettingsPage()
-        case .cameraNews: CameraNewsPage(items: env.roadMemory.news)
-        case .maintenance: MaintenancePage()
-        case .more: morePage
-        case .day(let day): dayPage(day)
         case .trip(let id):
             if let record = env.trip.history.first(where: { $0.id == id }) {
                 TripDetailContent(record: record,
@@ -413,15 +441,34 @@ struct TripStatsSheet: View {
         }
     }
 
+    /// День из календаря выбирается на главном листе: окно — то, где он лежит.
+    func pick(day: Date) {
+        let start = Calendar.current.startOfDay(for: day)
+        path = []
+        withMotion(Motion.standard) {
+            autoShifted = false
+            lifetime = false
+            if period.interval(containing: anchor).contains(start) {
+                selectedDay = start
+            } else {
+                pendingDay = start
+                anchor = start
+            }
+        }
+    }
+
     #if DEBUG
     /// Скриншот-автоматизация: открыть вложенные экраны и страницы (с паузой —
     /// sheet поверх ещё анимирующегося sheet молча не показывается).
-    /// `-itogiPage trips|lifetime|shifts|expenses|news|trip`.
+    /// `-itogiPage trips|lifetime|shifts|archive|calendar|jams|overLimit|icons`.
     func debugOpen() {
         let args = ProcessInfo.processInfo.arguments
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
-            if args.contains("-showMonth") || args.contains("-scrollCalendar") { period = .month }
-            if args.contains("-showDay") { period = .day }
+            if args.contains("-showMonth") { period = .month }
+            if args.contains("-showLifetime") { lifetime = true }
+            if args.contains("-showDay"), let first = current.trips.first {
+                selectedDay = Calendar.current.startOfDay(for: first.startedAt)
+            }
             if args.contains("-openFirstTrip"), let first = env.trip.history.first {
                 path = [.trips, .trip(first.id)]
             }
@@ -429,29 +476,32 @@ struct TripStatsSheet: View {
                let longest = env.trip.history.max(by: { $0.distanceMeters < $1.distanceMeters }) {
                 path = [.trips, .trip(longest.id)]
             }
-            if args.contains("-scrollHistory") || args.contains("-scrollCalendar") { path = [.trips] }
+            if args.contains("-scrollHistory") { path = [.trips] }
             if let index = args.firstIndex(of: "-itogiPage"), index + 1 < args.count {
                 switch args[index + 1] {
                 case "trips": path = [.trips]
-                case "lifetime": path = [.lifetime]
+                case "lifetime": lifetime = true
+                case "archive": path = [.archive]
+                case "calendar": path = [.calendar]
+                case "jams": path = [.road(.jams)]
+                case "overLimit": path = [.road(.overLimit)]
                 case "shifts": path = [.shifts]
                 case "expenses": path = [.expenses]
-                case "news": path = [.cameraNews]
                 case "icons": path = [.iconGallery]
                 default: break
                 }
             }
             if args.contains("-showRatingInfo") { showRatingInfo = true }
-            if args.contains("-showRingsCalendar") { showRingsCalendar = true }
+            if args.contains("-showRingsCalendar") || args.contains("-scrollCalendar") { path = [.calendar] }
             if args.contains("-showSavingsInfo") || args.contains("-showFines") {
                 finesRequest = FinesRequest(window: .period(period, anchor), tab: .possible,
                                             periodRisk: current.summary.fineRisk)
             }
             if args.contains("-showReceivedFines") { finesRequest = FinesRequest(tab: .received) }
             if args.contains("-showPeriodMap") { openMap(focus: nil) }
-            if args.contains("-showAllTrips") { showAllTrips = true }
+            if args.contains("-showAllTrips") { path = [.archive] }
             if args.contains("-showCommute") { commuteDetail = env.commute.first }
-            if args.contains("-showRoads") { roadHabit = payload(.jams, current) }
+            if args.contains("-showRoads") { path = [.road(.jams)] }
             if args.contains("-shareStats") {
                 share(summary: TripHistory.summary(days: env.trip.days, history: env.trip.history,
                                                   period: period, anchor: anchor))
@@ -471,82 +521,50 @@ struct PeriodMapPayload: Identifiable {
 
 // MARK: - Живая поездка
 
-/// Одна карточка на всю живую поездку. Отдельная вью не для красоты: она
-/// единственная в Итогах читает скорость и метрики, меняющиеся каждый тик GPS, —
-/// в body листа это чтение пересчитывало сводку периода по всей истории ежесекундно.
-private struct LiveTripCard: View {
+/// Одна строка над сегментом: «Поездка идёт · 19 мин за рулём · 8,6 км ·
+/// 2 камеры». Не нажимается — действия у неё нет. Отдельная вью: метрики
+/// поездки меняются каждый тик, а в body листа это пересчитывало бы сводку.
+private struct LiveTripRow: View {
     @Environment(AppEnvironment.self) var env
 
     var body: some View {
-        let trip = env.trip
-        VStack(spacing: 14) {
-            HStack(spacing: 12) {
-                ZStack {
-                    Circle().fill(Theme.quietFill)
-                        .frame(width: 46, height: 46)
-                    Image(systemName: "record.circle")
-                        .font(.rounded(19, .bold))
-                        .foregroundStyle(Theme.success)
-                        .symbolEffect(.pulse, options: .repeating, isActive: true)
-                }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Поездка идёт")
-                        .font(.rounded(19, .bold))
-                        .foregroundStyle(Theme.textPrimary)
-                    if let started = trip.startedAt {
-                        Text(timerInterval: started...Date.distantFuture, countsDown: false)
-                            .font(.rounded(15, .medium).monospacedDigit())
-                            .foregroundStyle(Theme.success)
-                    }
-                }
-                Spacer(minLength: 0)
-                // Живая скорость — Итоги можно держать открытыми в поездке.
-                VStack(spacing: 0) {
-                    Text("\(Int(env.location.speedKmh))")
-                        .font(.numeral(24, .heavy).monospacedDigit())
-                        .foregroundStyle(Theme.textPrimary)
-                        // Скорость меняется на каждом фиксе: liveNumber, не
-                        // numericText (CPU-размытие, правило 11.10).
-                        .liveNumber()
-                    Text("км/ч")
-                        .font(.rounded(12, .medium))
-                        .foregroundStyle(Theme.textTertiary)
-                }
-            }
-            Divider().overlay(Theme.stroke)
-            // Подписи — те же, что в «Деталях» периода (6.3): «проездов
-            // камер», «средняя, км/ч». Цифры спокойные: красный «максимум» в
-            // поездке без единого превышения читался как тревога — цветом в
-            // Итогах говорит только состояние (как KPIStrip).
-            HStack(spacing: 0) {
-                metric(Formatting.distance(trip.distanceMeters), "пройдено")
-                metric("\(trip.camerasPassed)", LocalizedStringKey(Formatting.passesLabel(trip.camerasPassed)))
-                metric("\(Int(trip.maxSpeedKmh))", "максимум, км/ч")
-                metric("\(Int(trip.averageSpeedKmh))", "средняя, км/ч")
-            }
+        // Минуты за рулём — раз в 30 секунд; километры и камеры приходят сами.
+        TimelineView(.periodic(from: .now, by: 30)) { _ in
+            let trip = env.trip
+            ListRow(item: ListRowItem(
+                id: "live", symbol: "record.circle", tint: Theme.success,
+                title: String(localized: "Поездка идёт"),
+                caption: caption(trip) + "\n" + String(localized: "в итоги войдёт после финиша")))
+                .statCard(padding: 0, radius: Theme.cornerMedium)
         }
-        .statCard()
     }
 
-    func metric(_ value: String, _ label: LocalizedStringKey) -> some View {
-        VStack(spacing: 3) {
-            Text(value)
-                .font(.rounded(19, .heavy).monospacedDigit())
-                .foregroundStyle(Theme.textPrimary)
-                .liveNumber()
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-            // Две строки, как у KPIStrip: «проездов камер» в одну строку на SE
-            // ужималось до нечитаемого кегля.
-            Text(label)
-                .font(.rounded(12, .medium))
-                .foregroundStyle(Theme.textTertiary)
-                .multilineTextAlignment(.center)
-                .lineLimit(2)
-                .minimumScaleFactor(0.8)
-                .frame(height: 26, alignment: .top)
+    private func caption(_ trip: TripStats) -> String {
+        var parts = [Formatting.unbreakable(Formatting.duration(trip.movingSeconds)) + " "
+                     + String(localized: "за рулём"),
+                     Formatting.distance(trip.distanceMeters)]
+        if trip.camerasPassed > 0 {
+            parts.append("\(trip.camerasPassed)\u{00A0}" + Formatting.camerasLabel(trip.camerasPassed))
         }
-        .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .combine)
+        return parts.joined(separator: " · ")
+    }
+}
+
+// MARK: - За всё время: факты по дневным итогам
+
+/// Время за рулём и первый день — по дневным итогам: записи чистятся, дни нет.
+nonisolated struct ItogiLifetimeFacts: Equatable, Sendable {
+    let movingDuration: TimeInterval
+    let firstDay: Date?
+
+    static func make(days: [TripDay]) -> ItogiLifetimeFacts {
+        let driven = days.filter { $0.trips > 0 }
+        return ItogiLifetimeFacts(movingDuration: driven.reduce(0) { $0 + $1.movingDuration },
+                                  firstDay: driven.map(\.day).min())
+    }
+
+    @concurrent
+    static func build(days: [TripDay]) async -> ItogiLifetimeFacts {
+        make(days: days)
     }
 }

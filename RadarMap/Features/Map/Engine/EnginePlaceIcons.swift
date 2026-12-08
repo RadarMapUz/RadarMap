@@ -33,8 +33,7 @@ enum EnginePlaceIcons {
     static let flagAnchor = "bottom"
 
     /// Значок набора для вида места поиска и «Куда» (EngineMapDetail);
-    /// у аэропорта своего значка нет — знак транспорта (вокзал), у «местности»
-    /// (на карту не идёт) — графит служб.
+    /// у «местности» (на карту не идёт) своего значка нет — графит служб.
     static func setIcon(_ kind: Venue.Kind) -> String {
         switch kind {
         case .fuel: return "fuel"
@@ -56,7 +55,8 @@ enum EnginePlaceIcons {
         case .hospital: return "hospital"
         case .university: return "university"
         case .government: return "government"
-        case .station, .airport: return "railway"
+        case .station: return "railway"
+        case .airport: return "airport"
         case .place: return "government"
         }
     }

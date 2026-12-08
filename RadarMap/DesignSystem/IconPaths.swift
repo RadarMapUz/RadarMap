@@ -30,6 +30,11 @@ nonisolated enum IconPaths {
             Part(role: .stroke, width: 2.0, evenOdd: false, bareOnly: false, d: "M 12 9.6 L 12 13.8"),
             Part(role: .fill, width: 0, evenOdd: false, bareOnly: false, d: "M 10.7 16.7 C 10.7 15.982 11.282 15.4 12 15.4 C 12.718 15.4 13.3 15.982 13.3 16.7 C 13.3 17.418 12.718 18 12 18 C 11.282 18 10.7 17.418 10.7 16.7 Z"),
         ],
+        "anchor": [
+            Part(role: .stroke, width: 2.0, evenOdd: false, bareOnly: false, d: "M 9.8 4.8 C 9.8 4.014 10.219 3.288 10.9 2.895 C 11.581 2.502 12.419 2.502 13.1 2.895 C 13.781 3.288 14.2 4.014 14.2 4.8 C 14.2 5.586 13.781 6.312 13.1 6.705 C 12.419 7.098 11.581 7.098 10.9 6.705 C 10.219 6.312 9.8 5.586 9.8 4.8 Z"),
+            Part(role: .stroke, width: 2.0, evenOdd: false, bareOnly: false, d: "M 12 7 L 12 20.5 M 8 10.5 L 16 10.5"),
+            Part(role: .stroke, width: 2.0, evenOdd: false, bareOnly: false, d: "M 4.5 13.5 C 4.5 17.6 7.9 20.5 12 20.5 C 16.1 20.5 19.5 17.6 19.5 13.5"),
+        ],
         "atm": [
             Part(role: .stroke, width: 2.0, evenOdd: false, bareOnly: false, d: "M 4.5 6 L 19.5 6 C 20.605 6 21.5 6.895 21.5 8 L 21.5 16 C 21.5 17.105 20.605 18 19.5 18 L 4.5 18 C 3.395 18 2.5 17.105 2.5 16 L 2.5 8 C 2.5 6.895 3.395 6 4.5 6 Z"),
             Part(role: .stroke, width: 2.0, evenOdd: false, bareOnly: false, d: "M 9.3 12 C 9.3 11.035 9.815 10.144 10.65 9.662 C 11.485 9.179 12.515 9.179 13.35 9.662 C 14.185 10.144 14.7 11.035 14.7 12 C 14.7 12.965 14.185 13.856 13.35 14.338 C 12.515 14.821 11.485 14.821 10.65 14.338 C 9.815 13.856 9.3 12.965 9.3 12 Z"),
@@ -47,6 +52,10 @@ nonisolated enum IconPaths {
         "bazaar": [
             Part(role: .fill, width: 0, evenOdd: false, bareOnly: false, d: "M 5 3.5 L 19 3.5 L 21.5 9.5 C 21.5 10.8 20.4 11.8 19.1 11.8 C 17.8 11.8 16.75 10.8 16.75 9.5 C 16.75 10.8 15.7 11.8 14.4 11.8 C 13.1 11.8 12 10.8 12 9.5 C 12 10.8 10.9 11.8 9.6 11.8 C 8.3 11.8 7.25 10.8 7.25 9.5 C 7.25 10.8 6.2 11.8 4.9 11.8 C 3.6 11.8 2.5 10.8 2.5 9.5 Z"),
             Part(role: .stroke, width: 2.0, evenOdd: false, bareOnly: false, d: "M 4.6 14.2 L 4.6 20.6 L 19.4 20.6 L 19.4 14.2"),
+        ],
+        "bicycle": [
+            Part(role: .stroke, width: 1.8, evenOdd: false, bareOnly: false, d: "M 2 15.5 C 2 13.291 3.791 11.5 6 11.5 C 8.209 11.5 10 13.291 10 15.5 C 10 17.709 8.209 19.5 6 19.5 C 3.791 19.5 2 17.709 2 15.5 Z M 14 15.5 C 14 13.291 15.791 11.5 18 11.5 C 20.209 11.5 22 13.291 22 15.5 C 22 17.709 20.209 19.5 18 19.5 C 15.791 19.5 14 17.709 14 15.5 Z"),
+            Part(role: .stroke, width: 2.0, evenOdd: false, bareOnly: false, d: "M 6 15.5 L 9.5 9 L 16 9 L 18 15.5 M 9.5 9 L 12.5 15.5 L 16 9 M 8 6.5 L 11 6.5 M 14.8 6.5 L 17.2 6.5"),
         ],
         "book": [
             Part(role: .stroke, width: 2.0, evenOdd: false, bareOnly: false, d: "M 12 6.6 C 10 5 7 4.4 3 4.9 L 3 18.4 C 7 17.9 10 18.5 12 20 C 14 18.5 17 17.9 21 18.4 L 21 4.9 C 17 4.4 14 5 12 6.6 Z"),
@@ -86,6 +95,10 @@ nonisolated enum IconPaths {
             Part(role: .fill, width: 0, evenOdd: false, bareOnly: false, d: "M 5.8 1.8 C 5.8 1.8 3.7 4.3 3.7 5.7 C 3.7 6.9 4.6 7.8 5.8 7.8 C 7 7.8 7.9 6.9 7.9 5.7 C 7.9 4.3 5.8 1.8 5.8 1.8 Z"),
             Part(role: .fill, width: 0, evenOdd: false, bareOnly: false, d: "M 18.2 1.8 C 18.2 1.8 16.1 4.3 16.1 5.7 C 16.1 6.9 17 7.8 18.2 7.8 C 19.4 7.8 20.3 6.9 20.3 5.7 C 20.3 4.3 18.2 1.8 18.2 1.8 Z"),
         ],
+        "cemetery": [
+            Part(role: .fill, width: 0, evenOdd: true, bareOnly: false, d: "M 7 20 L 7 10 C 7 6.7 9.2 4 12 4 C 14.8 4 17 6.7 17 10 L 17 20 Z M 11 7 L 13 7 L 13 9.5 L 15.2 9.5 L 15.2 11.5 L 13 11.5 L 13 16 L 11 16 L 11 11.5 L 8.8 11.5 L 8.8 9.5 L 11 9.5 Z"),
+            Part(role: .stroke, width: 2.0, evenOdd: false, bareOnly: false, d: "M 4 21 L 20 21"),
+        ],
         "charging": [
             Part(role: .fill, width: 0, evenOdd: false, bareOnly: false, d: "M 13.125 3.143 L 5.875 12.957 C 5.558 13.386 5.667 13.6 6.2 13.6 L 10.4 13.6 C 10.933 13.6 11.167 13.865 11.1 14.394 L 10.3 20.706 C 10.233 21.235 10.359 21.286 10.677 20.858 L 18.123 10.842 C 18.441 10.414 18.333 10.2 17.8 10.2 L 13.6 10.2 C 13.067 10.2 12.828 9.935 12.883 9.404 L 13.517 3.296 C 13.572 2.765 13.442 2.714 13.125 3.143 Z"),
         ],
@@ -99,14 +112,24 @@ nonisolated enum IconPaths {
         "cng": [
             Part(role: .fill, width: 0, evenOdd: true, bareOnly: false, d: "M 12.4 1.8 C 13.2 6 18.8 8.6 18.8 14.6 C 18.8 18.5 15.8 21.6 12 21.6 C 8.2 21.6 5.2 18.5 5.2 14.6 C 5.2 11.6 6.9 9.5 8.5 8.2 C 8.4 10.4 9.3 11.9 10.6 12.5 C 10 8.4 11 4.8 12.4 1.8 Z M 12.2 12.4 C 13.4 14.4 15.3 15.3 15.3 17.4 C 15.3 19.1 13.9 20.2 12 20.2 C 10.1 20.2 8.7 19.1 8.7 17.4 C 8.7 15.6 10.4 14.8 12.2 12.4 Z"),
         ],
+        "drop": [
+            Part(role: .fill, width: 0, evenOdd: false, bareOnly: false, d: "M 12 2.8 C 12 2.8 5.5 10.5 5.5 14.6 C 5.5 18.3 8.4 21.2 12 21.2 C 15.6 21.2 18.5 18.3 18.5 14.6 C 18.5 10.5 12 2.8 12 2.8 Z"),
+        ],
         "dust": [
             Part(role: .stroke, width: 2.0, evenOdd: false, bareOnly: false, d: "M 3 9 L 14.5 9 C 16.2 9 17.5 7.7 17.5 6 C 17.5 4.3 16.2 3 14.5 3 C 13 3 11.9 4 11.6 5.3"),
             Part(role: .stroke, width: 2.0, evenOdd: false, bareOnly: false, d: "M 3 14 L 12.5 14"),
             Part(role: .fill, width: 0, evenOdd: false, bareOnly: false, d: "M 15.25 14 C 15.25 13.254 15.854 12.65 16.6 12.65 C 17.346 12.65 17.95 13.254 17.95 14 C 17.95 14.746 17.346 15.35 16.6 15.35 C 15.854 15.35 15.25 14.746 15.25 14 Z M 19.25 14 C 19.25 13.254 19.854 12.65 20.6 12.65 C 21.346 12.65 21.95 13.254 21.95 14 C 21.95 14.746 21.346 15.35 20.6 15.35 C 19.854 15.35 19.25 14.746 19.25 14 Z M 3.15 19.6 C 3.15 19.118 3.407 18.672 3.825 18.431 C 4.243 18.19 4.757 18.19 5.175 18.431 C 5.593 18.672 5.85 19.118 5.85 19.6 C 5.85 20.082 5.593 20.528 5.175 20.769 C 4.757 21.01 4.243 21.01 3.825 20.769 C 3.407 20.528 3.15 20.082 3.15 19.6 Z M 7.85 19.6 C 7.85 19.118 8.107 18.672 8.525 18.431 C 8.943 18.19 9.457 18.19 9.875 18.431 C 10.293 18.672 10.55 19.118 10.55 19.6 C 10.55 20.082 10.293 20.528 9.875 20.769 C 9.457 21.01 8.943 21.01 8.525 20.769 C 8.107 20.528 7.85 20.082 7.85 19.6 Z M 12.55 19.6 C 12.55 19.118 12.807 18.672 13.225 18.431 C 13.643 18.19 14.157 18.19 14.575 18.431 C 14.993 18.672 15.25 19.118 15.25 19.6 C 15.25 20.082 14.993 20.528 14.575 20.769 C 14.157 21.01 13.643 21.01 13.225 20.769 C 12.807 20.528 12.55 20.082 12.55 19.6 Z M 17.25 19.6 C 17.25 18.854 17.854 18.25 18.6 18.25 C 19.346 18.25 19.95 18.854 19.95 19.6 C 19.95 20.346 19.346 20.95 18.6 20.95 C 17.854 20.95 17.25 20.346 17.25 19.6 Z"),
         ],
+        "entrance": [
+            Part(role: .stroke, width: 2.0, evenOdd: false, bareOnly: false, d: "M 11 3.5 L 18.5 3.5 C 19.3 3.5 20 4.2 20 5 L 20 19 C 20 19.8 19.3 20.5 18.5 20.5 L 11 20.5"),
+            Part(role: .stroke, width: 2.0, evenOdd: false, bareOnly: false, d: "M 2.5 12 L 13 12 M 9.5 8.5 L 13 12 L 9.5 15.5"),
+        ],
         "envelope": [
             Part(role: .stroke, width: 2.0, evenOdd: false, bareOnly: false, d: "M 5 5.5 L 19 5.5 C 20.105 5.5 21 6.395 21 7.5 L 21 16.5 C 21 17.605 20.105 18.5 19 18.5 L 5 18.5 C 3.895 18.5 3 17.605 3 16.5 L 3 7.5 C 3 6.395 3.895 5.5 5 5.5 Z"),
             Part(role: .stroke, width: 2.0, evenOdd: false, bareOnly: false, d: "M 4 7 L 12 13 L 20 7"),
+        ],
+        "fire": [
+            Part(role: .fill, width: 0, evenOdd: false, bareOnly: false, d: "M 12 2.5 C 13 6.5 18.5 9 18.5 14.8 C 18.5 18.4 15.6 21.3 12 21.3 C 8.4 21.3 5.5 18.4 5.5 14.8 C 5.5 11 8.3 8.6 9.6 6.2 C 10 9 11 10.4 12.4 10.9 C 11.7 8.2 11.6 5.2 12 2.5 Z"),
         ],
         "flag": [
             Part(role: .stroke, width: 2.0, evenOdd: false, bareOnly: false, d: "M 6.5 21 L 6.5 3.5"),
@@ -148,6 +171,9 @@ nonisolated enum IconPaths {
             Part(role: .stroke, width: 2.0, evenOdd: false, bareOnly: false, d: "M 3 18.5 L 21 18.5"),
             Part(role: .stroke, width: 2.0, evenOdd: false, bareOnly: false, d: "M 6 22 L 8 20.5 M 11 22 L 13 20.5 M 16 22 L 18 20.5"),
         ],
+        "info": [
+            Part(role: .fill, width: 0, evenOdd: false, bareOnly: false, d: "M 9.9 5.3 C 9.9 4.55 10.3 3.856 10.95 3.481 C 11.6 3.106 12.4 3.106 13.05 3.481 C 13.7 3.856 14.1 4.55 14.1 5.3 C 14.1 6.05 13.7 6.744 13.05 7.119 C 12.4 7.494 11.6 7.494 10.95 7.119 C 10.3 6.744 9.9 6.05 9.9 5.3 Z M 11.4 9.5 L 12.6 9.5 C 13.152 9.5 13.6 9.948 13.6 10.5 L 13.6 20 C 13.6 20.552 13.152 21 12.6 21 L 11.4 21 C 10.848 21 10.4 20.552 10.4 20 L 10.4 10.5 C 10.4 9.948 10.848 9.5 11.4 9.5 Z"),
+        ],
         "lpg": [
             Part(role: .fill, width: 0, evenOdd: true, bareOnly: false, d: "M 6 10.5 C 6 8.8 7.3 7.5 9 7.5 L 15 7.5 C 16.7 7.5 18 8.8 18 10.5 L 18 19.5 C 18 20.6 17.1 21.5 16 21.5 L 8 21.5 C 6.9 21.5 6 20.6 6 19.5 Z M 6 12.6 L 18 12.6 L 18 14.6 L 6 14.6 Z"),
             Part(role: .stroke, width: 2.0, evenOdd: false, bareOnly: false, d: "M 12 7.5 L 12 4.2 M 8.6 3.6 L 15.4 3.6"),
@@ -164,6 +190,10 @@ nonisolated enum IconPaths {
             Part(role: .stroke, width: 2.0, evenOdd: false, bareOnly: false, d: "M 6 13.5 L 3.5 20.5 L 7 20.5 L 9 13.5"),
             Part(role: .stroke, width: 2.0, evenOdd: false, bareOnly: false, d: "M 16.43 7.77 C 17.865 9.307 17.865 11.693 16.43 13.23 M 18.99 5.39 C 21.67 8.269 21.67 12.731 18.99 15.61"),
         ],
+        "note": [
+            Part(role: .fill, width: 0, evenOdd: false, bareOnly: false, d: "M 5 17.6 C 5 15.943 6.343 14.6 8 14.6 C 9.657 14.6 11 15.943 11 17.6 C 11 19.257 9.657 20.6 8 20.6 C 6.343 20.6 5 19.257 5 17.6 Z M 14 15.6 C 14 13.943 15.343 12.6 17 12.6 C 18.657 12.6 20 13.943 20 15.6 C 20 17.257 18.657 18.6 17 18.6 C 15.343 18.6 14 17.257 14 15.6 Z"),
+            Part(role: .stroke, width: 2.0, evenOdd: false, bareOnly: false, d: "M 10.9 17.6 L 10.9 6 L 19.9 4 L 19.9 15.6"),
+        ],
         "other": [
             Part(role: .stroke, width: 2.0, evenOdd: false, bareOnly: false, d: "M 4.4 12 C 4.4 7.803 7.803 4.4 12 4.4 C 16.197 4.4 19.6 7.803 19.6 12 C 19.6 16.197 16.197 19.6 12 19.6 C 7.803 19.6 4.4 16.197 4.4 12 Z"),
             Part(role: .fill, width: 0, evenOdd: false, bareOnly: false, d: "M 9.5 12 C 9.5 10.619 10.619 9.5 12 9.5 C 13.381 9.5 14.5 10.619 14.5 12 C 14.5 13.381 13.381 14.5 12 14.5 C 10.619 14.5 9.5 13.381 9.5 12 Z"),
@@ -179,6 +209,9 @@ nonisolated enum IconPaths {
         "pharmacy": [
             Part(role: .fill, width: 0, evenOdd: false, bareOnly: false, d: "M 10.5 3.5 L 13.5 3.5 C 14.233 3.5 14.6 3.867 14.6 4.6 L 14.6 8.3 C 14.6 9.033 14.967 9.4 15.7 9.4 L 19.4 9.4 C 20.133 9.4 20.5 9.767 20.5 10.5 L 20.5 13.5 C 20.5 14.233 20.133 14.6 19.4 14.6 L 15.7 14.6 C 14.967 14.6 14.6 14.967 14.6 15.7 L 14.6 19.4 C 14.6 20.133 14.233 20.5 13.5 20.5 L 10.5 20.5 C 9.767 20.5 9.4 20.133 9.4 19.4 L 9.4 15.7 C 9.4 14.967 9.033 14.6 8.3 14.6 L 4.6 14.6 C 3.867 14.6 3.5 14.233 3.5 13.5 L 3.5 10.5 C 3.5 9.767 3.867 9.4 4.6 9.4 L 8.3 9.4 C 9.033 9.4 9.4 9.033 9.4 8.3 L 9.4 4.6 C 9.4 3.867 9.767 3.5 10.5 3.5 Z"),
         ],
+        "plane": [
+            Part(role: .fill, width: 0, evenOdd: false, bareOnly: false, d: "M 12 2.5 C 13 2.5 13.6 3.6 13.6 5 L 13.6 9.6 L 21 14 L 21 16.2 L 13.6 13.8 L 13.6 18.2 L 16 20 L 16 21.5 L 12 20.4 L 8 21.5 L 8 20 L 10.4 18.2 L 10.4 13.8 L 3 16.2 L 3 14 L 10.4 9.6 L 10.4 5 C 10.4 3.6 11 2.5 12 2.5 Z"),
+        ],
         "popcorn": [
             Part(role: .fill, width: 0, evenOdd: false, bareOnly: false, d: "M 5.2 8.6 C 5.2 7.054 6.454 5.8 8 5.8 C 9.546 5.8 10.8 7.054 10.8 8.6 C 10.8 10.146 9.546 11.4 8 11.4 C 6.454 11.4 5.2 10.146 5.2 8.6 Z M 8.9 6.9 C 8.9 5.792 9.491 4.769 10.45 4.215 C 11.409 3.662 12.591 3.662 13.55 4.215 C 14.509 4.769 15.1 5.792 15.1 6.9 C 15.1 8.008 14.509 9.031 13.55 9.585 C 12.591 10.138 11.409 10.138 10.45 9.585 C 9.491 9.031 8.9 8.008 8.9 6.9 Z M 13.2 8.6 C 13.2 7.054 14.454 5.8 16 5.8 C 17.546 5.8 18.8 7.054 18.8 8.6 C 18.8 10.146 17.546 11.4 16 11.4 C 14.454 11.4 13.2 10.146 13.2 8.6 Z"),
             Part(role: .fill, width: 0, evenOdd: true, bareOnly: false, d: "M 4.8 10.6 L 19.2 10.6 L 17.4 21.4 L 6.6 21.4 Z M 9.2 12.4 L 10.5 12.4 L 10.8 19.8 L 9.6 19.8 Z M 13.5 12.4 L 14.8 12.4 L 14.4 19.8 L 13.2 19.8 Z"),
@@ -186,6 +219,10 @@ nonisolated enum IconPaths {
         "post": [
             Part(role: .stroke, width: 2.0, evenOdd: false, bareOnly: false, d: "M 12 2.8 L 19.5 5.6 L 19.5 11.2 C 19.5 15.8 16.4 19.3 12 21.2 C 7.6 19.3 4.5 15.8 4.5 11.2 L 4.5 5.6 Z"),
             Part(role: .fill, width: 0, evenOdd: false, bareOnly: false, d: "M 12 7.5 L 13.029 10.184 L 15.899 10.333 L 13.664 12.141 L 14.41 14.917 L 12 13.35 L 9.59 14.917 L 10.336 12.141 L 8.101 10.333 L 10.971 10.184 Z"),
+        ],
+        "prison": [
+            Part(role: .stroke, width: 2.0, evenOdd: false, bareOnly: false, d: "M 6 4 L 18 4 C 19.105 4 20 4.895 20 6 L 20 18 C 20 19.105 19.105 20 18 20 L 6 20 C 4.895 20 4 19.105 4 18 L 4 6 C 4 4.895 4.895 4 6 4 Z"),
+            Part(role: .stroke, width: 2.0, evenOdd: false, bareOnly: false, d: "M 9.3 4.5 L 9.3 19.5 M 14.7 4.5 L 14.7 19.5"),
         ],
         "question": [
             Part(role: .stroke, width: 2.6, evenOdd: false, bareOnly: false, d: "M 8.6 8.4 C 8.6 6.1 10.1 4.6 12.2 4.6 C 14.3 4.6 15.8 6 15.8 8 C 15.8 10.9 12.2 11.3 12.2 14.4"),
@@ -219,6 +256,9 @@ nonisolated enum IconPaths {
         "supermarket": [
             Part(role: .stroke, width: 2.0, evenOdd: false, bareOnly: false, d: "M 2.5 4 L 5.2 4 L 7.8 15.5 L 18.3 15.5 L 20.5 7.5 L 6.2 7.5"),
             Part(role: .fill, width: 0, evenOdd: false, bareOnly: false, d: "M 7.55 19.7 C 7.55 18.734 8.334 17.95 9.3 17.95 C 10.266 17.95 11.05 18.734 11.05 19.7 C 11.05 20.666 10.266 21.45 9.3 21.45 C 8.334 21.45 7.55 20.666 7.55 19.7 Z M 15.05 19.7 C 15.05 18.734 15.834 17.95 16.8 17.95 C 17.766 17.95 18.55 18.734 18.55 19.7 C 18.55 20.666 17.766 21.45 16.8 21.45 C 15.834 21.45 15.05 20.666 15.05 19.7 Z"),
+        ],
+        "tent": [
+            Part(role: .fill, width: 0, evenOdd: true, bareOnly: false, d: "M 12.488 4.373 L 21.012 19.627 C 21.337 20.209 21.167 20.5 20.5 20.5 L 3.5 20.5 C 2.833 20.5 2.663 20.209 2.988 19.627 L 11.512 4.373 C 11.837 3.791 12.163 3.791 12.488 4.373 Z M 12 11.5 L 15.2 20.5 L 8.8 20.5 Z"),
         ],
         "thunder": [
             Part(role: .stroke, width: 2.0, evenOdd: false, bareOnly: false, d: "M 7.2 14 C 5 14 3.2 12.3 3.2 10.1 C 3.2 8.1 4.8 6.4 6.8 6.3 C 7.6 3.9 9.8 2.2 12.5 2.2 C 15.7 2.2 18.3 4.7 18.4 7.8 C 19.9 8.3 20.9 9.6 20.9 11.2 C 20.9 12.8 19.6 14 18 14 Z"),
@@ -255,6 +295,10 @@ nonisolated enum IconPaths {
         ],
         "waypoint": [
             Part(role: .fill, width: 0, evenOdd: false, bareOnly: false, d: "M 7.4 12 C 7.4 9.459 9.459 7.4 12 7.4 C 14.541 7.4 16.6 9.459 16.6 12 C 16.6 14.541 14.541 16.6 12 16.6 C 9.459 16.6 7.4 14.541 7.4 12 Z"),
+        ],
+        "wc": [
+            Part(role: .stroke, width: 2.0, evenOdd: false, bareOnly: false, d: "M 2.8 7 L 5 17 L 7.6 9.5 L 10.2 17 L 12.4 7"),
+            Part(role: .stroke, width: 2.0, evenOdd: false, bareOnly: false, d: "M 21 8.7 C 20.2 7.6 19 7 17.6 7 C 15 7 13.4 9.2 13.4 12 C 13.4 14.8 15 17 17.6 17 C 19 17 20.2 16.4 21 15.3"),
         ],
         "wind": [
             Part(role: .stroke, width: 2.0, evenOdd: false, bareOnly: false, d: "M 3 9 L 14.5 9 C 16.2 9 17.5 7.7 17.5 6 C 17.5 4.3 16.2 3 14.5 3 C 13 3 11.9 4 11.6 5.3"),
@@ -349,13 +393,25 @@ nonisolated enum IconPaths {
         "park": Icon(carrier: "rsquare", glyph: "tree", role: "culture", factor: 1.0),
         "sport": Icon(carrier: "rsquare", glyph: "ball", role: "culture", factor: 1.0),
         "railway": Icon(carrier: "rsquare", glyph: "train", role: "sign", factor: 1.0),
+        "airport": Icon(carrier: "rsquare", glyph: "plane", role: "sign", factor: 1.0),
+        "bicycle": Icon(carrier: "rsquare", glyph: "bicycle", role: "sign", factor: 1.0),
+        "campsite": Icon(carrier: "rsquare", glyph: "tent", role: "culture", factor: 1.0),
+        "cemetery": Icon(carrier: "rsquare", glyph: "cemetery", role: "other", factor: 1.0),
+        "drinking-water": Icon(carrier: "rsquare", glyph: "drop", role: "sign", factor: 1.0),
+        "entrance": Icon(carrier: "rsquare", glyph: "entrance", role: "other", factor: 1.0),
+        "harbor": Icon(carrier: "rsquare", glyph: "anchor", role: "sign", factor: 1.0),
+        "fire-station": Icon(carrier: "rsquare", glyph: "fire", role: "other", factor: 1.0),
+        "information": Icon(carrier: "rsquare", glyph: "info", role: "sign", factor: 1.0),
+        "music": Icon(carrier: "rsquare", glyph: "note", role: "shop", factor: 1.0),
+        "toilets": Icon(carrier: "rsquare", glyph: "wc", role: "sign", factor: 1.0),
+        "prison": Icon(carrier: "rsquare", glyph: "prison", role: "other", factor: 1.0),
         "car": Icon(carrier: "rsquare", glyph: "car", role: "auto", factor: 1.0),
         "post": Icon(carrier: "rsquare", glyph: "envelope", role: "other", factor: 1.0),
-        "police": Icon(carrier: "rsquare", glyph: "shield", role: "other", factor: 1.0),
+        "police": Icon(carrier: "rsquare", glyph: "shield", role: "sign", factor: 1.0),
         "government": Icon(carrier: "rsquare", glyph: "bank", role: "other", factor: 1.0),
         "route-flag": Icon(carrier: "pin", glyph: "flag", role: "route", factor: 1.0),
         "route-waypoint": Icon(carrier: "disc", glyph: "waypoint", role: "route", factor: 0.72),
-        "route-parked": Icon(carrier: "rsquare", glyph: "parkedCar", role: "route", factor: 1.0),
+        "route-parked": Icon(carrier: "disc", glyph: "parkedCar", role: "route", factor: 1.0),
     ]
 
     /// Стиль Б: кант и мягкая тень под формой (pt).

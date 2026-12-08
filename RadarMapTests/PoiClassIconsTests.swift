@@ -63,12 +63,18 @@ final class PoiClassIconsTests: XCTestCase {
             XCTAssertEqual(try XCTUnwrap(size[4] as? Double) * 22, 18, accuracy: 0.01)
             XCTAssertEqual(size[5] as? Double, Double(base + 2))
             XCTAssertEqual(size[6] as? Double, 1.0)
-            // Подпись — только со второй ступени, и не вытесняет значок.
+            // Подпись — только со второй ступени, и не вытесняет значок; у
+            // вокзалов и метро — с прежнего зума слоя.
             let text = try XCTUnwrap(layout["text-field"] as? [Any])
-            XCTAssertEqual(text.first as? String, "step")
-            XCTAssertEqual(text[2] as? String, "")
-            XCTAssertEqual(text[3] as? Double, Double(base + 2))
+            if PoiClassIcons.labelsFromMinZoom.contains(id) {
+                XCTAssertEqual(text.first as? String, "get", "\(id): подпись с прежнего зума")
+            } else {
+                XCTAssertEqual(text.first as? String, "step")
+                XCTAssertEqual(text[2] as? String, "")
+                XCTAssertEqual(text[3] as? Double, Double(base + 2))
+            }
             XCTAssertEqual(layout["text-optional"] as? Bool, true)
+            XCTAssertEqual(layout["icon-padding"] as? Int, 0)
         }
     }
 
@@ -84,12 +90,76 @@ final class PoiClassIconsTests: XCTestCase {
         XCTAssertEqual(IconPaths.icons[PoiClassIcons.classIcons["attraction"] ?? ""]?.glyph, "star")
         XCTAssertEqual(IconPaths.icons[PoiClassIcons.classIcons["cinema"] ?? ""]?.glyph, "popcorn")
         XCTAssertEqual(IconPaths.icons[PoiClassIcons.classIcons["museum"] ?? ""]?.glyph, "star")
+        XCTAssertEqual(IconPaths.icons[PoiClassIcons.classIcons["airport"] ?? ""]?.glyph, "plane")
+        // Щит полиции на графите читался камерой-постом: у знаков-эмблем не графит.
+        let graphite: Set<String> = ["auto", "other"]
+        for (kind, icon) in PoiClassIcons.classIcons where IconPaths.icons[icon]?.glyph == "shield" {
+            let role = try XCTUnwrap(IconPaths.icons[icon]?.role)
+            XCTAssertFalse(graphite.contains(role), "\(kind): щит на графите")
+            for daylight in [true, false] {
+                let colours = try XCTUnwrap(IconPaths.roles[role])
+                let fill = daylight ? colours.day.fill : colours.night.fill
+                XCTAssertNotEqual(fill, CameraGlyph.post.fillRGB, "\(kind): цвет поста ДПС")
+                for camera in ["cam_dot", "cam_calm", "cam_calm_kind", "cam_path"] {
+                    let cam = try XCTUnwrap(IconPaths.roles[camera])
+                    XCTAssertNotEqual(fill, daylight ? cam.day.fill : cam.night.fill, "\(kind): цвет камеры \(camera)")
+                }
+            }
+        }
     }
 
-    func testUnknownClassIsANeutralDot() {
-        XCTAssertEqual(PoiClassIcons.iconMatch.last as? String, PoiClassIcons.dotName(.other))
-        XCTAssertEqual(PoiClassIcons.dotMatch.last as? String, PoiClassIcons.dotName(.other))
-        XCTAssertNil(PoiClassIcons.classIcons["fire_station"], "класс не из словаря — точка, а не случайный значок")
+    /// Классы со значком «{class}_11» в спрайте выпуска (server/omt/sprite/base.json
+    /// без фигур и вершин; сверку с самим спрайтом держит tools/icons/test_sprite_cover.py).
+    private let spriteClasses = [
+        "airfield", "airport", "alcohol_shop", "amusement_park", "aquarium", "art_gallery", "attraction", "bakery",
+        "bank", "bar", "beer", "bicycle", "bicycle_rental", "bus", "cafe", "campsite", "car", "castle", "cemetery",
+        "cinema", "clothing_store", "college", "dentist", "doctor", "dog_park", "drinking_water", "embassy",
+        "entrance", "fast_food", "ferry_terminal", "fire_station", "fuel", "garden", "golf", "grocery", "harbor",
+        "heliport", "hospital", "ice_cream", "information", "laundry", "library", "lodging", "monument", "museum",
+        "music", "park", "pharmacy", "picnic_site", "pitch", "place_of_worship", "playground", "police", "post",
+        "prison", "rail_light", "rail_metro", "railway", "religious_christian", "religious_jewish",
+        "religious_muslim", "restaurant", "school", "shop", "stadium", "suitcase", "swimming", "theatre", "toilet",
+        "town_hall", "veterinary", "zoo",
+    ]
+
+    /// Место со значком в старом спрайте не теряет значок: у каждого — значок
+    /// набора (фотоаппарат и кинокамера заменены звездой и попкорном).
+    func testEverySpriteClassKeepsAnIcon() throws {
+        for kind in spriteClasses {
+            let icon = try XCTUnwrap(PoiClassIcons.classIcons[kind], "\(kind): был значок в спрайте, нет в наборе")
+            XCTAssertNotNil(IconPaths.icons[icon], "\(kind) → \(icon): значка нет в IconPaths")
+        }
+    }
+
+    /// Станция метро в OMT — class railway, subclass subway: «М», а не поезд.
+    func testMetroBySubclass() throws {
+        let match = PoiClassIcons.iconMatch
+        let inner = try XCTUnwrap(output(of: match, for: "railway") as? [Any])
+        XCTAssertEqual((inner[1] as? [Any])?.last as? String, "subclass")
+        XCTAssertEqual(output(of: inner, for: "subway") as? String, PoiClassIcons.iconName("metro"))
+        XCTAssertEqual(inner.last as? String, PoiClassIcons.iconName("railway"))
+        XCTAssertTrue(PoiClassIcons.icons.contains("metro"))
+    }
+
+    /// Разницы стиля машины и «Вождения 3D» несут старый цвет подписей мест —
+    /// поверх цвета группы он развёл бы плашку и подпись.
+    func testStyleDifferencesKeepTheGroupColour() throws {
+        let difference: [String: Any] = ["layers": [
+            "poi-level-1": ["text-color": "#7aa5f2", "text-halo-color": "#000000"],
+            "poi-railway": ["text-color": "#3a3e45"],
+            "highway-name-major": ["text-color": "#ffffff"],
+        ]]
+        let overrides = try DriveAsphalt.overrides(from: JSONSerialization.data(withJSONObject: difference))
+        let kept = Set(overrides.map { "\($0.layer).\($0.property)" })
+        XCTAssertEqual(kept, ["poi-level-1.text-halo-color", "highway-name-major.text-color"])
+    }
+
+    /// Класс не из словаря — без картинки, одной подписью (как со спрайтом):
+    /// безымянные ворота и урны не становятся россыпью точек.
+    func testUnknownClassHasNoImage() {
+        XCTAssertEqual(PoiClassIcons.iconMatch.last as? String, "")
+        XCTAssertEqual(PoiClassIcons.dotMatch.last as? String, "")
+        XCTAssertNil(PoiClassIcons.classIcons["gate"])
     }
 
     /// Метки ветвей match уникальны — иначе движок отвергнет весь слой.
@@ -124,10 +194,13 @@ final class PoiClassIconsTests: XCTestCase {
         }
     }
 
-    /// Ориентиры машины — значок без лестницы, подпись как была.
+    /// Ориентиры машины — значок без лестницы, подпись и отступ как были.
     func testCarLandmarksKeepTheirLabel() throws {
-        let out = PoiClassIcons.withOwnIcons(poiLayer("poi-level-1"), ladder: false)
+        let landmark = MapDetailLayers.landmarkLayer(poiLayer("poi-level-1"))
+        let out = PoiClassIcons.withOwnIcons(landmark, ladder: false)
         let layout = try XCTUnwrap(out["layout"] as? [String: Any])
+        XCTAssertEqual((layout["icon-padding"] as? NSNumber)?.doubleValue,
+                       Double(AppConfig.carLandmarkPadding), "отступ ориентиров машины не затёрт")
         XCTAssertEqual((layout["icon-image"] as? [Any])?.first as? String, "match")
         XCTAssertEqual((layout["text-field"] as? [Any])?.first as? String, "get")
     }

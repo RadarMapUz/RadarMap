@@ -53,9 +53,21 @@
     ["park",              "places",  "rsquare",  "tree",         "culture",        1.0,  []],
     ["sport",             "places",  "rsquare",  "ball",         "culture",        1.0,  []],
     ["railway",           "places",  "rsquare",  "train",        "sign",           1.0,  []],
+    ["airport",           "places",  "rsquare",  "plane",        "sign",           1.0,  []],
+    ["bicycle",           "places",  "rsquare",  "bicycle",      "sign",           1.0,  []],
+    ["campsite",          "places",  "rsquare",  "tent",         "culture",        1.0,  []],
+    ["cemetery",          "places",  "rsquare",  "cemetery",     "other",          1.0,  []],
+    ["drinking-water",    "places",  "rsquare",  "drop",         "sign",           1.0,  []],
+    ["entrance",          "places",  "rsquare",  "entrance",     "other",          1.0,  []],
+    ["harbor",            "places",  "rsquare",  "anchor",       "sign",           1.0,  []],
+    ["fire-station",      "places",  "rsquare",  "fire",         "other",          1.0,  []],
+    ["information",       "places",  "rsquare",  "info",         "sign",           1.0,  []],
+    ["music",             "places",  "rsquare",  "note",         "shop",           1.0,  []],
+    ["toilets",           "places",  "rsquare",  "wc",           "sign",           1.0,  []],
+    ["prison",            "places",  "rsquare",  "prison",       "other",          1.0,  []],
     ["car",               "places",  "rsquare",  "car",          "auto",           1.0,  []],
     ["post",              "places",  "rsquare",  "envelope",     "other",          1.0,  []],
-    ["police",            "places",  "rsquare",  "shield",       "other",          1.0,  []],
+    ["police",            "places",  "rsquare",  "shield",       "sign",           1.0,  []],
     ["government",        "places",  "rsquare",  "bank",         "other",          1.0,  []],
     ["weather-ice",       "weather", "none",     "ice",          "w_ice",          1.0,  []],
     ["weather-snow",      "weather", "none",     "snow",         "w_snow",         1.0,  []],
@@ -68,6 +80,6 @@
     ["weather-frost",     "weather", "none",     "frost",        "w_frost",        1.0,  []],
     ["route-flag",        "route",   "pin",      "flag",         "route",          1.0,  []],
     ["route-waypoint",    "route",   "disc",     "waypoint",     "route",          0.72,  []],
-    ["route-parked",      "route",   "rsquare",  "parkedCar",    "route",          1.0,  []]
+    ["route-parked",      "route",   "disc",     "parkedCar",    "route",          1.0,  []]
   ]
 }

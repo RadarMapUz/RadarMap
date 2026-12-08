@@ -1248,6 +1248,9 @@ struct EngineMapView: UIViewRepresentable {
 
         private func updateAppearance(_ model: EngineMapView, in style: MLNStyle) {
             if lastDaylight != model.daylight {
+                // Прежний стиль меняет тему перекраской, без перезагрузки: значки
+                // набора (STOP, флаг, ремонт, перекрытие, стоянка) — новой темы.
+                EnginePlaceIcons.install(in: style, daylight: model.daylight)
                 let layers = Self.layers(daylight: model.daylight)
                 for item in layers {
                     guard let id = item["id"] as? String, let layer = style.layer(withIdentifier: id),

@@ -87,6 +87,8 @@ nonisolated enum DriveAsphalt {
             guard let props = raw as? [String: Any] else { throw Failure.notAnObject }
             for (property, value) in props.sorted(by: { $0.key < $1.key }) {
                 guard let key = key(for: property) else { throw Failure.unknownProperty(property) }
+                // Подпись места — цветом группы своей плашки (PoiClassIcons), не тоном разницы.
+                if PoiClassIcons.ownsProperty(layer: layer, property: property) { continue }
                 out.append(Override(layer: layer, property: property, key: key, value: value))
             }
         }

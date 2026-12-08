@@ -40,7 +40,10 @@ nonisolated enum PoiClassIcons {
 
     /// Класс OMT (poi.class; без своего класса OMT кладёт подкласс) → значок набора.
     /// Фотоаппарата и кинокамеры нет: достопримечательность — звезда, кино — попкорн.
-    /// Класс не из словаря — нейтральная точка без глифа.
+    /// Каждый класс, у которого был значок «_11» в спрайте выпуска, здесь есть
+    /// (tools/icons/test_sprite_cover.py, PoiClassIconsTests). Класса не из словаря на карте нет картинки — только подпись, как было со
+    /// спрайтом: безымянные шлагбаумы, урны и ворота (тысячи в Ташкенте) не
+    /// должны стать россыпью серых точек.
     static let classIcons: [String: String] = {
         let table: [(String, [String])] = [
             ("food", ["restaurant", "fast_food", "food_court"]),
@@ -48,8 +51,8 @@ nonisolated enum PoiClassIcons {
             ("supermarket", ["grocery", "supermarket", "convenience"]),
             ("mall", ["mall", "shop", "clothing_store", "department_store", "shoe", "jewelry", "gift", "books",
                       "florist", "cosmetics", "optician", "mobile_phone", "electronics", "furniture", "hardware",
-                      "doityourself", "music", "alcohol_shop", "toys", "stationery", "kiosk", "variety_store",
-                      "laundry", "hairdresser", "beauty"]),
+                      "doityourself", "alcohol_shop", "toys", "stationery", "kiosk", "variety_store",
+                      "laundry", "hairdresser", "beauty", "suitcase"]),
             ("bazaar", ["marketplace"]),
             ("bank", ["bank"]),
             ("atm", ["atm"]),
@@ -57,16 +60,29 @@ nonisolated enum PoiClassIcons {
             ("hospital", ["hospital", "clinic"]),
             ("pharmacy", ["pharmacy", "chemist", "doctors", "doctor", "dentist", "veterinary"]),
             ("attraction", ["attraction", "museum", "art_gallery", "arts_centre", "monument", "castle", "memorial",
-                            "artwork", "viewpoint", "archaeological_site", "theatre", "zoo", "aquarium"]),
+                            "artwork", "viewpoint", "archaeological_site", "theatre", "zoo", "aquarium",
+                            "amusement_park", "theme_park", "water_park"]),
             ("cinema", ["cinema"]),
-            ("worship", ["place_of_worship", "religious_muslim", "mosque"]),
+            ("worship", ["place_of_worship", "religious_muslim", "religious_christian", "religious_jewish", "mosque"]),
             ("school", ["school", "kindergarten", "library"]),
             ("university", ["college", "university"]),
             ("park", ["park", "garden", "playground", "dog_park", "picnic_site"]),
             ("sport", ["stadium", "pitch", "sports_centre", "swimming", "swimming_pool", "golf", "fitness_centre",
                        "ice_rink"]),
             ("parking", ["parking"]),
-            ("railway", ["railway"]),
+            ("railway", ["railway", "rail_light"]),
+            ("airport", ["airport", "aerodrome", "airfield", "heliport"]),
+            ("bicycle", ["bicycle", "bicycle_rental", "bicycle_parking"]),
+            ("harbor", ["harbor", "ferry_terminal"]),
+            ("information", ["information"]),
+            ("toilets", ["toilets", "toilet"]),
+            ("drinking-water", ["drinking_water"]),
+            ("music", ["music"]),
+            ("campsite", ["campsite"]),
+            ("cemetery", ["cemetery", "grave_yard"]),
+            ("fire-station", ["fire_station"]),
+            ("prison", ["prison"]),
+            ("entrance", ["entrance"]),
             ("metro", ["rail_metro", "subway"]),
             ("bus-stop", ["bus", "bus_station", "bus_stop"]),
             ("fuel", ["fuel"]),
@@ -84,6 +100,12 @@ nonisolated enum PoiClassIcons {
         return out
     }()
 
+    /// Подкласс внутри класса: станция метро в OMT — class railway, subclass subway.
+    static let subclassIcons: [String: [String: String]] = ["railway": ["subway": "metro"]]
+
+    /// Картинки нет — класс не из словаря (символ остаётся подписью).
+    static let noImage = ""
+
     /// Группа значка — его цветовая роль в наборе.
     static func group(ofIcon icon: String) -> Group {
         IconPaths.icons[icon].flatMap { Group(rawValue: $0.role) } ?? .other
@@ -91,7 +113,7 @@ nonisolated enum PoiClassIcons {
 
     /// Все значки мест, что может назвать стиль (словарь классов + АЗС и парковка).
     static var icons: [String] {
-        Array(Set(classIcons.values).union(["fuel", "parking"])).sorted()
+        Array(Set(classIcons.values).union(subclassIcons.values.flatMap(\.values)).union(["fuel", "parking"])).sorted()
     }
 
     /// Все имена картинок мест в стиле: значки и точки групп.
@@ -100,6 +122,10 @@ nonisolated enum PoiClassIcons {
     }
 
     // MARK: - Слои
+
+    /// Слой, у которого подпись не ждёт ступени: названия вокзалов и метро
+    /// видны с прежнего зума слоя (z13).
+    static let labelsFromMinZoom: Set<String> = ["poi-railway"]
 
     /// Базовый зум лестницы для слоя мест; nil — слой не наш.
     static func ladderBase(_ id: String) -> Int? {
@@ -131,10 +157,30 @@ nonisolated enum PoiClassIcons {
         return out
     }
 
-    /// Значок по классу: значок набора, неизвестный класс — нейтральная точка.
-    static var iconMatch: [Any] { classMatch(iconName, fallback: dotName(.other)) }
-    /// Точка по классу — цвета группы значка.
-    static var dotMatch: [Any] { classMatch({ dotName(group(ofIcon: $0)) }, fallback: dotName(.other)) }
+    /// Значок по классу (метро — по подклассу), неизвестный класс — без картинки.
+    static var iconMatch: [Any] {
+        var match = classMatch(iconName, fallback: noImage)
+        for (kind, bySubclass) in subclassIcons {
+            // Ветка класса: метка — сам класс или список классов с тем же значком.
+            guard let at = match.indices.dropFirst(2).first(where: { i in
+                i % 2 == 0 && ((match[i] as? String) == kind || (match[i] as? [String])?.contains(kind) == true)
+            }), let own = classIcons[kind] else { continue }
+            var inner: [Any] = ["match", ["get", "subclass"]]
+            for (sub, icon) in bySubclass.sorted(by: { $0.key < $1.key }) { inner += [sub, iconName(icon)] }
+            inner.append(iconName(own))
+            match[at + 1] = inner
+        }
+        return match
+    }
+    /// Точка по классу — цвета группы значка; неизвестный класс — без картинки.
+    static var dotMatch: [Any] { classMatch({ dotName(group(ofIcon: $0)) }, fallback: noImage) }
+
+    /// Цвет подписи мест задаёт `withOwnIcons` по группе: правки стиля поверх
+    /// (разницы машины и «Вождения 3D», EngineDriveAsphalt) его не перекрашивают,
+    /// иначе плашка и подпись расходятся цветом.
+    static func ownsProperty(layer: String, property: String) -> Bool {
+        property == "text-color" && ladderBase(layer) != nil
+    }
 
     /// Цвет подписи места — цвет группы (тот же тон, что у плашки), неизвестный класс — `fallback`.
     static func labelMatch(daylight: Bool, fallback: Any) -> [Any] {
@@ -159,12 +205,13 @@ nonisolated enum PoiClassIcons {
               var layout = layer["layout"] as? [String: Any],
               layout["icon-image"] as? String == spriteToken else { return layer }
         var out = layer
-        layout["icon-padding"] = 0
         if ladder {
             let b = Double(base)
+            // Поле тени входит в картинку — отступа сверх неё не нужно.
+            layout["icon-padding"] = 0
             layout["icon-image"] = ["step", ["zoom"], dotMatch, b + 1, iconMatch] as [Any]
             layout["icon-size"] = ["interpolate", ["linear"], ["zoom"], b + 1, smallShare, b + 2, 1.0] as [Any]
-            if let name = layout["text-field"] {
+            if let name = layout["text-field"], !labelsFromMinZoom.contains(id) {
                 layout["text-field"] = ["step", ["zoom"], "", b + 2, name] as [Any]
             }
             layout["text-optional"] = true

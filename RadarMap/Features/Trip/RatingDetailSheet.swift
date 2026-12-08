@@ -508,31 +508,27 @@ struct RatingDetailSheet: View {
                 BarMark(x: .value("Неделя", week.start, unit: .weekOfYear),
                         y: .value("Рейтинг", week.rating ?? 0),
                         width: .fixed(20))
-                    // Цвет колонки = цвет балла в списках; заливка плоская.
-                    .foregroundStyle(Theme.scoreMark(week.rating ?? 0))
-                    .opacity(week.id == filled.last?.id ? 1 : 0.65)
-                    .cornerRadius(4)
+                    .foregroundStyle(week.id == filled.last?.id ? ChartStyle.selected : ChartStyle.bar)
+                    .cornerRadius(ChartStyle.barRadius)
                     .annotation(position: .top, spacing: 3) {
                         if filled.count <= 8 {
                             Text("\(week.rating ?? 0)")
-                                .font(.rounded(12, .semibold).monospacedDigit())
-                                .foregroundStyle(Theme.textSecondary)
+                                .font(ChartStyle.valueFont)
+                                .foregroundStyle(week.id == filled.last?.id ? Theme.textPrimary : Theme.textSecondary)
                         }
                     }
             }
             .chartYScale(domain: 0...115)
             .chartXAxis {
                 AxisMarks(values: .stride(by: .weekOfYear, count: filled.count <= 4 ? 1 : 2)) { _ in
-                    AxisValueLabel(format: .dateTime.day().month(.defaultDigits), centered: true)
-                        .foregroundStyle(Theme.textTertiary)
-                        .font(.rounded(12))
+                    ChartStyle.axisLabel(format: .dateTime.day().month(.defaultDigits))
                 }
             }
             .chartYAxis(.hidden)
             .frame(height: 110)
             Text("Недели без поездок пропущены")
-                .font(.rounded(15))
-                .foregroundStyle(Theme.textSecondary)
+                .font(.rounded(12))
+                .foregroundStyle(Theme.textTertiary)
         }
     }
 
@@ -549,36 +545,39 @@ struct RatingDetailSheet: View {
         Chart {
             if let baseline = data.baseline {
                 RuleMark(y: .value("Норма", baseline.median))
-                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
-                    .foregroundStyle(Theme.textTertiary)
+                    .lineStyle(StrokeStyle(lineWidth: ChartStyle.referenceStroke, dash: ChartStyle.referenceDash))
+                    .foregroundStyle(ChartStyle.reference)
             }
             ForEach(data.daily) { point in
                 LineMark(x: .value("День", point.day, unit: .day),
                          y: .value("Рейтинг", point.rating))
                     .interpolationMethod(.monotone)
-                    .foregroundStyle(Theme.accent)
+                    .lineStyle(StrokeStyle(lineWidth: ChartStyle.lineWidth))
+                    .foregroundStyle(ChartStyle.line)
                 PointMark(x: .value("День", point.day, unit: .day),
                           y: .value("Рейтинг", point.rating))
-                    .foregroundStyle(Theme.accent)
+                    .foregroundStyle(ChartStyle.line)
                     .symbolSize(60)
                     .symbol {
                         Circle()
-                            .fill(Theme.accent)
-                            .frame(width: 8, height: 8)
+                            .fill(ChartStyle.line)
+                            .frame(width: ChartStyle.pointDiameter, height: ChartStyle.pointDiameter)
                             .overlay(Circle().strokeBorder(Theme.surface, lineWidth: 2))
                     }
             }
         }
         .chartYScale(domain: 0...100)
         .chartYAxis {
-            AxisMarks(values: [0, 50, 100]) { _ in
-                AxisValueLabel().font(.rounded(12)).foregroundStyle(Theme.textTertiary)
+            AxisMarks(position: .trailing, values: [0, 50, 100]) { value in
+                ChartStyle.gridLine()
+                if let score = value.as(Int.self) {
+                    ChartStyle.axisLabel("\(score)")
+                }
             }
         }
         .chartXAxis {
             AxisMarks(values: dayAxisValues) { _ in
-                AxisValueLabel(format: .dateTime.day().month(.abbreviated))
-                    .font(.rounded(12)).foregroundStyle(Theme.textTertiary)
+                ChartStyle.axisLabel(format: .dateTime.day().month(.abbreviated))
             }
         }
         .chartBackground { proxy in
@@ -588,13 +587,13 @@ struct RatingDetailSheet: View {
                    let high = proxy.position(forY: Double(baseline.high)) {
                     let frame = geometry[plot]
                     Rectangle()
-                        .fill(Theme.quietFill)
+                        .fill(ChartStyle.band)
                         .frame(width: frame.width, height: max(2, abs(low - high)))
                         .position(x: frame.midX, y: frame.minY + (low + high) / 2)
                 }
             }
         }
-        .frame(height: 120)
+        .chartHeight(.compact)
     }
 }
 
@@ -652,7 +651,7 @@ private struct ContributionBar: View {
                 Spacer(minLength: 0)
             }
         }
-        .frame(height: 14)
+        .frame(height: 12)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(String(localized: "Удержано \(rating) баллов из 100")))
     }

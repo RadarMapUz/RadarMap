@@ -20,43 +20,34 @@ struct CommuteChartCard: View {
         let axis = Self.axis(summary)
         let start = Self.today(axis.domain.lowerBound), end = Self.today(axis.domain.upperBound)
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
-                IconBadge(symbol: "clock.fill", tint: Theme.textSecondary, size: 30)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Когда выезжать")
-                        .font(.rounded(14, .bold))
-                        .foregroundStyle(Theme.textPrimary)
-                    Text("Точка — поездка: во сколько выехали и сколько ехали")
-                        .font(.rounded(12))
-                        .foregroundStyle(Theme.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
+            CardHeader(symbol: "clock.fill", title: String(localized: "Когда выезжать"),
+                       caption: String(localized: "Точка — поездка: во сколько выехали и сколько ехали"))
             Chart {
                 if let range = summary.range {
                     RectangleMark(xStart: .value("Выезд", start), xEnd: .value("Выезд", end),
                                   yStart: .value("Минут", range.lowerBound / 60),
                                   yEnd: .value("Минут", range.upperBound / 60))
-                        .foregroundStyle(Theme.accent.opacity(0.10))
+                        .foregroundStyle(ChartStyle.band)
                 }
                 if let best = summary.best {
                     RectangleMark(
                         xStart: .value("Окно", Self.today(best.startMinute)),
                         xEnd: .value("Окно", Self.today(best.startMinute + AppConfig.commuteBucketMinutes)))
-                        .foregroundStyle(Theme.success.opacity(0.16))
+                        .foregroundStyle(ChartStyle.goodBand)
                 }
                 if let usual = summary.usual {
                     RuleMark(y: .value("Обычно", usual / 60))
-                        .foregroundStyle(Theme.textSecondary)
-                        .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                        .foregroundStyle(ChartStyle.reference)
+                        .lineStyle(StrokeStyle(lineWidth: ChartStyle.referenceStroke, dash: ChartStyle.referenceDash))
                 }
                 ForEach(summary.trips) { trip in
                     let isLast = trip.id == summary.last.id
+                    let diameter = isLast ? ChartStyle.pointDiameter * 1.5 : ChartStyle.pointDiameter
                     PointMark(
                         x: .value("Выезд", Self.today(Commute.minuteOfDay(trip.departure))),
                         y: .value("Минут", trip.duration / 60))
-                        .foregroundStyle(isLast ? Theme.accent : Theme.accent.opacity(0.35))
-                        .symbolSize(isLast ? 120 : 45)
+                        .foregroundStyle(isLast ? ChartStyle.line : ChartStyle.line.opacity(ChartStyle.faded))
+                        .symbolSize(diameter * diameter)
                 }
             }
             // Ось — ровные часы по выборке и окну-совету; шаг подписей по
@@ -65,19 +56,19 @@ struct CommuteChartCard: View {
             .chartXScale(domain: start...end)
             .chartXAxis {
                 AxisMarks(values: .stride(by: .minute, count: axis.stride)) { _ in
-                    AxisGridLine().foregroundStyle(Theme.stroke)
-                    AxisValueLabel(format: .dateTime.hour().minute())
+                    ChartStyle.gridLine()
+                    ChartStyle.axisLabel(format: .dateTime.hour().minute())
                 }
             }
             .chartYAxis {
-                AxisMarks { value in
-                    AxisGridLine().foregroundStyle(Theme.stroke)
+                AxisMarks(position: .trailing) { value in
+                    ChartStyle.gridLine()
                     if let minutes = value.as(Double.self) {
-                        AxisValueLabel(String(format: String(localized: "%lld мин"), Int(minutes)))
+                        ChartStyle.axisLabel(String(format: String(localized: "%lld мин"), Int(minutes)))
                     }
                 }
             }
-            .frame(height: 200)
+            .chartHeight(.tall)
             .accessibilityLabel(Text("График: время выезда и время в пути"))
             legend
             if !summary.other.isEmpty {
@@ -90,50 +81,21 @@ struct CommuteChartCard: View {
         .statCard()
     }
 
-    /// Легенда — строкой, пока влезает, иначе столбиком (SE, крупный шрифт).
     private var legend: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 14) { legendItems }
-            VStack(alignment: .leading, spacing: 6) { legendItems }
-        }
+        ChartLegend(items: legendItems)
     }
 
-    @ViewBuilder private var legendItems: some View {
-        LegendItem(text: CommuteCard.dayLine(summary.last.departure)) {
-            Circle().fill(Theme.accent).frame(width: 10, height: 10)
-        }
+    private var legendItems: [ChartLegendItem] {
+        var items = [ChartLegendItem.dot(ChartStyle.line, CommuteCard.dayLine(summary.last.departure))]
         if let usual = summary.usual {
-            LegendItem(text: String(format: String(localized: "обычно %@"),
-                                    Formatting.unbreakable(Formatting.duration(usual)))) {
-                Rectangle().stroke(Theme.textSecondary, style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
-                    .frame(width: 14, height: 0.5)
-            }
+            items.append(.dash(String(format: String(localized: "обычно %@"),
+                                      Formatting.unbreakable(Formatting.duration(usual)))))
         }
-        if summary.range != nil {
-            LegendItem(text: String(localized: "половина поездок")) {
-                RoundedRectangle(cornerRadius: 2).fill(Theme.accent.opacity(0.18)).frame(width: 14, height: 10)
-            }
-        }
+        if summary.range != nil { items.append(.band(String(localized: "половина поездок"))) }
         if summary.best != nil {
-            LegendItem(text: String(localized: "лучшее время")) {
-                RoundedRectangle(cornerRadius: 2).fill(Theme.success.opacity(0.3)).frame(width: 14, height: 10)
-            }
+            items.append(.band(String(localized: "лучшее время"), color: ChartStyle.goodBand))
         }
-    }
-
-    private struct LegendItem<Swatch: View>: View {
-        let text: String
-        @ViewBuilder let swatch: () -> Swatch
-
-        var body: some View {
-            HStack(spacing: 5) {
-                swatch()
-                Text(text)
-                    .font(.rounded(12))
-                    .foregroundStyle(Theme.textSecondary)
-                    .lineLimit(1)
-            }
-        }
+        return items
     }
 
     /// «В другое время: 3 (11:44, 13:10, 13:13) — в «обычно» не входят»

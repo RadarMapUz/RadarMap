@@ -83,8 +83,8 @@ struct LongTripMapSection: View {
                     .font(.rounded(19))
                     .foregroundStyle(Theme.success)
             case .downloading(let share):
-                ProgressView(value: share)
-                    .frame(width: 56)
+                MeterBar(value: share)
+                    .frame(width: 64)
             case .missing:
                 Image(systemName: "arrow.down.circle")
                     .font(.rounded(19))

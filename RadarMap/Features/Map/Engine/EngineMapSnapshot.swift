@@ -48,6 +48,10 @@ enum EngineMapSnapshot {
         // Подпись «© OpenStreetMap» карточка ставит сама (ShareCardShell).
         options.showsAttribution = false
         let snapshotter = MLNMapSnapshotter(options: options)
+        // Значки набора (АЗС, вокзалы, точки мест) рисует приложение — снимку
+        // их тоже нужно положить в стиль, иначе на месте значка пусто.
+        let images = StyleImages(daylight: daylight)
+        snapshotter.delegate = images
         let snapshot: MLNMapSnapshot? = await withCheckedContinuation { continuation in
             snapshotter.start { snapshot, error in
                 if let error {
@@ -56,8 +60,18 @@ enum EngineMapSnapshot {
                 continuation.resume(returning: snapshot)
             }
         }
+        withExtendedLifetime(images) {}
         guard let snapshot else { return nil }
         return Result(image: snapshot.image, project: { snapshot.point(for: $0) })
+    }
+
+    /// Кладёт картинки приложения в стиль снимка, как только он загрузился.
+    private final class StyleImages: NSObject, MLNMapSnapshotterDelegate {
+        let daylight: Bool
+        init(daylight: Bool) { self.daylight = daylight }
+        func mapSnapshotter(_ snapshotter: MLNMapSnapshotter, didFinishLoading style: MLNStyle) {
+            EnginePlaceIcons.install(in: style, daylight: daylight)
+        }
     }
 
     // MARK: - Стиль файлом

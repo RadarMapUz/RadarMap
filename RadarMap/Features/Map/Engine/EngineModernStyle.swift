@@ -130,10 +130,13 @@ nonisolated enum EngineModernStyle {
         // (снимки 12.10 — огни остались цветными). Своё имя спрайту не
         // перебить.
         layers = layers.map { Self.ownTrafficLight($0, daylight: daylight) }
-        // АЗС и парковка — значками приложения (EnginePlaceIcons, план 4.7).
+        // АЗС и парковка — значками набора (EnginePlaceIcons, план 4.7).
         layers = layers.map(Self.ownPlaceIcons)
-        // Фотоаппарат «attraction_11» спрайта путали с камерой — своя звезда.
-        layers = layers.map(PoiClassIcons.withOwnIcons)
+        // Места основы — значки набора стилем Б и лестница по зуму вместо
+        // «{class}_11» спрайта (этап 5 плана 09.12). Ориентиры машины без «Мест» —
+        // без лестницы: подпись ориентира в машине нужна и вдали.
+        let ladder = places || !landmarks
+        layers = layers.map { PoiClassIcons.withOwnIcons($0, daylight: daylight, ladder: ladder) }
 
         if seed != nil { layers = withSeed(layers, daylight: daylight) }
 
@@ -321,8 +324,10 @@ nonisolated enum EngineModernStyle {
         var own = layer
         switch layer["id"] as? String {
         case "radar-poi-fuel":
+            // Плашка 22 pt набора: 16 pt на z13 → 22 pt на z17.
             layout["icon-image"] = EnginePlaceIcons.fuel
-            layout["icon-size"] = ["interpolate", ["linear"], ["zoom"], 13, 0.7, 17, 0.95]
+            layout["icon-size"] = ["interpolate", ["linear"], ["zoom"], 13, 0.73, 17, 1.0]
+            layout["icon-padding"] = 0
             layout["text-offset"] = [0, 1.25]
         case "radar-poi-parking":
             // Была буква «P» на ореоле текста — теперь значок; подписи нет.
@@ -330,7 +335,7 @@ nonisolated enum EngineModernStyle {
                 layout[key] = nil
             }
             layout["icon-image"] = EnginePlaceIcons.parking
-            layout["icon-size"] = ["interpolate", ["linear"], ["zoom"], 14.5, 0.6, 17, 0.85]
+            layout["icon-size"] = ["interpolate", ["linear"], ["zoom"], 14.5, 0.65, 17, 0.9]
             layout["icon-allow-overlap"] = false
             layout["icon-padding"] = 4
             own["paint"] = [String: Any]()

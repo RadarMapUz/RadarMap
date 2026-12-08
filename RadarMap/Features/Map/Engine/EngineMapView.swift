@@ -853,6 +853,8 @@ struct EngineMapView: UIViewRepresentable {
 
         private func installCameraIcons(in style: MLNStyle) {
             installCursor(current?.cursorStyle ?? .arrow)
+            // Значки мест и дороги из набора — только текущей темы (EnginePlaceIcons).
+            EnginePlaceIcons.install(in: style, daylight: current?.daylight ?? true)
             if !Self.iconCache.isEmpty {
                 for (name, image) in Self.iconCache { style.setImage(image, forName: name) }
                 return
@@ -885,27 +887,9 @@ struct EngineMapView: UIViewRepresentable {
             style.setImage(signal, forName: EngineModernStyle.trafficLightImage)
             style.setImage(Self.trafficLightIcon(daylight: false), forName: EngineModernStyle.trafficLightNightImage)
             style.setImage(Self.routeGuardIcon(), forName: EngineModernStyle.routeGuardImage)
-            let stop = UIGraphicsImageRenderer(size: CGSize(width: 26, height: 26)).image { _ in
-                UIImage(systemName: "octagon.fill")?.withTintColor(
-                    Theme.rgb(MapIconColors.stopSign), renderingMode: .alwaysOriginal)
-                    .draw(in: CGRect(x: 1, y: 1, width: 24, height: 24))
-                ("STOP" as NSString).draw(at: CGPoint(x: 3, y: 9), withAttributes: [
-                    .font: UIFont.systemFont(ofSize: 8, weight: .bold), .foregroundColor: UIColor.white])
-            }
-            style.setImage(stop, forName: "radar-stop")
-            // Флаг цели и точка долгого тапа — те же, что были на карте Apple:
-            // акцентный диск с белым кольцом и булавка.
-            let flag = UIGraphicsImageRenderer(size: CGSize(width: 34, height: 34)).image { _ in
-                UIColor.white.setFill()
-                UIBezierPath(ovalIn: CGRect(x: 1, y: 1, width: 32, height: 32)).fill()
-                Theme.rgb(MapIconColors.accentFill).setFill()
-                UIBezierPath(ovalIn: CGRect(x: 3, y: 3, width: 28, height: 28)).fill()
-                UIImage(systemName: "flag.checkered",
-                        withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .bold))?
-                    .withTintColor(.white, renderingMode: .alwaysOriginal)
-                    .draw(at: CGPoint(x: 8, y: 9))
-            }
-            style.setImage(flag, forName: "radar-flag")
+            // STOP, флаг цели, перекрытие, ремонт и машина на стоянке — из набора
+            // стиля Б по теме (EnginePlaceIcons.roadIcons), выше.
+            // Точка долгого тапа — булавка, как на прежней карте Apple.
             let pin = UIGraphicsImageRenderer(size: CGSize(width: 32, height: 32)).image { _ in
                 UIImage(systemName: "mappin.circle.fill",
                         withConfiguration: UIImage.SymbolConfiguration(pointSize: 26, weight: .bold))?
@@ -913,44 +897,10 @@ struct EngineMapView: UIViewRepresentable {
                     .draw(in: CGRect(x: 2, y: 2, width: 28, height: 28))
             }
             style.setImage(pin, forName: "radar-pin")
-            // Перекрытие и ремонт: диск своего цвета с белым знаком и белым
-            // кольцом — как маркер, но не красный (красный — камера).
-            for (name, symbol, hex) in [("radar-closure", "nosign", MapIconColors.warning),
-                                        ("radar-roadwork", "cone.fill", MapIconColors.warning)] {
-                let image = UIGraphicsImageRenderer(size: CGSize(width: 30, height: 30)).image { _ in
-                    UIColor.white.setFill()
-                    UIBezierPath(ovalIn: CGRect(x: 1, y: 1, width: 28, height: 28)).fill()
-                    Theme.rgb(hex).setFill()
-                    UIBezierPath(ovalIn: CGRect(x: 3, y: 3, width: 24, height: 24)).fill()
-                    if let glyph = UIImage(systemName: symbol,
-                                           withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .bold))?
-                        .withTintColor(.white, renderingMode: .alwaysOriginal) {
-                        glyph.draw(at: CGPoint(x: 15 - glyph.size.width / 2, y: 15 - glyph.size.height / 2))
-                    }
-                }
-                style.setImage(image, forName: name)
-            }
-            // Машина — синий диск с белой машиной и белым кольцом, как флаг
-            // цели: «P» спутали бы с парковками карты (их значок — тоже «P»).
-            let parked = UIGraphicsImageRenderer(size: CGSize(width: 34, height: 34)).image { _ in
-                UIColor.white.setFill()
-                UIBezierPath(ovalIn: CGRect(x: 1, y: 1, width: 32, height: 32)).fill()
-                Theme.rgb(MapIconColors.accentFill).setFill()
-                UIBezierPath(ovalIn: CGRect(x: 3, y: 3, width: 28, height: 28)).fill()
-                if let car = UIImage(systemName: "car.fill",
-                                     withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .bold))?
-                    .withTintColor(.white, renderingMode: .alwaysOriginal) {
-                    car.draw(at: CGPoint(x: 17 - car.size.width / 2, y: 17 - car.size.height / 2))
-                }
-            }
-            style.setImage(parked, forName: "radar-parked")
             // Стрелки вдоль линии маршрута: обе темы — имя выбирает стиль.
             for daylight in [true, false] {
                 style.setImage(Self.routeArrowIcon(rim: daylight ? RouteColors.casing.day : RouteColors.casing.night),
                                forName: EngineMapStyle.routeArrowImage(daylight: daylight))
-            }
-            for place in EnginePlaceIcons.all + EnginePlaceIcons.classGlyphs {
-                style.setImage(place.image, forName: place.name)
             }
             // Шевроны пробок (33H): по уровню, теме и источнику — цвет от линии.
             let chevrons = [true, false].flatMap { daylight in
@@ -964,10 +914,9 @@ struct EngineMapView: UIViewRepresentable {
                 }
             }
             let names = chevrons + ["radar-signal", EngineModernStyle.trafficLightImage,
-                         EngineModernStyle.trafficLightNightImage, EngineModernStyle.routeGuardImage, "radar-stop", "radar-flag",
-                         "radar-pin", "radar-parked", "radar-closure", "radar-roadwork",
+                         EngineModernStyle.trafficLightNightImage, EngineModernStyle.routeGuardImage,
+                         "radar-pin",
                          EngineMapStyle.routeArrowImage(daylight: true), EngineMapStyle.routeArrowImage(daylight: false)]
-                + (EnginePlaceIcons.all + EnginePlaceIcons.classGlyphs).map(\.name)
                 + Self.cameraImageNames
             for name in names { Self.iconCache[name] = style.image(forName: name) }
         }
@@ -1299,6 +1248,9 @@ struct EngineMapView: UIViewRepresentable {
 
         private func updateAppearance(_ model: EngineMapView, in style: MLNStyle) {
             if lastDaylight != model.daylight {
+                // Прежний стиль меняет тему перекраской, без перезагрузки: значки
+                // набора (STOP, флаг, ремонт, перекрытие, стоянка) — новой темы.
+                EnginePlaceIcons.install(in: style, daylight: model.daylight)
                 let layers = Self.layers(daylight: model.daylight)
                 for item in layers {
                     guard let id = item["id"] as? String, let layer = style.layer(withIdentifier: id),
@@ -2060,7 +2012,7 @@ struct EngineMapView: UIViewRepresentable {
                 var points: [MLNPointFeature] = []
                 if let destination = model.destination {
                     let flag = MLNPointFeature(); flag.coordinate = destination
-                    flag.attributes = ["icon": "radar-flag"]; points.append(flag)
+                    flag.attributes = ["icon": "radar-flag", "anchor": EnginePlaceIcons.flagAnchor]; points.append(flag)
                 }
                 if let parked = model.parkedCar {
                     let mark = MLNPointFeature(); mark.coordinate = parked

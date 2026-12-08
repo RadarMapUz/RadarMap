@@ -906,7 +906,4 @@ nonisolated enum MapIconColors {
     static let liveInk: UInt32 = CameraGlyph.tripod.inkRGB
     /// Текст на белой пилюле значка — `textPrimary` дня.
     static let ink: UInt32 = WidgetPalette.primary.light
-    /// Серый глиф мест спрайта выпуска (osm-bright/Maki): свой значок места
-    /// без плашки (PoiClassIcons) — тем же тоном, что соседи.
-    static let poiGlyph: UInt32 = 0x444444
 }

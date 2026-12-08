@@ -354,20 +354,24 @@ struct EngineCameraMarkersTests {
         }
     }
 
-    @Test("Места новой карты: фотоаппарат и кинокамера спрайта не рисуются — у этих классов свои значки")
-    @MainActor func attractionIsNotACamera() throws {
-        let registered = Set((EnginePlaceIcons.all + EnginePlaceIcons.classGlyphs).map(\.name))
+    private static func strings(_ value: Any) -> [String] {
+        if let s = value as? String { return [s] }
+        if let a = value as? [Any] { return a.flatMap(strings) }
+        return []
+    }
+
+    @Test("Места новой карты: значки набора, ни одного значка спрайта, каждое имя нарисовано")
+    @MainActor func placesUseTheSet() throws {
+        let registered = Set(EnginePlaceIcons.imageNames)
         var checked = 0
         for (name, layers) in try drivingStyles() {
             for layer in layers where MapDetailLayers.placeRows.contains(layer["id"] as? String ?? "") {
-                let image = (layer["layout"] as? [String: Any])?["icon-image"]
+                let image = try #require((layer["layout"] as? [String: Any])?["icon-image"], "\(name)")
                 #expect(image as? String != PoiClassIcons.spriteToken, "\(name): \(layer["id"] ?? "")")
-                guard let match = image as? [Any] else { continue }
-                for kind in PoiClassIcons.own.keys {
-                    let at = try #require(match.firstIndex { $0 as? String == kind }, "\(name): \(kind) не подменён")
-                    let own = match[at + 1] as? String ?? ""
-                    #expect(registered.contains(own), "\(name): значка «\(own)» нет в стиле")
+                for value in Self.strings(image) where value.hasPrefix("radar-") {
+                    #expect(registered.contains(value), "\(name): значка «\(value)» нет в стиле")
                 }
+                #expect(!Self.strings(image).contains { $0.hasSuffix("_11") }, "\(name): остался значок спрайта")
                 checked += 1
             }
         }

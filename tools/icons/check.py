@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Проверка значков по пикселям, без глаз: читает out/manifest.json и PNG генератора.
 
-    python3 tools/icons/check.py [--style a|b|c] [--scales 2,3] [--verbose]
+    python3 tools/icons/check.py [--style a|b|c|all] [--scales 2,3] [--verbose]
 
 Правила (план 03.12, 5.5):
   * глиф к плашке ≥ 4,5:1 (у стиля без плашки «плашка» — ореол цвета земли);
@@ -25,6 +25,8 @@ from PIL import Image, ImageFilter
 HERE = os.path.dirname(os.path.abspath(__file__))
 GLYPH_MIN, PLATE_MIN, CAR_MIN_PT = 4.5, 3.0, 20
 RED_SHARE, SYM_TOLERANCE = 0.03, 0.03
+# Доля канта в полосе края: ночной кант 1,25 pt внутри формы — около четверти полосы.
+RIM_SHARE = 0.2
 
 
 def channel(c):
@@ -93,7 +95,7 @@ def analyse(image, entry, scale):
     out["glyph"], count = dominant(marks)
     out["glyph_share"] = count / max(len(inner_px), 1)
     ring = [p for p in band_px if contrast(p, fill) >= 1.3]
-    out["rim"] = dominant(ring)[0] if band_px and len(ring) >= 0.3 * len(band_px) else None
+    out["rim"] = dominant(ring)[0] if band_px and len(ring) >= RIM_SHARE * len(band_px) else None
     return out
 
 
@@ -165,7 +167,8 @@ def run(manifest_path, style=None, scales=(2, 3), verbose=False, stream=sys.stdo
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--manifest", default=os.path.join(HERE, "out", "manifest.json"))
-    parser.add_argument("--style", choices=("a", "b", "c"))
+    # Стиль выбран (Б, план 09.12): по умолчанию проверяется он; А ночью у дороги не даёт 3:1 — справкой --style all.
+    parser.add_argument("--style", choices=("a", "b", "c", "all"), default="b")
     # @1x не проверяется: у iPhone экраны @2x/@3x, а на 1x линия 1,3 pt — сплошное сглаживание,
     # и «цвет глифа» становится смесью с плашкой. Справкой: --scales 1.
     parser.add_argument("--scales", default="2,3")
@@ -173,7 +176,7 @@ def main():
     args = parser.parse_args()
     if not os.path.exists(args.manifest):
         sys.exit("нет out/manifest.json — сначала python3 tools/icons/build.py")
-    sys.exit(run(args.manifest, args.style, tuple(int(v) for v in args.scales.split(",")), args.verbose))
+    sys.exit(run(args.manifest, None if args.style == "all" else args.style, tuple(int(v) for v in args.scales.split(",")), args.verbose))
 
 
 if __name__ == "__main__":

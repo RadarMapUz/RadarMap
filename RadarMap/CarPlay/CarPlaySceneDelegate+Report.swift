@@ -2,7 +2,8 @@
 //  CarPlaySceneDelegate+Report.swift
 //  RadarMap
 //
-//  «Отметить» в машине — вариант B (02.11; спецификация CarPlay, часть A).
+//  «Радар!» в машине — вариант B (02.11; спецификация CarPlay, часть A;
+//  каркас C12a/b 08.12: баннер говорит видом — «Тренога · через 3 с»).
 //
 //  Касание кнопки бара или карты запоминает точку (ReportFlow — тот же
 //  черновик, что у телефона) и ставит над картой баннер «Что отметить?»:
@@ -107,8 +108,10 @@ extension CarPlaySceneDelegate {
     }
 
     private func presentChoice(serial: Int, banners: CarPlayBanners) {
-        let titles = [ReportWords.choosePrompt, ReportWords.choosePromptShort]
-        let subtitle = String(localized: "Через 3 с отмечу треногу")
+        // Видом и живым отсчётом (каркас C12a/b): «Тренога · через 3 с».
+        let deadline = env.reports.draft.choosing?.deadline ?? Date().addingTimeInterval(AppConfig.reportChooseSeconds)
+        let titles = CarPlayReportChoice.countdownTitles(kind: ReportDraft.defaultKind,
+                                                         secondsLeft: deadline.timeIntervalSinceNow)
         var maximum: Int?
         if #available(iOS 27.0, *) { maximum = CPNavigationAlert.maximumActionsCount }
         let alert: CPNavigationAlert
@@ -117,7 +120,7 @@ extension CarPlaySceneDelegate {
             guard #available(iOS 27.0, *) else { return }
             alert = CPNavigationAlert(
                 titleVariants: titles,
-                subtitleVariants: [subtitle],
+                subtitleVariants: [],
                 avatarImage: CarPlayBannerArt.avatar(CameraType.tripod,
                                                      size: CarPlayCameraBannerLook.fit(
                                                         AppConfig.carPlayBannerAvatarSize,
@@ -140,7 +143,7 @@ extension CarPlaySceneDelegate {
         case .viaGrid:
             alert = CPNavigationAlert(
                 titleVariants: titles,
-                subtitleVariants: [subtitle],
+                subtitleVariants: [],
                 image: nil,
                 primaryAction: CPAlertAction(title: String(localized: "Пост · ДТП…"), style: .default) { [weak self] _ in
                     self?.presentReportGrid()
@@ -157,6 +160,27 @@ extension CarPlaySceneDelegate {
         }
         reportBanner = alert
         Log.carplay.notice("выбор отметки: баннер")
+        runChoiceCountdown(alert, serial: serial)
+    }
+
+    /// Секунды в заголовке выбора — раз в секунду, пока выбор открыт и молчание
+    /// ведёт к треноге. Текст баннера переписывается и до iOS 27 (кнопки — нет).
+    /// Свой срок задача не хранит: выходит, как только баннер или выбор сменились.
+    private func runChoiceCountdown(_ alert: CPNavigationAlert, serial: Int) {
+        Task { @MainActor [weak self] in
+            var shown = alert.titleVariants
+            while true {
+                await Task.pause(seconds: 0.25)
+                guard let self, self.reportBanner === alert, self.env.reports.draft.serial == serial,
+                      let choosing = self.env.reports.draft.choosing, choosing.silence == .tripod,
+                      self.banners?.isShowing(alert) == true else { return }
+                let titles = CarPlayReportChoice.countdownTitles(kind: ReportDraft.defaultKind,
+                                                                 secondsLeft: choosing.deadline.timeIntervalSinceNow)
+                guard titles != shown else { continue }
+                alert.updateTitleVariants(titles, subtitleVariants: [])
+                shown = titles
+            }
+        }
     }
 
     private func presentSent(_ sent: ReportDraft.Sent, serial: Int, remaining: TimeInterval,
@@ -179,7 +203,7 @@ extension CarPlaySceneDelegate {
     }
 
     private func sentTitles(_ kind: ReportKind) -> [String] {
-        [ReportWords.marked(kind), String(localized: "Отмечено")]
+        [ReportWords.marked(kind)]
     }
 
     private func sentSubtitles(_ sent: ReportDraft.Sent) -> [String] {
@@ -188,15 +212,19 @@ extension CarPlaySceneDelegate {
     }
 
     /// «Отменить» — пока можно; точку уже подтвердил другой водитель —
-    /// только «Понятно».
+    /// только «Скрыть» (CarPlayReportChoice.sentActions).
     private func sentActions() -> [CPAlertAction] {
-        guard env.reports.canUndo() else {
-            return [CPAlertAction(title: String(localized: "Понятно"), style: .cancel) { _ in }]
+        var rewritable = false
+        if #available(iOS 27.0, *) { rewritable = true }
+        let undo = CPAlertAction(title: String(localized: "Отменить"), style: .default) { [weak self] _ in
+            Task { @MainActor [weak self] in await self?.env.reports.undo() }
         }
-        return [CPAlertAction(title: String(localized: "Отменить"), style: .destructive) { [weak self] _ in
-                    Task { @MainActor [weak self] in await self?.env.reports.undo() }
-                },
-                CPAlertAction(title: String(localized: "ОК"), style: .cancel) { _ in }]
+        let hide = CPAlertAction(title: String(localized: "Скрыть"), style: .cancel) { _ in }
+        switch CarPlayReportChoice.sentActions(canUndo: env.reports.canUndo(), rewritable: rewritable) {
+        case .undoAndHide: return [undo, hide]
+        case .undoOnly: return [undo]
+        case .hideOnly: return [hide]
+        }
     }
 
     // MARK: - Закрыт водителем или системой

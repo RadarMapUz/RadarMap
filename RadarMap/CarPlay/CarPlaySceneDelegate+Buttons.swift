@@ -211,12 +211,14 @@ extension CarPlaySceneDelegate {
                 titleVariants: [title],
                 subtitleVariants: [],
                 image: nil,
+                // Словарь баннеров (каркас C14): вопрос — глагол и «Не сейчас»,
+                // без красного — конец поездки не разрушение.
                 primaryAction: CPAlertAction(title: String(localized: "Завершить"),
-                                             style: .destructive) { [weak self] _ in
+                                             style: .default) { [weak self] _ in
                     // Баннер уходит сам — ответ встаёт следующим баннером.
                     self?.stop()
                 },
-                secondaryAction: CPAlertAction(title: String(localized: "Продолжить"),
+                secondaryAction: CPAlertAction(title: String(localized: "Не сейчас"),
                                                style: .cancel) { _ in },
                 duration: AppConfig.carPlayEndConfirmSeconds)
             if banners.show(banner, kind: .request) { return }
@@ -233,11 +235,11 @@ extension CarPlaySceneDelegate {
             titleVariants: [title],
             actions: [
                 CPAlertAction(title: String(localized: "Завершить"),
-                              style: .destructive) { [weak self] _ in
+                              style: .default) { [weak self] _ in
                     self?.dismissTopTemplate()
                     self?.stop(toast: false)
                 },
-                CPAlertAction(title: String(localized: "Отмена"),
+                CPAlertAction(title: String(localized: "Не сейчас"),
                               style: .cancel) { [weak self] _ in
                     self?.dismissTopTemplate()
                 },
@@ -379,7 +381,7 @@ extension CarPlaySceneDelegate {
 
     /// Звук в машине (10.1): значок — нынешний выбор, нажатие — короткий
     /// список. Раньше кнопка только глушила всё разом; водителю с пассажиром
-    /// нужна середина — «только при превышении» или «только сигнал».
+    /// нужна середина — «при превышении» или «без голоса».
     /// HUD по-прежнему пишет «Без звука» (CarPlayStatusChips) — в баре звук
     /// стоит рядом с «Поездкой», и промах слепого тапа заметен.
     func soundButton(_ sound: CarPlaySoundChoice) -> CPBarButton {
@@ -394,7 +396,8 @@ extension CarPlaySceneDelegate {
         let current = CarPlaySoundChoice.current(soundEnabled: env.settings.soundEnabled,
                                                  voiceMode: env.settings.voiceMode)
         var actions = CarPlaySoundChoice.allCases.filter { $0 != current }.map { choice in
-            CPAlertAction(title: choice.title, style: choice == .silent ? .destructive : .default) { [weak self] _ in
+            // Без красного: тишина — не разрушение (каркас C10).
+            CPAlertAction(title: choice.title, style: .default) { [weak self] _ in
                 // Применить, когда лист закрылся: смена настроек пересобирает
                 // бар, а кнопки, отправленные под уходящим модальным
                 // шаблоном, головное устройство теряет (2.2.1/2.2.3).
@@ -406,7 +409,7 @@ extension CarPlaySceneDelegate {
         })
         let sheet = CPActionSheetTemplate(
             title: String(localized: "Звук в машине"),
-            message: String(format: String(localized: "Сейчас: %@"), current.shortTitle),
+            message: CarPlaySoundChoice.sheetMessage(current: current),
             actions: actions)
         interfaceController?.presentTemplate(sheet, animated: true) { _, error in
             if let error {

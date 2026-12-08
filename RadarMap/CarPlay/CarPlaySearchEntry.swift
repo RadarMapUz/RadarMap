@@ -54,11 +54,11 @@ nonisolated enum CarPlaySearchEntry {
         return BarLayout(leading: [.trip(active: screen.tripActive), .sound], trailing: [search])
     }
 
-    /// Подпись лупы и заголовок сетки. «Маршрут» — только пока в сетке есть
-    /// меню маршрута (отмена, обзор, камеры); с панелью «…» сетка — одни
-    /// цели, и «Маршрут» вёл бы снимать маршрут в тупик (ревью 08.12).
+    /// Подпись лупы и заголовок сетки — всегда «Куда» (каркас C6): одна
+    /// кнопка с двумя именами («Куда» ↔ «Маршрут») заставляла читать её заново.
+    /// Плитки маршрута в сетке стоят последними и имени не меняют.
     static func destinationsTitle(routeActive: Bool, routeMenuInPanel: Bool) -> String {
-        routeActive && !routeMenuInPanel ? String(localized: "Маршрут") : String(localized: "Куда")
+        String(localized: "Куда")
     }
 
     /// Открыть «Куда» из осмотра — сначала закрыть осмотр: шаблон поверх его
@@ -81,18 +81,22 @@ nonisolated enum CarPlaySearchEntry {
         case slot(Int), stop(Int), recent(Int)
     }
 
-    /// «Поиск» — всегда первая: одно место в любом состоянии находится вслепую.
+    /// Порядок неизменный (каркас C6): Дом, Работа, топливо по «Машине»,
+    /// «Поиск», недавние — и плитки маршрута ПОСЛЕДНИМИ. До 08.12 с маршрутом
+    /// на втором месте вставала «Отменить маршрут», Дом съезжал на пятое, и
+    /// касание «по памяти» снимало маршрут на ходу (аудит C6, крит).
+    /// Место под плитки маршрута берётся у недавних, а не у Дома и Работы.
     /// `routeMenuInPanel` — у плашки прибытия есть панель «…» с камерами
     /// впереди и «Весь маршрут»: вторых таких же плиток здесь нет, сетка —
     /// только цели. `stopEndsRoute` — маршрут снимает ■ в баре (идёт поездка),
-    /// и «Отменить маршрут» в сетке была бы вторым таким же местом.
+    /// и «Завершить маршрут» в сетке была бы вторым таким же местом.
     static func grid(routeActive: Bool, routeMenuInPanel: Bool = false, stopEndsRoute: Bool = false,
                      slots: Int, stops: Int, recents: Int, limit: Int) -> [Tile] {
-        var tiles: [Tile] = [.search]
-        if routeActive, !routeMenuInPanel {
-            tiles += (stopEndsRoute ? [] : [.cancelRoute]) + [.overview, .cameras]
-        }
-        tiles += (0..<slots).map(Tile.slot) + (0..<stops).map(Tile.stop) + (0..<recents).map(Tile.recent)
+        let head = (0..<slots).map(Tile.slot) + (0..<stops).map(Tile.stop) + [Tile.search]
+        let route: [Tile] = routeActive && !routeMenuInPanel
+            ? [.overview, .cameras] + (stopEndsRoute ? [] : [.cancelRoute]) : []
+        let room = max(0, limit - head.count - route.count)
+        let tiles = head + (0..<min(recents, room)).map(Tile.recent) + route
         return Array(tiles.prefix(limit))
     }
 

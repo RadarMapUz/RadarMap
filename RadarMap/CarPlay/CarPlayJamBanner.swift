@@ -41,7 +41,7 @@ final class CarPlayJamBanner {
             titleVariants: [notice.jam.bannerTitle],
             subtitleVariants: [notice.jam.bannerSubtitle],
             image: CarPlayGuidance.symbol("car.2.fill", pointSize: 30, onDark: onDark),
-            primaryAction: CPAlertAction(title: String(localized: "Понятно"), style: .cancel) { _ in },
+            primaryAction: CPAlertAction(title: String(localized: "Скрыть"), style: .cancel) { _ in },
             secondaryAction: nil,
             duration: notice.until.timeIntervalSince(now))
         guard banners.show(next, kind: .jam) else { return }

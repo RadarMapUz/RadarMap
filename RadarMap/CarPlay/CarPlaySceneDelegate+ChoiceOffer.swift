@@ -143,7 +143,7 @@ extension CarPlaySceneDelegate {
             primaryAction: CPAlertAction(title: String(localized: "Показать"), style: .default) { [weak self] _ in
                 self?.showOfferedChoice(key: key, ids: Set(choices))
             },
-            secondaryAction: CPAlertAction(title: String(localized: "Остаться"), style: .cancel) { _ in
+            secondaryAction: CPAlertAction(title: String(localized: "Не сейчас"), style: .cancel) { _ in
                 Log.carplay.notice("выбор после остановки: остаёмся")
             },
             duration: AppConfig.carPlayChoiceOfferSeconds)

@@ -49,14 +49,14 @@ struct CarPlayStatusChips: View {
             // длинная фраза на узком экране обрезалась на самом важном.
             result.append(CarPlayChip(id: "auth", symbol: Icon.noLocationAccess,
                                       tint: Theme.danger,
-                                      text: String(localized: "Разрешите геопозицию на телефоне")))
+                                      text: String(localized: "Нет доступа к геопозиции")))
         } else if !env.location.isAlwaysAuthorized {
             // «При использовании»: наш экран жив, но стоит открыть в машине
             // другое приложение при заблокированном телефоне — фиксы встанут,
             // и голос замолчит. Молчать о такой деградации нельзя.
             result.append(CarPlayChip(id: "whenInUse", symbol: "location.circle",
                                       tint: Theme.warning,
-                                      text: String(localized: "Дайте доступ «Всегда» на телефоне")))
+                                      text: String(localized: "Нет доступа «Всегда»")))
         }
         // Нет фиксов: камеры молчат не потому, что их нет. До 21.10 это
         // говорила ячейка камеры в доке; камера из дока ушла (CarPlayCameraCue) —
@@ -94,11 +94,11 @@ struct CarPlayStatusChips: View {
         case .heat?:
             result.append(CarPlayChip(id: "thermal", symbol: "thermometer.sun.fill",
                                       tint: Theme.warning,
-                                      text: String(localized: "Жарко — экономлю экран")))
+                                      text: String(localized: "Жарко — экран проще")))
         case .battery?:
             result.append(CarPlayChip(id: "thermal", symbol: "battery.25percent",
                                       tint: Theme.warning,
-                                      text: String(localized: "Экономим батарею")))
+                                      text: String(localized: "Мало заряда — экран проще")))
         case nil:
             break
         }
@@ -141,7 +141,8 @@ struct CarPlayStatusChip: View {
         .minimumScaleFactor(0.8)
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background(Theme.background.opacity(0.94), in: Capsule())
-        .overlay(Capsule().stroke(chip.tint.opacity(0.35), lineWidth: 1))
+        // Подложка — общая для нашего слоя в машине (carPanel): плашка, док и
+        // круг скорости — одна семья. Тон несут глиф и текст.
+        .carPanel(Capsule())
     }
 }

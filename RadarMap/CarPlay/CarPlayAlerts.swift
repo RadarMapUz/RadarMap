@@ -95,7 +95,9 @@ extension CarPlaySceneDelegate {
             primaryAction: CPAlertAction(title: yesTitle, style: .default) { [weak self] _ in
                 self?.env.mobile.answerPassQuestion(stillThere: true, for: id)
             },
-            secondaryAction: CPAlertAction(title: noTitle, style: .destructive) { [weak self] _ in
+            // Обе кнопки одного веса (каркас C13): красный тянул глаз к «Убрали»
+            // — ответу, который при ошибке портит данные.
+            secondaryAction: CPAlertAction(title: noTitle, style: .default) { [weak self] _ in
                 self?.env.mobile.answerPassQuestion(stillThere: false, for: id)
             },
             duration: AppConfig.carPlayQuestionSeconds)
@@ -191,7 +193,7 @@ extension CarPlaySceneDelegate {
             return
         }
         let alert = CPAlertTemplate(titleVariants: [title + ". " + message, title],
-                                    actions: [CPAlertAction(title: String(localized: "Понятно"),
+                                    actions: [CPAlertAction(title: String(localized: "Скрыть"),
                                                             style: .cancel) { [weak self] _ in
             self?.dismissTopTemplate()
         }])
@@ -214,7 +216,9 @@ extension CarPlaySceneDelegate {
             titleVariants: variants ?? [text],
             subtitleVariants: nil,
             image: nil,
-            primaryAction: CPAlertAction(title: String(localized: "ОК"), style: .cancel) { _ in },
+            // Кнопка обязательна (баннер без действия система не покажет) —
+            // информационный баннер отвечает «Скрыть» (каркас C14).
+            primaryAction: CPAlertAction(title: String(localized: "Скрыть"), style: .cancel) { _ in },
             secondaryAction: nil,
             duration: AppConfig.carPlayToastSeconds)
         let shown = banners?.show(alert, kind: .info) ?? false

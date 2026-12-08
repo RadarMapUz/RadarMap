@@ -44,7 +44,7 @@ final class CarPlayRoadWeatherBanner {
             titleVariants: [notice.headline, notice.title],
             subtitleVariants: [notice.distanceLine],
             image: CarPlayGuidance.symbol(notice.symbol, pointSize: 30, onDark: onDark),
-            primaryAction: CPAlertAction(title: String(localized: "Понятно"), style: .cancel) { _ in
+            primaryAction: CPAlertAction(title: String(localized: "Скрыть"), style: .cancel) { _ in
                 AppEnvironment.shared.roadWeather.hideBanner()
             },
             secondaryAction: nil,

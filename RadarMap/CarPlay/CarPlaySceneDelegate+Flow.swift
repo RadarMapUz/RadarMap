@@ -152,7 +152,8 @@ extension CarPlaySceneDelegate {
                 guard let self else { return }
                 self.env.route.acceptDetour(cameras: self.env.cameras.cameras)
             },
-            secondaryAction: CPAlertAction(title: String(localized: "Остаться"), style: .cancel) { [weak self] _ in
+            // «Не сейчас» честно: после отказа DetourAdvisor молчит 10 минут.
+            secondaryAction: CPAlertAction(title: String(localized: "Не сейчас"), style: .cancel) { [weak self] _ in
                 self?.env.route.declineDetour()
             },
             duration: AppConfig.detourOfferSeconds)

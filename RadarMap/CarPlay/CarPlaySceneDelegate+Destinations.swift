@@ -32,6 +32,8 @@ extension CarPlaySceneDelegate {
         keyboardLimited = limited
         Log.carplay.notice("клавиатура в машине: \(limited ? "недоступна" : "доступна", privacy: .public)")
         movingList?.updateSections([movingSection()])
+        // Подпись незаданного Дома («задать» / «задать на стоянке») — от клавиатуры.
+        refreshDestinationsGrid()
     }
 
     /// Ограничение — сейчас, а не с момента подключения: сразу после
@@ -112,7 +114,7 @@ extension CarPlaySceneDelegate {
 
     private func cancelRouteTile() -> CPGridButton {
         gridButton(symbol: "xmark.circle.fill",
-                   titles: [String(localized: "Отменить маршрут"), String(localized: "Стоп")]) { [weak self] in
+                   titles: [String(localized: "Завершить маршрут"), String(localized: "Завершить")]) { [weak self] in
             guard let self else { return }
             env.route.clear()
             // Ответ словами: молча снятый маршрут читался как промах касания.
@@ -386,9 +388,16 @@ extension CarPlaySceneDelegate {
             titles = [usual.map { "\(slot.name) · \($0)" },
                       "\(slot.name) · \(String(localized: "по вашим поездкам"))", slot.name].compactMap { $0 }
         case nil:
-            titles = [slot.name]
+            // Незаданный — не как заданный (аудит C6): контурный значок и
+            // подпись действия. На ходу клавиатуры нет — «задать на стоянке»,
+            // касание объяснит голосом, без тупика в поиске.
+            titles = [currentKeyboardLimited()
+                        ? "\(slot.name) · \(String(localized: "задать на стоянке"))"
+                        : "\(slot.name) · \(String(localized: "задать"))",
+                      slot.name]
         }
-        return gridButton(symbol: slot.symbol, titles: titles) { [weak self] in
+        let symbol = place == nil ? slot.symbol.replacingOccurrences(of: ".fill", with: "") : slot.symbol
+        return gridButton(symbol: symbol, titles: titles) { [weak self] in
             guard let self else { return }
             // Не задано — задаём здесь же поиском, как с плитки главного
             // экрана: сценарий в машине обязан проходить без телефона

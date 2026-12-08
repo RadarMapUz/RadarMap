@@ -32,7 +32,7 @@ final class CarPlayWeatherTodayBanner {
             titleVariants: [banner.title],
             subtitleVariants: banner.detail.isEmpty ? [] : [banner.detail],
             image: CarPlayGuidance.symbol(banner.symbol, pointSize: 30, onDark: onDark),
-            primaryAction: CPAlertAction(title: String(localized: "Понятно"), style: .cancel) { _ in
+            primaryAction: CPAlertAction(title: String(localized: "Скрыть"), style: .cancel) { _ in
                 AppEnvironment.shared.weatherToday.dismissCard()
             },
             secondaryAction: nil,

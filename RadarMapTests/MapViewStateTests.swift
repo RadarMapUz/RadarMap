@@ -7,6 +7,7 @@
 //  любой подложке; здесь — правила, на которых это держится.
 //
 
+import CoreLocation
 import XCTest
 @testable import RadarMap
 
@@ -79,5 +80,30 @@ final class MapViewStateTests: XCTestCase {
         map.cycleOrientation(coordinate: nil, course: -1, inTrip: true)
         XCTAssertEqual(map.orientation, .heading)
         XCTAssertFalse(map.orientationChosenByHand)
+    }
+
+    /// Выбранное место (поиск, «Мои места», список камер) — командой движку:
+    /// регион MapKit движок не читает, и карта молча оставалась на «я».
+    func testMoveToPlaceCommandsEngineAndReleasesFollow() {
+        let map = MapState()
+        let place = CLLocationCoordinate2D(latitude: 41.35, longitude: 69.29)
+        let before = map.centerCommand
+        map.move(to: place)
+        XCTAssertEqual(map.centerCommand, before + 1)
+        XCTAssertEqual(map.centerTarget?.latitude, place.latitude)
+        XCTAssertEqual(map.centerTarget?.longitude, place.longitude)
+        XCTAssertEqual(map.orientation, .free, "слежение снято, иначе следующий фикс вернёт карту к машине")
+    }
+
+    func testFocusOnCameraCommandsEngine() {
+        let map = MapState()
+        let camera = Camera(id: 1_000_002, region: "", city: "", location: "", lat: 41.3,
+                            lon: 69.2, type: "Стационар радар", violations: [], needsReview: nil)
+        let before = map.centerCommand
+        map.focus(on: camera)
+        XCTAssertEqual(map.centerCommand, before + 1)
+        XCTAssertEqual(map.centerTarget?.latitude, 41.3)
+        XCTAssertEqual(map.highlightedID, camera.id)
+        XCTAssertEqual(map.orientation, .free)
     }
 }

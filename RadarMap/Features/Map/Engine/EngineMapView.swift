@@ -2082,6 +2082,9 @@ struct EngineMapView: UIViewRepresentable {
                 lastAim = model.aimPoint
                 if let target = model.centerTarget {
                     browsing = true
+                    // Выбранное место важнее удержанного обзора маршрута.
+                    overviewHeld = false
+                    entryUntil = 0
                     model.onBrowse()
                     let zoom = max(view.zoomLevel, AppConfig.mapCenterZoom)
                     aimHeld = model.aimPoint == nil ? nil : target

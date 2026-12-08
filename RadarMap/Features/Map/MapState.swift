@@ -383,14 +383,7 @@ final class MapState {
 
     func focus(on camera: Camera) {
         highlightedID = camera.id
-        withMotion(.easeInOut(duration: 0.4)) {
-            position = .region(MKCoordinateRegion(
-                center: camera.coordinate,
-                latitudinalMeters: AppConfig.focusDistance,
-                longitudinalMeters: AppConfig.focusDistance
-            ))
-        }
-        refreshVisible(around: camera.coordinate, widthMeters: AppConfig.focusDistance)
+        show(camera.coordinate, widthMeters: AppConfig.focusDistance)
     }
 
     // MARK: - Режим следования (карта «по ходу движения»)
@@ -568,14 +561,15 @@ final class MapState {
     }
 
     func move(to coordinate: CLLocationCoordinate2D) {
-        withMotion(.easeInOut(duration: 0.4)) {
-            position = .region(MKCoordinateRegion(
-                center: coordinate,
-                latitudinalMeters: 4000,
-                longitudinalMeters: 4000
-            ))
-        }
-        refreshVisible(around: coordinate, widthMeters: 4000)
+        show(coordinate, widthMeters: 4000)
+    }
+
+    /// Карту — к месту: движок читает команду «в точку», а не регион MapKit
+    /// (`position` после ухода подложки Apple не читает никто).
+    private func show(_ coordinate: CLLocationCoordinate2D, widthMeters: Double) {
+        releaseToFree()
+        center(on: coordinate)
+        refreshVisible(around: coordinate, widthMeters: widthMeters)
     }
 
     func zoom(_ factor: Double) {

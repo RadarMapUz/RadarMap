@@ -206,7 +206,7 @@ struct EngineCameraMarkersTests {
         }
     }
 
-    @Test("Машина: спокойная камера несёт облик вблизи и кант по теме, телефон — нет")
+    @Test("Спокойная камера несёт облик вблизи и кант по теме — в машине и на телефоне")
     @MainActor func carCalmNearIcon() {
         let camera = Camera(id: 1, region: "", city: "", location: "", lat: 41.31, lon: 69.28,
                             type: CameraType.stationaryCamera.sourceString, violations: [], needsReview: nil,
@@ -224,9 +224,20 @@ struct EngineCameraMarkersTests {
                                                                    daylight: daylight, limit: nil,
                                                                    markers: AppConfig.carPlayMarkerScale)
             #expect(path["near"] == nil)
-            let phone = EngineMapView.Coordinator.cameraAttributes(camera, alert: nil, path: [], familiar: [],
-                                                                    daylight: daylight, limit: nil)
-            #expect(phone["near"] == nil && phone["rim"] == nil)
+            // Телефон (шаг 1 плана 09.12): тот же диск с глифом вблизи, своим порогом.
+            for familiar in [Set<Int>(), [1]] {
+                let phone = EngineMapView.Coordinator.cameraAttributes(camera, alert: nil, path: [], familiar: familiar,
+                                                                        daylight: daylight, limit: nil)
+                let phoneNear = phone["near"] as? String ?? ""
+                #expect(registered.contains(phoneNear), "облика «\(phoneNear)» нет в стиле")
+                #expect(phoneNear == CameraMarkerLook.nearIcon(glyph: .camera, tier: .calm, daylight: daylight,
+                                                               own: !familiar.isEmpty))
+                #expect(phone["nearScale"] as? Double == 1)
+                #expect(phone["rim"] as? String == car["rim"] as? String)
+            }
+            let phonePath = EngineMapView.Coordinator.cameraAttributes(camera, alert: nil, path: [1], familiar: [],
+                                                                        daylight: daylight, limit: nil)
+            #expect(phonePath["near"] == nil, "булавка на пути — без диска")
         }
     }
 

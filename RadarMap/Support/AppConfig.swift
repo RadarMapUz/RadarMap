@@ -4523,6 +4523,15 @@ nonisolated enum AppConfig {
     /// С этого зума спокойная камера в машине — диск с глифом, ниже — точка
     /// с кантом (план 03.12, 5.4: серое пятно без глифа не читалось камерой).
     static let carCalmGlyphMinZoom: Double = 15
+    /// То же на телефоне (CameraMarkerZoom): ниже — точка 11 pt. Целый зум:
+    /// ступень icon-image у GeoJSON считается на целом зуме тайла, 16,5
+    /// сработала бы на 16. На 16 соседние камеры проспекта обычно в 300+ pt.
+    static let phoneCalmGlyphMinZoom: Double = 16
+    /// Вблизи значки камер плавно растут: ×1 на cameraGrowFromZoom →
+    /// ×cameraGrowScale на cameraGrowToZoom, все ярусы одним множителем.
+    static let cameraGrowFromZoom: Double = 17
+    static let cameraGrowToZoom: Double = 18.5
+    static let cameraGrowScale: Double = 1.15
     /// Кант обзорной точки спокойной камеры в машине (ниже z14,5), pt.
     static let carCalmDotStrokePoints: Double = 1.2
 

@@ -1,0 +1,181 @@
+//
+//  CameraMarkerZoomTests.swift
+//  RadarMapTests
+//
+//  Камера при приближении (план 09.12, шаг 1): на шве «точка → значок» ничего
+//  не уменьшается, вблизи спокойная камера — диск с глифом (телефон с z16,
+//  машина с z15 — одно правило), с z17 все значки растут одним множителем,
+//  и тревога остаётся крупнее всех.
+//
+
+import XCTest
+@testable import RadarMap
+
+final class CameraMarkerZoomTests: XCTestCase {
+
+    private typealias Zoom = CameraMarkerZoom
+    private typealias Look = CameraMarkerLook
+
+    private let screens: [(name: String, markers: Double)] = [
+        ("телефон", 1), ("экран машины", AppConfig.carPlayMarkerScale),
+        ("плитка", AppConfig.carPlayDashboardMarkerScale),
+    ]
+    private let figures: [Look.Figure] = [.pin, .diamond, .triangle]
+    private let tiers: [Look.Tier] = [.calm, .path, .alert]
+
+    /// Ступень icon-image у GeoJSON считается на целом зуме: дробный порог
+    /// сработал бы раньше задуманного. И порог — между швом и ростом.
+    func testGlyphThresholdsAreWholeAndOrdered() {
+        XCTAssertEqual(AppConfig.phoneCalmGlyphMinZoom, 16)
+        for screen in screens {
+            let zoom = Zoom.glyphMinZoom(markers: screen.markers)
+            XCTAssertEqual(zoom, zoom.rounded(), screen.name)
+            XCTAssertGreaterThanOrEqual(zoom, Zoom.seamZoom, screen.name)
+            XCTAssertLessThan(zoom, Zoom.growFrom, "\(screen.name): стопы icon-size не по возрастанию")
+        }
+        XCTAssertEqual(Zoom.glyphMinZoom(markers: AppConfig.carPlayMarkerScale), AppConfig.carCalmGlyphMinZoom)
+        XCTAssertLessThan(Zoom.growFrom, Zoom.growTo)
+        XCTAssertGreaterThan(Zoom.growScale, 1)
+    }
+
+    /// Шов z14,5: обзорная точка спокойной камеры дорастает ровно до растра
+    /// точки — раньше круг ⌀12,7 сменялся точкой 11 pt.
+    func testSeamMatchesTheDotRaster() {
+        let seam = Zoom.dot(calm: true, alert: false, atSeam: true)
+        XCTAssertEqual(2 * (seam.radius + seam.stroke), Look.dotSide, accuracy: 1e-9)
+        XCTAssertEqual(seam.stroke, Look.discRimPoints)
+        XCTAssertEqual(seam.opacity, 1, "растр непрозрачный — и точка к шву")
+        let overview = Zoom.dot(calm: true, alert: false, atSeam: false)
+        XCTAssertEqual(overview.stroke, 0, "на виде района — без кольца (25.D)")
+        XCTAssertLessThan(overview.opacity, 1)
+    }
+
+    /// При приближении ни один облик ни на одном экране не уменьшается.
+    func testNothingShrinksWhileZoomingIn() {
+        for screen in screens {
+            for figure in figures {
+                for tier in tiers {
+                    var previous = 0.0
+                    for step in 1_100...2_000 {
+                        let zoom = Double(step) / 100
+                        let side = Zoom.shownSide(figure, tier: tier, markers: screen.markers, zoom: zoom)
+                        XCTAssertGreaterThanOrEqual(side, previous - 1e-9,
+                                                    "\(screen.name) \(figure) \(tier) уменьшился на z\(zoom)")
+                        previous = side
+                    }
+                }
+            }
+        }
+    }
+
+    /// Телефон: точка 11 pt до z16, с z16 — диск 20 pt с глифом.
+    func testPhoneCalmBecomesADiscAtSixteen() {
+        XCTAssertEqual(Zoom.shownSide(.pin, tier: .calm, markers: 1, zoom: 15.99), Look.dotSide, accuracy: 1e-9)
+        XCTAssertEqual(Zoom.shownSide(.pin, tier: .calm, markers: 1, zoom: 16), Look.calmGlyphSide, accuracy: 1e-9)
+        XCTAssertEqual(Zoom.shownSide(.pin, tier: .calm, markers: 1, zoom: 17), Look.calmGlyphSide, accuracy: 1e-9)
+        XCTAssertEqual(Zoom.shownSide(.pin, tier: .path, markers: 1, zoom: 16), Look.pinSide, accuracy: 1e-9,
+                       "булавка на пути не меняется")
+    }
+
+    /// С z17 — рост до ×1,15 к z18,5, всем одним множителем.
+    func testEveryTierGrowsByTheSameFactor() {
+        for screen in screens {
+            for figure in figures {
+                for tier in tiers {
+                    let from = Zoom.shownSide(figure, tier: tier, markers: screen.markers, zoom: Zoom.growFrom)
+                    let to = Zoom.shownSide(figure, tier: tier, markers: screen.markers, zoom: Zoom.growTo)
+                    let beyond = Zoom.shownSide(figure, tier: tier, markers: screen.markers, zoom: 20)
+                    XCTAssertEqual(to / from, Zoom.growScale, accuracy: 1e-9, "\(screen.name) \(figure) \(tier)")
+                    XCTAssertEqual(beyond, to, accuracy: 1e-9, "выше z18,5 не растёт")
+                }
+            }
+        }
+    }
+
+    /// Ярусы на любом зуме значка: тревога крупнее «на пути», та не мельче
+    /// спокойной, у булавки — строго крупнее диска.
+    func testTiersKeepTheirOrderAtEveryZoom() {
+        for screen in screens {
+            for step in 1_450...2_000 {
+                let zoom = Double(step) / 100
+                for figure in figures {
+                    let alert = Zoom.shownSide(figure, tier: .alert, markers: screen.markers, zoom: zoom)
+                    let path = Zoom.shownSide(figure, tier: .path, markers: screen.markers, zoom: zoom)
+                    let calm = Zoom.shownSide(figure, tier: .calm, markers: screen.markers, zoom: zoom)
+                    XCTAssertGreaterThan(alert, path, "\(screen.name) \(figure) z\(zoom)")
+                    XCTAssertGreaterThanOrEqual(path, calm, "\(screen.name) \(figure) z\(zoom)")
+                }
+                XCTAssertGreaterThan(Zoom.shownSide(.pin, tier: .path, markers: screen.markers, zoom: zoom),
+                                     Zoom.shownSide(.pin, tier: .calm, markers: screen.markers, zoom: zoom))
+            }
+        }
+    }
+
+    /// Обзорная точка в машине — прежняя (5.4): непрозрачная, кант по теме, предел радиуса.
+    func testCarOverviewDotKeepsItsLook() {
+        for markers in [AppConfig.carPlayMarkerScale, AppConfig.carPlayDashboardMarkerScale] {
+            for atSeam in [false, true] {
+                let calm = Zoom.dot(calm: true, alert: false, atSeam: atSeam, markers: markers)
+                XCTAssertEqual(calm.opacity, 1)
+                XCTAssertEqual(calm.stroke, AppConfig.carCalmDotStrokePoints)
+                XCTAssertGreaterThanOrEqual(calm.radius, AppConfig.carMarkerDotRadiusMinPoints)
+            }
+        }
+    }
+
+    // MARK: - Выражения стиля
+
+    private func json(_ value: Any) -> String {
+        let data = try? JSONSerialization.data(withJSONObject: ["v": value], options: [.sortedKeys])
+        return data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+    }
+
+    /// Стопы interpolate/step по зуму — числа по возрастанию, иначе движок
+    /// отвергает свойство и слой камер остаётся без размера.
+    private func assertAscendingStops(_ expression: [Any], _ name: String) {
+        // [interpolate, кривая, зум, z, v, …] и [step, зум, исходное, z, v, …] — стопы с индекса 3.
+        guard ["interpolate", "step"].contains(expression.first as? String ?? "") else { return XCTFail(name) }
+        let zooms = stride(from: 3, to: expression.count, by: 2).map { (expression[$0] as? Double) ?? .nan }
+        XCTAssertFalse(zooms.contains { $0.isNaN }, "\(name): стоп не число")
+        XCTAssertEqual(zooms, zooms.sorted(), name)
+        XCTAssertEqual(Set(zooms).count, zooms.count, "\(name): повтор стопа")
+    }
+
+    func testExpressionStopsAscend() {
+        for screen in screens {
+            let glyphFrom = Zoom.glyphMinZoom(markers: screen.markers)
+            assertAscendingStops(Zoom.iconSize(glyphFrom: glyphFrom), "icon-size \(screen.name)")
+            assertAscendingStops(Zoom.iconImage(glyphFrom: glyphFrom), "icon-image \(screen.name)")
+            assertAscendingStops(Zoom.dotRadius(markers: screen.markers), "radius \(screen.name)")
+            assertAscendingStops(Zoom.dotStroke(markers: screen.markers), "stroke \(screen.name)")
+            assertAscendingStops(Zoom.dotOpacity(markers: screen.markers), "opacity \(screen.name)")
+        }
+        assertAscendingStops(Zoom.badgeSize, "badges")
+        assertAscendingStops(Zoom.grown(Look.haloRadius), "halo")
+        assertAscendingStops(Zoom.haloTranslate(lift: 20), "halo translate")
+    }
+
+    /// Телефонный стиль несёт ту же лестницу: диск с z16, рост, ореол растёт.
+    func testPhoneStyleUsesTheLadder() throws {
+        let layers = EngineMapStyle.markerLayers(label: "#000000", halo: "#FFFFFF")
+        func layer(_ id: String) throws -> [String: Any] {
+            try XCTUnwrap(layers.first { $0["id"] as? String == id }, id)
+        }
+        let icons = try XCTUnwrap(try layer("camera-icons")["layout"] as? [String: Any])
+        XCTAssertEqual(json(icons["icon-image"] as Any), json(Zoom.iconImage(glyphFrom: AppConfig.phoneCalmGlyphMinZoom)))
+        XCTAssertEqual(json(icons["icon-size"] as Any), json(Zoom.iconSize(glyphFrom: AppConfig.phoneCalmGlyphMinZoom)))
+        // Порядок и раскладка — прежние (12.10): камера рисуется всегда и занимает место.
+        XCTAssertEqual(icons["icon-allow-overlap"] as? Bool, true)
+        XCTAssertEqual(icons["icon-ignore-placement"] as? Bool, false)
+        let badges = try XCTUnwrap(try layer("camera-badges")["layout"] as? [String: Any])
+        XCTAssertEqual(json(badges["icon-size"] as Any), json(Zoom.badgeSize))
+        let dot = try XCTUnwrap(try layer("camera-dot")["paint"] as? [String: Any])
+        XCTAssertEqual(json(dot["circle-radius"] as Any), json(Zoom.dotRadius()))
+        XCTAssertEqual(json(dot["circle-opacity"] as Any), json(Zoom.dotOpacity()))
+        XCTAssertEqual(json(dot["circle-stroke-width"] as Any), json(Zoom.dotStroke()))
+        XCTAssertEqual(try layer("camera-dot")["maxzoom"] as? Double, Zoom.seamZoom)
+        XCTAssertEqual(try layer("camera-icons")["minzoom"] as? Double, Zoom.seamZoom)
+        let halo = try XCTUnwrap(try layer("camera-halo-pin")["paint"] as? [String: Any])
+        XCTAssertEqual(json(halo["circle-radius"] as Any), json(Zoom.grown(Look.haloRadius)))
+    }
+}

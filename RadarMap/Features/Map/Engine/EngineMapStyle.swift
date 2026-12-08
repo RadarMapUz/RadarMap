@@ -602,12 +602,7 @@ nonisolated enum EngineMapStyle {
     }
 
     /// С этого масштаба камера — значок, ниже — точка (camera-dot).
-    static let cameraIconMinZoom = 14.5
-
-    /// Сдвиг ореола булавки к её голове: на обзоре (точка) — без сдвига.
-    static func pinHaloTranslate(lift: Double) -> [Any] {
-        ["step", ["zoom"], ["literal", [0, 0]], cameraIconMinZoom, ["literal", [0, -lift]]]
-    }
+    static let cameraIconMinZoom = CameraMarkerZoom.seamZoom
 
     /// Камеры и «я» — над всем, в обоих стилях.
     static func markerLayers(label: String, halo: String) -> [[String: Any]] {
@@ -669,7 +664,8 @@ nonisolated enum EngineMapStyle {
         // pinHeadLift. Сдвиг — в точках экрана: булавка не ложится с наклоном.
         let alertOn: [Any] = ["==", ["get", "alert"], true]
         let pinned: [Any] = ["==", ["coalesce", ["get", "anchor"], "center"], "bottom"]
-        let haloPaint: [String: Any] = ["circle-radius": CameraMarkerLook.haloRadius,
+        // Ореол растёт вблизи вместе со значками (CameraMarkerZoom).
+        let haloPaint: [String: Any] = ["circle-radius": CameraMarkerZoom.grown(CameraMarkerLook.haloRadius),
                                         "circle-color": RouteColors.hex(CameraMarkerLook.alertRGB),
                                         "circle-opacity": 0.18,
                                         "circle-pitch-alignment": "viewport"]
@@ -680,7 +676,8 @@ nonisolated enum EngineMapStyle {
         ])
         // Ниже z14.5 вместо булавки — точка (camera-dot): ореол — на ней.
         var pinHalo = haloPaint
-        pinHalo["circle-translate"] = pinHaloTranslate(lift: CameraMarkerLook.pinHeadLift(side: CameraMarkerLook.pinAlertSide))
+        pinHalo["circle-translate"] = CameraMarkerZoom.haloTranslate(
+            lift: CameraMarkerLook.pinHeadLift(side: CameraMarkerLook.pinAlertSide))
         pinHalo["circle-translate-anchor"] = "viewport"
         out.append([
             "id": "camera-halo-pin", "type": "circle", "source": "cameras",
@@ -691,24 +688,20 @@ nonisolated enum EngineMapStyle {
         // CameraMarkerLook.dotColor): графит у камер, янтарь у отметок
         // водителей, красный только у тревоги и ДТП; спокойная мельче.
         // Цвет приходит свойством точки.
-        let calm: [Any] = ["==", ["get", "tier"], "calm"]
+        // Спокойная камера на виде района — без кольца и полупрозрачная
+        // (25.D, аудит 21.10): с кольцом 1,8 она весила, как камера на пути.
+        // К шву она дорастает до растра-точки с её кантом (CameraMarkerZoom.dot):
+        // раньше круг ⌀12,7 сменялся точкой 11 pt — «щелчок» при приближении.
         out.append([
             "id": "camera-dot", "type": "circle", "source": "cameras",
             "maxzoom": cameraIconMinZoom,
-            "paint": ["circle-radius": ["interpolate", ["linear"], ["zoom"],
-                                        12, ["case", calm, 3, 4],
-                                        15, ["case", calm, 7, 10],
-                                        17, ["case", calm, 9, 13]],
+            "paint": ["circle-radius": CameraMarkerZoom.dotRadius(),
                       // Без цвета у точки — графит спокойной камеры, не красный:
                       // красный значит «тревога» (90, вариант C).
                       "circle-color": ["coalesce", ["get", "color"], CameraMarkerLook.neutralDay],
-                      // Спокойная камера на виде района — без белого кольца и
-                      // полупрозрачная (25.D, аудит 21.10): с кольцом 1,8 она
-                      // весила, как камера на пути. Не скрыта — правило
-                      // «камера не исчезает»; на пути и тревога — как были.
-                      "circle-opacity": ["case", ["get", "unconfirmed"], 0.55, calm, 0.6, 1],
-                      "circle-stroke-width": ["case", ["get", "alert"], 3, calm, 0, 1.8],
-                      "circle-stroke-color": "#FFFFFF"],
+                      "circle-opacity": CameraMarkerZoom.dotOpacity(),
+                      "circle-stroke-width": CameraMarkerZoom.dotStroke(),
+                      "circle-stroke-color": CameraMarkerZoom.dotStrokeColor],
         ])
         // Камера рисуется ВСЕГДА. Раньше значок участвовал в раскладке
         // подписей (icon-allow-overlap=false): подпись улицы или заведения,
@@ -719,10 +712,16 @@ nonisolated enum EngineMapStyle {
         // (icon-ignore-placement=false) — светофоры, подписи и заведения его
         // обходят, а не ложатся поверх («задевает иконки камеры», владелец).
         // Сама камера по-прежнему рисуется всегда (icon-allow-overlap).
+        // Вблизи (CameraMarkerZoom): с phoneCalmGlyphMinZoom спокойная и своя
+        // камера — диск с глифом (свойство near), с cameraGrowFromZoom все
+        // значки растут одним множителем. Машина ставит свой порог диска
+        // (EngineCarScale) — правило то же.
+        let glyphFrom = CameraMarkerZoom.glyphMinZoom(markers: 1)
         out.append([
             "id": "camera-icons", "type": "symbol", "source": "cameras",
             "minzoom": cameraIconMinZoom,
-            "layout": ["icon-image": ["get", "icon"],
+            "layout": ["icon-image": CameraMarkerZoom.iconImage(glyphFrom: glyphFrom),
+                       "icon-size": CameraMarkerZoom.iconSize(glyphFrom: glyphFrom),
                        "icon-allow-overlap": true, "icon-ignore-placement": false,
                        // Булавка — остриём на точке камеры (CameraMarkerLook.anchor).
                        "icon-anchor": ["coalesce", ["get", "anchor"], "center"],
@@ -742,9 +741,10 @@ nonisolated enum EngineMapStyle {
         // картинок, — и вне раскладки: пометка ничего не вытесняет.
         out.append([
             "id": "camera-badges", "type": "symbol", "source": "cameras",
-            "minzoom": 14.5,
+            "minzoom": cameraIconMinZoom,
             "filter": ["!=", ["coalesce", ["get", "badge"], ""], ""],
             "layout": ["icon-image": ["get", "badge"],
+                       "icon-size": CameraMarkerZoom.badgeSize,
                        "icon-allow-overlap": true, "icon-ignore-placement": true,
                        // Правый верх головы булавки или фигуры (CameraMarkerLook.badgeOffset).
                        "icon-offset": badgeOffset,

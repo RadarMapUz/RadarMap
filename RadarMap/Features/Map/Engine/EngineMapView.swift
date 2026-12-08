@@ -2475,13 +2475,12 @@ struct EngineMapView: UIViewRepresentable {
                     "fresh": camera.mobileFresh.map(TripodFreshness.mapLabel)
                         ?? (new.contains(camera.id) ? String(localized: "новая") : ""),
                     "unconfirmed": ghost]
-            // Машина: вблизи спокойная — диск с глифом (EngineCarScale), кант обзорной точки — по теме.
-            if markers < 1 {
-                out["rim"] = CameraMarkerLook.hex(daylight ? 0xFFFFFF : CameraMarkerLook.calmNightInkRGB)
-                if let near = CameraMarkerLook.nearIcon(glyph: glyph, tier: tier, daylight: daylight, own: isFamiliar) {
-                    out["near"] = near
-                    out["nearScale"] = CameraMarkerLook.nearIconScale(markers: markers)
-                }
+            // Вблизи спокойная — диск с глифом (CameraMarkerZoom: телефон и машина),
+            // кант обзорной точки — по теме, как у растра.
+            out["rim"] = CameraMarkerLook.hex(daylight ? 0xFFFFFF : CameraMarkerLook.calmNightInkRGB)
+            if let near = CameraMarkerLook.nearIcon(glyph: glyph, tier: tier, daylight: daylight, own: isFamiliar) {
+                out["near"] = near
+                out["nearScale"] = CameraMarkerLook.nearIconScale(markers: markers)
             }
             return out
         }

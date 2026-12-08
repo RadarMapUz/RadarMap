@@ -31,7 +31,7 @@ struct TripSpeedCluster: View {
                     .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
-                    .foregroundStyle(over ? Color.white : Theme.textPrimary)
+                    .foregroundStyle(over ? Theme.onAccentFill : Theme.textPrimary)
                     .liveNumber()
                 HStack(spacing: 2) {
                     Text("км/ч")
@@ -44,7 +44,7 @@ struct TripSpeedCluster: View {
                 }
                 .font(.dense(12, .medium))
                 .minimumScaleFactor(0.7)
-                .foregroundStyle(over ? Color.white.opacity(0.85) : Theme.textSecondary)
+                .foregroundStyle(over ? Theme.onAccentFillSecondary : Theme.textSecondary)
             }
             .padding(6)
             .frame(width: 62, height: 62)

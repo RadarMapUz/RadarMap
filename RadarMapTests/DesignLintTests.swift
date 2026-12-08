@@ -3,8 +3,8 @@
 //  RadarMapTests
 //
 //  Сторож единого дизайна (план 08.12, п. 1.13): читает исходники из
-//  `cleanPaths` и ловит то, что уводит экран мимо шкалы и токенов. Каждый
-//  этап добавляет в `cleanPaths` свои папки. Строка с `// lint:allow <причина>`
+//  `cleanPaths` и ловит то, что уводит экран мимо шкалы и токенов. Файлы вне
+//  проверки — в `exclusions` с причиной. Строка с `// lint:allow <причина>`
 //  и файл с `// lint:allow-file <причина>` не проверяются; комментарии тоже.
 //
 
@@ -15,26 +15,19 @@ final class DesignLintTests: XCTestCase {
 
     /// Пути от корня проекта: папка или файл.
     private let cleanPaths = [
+        "RadarMap/Features/",
+        "RadarMap/CarPlay/",
         "RadarMap/DesignSystem/",
-        "RadarMap/Features/Search/",
-        "RadarMap/Features/Fines/",
-        "RadarMap/Features/Map/CameraDetailSheet.swift",
-        "RadarMap/Features/Map/NearbyCamerasSheet.swift",
-        "RadarMap/Features/Map/AlongRouteSheet.swift",
-        "RadarMap/Features/Map/LongTripSheet.swift",
-        "RadarMap/Features/Map/LongTripMapSection.swift",
-        "RadarMap/Features/Map/TripodPlaceSheet.swift",
-        "RadarMap/Features/Map/WhatsNewSheet.swift",
-        "RadarMap/Features/Map/TrafficLegendViews.swift",
-        "RadarMap/Features/Trip/SpeedProfileChart.swift",
-        "RadarMap/Features/Settings/",
-        "RadarMap/Features/Onboarding/",
-        "RadarMap/Features/Trip/CommuteChartCard.swift",
-        "RadarMap/Features/Trip/TripEndCard.swift",
-        "RadarMap/Features/Trip/TripDetailSheet.swift",
-        "RadarMap/Features/Trip/PassMapSheet.swift",
-        "RadarMap/Features/Trip/TripStopsSection.swift",
-        "RadarMap/Features/Trip/CommuteDetailSheet.swift",
+    ]
+
+    /// Что внутри `cleanPaths` не проверяется: часть пути и причина.
+    private let exclusions: [(match: String, reason: String)] = [
+        ("/Engine/", "стиль и слои движка карты: рисунок, не интерфейс"),
+        ("ApproachAlertView.swift", "экран тревоги закреплён тёмным, белые прозрачности на графите законны"),
+        ("Debug", "отладочные экраны и ключи запуска, в релиз не попадают"),
+        ("Demo", "демо-данные для снимков, в релиз не попадают"),
+        ("ShareCard", "картинки для шеринга рисуются своим кеглем и палитрой"),
+        ("TripMapSnapshot.swift", "снимок карты — рисунок"),
     ]
 
     private let scale: Set<Int> = [12, 15, 19, 24, 30, 38, 46]
@@ -83,7 +76,9 @@ final class DesignLintTests: XCTestCase {
                     .compactMap { $0 as? URL }
                     .filter { $0.pathExtension == "swift" } ?? []
                 for file in files {
-                    result.append((String(file.path.dropFirst(root.path.count + 1)), file))
+                    let relative = String(file.path.dropFirst(root.path.count + 1))
+                    if exclusions.contains(where: { relative.contains($0.match) }) { continue }
+                    result.append((relative, file))
                 }
             } else {
                 result.append((path, url))

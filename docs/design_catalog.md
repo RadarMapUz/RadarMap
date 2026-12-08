@@ -117,3 +117,39 @@
   `liftedBackground(Theme.surface)` + `strokeBorder(Theme.edgePanel, 1)`. `SolidPanel` — то же
   для прямоугольника.
 - Переключатель 2–3 режимов — системный `Picker(.segmented)`.
+
+## Единые правила 1.1–1.13
+
+Полный текст и причины — в `docs/plan_design_unify_2026-12-08.md`, раздел 1.
+
+1. **1.1 Цвет — по смыслу.** `accent` — нажимаемое и «своё», `action` — одна главная кнопка,
+   `danger` — камера, штраф, ошибка, `warning` — внимание и деньги, `success` — норма. Форму
+   красят `*Mark`, текст — обычные токены. Белое на заливке — `Theme.onAccentFill`; сырые
+   `Color.white/.black`, `.foregroundStyle(.white/.black/.secondary/.primary)` вне `DesignSystem/`
+   запрещены (исключение — `// lint:allow <причина>`).
+2. **1.2 Шрифт — семь ступеней** 12 / 15 / 19 / 24 / 30 / 38 / 46. Над живой картой — `.dense`,
+   в листах — `.rounded`. `.system(size:)` и системные текстовые стили вне `DesignSystem/`
+   запрещены; рисунок от размера фигуры — `roundedFree` / `numeralFree`.
+3. **1.3 Отступы и радиусы.** Шаг 2 pt; поля 16; строка 16×12. Радиусы — токены `Theme.corner*`
+   (`Panel` 24, `Medium` 16, `Small` 12, `Control` 14, `Tiny` 6, чипы — `Capsule()`).
+4. **1.4 Значок.** Только SF Symbols через `Icon`; плашка `IconBadge` 30 (в герое 44); цвет глифа
+   `textSecondary`, цветной — только по смыслу `Theme.Icon`. Эмодзи в тексте нет.
+5. **1.5 Строка** — `ListRow`: 16×12, значок → текст 12, значение справа 15, шеврон только у перехода.
+6. **1.6 Карточка и заголовки.** `statCard()`, группа — `GroupTitle` / `FormHeader`, внутри
+   карточки — `CardHeader`. Настройки — `Form` + `settingsPage()`.
+7. **1.7 Кнопки.** Отклик — только `PressableStyle(роль)`. `PrimaryButton`, `SecondaryButton`,
+   `QuietButton`, `PillButton`, `CloseButton`. Кнопка в строке `List` рядом с другой —
+   `.borderless // lint:allow строка List`.
+8. **1.8 Чипы, теги, панели над картой.** `ChoiceChip`, `StatusTag`, `MapChip`, подложка —
+   `.mapSurface(shape)`; переключатель 2–3 режимов — `Picker(.segmented)`.
+9. **1.9 Пустое состояние** — `EmptyState` (значок 44, заголовок 15 semibold, не больше двух строк).
+10. **1.10 Листы.** `NavigationStack`, заголовок `.inline`, «Готово», фон `Theme.background`,
+    короткая справка — `MapShortSheet`.
+11. **1.11 Тексты.** Сноска — одно предложение; подробности — в `SettingsExplainer`; пустое
+    состояние — до двух строк; сказанное на экране в сноске не повторяем.
+12. **1.12 Графики** — только `ChartStyle` (`ChartLegend`, `ChartCallout`, `MeterBar`); образец —
+    `ItogiBarsChart`.
+13. **1.13 Сторож.** `DesignLintTests` читает `Features/`, `CarPlay/`, `DesignSystem/` целиком;
+    исключения (`Engine/`, `ApproachAlertView`, `*Debug*`, `*Demo*`, картинки шеринга,
+    `TripMapSnapshot`) перечислены в тесте с причиной. Правила R1–R6; строка с
+    `// lint:allow <причина>` не проверяется.

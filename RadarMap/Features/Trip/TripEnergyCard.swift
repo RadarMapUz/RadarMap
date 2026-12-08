@@ -51,12 +51,12 @@ struct TripEnergyCard: View {
                 IconBadge(symbol: model.usesBattery ? Icon.charge : Icon.fuel, tint: Theme.textSecondary, size: 30)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(headline)
-                        .font(.numeral(20, .bold).monospacedDigit())
+                        .font(.numeral(19, .bold).monospacedDigit())
                         .foregroundStyle(Theme.textPrimary)
                         .fixedSize(horizontal: false, vertical: true)
                     ForEach(fuels, id: \.self) { fuel in
                         Text(EnergyText.part(fuel, of: use))
-                            .font(.rounded(13))
+                            .font(.rounded(12))
                             .foregroundStyle(Theme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -67,7 +67,7 @@ struct TripEnergyCard: View {
                     }
                     if use.beyondRangeTrips > 0 {
                         Label("Длиннее реального запаса — нужна зарядка в пути.", systemImage: "bolt.car.fill")
-                            .font(.rounded(13, .semibold))
+                            .font(.rounded(12, .semibold))
                             .foregroundStyle(Theme.warning)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -87,17 +87,17 @@ struct TripEnergyCard: View {
                             .rotationEffect(.degrees(expanded ? 180 : 0))
                             .accessibilityHidden(true)
                     }
-                    .font(.rounded(14, .semibold))
+                    .font(.rounded(15, .semibold))
                     .foregroundStyle(Theme.accent)
                     .tapTarget()
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressableStyle(.row))
                 .accessibilityValue(expanded ? Text("раскрыто") : Text("свёрнуто"))
                 if expanded {
                     VStack(alignment: .leading, spacing: 6) {
                         ForEach(Array((formula + notes).enumerated()), id: \.offset) { _, line in
                             Text(line)
-                                .font(.rounded(13))
+                                .font(.rounded(12))
                                 .foregroundStyle(Theme.textSecondary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }

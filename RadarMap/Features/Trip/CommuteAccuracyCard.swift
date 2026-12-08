@@ -18,7 +18,7 @@ struct CommuteAccuracyCard: View {
             HStack(spacing: 10) {
                 IconBadge(symbol: "scope", tint: Theme.textSecondary, size: 30)
                 Text("Точность прогноза")
-                    .font(.rounded(14, .bold))
+                    .font(.rounded(15, .bold))
                     .foregroundStyle(Theme.textPrimary)
             }
             Text(Self.mainLine(stats))
@@ -27,13 +27,13 @@ struct CommuteAccuracyCard: View {
                 .fixedSize(horizontal: false, vertical: true)
             if let bias = Self.biasLine(stats) {
                 Text(bias)
-                    .font(.rounded(13))
+                    .font(.rounded(12))
                     .foregroundStyle(stats.biasMinutes > 0 ? Theme.warning : Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Text(String(format: String(localized: "По последним %lld поездкам. Прогноз понемногу подстраивается под свою ошибку."),
                         stats.trips))
-                .font(.rounded(11))
+                .font(.rounded(12))
                 .foregroundStyle(Theme.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
         }

@@ -108,16 +108,6 @@ enum ItogiPreviewData {
         return ItogiScreen.build(days: TripDayBook.rebuilt(from: history), history: history,
                                  period: .week, anchor: now, now: now)
     }
-
-    /// Одна короткая поездка — «пока мало».
-    static var fewScreen: ItogiScreen {
-        let start = now.addingTimeInterval(-3_600)
-        let one = [TripRecord(id: start.timeIntervalSince1970, startedAt: start,
-                              endedAt: start.addingTimeInterval(1_200), distanceMeters: 9_400,
-                              maxSpeedKmh: 62, passed: [], score: 100)]
-        return ItogiScreen.build(days: TripDayBook.rebuilt(from: one), history: one,
-                                 period: .week, anchor: now, now: now)
-    }
 }
 
 /// Превью-обёртка: SE (375), язык и тема — как у остальных превью проекта.

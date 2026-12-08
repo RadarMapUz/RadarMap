@@ -99,7 +99,7 @@ struct SharePreviewSheet: View {
                     withMotion(Motion.quick) { format = item }
                 } label: {
                     Label(item.title, systemImage: item.symbol)
-                        .font(.rounded(14, .semibold))
+                        .font(.rounded(15, .semibold))
                         // Выбранный формат — синяя заливка с белым: состояние,
                         // а не действие. Действие на экране одно — жёлтое
                         // «Поделиться» ниже; раньше обе плашки были одного

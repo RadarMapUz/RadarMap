@@ -160,7 +160,7 @@ extension TripStatsSheet {
                     // 11 pt подписи — это ~15 pt в высоту; мишень дотягиваем
                     // до 44 внутри label, иначе область касания не растёт.
                     Label("Все поездки", systemImage: "xmark.circle.fill")
-                        .font(.rounded(11, .semibold))
+                        .font(.rounded(12, .semibold))
                         .foregroundStyle(Theme.textSecondary)
                         .tapTarget()
                 }
@@ -171,9 +171,9 @@ extension TripStatsSheet {
                 } label: {
                     HStack(spacing: 4) {
                         Text("Подробнее")
-                            .font(.rounded(11, .semibold))
+                            .font(.rounded(12, .semibold))
                         Image(systemName: "chevron.right")
-                            .font(.rounded(9, .bold))
+                            .font(.rounded(12, .bold))
                     }
                     .foregroundStyle(Theme.accent)
                     .tapTarget()
@@ -223,9 +223,9 @@ extension TripStatsSheet {
         } label: {
             HStack(spacing: 4) {
                 Text("Открыть")
-                    .font(.rounded(11, .semibold))
+                    .font(.rounded(12, .semibold))
                 Image(systemName: "arrow.up.left.and.arrow.down.right")
-                    .font(.rounded(9, .bold))
+                    .font(.rounded(12, .bold))
             }
             .foregroundStyle(Theme.accent)
             .tapTarget()

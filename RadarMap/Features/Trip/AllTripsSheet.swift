@@ -43,10 +43,10 @@ struct AllTripsSheet: View {
                     if env.trip.history.isEmpty {
                         VStack(spacing: 8) {
                             Image(systemName: "car.side")
-                                .font(.rounded(34))
+                                .font(.rounded(38))
                                 .foregroundStyle(Theme.textTertiary)
                             Text("Поездок пока нет")
-                                .font(.rounded(17, .semibold))
+                                .font(.rounded(19, .semibold))
                                 .foregroundStyle(Theme.textPrimary)
                             Text("Первая появится здесь сразу после того, как вы доедете.")
                                 .font(.rounded(15))
@@ -145,7 +145,7 @@ struct AllTripsSheet: View {
     private var retentionNote: some View {
         Label(String(localized: "Поездки хранятся на телефоне без срока, треки — неделю: у старых поездок остаются итоги без карты."),
               systemImage: "internaldrive")
-            .font(.rounded(11))
+            .font(.rounded(12))
             .foregroundStyle(Theme.textTertiary)
             .fixedSize(horizontal: false, vertical: true)
     }

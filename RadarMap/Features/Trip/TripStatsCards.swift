@@ -38,7 +38,7 @@ struct AchievementBadge: View {
             // Две строки всегда: «Лимитда 50 камера» переносилось, соседи нет,
             // и нижняя граница ряда получалась рваной.
             Text(badge.title)
-                .font(.rounded(10, .medium))
+                .font(.rounded(12, .medium))
                 .foregroundStyle(badge.earned ? Theme.textPrimary : Theme.textTertiary)
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
@@ -99,7 +99,7 @@ struct StatStripCell: View {
             // 0,6, а не 0,8 (34): «10 из 31» в клетке SE резалось до «10 из…»
             // — обрезанное число хуже чуть меньшего кегля.
             Text(value)
-                .font(.numeral(21, .heavy).monospacedDigit())
+                .font(.numeral(19, .heavy).monospacedDigit())
                 .foregroundStyle(Theme.textPrimary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
@@ -107,7 +107,7 @@ struct StatStripCell: View {
             // переносится, «поездок» нет, и нижняя граница ряда получается
             // рваной — именно это и было видно на узбекском.
             Text(label)
-                .font(.rounded(10, .medium))
+                .font(.rounded(12, .medium))
                 .foregroundStyle(Theme.textSecondary)
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
@@ -163,15 +163,15 @@ struct RiskHoursCard: View {
     private func bar(count: Int, peak: Int, isPeak: Bool, hour: Int) -> some View {
         VStack(spacing: 6) {
             Text(count > 0 ? "\(count)" : " ")
-                .font(.rounded(10, .bold).monospacedDigit())
+                .font(.rounded(12, .bold).monospacedDigit())
                 .foregroundStyle(isPeak ? Theme.danger : Theme.textTertiary)
-            RoundedRectangle(cornerRadius: 5, style: .continuous)
+            RoundedRectangle(cornerRadius: 5, style: .continuous) // lint:allow полоса графика мельче 28 pt
                 .fill(isPeak ? Theme.danger : Theme.accent.opacity(0.35))
                 // Пустой блок оставляет тонкую риску: полоса читается как шкала
                 // суток, а не как случайный набор столбиков.
                 .frame(height: max(3, 52 * Double(count) / Double(peak)))
             Text(String(format: "%02d", hour))
-                .font(.rounded(10, .medium).monospacedDigit())
+                .font(.rounded(12, .medium).monospacedDigit())
                 .foregroundStyle(Theme.textTertiary)
         }
         .frame(maxWidth: .infinity)

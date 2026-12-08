@@ -356,7 +356,7 @@ private struct CarSpeedBadge: View {
                                 Circle().stroke(Theme.danger.opacity(0.22), lineWidth: 3).padding(-5.5)
                             }
                         } else {
-                            Circle().stroke(Color.black.opacity(0.22), lineWidth: 1.5).padding(-1)
+                            Circle().stroke(Color.black.opacity(0.22), lineWidth: 1.5).padding(-1) // lint:allow тёмная обводка рисунка точки
                         }
                     }
                     .offset(x: 16, y: -12)

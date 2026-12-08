@@ -189,7 +189,7 @@ extension TripStatsSheet {
                 if records.isEmpty {
                     Text(summary.isEmpty ? String(localized: "В этот день поездок не было")
                                          : String(localized: "Полные записи за этот день уже удалены — остались дневные итоги."))
-                        .font(.rounded(13))
+                        .font(.rounded(12))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                         .itogiPlainRow()
@@ -209,7 +209,7 @@ extension TripStatsSheet {
     /// «26 окт.–1 нояб.» — окно, за которое страница.
     var pageWindowLine: some View {
         Text(period.rangeTitle(containing: anchor))
-            .font(.rounded(13))
+            .font(.rounded(12))
             .foregroundStyle(Theme.textSecondary)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 4)
@@ -267,7 +267,7 @@ struct CameraNewsPage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Text("Появились с обновлением базы там, где вы ездили за два месяца")
-                    .font(.rounded(13))
+                    .font(.rounded(12))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 4)

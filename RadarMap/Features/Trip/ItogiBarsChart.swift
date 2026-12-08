@@ -95,7 +95,7 @@ struct ItogiBarsChart: View {
         switch state {
         case .future:
             if unit == .weekday {
-                RoundedRectangle(cornerRadius: 3, style: .continuous)
+                RoundedRectangle(cornerRadius: 3, style: .continuous) // lint:allow ячейка графика мельче 28 pt
                     .strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
                     .foregroundStyle(ChartStyle.future)
                     .frame(height: 6)
@@ -103,7 +103,7 @@ struct ItogiBarsChart: View {
                 Color.clear.frame(height: 3)
             }
         case .empty:
-            RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+            RoundedRectangle(cornerRadius: 1.5, style: .continuous) // lint:allow ячейка графика мельче 28 pt
                 .fill(ChartStyle.empty)
                 .frame(height: 3)
         case .data:

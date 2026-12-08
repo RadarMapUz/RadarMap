@@ -76,7 +76,7 @@ struct ReportButton: View {
                 VStack(spacing: 2) {
                     content
                 }
-                .foregroundStyle(refusedFlash ? Color.white : Theme.onAction)
+                .foregroundStyle(refusedFlash ? Theme.onAccentFill : Theme.onAction)
                 .padding(.horizontal, 3)
             }
         }
@@ -140,17 +140,6 @@ extension ReportKind {
         case .accident: return "ДТП"
         case .closure:  return "Перекрыто"
         case .roadwork: return "Ремонт"
-        }
-    }
-
-    /// «Тренога отмечена» — род у каждого типа свой (ReportWords.marked).
-    var markedKey: LocalizedStringKey {
-        switch self {
-        case .radar:    return "Радар отмечен"
-        case .tripod:   return "Тренога отмечена"
-        case .post:     return "Пост ДПС отмечен"
-        case .accident: return "ДТП отмечено"
-        case .closure, .roadwork: return "Отмечено"
         }
     }
 

@@ -66,7 +66,7 @@ struct ItogiRingsCalendar: View {
     private func monthView(_ month: ItogiCalendar.Month) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(month.start.formatted(.dateTime.month(.wide).year().locale(NumberFormat.locale)))
-                .font(.rounded(20, .bold))
+                .font(.rounded(19, .bold))
                 .foregroundStyle(Theme.textPrimary)
                 .padding(.horizontal, 6)
             LazyVGrid(columns: columns, spacing: 10) {

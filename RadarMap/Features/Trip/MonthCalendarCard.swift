@@ -96,7 +96,7 @@ struct MonthCalendarCard: View {
                     .frame(maxWidth: .infinity)
                     .frame(height: 34)
                     .background(state.fill,
-                                in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                in: RoundedRectangle(cornerRadius: Theme.cornerTiny, style: .continuous))
                     .overlay(alignment: .bottom) {
                         // День с превышением помечен ещё и точкой: цвет один
                         // при дальтонизме и на солнце в держателе неотличим,
@@ -112,7 +112,7 @@ struct MonthCalendarCard: View {
                         // Сегодня — кольцо акцента: точка отсчёта видна всегда,
                         // даже если сегодня ещё не ездили.
                         if calendar.isDateInToday(day) {
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            RoundedRectangle(cornerRadius: Theme.cornerTiny, style: .continuous)
                                 .stroke(Theme.accent, lineWidth: 1.5)
                         }
                     }

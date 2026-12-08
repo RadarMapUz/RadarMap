@@ -96,7 +96,7 @@ extension TripStatsSheet {
                     // как одна слипшаяся фраза.
                     VStack(alignment: .leading, spacing: 1) {
                         Text("Ближайшая цель")
-                            .font(.rounded(11, .medium))
+                            .font(.rounded(12, .medium))
                             .foregroundStyle(Theme.textTertiary)
                             .lineLimit(1)
                             .minimumScaleFactor(0.8)

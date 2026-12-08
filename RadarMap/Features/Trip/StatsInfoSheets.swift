@@ -63,12 +63,12 @@ struct FinesExplainer: View {
                                 .lineLimit(2)
                             Text(String(format: String(localized: "штрафуемых проездов: %lld"),
                                         source.times))
-                                .font(.rounded(11))
+                                .font(.rounded(12))
                                 .foregroundStyle(Theme.textTertiary)
                         }
                         Spacer(minLength: 8)
                         Text(Formatting.money(source.sum))
-                            .font(.rounded(14, .bold).monospacedDigit())
+                            .font(.rounded(15, .bold).monospacedDigit())
                             .foregroundStyle(Theme.danger)
                     }
                     .accessibilityElement(children: .combine)
@@ -95,7 +95,7 @@ struct FinesExplainer: View {
             fineRow(String(localized: "+21…40 км/ч"), brv: 5)
             fineRow(String(localized: "свыше +40 км/ч"), brv: 9)
             Text("Первые ~\(Int(FineSchedule.toleranceKmh)) км/ч сверх лимита камеры обычно не штрафуют. Суммы — первая фиксация, повторные нарушения заметно дороже.")
-                .font(.rounded(11))
+                .font(.rounded(12))
                 .foregroundStyle(Theme.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 4)
@@ -105,14 +105,14 @@ struct FinesExplainer: View {
     private func fineRow(_ range: String, brv: Double) -> some View {
         HStack {
             Text(range)
-                .font(.rounded(14, .semibold).monospacedDigit())
+                .font(.rounded(15, .semibold).monospacedDigit())
                 .foregroundStyle(Theme.textPrimary)
             Spacer()
             Text(brv == 1 ? String(localized: "1 БРВ") : String(format: String(localized: "%lld БРВ"), Int(brv)))
                 .font(.rounded(15, .medium))
                 .foregroundStyle(Theme.textTertiary)
             Text(Formatting.money(brv * FineSchedule.brv))
-                .font(.rounded(14, .bold).monospacedDigit())
+                .font(.rounded(15, .bold).monospacedDigit())
                 .foregroundStyle(Theme.danger)
                 .frame(width: 130, alignment: .trailing)
         }
@@ -125,7 +125,7 @@ struct FinesExplainer: View {
                 .foregroundStyle(Theme.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
             Text("Это оценка, а не выписанные штрафы: повторность нарушений и допуски конкретных камер нам неизвестны.")
-                .font(.rounded(11))
+                .font(.rounded(12))
                 .foregroundStyle(Theme.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -177,7 +177,7 @@ struct AchievementInfoSheet: View {
 
                 if badge.earned {
                     Label("Получено!", systemImage: "checkmark.seal.fill")
-                        .font(.rounded(14, .bold))
+                        .font(.rounded(15, .bold))
                         .foregroundStyle(Theme.success)
                         .padding(.top, 2)
                     // Делиться можно только взятой планкой: «осталось 170 км»
@@ -288,7 +288,7 @@ struct AlertRecallInfoSheet: View {
                 .foregroundStyle(Theme.textSecondary)
             Spacer(minLength: 8)
             Text(value)
-                .font(.rounded(17, .heavy).monospacedDigit())
+                .font(.rounded(19, .heavy).monospacedDigit())
                 .foregroundStyle(tint)
         }
         .accessibilityElement(children: .combine)
@@ -321,7 +321,7 @@ struct AlertRecallInfoSheet: View {
                 .foregroundStyle(Theme.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
             Text("Наружу уходят только эти суммы. Ни координат камер, ни времени проездов в отчёт не попадает.")
-                .font(.rounded(11))
+                .font(.rounded(12))
                 .foregroundStyle(Theme.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
         }

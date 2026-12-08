@@ -14,8 +14,15 @@ import Foundation
 /// плитке CarPlay и кнопке приборки.
 nonisolated enum PlaceName {
 
-    /// Запасное имя, когда адреса нет или он не успел прийти.
+    /// Запасное имя, когда адреса нет или он не успел прийти. Только для
+    /// показа: в сохранённом месте заглушка — пустое имя (`stored`), иначе
+    /// после смены языка «Точка на карте» перестала бы узнаваться.
     static var placeholder: String { String(localized: "Точка на карте") }
+
+    /// Имя для сохранения: пригодное — как есть, иначе пустая строка-заглушка.
+    static func stored(_ title: String?) -> String {
+        usable(title) ?? ""
+    }
 
     /// Первое пригодное имя по старшинству источников.
     static func choose(own: String?, geocoded: String?) -> String? {
@@ -32,14 +39,16 @@ nonisolated enum PlaceName {
         return parts.isEmpty ? nil : parts.joined(separator: ", ")
     }
 
-    /// Сохранённое имя для показа: старые координаты-имена — «Точка на карте».
+    /// Сохранённое имя для показа: пустое и старые координаты-имена —
+    /// «Точка на карте» на текущем языке.
     static func shown(_ title: String) -> String {
         usable(title) ?? placeholder
     }
 
-    /// Имя — заглушка, которую стоит дописать, когда придёт адрес.
+    /// Имя — заглушка, которую стоит дописать, когда придёт адрес: пустое,
+    /// координаты или «Точка на карте» на текущем языке (записи до 08.12).
     static func isPlaceholder(_ title: String) -> Bool {
-        title == placeholder || looksLikeCoordinates(title)
+        usable(title) == nil || title == placeholder
     }
 
     /// «41.31123, 69.27954» и подобное: две десятичные дроби через запятую.

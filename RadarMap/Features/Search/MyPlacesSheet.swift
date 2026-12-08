@@ -192,7 +192,9 @@ struct MyPlacesSheet: View {
     private func saveFavorite(_ place: SavedPlace) {
         var place = place
         let name = favoriteName.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !name.isEmpty { place.title = name }
+        // Пусто — адрес; адреса нет — заглушка пустым именем (PlaceName.stored).
+        place.title = name.isEmpty ? PlaceName.stored(PlaceName.isPlaceholder(place.title) ? nil : place.title)
+                                   : name
         env.settings.addFavorite(place)
         pendingFavorite = nil
     }

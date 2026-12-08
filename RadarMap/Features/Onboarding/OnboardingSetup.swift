@@ -207,7 +207,7 @@ private struct OnboardingVoicePreview: View {
 
     private var phrase: LocalizedStringKey {
         switch mode {
-        case .smart:  return "«Превышение. Камера, 300 метров»"
+        case .smart:  return "«Камера, 300 метров. Ваша скорость 72, лимит 60»"
         case .always: return "«Камера, 300 метров»"
         case .off:    return "Только панель и вибрация"
         }

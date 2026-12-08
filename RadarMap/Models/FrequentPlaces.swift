@@ -115,17 +115,17 @@ nonisolated enum FrequentPlaces {
         // Дом — сильнейший ночной кластер. Он же исключается из кандидатов на
         // работу: утренний отъезд из дома и утренний приезд на работу выглядят
         // одинаково, и без этого дом побеждал бы в обеих номинациях.
-        // «Это не мой дом»: отвергнутая догадка того же вида не возвращается,
-        // а кандидатом становится следующий кластер.
-        func isRejected(_ cluster: Cluster, as kind: Kind) -> Bool {
+        // «Это не мой дом»: отвергнутая точка не возвращается ни в какой
+        // роли — дом с вечерними выездами иначе всплыл бы «Работой», — а
+        // кандидатом становится следующий кластер.
+        func isRejected(_ cluster: Cluster) -> Bool {
             rejected.contains { place in
-                place.kind == kind
-                    && GeoMath.fastDistance(place.lat, place.lon, cluster.lat, cluster.lon)
-                        <= AppConfig.placeClusterMeters
+                GeoMath.fastDistance(place.lat, place.lon, cluster.lat, cluster.lon)
+                    <= AppConfig.placeClusterMeters
             }
         }
         let home = scored
-            .filter { !isRejected($0.cluster, as: .home) }
+            .filter { !isRejected($0.cluster) }
             .filter { $0.homeScore > 0 && $0.days >= minDays }
             .max { $0.homeScore < $1.homeScore }
         if let home {
@@ -134,7 +134,7 @@ nonisolated enum FrequentPlaces {
         }
         let work = scored
             .filter { $0.cluster.id != home?.cluster.id }
-            .filter { !isRejected($0.cluster, as: .work) }
+            .filter { !isRejected($0.cluster) }
             .filter { $0.workScore > 0 && $0.workDays >= minDays }
             .max { $0.workScore < $1.workScore }
         if let work {

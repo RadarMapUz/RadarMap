@@ -43,6 +43,15 @@ final class SearchPlacesTests: XCTestCase {
         XCTAssertNil(PlaceName.geocoded(name: nil, street: nil, house: " "))
     }
 
+    /// Заглушка хранится пустым именем — не зависит от языка; показ — на текущем.
+    func testPlaceholderIsStoredLanguageIndependent() {
+        XCTAssertEqual(PlaceName.stored(nil), "")
+        XCTAssertEqual(PlaceName.stored("41.31123, 69.27954"), "")
+        XCTAssertEqual(PlaceName.stored(" ул. Мукими, 7 "), "ул. Мукими, 7")
+        XCTAssertEqual(PlaceName.shown(""), PlaceName.placeholder)
+        XCTAssertTrue(PlaceName.isPlaceholder(""))
+    }
+
     func testPlaceholderIsRecognisedForLateFill() {
         XCTAssertTrue(PlaceName.isPlaceholder(PlaceName.placeholder))
         XCTAssertTrue(PlaceName.isPlaceholder("41.31123, 69.27954"))

@@ -7,6 +7,7 @@
 //  Значения ключей менять нельзя — под ними уже лежат данные пользователей.
 //
 
+import CoreFoundation
 import Foundation
 import os
 
@@ -56,6 +57,7 @@ enum Storage {
         case hintSilenceShown       // разовая подсказка «знакомые камеры не называю вслух» показана
         case hintCarOnlyShown       // разовая подсказка «поездка только в машине — Настройки» показана (26.2)
         case alwaysAccessAsked      // окно повышения до «Всегда» уже запрашивали (LocationAccessStep, 40D)
+        case alwaysPromptDeferred   // «Позже» на шаге «Всегда» в онбординге: само не просим, только с баннера карты
         case rejectedLearnedPlaces  // догадки Дом/Работа, которые отвергли «Это не мой дом» (FrequentPlaces)
         case offlineOfferAnswered   // на предложение «скачать карту области» ответили (любой ответ; до 09.11 — одно на жизнь)
         case offlineOfferRegions    // области, по которым на предложение уже ответили (id через запятую)
@@ -117,6 +119,16 @@ enum Storage {
     static func set(_ value: Date, for key: Key) { defaults.set(value, forKey: key.rawValue) }
     static func set(_ value: Data, for key: Key) { defaults.set(value, forKey: key.rawValue) }
     static func set(_ value: Double, for key: Key) { defaults.set(value, forKey: key.rawValue) }
+
+    /// Первый язык ТЕЛЕФОНА, а не приложения: выбор RU/UZ в приложении пишет
+    /// свой `AppleLanguages` в домен приложения, и `Locale.preferredLanguages`
+    /// отдаёт уже его. Окна iOS идут на языке системы — его и читаем из
+    /// глобального домена. nil — прочитать не удалось.
+    static func systemLanguage() -> String? {
+        let value = CFPreferencesCopyValue("AppleLanguages" as CFString, kCFPreferencesAnyApplication,
+                                           kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
+        return (value as? [String])?.first
+    }
 
     // MARK: - Codable
 

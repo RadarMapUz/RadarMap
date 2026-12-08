@@ -44,7 +44,9 @@ struct SearchCategoryList: View {
                     ForEach(results.prefix(AppConfig.searchCategoryLimit)) { venue in
                         row(venue)
                     }
-                    if model.canSearchFurther {
+                    // Только пока строк меньше лимита: иначе ответ Apple встал
+                    // бы за отрезанным хвостом.
+                    if model.canSearchFurther, model.categoryResults.count < AppConfig.searchCategoryLimit {
                         PlaceActionRow(symbol: "magnifyingglass", title: String(localized: "Искать дальше")) {
                             model.searchFurther()
                         }
@@ -87,9 +89,32 @@ struct SearchCategoryList: View {
             onShow(venue.point, venue.title)
         } trailing: {
             if let onAddStop {
-                PillButton(title: String(localized: "Заехать")) {
+                // Касание — заезд, цель остаётся; долгое нажатие — «Новая цель
+                // вместо текущей», как у стрелки в результатах поиска.
+                Menu {
+                    if let onRoute {
+                        Button {
+                            onRoute(venue.point, venue.title)
+                        } label: {
+                            Label("Новая цель вместо текущей", systemImage: "arrow.triangle.turn.up.right.circle")
+                        }
+                    }
+                } label: {
+                    Text("Заехать")
+                        .font(.rounded(15, .semibold))
+                        .foregroundStyle(Theme.accent)
+                        .lineLimit(1)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: Theme.controlSize)
+                        .background(Theme.quietFill, in: Capsule())
+                        .contentShape(Capsule())
+                } primaryAction: {
                     onAddStop(venue.point, venue.title)
                 }
+                .menuStyle(.button)
+                .buttonStyle(.borderless) // lint:allow строка List
+                .accessibilityLabel(Text("Заехать по пути"))
+                .accessibilityHint(Text("Долгое нажатие — новая цель вместо текущей"))
             } else if let onRoute {
                 RouteArrowButton { onRoute(venue.point, venue.title) }
             }

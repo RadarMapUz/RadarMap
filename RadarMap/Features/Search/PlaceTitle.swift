@@ -62,26 +62,26 @@ enum PlaceTitle {
     }
 
     /// Сохранить Дом или Работу. Известное имя — сразу; иначе ждём адрес до
-    /// секунды, потом «Точка на карте» и дописываем имя, когда оно придёт
-    /// (если место за это время не поменяли). Возвращает сохранённое.
+    /// секунды, потом заглушку (пустое имя, `PlaceName.stored`) и дописываем
+    /// имя, когда оно придёт. Место поменяли, пока ждали, — ничего не пишем и
+    /// возвращаем nil: чужой выбор не перетираем.
     @discardableResult
     static func assign(_ slot: PlaceSlot, point: CLLocationCoordinate2D, env: AppEnvironment,
-                       known: String? = nil) async -> SavedPlace {
+                       known: String? = nil) async -> SavedPlace? {
         if let known = PlaceName.choose(own: known, geocoded: nil) {
             let place = SavedPlace(title: known, lat: point.latitude, lon: point.longitude)
             env.settings.setPlace(place, for: slot)
             return place
         }
+        let before = env.settings.place(for: slot)
         let search = Task { await lookup(point, env: env) }
-        let title = await early(search) ?? PlaceName.placeholder
-        let place = SavedPlace(title: title, lat: point.latitude, lon: point.longitude)
+        let title = await early(search)
+        guard env.settings.place(for: slot) == before else { return nil }
+        let place = SavedPlace(title: PlaceName.stored(title), lat: point.latitude, lon: point.longitude)
         env.settings.setPlace(place, for: slot)
-        if PlaceName.isPlaceholder(title) {
+        if title == nil {
             Task {
-                guard let late = await search.value,
-                      let current = env.settings.place(for: slot),
-                      current.lat == point.latitude, current.lon == point.longitude,
-                      PlaceName.isPlaceholder(current.title) else { return }
+                guard let late = await search.value, env.settings.place(for: slot) == place else { return }
                 env.settings.setPlace(SavedPlace(title: late, lat: point.latitude, lon: point.longitude),
                                       for: slot)
             }
@@ -107,8 +107,9 @@ enum PlaceTitle {
             guard let point = env.location.currentCoordinate else { return }
             let previous = env.settings.place(for: slot)
             Task {
-                let place = await assign(slot, point: point, env: env)
-                saved?(previous, place)
+                if let place = await assign(slot, point: point, env: env) {
+                    saved?(previous, place)
+                }
             }
         }
     }

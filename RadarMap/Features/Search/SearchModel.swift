@@ -333,7 +333,12 @@ final class SearchModel {
             let fresh = found.filter { venue in
                 !known.contains { SearchRank.isSamePlace(($0.title, $0.point), (venue.title, venue.point)) }
             }
-            self.categoryResults = known + fresh
+            // Одним списком по расстоянию: Apple в хвосте за лимитом строк
+            // не был бы виден вовсе. «По пути» остаётся первым, в своём порядке.
+            let ahead = (known + fresh).filter { self.categoryAhead[$0.id] != nil }
+            let rest = (known + fresh).filter { self.categoryAhead[$0.id] == nil }
+                .sorted { (self.distance(to: $0.point) ?? 0) < (self.distance(to: $1.point) ?? 0) }
+            self.categoryResults = ahead + rest
             self.categoryFromApple = true
             self.categoryLoading = false
         }

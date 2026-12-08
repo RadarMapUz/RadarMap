@@ -8,7 +8,6 @@
 //  каждые 2,8 с, и второй кадр не успевали дочитать.
 //
 
-import CoreFoundation
 import SwiftUI
 
 struct OnboardingPermissionStep: View {
@@ -218,12 +217,11 @@ struct OnboardingPermissionStep: View {
             ?? (Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String) ?? "RadarMap"
     }
 
-    /// Первый язык системы, а не приложения: выбор RU/UZ в приложении пишет
-    /// свой `AppleLanguages`, а окна iOS идут на языке телефона.
+    /// Язык окон iOS — системы (Storage.systemLanguage). Не прочитался —
+    /// русский: у большинства телефонов в Узбекистане система на нём, а язык
+    /// приложения здесь заведомо не тот (узбекского интерфейса у iOS нет).
     static var systemLanguage: String {
-        let global = CFPreferencesCopyValue("AppleLanguages" as CFString, kCFPreferencesAnyApplication,
-                                            kCFPreferencesCurrentUser, kCFPreferencesAnyHost) as? [String]
-        return global?.first ?? Locale.preferredLanguages.first ?? "ru"
+        Storage.systemLanguage() ?? "ru"
     }
 
     /// Текст из Info.plist, который iOS покажет в окне.

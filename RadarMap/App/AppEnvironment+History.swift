@@ -35,6 +35,8 @@ extension AppEnvironment {
         trip.clearHistory()
         clearWorkShifts()
         Storage.remove(.mergeSuggestDismissedID)
+        // «Это не мой дом» — точки, посчитанные из тех же поездок.
+        Storage.remove(.rejectedLearnedPlaces)
         // Конец прошлой поездки и цели маршрутов — те же координаты из
         // истории (15.6). Сразу и в памяти: чип «Машина · 330 м» и строки
         // «Недавние» пропадают, не дожидаясь перезапуска.

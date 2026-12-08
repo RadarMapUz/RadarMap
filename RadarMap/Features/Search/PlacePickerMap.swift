@@ -158,6 +158,7 @@ struct PlacePickerMap: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Отмена") { dismiss() }
+                        .disabled(isSaving)
                 }
             }
         }
@@ -437,8 +438,9 @@ struct PlacePickerMap: View {
                 // Подпись не пришла — ждём её до секунды, потом «Точка на
                 // карте» и дописываем имя, когда придёт (PlaceTitle.assign).
                 let previous = env.settings.place(for: slot)
-                let saved = await PlaceTitle.assign(slot, point: point, env: env, known: known)
-                onSaved?(previous, saved)
+                if let saved = await PlaceTitle.assign(slot, point: point, env: env, known: known) {
+                    onSaved?(previous, saved)
+                }
             case .point(let onPick):
                 var title = known
                 if title == nil { title = await PlaceTitle.resolve(point, env: env) }

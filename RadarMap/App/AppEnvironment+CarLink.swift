@@ -74,7 +74,7 @@ extension AppEnvironment {
 
     /// Выученные Дом/Работа — в тишину тихого фона (на диск только на смене).
     func noteLearnedQuietZones() {
-        let zones = learnedPlaces.map(\.coordinate)
+        let zones = learnedProtectedPlaces.map(\.coordinate)
         let same = zones.count == location.learnedQuietZones.count
             && zip(zones, location.learnedQuietZones).allSatisfy {
                 $0.latitude == $1.latitude && $0.longitude == $1.longitude

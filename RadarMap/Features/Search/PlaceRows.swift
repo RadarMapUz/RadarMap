@@ -265,7 +265,7 @@ struct PlaceUndo: Identifiable {
 
     @MainActor
     static func deleted(_ slot: PlaceSlot, previous: SavedPlace, settings: AppSettings) -> PlaceUndo {
-        PlaceUndo(text: String(format: String(localized: "%@ удалён"), slot.name)) {
+        PlaceUndo(text: slot == .home ? String(localized: "Дом удалён") : String(localized: "Работа удалена")) {
             settings.setPlace(previous, for: slot)
         }
     }

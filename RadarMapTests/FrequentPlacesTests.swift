@@ -90,12 +90,22 @@ final class FrequentPlacesTests: XCTestCase {
         XCTAssertTrue(places.contains { $0.kind == .work })
     }
 
-    /// Отказ от догадки одного вида не трогает другой вид в той же точке.
-    func testRejectionIsPerKind() {
-        let rejected = FrequentPlaces.Place(kind: .work, lat: home.latitude, lon: home.longitude, days: 3)
-        let places = FrequentPlaces.learn(history: workWeek(days: weekdaysAgo), now: now,
-                                          calendar: utc, rejected: [rejected])
-        XCTAssertTrue(places.contains { $0.kind == .home })
+    /// Отвергнутый дом не всплывает «Работой»: у дома с вечерними выездами
+    /// и утренними возвращениями (ночная смена) есть и рабочий распорядок.
+    func testRejectedHomeDoesNotComeBackAsWork() {
+        var history: [TripRecord] = []
+        for daysAgo in weekdaysAgo {
+            history.append(trip(to: shop, daysAgo: daysAgo, hour: 21, from: home, startHour: 20))
+            history.append(trip(to: home, daysAgo: daysAgo, hour: 9, from: shop, startHour: 8))
+            history.append(trip(to: home, daysAgo: daysAgo, hour: 23, from: shop, startHour: 22))
+        }
+        let rejected = FrequentPlaces.Place(kind: .home, lat: home.latitude, lon: home.longitude, days: 3)
+        let places = FrequentPlaces.learn(history: history, now: now, calendar: utc, rejected: [rejected])
+        for place in places {
+            XCTAssertGreaterThan(GeoMath.fastDistance(place.lat, place.lon, home.latitude, home.longitude),
+                                 AppConfig.placeClusterMeters,
+                                 "отвергнутый дом вернулся как \(place.kind.rawValue)")
+        }
     }
 
     /// Частота сама по себе не делает место домом: магазин у дома посещается

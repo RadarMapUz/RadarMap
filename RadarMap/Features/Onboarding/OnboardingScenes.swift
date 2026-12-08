@@ -102,13 +102,18 @@ struct OnboardingRoadScene: View {
     private func voice(on: Bool, moving: Bool) -> some View {
         HStack(spacing: 8) {
             OnboardingVoiceBars(playing: on)
-            // Фраза режима по умолчанию: в сцене 72 при лимите 60 (B1).
-            Text("«Превышение. Камера, 300 метров»")
+            // Настоящая фраза у камеры при превышении (VoiceText.camera с
+            // хвостом скорости и лимита): в сцене 72 при лимите 60 (B1).
+            Text("«Камера, 300 метров. Ваша скорость 72, лимит 60»")
                 .font(.rounded(14, .semibold)) // lint:allow рисунок
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
                 .foregroundStyle(Theme.textPrimary)
         }
         .padding(.horizontal, 14).padding(.vertical, 8)
-        .liftedBackground(Theme.surface, in: Capsule())
+        // Фраза в две строки — скруглённая плашка, а не капсула.
+        .liftedBackground(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
+        .padding(.horizontal, 16)
         .scaleEffect(on ? 1 : 0.85, anchor: .bottom)
         .opacity(on ? 1 : 0)
         .motionAnimation(moving ? .spring(response: 0.3, dampingFraction: 0.7) : nil, value: on)

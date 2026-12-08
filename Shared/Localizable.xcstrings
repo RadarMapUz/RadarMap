@@ -45108,6 +45108,70 @@
           }
         }
       }
+    },
+    "Дом удалён": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Дом удалён"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uy oʻchirildi"
+          }
+        }
+      }
+    },
+    "Работа удалена": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Работа удалена"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ish oʻchirildi"
+          }
+        }
+      }
+    },
+    "«Камера, 300 метров. Ваша скорость 72, лимит 60»": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Камера, 300 метров. Ваша скорость 72, лимит 60»"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Kamera, 300 metr. Tezligingiz 72, cheklov 60»"
+          }
+        }
+      }
+    },
+    "Долгое нажатие — новая цель вместо текущей": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Долгое нажатие — новая цель вместо текущей"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uzoq bosish — joriy manzil oʻrniga yangi manzil"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

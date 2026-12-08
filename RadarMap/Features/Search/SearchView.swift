@@ -48,6 +48,9 @@ struct SearchView: View {
     @State private var here: CLLocationCoordinate2D?
     @State private var hereTitle: String?
     @State private var undo: PlaceUndo?
+    /// Назначение идёт (ждём адрес до секунды): строки и «Отмена» заняты,
+    /// второе касание не запишет место дважды.
+    @State private var saving = false
 
     private enum MapPick: Identifiable {
         case slot(PlaceSlot)
@@ -81,6 +84,10 @@ struct SearchView: View {
                 }
                 resultsSection
             }
+            .disabled(saving)
+            .overlay {
+                if saving { ProgressView().controlSize(.large) }
+            }
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
             .background(Theme.background)
@@ -96,6 +103,7 @@ struct SearchView: View {
                         Button("Отмена") {
                             if initialAssign != nil || favoritePick { dismiss() } else { assigning = nil }
                         }
+                        .disabled(saving)
                     }
                 } else {
                     ToolbarItem(placement: .confirmationAction) {
@@ -232,14 +240,9 @@ struct SearchView: View {
     }
 
     private func pickHere() {
-        guard let point = here else { return }
+        guard let point = here, !saving else { return }
         if let slot = assigning {
-            let previous = env.settings.place(for: slot)
-            let known = hereTitle.flatMap { PlaceName.isPlaceholder($0) ? nil : $0 }
-            Task {
-                let saved = await PlaceTitle.assign(slot, point: point, env: env, known: known)
-                finishAssign(slot, previous: previous, saved: saved)
-            }
+            assign(slot, point: point, known: hereTitle.flatMap { PlaceName.isPlaceholder($0) ? nil : $0 })
         } else {
             Task {
                 var title = hereTitle
@@ -319,11 +322,7 @@ struct SearchView: View {
                            caption: String?) -> some View {
         PlaceRow(symbol: symbol, title: title, caption: caption?.isEmpty == true ? nil : caption) {
             if let slot = assigning {
-                let previous = env.settings.place(for: slot)
-                Task {
-                    let saved = await PlaceTitle.assign(slot, point: point, env: env, known: title)
-                    finishAssign(slot, previous: previous, saved: saved)
-                }
+                assign(slot, point: point, known: title)
             } else if favoritePick {
                 onSelect?(point, title)
                 dismiss()
@@ -388,6 +387,19 @@ struct SearchView: View {
     }
 
     // MARK: - Назначение места
+
+    /// Одно назначение за раз; место поменяли, пока ждали адрес, — молча
+    /// остаёмся в выборе (`PlaceTitle.assign` вернул nil).
+    private func assign(_ slot: PlaceSlot, point: CLLocationCoordinate2D, known: String?) {
+        guard !saving else { return }
+        saving = true
+        let previous = env.settings.place(for: slot)
+        Task {
+            let saved = await PlaceTitle.assign(slot, point: point, env: env, known: known)
+            saving = false
+            if let saved { finishAssign(slot, previous: previous, saved: saved) }
+        }
+    }
 
     /// Адрес назначен: из Настроек и «Моих мест» закрываемся (тост покажет
     /// хозяин экрана), из поиска — остаёмся, тост здесь.

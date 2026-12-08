@@ -86,8 +86,8 @@ struct OnboardingView: View {
         // него при следующем запуске.
         .environment(\.locale, Locale(identifier: env.settings.appLanguage.mapCode))
         .task {
-            // «Всегда» просим своим шагом, с подсказкой перед окном (B2b).
-            env.location.holdsAlwaysPrompt = true
+            // «Всегда» просим своим шагом (B2b): окно повышения держит
+            // LocationService.holdsAlwaysPrompt с самого запуска.
             await refreshPermissions()
             withMotion(.easeOut(duration: 0.45).delay(0.15)) { rowsShown = true }
         }
@@ -170,6 +170,9 @@ struct OnboardingView: View {
             skipped.insert(step)
             if step == .location { skipped.insert(.always) }
         }
+        // «Позже» про геопозицию — и про «Всегда»: само после «Открыть карту»
+        // окно не всплывёт, только с баннера на карте.
+        if step == .location || step == .always { env.location.deferAlwaysPrompt() }
         Task { await advanceIfDone() }
     }
 

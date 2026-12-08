@@ -9,7 +9,7 @@
 //  передвижного радара был один значок «Монета», а камера на пути краснела —
 //  маршрут по проспекту становился красной цепочкой. Теперь:
 //    * стационарные (камера, радар, интеллектуальная) — один облик:
-//      вне пути — точка 11 pt без глифа (в машине с z15 — диск с глифом), на
+//      вне пути — точка 11 pt без глифа (вблизи — диск с глифом, CameraMarkerZoom), на
 //      пути — булавка с глифом камеры (ночью светлая), тревога — красная с ореолом;
 //    * тренога и передвижной радар — янтарный ромб в полный размер всегда:
 //      точка возникла только что, и правила у неё другие (`isSudden`);
@@ -99,7 +99,9 @@ nonisolated enum CameraMarkerLook {
     }
 
     static let dotSide: Double = 11
-    /// Диск спокойной камеры с глифом в машине — по нижнему пределу глифа.
+    /// Кант точки и диска, pt (CameraMarkerArt).
+    static let discRimPoints: Double = 1.6
+    /// Диск спокойной камеры с глифом вблизи — по нижнему пределу глифа.
     static let calmGlyphSide: Double = AppConfig.carMarkerGlyphMinPoints
     static let pinSide: Double = 28
     static let pinAlertSide: Double = 36
@@ -138,9 +140,20 @@ nonisolated enum CameraMarkerLook {
     /// (CameraMarkerLookTests).
     static func iconScale(_ figure: Figure, tier: Tier, markers: Double) -> Double {
         guard markers < 1 else { return markers }
-        let side = side(figure, tier: tier)
-        let floor = figure == .pin && tier == .calm ? AppConfig.carMarkerDotMinPoints : AppConfig.carMarkerGlyphMinPoints
-        return min(1, max(markers, floor / side))
+        return min(1, max(markers, minSide(figure, tier: tier, markers: markers) / side(figure, tier: tier)))
+    }
+
+    /// Нижний предел стороны значка в машине, pt. Булавка на пути — ещё и на
+    /// carMarkerTierGapPoints крупнее диска спокойной камеры: на плитке оба
+    /// упирались в предел глифа и почти сливались (20,16 против 20).
+    static func minSide(_ figure: Figure, tier: Tier, markers: Double) -> Double {
+        switch (figure, tier) {
+        case (.pin, .calm): return AppConfig.carMarkerDotMinPoints
+        case (.pin, .path):
+            return max(AppConfig.carMarkerGlyphMinPoints,
+                       calmGlyphSide * nearIconScale(markers: markers) + AppConfig.carMarkerTierGapPoints)
+        default: return AppConfig.carMarkerGlyphMinPoints
+        }
     }
 
     /// Сторона значка на экране, pt.
@@ -294,8 +307,8 @@ nonisolated enum CameraMarkerLook {
         }
     }
 
-    /// Облик спокойной камеры вблизи в машине (с carCalmGlyphMinZoom): диск с
-    /// глифом вместо точки; nil — облик тот же, что `icon`.
+    /// Облик спокойной камеры вблизи (CameraMarkerZoom.glyphMinZoom — телефон и
+    /// машина): диск с глифом вместо точки; nil — облик тот же, что `icon`.
     static func nearIcon(glyph: CameraGlyph, tier: Tier, daylight: Bool, own: Bool = false) -> String? {
         guard figure(glyph) == .pin, tier == .calm else { return nil }
         return imageBase(glyph) + (own ? "-own-g" : "-calm-g") + (daylight ? "-d" : "-n")

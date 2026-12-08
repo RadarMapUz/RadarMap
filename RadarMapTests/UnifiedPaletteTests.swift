@@ -70,7 +70,10 @@ final class UnifiedPaletteTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(contrast(0xFFFFFF, fill), 4.5, "белый на \(name)")
             XCTAssertGreaterThanOrEqual(deltaE(fill, CameraGlyph.camera.fillRGB), 25, "\(name) ≈ камера")
         }
-        XCTAssertGreaterThanOrEqual(contrast(MapIconColors.signalDot, MapIconColors.graphite), 3, "огни светофора")
+        XCTAssertGreaterThanOrEqual(contrast(MapIconColors.signalStop, MapIconColors.signalBody), 3, "красный огонь")
+        XCTAssertGreaterThanOrEqual(contrast(MapIconColors.signalGo, MapIconColors.signalBody), 3, "зелёный огонь")
+        // Красный огонь светофора не читается красным камеры.
+        XCTAssertGreaterThanOrEqual(deltaE(MapIconColors.signalStop, CameraGlyph.camera.fillRGB), 25, "огонь ≈ камера")
         XCTAssertGreaterThanOrEqual(contrast(MapIconColors.ink, 0xFFFFFF), 4.5, "подпись на белой пилюле")
     }
 

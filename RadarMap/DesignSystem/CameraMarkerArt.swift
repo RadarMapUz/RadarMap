@@ -21,7 +21,7 @@ nonisolated enum CameraMarkerArt {
     static func rimWidth(_ look: Raster) -> CGFloat {
         if let points = look.rimPoints { return CGFloat(points) }
         switch look.shape {
-        case .dot, .disc: return 1.6
+        case .dot, .disc: return CGFloat(CameraMarkerLook.discRimPoints)
         case .pin:      return max(2, look.side * 0.08)
         case .diamond:  return max(1.6, look.side * 0.06)
         case .triangle: return max(2, look.side * 0.08)

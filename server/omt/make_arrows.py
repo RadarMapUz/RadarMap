@@ -93,19 +93,19 @@ def waffle(ratio):
 
 
 def traffic_light(ratio):
-    """Значок светофора — минималистично (владелец, 12.10): графитовая капсула
-    10×20 с белой кромкой и тремя светлыми точками, без цветных огней (фазу
-    тайл не знает, а красный спорил со значком камеры). Та же форма рисуется
-    в приложении (EngineMapView.trafficLightIcon) поверх спрайта выпуска."""
-    w, h = 10 * ratio, 20 * ratio
+    """Значок светофора (владелец, 09.12): графитовая капсула 14×26 с тонкой
+    светлой кромкой и двумя крупными огнями — красный сверху, зелёный снизу,
+    без свечения и градиентов. Та же форма и цвета рисуются в приложении
+    (EngineMapView.trafficLightIcon, MapIconColors.signal) поверх спрайта выпуска."""
+    w, h = 14 * ratio, 26 * ratio
     image = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     pen = ImageDraw.Draw(image)
-    pen.rounded_rectangle((0, 0, w - 1, h - 1), radius=int(4.25 * ratio), fill=(59, 64, 71, 255),
-                          outline=(255, 255, 255, 230), width=max(1, ratio))
-    r = 1.8 * ratio
-    for cy in (5.4, 10.1, 14.8):
+    pen.rounded_rectangle((0, 0, w - 1, h - 1), radius=int(7 * ratio), fill=(43, 50, 59, 255),
+                          outline=(255, 255, 255, 230), width=max(1, round(1.2 * ratio)))
+    r = 4 * ratio
+    for cy, colour in ((7.5, (255, 122, 112, 255)), (18.5, (76, 194, 122, 255))):
         cy *= ratio
-        pen.ellipse((w / 2 - r, cy - r, w / 2 + r, cy + r), fill=(217, 222, 230, 255))
+        pen.ellipse((w / 2 - r, cy - r, w / 2 + r, cy + r), fill=colour)
     return image
 
 

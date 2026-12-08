@@ -206,7 +206,7 @@ struct EngineCameraMarkersTests {
         }
     }
 
-    @Test("Машина: спокойная камера несёт облик вблизи и кант по теме, телефон — нет")
+    @Test("Спокойная камера несёт облик вблизи и кант по теме — в машине и на телефоне")
     @MainActor func carCalmNearIcon() {
         let camera = Camera(id: 1, region: "", city: "", location: "", lat: 41.31, lon: 69.28,
                             type: CameraType.stationaryCamera.sourceString, violations: [], needsReview: nil,
@@ -224,9 +224,20 @@ struct EngineCameraMarkersTests {
                                                                    daylight: daylight, limit: nil,
                                                                    markers: AppConfig.carPlayMarkerScale)
             #expect(path["near"] == nil)
-            let phone = EngineMapView.Coordinator.cameraAttributes(camera, alert: nil, path: [], familiar: [],
-                                                                    daylight: daylight, limit: nil)
-            #expect(phone["near"] == nil && phone["rim"] == nil)
+            // Телефон (шаг 1 плана 09.12): тот же диск с глифом вблизи, своим порогом.
+            for familiar in [Set<Int>(), [1]] {
+                let phone = EngineMapView.Coordinator.cameraAttributes(camera, alert: nil, path: [], familiar: familiar,
+                                                                        daylight: daylight, limit: nil)
+                let phoneNear = phone["near"] as? String ?? ""
+                #expect(registered.contains(phoneNear), "облика «\(phoneNear)» нет в стиле")
+                #expect(phoneNear == CameraMarkerLook.nearIcon(glyph: .camera, tier: .calm, daylight: daylight,
+                                                               own: !familiar.isEmpty))
+                #expect(phone["nearScale"] as? Double == 1)
+                #expect(phone["rim"] as? String == car["rim"] as? String)
+            }
+            let phonePath = EngineMapView.Coordinator.cameraAttributes(camera, alert: nil, path: [1], familiar: [],
+                                                                        daylight: daylight, limit: nil)
+            #expect(phonePath["near"] == nil, "булавка на пути — без диска")
         }
     }
 
@@ -333,11 +344,34 @@ struct EngineCameraMarkersTests {
             #expect(((anchor?[1] as? [Any])?.last as? String) == "anchor", "\(name): якорь не из точки")
             let halo = try #require(layers.first { $0["id"] as? String == "camera-halo-pin" }, "\(name): нет ореола булавки")
             let translate = try #require((halo["paint"] as? [String: Any])?["circle-translate"] as? [Any])
-            #expect(translate.first as? String == "step", "\(name): ореол не следует за точкой на обзоре")
-            #expect(translate[3] as? Double == EngineMapStyle.cameraIconMinZoom)
-            let head = ((translate[4] as? [Any])?[1] as? [Any])?.last as? Double
+            #expect(translate.first as? String == "interpolate", "\(name): ореол не следует за точкой на обзоре")
+            // Ниже шва — без сдвига (точка), со шва — к голове булавки.
+            let seam = try #require(translate.firstIndex { ($0 as? Double) == EngineMapStyle.cameraIconMinZoom })
+            let head = ((translate[seam + 1] as? [Any])?[1] as? [Any])?.last as? Double
             #expect(head == -CameraMarkerLook.pinHeadLift(side: CameraMarkerLook.pinAlertSide))
+            let overview = ((translate[seam - 1] as? [Any])?[1] as? [Any])?.last as? Double
+            #expect(overview == 0)
         }
+    }
+
+    @Test("Места новой карты: фотоаппарат и кинокамера спрайта не рисуются — у этих классов свои значки")
+    @MainActor func attractionIsNotACamera() throws {
+        let registered = Set((EnginePlaceIcons.all + EnginePlaceIcons.classGlyphs).map(\.name))
+        var checked = 0
+        for (name, layers) in try drivingStyles() {
+            for layer in layers where MapDetailLayers.placeRows.contains(layer["id"] as? String ?? "") {
+                let image = (layer["layout"] as? [String: Any])?["icon-image"]
+                #expect(image as? String != PoiClassIcons.spriteToken, "\(name): \(layer["id"] ?? "")")
+                guard let match = image as? [Any] else { continue }
+                for kind in PoiClassIcons.own.keys {
+                    let at = try #require(match.firstIndex { $0 as? String == kind }, "\(name): \(kind) не подменён")
+                    let own = match[at + 1] as? String ?? ""
+                    #expect(registered.contains(own), "\(name): значка «\(own)» нет в стиле")
+                }
+                checked += 1
+            }
+        }
+        #expect(checked > 0, "в стилях с «Местами» нет слоёв мест")
     }
 
     @Test("Слои камер не гасятся ни на горячем телефоне, ни на ходу")

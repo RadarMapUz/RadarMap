@@ -28,6 +28,26 @@ enum EnginePlaceIcons {
          (parking, icon(symbol: Venue.Kind.parking.symbol, fill: Theme.rgb(MapIconColors.accentFill)))]
     }
 
+    /// Сторона глифа места без плашки, pt — как у значков «_11» спрайта выпуска.
+    static let glyphSide: CGFloat = 17
+
+    /// Свои значки вместо значков спрайта по классу (PoiClassIcons): серый
+    /// глиф без плашки, как соседние места. Фотоаппарат и кинокамера Maki на
+    /// карте камер читались камерой: достопримечательность — звезда, кино — попкорн.
+    static var classGlyphs: [(name: String, image: UIImage)] {
+        [(PoiClassIcons.attraction, glyph(symbol: "star.fill")),
+         (PoiClassIcons.cinema, glyph(symbol: "popcorn.fill"))]
+    }
+
+    static func glyph(symbol: String) -> UIImage {
+        UIGraphicsImageRenderer(size: CGSize(width: glyphSide, height: glyphSide)).image { _ in
+            let configuration = UIImage.SymbolConfiguration(pointSize: 10, weight: .semibold)
+            guard let glyph = UIImage(systemName: symbol, withConfiguration: configuration)?
+                .withTintColor(Theme.rgb(MapIconColors.poiGlyph), renderingMode: .alwaysOriginal) else { return }
+            glyph.draw(at: CGPoint(x: (glyphSide - glyph.size.width) / 2, y: (glyphSide - glyph.size.height) / 2))
+        }
+    }
+
     /// Скруглённый квадрат цвета места с белой кромкой и белым символом: та
     /// же графитовая гамма, что у светофора, — красный и цвета типов на этой
     /// карте заняты камерами. Парковка — синяя, как дорожный знак.

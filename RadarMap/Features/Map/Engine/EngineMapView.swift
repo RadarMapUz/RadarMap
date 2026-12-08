@@ -805,21 +805,33 @@ struct EngineMapView: UIViewRepresentable {
             return UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { _ in }
         }
 
-        /// Значок светофора: капсула 10×20 pt, три точки; днём графит с белой
-        /// кромкой, ночью светлый корпус с графитовыми точками (MapIconColors.signal).
+        /// Значок светофора: графитовая капсула с тонкой светлой кромкой и двумя
+        /// крупными огнями — красный сверху, зелёный снизу (владелец, 09.12: три
+        /// мелкие точки 7×14 pt на z16 почти не читались). Без свечения и
+        /// градиентов; та же форма — в server/omt/make_arrows.py.
+        static let trafficLightSize = CGSize(width: 14, height: 26)
+        static let trafficLightRim: CGFloat = 1.2
+        /// Центры огней (pt от верхнего левого угла) и их диаметр.
+        static let trafficLightStopCenter = CGPoint(x: 7, y: 7.5)
+        static let trafficLightGoCenter = CGPoint(x: 7, y: 18.5)
+        static let trafficLightLamp: CGFloat = 8
+
         static func trafficLightIcon(daylight: Bool = true) -> UIImage {
             let look = MapIconColors.signal(daylight: daylight)
-            return UIGraphicsImageRenderer(size: CGSize(width: 10, height: 20)).image { _ in
-                let shell = UIBezierPath(roundedRect: CGRect(x: 0.75, y: 0.75, width: 8.5, height: 18.5),
-                                         cornerRadius: 4.25)
+            let size = trafficLightSize, inset = trafficLightRim / 2
+            return UIGraphicsImageRenderer(size: size).image { _ in
+                let shell = UIBezierPath(roundedRect: CGRect(x: inset, y: inset, width: size.width - 2 * inset,
+                                                             height: size.height - 2 * inset),
+                                         cornerRadius: size.width / 2 - inset)
                 Theme.rgb(look.body).setFill()
                 shell.fill()
                 Theme.rgb(look.rim).withAlphaComponent(0.9).setStroke()
-                shell.lineWidth = 1.2
+                shell.lineWidth = trafficLightRim
                 shell.stroke()
-                Theme.rgb(look.dot).setFill()
-                for y in [3.6, 8.3, 13.0] {
-                    UIBezierPath(ovalIn: CGRect(x: 3.2, y: y, width: 3.6, height: 3.6)).fill()
+                let r = trafficLightLamp / 2
+                for (center, colour) in [(trafficLightStopCenter, look.stop), (trafficLightGoCenter, look.go)] {
+                    Theme.rgb(colour).setFill()
+                    UIBezierPath(ovalIn: CGRect(x: center.x - r, y: center.y - r, width: 2 * r, height: 2 * r)).fill()
                 }
             }
         }
@@ -862,10 +874,8 @@ struct EngineMapView: UIViewRepresentable {
                 style.setImage(CameraIconArt.marker(.tripod, look: look),
                                forName: CameraMarkerLook.placeImageBase + look.suffix)
             }
-            // Светофор — минималистично (владелец, 12.10: «красиво, по-другому,
-            // задевает камеры»): маленькая графитовая капсула с тремя светлыми
-            // точками, без красно-жёлто-зелёных огней — фазу тайл всё равно не
-            // знает, а цветные огни спорили с красным значком камеры. Этим же
+            // Светофор — графитовая капсула с двумя крупными огнями (владелец,
+            // 09.12; trafficLightIcon). Этим же
             // значком рисует светофоры и новая карта: её слой получает своё имя
             // при сборке стиля (EngineModernStyle.ownTrafficLight) — спрайт
             // выпуска, пришедший позже, его не перебьёт. make_arrows.py рисует
@@ -939,7 +949,9 @@ struct EngineMapView: UIViewRepresentable {
                 style.setImage(Self.routeArrowIcon(rim: daylight ? RouteColors.casing.day : RouteColors.casing.night),
                                forName: EngineMapStyle.routeArrowImage(daylight: daylight))
             }
-            for place in EnginePlaceIcons.all { style.setImage(place.image, forName: place.name) }
+            for place in EnginePlaceIcons.all + EnginePlaceIcons.classGlyphs {
+                style.setImage(place.image, forName: place.name)
+            }
             // Шевроны пробок (33H): по уровню, теме и источнику — цвет от линии.
             let chevrons = [true, false].flatMap { daylight in
                 [false, true].flatMap { usual in
@@ -955,7 +967,7 @@ struct EngineMapView: UIViewRepresentable {
                          EngineModernStyle.trafficLightNightImage, EngineModernStyle.routeGuardImage, "radar-stop", "radar-flag",
                          "radar-pin", "radar-parked", "radar-closure", "radar-roadwork",
                          EngineMapStyle.routeArrowImage(daylight: true), EngineMapStyle.routeArrowImage(daylight: false)]
-                + EnginePlaceIcons.all.map(\.name)
+                + (EnginePlaceIcons.all + EnginePlaceIcons.classGlyphs).map(\.name)
                 + Self.cameraImageNames
             for name in names { Self.iconCache[name] = style.image(forName: name) }
         }
@@ -2482,13 +2494,12 @@ struct EngineMapView: UIViewRepresentable {
                     "fresh": camera.mobileFresh.map(TripodFreshness.mapLabel)
                         ?? (new.contains(camera.id) ? String(localized: "новая") : ""),
                     "unconfirmed": ghost]
-            // Машина: вблизи спокойная — диск с глифом (EngineCarScale), кант обзорной точки — по теме.
-            if markers < 1 {
-                out["rim"] = CameraMarkerLook.hex(daylight ? 0xFFFFFF : CameraMarkerLook.calmNightInkRGB)
-                if let near = CameraMarkerLook.nearIcon(glyph: glyph, tier: tier, daylight: daylight, own: isFamiliar) {
-                    out["near"] = near
-                    out["nearScale"] = CameraMarkerLook.nearIconScale(markers: markers)
-                }
+            // Вблизи спокойная — диск с глифом (CameraMarkerZoom: телефон и машина),
+            // кант обзорной точки — по теме, как у растра.
+            out["rim"] = CameraMarkerLook.hex(daylight ? 0xFFFFFF : CameraMarkerLook.calmNightInkRGB)
+            if let near = CameraMarkerLook.nearIcon(glyph: glyph, tier: tier, daylight: daylight, own: isFamiliar) {
+                out["near"] = near
+                out["nearScale"] = CameraMarkerLook.nearIconScale(markers: markers)
             }
             return out
         }

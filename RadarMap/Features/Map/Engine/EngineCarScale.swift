@@ -83,31 +83,27 @@ enum EngineCarScale {
     /// Подпись «400 м» — своим кеглем или скрыта (плитка: число в приборе).
     private static func applyMarkers(_ scale: CarMapStyle.Scale, in style: MLNStyle) {
         if scale.markers != 1 {
-            // Множитель облика — свойство точки `iconScale` (EngineMapView.cameraAttributes):
-            // пометка берёт множитель своего значка, её icon-offset движок
-            // домножает на icon-size, и она остаётся на голове.
-            let size = NSExpression(forKeyPath: "iconScale")
-            for id in ["camera-icons", "camera-badges"] {
-                (style.layer(withIdentifier: id) as? MLNSymbolStyleLayer)?.iconScale = size
-            }
-            if let dot = style.layer(withIdentifier: "camera-dot") as? MLNCircleStyleLayer {
-                dot.circleRadius = scaled(dot.circleRadius, by: scale.markers, floor: AppConfig.carMarkerDotRadiusMinPoints)
-                // Спокойная точка обзора — непрозрачная и с кантом по теме, не серое пятно (5.4).
-                let calm: [Any] = ["==", ["get", "tier"], "calm"]
-                dot.circleOpacity = NSExpression(mglJSONObject: ["case", ["get", "unconfirmed"], 0.55, 1])
-                dot.circleStrokeWidth = NSExpression(mglJSONObject: ["case", ["get", "alert"], 3, calm,
-                                                                     AppConfig.carCalmDotStrokePoints, 1.8])
-                dot.circleStrokeColor = NSExpression(mglJSONObject: ["case", calm,
-                                                                     ["coalesce", ["get", "rim"], "#FFFFFF"], "#FFFFFF"])
-            }
-            // С carCalmGlyphMinZoom спокойная камера — диск с глифом (свойства near, nearScale).
+            // Правило то же, что у телефона (CameraMarkerZoom), со своим порогом
+            // диска, без роста вблизи и с множителем облика — свойство точки `iconScale`
+            // (EngineMapView.cameraAttributes): пометка берёт множитель своего
+            // значка, её icon-offset движок домножает на icon-size, и она
+            // остаётся на голове.
+            let glyphFrom = CameraMarkerZoom.glyphMinZoom(markers: scale.markers)
+            let grows = CameraMarkerZoom.grows(markers: scale.markers)
             if let icons = style.layer(withIdentifier: "camera-icons") as? MLNSymbolStyleLayer {
-                let zoom = AppConfig.carCalmGlyphMinZoom
-                icons.iconImageName = NSExpression(mglJSONObject: ["step", ["zoom"], ["get", "icon"], zoom,
-                                                                   ["coalesce", ["get", "near"], ["get", "icon"]]])
-                icons.iconScale = NSExpression(mglJSONObject: ["step", ["zoom"], ["get", "iconScale"], zoom,
-                                                               ["coalesce", ["get", "nearScale"], ["get", "iconScale"]]])
+                icons.iconImageName = NSExpression(mglJSONObject: CameraMarkerZoom.iconImage(glyphFrom: glyphFrom))
+                icons.iconScale = NSExpression(mglJSONObject: CameraMarkerZoom.iconSize(glyphFrom: glyphFrom,
+                                                                                          grows: grows))
             }
+            (style.layer(withIdentifier: "camera-badges") as? MLNSymbolStyleLayer)?.iconScale =
+                NSExpression(mglJSONObject: CameraMarkerZoom.badgeSize(grows: grows))
+            // Спокойная точка обзора — непрозрачная и с кантом по теме, не серое пятно (5.4).
+            if let dot = style.layer(withIdentifier: "camera-dot") as? MLNCircleStyleLayer {
+                dot.circleRadius = NSExpression(mglJSONObject: CameraMarkerZoom.dotRadius(markers: scale.markers))
+                dot.circleOpacity = NSExpression(mglJSONObject: CameraMarkerZoom.dotOpacity(markers: scale.markers))
+                dot.circleStrokeWidth = NSExpression(mglJSONObject: CameraMarkerZoom.dotStroke(markers: scale.markers))
+            }
+            // Ореол — константой, как и значки здесь без роста.
             let round = CameraMarkerLook.halo(.diamond, markers: scale.markers)
             (style.layer(withIdentifier: "camera-halo") as? MLNCircleStyleLayer)?.circleRadius =
                 NSExpression(forConstantValue: round.radius)

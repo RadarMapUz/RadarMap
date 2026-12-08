@@ -132,6 +132,8 @@ nonisolated enum EngineModernStyle {
         layers = layers.map { Self.ownTrafficLight($0, daylight: daylight) }
         // АЗС и парковка — значками приложения (EnginePlaceIcons, план 4.7).
         layers = layers.map(Self.ownPlaceIcons)
+        // Фотоаппарат «attraction_11» спрайта путали с камерой — своя звезда.
+        layers = layers.map(PoiClassIcons.withOwnIcons)
 
         if seed != nil { layers = withSeed(layers, daylight: daylight) }
 
@@ -253,6 +255,10 @@ nonisolated enum EngineModernStyle {
               layout["icon-image"] as? String == "traffic-light" else { return layer }
         var own = layer
         layout["icon-image"] = daylight ? trafficLightImage : trafficLightNightImage
+        // Значок 14×26 pt на z16 и плавный рост к z18 (владелец, 09.12).
+        layout["icon-size"] = ["interpolate", ["linear"], ["zoom"],
+                               AppConfig.signalGrowFromZoom, 1.0,
+                               AppConfig.signalGrowToZoom, AppConfig.signalGrowScale]
         // Значок должен занимать место в collision index: иначе соседние
         // светофоры накладываются друг на друга на дальнем масштабе.
         layout["icon-allow-overlap"] = false

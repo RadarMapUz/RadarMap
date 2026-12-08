@@ -829,16 +829,24 @@ extension PaletteTests {
         XCTAssertNotEqual(pin.fill, 0x2B323B, "тёмная булавка на тёмной карте пропадала")
     }
 
-    /// Светофор ночью — светлый корпус (≥ 3:1 к ночной карте), огни на нём
-    /// ≥ 3:1; днём — прежний графит.
+    /// Светофор (владелец, 09.12): тёмная капсула с красным и зелёным огнём.
+    /// Огни ≥ 3:1 к корпусу в обе темы; днём корпус ≥ 3:1 к светлой карте,
+    /// ночью его отделяет светлая кромка (≥ 3:1 к любому ночному полотну).
     func testTrafficLightIsVisibleInBothThemes() {
         let night = MapIconColors.signal(daylight: false), day = MapIconColors.signal(daylight: true)
-        for (name, ground) in nightGrounds {
-            XCTAssertGreaterThanOrEqual(contrast(rgb(night.body), rgb(ground)), 3, "светофор на «\(name)»")
+        for look in [day, night] {
+            XCTAssertGreaterThanOrEqual(contrast(rgb(look.stop), rgb(look.body)), 3, "красный огонь")
+            XCTAssertGreaterThanOrEqual(contrast(rgb(look.go), rgb(look.body)), 3, "зелёный огонь")
+            XCTAssertGreaterThanOrEqual(deltaE(rgb(look.stop), rgb(look.go)), 25, "огни различимы")
         }
-        XCTAssertGreaterThanOrEqual(contrast(rgb(night.dot), rgb(night.body)), 3, "огни ночью")
-        XCTAssertEqual(day.body, MapIconColors.graphite)
-        XCTAssertGreaterThanOrEqual(contrast(rgb(day.dot), rgb(day.body)), 3, "огни днём")
+        for (name, ground) in nightGrounds {
+            XCTAssertGreaterThanOrEqual(max(contrast(rgb(night.body), rgb(ground)), contrast(rgb(night.rim), rgb(ground))),
+                                        3, "светофор на «\(name)»")
+        }
+        for (name, ground) in [("земля", 0xF2F3F5), ("дорога", 0xFFFFFF), ("асфальт", 0xD2D6DD),
+                               ("магистраль", 0xFFE2A8)] as [(String, UInt32)] {
+            XCTAssertGreaterThanOrEqual(contrast(rgb(day.body), rgb(ground)), 3, "светофор днём на «\(name)»")
+        }
         XCTAssertNotEqual(EngineModernStyle.trafficLightImage, EngineModernStyle.trafficLightNightImage)
     }
 }

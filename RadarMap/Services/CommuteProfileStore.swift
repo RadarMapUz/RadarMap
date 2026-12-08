@@ -343,11 +343,6 @@ final class CommuteProfileStore {
         saveAccuracy()
     }
 
-    /// «Прогноз ошибался в среднем на N мин» направления — с пяти поездок.
-    func accuracyStats(_ direction: Commute.Direction) -> CommuteAccuracy.Stats? {
-        CommuteAccuracy.shownStats(accuracy, direction: direction)
-    }
-
     private func saveAccuracy() {
         let accuracy = accuracy
         let started = generation

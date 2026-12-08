@@ -45172,6 +45172,70 @@
           }
         }
       }
+    },
+    "без предупреждения: %lld": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "без предупреждения: %lld"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ogohlantirishsiz: %lld"
+          }
+        }
+      }
+    },
+    "о каждой камере сказали заранее": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "о каждой камере сказали заранее"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "har bir kamera haqida oldindan aytildi"
+          }
+        }
+      }
+    },
+    "по поездкам с 19 октября": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "по поездкам с 19 октября"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "19-oktabrdan keyingi safarlar boʻyicha"
+          }
+        }
+      }
+    },
+    "линия сверху — максимум месяца, %@": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "линия сверху — максимум месяца, %@"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "yuqoridagi chiziq — oyning eng kattasi, %@"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

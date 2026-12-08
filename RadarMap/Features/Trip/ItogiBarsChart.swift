@@ -19,6 +19,8 @@ struct ItogiBarsChart: View {
     let bars: [DayBar]
     let unit: ItogiBarUnit
     @Binding var selected: Date?
+    /// Первый день с поездкой: столбики раньше — пусто, без «—».
+    var firstDay: Date? = nil
     var now = Date()
 
     /// Час под пальцем: у дня выбор не меняет итог, только показывает значение.
@@ -180,6 +182,7 @@ struct ItogiBarsChart: View {
         case .weekday, .day: future = bar.day > calendar.startOfDay(for: now)
         }
         if future { return .future }
+        if bar.km <= 0, let firstDay, bar.day < calendar.startOfDay(for: firstDay) { return .future }
         return bar.km > 0 ? .data : .empty
     }
 
@@ -235,19 +238,12 @@ struct ItogiBarsChart: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// Линия максимума месяца с подписью «78 км» справа.
+    /// Линия максимума месяца — без подписи в поле графика: в конце месяца
+    /// она наезжала на числа над столбиками. Величина — в легенде.
     private var peakLine: some View {
-        HStack(spacing: 6) {
-            Rectangle()
-                .fill(ChartStyle.grid)
-                .frame(height: 1)
-            Text(Formatting.distance(peak * 1000))
-                .font(ChartStyle.valueFont)
-                .foregroundStyle(Theme.textTertiary)
-                .fixedSize()
-        }
-        .frame(height: 14)
-        .offset(y: 7)
+        Rectangle()
+            .fill(ChartStyle.grid)
+            .frame(height: 1)
     }
 
     /// Легенда точек — только тех, что есть на графике; у месяца — ещё линия.
@@ -260,7 +256,8 @@ struct ItogiBarsChart: View {
                 over ? ChartLegendItem.dot(ChartStyle.over, unit == .day ? String(localized: "штрафуемое превышение")
                                                                         : String(localized: "штрафуемое превышение у камеры")) : nil,
                 edge ? ChartLegendItem.ring(ChartStyle.over, String(localized: "на грани: +2…5 км/ч, штрафа нет")) : nil,
-                peakShown ? ChartLegendItem.dash(String(localized: "линия сверху — максимум месяца"),
+                peakShown ? ChartLegendItem.dash(String(format: String(localized: "линия сверху — максимум месяца, %@"),
+                                                        Formatting.distance(peak * 1000)),
                                                  color: ChartStyle.grid) : nil,
             ].compactMap { $0 })
         }

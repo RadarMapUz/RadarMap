@@ -153,7 +153,7 @@ struct ItogiPreviewFrame<Content: View>: View {
                         comparison: "на 18 км больше обычной недели", jamSeconds: 7_800, onJams: {},
                         bars: screen.bars, unit: screen.barUnit,
                         selectedDay: $day,
-                        dayFacts: { TripStatsSheet.dayFacts($0, trips: screen.trips) }) {
+                        dayFacts: { TripStatsSheet.dayFacts($0, days: TripDayBook.rebuilt(from: ItogiPreviewData.records)) }) {
             EmptyView()
         }
     }

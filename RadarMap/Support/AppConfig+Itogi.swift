@@ -37,6 +37,13 @@ extension AppConfig {
     /// не вывод, а помеха.
     nonisolated static let jamMinPeriodSeconds: TimeInterval = 300
 
+    // MARK: - Предупреждения в «Итогах»
+
+    /// С этого дня проезд помнит, промолчало ли приложение
+    /// (`PassedCamera.silent`, 19.10.2026, Ташкент). У записей раньше флага
+    /// нет, и «предупредили» о них сказать нельзя.
+    nonisolated static let passSilentSince = Date(timeIntervalSince1970: 1_792_350_000)
+
     // MARK: - Превышения вне камер (OverLimit, 31E)
 
     /// «Заметно выше лимита» — на 10 км/ч и больше. Порог ниже — шум

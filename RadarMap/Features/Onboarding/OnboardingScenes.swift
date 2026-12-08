@@ -103,7 +103,7 @@ struct OnboardingRoadScene: View {
         HStack(spacing: 8) {
             OnboardingVoiceBars(playing: on)
             Text("«Камера, 300 метров»")
-                .font(.rounded(14, .semibold))
+                .font(.rounded(14, .semibold)) // lint:allow рисунок
                 .foregroundStyle(Theme.textPrimary)
         }
         .padding(.horizontal, 14).padding(.vertical, 8)
@@ -126,15 +126,15 @@ struct OnboardingRoadScene: View {
                 CameraIcon(kind: .stationaryCamera, side: 30)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(verbatim: Formatting.distance((meters / 10).rounded() * 10))
-                        .font(.numeral(20, .heavy).monospacedDigit())
+                        .font(.numeral(20, .heavy).monospacedDigit()) // lint:allow рисунок
                         .foregroundStyle(meters < 310 ? Theme.danger : Theme.textPrimary)
-                    Text("до камеры").font(.rounded(11)).foregroundStyle(Theme.textSecondary)
+                    Text("до камеры").font(.rounded(11)).foregroundStyle(Theme.textSecondary) // lint:allow рисунок
                 }
             }
             Spacer(minLength: 0)
             SpeedLimitSign(limit: 60, diameter: 30)
             Text(verbatim: "\(speed)")
-                .font(.numeral(20, .heavy).monospacedDigit())
+                .font(.numeral(20, .heavy).monospacedDigit()) // lint:allow рисунок
                 .foregroundStyle(speed > 60 ? Theme.danger : Theme.textPrimary)
         }
         .padding(.horizontal, 14)
@@ -163,7 +163,7 @@ private struct CameraMark: View {
             }
             if ghost {
                 Text("?")
-                    .font(.rounded(11, .heavy)).foregroundStyle(.white)
+                    .font(.rounded(11, .heavy)).foregroundStyle(.white) // lint:allow рисунок
                     .frame(width: 18, height: 18)
                     .background(Theme.Types.post, in: Circle())
                     .overlay(Circle().strokeBorder(.white, lineWidth: 1.5))

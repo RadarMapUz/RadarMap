@@ -69,6 +69,7 @@ final class TripMenuSlotsTests: XCTestCase {
         let pale = Slots.tiles(Slots.Situation())[5]
         XCTAssertEqual(pale.slot, .share)
         XCTAssertFalse(pale.enabled)
+        XCTAssertEqual(pale.hint, .needsRoute, "бледная — с причиной, а не молча")
 
         let home = Slots.tiles(Slots.Situation(offersGoingHome: true))[5]
         XCTAssertEqual(home.action, .goingHome)
@@ -81,6 +82,8 @@ final class TripMenuSlotsTests: XCTestCase {
         let noServer = Slots.tiles(Slots.Situation(hasRoute: true, canShareArrival: false))[5]
         XCTAssertEqual(noServer.action, .shareArrival)
         XCTAssertFalse(noServer.enabled)
+        XCTAssertEqual(noServer.hint, .unavailable)
+        XCTAssertNil(arrival.hint)
 
         let live = Slots.tiles(Slots.Situation(hasRoute: true, isSharingArrival: true))[5]
         XCTAssertEqual(live.action, .stopSharing)

@@ -41,13 +41,15 @@ struct TripMenuPanel: View {
                     .scrollBounceBehavior(.basedOnSize)
             }
         }
-        .frame(maxHeight: maxHeight)
         .padding(.top, 4)
         .padding(.bottom, 6)
         // Сплошная, как все панели над живой картой: стекло пересчитывало бы
         // размытие каждый кадр.
         .mapSurface(shape)
         .mapPopoverCard(activity: ActivityKey(tiles: tiles.count, choosing: shareChoice != nil), onClose: onClose)
+        // Предел снаружи подложки: панель облегает строки и стоит низом над
+        // нижними панелями (рамка внутри растягивала подложку до предела).
+        .frame(maxHeight: maxHeight, alignment: .bottom)
     }
 
     private var rows: some View {
@@ -56,6 +58,7 @@ struct TripMenuPanel: View {
                 if index > 0 {
                     Divider().overlay(Theme.stroke)
                         .padding(.leading, RowMetrics.dividerLeading)
+                        .padding(.trailing, RowMetrics.horizontal)
                 }
                 row(tile)
             }
@@ -87,11 +90,19 @@ struct TripMenuPanel: View {
                     .frame(width: RowMetrics.badge, height: RowMetrics.badge)
                     .background(Theme.quietFill, in: Circle())
                     .accessibilityHidden(true)
-                face.title
-                    .font(.dense(15, .semibold))
-                    .foregroundStyle(Theme.textPrimary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
+                VStack(alignment: .leading, spacing: 0) {
+                    face.title
+                        .font(.dense(15, .semibold))
+                        .foregroundStyle(Theme.textPrimary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                    if !tile.enabled, let hint = tile.hint {
+                        Self.hintText(hint)
+                            .font(.dense(12))
+                            .foregroundStyle(Theme.textSecondary)
+                            .lineLimit(1)
+                    }
+                }
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, RowMetrics.horizontal)
@@ -102,6 +113,7 @@ struct TripMenuPanel: View {
         .buttonStyle(PressableStyle(.row))
         .disabled(!tile.enabled)
         .accessibilityLabel(face.title)
+        .accessibilityHint(!tile.enabled ? (tile.hint.map(Self.hintText) ?? Text(verbatim: "")) : Text(verbatim: ""))
     }
 
     private func pick(_ action: TripMenuSlots.Action) {
@@ -112,6 +124,13 @@ struct TripMenuPanel: View {
             withMotion(Motion.standard) { shareChoice = nil }
         default:
             onPick(action)
+        }
+    }
+
+    static func hintText(_ hint: TripMenuSlots.Hint) -> Text {
+        switch hint {
+        case .needsRoute:  return Text("Нужен маршрут")
+        case .unavailable: return Text("Сейчас недоступно")
         }
     }
 

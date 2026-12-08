@@ -52540,6 +52540,38 @@
           }
         }
       }
+    },
+    "Нужен маршрут": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нужен маршрут"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Marshrut kerak"
+          }
+        }
+      }
+    },
+    "Сейчас недоступно": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сейчас недоступно"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hozir mavjud emas"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

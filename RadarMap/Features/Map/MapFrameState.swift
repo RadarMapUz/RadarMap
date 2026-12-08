@@ -28,6 +28,10 @@ final class MapFrameState {
     @ObservationIgnored private var viewHeight: CGFloat = 0
     @ObservationIgnored private var panelTop: CGFloat = 0
     @ObservationIgnored private var panelBottom: CGFloat = 0
+    /// Порог и склейка записей (MapInsetsGate): кромки меняются на каждом
+    /// переходе панели, а запись пересобирает карту.
+    @ObservationIgnored private var gate = MapInsetsGate()
+    @ObservationIgnored private var pendingWrite: Task<Void, Never>?
 
     /// Карта измерила себя.
     func setViewHeight(_ height: CGFloat) {
@@ -46,9 +50,21 @@ final class MapFrameState {
 
     private func apply() {
         let fresh = Self.insets(viewHeight: viewHeight, panelTop: panelTop, panelBottom: panelBottom)
-        // Пишем только на изменение: раскладка случается чаще, чем меняются
-        // высоты, а каждая запись будит карту.
-        if fresh != insets { insets = fresh }
+        let now = ProcessInfo.processInfo.systemUptime
+        // Сколько записей было бы без порога — «до» в той же сборке.
+        if fresh != gate.latest { Perf.event(Perf.Name.panelEdges) }
+        guard let due = gate.offer(fresh, now: now) else { return }
+        pendingWrite = Task { [weak self] in
+            await Task.pause(seconds: max(0, due - now))
+            guard !Task.isCancelled, let self else { return }
+            self.write(at: ProcessInfo.processInfo.systemUptime)
+        }
+    }
+
+    private func write(at now: TimeInterval) {
+        guard let value = gate.fire(now: now) else { return }
+        Perf.event(Perf.Name.panelInsets)
+        insets = value
     }
 
     /// Поля по замерам. Ноль снизу — «ещё не мерили», а не «панель во весь
@@ -75,5 +91,61 @@ final class MapFrameState {
         let height = Double(viewHeight)
         let bottom = panelBottom > 0 ? max(0, height - Double(panelBottom)) / height : 0
         return MapViewport.Insets(top: max(0, Double(panelTop)) / height, bottom: bottom)
+    }
+}
+
+/// Когда писать поля карты (этап 4 плана 09.12). У камеры подряд выезжают
+/// чип, прибор и карточка тревоги, каждая стопка мерит себя, и без порога
+/// поля переписывались на каждую кромку — а каждая запись пересобирает
+/// модель карты, зовёт `apply` движка и даёт камере новую цель ровно в
+/// момент голоса.
+///
+/// Правило: сдвиг меньше порога не пишется вовсе (сравнение с ЗАПИСАННЫМ, так
+/// что медленный дрейф всё равно дойдёт); заметная смена пишется через
+/// короткую склейку, чтобы пара кромок одного прохода раскладки легла
+/// вместе; дальше — не чаще раза за переход, последней кромкой. «Есть
+/// панель / нет» — всегда заметная смена.
+nonisolated struct MapInsetsGate: Equatable {
+    let threshold: Double
+    let coalesce: TimeInterval
+    let settle: TimeInterval
+
+    init(threshold: Double = AppConfig.mapInsetsThreshold,
+         coalesce: TimeInterval = AppConfig.mapInsetsCoalesceSeconds,
+         settle: TimeInterval = AppConfig.mapInsetsSettleSeconds) {
+        self.threshold = threshold
+        self.coalesce = coalesce
+        self.settle = settle
+    }
+
+    private(set) var published = MapViewport.Insets.none
+    private(set) var latest = MapViewport.Insets.none
+    /// Когда назначена запись; nil — не назначена.
+    private(set) var dueAt: TimeInterval?
+    private var lastWriteAt: TimeInterval = -.infinity
+
+    /// Стоит ли переписывать `old` на `new`.
+    static func differs(_ old: MapViewport.Insets, _ new: MapViewport.Insets, threshold: Double) -> Bool {
+        if (old.top > 0) != (new.top > 0) || (old.bottom > 0) != (new.bottom > 0) { return true }
+        return abs(old.top - new.top) > threshold || abs(old.bottom - new.bottom) > threshold
+    }
+
+    /// Новый замер. Возвращает время, на которое назначить запись, если её
+    /// надо назначить сейчас; nil — уже назначена или писать нечего.
+    mutating func offer(_ fresh: MapViewport.Insets, now: TimeInterval) -> TimeInterval? {
+        latest = fresh
+        guard dueAt == nil, Self.differs(published, fresh, threshold: threshold) else { return nil }
+        let due = max(now + coalesce, lastWriteAt + settle)
+        dueAt = due
+        return due
+    }
+
+    /// Срок записи настал: последний замер, если он всё ещё заметно другой.
+    mutating func fire(now: TimeInterval) -> MapViewport.Insets? {
+        dueAt = nil
+        guard Self.differs(published, latest, threshold: threshold) else { return nil }
+        published = latest
+        lastWriteAt = now
+        return latest
     }
 }

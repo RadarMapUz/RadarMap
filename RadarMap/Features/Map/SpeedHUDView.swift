@@ -29,6 +29,7 @@ struct SpeedHUDView: View {
     /// панели (PaletteTests). Пульс знака и виньетка по краям убраны: три
     /// красных сигнала одного факта читались тревогой сильнее камеры.
     var body: some View {
+        let _ = Perf.event(Perf.Name.speedHUD)
         let location = env.location
         let stale = location.isSignalStale
         let over = !stale && env.speedLimits.isOverspeeding

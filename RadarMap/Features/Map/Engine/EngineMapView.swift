@@ -1314,6 +1314,7 @@ struct EngineMapView: UIViewRepresentable {
         }
 
         func apply(_ model: EngineMapView, to view: MLNMapView) {
+            Perf.event(Perf.Name.engineApply)
             os_signpost(.begin, log: performanceLog, name: "Map apply")
             defer { os_signpost(.end, log: performanceLog, name: "Map apply") }
             current = model

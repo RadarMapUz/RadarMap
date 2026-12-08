@@ -33,6 +33,7 @@ struct NearestCameraReadout: View {
     }
 
     var body: some View {
+        let _ = Perf.event(Perf.Name.cameraChip)
         let location = env.location
         // Геолокацию ещё не спрашивали — «камер рядом нет» было бы неправдой.
         if location.isSignalStale || location.authorizationStatus == .notDetermined {

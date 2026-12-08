@@ -74,11 +74,19 @@ struct ApproachAlertView: View {
     var onTopCardEdge: (CGFloat?) -> Void = { _ in }
     let onDismiss: () -> Void
 
+    /// Включён ли VoiceOver: фраза для него собирается только тогда.
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+
     var body: some View {
+        let _ = Perf.event(Perf.Name.approachView)
+        // Расстояние форматируется один раз за тик: число, единица и фраза
+        // для VoiceOver берут его отсюда.
+        let parts = Self.parts(of: distance)
+        let spoken = voiceOver ? accessibilitySummary(parts) : title
         switch layout {
-        case .fullScreen: fullScreen
-        case .bottomCard: bottomCard
-        case .topCard:    topCard
+        case .fullScreen: fullScreen(parts, spoken: spoken)
+        case .bottomCard: bottomCard(parts, spoken: spoken)
+        case .topCard:    topCard(parts, spoken: spoken)
         }
     }
 
@@ -108,7 +116,6 @@ struct ApproachAlertView: View {
     private var limitIsAssumed: Bool { isSample ? false : env.speedLimits.isCurrentLimitAssumed }
     private var isOverspeeding: Bool { isSample ? false : env.speedLimits.isOverspeeding }
     private var speed: Int { Int(speedKmh.rounded()) }
-    private var distanceParts: (number: String, unit: String) { Self.parts(of: distance) }
 
     /// «240 м» / «1,2 км» общей функцией (Formatting.distance), разрезанное на
     /// число и единицу: число — главное на экране, единица мельче.
@@ -127,7 +134,7 @@ struct ApproachAlertView: View {
 
     // MARK: - Весь экран
 
-    private var fullScreen: some View {
+    private func fullScreen(_ distanceParts: (number: String, unit: String), spoken: String) -> some View {
         ZStack {
             Theme.alertSurface.ignoresSafeArea()
             VStack(spacing: 0) {
@@ -156,7 +163,7 @@ struct ApproachAlertView: View {
                 }
                 // VoiceOver: сведения — одна фраза; скрыть — только кнопкой.
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(accessibilitySummary)
+                .accessibilityLabel(spoken)
                 Spacer(minLength: 16)
                 if isSample {
                     closeSampleButton
@@ -235,9 +242,9 @@ struct ApproachAlertView: View {
 
     /// Верхняя карточка выбора маршрута: стоим у старта — скорость не нужна,
     /// знак лимита остаётся (как ехать от старта).
-    private var topCard: some View {
+    private func topCard(_ parts: (number: String, unit: String), spoken: String) -> some View {
         VStack {
-            card(showsSpeed: false)
+            card(showsSpeed: false, distanceParts: parts, spoken: spoken)
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { onTopCardEdge($0) }
                 .onDisappear { onTopCardEdge(nil) }
                 .padding(.horizontal, 12)
@@ -250,8 +257,8 @@ struct ApproachAlertView: View {
 
     /// Нижняя карточка навигации — в стопке над панелью поездки: прибор
     /// (скорость и знак) входит в карточку, «Радар!» и «Стоп» остаются под ней.
-    private var bottomCard: some View {
-        card(showsSpeed: true)
+    private func bottomCard(_ parts: (number: String, unit: String), spoken: String) -> some View {
+        card(showsSpeed: true, distanceParts: parts, spoken: spoken)
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { onCardEdge($0) }
             .onDisappear { onCardEdge(nil) }
             // Зазор до панели поездки — у самой карточки: без тревоги в стопке
@@ -263,7 +270,8 @@ struct ApproachAlertView: View {
 
     /// Общий скелет карточки: значок, расстояние, подпись, скорость со знаком,
     /// деления, две кнопки 44 — честно около 190 pt.
-    private func card(showsSpeed: Bool) -> some View {
+    private func card(showsSpeed: Bool, distanceParts: (number: String, unit: String),
+                      spoken: String) -> some View {
         VStack(spacing: 10) {
             HStack(spacing: 10) {
                 typeIcon(side: 40)
@@ -297,7 +305,7 @@ struct ApproachAlertView: View {
                 }
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(accessibilitySummary)
+            .accessibilityLabel(spoken)
             segments(count: 8)
             hideButton(height: Theme.controlSize)
             muteButton(fill: true)
@@ -436,8 +444,9 @@ struct ApproachAlertView: View {
     // MARK: - Слова
 
     /// «Тренога — 220 м, прямо. Скорость 47 км/ч» — для VoiceOver.
-    private var accessibilitySummary: String {
-        var text = "\(title) — \(Formatting.distance(distance))"
+    private func accessibilitySummary(_ parts: (number: String, unit: String)) -> String {
+        let distanceText = parts.unit.isEmpty ? parts.number : parts.number + "\u{00A0}" + parts.unit
+        var text = "\(title) — \(distanceText)"
         if isSample { text = String(localized: "Пример") + ". " + text }
         if let rel = relativeBearing { text += ", \(directionText(rel))" }
         text += ". " + String(format: String(localized: "Скорость %lld км/ч"), speed)

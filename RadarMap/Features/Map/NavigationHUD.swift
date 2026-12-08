@@ -26,6 +26,7 @@ struct TripCameraChip: View {
     var isAlertPanelShown = false
 
     var body: some View {
+        let _ = Perf.event(Perf.Name.cameraChip)
         let location = env.location
         let camera = location.displayNearestCamera
         let distance = camera == nil ? nil : location.displayDistanceToNearest

@@ -20,6 +20,7 @@ struct TripLiveBar: View {
 
 
     var body: some View {
+        let _ = Perf.event(Perf.Name.tripBar)
         let shape = RoundedRectangle(cornerRadius: Theme.cornerLarge, style: .continuous)
         Group {
             // Вопрос на ходу — вместо содержимого панели, а не новым слоем над

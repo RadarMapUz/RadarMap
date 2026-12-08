@@ -413,15 +413,19 @@ private struct CarEtaCell: View {
     /// именно его Apple с Google держат героем. Время прибытия и остаток —
     /// строкой ниже; камеры впереди — значком с числом.
     var body: some View {
+        let _ = Perf.event(Perf.Name.carEta)
         HStack(spacing: 10) {
             if !compact {
                 CarPlayOverlay.glyphTile("flag.checkered", fill: Theme.quietFill, glyph: Theme.success)
             }
             VStack(alignment: .leading, spacing: 1) {
+                // Остаток считается на каждом фиксе из темпа и пробок: минута
+                // дрожит туда-обратно, а в последнюю идут секунды — numericText
+                // крутил бы размытие на каждом тике.
                 Text(Formatting.duration(env.route.remainingTime))
                     .font(.denseNumeral(24, .heavy).monospacedDigit())
                     .foregroundStyle(Theme.textPrimary)
-                    .contentTransition(.numericText())
+                    .liveNumber()
                 HStack(spacing: 6) {
                     Text(verbatim: "\(env.route.arrivalText) · \(Formatting.distance(env.route.remainingDistance))")
                         .font(.dense(12, .semibold).monospacedDigit())

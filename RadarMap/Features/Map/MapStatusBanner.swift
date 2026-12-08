@@ -57,11 +57,12 @@ struct MapStatusBanner: View {
     private var compact: Bool { MapTopQueue.isCompact(inTrip: inTrip) }
 
     /// Какую плашку «нет связи» показать. Координата читается только без
-    /// связи: со связью плашка не должна перерисовываться на каждом GPS-тике.
+    /// связи и грубая (шаг 50 м): на трассе без сети плашка не должна
+    /// перерисовываться и искать область на каждом GPS-тике.
     private func offlineNotice(online: Bool) -> OfflineNotice? {
         let serverDown = env.network.isTileServerDown
         guard !online || serverDown else { return nil }
-        let here = modernMap ? env.location.currentCoordinate : nil
+        let here = modernMap ? env.location.coarseCoordinate : nil
         let files = here.flatMap { env.offlineMaps.offlineFiles(at: $0) }
         return OfflineNotice.resolve(online: online, modernMap: modernMap,
                                      hasRegionFiles: files != nil, serverDown: serverDown)
@@ -86,6 +87,7 @@ struct MapStatusBanner: View {
     }
 
     var body: some View {
+        let _ = Perf.event(Perf.Name.statusBanner)
         #if DEBUG
         // Перегрев и обрыв связи на симуляторе не воспроизвести, а посмотреть
         // на плашку глазами надо — как и на скриншоты CarPlay (-hideCameraAlert).

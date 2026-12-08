@@ -125,16 +125,14 @@ struct TripLiveBar: View {
                 // Свободная поездка: путь и время в пути — фактами, без
                 // тикающих секунд (Text(timerInterval:) пересчитывался каждую
                 // секунду всю поездку ради цифры, на которую не смотрят).
-                Text(Formatting.distance(env.trip.distanceMeters))
+                // Слова — TripProgressText, те же в доке и на плитке машины.
+                Text(verbatim: TripProgressText.distance(env.trip.distanceMeters))
                     .font(.denseNumeral(19, .bold).monospacedDigit())
                     .foregroundStyle(Theme.textPrimary)
                     .liveNumber()
                 if let started = env.trip.startedAt {
                     TimelineView(.periodic(from: started, by: 60)) { context in
-                        let elapsed = max(0, context.date.timeIntervalSince(started))
-                        // Первую минуту — словами: «в пути 0 сек» читается сбоем.
-                        Text(elapsed < 60 ? String(localized: "в пути меньше минуты")
-                                          : String(format: String(localized: "в пути %@"), Formatting.duration(elapsed)))
+                        Text(verbatim: TripProgressText.elapsed(since: started, now: context.date))
                             .font(.dense(15, .medium).monospacedDigit())
                             .foregroundStyle(Theme.textSecondary)
                     }

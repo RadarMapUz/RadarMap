@@ -32,10 +32,11 @@ enum EnginePlaceIcons {
     static let glyphSide: CGFloat = 17
 
     /// Свои значки вместо значков спрайта по классу (PoiClassIcons): серый
-    /// глиф без плашки, как соседние места. Достопримечательность — звезда:
-    /// фотоаппарат Maki на карте камер читался камерой.
+    /// глиф без плашки, как соседние места. Фотоаппарат и кинокамера Maki на
+    /// карте камер читались камерой: достопримечательность — звезда, кино — попкорн.
     static var classGlyphs: [(name: String, image: UIImage)] {
-        [(PoiClassIcons.attraction, glyph(symbol: "star.fill"))]
+        [(PoiClassIcons.attraction, glyph(symbol: "star.fill")),
+         (PoiClassIcons.cinema, glyph(symbol: "popcorn.fill"))]
     }
 
     static func glyph(symbol: String) -> UIImage {

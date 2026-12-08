@@ -4,8 +4,8 @@
 //
 //  Значки мест основы (poi-level-*, poi-railway) берутся из спрайта выпуска
 //  по классу — «{class}_11» (osm-bright/Maki). У Maki «attraction_11» —
-//  фотоаппарат: у «Эски Джува» и мастерских на карте про камеры он читался
-//  камерой (план 09.12, шаг 1). Такие классы рисуются своим значком под своим
+//  фотоаппарат, «cinema_11» — кинокамера: у «Эски Джува» и мастерских на
+//  карте про камеры они читались камерой (план 09.12, шаг 1). Такие классы рисуются своим значком под своим
 //  именем «radar-*» (EnginePlaceIcons): одноимённую картинку спрайт выпуска,
 //  пришедший после стиля, перезаписал бы — как было со светофором.
 //
@@ -20,9 +20,10 @@ nonisolated enum PoiClassIcons {
     static let spriteToken = "{class}_11"
 
     static let attraction = "radar-poi-attraction"
+    static let cinema = "radar-poi-cinema"
 
     /// Класс → свой значок вместо значка спрайта.
-    static let own: [String: String] = ["attraction": attraction]
+    static let own: [String: String] = ["attraction": attraction, "cinema": cinema]
 
     /// Слой места со значком спрайта по классу — со своими значками для `own`;
     /// остальные классы и слои — как были (те же id: на них завязаны

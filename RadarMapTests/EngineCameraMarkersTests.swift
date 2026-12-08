@@ -354,7 +354,7 @@ struct EngineCameraMarkersTests {
         }
     }
 
-    @Test("Места новой карты: фотоаппарат спрайта не рисуется — у достопримечательности свой значок")
+    @Test("Места новой карты: фотоаппарат и кинокамера спрайта не рисуются — у этих классов свои значки")
     @MainActor func attractionIsNotACamera() throws {
         let registered = Set((EnginePlaceIcons.all + EnginePlaceIcons.classGlyphs).map(\.name))
         var checked = 0
@@ -362,10 +362,12 @@ struct EngineCameraMarkersTests {
             for layer in layers where MapDetailLayers.placeRows.contains(layer["id"] as? String ?? "") {
                 let image = (layer["layout"] as? [String: Any])?["icon-image"]
                 #expect(image as? String != PoiClassIcons.spriteToken, "\(name): \(layer["id"] ?? "")")
-                guard let match = image as? [Any], let at = match.firstIndex(where: { $0 as? String == "attraction" })
-                else { continue }
-                let own = match[at + 1] as? String ?? ""
-                #expect(registered.contains(own), "\(name): значка «\(own)» нет в стиле")
+                guard let match = image as? [Any] else { continue }
+                for kind in PoiClassIcons.own.keys {
+                    let at = try #require(match.firstIndex { $0 as? String == kind }, "\(name): \(kind) не подменён")
+                    let own = match[at + 1] as? String ?? ""
+                    #expect(registered.contains(own), "\(name): значка «\(own)» нет в стиле")
+                }
                 checked += 1
             }
         }

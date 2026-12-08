@@ -2,8 +2,9 @@
 //  PoiClassIconsTests.swift
 //  RadarMapTests
 //
-//  Фотоаппарат Maki («attraction_11») на карте камер читался камерой: такой
-//  класс рисуется своим значком «radar-*», остальные места — как были.
+//  Фотоаппарат и кинокамера Maki («attraction_11», «cinema_11») на карте камер
+//  читались камерой: такие классы рисуются своими значками «radar-*», остальные
+//  места — как были.
 //
 
 import XCTest
@@ -23,9 +24,11 @@ final class PoiClassIconsTests: XCTestCase {
             let layout = try XCTUnwrap(out["layout"] as? [String: Any])
             let image = try XCTUnwrap(layout["icon-image"] as? [Any], id)
             XCTAssertEqual(image.first as? String, "match")
-            XCTAssertEqual(image.count, 5, "один свой класс и запасной вариант")
-            XCTAssertEqual(image[2] as? String, "attraction")
-            XCTAssertEqual(image[3] as? String, PoiClassIcons.attraction)
+            XCTAssertEqual(image.count, 3 + 2 * PoiClassIcons.own.count, "свои классы и запасной вариант")
+            for (kind, name) in [("attraction", PoiClassIcons.attraction), ("cinema", PoiClassIcons.cinema)] {
+                let at = try XCTUnwrap(image.firstIndex { $0 as? String == kind }, "\(id): \(kind) не подменён")
+                XCTAssertEqual(image[at + 1] as? String, name)
+            }
             // Запасной — прежний значок спрайта по классу.
             let fallback = try XCTUnwrap(image.last as? [Any])
             XCTAssertEqual(fallback.first as? String, "concat")

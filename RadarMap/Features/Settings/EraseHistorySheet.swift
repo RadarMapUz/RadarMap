@@ -25,8 +25,8 @@ struct EraseHistorySheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 header
-                group("Удалится", env.erasedLinesNow, tint: Theme.danger)
-                group("Останется", AppEnvironment.keptLines, tint: Theme.success)
+                group(String(localized: "Удалится"), env.erasedLinesNow, tint: Theme.danger)
+                group(String(localized: "Останется"), AppEnvironment.keptLines, tint: Theme.success)
             }
             .padding(.horizontal, 16)
             .padding(.top, 28)
@@ -80,7 +80,7 @@ struct EraseHistorySheet: View {
         HStack(spacing: 12) {
             IconBadge(symbol: "trash", tint: Theme.danger, size: 44)
             Text("Удалить всю историю?")
-                .font(.rounded(22, .bold))
+                .font(.rounded(24, .bold))
                 .foregroundStyle(Theme.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
@@ -90,37 +90,11 @@ struct EraseHistorySheet: View {
     /// Список под заголовком. Для VoiceOver — группа: заголовок (ротор
     /// «Заголовки» прыгает по ним), за ним строки по одной; значок — только
     /// для глаза, цвет списка уже сказан заголовком.
-    private func group(_ title: LocalizedStringKey, _ lines: [AppEnvironment.ErasureLine],
+    private func group(_ title: String, _ lines: [AppEnvironment.ErasureLine],
                        tint: Color) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title)
-                .font(.rounded(15, .semibold))
-                .foregroundStyle(Theme.textSecondary)
-                .padding(.horizontal, 4)
-                .accessibilityAddTraits(.isHeader)
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(lines.enumerated()), id: \.element.id) { index, line in
-                    if index > 0 {
-                        Divider().padding(.leading, 40)
-                    }
-                    HStack(spacing: 12) {
-                        Image(systemName: line.symbol)
-                            .font(.rounded(17, .semibold))
-                            .foregroundStyle(tint)
-                            .frame(width: 28)
-                            .accessibilityHidden(true)
-                        Text(line.text)
-                            .font(.rounded(17))
-                            .foregroundStyle(Theme.textPrimary)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.vertical, 10)
-                    .frame(minHeight: 44)
-                }
-            }
-            .padding(.horizontal, 14)
-            .statCard(padding: 0, radius: Theme.cornerMedium)
+            GroupTitle(title: title)
+            RowGroup(items: lines.map { ListRowItem(id: $0.id, symbol: $0.symbol, tint: tint, title: $0.text) })
         }
         .accessibilityElement(children: .contain)
     }

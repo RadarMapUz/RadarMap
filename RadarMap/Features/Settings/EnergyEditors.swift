@@ -28,27 +28,27 @@ struct EnergyChoiceCard: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous)
         Button(action: action) {
-            HStack(spacing: 14) {
-                IconBadge(symbol: symbol, tint: selected ? Theme.accent : Theme.textSecondary, size: 44)
-                VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: RowMetrics.gap) {
+                IconBadge(symbol: symbol, tint: selected ? Theme.accent : Theme.textSecondary, size: RowMetrics.badge)
+                VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .font(.rounded(17, .semibold))
+                        .font(.rounded(15, .semibold))
                         .foregroundStyle(Theme.textPrimary)
                         .fixedSize(horizontal: false, vertical: true)
                     if let subtitle {
                         Text(subtitle)
-                            .font(.rounded(13))
+                            .font(.rounded(12))
                             .foregroundStyle(Theme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 Spacer(minLength: 8)
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 22, weight: .semibold))
+                    .font(.rounded(19, .semibold))
                     .foregroundStyle(selected ? Theme.accent : Theme.textTertiary)
                     .accessibilityHidden(true)
             }
-            .padding(14)
+            .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Theme.surface, in: shape)
             .overlay(shape.strokeBorder(selected ? Theme.accent : Theme.stroke, lineWidth: selected ? 2 : 1))
@@ -58,18 +58,6 @@ struct EnergyChoiceCard: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: subtitle.map { "\(title), \($0)" } ?? title))
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
-    }
-}
-
-/// Заголовок блока внутри мастера и листа.
-struct EnergyBlockTitle: View {
-    let text: String
-    var body: some View {
-        Text(text)
-            .font(.rounded(15, .semibold))
-            .foregroundStyle(Theme.textSecondary)
-            .fixedSize(horizontal: false, vertical: true)
-            .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -89,7 +77,7 @@ struct EnergyNumberCard: View {
         let value = number.value(in: settings.fuelProfile)
         let verdict = EnergyHints.check(value, number.hint(energy))
         VStack(alignment: .leading, spacing: 8) {
-            EnergyBlockTitle(text: title ?? EnergyText.title(number, energy: energy))
+            GroupTitle(title: title ?? EnergyText.title(number, energy: energy))
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 NumberField(placeholder: EnergyText.placeholder(number, energy: energy),
                             decimals: number.decimals, value: value, alignment: .leading) {
@@ -103,19 +91,19 @@ struct EnergyNumberCard: View {
                     .fixedSize()
                     .accessibilityHidden(true)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
             .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous)
                 .strokeBorder(verdict == .ok ? Theme.stroke : Theme.warning, lineWidth: 1))
             if verdict != .ok {
                 Label(EnergyText.warning(verdict, number: number), systemImage: "exclamationmark.circle")
-                    .font(.rounded(13, .semibold))
+                    .font(.rounded(12, .semibold))
                     .foregroundStyle(Theme.warning)
                     .fixedSize(horizontal: false, vertical: true)
             } else if let hint = EnergyText.hint(number, energy: energy) {
                 Text(hint)
-                    .font(.rounded(13))
+                    .font(.rounded(12))
                     .foregroundStyle(Theme.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -136,7 +124,7 @@ struct EnergyRangeEditor: View {
         VStack(alignment: .leading, spacing: 18) {
             EnergyNumberCard(number: .passport)
             VStack(alignment: .leading, spacing: 8) {
-                EnergyBlockTitle(text: String(localized: "Цикл из паспорта"))
+                GroupTitle(title: String(localized: "Цикл из паспорта"))
                 Picker(String(localized: "Цикл из паспорта"), selection: Binding(
                     get: { profile.evCycle ?? .cltc },
                     set: { cycle in
@@ -148,7 +136,7 @@ struct EnergyRangeEditor: View {
                 }
                 .pickerStyle(.segmented)
                 Text("У китайских машин обычно CLTC, у европейских — WLTP. Он есть в документах или на сайте производителя.")
-                    .font(.rounded(13))
+                    .font(.rounded(12))
                     .foregroundStyle(Theme.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -158,7 +146,7 @@ struct EnergyRangeEditor: View {
                                  title: String(localized: "Свой реальный запас в городе"))
             }
             Label("Зимой запас меньше на 20–30 % — учтите, если считаете по зиме.", systemImage: "snowflake")
-                .font(.rounded(13))
+                .font(.rounded(12))
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -177,22 +165,18 @@ struct EnergyRangeEditor: View {
                         .font(.numeral(30, .bold))
                         .foregroundStyle(Theme.textPrimary)
                     Text(EnergyText.realSource(profile))
-                        .font(.rounded(13))
+                        .font(.rounded(12))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 8)
                 if (profile.evRealKm ?? 0) > 0 {
-                    Button("Как в паспорте") { env.settings.update(.realRange, to: 0) }
-                        .font(.rounded(15, .semibold))
-                        .tapTarget()
+                    PillButton(title: String(localized: "Как в паспорте")) { env.settings.update(.realRange, to: 0) }
                 } else if !editsReal {
-                    Button("Поправить") { withMotion(Motion.standard) { editsReal = true } }
-                        .font(.rounded(15, .semibold))
-                        .tapTarget()
+                    PillButton(title: String(localized: "Поправить")) { withMotion(Motion.standard) { editsReal = true } }
                 }
             }
-            .statCard(padding: 14, radius: Theme.cornerMedium)
+            .statCard()
         }
     }
 }
@@ -209,16 +193,16 @@ struct EnergyElectricityEditor: View {
         VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(verbatim: "≈\u{00A0}" + EnergyText.per100(kWh.value, .electricity))
-                    .font(.numeral(22, .bold))
+                    .font(.numeral(24, .bold))
                     .foregroundStyle(Theme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(EnergyText.kWhSource(profile))
-                    .font(.rounded(13))
+                    .font(.rounded(12))
                     .foregroundStyle(kWh.isEstimate ? Theme.warning : Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .statCard(padding: 14, radius: Theme.cornerMedium)
+            .statCard()
             .accessibilityElement(children: .combine)
             EnergyNumberCard(number: .battery)
             EnergyNumberCard(number: .per100(.electricity))

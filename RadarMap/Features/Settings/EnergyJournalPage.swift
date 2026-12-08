@@ -94,11 +94,11 @@ struct EnergyJournalPage: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(measured.fuel.title)
                             Text(String(format: String(localized: "последние %@"), EnergyText.km(measured.km)))
-                                .font(.rounded(13))
+                                .font(.rounded(12))
                                 .foregroundStyle(Theme.textSecondary)
                             if mixed {
                                 Text(JournalText.wholeTripNote)
-                                    .font(.rounded(13))
+                                    .font(.rounded(12))
                                     .foregroundStyle(Theme.textSecondary)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
@@ -123,7 +123,7 @@ struct JournalActionRows: View {
         ForEach(env.journalModes, id: \.self) { mode in
             Button { open(JournalEntryRequest(mode: mode)) } label: {
                 Label(JournalText.action(mode), systemImage: JournalText.actionSymbol(mode))
-                    .font(.rounded(17, .semibold))
+                    .font(.rounded(15, .semibold))
             }
         }
     }
@@ -135,15 +135,15 @@ struct JournalRow: View {
 
     var body: some View {
         let title = Text(JournalText.title(entry.kind))
-            .font(.rounded(16, .semibold))
+            .font(.rounded(15, .semibold))
             .foregroundStyle(Theme.textPrimary)
         let money = Text(Formatting.money(entry.amount))
-            .font(.rounded(16, .semibold))
+            .font(.rounded(15, .semibold))
             .foregroundStyle(Theme.textPrimary)
         HStack(alignment: .top, spacing: 12) {
             IconBadge(symbol: JournalText.symbol(entry.kind),
-                      tint: entry.kind.isCharge ? Theme.accent : Theme.Icon.money, size: 34)
-            VStack(alignment: .leading, spacing: 3) {
+                      tint: entry.kind.isCharge ? Theme.accent : Theme.Icon.money, size: RowMetrics.badge)
+            VStack(alignment: .leading, spacing: 2) {
                 // Сумма не ломается по буквам: не влезает рядом — уходит под вид.
                 ViewThatFits(in: .horizontal) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -157,10 +157,10 @@ struct JournalRow: View {
                     }
                 }
                 Text(JournalText.date(entry.date))
-                    .font(.rounded(13))
+                    .font(.rounded(12))
                     .foregroundStyle(Theme.textSecondary)
                 Text(JournalText.detail(entry))
-                    .font(.rounded(13))
+                    .font(.rounded(12))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -204,11 +204,11 @@ struct JournalAddButton: View {
 
     private var face: some View {
         Image(systemName: "plus")
-            .font(.rounded(18, .bold))
+            .font(.rounded(19, .bold))
             .foregroundStyle(Theme.accent)
             .frame(width: 30)
             .frame(maxHeight: .infinity)
-            .statCard(padding: 11, radius: Theme.cornerMedium)
+            .statCard(padding: 12)
             .contentShape(Rectangle())
     }
 }

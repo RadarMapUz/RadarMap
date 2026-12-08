@@ -97,10 +97,10 @@ struct EnergyWizard: View {
     private func header(energy: VehicleEnergy, index: Int, count: Int) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(String(format: String(localized: "Шаг %1$lld из %2$lld"), index + 1, count))
-                .font(.rounded(13, .semibold))
-                .foregroundStyle(Theme.accent)
+                .font(.rounded(12, .semibold))
+                .foregroundStyle(Theme.textSecondary)
             Text(step.title(energy))
-                .font(.rounded(26, .bold))
+                .font(.rounded(24, .bold))
                 .foregroundStyle(Theme.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
@@ -120,9 +120,9 @@ struct EnergyWizard: View {
             EnergyRangeEditor()
         case .charging:
             if energy == .hybrid {
-                EnergyBlockTitle(text: String(localized: "Как часто батарея снова полная"))
+                GroupTitle(title: String(localized: "Как часто батарея снова полная"))
                 EnergyScheduleEditor()
-                EnergyBlockTitle(text: String(localized: "Где заряжаете"))
+                GroupTitle(title: String(localized: "Где заряжаете"))
                     .padding(.top, 6)
             }
             EnergyPlaceEditor()
@@ -198,7 +198,7 @@ struct EnergyConsumptionEditor: View {
                 EnergyElectricityEditor()
             case .hybrid:
                 EnergyNumberCard(number: .per100(.petrol))
-                EnergyBlockTitle(text: String(localized: "Электричество"))
+                GroupTitle(title: String(localized: "Электричество"))
                 EnergyElectricityEditor()
             case .fuel, .hev:
                 EnergyNumberCard(number: .per100(.petrol))
@@ -218,7 +218,7 @@ struct EnergyPricesEditor: View {
                 EnergyNumberCard(number: number)
             }
             Text("Цен по умолчанию нет: они меняются, своя цена честнее. Через два месяца приложение напомнит их проверить.")
-                .font(.rounded(13))
+                .font(.rounded(12))
                 .foregroundStyle(Theme.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
         }

@@ -43630,6 +43630,22 @@
           }
         }
       }
+    },
+    "Отменить загрузку": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отменить загрузку"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yuklashni bekor qilish"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

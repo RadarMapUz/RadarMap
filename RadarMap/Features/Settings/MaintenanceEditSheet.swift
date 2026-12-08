@@ -38,9 +38,9 @@ struct MaintenanceEditSheet: View {
                     }
                 } header: {
                     HStack(spacing: 12) {
-                        IconBadge(symbol: kind.symbol, size: 40)
+                        IconBadge(symbol: kind.symbol, size: 44)
                         Text(kind.title)
-                            .font(.rounded(22, .bold))
+                            .font(.rounded(19, .semibold))
                             .foregroundStyle(Theme.textPrimary)
                             .fixedSize(horizontal: false, vertical: true)
                             .accessibilityAddTraits(.isHeader)

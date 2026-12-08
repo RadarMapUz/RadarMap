@@ -34,7 +34,7 @@ struct FeedbackFormView: View {
                         editor
                     }
                 }
-                .padding(20)
+                .padding(16)
             }
             .background(Theme.background)
             .navigationTitle("Написать разработчику")
@@ -62,7 +62,7 @@ struct FeedbackFormView: View {
 
     @ViewBuilder private var editor: some View {
         Text("Нашли ошибку или есть идея? Мы читаем каждое сообщение.")
-            .font(.rounded(14))
+            .font(.rounded(15))
             .foregroundStyle(Theme.textSecondary)
 
         TextEditor(text: $message)
@@ -72,7 +72,7 @@ struct FeedbackFormView: View {
             .focused($messageFocused)
             .frame(minHeight: 140)
             .padding(12)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
             .overlay(alignment: .topLeading) {
                 if message.isEmpty {
                     Text("Опишите проблему или идею…")
@@ -89,14 +89,15 @@ struct FeedbackFormView: View {
             .foregroundStyle(Theme.textPrimary)
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
-            .padding(14)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
 
         if state == .sending {
             HStack(spacing: 10) {
                 ProgressView().controlSize(.small)
                 Text("Отправляем…")
-                    .font(.rounded(14, .medium))
+                    .font(.rounded(15, .medium))
                     .foregroundStyle(Theme.textSecondary)
             }
             .frame(maxWidth: .infinity)
@@ -111,13 +112,11 @@ struct FeedbackFormView: View {
     private var sentCard: some View {
         let queued = state == .queued
         return VStack(spacing: 12) {
-            Image(systemName: queued ? "tray.full.fill" : "checkmark.circle.fill")
-                .font(.rounded(44, .bold))
-                .foregroundStyle(queued ? Theme.accent : Theme.success)
-                .shadow(color: (queued ? Theme.accent : Theme.success).opacity(0.5), radius: 12)
+            IconBadge(symbol: queued ? "tray.full.fill" : "checkmark.circle.fill",
+                      tint: queued ? Theme.accent : Theme.success, size: 44)
             Text(queued ? String(localized: "Спасибо! Отправим, когда появится связь.")
                         : String(localized: "Спасибо! Мы читаем каждое сообщение."))
-                .font(.rounded(16, .semibold))
+                .font(.rounded(19, .semibold))
                 .foregroundStyle(Theme.textPrimary)
                 .multilineTextAlignment(.center)
         }

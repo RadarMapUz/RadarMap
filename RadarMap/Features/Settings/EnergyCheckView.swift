@@ -68,7 +68,7 @@ struct EnergyCheckView: View {
                 estimateCard(result.estimate, energy: energy)
                 if result.estimate.meters < AppConfig.energyCheckMinMeters {
                     Label("За этот период поездок нет — сверять не с чем.", systemImage: "info.circle")
-                        .font(.rounded(14))
+                        .font(.rounded(15))
                         .foregroundStyle(Theme.textSecondary)
                 } else if result.allMatch, applied.isEmpty {
                     Label("Сходится — расчёт близок к машине.", systemImage: "checkmark.circle.fill")
@@ -104,7 +104,7 @@ struct EnergyCheckView: View {
     private func field(_ title: String, unit: String, decimals: Bool, value: Double?,
                        onChange: @escaping (Double?) -> Void) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            EnergyBlockTitle(text: title)
+            GroupTitle(title: title)
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 NumberField(placeholder: "—", decimals: decimals, optional: value, alignment: .leading,
                             onChange: onChange)
@@ -116,8 +116,8 @@ struct EnergyCheckView: View {
                     .fixedSize()
                     .accessibilityHidden(true)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
             .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous)
                 .strokeBorder(Theme.stroke, lineWidth: 1))
@@ -138,15 +138,15 @@ struct EnergyCheckView: View {
         }
         return VStack(alignment: .leading, spacing: 4) {
             Text(String(format: String(localized: "Мы посчитали за %@"), Formatting.distance(estimate.meters)))
-                .font(.rounded(13, .semibold))
+                .font(.rounded(12, .semibold))
                 .foregroundStyle(Theme.textSecondary)
             Text(parts.joined(separator: " · "))
-                .font(.rounded(17, .bold))
+                .font(.rounded(19, .bold))
                 .foregroundStyle(Theme.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .statCard(padding: 14, radius: Theme.cornerMedium)
+        .statCard()
         .accessibilityElement(children: .combine)
     }
 
@@ -162,15 +162,13 @@ struct EnergyCheckView: View {
                     .font(.rounded(15, .semibold))
                     .foregroundStyle(Theme.success)
             } else {
-                Button("Поправить") {
+                PillButton(title: String(localized: "Поправить")) {
                     env.settings.fuelProfile = EnergyCheck.apply(suggestion, to: env.settings.fuelProfile)
                     applied.append(suggestion)
                 }
-                .font(.rounded(15, .semibold))
-                .tapTarget()
             }
         }
-        .statCard(padding: 14, radius: Theme.cornerMedium)
+        .statCard()
     }
 
     /// «Запас: 90 → 104 км» — было и станет.

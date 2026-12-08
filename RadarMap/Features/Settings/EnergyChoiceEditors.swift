@@ -130,8 +130,8 @@ struct EnergyShareSlider: View {
                     .foregroundStyle(Theme.textPrimary)
                 Spacer(minLength: 8)
                 Text(EnergyText.percent(value))
-                    .font(.rounded(17, .bold).monospacedDigit())
-                    .foregroundStyle(Theme.accent)
+                    .font(.rounded(15, .bold).monospacedDigit())
+                    .foregroundStyle(Theme.textPrimary)
             }
             .accessibilityHidden(true)
             // Шаг 5 % — тот же, к которому округляет запись: без него
@@ -142,7 +142,7 @@ struct EnergyShareSlider: View {
                 .accessibilityLabel(Text(verbatim: title))
                 .accessibilityValue(Text(verbatim: EnergyText.percent(value)))
         }
-        .statCard(padding: 14, radius: Theme.cornerMedium)
+        .statCard()
     }
 }
 
@@ -160,7 +160,7 @@ struct EnergyGasShareEditor: View {
                 settings.fuelProfile = profile
             }
             Text("Обычно 5–10 % — когда АГНКС нет рядом или там очередь.")
-                .font(.rounded(13))
+                .font(.rounded(12))
                 .foregroundStyle(Theme.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
         }

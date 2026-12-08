@@ -18,11 +18,9 @@ struct CarOnlyOfferSection: View {
         if env.offersCarOnlyMode {
             Section {
                 VStack(alignment: .leading, spacing: 12) {
-                    Label("Начинать поездку только в машине?", systemImage: "car.fill")
-                        .font(.rounded(17, .semibold))
-                        .foregroundStyle(Theme.textPrimary)
+                    CardHeader(symbol: "car.fill", title: String(localized: "Начинать поездку только в машине?"))
                     Text("Вы уже подключали CarPlay. Поездка начнётся, когда телефон подключится к машине, и закончится, когда отключится. Такси и автобус не запишутся, а уведомления о камерах вне машины не придут.")
-                        .font(.subheadline)
+                        .font(.rounded(15))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                     PrimaryButton(title: "Включить") { env.answerCarOnlyOffer(accept: true) }
@@ -57,7 +55,7 @@ struct CarLinkDevicesSection: View {
                     } label: {
                         Image(systemName: "minus.circle.fill")
                     }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(.borderless) // lint:allow строка Form: иначе касание забирает вся строка
                     .tapTarget()
                     .accessibilityLabel(Text("Убрать"))
                 } label: {
@@ -77,7 +75,7 @@ struct CarLinkDevicesSection: View {
                                 .foregroundStyle(Theme.textPrimary)
                             if CarLink.looksLikeHeadphones(port.name) {
                                 Text("Похоже на наушники — с ними поездка начнётся и в такси")
-                                    .font(.footnote)
+                                    .font(.rounded(12))
                                     .foregroundStyle(Theme.textSecondary)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
@@ -89,7 +87,7 @@ struct CarLinkDevicesSection: View {
             }
             if chosen.isEmpty, connected.isEmpty {
                 Text("Сядьте в машину, подключите телефон к магнитоле по Bluetooth — она появится здесь.")
-                    .font(.subheadline)
+                    .font(.rounded(15))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }

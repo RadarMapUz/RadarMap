@@ -44100,6 +44100,25 @@
           }
         }
       }
+    },
+    "По часам": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "По часам"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": {
+              "ru": "По часам",
+              "uz": "Soatlar boʻyicha"
+            }
+          }
+        }
+      }
     }
   },
   "version": "1.0"

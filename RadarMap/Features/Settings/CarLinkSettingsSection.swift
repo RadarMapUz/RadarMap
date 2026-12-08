@@ -19,7 +19,7 @@ struct CarOnlyOfferSection: View {
             Section {
                 VStack(alignment: .leading, spacing: 12) {
                     CardHeader(symbol: "car.fill", title: String(localized: "Начинать поездку только в машине?"))
-                    Text("Вы уже подключали CarPlay. Поездка начнётся, когда телефон подключится к машине, и закончится, когда отключится. Такси и автобус не запишутся, а уведомления о камерах вне машины не придут.")
+                    Text("Поездка начнётся при подключении к машине и закончится при отключении. Такси и автобус не запишутся, а о камерах вне машины уведомления не придут.")
                         .font(.rounded(15))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)

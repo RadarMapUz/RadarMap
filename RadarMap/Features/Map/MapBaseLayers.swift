@@ -120,7 +120,7 @@ struct EngineBaseLayer: View {
                         // (владелец, 12.10); заодно нет сотни запросов лимитов
                         // на главном потоке при выезде за край области.
                         limitProvider: nil,
-                        alertCameraID: inRange ? env.location.displayNearestCamera?.id : nil,
+                        alertCameraID: alertCameraID(inRange: inRange),
                         // Вариант B: цвет типа — только у камер на нашем пути;
                         // они же — на линии маршрута (27.B, CameraOnLine).
                         pathCameraIDs: cameraLine.pathIDs,
@@ -245,6 +245,16 @@ struct EngineBaseLayer: View {
             && ApproachAlertView.Layout.current(isTripActive: env.location.isTripActive,
                                                 hasRoute: env.route.isActive,
                                                 isBuildingRoute: env.route.isBuilding).coversMap
+    }
+
+    /// Большая красная булавка с ореолом — тем же правилом, что красный чип
+    /// (NearestCameraReadout.mayAlarm): стоя без поездки и у своей камеры её нет.
+    private func alertCameraID(inRange: Bool) -> Int? {
+        guard inRange, let id = env.location.displayNearestCamera?.id else { return nil }
+        let location = env.location
+        return NearestCameraReadout.mayAlarm(tripActive: location.isTripActive,
+                                             probablyDriving: location.isProbablyDriving,
+                                             familiar: location.familiarCameraIDs.contains(id)) ? id : nil
     }
 
     /// Решение «что показывать» для телефона (MapDetailPolicy, 29.H). «Стоим»

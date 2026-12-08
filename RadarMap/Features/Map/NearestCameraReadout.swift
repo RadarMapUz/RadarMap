@@ -9,11 +9,12 @@
 //  поездке — число 23 pt, красное, с полосой, в навигации — SF Pro 17 в
 //  строку и без полосы. Водитель видел три прибора там, где прибор один.
 //
-//  Правило цвета одно: красная цифра и полоса близости — только пока идёт
-//  оповещение, по тому же признаку, что и раньше красил HUD (камера в радиусе
-//  оповещения и позиция живая, не грубый фикс). Вне оповещения — обычная
-//  цифра без полосы, где бы чип ни стоял. Пороги и логика оповещения здесь
-//  не решаются — только читаются (LocationService).
+//  Правило цвета одно: красный = сейчас прозвучит или звучит. Камера в
+//  радиусе оповещения, позиция живая (не грубый фикс), мы едем (поездка или
+//  «похоже, едем») и камера не своя (у своей голоса нет). Иначе — облик типа
+//  и обычная цифра, где бы чип ни стоял: красный кружок у дома рядом с
+//  «без голоса» спорил сам с собой (снимок 08.12). Пороги и логика
+//  оповещения здесь не решаются — только читаются (LocationService).
 //
 
 import SwiftUI
@@ -21,11 +22,18 @@ import SwiftUI
 struct NearestCameraReadout: View {
     @Environment(AppEnvironment.self) private var env
 
-    /// Идёт ли оповещение — тот же признак, что красил цифру HUD до 33H3:
-    /// камера в радиусе оповещения, и позиция не грубая (цифра от кэша при
-    /// запуске на красный права не имеет).
-    nonisolated static func isAlerting(distance: Double, radius: Double, positionCoarse: Bool) -> Bool {
-        distance <= radius && !positionCoarse
+    /// Может ли камера сейчас звучать: едем, и она не своя. Стоя без поездки
+    /// голоса нет вообще, у своей камеры — тоже.
+    nonisolated static func mayAlarm(tripActive: Bool, probablyDriving: Bool, familiar: Bool) -> Bool {
+        (tripActive || probablyDriving) && !familiar
+    }
+
+    /// Красить ли тревогой: камера в радиусе оповещения, позиция не грубая
+    /// (цифра от кэша при запуске на красный права не имеет) и камера может
+    /// звучать (`mayAlarm`).
+    nonisolated static func isAlerting(distance: Double, radius: Double, positionCoarse: Bool,
+                                       mayAlarm: Bool) -> Bool {
+        distance <= radius && !positionCoarse && mayAlarm
     }
 
     var body: some View {
@@ -48,12 +56,14 @@ struct NearestCameraReadout: View {
     /// впереди, сбоку или позади.
     private func readout(camera: Camera, distance: Double, location: LocationService) -> some View {
         let radius = location.effectiveAlertRadius
+        let may = Self.mayAlarm(tripActive: location.isTripActive, probablyDriving: location.isProbablyDriving,
+                                familiar: location.familiarCameraIDs.contains(camera.id))
         let alerting = Self.isAlerting(distance: distance, radius: radius,
-                                       positionCoarse: location.isPositionCoarse)
+                                       positionCoarse: location.isPositionCoarse, mayAlarm: may)
         return HStack(spacing: 8) {
             CameraCoinView(glyph: camera.kind.glyph,
-                           fill: SpeedHUDView.proximityTint(distance, camera, radius: radius),
-                           ink: SpeedHUDView.proximityGlyph(distance, camera, radius: radius),
+                           fill: SpeedHUDView.proximityTint(distance, camera, radius: radius, alerting: alerting),
+                           ink: SpeedHUDView.proximityGlyph(distance, camera, radius: radius, alerting: alerting),
                            side: 30, shadow: false)
             Text(Formatting.distance(distance))
                 .font(.denseNumeral(19, .bold))

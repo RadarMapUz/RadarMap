@@ -103,13 +103,15 @@ struct SpeedHUDView: View {
     /// двадцать минут. Форму (ромб у отметки водителей) держит глиф.
     /// Одно правило цвета на HUD и на чип камеры в навигации: камера не может
     /// быть «далёкой» в одном месте экрана и «тревожной» в другом.
-    static func proximityGlyph(_ distance: Double, _ camera: Camera, radius: Double) -> Color {
-        if distance <= radius { return camera.kind.alertGlyphTint }
+    /// `alerting` — NearestCameraReadout.isAlerting: тревожный облик только
+    /// у камеры, которая звучит; в радиусе без тревоги — облик типа.
+    static func proximityGlyph(_ distance: Double, _ camera: Camera, radius: Double, alerting: Bool) -> Color {
+        if alerting { return camera.kind.alertGlyphTint }
         return distance <= radius * 3 ? camera.kind.glyphTint : Theme.background
     }
 
-    static func proximityTint(_ distance: Double, _ camera: Camera, radius: Double) -> Color {
-        if distance <= radius { return camera.kind.alertTint }
+    static func proximityTint(_ distance: Double, _ camera: Camera, radius: Double, alerting: Bool) -> Color {
+        if alerting { return camera.kind.alertTint }
         if distance <= radius * 3 { return camera.kind.tint }
         return Theme.textTertiary
     }

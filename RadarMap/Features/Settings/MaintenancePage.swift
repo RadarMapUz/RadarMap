@@ -123,21 +123,14 @@ struct MaintenancePage: View {
                 }
                 .accessibilityLabel(Text("Пробег на приборке, в километрах"))
             }
+            Button("Сохранить пробег") {
+                if let km = firstOdometer, km > 0 { env.maintenance.setOdometer(km: km) }
+            }
+            .disabled((firstOdometer ?? 0) <= 0)
         } header: {
             FormHeader("Сколько сейчас на одометре?")
         } footer: {
-            FormFooter("Один раз с приборной панели — дальше пробег прибавляется сам, по вашим поездкам.")
-        }
-        // Кнопка — своей секцией без фона: в одной секции с полем карточка
-        // поля оставалась без нижнего скругления.
-        Section {
-            let ready = (firstOdometer ?? 0) > 0
-            PrimaryButton(title: "Сохранить пробег") {
-                if let km = firstOdometer, km > 0 { env.maintenance.setOdometer(km: km) }
-            }
-            .disabled(!ready)
-            .listRowInsets(EdgeInsets())
-            .listRowBackground(Color.clear)
+            FormFooter("Дальше пробег прибавляется сам, по вашим поездкам.")
         }
     }
 
@@ -180,7 +173,7 @@ struct MaintenancePage: View {
 
     private var remindersSection: some View {
         Section {
-            Toggle("Напоминать", isOn: Binding(
+            SettingsToggle("Напоминать", caption: "после стоянки или в 9:00", isOn: Binding(
                 get: { env.settings.maintenanceReminders },
                 set: { env.setMaintenanceReminders($0) }))
             if env.settings.maintenanceReminders { NotificationsOffNote() }
@@ -190,8 +183,6 @@ struct MaintenancePage: View {
                 "Напоминание — одно на «скоро» и одно на «пора». Не в дороге: после стоянки днём или в 9:00.",
                 "Всё хранится только на телефоне.",
             ])
-        } footer: {
-            FormFooter("Не в поездке: после стоянки или в 9:00.")
         }
     }
 }

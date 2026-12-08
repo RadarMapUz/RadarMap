@@ -2,15 +2,11 @@
 //  EnergySettingsPage.swift
 //  RadarMap
 //
-//  Настройки → «Машина и расходы» (21.10, 21.3) — раздел верхнего уровня.
-//  До 21.10 это была строка «Расход и цены» в глубине «Поездки»: не найти,
-//  и ничего не видно, пока не заполнено всё.
-//
-//  Первый вход — мастер (EnergyWizard). Дальше — сводка: тип с иконкой,
-//  «Ваш обычный день: 34 км — всё на электричестве ≈ 3 400 сум» по своим
-//  поездкам, длинная поездка, строки с цифрами (тап меняет одну цифру),
-//  «Как посчитано» и свежесть цен. Считает EnergySplit; страница только
-//  показывает.
+//  Настройки → «Машина» (переделка 08.12): тип машины и обслуживание,
+//  госномер и штрафы, автодневник с журналом заправок. Стоимость поездок
+//  скрыта (`AppConfig.tripExpensesShown`): мастер, «Сколько стоит дорога»,
+//  цены, «Как посчитано» и «Сверить с машиной» вернутся вместе с ней, а
+//  введённые числа не стираются. Считает EnergySplit; страница показывает.
 //
 
 import SwiftUI
@@ -31,17 +27,17 @@ enum EnergyPart: Hashable, Identifiable {
 struct EnergySettingsPage: View {
     @Environment(AppEnvironment.self) private var env
     @State private var editing: EnergyPart?
-    /// «Пройти по шагам» из сводки — мастер поверх готового профиля.
+    /// «Пройти по шагам» — мастер расходов; живёт вместе со стоимостью поездок.
     @State private var wizard = false
     /// «Заправился» / «Зарядился» — лист записи журнала (21.6).
     @State private var journalRequest: JournalEntryRequest?
+    @State private var choosesType = false
 
     var body: some View {
         let settings = env.settings
+        let expenses = env.showsCarLog(.expenses)
         Group {
-            if !settings.carLog {
-                offPage
-            } else if wizard || (settings.fuelProfile.setupDone != true && settings.fuelProfile.isBlank) {
+            if expenses, wizard || (settings.fuelProfile.setupDone != true && settings.fuelProfile.isBlank) {
                 EnergyWizard {
                     var profile = settings.fuelProfile
                     profile.setupDone = true
@@ -52,11 +48,12 @@ struct EnergySettingsPage: View {
                 summary
             }
         }
-        .settingsPage("Машина и расходы")
+        .settingsPage("Машина")
         .onChange(of: settings.carLog) { _, _ in env.carLogChanged() }
         .sheet(item: $editing) { part in
             EnergyEditSheet(part: part)
         }
+        .sheet(isPresented: $choosesType) { VehicleTypeSheet() }
         .sheet(item: $journalRequest) { request in
             JournalEntrySheet(request: request,
                               kinds: request.mode == .charge ? env.journalChargeKinds : env.journalFillKinds)
@@ -75,7 +72,7 @@ struct EnergySettingsPage: View {
             if let i = args.firstIndex(of: "-energyEdit"), i + 1 < args.count {
                 Task {
                     await Task.pause(seconds: 0.8)
-                    editing = Self.debugPart(args[i + 1])
+                    if args[i + 1] == "type" { choosesType = true } else { editing = Self.debugPart(args[i + 1]) }
                 }
             }
             #endif
@@ -85,7 +82,6 @@ struct EnergySettingsPage: View {
     #if DEBUG
     private static func debugPart(_ name: String) -> EnergyPart? {
         switch name {
-        case "type": return .type
         case "range": return .range
         case "schedule": return .schedule
         case "place": return .place
@@ -97,67 +93,68 @@ struct EnergySettingsPage: View {
     }
     #endif
 
-    // MARK: - Переключатель дневника
-
-    /// Главный переключатель автодневника (CarLog): без него — только тип машины.
-    private var carLogSection: some View {
-        @Bindable var settings = env.settings
-        return Section {
-            Toggle("Машина и расходы", isOn: $settings.carLog)
-        } footer: {
-            FormFooter("Заправки, расходы, обслуживание, смены и выгрузка поездок. Выключите — записи останутся на телефоне.")
-        }
-    }
-
-    private var offPage: some View {
-        Form {
-            carLogSection
-            Section {
-                Button { editing = .type } label: { typeRow(env.settings.vehicleEnergy) }
-                    .tint(Theme.textPrimary)
-            } footer: {
-                FormFooter("Тип машины нужен и без расходов: по нему — заправки или зарядки по пути и в CarPlay.")
-            }
-        }
-    }
-
     // MARK: - Сводка
 
+    /// Тип и обслуживание — сверху и без дневника; госномер и штрафы — своей
+    /// группой; под дневником только журнал. Расходы, цены, «Как посчитано»
+    /// и «Сверить с машиной» — под флагом стоимости поездок, данные не
+    /// стираются.
     private var summary: some View {
-        let settings = env.settings
+        @Bindable var settings = env.settings
         let energy = settings.vehicleEnergy
         let profile = settings.fuelProfile
+        let expenses = env.showsCarLog(.expenses)
         return ScrollViewReader { proxy in
         Form {
-            carLogSection
-            if settings.needsHybridQuestion {
-                Section {
-                    // «Да» без запаса хода — сразу к запасу: без него доля
-                    // на электричестве осталась бы прежней угаданной.
-                    HybridPlugQuestion { plugs in
-                        if plugs, settings.fuelProfile.realRangeKm == nil { editing = .range }
-                    }
+            Section {
+                Button { choosesType = true } label: {
+                    RowContent(symbol: EnergyText.symbol(energy), title: String(localized: "Тип машины"),
+                               titleWeight: .regular,
+                               value: settings.needsHybridQuestion ? String(localized: "уточните") : energy.title,
+                               valueKind: .choice,
+                               valueTint: settings.needsHybridQuestion ? Theme.warning : nil, chevron: true)
+                        .contentShape(Rectangle())
+                }
+                .tint(Theme.textPrimary)
+                .accessibilityHint(Text("Изменить тип машины"))
+                SettingsLinkRow(title: String(localized: "Обслуживание"),
+                                caption: MaintenanceText.summary(env.maintenance.states(),
+                                                                 hasOdometer: env.maintenance.odometerKm != nil),
+                                route: "maintenance")
+            }
+
+            FineCheckSection()
+
+            Section {
+                SettingsToggle("Вести автодневник", caption: "журнал заправок и расход по факту",
+                               isOn: $settings.carLog)
+                if settings.carLog {
+                    let count = env.energyJournal.entries.count
+                    SettingsLinkRow(title: String(localized: "Журнал заправок"),
+                                    value: count > 0 ? String(format: String(localized: "%lld записей"), count) : nil,
+                                    route: "journal")
+                }
+            } header: {
+                FormHeader("Автодневник")
+            } footer: {
+                if !settings.carLog {
+                    FormFooter("Выключите — записи останутся на телефоне.")
                 }
             }
-            Section {
-                Button { editing = .type } label: { typeRow(energy) }
-                    .tint(Theme.textPrimary)
-            }
-            if env.showsCarLog(.expenses) {
+
+            if expenses {
                 Section {
                     EnergyExamples(compact: false)
                 } header: {
                     FormHeader("Сколько стоит дорога")
                 }
-            }
-            journalSection
-            Section {
-                machineRows(energy: energy, profile: profile)
-            } header: {
-                FormHeader("Машина")
-            }
-            .id("machine")
-            if env.showsCarLog(.expenses) {
+                journalSection
+                Section {
+                    machineRows(energy: energy, profile: profile)
+                } header: {
+                    FormHeader("Машина")
+                }
+                .id("machine")
                 Section {
                     ForEach(EnergyNumber.prices(for: energy, profile: profile)) { number in
                         valueRow(EnergyText.title(number, energy: energy), value: priceValue(number, profile)) {
@@ -179,36 +176,21 @@ struct EnergySettingsPage: View {
                     SettingsExplainer(verbatim: EnergyText.explanation(profile: profile, energy: energy,
                                                                        model: env.energyLedger.model),
                                       title: "Как посчитано", symbol: "function")
+                    if energy != .fuel {
+                        Button { editing = .check } label: {
+                            Label("Сверить с машиной", systemImage: "gauge.with.dots.needle.33percent")
+                        }
+                    }
+                    Button { withMotion(Motion.standard) { wizard = true } } label: {
+                        Label("Пройти настройку по шагам", systemImage: "list.bullet.clipboard")
+                    }
                 }
                 .id("formula")
             }
-            Section {
-                if energy != .fuel, env.showsCarLog(.expenses) {
-                    Button { editing = .check } label: {
-                        Label("Сверить с машиной", systemImage: "gauge.with.dots.needle.33percent")
-                    }
-                }
-                Button { withMotion(Motion.standard) { wizard = true } } label: {
-                    Label("Пройти настройку по шагам", systemImage: "list.bullet.clipboard")
-                }
-                NavigationLink {
-                    MaintenancePage()
-                } label: {
-                    LabeledContent {
-                        Text(MaintenanceText.summary(env.maintenance.states(),
-                                                     hasOdometer: env.maintenance.odometerKm != nil))
-                    } label: {
-                        Label("Обслуживание", systemImage: "wrench.and.screwdriver.fill")
-                    }
-                }
-            } footer: {
-                FormFooter("Пробег, расход и цены никуда не уходят — считается только на телефоне.")
-            }
-            .id("actions")
         }
         #if DEBUG
         .onAppear {
-            // Снимки без касаний: `-energyScroll machine|prices|formula|actions`.
+            // Снимки без касаний: `-energyScroll machine|prices|formula`.
             let args = ProcessInfo.processInfo.arguments
             if let i = args.firstIndex(of: "-energyScroll"), i + 1 < args.count {
                 Task {
@@ -241,32 +223,6 @@ struct EnergySettingsPage: View {
             FormFooter("С журналом «Итоги» показывают реальные траты, а расчёт — второй строкой.")
         }
         .id("journal")
-    }
-
-    private func typeRow(_ energy: VehicleEnergy) -> some View {
-        HStack(spacing: RowMetrics.gap) {
-            IconBadge(symbol: EnergyText.symbol(energy), size: 44)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(energy.title)
-                    .font(.rounded(19, .semibold))
-                    .foregroundStyle(Theme.textPrimary)
-                Text(EnergyText.subtitle(energy))
-                    .font(.rounded(12))
-                    .foregroundStyle(Theme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 8)
-            // Шеврон, а не слово «Изменить»: узбекское «Oʻzgartirish» на
-            // крупном шрифте отнимало полстроки, и тип ломался на две.
-            Image(systemName: "chevron.right")
-                .font(.rounded(12, .semibold))
-                .foregroundStyle(Theme.textTertiary)
-        }
-        .padding(.vertical, 4)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: "\(energy.title), \(EnergyText.subtitle(energy))"))
-        .accessibilityHint(Text("Изменить тип машины"))
     }
 
     @ViewBuilder
@@ -354,43 +310,5 @@ struct EnergySettingsPage: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: "\(title), \(value)"))
         .accessibilityAddTraits(.isButton)
-    }
-}
-
-// MARK: - Вопрос про розетку
-
-/// Гибрид, выбранный до 21.10, — один ясный вопрос, пока нет ответа.
-struct HybridPlugQuestion: View {
-    @Environment(AppEnvironment.self) private var env
-    var onAnswer: (Bool) -> Void = { _ in }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 12) {
-                IconBadge(symbol: EnergyText.symbol(.hybrid), size: RowMetrics.badge)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Ваш гибрид заряжается от розетки?")
-                        .font(.rounded(15, .semibold))
-                        .foregroundStyle(Theme.textPrimary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityAddTraits(.isHeader)
-                    Text("С розеткой — сначала едет на электричестве, без розетки — только на бензине. От этого зависят расходы и плитка «Зарядка» в CarPlay.")
-                        .font(.rounded(12))
-                        .foregroundStyle(Theme.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            HStack(spacing: 10) {
-                PrimaryButton(title: "Да, от розетки") {
-                    env.settings.answerHybridPlug(true)
-                    onAnswer(true)
-                }
-                SecondaryButton(title: "Нет", touch: .cancel) {
-                    env.settings.answerHybridPlug(false)
-                    onAnswer(false)
-                }
-            }
-        }
-        .padding(.vertical, 6)
     }
 }

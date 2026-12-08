@@ -29,12 +29,16 @@ struct MaintenanceEditSheet: View {
                 // «Масло двигат…», а узбекские названия длиннее.
                 Section {
                     if Maintenance.canMarkDone(kind, record: draft) {
-                        PrimaryButton(title: doneTitle, systemImage: "checkmark.circle.fill") {
-                            env.maintenance.markDone(kind)
-                            dismiss()
+                        // Действие пишет в черновик, а не закрывает лист:
+                        // правки интервала рядом не теряются, сохраняет «Сохранить».
+                        Button {
+                            var book = env.maintenance.book
+                            book.set(draft, for: kind)
+                            draft = Maintenance.markedDone(book, kind: kind, odometerKm: env.maintenance.odometerKm,
+                                                           now: Date()).record(kind)
+                        } label: {
+                            Label(doneTitle, systemImage: "checkmark.circle.fill")
                         }
-                        .listRowInsets(EdgeInsets())
-                        .listRowBackground(Color.clear)
                     }
                 } header: {
                     HStack(spacing: 12) {

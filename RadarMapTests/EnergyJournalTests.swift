@@ -77,6 +77,20 @@ final class EnergyJournalTests: XCTestCase {
         XCTAssertEqual(full.id, entry.id)
     }
 
+    /// Стоимость скрыта: поля суммы нет, запись сохраняется без неё, а
+    /// вписанная раньше сумма при правке не теряется.
+    func testFormWithoutAmountWhenExpensesHidden() {
+        var form = JournalForm(kind: .methane, now: date(5))
+        form.quantity = "18"
+        XCTAssertNil(form.entry(id: UUID()), "с деньгами сумма обязательна")
+        let entry = try! XCTUnwrap(form.entry(id: UUID(), needsAmount: false))
+        XCTAssertEqual(entry.amount, 0)
+        XCTAssertNil(entry.unitPrice, "цена без суммы не выдумывается")
+        let paid = JournalEntry(date: date(3), kind: .methane, quantity: 17, amount: 85_000)
+        let edited = try! XCTUnwrap(JournalForm(entry: paid).entry(id: paid.id, needsAmount: false))
+        XCTAssertEqual(edited.amount, 85_000)
+    }
+
     func testFormRoundTripsEntry() {
         let entry = JournalEntry(date: date(3), kind: .homeCharge, quantity: 18.3, amount: 18_000,
                                  odometerKm: 12_000, full: true)

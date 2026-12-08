@@ -50,9 +50,19 @@ nonisolated struct JournalForm: Equatable {
         return amount / quantity
     }
 
-    /// Запись из полей поверх `id` (правка сохраняет свой id).
-    func entry(id: UUID) -> JournalEntry? {
-        guard let quantity = quantityValue, let amount = amountValue else { return nil }
+    /// Запись из полей поверх `id` (правка сохраняет свой id). `needsAmount`
+    /// false — стоимость поездок скрыта (`AppConfig.tripExpensesShown`): поля
+    /// суммы нет, запись хранит вписанную раньше сумму или ноль.
+    func entry(id: UUID, needsAmount: Bool = true) -> JournalEntry? {
+        guard let quantity = quantityValue else { return nil }
+        let amount: Double
+        if let typed = amountValue {
+            amount = typed
+        } else if !needsAmount {
+            amount = 0
+        } else {
+            return nil
+        }
         return JournalEntry(id: id, date: date, kind: kind, quantity: quantity, amount: amount,
                             odometerKm: odometerValue, full: full ? true : nil)
     }

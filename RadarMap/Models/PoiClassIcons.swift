@@ -63,7 +63,10 @@ nonisolated enum PoiClassIcons {
                             "artwork", "viewpoint", "archaeological_site", "theatre", "zoo", "aquarium",
                             "amusement_park", "theme_park", "water_park"]),
             ("cinema", ["cinema"]),
-            ("worship", ["place_of_worship", "religious_muslim", "religious_christian", "religious_jewish", "mosque"]),
+            ("worship", ["religious_muslim", "mosque"]),
+            ("church", ["religious_christian", "church"]),
+            ("synagogue", ["religious_jewish", "synagogue"]),
+            ("faith", ["place_of_worship"]),
             ("school", ["school", "kindergarten", "library"]),
             ("university", ["college", "university"]),
             ("park", ["park", "garden", "playground", "dog_park", "picnic_site"]),
@@ -100,8 +103,13 @@ nonisolated enum PoiClassIcons {
         return out
     }()
 
-    /// Подкласс внутри класса: станция метро в OMT — class railway, subclass subway.
-    static let subclassIcons: [String: [String: String]] = ["railway": ["subway": "metro"]]
+    /// Подкласс внутри класса: станция метро в OMT — class railway, subclass subway;
+    /// место веры — class place_of_worship, религия в subclass. Мечеть — только у
+    /// мусульманских мест; религия не из списка — нейтральное «место веры».
+    static let subclassIcons: [String: [String: String]] = [
+        "railway": ["subway": "metro"],
+        "place_of_worship": ["muslim": "worship", "christian": "church", "jewish": "synagogue"],
+    ]
 
     /// Картинки нет — класс не из словаря (символ остаётся подписью).
     static let noImage = ""

@@ -102,6 +102,10 @@ nonisolated enum IconPaths {
         "charging": [
             Part(role: .fill, width: 0, evenOdd: false, bareOnly: false, d: "M 13.125 3.143 L 5.875 12.957 C 5.558 13.386 5.667 13.6 6.2 13.6 L 10.4 13.6 C 10.933 13.6 11.167 13.865 11.1 14.394 L 10.3 20.706 C 10.233 21.235 10.359 21.286 10.677 20.858 L 18.123 10.842 C 18.441 10.414 18.333 10.2 17.8 10.2 L 13.6 10.2 C 13.067 10.2 12.828 9.935 12.883 9.404 L 13.517 3.296 C 13.572 2.765 13.442 2.714 13.125 3.143 Z"),
         ],
+        "church": [
+            Part(role: .fill, width: 0, evenOdd: true, bareOnly: false, d: "M 5 21 L 5 12.2 L 12 7.4 L 19 12.2 L 19 21 Z M 11.8 15.6 L 12.2 15.6 C 12.598 15.6 12.979 15.758 13.261 16.039 C 13.542 16.321 13.7 16.702 13.7 17.1 L 13.7 19.5 C 13.7 20.328 13.028 21 12.2 21 L 11.8 21 C 10.972 21 10.3 20.328 10.3 19.5 L 10.3 17.1 C 10.3 16.702 10.458 16.321 10.739 16.039 C 11.021 15.758 11.402 15.6 11.8 15.6 Z"),
+            Part(role: .stroke, width: 2.0, evenOdd: false, bareOnly: false, d: "M 12 1.8 L 12 6.4 M 9.9 3.8 L 14.1 3.8"),
+        ],
         "closure": [
             Part(role: .fill, width: 0, evenOdd: false, bareOnly: false, d: "M 6.2 9.8 L 17.8 9.8 C 18.463 9.8 19 10.337 19 11 L 19 13 C 19 13.663 18.463 14.2 17.8 14.2 L 6.2 14.2 C 5.537 14.2 5 13.663 5 13 L 5 11 C 5 10.337 5.537 9.8 6.2 9.8 Z"),
             Part(role: .stroke, width: 2.0, evenOdd: false, bareOnly: true, d: "M 2 12 C 2 6.477 6.477 2 12 2 C 17.523 2 22 6.477 22 12 C 22 17.523 17.523 22 12 22 C 6.477 22 2 17.523 2 12 Z"),
@@ -127,6 +131,9 @@ nonisolated enum IconPaths {
         "envelope": [
             Part(role: .stroke, width: 2.0, evenOdd: false, bareOnly: false, d: "M 5 5.5 L 19 5.5 C 20.105 5.5 21 6.395 21 7.5 L 21 16.5 C 21 17.605 20.105 18.5 19 18.5 L 5 18.5 C 3.895 18.5 3 17.605 3 16.5 L 3 7.5 C 3 6.395 3.895 5.5 5 5.5 Z"),
             Part(role: .stroke, width: 2.0, evenOdd: false, bareOnly: false, d: "M 4 7 L 12 13 L 20 7"),
+        ],
+        "faith": [
+            Part(role: .fill, width: 0, evenOdd: true, bareOnly: false, d: "M 4 21 L 4 11 L 12 4.5 L 20 11 L 20 21 Z M 10 12.2 C 10 11.095 10.895 10.2 12 10.2 C 13.105 10.2 14 11.095 14 12.2 C 14 13.305 13.105 14.2 12 14.2 C 10.895 14.2 10 13.305 10 12.2 Z M 11.8 16 L 12.2 16 C 13.028 16 13.7 16.672 13.7 17.5 L 13.7 19.5 C 13.7 20.328 13.028 21 12.2 21 L 11.8 21 C 10.972 21 10.3 20.328 10.3 19.5 L 10.3 17.5 C 10.3 16.672 10.972 16 11.8 16 Z"),
         ],
         "fire": [
             Part(role: .fill, width: 0, evenOdd: false, bareOnly: false, d: "M 12 2.5 C 13 6.5 18.5 9 18.5 14.8 C 18.5 18.4 15.6 21.3 12 21.3 C 8.4 21.3 5.5 18.4 5.5 14.8 C 5.5 11 8.3 8.6 9.6 6.2 C 10 9 11 10.4 12.4 10.9 C 11.7 8.2 11.6 5.2 12 2.5 Z"),
@@ -256,6 +263,10 @@ nonisolated enum IconPaths {
         "supermarket": [
             Part(role: .stroke, width: 2.0, evenOdd: false, bareOnly: false, d: "M 2.5 4 L 5.2 4 L 7.8 15.5 L 18.3 15.5 L 20.5 7.5 L 6.2 7.5"),
             Part(role: .fill, width: 0, evenOdd: false, bareOnly: false, d: "M 7.55 19.7 C 7.55 18.734 8.334 17.95 9.3 17.95 C 10.266 17.95 11.05 18.734 11.05 19.7 C 11.05 20.666 10.266 21.45 9.3 21.45 C 8.334 21.45 7.55 20.666 7.55 19.7 Z M 15.05 19.7 C 15.05 18.734 15.834 17.95 16.8 17.95 C 17.766 17.95 18.55 18.734 18.55 19.7 C 18.55 20.666 17.766 21.45 16.8 21.45 C 15.834 21.45 15.05 20.666 15.05 19.7 Z"),
+        ],
+        "synagogue": [
+            Part(role: .stroke, width: 2.0, evenOdd: false, bareOnly: false, d: "M 12 2.5 L 20.23 16.75 L 3.77 16.75 Z"),
+            Part(role: .stroke, width: 2.0, evenOdd: false, bareOnly: false, d: "M 12 21.5 L 3.77 7.25 L 20.23 7.25 Z"),
         ],
         "tent": [
             Part(role: .fill, width: 0, evenOdd: true, bareOnly: false, d: "M 12.488 4.373 L 21.012 19.627 C 21.337 20.209 21.167 20.5 20.5 20.5 L 3.5 20.5 C 2.833 20.5 2.663 20.209 2.988 19.627 L 11.512 4.373 C 11.837 3.791 12.163 3.791 12.488 4.373 Z M 12 11.5 L 15.2 20.5 L 8.8 20.5 Z"),
@@ -388,6 +399,9 @@ nonisolated enum IconPaths {
         "bank": Icon(carrier: "rsquare", glyph: "bank", role: "shop", factor: 1.0),
         "school": Icon(carrier: "rsquare", glyph: "book", role: "culture", factor: 1.0),
         "worship": Icon(carrier: "rsquare", glyph: "worship", role: "culture", factor: 1.0),
+        "church": Icon(carrier: "rsquare", glyph: "church", role: "culture", factor: 1.0),
+        "synagogue": Icon(carrier: "rsquare", glyph: "synagogue", role: "culture", factor: 1.0),
+        "faith": Icon(carrier: "rsquare", glyph: "faith", role: "culture", factor: 1.0),
         "attraction": Icon(carrier: "rsquare", glyph: "star", role: "culture", factor: 1.0),
         "cinema": Icon(carrier: "rsquare", glyph: "popcorn", role: "culture", factor: 1.0),
         "park": Icon(carrier: "rsquare", glyph: "tree", role: "culture", factor: 1.0),

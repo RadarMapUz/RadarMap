@@ -141,6 +141,29 @@ final class PoiClassIconsTests: XCTestCase {
         XCTAssertTrue(PoiClassIcons.icons.contains("metro"))
     }
 
+    /// Мечеть — только у мусульманских мест: церковь, синагога и места другой
+    /// или неизвестной веры получают свои значки (OMT кладёт религию в subclass).
+    func testOnlyMuslimPlacesGetAMosque() throws {
+        let mosque = PoiClassIcons.iconName("worship")
+        XCTAssertEqual(IconPaths.icons["worship"]?.glyph, "worship")
+        for kind in ["religious_christian", "religious_jewish", "church", "synagogue", "place_of_worship"] {
+            XCTAssertNotEqual(PoiClassIcons.classIcons[kind], "worship", kind)
+        }
+        XCTAssertEqual(PoiClassIcons.classIcons["religious_muslim"], "worship")
+        let inner = try XCTUnwrap(output(of: PoiClassIcons.iconMatch, for: "place_of_worship") as? [Any])
+        XCTAssertEqual((inner[1] as? [Any])?.last as? String, "subclass")
+        XCTAssertEqual(output(of: inner, for: "muslim") as? String, mosque)
+        XCTAssertEqual(output(of: inner, for: "christian") as? String, PoiClassIcons.iconName("church"))
+        XCTAssertEqual(output(of: inner, for: "jewish") as? String, PoiClassIcons.iconName("synagogue"))
+        for other in ["buddhist", "zoroastrian", "hindu", ""] {
+            XCTAssertEqual(output(of: inner, for: other) as? String, PoiClassIcons.iconName("faith"), other)
+        }
+        for icon in ["church", "synagogue", "faith"] {
+            XCTAssertEqual(IconPaths.icons[icon]?.role, "culture", icon)
+            XCTAssertTrue(PoiClassIcons.icons.contains(icon), icon)
+        }
+    }
+
     /// Разницы стиля машины и «Вождения 3D» несут старый цвет подписей мест —
     /// поверх цвета группы он развёл бы плашку и подпись.
     func testStyleDifferencesKeepTheGroupColour() throws {

@@ -52,17 +52,37 @@ nonisolated enum CarPlayCameraCue {
         case arrival
         /// Дорога на работу без маршрута (призрак).
         case ghost
+        /// Поездка без маршрута: «12,4 км», «в пути 24 мин» (TripProgressText).
+        /// Системной плашки без пункта назначения не бывает (`CPTrip` требует
+        /// цель), и до 09.12 в машине о свободной поездке не было ничего.
+        case trip
         /// Скорость со знаком ограничения — всегда.
         case speed
     }
 
-    static func dock(ownArrival: Bool, hasRoute: Bool, hasGhost: Bool, fitsSecond: Bool) -> [DockItem] {
+    /// Порядок второй капсулы: прибытие → догадка «на работу» (она отвечает на
+    /// «когда буду») → поездка. При маршруте ни догадки, ни поездки: остаток
+    /// рисует системная плашка или своя капсула прибытия.
+    static func dock(ownArrival: Bool, hasRoute: Bool, hasGhost: Bool, tripActive: Bool = false,
+                     fitsSecond: Bool) -> [DockItem] {
         var items: [DockItem] = []
         if fitsSecond {
-            if ownArrival { items.append(.arrival) } else if !hasRoute, hasGhost { items.append(.ghost) }
+            if ownArrival { items.append(.arrival) }
+            else if !hasRoute, hasGhost { items.append(.ghost) }
+            else if !hasRoute, tripActive { items.append(.trip) }
         }
         items.append(.speed)
         return items
+    }
+
+    /// Своя капсула прибытия: при любом маршруте (ведение или выбор), пока
+    /// прибытие не рисует сама машина — навигационная сессия или карточки
+    /// выбора `CPTripPreview` (`systemDraws`). Выбор на ходу машина не
+    /// показывает (NavigationFlow.carChoice), и до 09.12 у маршрута без
+    /// поездки на экране машины не было времени прибытия вовсе. Свой баннер
+    /// манёвра — по-прежнему только в ведении (сценарий D1).
+    static func ownsArrival(phase: NavigationFlow.Phase, systemDraws: Bool) -> Bool {
+        phase != .free && !systemDraws
     }
 
     /// Пора ли переписать подпись на карте: камера сменилась — сразу; та же

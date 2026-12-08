@@ -62,11 +62,15 @@ final class CarPlayCameraCueTests: XCTestCase {
         for own in [false, true] {
             for route in [false, true] {
                 for ghost in [false, true] {
-                    for fits in [false, true] {
-                        let items = CarPlayCameraCue.dock(ownArrival: own, hasRoute: route, hasGhost: ghost,
-                                                          fitsSecond: fits)
-                        XCTAssertEqual(items.last, .speed, "скорость со знаком — всегда, справа")
-                        XCTAssertLessThanOrEqual(items.count, 2)
+                    for trip in [false, true] {
+                        for fits in [false, true] {
+                            let items = CarPlayCameraCue.dock(ownArrival: own, hasRoute: route, hasGhost: ghost,
+                                                              tripActive: trip, fitsSecond: fits)
+                            XCTAssertEqual(items.last, .speed, "скорость со знаком — всегда, справа")
+                            XCTAssertLessThanOrEqual(items.count, 2)
+                            if route { XCTAssertFalse(items.contains(.trip), "при маршруте остаток рисует прибытие") }
+                            if !fits { XCTAssertEqual(items, [.speed], "узко — только скорость") }
+                        }
                     }
                 }
             }
@@ -79,6 +83,38 @@ final class CarPlayCameraCueTests: XCTestCase {
                        [.ghost, .speed])
         XCTAssertEqual(CarPlayCameraCue.dock(ownArrival: true, hasRoute: true, hasGhost: false, fitsSecond: false),
                        [.speed], "узкий экран — только скорость")
+    }
+
+    /// 09.12: поездка без маршрута — своя капсула; догадка «на работу» и
+    /// прибытие старше неё.
+    func testFreeTripGetsItsCapsule() {
+        XCTAssertEqual(CarPlayCameraCue.dock(ownArrival: false, hasRoute: false, hasGhost: false,
+                                             tripActive: true, fitsSecond: true), [.trip, .speed])
+        XCTAssertEqual(CarPlayCameraCue.dock(ownArrival: false, hasRoute: false, hasGhost: true,
+                                             tripActive: true, fitsSecond: true), [.ghost, .speed],
+                       "догадка отвечает на «когда буду» — она важнее")
+        XCTAssertEqual(CarPlayCameraCue.dock(ownArrival: true, hasRoute: true, hasGhost: false,
+                                             tripActive: true, fitsSecond: true), [.arrival, .speed])
+        XCTAssertEqual(CarPlayCameraCue.dock(ownArrival: false, hasRoute: true, hasGhost: false,
+                                             tripActive: true, fitsSecond: true), [.speed],
+                       "ведёт навигационная сессия — системная плашка, не капсула поездки")
+        XCTAssertEqual(CarPlayCameraCue.dock(ownArrival: false, hasRoute: false, hasGhost: false,
+                                             tripActive: false, fitsSecond: true), [.speed])
+    }
+
+    /// 09.12: своё прибытие — при любом маршруте, пока его не рисует машина.
+    func testOwnArrivalOnARouteWithoutATrip() {
+        XCTAssertTrue(CarPlayCameraCue.ownsArrival(phase: .choosing, systemDraws: false),
+                      "маршрут построен, поездки нет, выбора на ходу нет — прибытие своей капсулой")
+        XCTAssertFalse(CarPlayCameraCue.ownsArrival(phase: .choosing, systemDraws: true),
+                       "стоя — карточки выбора CPTripPreview с временем")
+        XCTAssertTrue(CarPlayCameraCue.ownsArrival(phase: .guiding, systemDraws: false), "ведение уступлено")
+        XCTAssertFalse(CarPlayCameraCue.ownsArrival(phase: .guiding, systemDraws: true), "навигационная сессия")
+        XCTAssertFalse(CarPlayCameraCue.ownsArrival(phase: .free, systemDraws: false))
+        let phase = NavigationFlow.phase(hasRoute: true, isTripActive: false)
+        XCTAssertEqual(CarPlayCameraCue.dock(ownArrival: CarPlayCameraCue.ownsArrival(phase: phase, systemDraws: false),
+                                             hasRoute: true, hasGhost: true, tripActive: false, fitsSecond: true),
+                       [.arrival, .speed])
     }
 
     // MARK: - Подпись на карте не чаще раза в секунду

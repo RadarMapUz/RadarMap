@@ -112,12 +112,13 @@ final class CarPlayEngineTests: XCTestCase {
     #endif
 }
 
-/// Третья зона дока (прибытие) — по ширине экрана, решается без раскладки.
+/// Вторая капсула дока рядом с кругом скорости — по ширине HUD, без раскладки.
 final class CarPlayDockZonesTests: XCTestCase {
-    func testRouteZoneFitsOnUsualAndWideScreensOnly() {
-        XCTAssertFalse(CarPlayOverlay.fitsRoute(hudWidth: 0), "до первого замера — две зоны")
-        XCTAssertFalse(CarPlayOverlay.fitsRoute(hudWidth: 560), "узкий экран — без прибытия")
-        XCTAssertTrue(CarPlayOverlay.fitsRoute(hudWidth: 760))
-        XCTAssertTrue(CarPlayOverlay.fitsRoute(hudWidth: 1800), "широкий: док упирается в потолок острова")
+    func testSecondCapsuleFitsWhenTheHudHoldsIt() {
+        XCTAssertFalse(CarPlayOverlay.fitsRoute(hudWidth: 0), "до первого замера — только скорость")
+        XCTAssertFalse(CarPlayOverlay.fitsRoute(hudWidth: CGFloat(AppConfig.carPlayDockPillsWidth) + 27))
+        XCTAssertTrue(CarPlayOverlay.fitsRoute(hudWidth: CGFloat(AppConfig.carPlayDockPillsWidth) + 28))
+        XCTAssertTrue(CarPlayOverlay.fitsRoute(hudWidth: 600), "окно около 640 pt — капсула остаётся (до 09.12 пропадала)")
+        XCTAssertTrue(CarPlayOverlay.fitsRoute(hudWidth: 1800))
     }
 }

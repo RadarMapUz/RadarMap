@@ -323,6 +323,93 @@ final class CarPlayTileTests: XCTestCase {
         XCTAssertFalse(CarPlaySurface.carDock(windowWidth: 380, hudLeading: 14, dockTrailing: 68).fitsWeather(second: nil))
     }
 
+    /// 09.12: поездка без маршрута — подпись широкого прибора; постройка и
+    /// призрак старше, при маршруте подписи поездки нет (Р2).
+    func testTileTripLineWithoutARoute() {
+        XCTAssertEqual(CarPlaySurface.tileLine(building: false, hasRoute: false, hasGhost: false, tripActive: true), .trip)
+        XCTAssertEqual(CarPlaySurface.tileLine(building: false, hasRoute: false, hasGhost: true, tripActive: true), .ghost)
+        XCTAssertEqual(CarPlaySurface.tileLine(building: true, hasRoute: false, hasGhost: true, tripActive: true), .building)
+        XCTAssertNil(CarPlaySurface.tileLine(building: false, hasRoute: true, hasGhost: false, tripActive: true),
+                     "при ведении время рисует системная полоса плитки")
+        XCTAssertNil(CarPlaySurface.tileLine(building: false, hasRoute: false, hasGhost: false, tripActive: false))
+    }
+
+    /// 09.12 (ревью): маршрут без навигационной сессии — выбор или уступленное
+    /// ведение — плитка показывает своё прибытие, а не пустое место.
+    func testTileArrivalWhenTheSystemDoesNotDrawIt() {
+        func owns(_ phase: NavigationFlow.Phase, yielded: Bool = false) -> Bool {
+            !CarPlaySurface.tileSystemDrawsArrival(phase: phase, yielded: yielded)
+        }
+        XCTAssertTrue(owns(.choosing), "маршрут без поездки — системной полосы нет")
+        XCTAssertTrue(owns(.guiding, yielded: true), "ведёт другой навигатор")
+        XCTAssertFalse(owns(.guiding), "навигационная сессия — время в системной полосе (Р2)")
+        XCTAssertEqual(CarPlaySurface.tileLine(building: false, hasRoute: true, ownsArrival: owns(.choosing),
+                                               hasGhost: false, tripActive: false), .arrival)
+        XCTAssertNil(CarPlaySurface.tileLine(building: false, hasRoute: true, ownsArrival: owns(.guiding),
+                                             hasGhost: false, tripActive: true))
+        XCTAssertEqual(CarPlaySurface.tileLine(building: true, hasRoute: true, ownsArrival: true,
+                                               hasGhost: false, tripActive: false), .building, "постройка старше")
+        let owner = CarPlaySurface.tileLayout(width: 672, height: 463)
+        let gauge = CarPlaySurface.tileGauge(room: owner.gaugeRoom, extra: true)
+        XCTAssertEqual(CarPlaySurface.tileExtra(line: .arrival, gauge: gauge, layout: owner), .short,
+                       "плитка 672: «09:12» в месте счётчика камер, камера с расстоянием остаётся")
+        XCTAssertNil(CarPlaySurface.tileExtra(line: .ghost, gauge: gauge, layout: owner))
+    }
+
+    /// Плитка владельца 672×463: широкий прибор (340) правее машины не встаёт,
+    /// поэтому пробег — в месте счётчика «камер впереди»; камеру с расстоянием
+    /// поездка не вытесняет. Широкий прибор — км и время; узкая плитка — ничего.
+    func testTileTripFitsBesideTheCamera() {
+        func trip(_ width: Double, _ height: Double, line: CarPlaySurface.TileLine? = .trip) -> CarPlaySurface.TileExtra? {
+            let layout = CarPlaySurface.tileLayout(width: width, height: height)
+            let gauge = CarPlaySurface.tileGauge(room: layout.gaugeRoom, extra: line != nil)
+            return CarPlaySurface.tileExtra(line: line, gauge: gauge, layout: layout)
+        }
+        XCTAssertEqual(trip(672, 463), .short)
+        XCTAssertEqual(trip(1000, 463), .line)
+        XCTAssertNil(trip(480, 400), "сжатый прибор — скорость и знак")
+        XCTAssertNil(trip(320, 300), "машина над прибором — прибор не шире")
+        XCTAssertNil(trip(1000, 463, line: .ghost), "догадка старше поездки")
+        for width in stride(from: 280.0, through: 1200, by: 10) {
+            let layout = CarPlaySurface.tileLayout(width: width, height: 400)
+            let gauge = CarPlaySurface.tileGauge(room: layout.gaugeRoom, extra: true)
+            switch CarPlaySurface.tileExtra(line: .trip, gauge: gauge, layout: layout) {
+            case .short?:
+                XCTAssertEqual(gauge, .full, "\(width): камера с расстоянием остаётся")
+                XCTAssertLessThanOrEqual(gauge.width + AppConfig.carPlayGaugeAheadWidth, layout.widestGaugeWidth,
+                                         "\(width): кадр плитки уже держит камеру левее такого прибора")
+            case .line?:
+                XCTAssertEqual(gauge, .wide)
+                XCTAssertLessThanOrEqual(gauge.width, layout.gaugeRoom)
+            case nil:
+                break
+            }
+        }
+    }
+
+    /// Капсула поездки — та же ступень, что прибытие, и честно: её текст
+    /// обрезается по ступени, поэтому погода, пущенная по этой оценке, не
+    /// столкнёт док на машину даже с длинной узбекской подписью.
+    func testDockTripCapsuleTakesTheArrivalStep() {
+        let car = CarPlaySurface.carDock(windowWidth: 800, hudLeading: 14, dockTrailing: 68)
+        XCTAssertEqual(car.arrival, .compact)
+        XCTAssertEqual(car.secondUsed(arrival: false, ghost: false, trip: true),
+                       CarPlaySurface.tripTextWidth(.compact) + 28, "сжатая: текст и поля капсулы")
+        XCTAssertFalse(car.fitsWeather(second: car.secondUsed(arrival: false, ghost: false, trip: true)))
+        let wide = CarPlaySurface.carDock(windowWidth: 1280, hudLeading: 14, dockTrailing: 68)
+        XCTAssertEqual(wide.arrival, .full)
+        XCTAssertEqual(wide.secondUsed(arrival: false, ghost: false, trip: true),
+                       CarPlaySurface.tripTextWidth(.full) + 28 + 50, "целиком: текст, значок с зазором и поля")
+        // Капсула по оценке не заходит в полосу «я» ни на одном окне.
+        for window in stride(from: 300.0, through: 1920, by: 10) {
+            let dock = CarPlaySurface.carDock(windowWidth: window, hudLeading: 14, dockTrailing: 68)
+            guard let used = dock.secondUsed(arrival: false, ghost: false, trip: true) else { continue }
+            XCTAssertLessThanOrEqual(used, dock.secondWidth ?? 0, "\(window)")
+        }
+        XCTAssertNil(CarPlaySurface.carDock(windowWidth: 380, hudLeading: 14, dockTrailing: 68)
+            .secondUsed(arrival: false, ghost: false, trip: true), "узко — капсулы нет")
+    }
+
     /// Р2: при ведении в приборе нет времени в пути — подпись только без маршрута и при месте.
     func testGaugeExtraOnlyWithRoom() {
         XCTAssertEqual(CarPlaySurface.tileGauge(room: 400, extra: true), .wide)

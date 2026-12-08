@@ -20,7 +20,8 @@ extension CarPlaySurface {
     /// Что показывает прибор плитки (Р2: при ведении — без времени в пути и
     /// прибытия, их рисует системная полоса).
     enum TileGauge: Equatable, Sendable {
-        /// Скорость, знак, камера и подпись без маршрута: призрак, «строим маршрут».
+        /// Скорость, знак, камера и подпись (TileLine): «строим маршрут»,
+        /// призрак, поездка без маршрута.
         case wide
         /// Скорость, знак и камера с расстоянием.
         case full
@@ -62,6 +63,54 @@ extension CarPlaySurface {
                 return gauge.width + (fitsCamerasAhead(gauge) ? AppConfig.carPlayGaugeAheadWidth : 0)
             }.max() ?? 0
         }
+    }
+
+    /// Подпись широкого прибора плитки.
+    enum TileLine: Equatable, Sendable {
+        /// «Строим маршрут…» — ответ на касание Дом/Работа.
+        case building
+        /// Прибытие по маршруту, пока его не рисует системная полоса плитки:
+        /// маршрут без поездки (выбор) или ведение уступлено (09.12).
+        case arrival
+        /// Дорога на работу без маршрута (призрак).
+        case ghost
+        /// Поездка без маршрута: «12,4 км», «в пути 24 мин» (09.12).
+        case trip
+    }
+
+    /// Какая подпись у прибора: постройка → своё прибытие → призрак → поездка.
+    /// При ведении навигационной сессией (`ownsArrival` false) ни прибытия, ни
+    /// призрака, ни поездки (Р2): время рисует системная полоса плитки.
+    static func tileLine(building: Bool, hasRoute: Bool, ownsArrival: Bool = false, hasGhost: Bool,
+                         tripActive: Bool) -> TileLine? {
+        if building { return .building }
+        guard !hasRoute else { return ownsArrival ? .arrival : nil }
+        if hasGhost { return .ghost }
+        return tripActive ? .trip : nil
+    }
+
+    /// Рисует ли прибытие на плитке сама машина: только навигационная сессия
+    /// (ведение, не уступленное другому навигатору). Карточки выбора
+    /// `CPTripPreview` — на экране машины, плитке они времени не дают.
+    static func tileSystemDrawsArrival(phase: NavigationFlow.Phase, yielded: Bool) -> Bool {
+        NavigationFlow.carGuides(phase: phase, choosing: false, yielded: yielded)
+    }
+
+    /// Как прибытие или поездка встают в прибор.
+    enum TileExtra: Equatable, Sendable {
+        /// Широкий прибор: крупное число и строка под ним за разделителем.
+        case line
+        /// Полный прибор: только число («09:12», «12,4 км») — в месте счётчика
+        /// «камер впереди» (плитка 672: 224 + 56 из 288). Широкий прибор
+        /// просит 340 pt правее машины и на обычных плитках не встаёт; камеру
+        /// с расстоянием они не вытесняют никогда.
+        case short
+    }
+
+    static func tileExtra(line: TileLine?, gauge: TileGauge, layout: TileLayout) -> TileExtra? {
+        guard line == .trip || line == .arrival else { return nil }
+        if gauge == .wide { return .line }
+        return layout.fitsCamerasAhead(gauge) ? .short : nil
     }
 
     /// Какой прибор влезает в `room`; `extra` — есть подпись без маршрута.
@@ -146,7 +195,7 @@ extension CarPlaySurface {
     struct CarDockLayout: Equatable, Sendable {
         /// Ширина под плашку улицы, точки; nil — без улицы.
         var streetWidth: Double?
-        /// Ширина под вторую капсулу дока (призрак, прибытие), точки; nil — её нет.
+        /// Ширина под вторую капсулу дока (прибытие, призрак, поездка), точки; nil — её нет.
         var secondWidth: Double?
         /// Круг скорости правее машины: целиком, уменьшенный или никак.
         var speed: Speed
@@ -161,16 +210,19 @@ extension CarPlaySurface {
             return room - used >= AppConfig.carPlayDockWeatherWidth
         }
 
-        /// Сколько займёт вторая капсула: прибытие — по своей ступени, призрак — всё место.
-        func secondUsed(arrival shown: Bool, ghost: Bool) -> Double? {
-            if shown, let arrival {
+        /// Сколько займёт вторая капсула: прибытие и поездка — по своей
+        /// ступени (те же ширины; подпись поездки обрезается по
+        /// `tripTextWidth`), призрак — всё место.
+        func secondUsed(arrival shown: Bool, ghost: Bool, trip: Bool = false) -> Double? {
+            if shown || trip, let arrival {
                 return arrival == .full ? AppConfig.carPlayDockEtaWidth : AppConfig.carPlayDockEtaCompactWidth
             }
             return ghost ? secondWidth : nil
         }
 
         /// Капсула прибытия: целиком (значок, время, «22:01 · 12,8 км», камеры)
-        /// или сжатая (время и строка под ним); nil — не влезает.
+        /// или сжатая (время и строка под ним); nil — не влезает. По той же
+        /// ступени — капсула поездки (значок и «камер: N» только целиком).
         var arrival: Arrival? {
             guard let secondWidth else { return nil }
             if secondWidth >= AppConfig.carPlayDockEtaWidth { return .full }
@@ -193,6 +245,14 @@ extension CarPlaySurface {
 
     enum Arrival: Equatable, Sendable {
         case full, compact
+    }
+
+    /// Потолок текста капсулы поездки на ступени `step`: ступень минус поля
+    /// капсулы (28) и, целиком, значок с зазором (50). Длинная подпись
+    /// («yoʻlda 1 soat 25 daqiqa · kameralar: 12» — около 300 pt) обрезается,
+    /// а не раздвигает док на машину.
+    static func tripTextWidth(_ step: Arrival) -> Double {
+        step == .full ? AppConfig.carPlayDockEtaWidth - 28 - 50 : AppConfig.carPlayDockEtaCompactWidth - 28
     }
 
     /// - Parameters:

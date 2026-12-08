@@ -264,7 +264,7 @@ struct MyPlacesSheet: View {
                     .frame(minHeight: Theme.controlSize)
             }
         } header: {
-            Text("Избранное")
+            FormHeader("Избранное")
         }
         .listRowBackground(Theme.surface)
     }

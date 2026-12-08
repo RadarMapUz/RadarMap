@@ -98,7 +98,7 @@ struct SearchView: View {
                 placeRow(slot)
             }
         } header: {
-            Text("Мои места")
+            FormHeader("Мои места")
         } footer: {
             if model.query.isEmpty {
                 Text("Введите город, улицу или объект — или сохраните частые адреса выше.")

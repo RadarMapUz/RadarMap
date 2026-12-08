@@ -45,9 +45,9 @@ extension FineEntrySheet {
             .disabled(pasted.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             if let parseNote { noteView(parseNote) }
         } header: {
-            Text("Текст уведомления")
+            FormHeader("Текст уведомления")
         } footer: {
-            Text("Текст разбирается на телефоне и не сохраняется: номер машины и имя из него никуда не попадут.")
+            FormFooter("Текст разбирается на телефоне и не сохраняется: номер машины и имя из него никуда не попадут.")
         }
     }
 
@@ -127,7 +127,7 @@ extension FineEntrySheet {
                 TextField("Как в уведомлении: улица, перекрёсток", text: text(\.place, .place), axis: .vertical)
             }
         } header: {
-            Text("Когда и где")
+            FormHeader("Когда и где")
         }
     }
 
@@ -166,9 +166,9 @@ extension FineEntrySheet {
             optionalDate(String(localized: "Дата постановления"), \.issued, .issued)
             optionalDate(String(localized: "Срок оплаты"), \.due, .due)
         } header: {
-            Text("Постановление")
+            FormHeader("Постановление")
         } footer: {
-            Text("Пустое поле — в постановлении его нет. Срок оплаты не указан — посчитаем ориентир от даты постановления.")
+            FormFooter("Пустое поле — в постановлении его нет. Срок оплаты не указан — посчитаем ориентир от даты постановления.")
         }
     }
 

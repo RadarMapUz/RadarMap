@@ -52620,6 +52620,38 @@
           }
         }
       }
+    },
+    "Вы дома": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вы дома"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Siz uydasiz"
+          }
+        }
+      }
+    },
+    "Вы на работе": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вы на работе"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Siz ishdasiz"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

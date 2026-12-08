@@ -4517,6 +4517,9 @@ nonisolated enum AppConfig {
     /// Нижний предел точки спокойной камеры, pt (Р7: 9 на плитке): точка не
     /// исчезает на любом экране.
     static let carMarkerDotMinPoints: Double = 9
+    /// Наименьший зазор между булавкой на пути и диском спокойной камеры в
+    /// машине, pt: ярусы различимы и на плитке.
+    static let carMarkerTierGapPoints: Double = 2
     /// Радиус обзорной точки камеры (ниже z14,5) на экране машины — не
     /// меньше, pt: на плитке ×0,72 спокойная точка z12 стала бы 2 pt.
     static let carMarkerDotRadiusMinPoints: Double = 3
@@ -4524,8 +4527,9 @@ nonisolated enum AppConfig {
     /// с кантом (план 03.12, 5.4: серое пятно без глифа не читалось камерой).
     static let carCalmGlyphMinZoom: Double = 15
     /// То же на телефоне (CameraMarkerZoom): ниже — точка 11 pt. Целый зум:
-    /// ступень icon-image у GeoJSON считается на целом зуме тайла, 16,5
-    /// сработала бы на 16. На 16 соседние камеры проспекта обычно в 300+ pt.
+    /// layout-свойство с step по зуму (icon-image) у источника GeoJSON движок
+    /// считает на целом зуме тайла, и порог 16,5 сработал бы только с 17. На 16
+    /// соседние камеры проспекта обычно в 300+ pt.
     static let phoneCalmGlyphMinZoom: Double = 16
     /// Вблизи значки камер плавно растут: ×1 на cameraGrowFromZoom →
     /// ×cameraGrowScale на cameraGrowToZoom, все ярусы одним множителем.

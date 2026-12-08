@@ -77,17 +77,46 @@ final class CameraMarkerZoomTests: XCTestCase {
                        "булавка на пути не меняется")
     }
 
-    /// С z17 — рост до ×1,15 к z18,5, всем одним множителем.
+    /// Телефон: с z17 — рост до ×1,15 к z18,5, всем одним множителем. Машина
+    /// не растёт: её ореол — константа, и булавка от него не отъезжает.
     func testEveryTierGrowsByTheSameFactor() {
         for screen in screens {
+            let factor = Zoom.grows(markers: screen.markers) ? Zoom.growScale : 1
+            XCTAssertEqual(Zoom.grows(markers: screen.markers), screen.markers >= 1, screen.name)
             for figure in figures {
                 for tier in tiers {
                     let from = Zoom.shownSide(figure, tier: tier, markers: screen.markers, zoom: Zoom.growFrom)
                     let to = Zoom.shownSide(figure, tier: tier, markers: screen.markers, zoom: Zoom.growTo)
                     let beyond = Zoom.shownSide(figure, tier: tier, markers: screen.markers, zoom: 20)
-                    XCTAssertEqual(to / from, Zoom.growScale, accuracy: 1e-9, "\(screen.name) \(figure) \(tier)")
+                    XCTAssertEqual(to / from, factor, accuracy: 1e-9, "\(screen.name) \(figure) \(tier)")
                     XCTAssertEqual(beyond, to, accuracy: 1e-9, "выше z18,5 не растёт")
                 }
+            }
+        }
+    }
+
+    /// Шов z14,5 без скачка ни вверх, ни вниз: спокойная точка на 14,49 — та
+    /// же сторона, что растр на 14,5, на каждом экране.
+    func testSeamIsSeamlessOnEveryScreen() {
+        for screen in screens {
+            let before = Zoom.shownSide(.pin, tier: .calm, markers: screen.markers, zoom: Zoom.seamZoom - 0.01)
+            let at = Zoom.shownSide(.pin, tier: .calm, markers: screen.markers, zoom: Zoom.seamZoom)
+            XCTAssertEqual(before, at, accuracy: 0.05, screen.name)
+        }
+    }
+
+    /// Булавка на пути крупнее диска спокойной камеры хотя бы на
+    /// carMarkerTierGapPoints на каждом экране и зуме, где есть диск.
+    func testPathPinClearlyOutsizesTheCalmDisc() {
+        XCTAssertGreaterThanOrEqual(AppConfig.carMarkerTierGapPoints, 2)
+        for screen in screens {
+            let from = Zoom.glyphMinZoom(markers: screen.markers)
+            for step in Int(from * 100)...2_000 {
+                let zoom = Double(step) / 100
+                let path = Zoom.shownSide(.pin, tier: .path, markers: screen.markers, zoom: zoom)
+                let disc = Zoom.shownSide(.pin, tier: .calm, markers: screen.markers, zoom: zoom)
+                XCTAssertGreaterThanOrEqual(path - disc, AppConfig.carMarkerTierGapPoints - 1e-9,
+                                            "\(screen.name) z\(zoom): \(path) против \(disc)")
             }
         }
     }
@@ -150,7 +179,12 @@ final class CameraMarkerZoomTests: XCTestCase {
             assertAscendingStops(Zoom.dotStroke(markers: screen.markers), "stroke \(screen.name)")
             assertAscendingStops(Zoom.dotOpacity(markers: screen.markers), "opacity \(screen.name)")
         }
-        assertAscendingStops(Zoom.badgeSize, "badges")
+        for screen in screens {
+            assertAscendingStops(Zoom.iconSize(glyphFrom: Zoom.glyphMinZoom(markers: screen.markers),
+                                               grows: Zoom.grows(markers: screen.markers)), "car icon-size \(screen.name)")
+        }
+        assertAscendingStops(Zoom.badgeSize(), "badges")
+        assertAscendingStops(Zoom.grownOffset(0, 1.4), "fresh offset")
         assertAscendingStops(Zoom.grown(Look.haloRadius), "halo")
         assertAscendingStops(Zoom.haloTranslate(lift: 20), "halo translate")
     }
@@ -168,7 +202,7 @@ final class CameraMarkerZoomTests: XCTestCase {
         XCTAssertEqual(icons["icon-allow-overlap"] as? Bool, true)
         XCTAssertEqual(icons["icon-ignore-placement"] as? Bool, false)
         let badges = try XCTUnwrap(try layer("camera-badges")["layout"] as? [String: Any])
-        XCTAssertEqual(json(badges["icon-size"] as Any), json(Zoom.badgeSize))
+        XCTAssertEqual(json(badges["icon-size"] as Any), json(Zoom.badgeSize()))
         let dot = try XCTUnwrap(try layer("camera-dot")["paint"] as? [String: Any])
         XCTAssertEqual(json(dot["circle-radius"] as Any), json(Zoom.dotRadius()))
         XCTAssertEqual(json(dot["circle-opacity"] as Any), json(Zoom.dotOpacity()))
@@ -177,5 +211,8 @@ final class CameraMarkerZoomTests: XCTestCase {
         XCTAssertEqual(try layer("camera-icons")["minzoom"] as? Double, Zoom.seamZoom)
         let halo = try XCTUnwrap(try layer("camera-halo-pin")["paint"] as? [String: Any])
         XCTAssertEqual(json(halo["circle-radius"] as Any), json(Zoom.grown(Look.haloRadius)))
+        // Подпись свежести растёт вместе со значком и не наезжает на ромб.
+        let fresh = try XCTUnwrap(try layer("camera-fresh")["layout"] as? [String: Any])
+        XCTAssertEqual(json(fresh["text-offset"] as Any), json(Zoom.grownOffset(0, 1.4)))
     }
 }

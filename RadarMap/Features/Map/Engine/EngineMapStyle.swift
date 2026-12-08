@@ -714,8 +714,8 @@ nonisolated enum EngineMapStyle {
         // Сама камера по-прежнему рисуется всегда (icon-allow-overlap).
         // Вблизи (CameraMarkerZoom): с phoneCalmGlyphMinZoom спокойная и своя
         // камера — диск с глифом (свойство near), с cameraGrowFromZoom все
-        // значки растут одним множителем. Машина ставит свой порог диска
-        // (EngineCarScale) — правило то же.
+        // значки растут одним множителем. Машина ставит свой порог диска и
+        // без роста (EngineCarScale) — правило то же.
         let glyphFrom = CameraMarkerZoom.glyphMinZoom(markers: 1)
         out.append([
             "id": "camera-icons", "type": "symbol", "source": "cameras",
@@ -744,7 +744,7 @@ nonisolated enum EngineMapStyle {
             "minzoom": cameraIconMinZoom,
             "filter": ["!=", ["coalesce", ["get", "badge"], ""], ""],
             "layout": ["icon-image": ["get", "badge"],
-                       "icon-size": CameraMarkerZoom.badgeSize,
+                       "icon-size": CameraMarkerZoom.badgeSize(),
                        "icon-allow-overlap": true, "icon-ignore-placement": true,
                        // Правый верх головы булавки или фигуры (CameraMarkerLook.badgeOffset).
                        "icon-offset": badgeOffset,
@@ -756,7 +756,8 @@ nonisolated enum EngineMapStyle {
             "id": "camera-fresh", "type": "symbol", "source": "cameras", "minzoom": 16,
             "filter": ["all", ["!=", ["coalesce", ["get", "fresh"], ""], ""], ["!", ["get", "alert"]]],
             "layout": ["text-field": ["get", "fresh"], "text-font": ["Noto Sans Bold"],
-                       "text-size": 11, "text-anchor": "top", "text-offset": [0, 1.4],
+                       // Под значком и вблизи: растёт вместе с ним, не наезжает на ромб.
+                       "text-size": 11, "text-anchor": "top", "text-offset": CameraMarkerZoom.grownOffset(0, 1.4),
                        "text-optional": true,
                        "text-pitch-alignment": "viewport", "text-rotation-alignment": "viewport"],
             "paint": ["text-color": label, "text-halo-color": halo, "text-halo-width": 1.8],

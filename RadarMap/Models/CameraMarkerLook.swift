@@ -140,9 +140,20 @@ nonisolated enum CameraMarkerLook {
     /// (CameraMarkerLookTests).
     static func iconScale(_ figure: Figure, tier: Tier, markers: Double) -> Double {
         guard markers < 1 else { return markers }
-        let side = side(figure, tier: tier)
-        let floor = figure == .pin && tier == .calm ? AppConfig.carMarkerDotMinPoints : AppConfig.carMarkerGlyphMinPoints
-        return min(1, max(markers, floor / side))
+        return min(1, max(markers, minSide(figure, tier: tier, markers: markers) / side(figure, tier: tier)))
+    }
+
+    /// Нижний предел стороны значка в машине, pt. Булавка на пути — ещё и на
+    /// carMarkerTierGapPoints крупнее диска спокойной камеры: на плитке оба
+    /// упирались в предел глифа и почти сливались (20,16 против 20).
+    static func minSide(_ figure: Figure, tier: Tier, markers: Double) -> Double {
+        switch (figure, tier) {
+        case (.pin, .calm): return AppConfig.carMarkerDotMinPoints
+        case (.pin, .path):
+            return max(AppConfig.carMarkerGlyphMinPoints,
+                       calmGlyphSide * nearIconScale(markers: markers) + AppConfig.carMarkerTierGapPoints)
+        default: return AppConfig.carMarkerGlyphMinPoints
+        }
     }
 
     /// Сторона значка на экране, pt.

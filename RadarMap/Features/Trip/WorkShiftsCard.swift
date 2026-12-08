@@ -137,6 +137,7 @@ struct WorkShiftsCard: View {
     /// Расходы смены (21.4): рейсы смены из общего расчёта — с зарядом дня,
     /// как такси и считает топливо на смену. nil — суммы нет.
     private func shiftCost(_ shift: WorkShift) -> Double? {
-        env.energyLedger.use(from: shift.start, through: shift.end, workOnly: true).cost.map(FuelCost.rounded)
+        guard env.showsCarLog(.expenses) else { return nil }
+        return env.energyLedger.use(from: shift.start, through: shift.end, workOnly: true).cost.map(FuelCost.rounded)
     }
 }

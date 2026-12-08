@@ -73,7 +73,7 @@ struct EnergyWizard: View {
                     header(energy: energy, index: index, count: steps.count)
                         .id("top")
                     content(energy: energy)
-                    if step != .type {
+                    if step != .type, env.showsCarLog(.expenses) {
                         EnergyExamples(compact: true)
                     }
                 }

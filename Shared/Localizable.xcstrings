@@ -44100,6 +44100,22 @@
           }
         }
       }
+    },
+    "рейсы и превышения по сменам": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "рейсы и превышения по сменам"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "smenalar boʻyicha reyslar va oshirishlar"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

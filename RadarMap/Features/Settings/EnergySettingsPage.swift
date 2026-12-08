@@ -143,10 +143,12 @@ struct EnergySettingsPage: View {
                 Button { editing = .type } label: { typeRow(energy) }
                     .tint(Theme.textPrimary)
             }
-            Section {
-                EnergyExamples(compact: false)
-            } header: {
-                FormHeader("Сколько стоит дорога")
+            if env.showsCarLog(.expenses) {
+                Section {
+                    EnergyExamples(compact: false)
+                } header: {
+                    FormHeader("Сколько стоит дорога")
+                }
             }
             journalSection
             Section {
@@ -155,31 +157,33 @@ struct EnergySettingsPage: View {
                 FormHeader("Машина")
             }
             .id("machine")
-            Section {
-                ForEach(EnergyNumber.prices(for: energy, profile: profile)) { number in
-                    valueRow(EnergyText.title(number, energy: energy), value: priceValue(number, profile)) {
-                        editing = .number(number)
+            if env.showsCarLog(.expenses) {
+                Section {
+                    ForEach(EnergyNumber.prices(for: energy, profile: profile)) { number in
+                        valueRow(EnergyText.title(number, energy: energy), value: priceValue(number, profile)) {
+                            editing = .number(number)
+                        }
                     }
+                    if FuelCost.needsPriceUpdate(profile: profile, now: Date()) {
+                        Label("Цены не обновлялись больше двух месяцев — проверьте, не изменились ли.",
+                              systemImage: "exclamationmark.circle")
+                            .foregroundStyle(Theme.warning)
+                    }
+                } header: {
+                    FormHeader("Цены")
+                } footer: {
+                    FormFooter(verbatim: priceFooter(profile))
                 }
-                if FuelCost.needsPriceUpdate(profile: profile, now: Date()) {
-                    Label("Цены не обновлялись больше двух месяцев — проверьте, не изменились ли.",
-                          systemImage: "exclamationmark.circle")
-                        .foregroundStyle(Theme.warning)
+                .id("prices")
+                Section {
+                    SettingsExplainer(verbatim: EnergyText.explanation(profile: profile, energy: energy,
+                                                                       model: env.energyLedger.model),
+                                      title: "Как посчитано", symbol: "function")
                 }
-            } header: {
-                FormHeader("Цены")
-            } footer: {
-                FormFooter(verbatim: priceFooter(profile))
+                .id("formula")
             }
-            .id("prices")
             Section {
-                SettingsExplainer(verbatim: EnergyText.explanation(profile: profile, energy: energy,
-                                                                   model: env.energyLedger.model),
-                                  title: "Как посчитано", symbol: "function")
-            }
-            .id("formula")
-            Section {
-                if energy != .fuel {
+                if energy != .fuel, env.showsCarLog(.expenses) {
                     Button { editing = .check } label: {
                         Label("Сверить с машиной", systemImage: "gauge.with.dots.needle.33percent")
                     }

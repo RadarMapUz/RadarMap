@@ -136,7 +136,7 @@ struct CommuteDetailSheet: View {
                 if index > 0 { Divider().overlay(Theme.stroke) }
                 tripRow(trip)
             }
-            if let month = env.energyLedger.commuteMonth(summary.trips + summary.other, now: Date()) {
+            if env.showsCarLog(.expenses), let month = env.energyLedger.commuteMonth(summary.trips + summary.other, now: Date()) {
                 Divider().overlay(Theme.stroke)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(String(format: String(localized: "Поездок за 30 дней: %1$lld · %2$@ · топливо ≈ %3$@"),

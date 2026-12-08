@@ -15,7 +15,7 @@ final class CarLogTests: XCTestCase {
     func testEnabledShowsEverySurface() {
         let state = CarLog.State(enabled: true)
         for surface in CarLog.Surface.allCases {
-            XCTAssertTrue(CarLog.shows(surface, state), "\(surface)")
+            XCTAssertTrue(CarLog.shows(surface, state, expensesShown: true), "\(surface)")
         }
     }
 
@@ -56,5 +56,13 @@ final class CarLogTests: XCTestCase {
         for records in cases {
             XCTAssertEqual(CarLog.migrated(records), true, "\(records)")
         }
+    }
+
+    /// Стоимость скрыта флагом сборки — даже при включённом дневнике.
+    func testExpensesHiddenByConfig() {
+        let on = CarLog.State(enabled: true)
+        XCTAssertFalse(CarLog.shows(.expenses, on, expensesShown: false))
+        XCTAssertTrue(CarLog.shows(.expenses, on, expensesShown: true))
+        XCTAssertTrue(CarLog.shows(.journal, on, expensesShown: false))
     }
 }

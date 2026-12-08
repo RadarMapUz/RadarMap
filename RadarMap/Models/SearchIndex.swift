@@ -55,6 +55,8 @@ nonisolated struct SearchIndex: Sendable {
         var layoutQuery: String?
         /// Есть ответ не по догадке (точное, начало, старое имя).
         var strong = false
+        /// Номер дома из запроса, которого в данных нет: показаны улицы.
+        var missingHouse: String?
 
         static let empty = Answer()
     }
@@ -492,7 +494,9 @@ nonisolated struct SearchIndex: Sendable {
                 let venue = venueBook.venues[index]
                 let (extra, distance) = place(venue.point, type: .venue(venue.kind),
                                               hinted: placeQuery.kinds.contains(venue.kind))
-                return Scored(item: (index, candidate), score: candidate.score + extra, distance: distance, order: index)
+                let importance = AppConfig.searchWeightImportance * venueBook.importance[index]
+                return Scored(item: (index, candidate), score: candidate.score + extra + importance,
+                              distance: distance, order: index)
             }
             var ranked = Ranked(rows, by: Scored.less)
             var seen = Set<String>()
@@ -532,8 +536,11 @@ nonisolated struct SearchIndex: Sendable {
                     while addressRows.count < streetLimit, let row = ranked.next() {
                         let address = book.addresses[row.item.0]
                         // Один адрес — одна строка (точка и контур дома в OSM).
+                        // И одна улица, записанная в OSM по-разному
+                        // («ko'chasi» и «koʻchasi», «shoh» и «shoh ko'chasi»).
                         let twin = addressRows.contains { other, _ in
-                            other.street == address.street && other.house == address.house
+                            other.house == address.house
+                                && Self.sameStreet(other.street, address.street)
                                 && Self.distance(other.point, address.point) < AppConfig.addressDuplicateMeters
                         }
                         if twin { continue }
@@ -566,7 +573,16 @@ nonisolated struct SearchIndex: Sendable {
                     }
                     show(rows)
                 }
+                // Такого дома в данных нет (у OSM адрес есть у трети домов) —
+                // улица, а не пустой экран; подпись говорит, что номер не найден.
+                if addressRows.isEmpty {
+                    addStreetRows()
+                    if !addressRows.isEmpty { answer.missingHouse = house }
+                }
             } else {
+                addStreetRows()
+            }
+            func addStreetRows() {
                 var rows: [Scored<(Int, Int, Candidate)>] = []
                 rows.reserveCapacity(streets.count)
                 for (index, candidate) in streets {
@@ -581,17 +597,30 @@ nonisolated struct SearchIndex: Sendable {
                         }
                     }
                     let (extra, distance) = place(book.addresses[pick].point, type: .street, hinted: query.wantsStreet)
+                    // Размер улицы по числу домов: проспект Навои (183 дома) —
+                    // не одноимённый переулок и не город за 350 км. Класса
+                    // дороги в файле адресов нет — дома лучший его заменитель.
+                    let size = AppConfig.searchWeightStreetSize
+                        * min(1, Double(street.houses.count) / AppConfig.searchStreetSizeHouses)
                     // Перекрёсток — ответ на два имени («Навои Абая»); на одно
                     // («Навои») первыми идут сами улицы.
                     let crossing = street.kind == .crossing && query.required.count < 2
                         ? AppConfig.searchCrossingSingleNamePenalty : 0
-                    rows.append(Scored(item: (index, pick, candidate), score: candidate.score + extra - crossing,
+                    rows.append(Scored(item: (index, pick, candidate), score: candidate.score + extra + size - crossing,
                                        distance: distance, order: index))
                 }
                 var ranked = Ranked(rows, by: Scored.less)
                 while addressRows.count < streetLimit, let row = ranked.next() {
                     let address = Address(street: book.streets[row.item.0].name, house: "",
                                           point: book.addresses[row.item.1].point)
+                    // Одна улица — одна строка: в OSM она лежит кусками с
+                    // разными апострофами и словами типа, и тройка ответов
+                    // бывала тремя записями одного проспекта.
+                    let twin = addressRows.contains { other, _ in
+                        Self.sameStreet(other.street, address.street)
+                            && Self.distance(other.point, address.point) < AppConfig.searchStreetDuplicateMeters
+                    }
+                    if twin { continue }
                     addressRows.append((address, row.score))
                     if let former = row.item.2.former { answer.formerNames[address.id] = former }
                 }
@@ -614,6 +643,23 @@ nonisolated struct SearchIndex: Sendable {
         answer.venues = venueRows.map(\.0)
         if case .address? = answer.rows.first { answer.venuesFirst = false } else { answer.venuesFirst = true }
         return answer
+    }
+
+    /// Одна ли это улица по имени: без апострофов, регистра и слов типа
+    /// («ko'chasi», «shoh», «улица», «проспект»).
+    static func sameStreet(_ left: String, _ right: String) -> Bool {
+        left == right || streetBase(left) == streetBase(right)
+    }
+
+    /// Основа имени для склейки записей: без слов типа и без конечной гласной
+    /// длинных слов — «Проспект Амира Темура» и «Amir Temur shoh ko'chasi»,
+    /// «улица Бабура» и «Bobur ko'chasi» — одна улица. Только для склейки
+    /// соседних записей (searchStreetDuplicateMeters), не для поиска.
+    static func streetBase(_ name: String) -> String {
+        fold(name).split(separator: " ").map(String.init).filter { !streetWords.contains($0) }.map { word in
+            guard word.count > 4, let last = word.last, "aeiouy".contains(last) else { return word }
+            return String(word.dropLast())
+        }.joined(separator: " ")
     }
 
     /// Строки по порядку `less` без полной сортировки: в ответ идут 8–12

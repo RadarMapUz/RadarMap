@@ -3189,6 +3189,17 @@ nonisolated enum AppConfig {
     /// Перекрёсток на запрос с одним именем улицы: ниже самих улиц (больше
     /// разницы точного и начала слова и всей близости).
     static let searchCrossingSingleNamePenalty = 3.0
+    /// Записи одной улицы ближе этого — одна строка выдачи (OSM пишет одну
+    /// улицу кусками: «ko'chasi» и «koʻchasi», «shoh» и «shoh ko'chasi»).
+    static let searchStreetDuplicateMeters = 5_000.0
+    /// Вес важности места справочника страны (город — 1, кишлак — к 0):
+    /// «Самарканд» из Ташкента — город, а не одноимённая улица рядом.
+    static let searchWeightImportance = 1.5
+    /// Крутизна спада важности по месту в справочнике страны: (1 − i/n)^k.
+    static let searchImportanceCurve = 6.0
+    /// Вес размера улицы и число домов, с которого улица — «полная» (проспект).
+    static let searchWeightStreetSize = 1.2
+    static let searchStreetSizeHouses = 200.0
     /// d₀ близости exp(−d/d₀): в городе и вне его.
     static let searchProximityCityMeters = 5_000.0
     static let searchProximityOutsideMeters = 30_000.0

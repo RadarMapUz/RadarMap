@@ -252,7 +252,8 @@ final class SearchModel {
     /// которые по имени не узнать (метро, местность, ТЦ, вокзал…), и у улицы
     /// с перекрёстком; у АЗС и аптек имя говорит само.
     func caption(id: String, kind: Venue.Kind?, address: Address? = nil, point: CLLocationCoordinate2D) -> String? {
-        SearchCaption.text(kind: kind, address: address, former: own.formerNames[id], meters: distance(to: point))
+        SearchCaption.text(kind: kind, address: address, former: own.formerNames[id],
+                          missingHouse: own.missingHouse, meters: distance(to: point))
     }
 
     /// Плитка категории: ближайшие такого вида, а с маршрутом — по пути.

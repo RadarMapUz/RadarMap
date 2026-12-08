@@ -324,6 +324,7 @@ final class CarPlaySearch: NSObject, CPSearchTemplateDelegate {
                 let street = StreetName.display(address.street, language: language)
                 let title = address.house.isEmpty ? street : "\(street), \(address.house)"
                 let caption = SearchCaption.text(kind: nil, address: address, former: answer.formerNames[address.id],
+                                                 missingHouse: answer.missingHouse,
                                                  meters: Self.meters(near: near, point: address.point))
                 return (SavedPlace(title: title, lat: address.point.latitude, lon: address.point.longitude),
                         caption ?? "")

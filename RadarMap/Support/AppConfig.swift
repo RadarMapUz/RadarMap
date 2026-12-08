@@ -4548,6 +4548,11 @@ nonisolated enum AppConfig {
     static let carSignalNodeMinZoom: Double = 15.5
     /// Светофор в машине крупнее телефонного.
     static let carSignalScale: Double = 1.2
+    /// Светофор вблизи плавно растёт: ×1 на signalGrowFromZoom → ×signalGrowScale
+    /// на signalGrowToZoom (EngineModernStyle.ownTrafficLight).
+    static let signalGrowFromZoom: Double = 16
+    static let signalGrowToZoom: Double = 18
+    static let signalGrowScale: Double = 1.2
     /// Сторона прозрачного значка-заслонки вдоль линии маршрута, pt: подписи
     /// улиц основы обходят линию (EngineModernStyle.routeLabelGuard).
     static let routeLabelGuardPoints: Double = 10

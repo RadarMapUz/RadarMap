@@ -61,6 +61,7 @@ enum SharedDefaults {
         static let weatherLine = "widget.weatherLine"
         static let weatherCold = "widget.weatherCold"
         static let weatherUntil = "widget.weatherUntil"
+        static let weekOverPasses = "widget.weekOverPasses"
     }
 
     /// nonisolated: снимок сравнивает чистый WidgetWeek.needsRefresh.
@@ -115,6 +116,9 @@ enum SharedDefaults {
         /// Главное явление погоды (план 03.12, 3.7); nil — явления нет или
         /// снимок старой сборки.
         var weather: Weather?
+        /// Проезды камер с превышением за неделю — большой виджет говорит
+        /// число вместо суммы штрафов (решение владельца 08.12).
+        var weekOverPasses = 0
 
         /// Готовые значок, строка и тон: виджет их только рисует.
         nonisolated struct Weather: Equatable {
@@ -156,6 +160,7 @@ enum SharedDefaults {
         store.set(snapshot.weather?.line, forKey: Keys.weatherLine)
         store.set(snapshot.weather?.cold, forKey: Keys.weatherCold)
         store.set(snapshot.weather?.until, forKey: Keys.weatherUntil)
+        store.set(snapshot.weekOverPasses, forKey: Keys.weekOverPasses)
         store.set(Date(), forKey: Keys.updatedAt)
     }
 
@@ -188,7 +193,8 @@ enum SharedDefaults {
             lastTripDistance: store.double(forKey: Keys.lastTripDistance),
             lastTripAt: store.object(forKey: Keys.lastTripAt) as? Date,
             updatedAt: store.object(forKey: Keys.updatedAt) as? Date,
-            weather: readWeather(store)
+            weather: readWeather(store),
+            weekOverPasses: store.integer(forKey: Keys.weekOverPasses)
         )
     }
 

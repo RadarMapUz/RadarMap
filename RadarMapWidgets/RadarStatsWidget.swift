@@ -2,10 +2,10 @@
 //  RadarStatsWidget.swift
 //  RadarMapWidgets
 //
-//  Домашний виджет: неделя кольцами, как календарь «Итогов». Внешнее кольцо —
-//  аккуратность, внутреннее — пробег к СВОЕЙ обычной неделе, а не к чужой
-//  цели. Снимок пишет приложение при уходе в фон и в конце каждой поездки;
-//  собственных обновлений (и расхода батареи) у виджета нет.
+//  Домашний виджет: километры недели героем, столбики дней и сравнение со
+//  СВОЕЙ обычной неделей, а не с чужой целью (каркас D1–D4b). Снимок пишет
+//  приложение при уходе в фон и в конце каждой поездки; собственных
+//  обновлений (и расхода батареи) у виджета нет.
 //
 //  Два правила:
 //  1. Неделя важнее последней поездки. Виджет смотрят МЕЖДУ поездками, а
@@ -47,6 +47,9 @@ enum SW {
 
     static let background = color(WidgetPalette.surface)
     static let signRed = fixed(WidgetPalette.signRed)
+    /// Поле и цифра знака лимита — как на дороге, в любой теме.
+    static let signFill = fixed(0xFFFFFF)
+    static let signInk = fixed(0x1C1C1E)
     /// Жёлтый один на виджет: главное действие.
     static let action = fixed(WidgetPalette.action)
     static let onAction = fixed(WidgetPalette.onAction)
@@ -141,7 +144,7 @@ extension SharedDefaults.Snapshot {
               usualWeekDistance: 115_000, monthDistance: 486_000,
               lifetimeDistance: 12_400_000, weekMovingDuration: 4.5 * 3600,
               weekCommuteDistance: 82_000,
-              updatedAt: .now)
+              updatedAt: .now, weekOverPasses: 3)
     }
 }
 
@@ -220,9 +223,11 @@ private struct RadarStatsView: View {
     /// Явление погоды дня (3.7), пока оно не кончилось.
     private var weather: SharedDefaults.Snapshot.Weather? { WidgetWeek.weather(snapshot, now: entry.date) }
     private var today: Int? { WidgetWeek.todayIndex(snapshot.weekStart, now: entry.date) }
+    /// Столбики — с двух ездовых дней: форма недели уже есть.
+    private var showsBars: Bool { WidgetWeek.showsBars(snapshot.dayDistances) }
 
-    /// Внутреннее кольцо — только когда норма есть.
-    private var roadProgress: Double? {
+    /// Полоса к обычной неделе — только когда норма есть (`.full`).
+    private var usualProgress: Double? {
         state == .full
             ? WidgetWeek.usualWeekProgress(distance: snapshot.weekDistance, usual: snapshot.usualWeekDistance)
             : nil
@@ -237,7 +242,8 @@ private struct RadarStatsView: View {
     }
 
     /// Подпись под километрами. Снимок чужой недели называет свои даты, полная
-    /// неделя говорит о норме, скудная — о последней поездке.
+    /// неделя говорит о норме (перевыполнение — словами), скудная — о
+    /// последней поездке: сравнивать ей не с чем (каркас D4b).
     private func subtitle(compact: Bool) -> String? {
         if !isCurrentWeek { return weekDates }
         if state == .full { return usualText }
@@ -277,40 +283,50 @@ private struct RadarStatsView: View {
         return String(format: String(localized: "Прошлая: %@"), km(snapshot.previousWeekDistance))
     }
 
-    private var usualHint: String? {
-        snapshot.usualWeekDistance > 1000
-            ? String(format: String(localized: "обычно %@"), km(snapshot.usualWeekDistance)) : nil
+    /// «Неделя» или «Неделя · 19–25 окт.» — виджет называет, о чём он.
+    private func header(dates: Bool) -> some View {
+        HStack(spacing: 6) {
+            Text(dates && weekDates != nil
+                 ? String(format: String(localized: "Неделя · %@"), weekDates ?? "")
+                 : String(localized: "Неделя"))
+                .font(.widget(12, .semibold))
+                .ink(SW.secondary, mono: 0.72)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            Spacer(minLength: 4)
+            if dates, let rating { scoreText(rating) }
+        }
     }
 
     private func hero(size: CGFloat) -> some View {
         let parts = kmParts(snapshot.weekDistance)
         return HStack(alignment: .firstTextBaseline, spacing: 3) {
             Text(verbatim: parts.value)
-                .font(.system(size: size, weight: .heavy, design: .rounded))
+                .font(.widgetNumeral(size))
             Text(verbatim: parts.unit)
-                .font(.system(size: size * 0.5, weight: .bold, design: .rounded))
+                .font(.widgetNumeral(size * 0.5, .bold))
         }
         .ink(SW.primary)
         .lineLimit(1)
         .minimumScaleFactor(0.7)
     }
 
-    private func caption(_ text: String?, size: CGFloat = 11, lines: Int = 1) -> some View {
+    private func caption(_ text: String?, lines: Int = 1) -> some View {
         Text(text ?? "")
-            .font(.system(size: size))
+            .font(.widget(12))
             .ink(SW.secondary, mono: 0.72)
             .lineLimit(lines)
-            .minimumScaleFactor(0.75)
+            .minimumScaleFactor(0.8)
     }
 
     /// Значок явления тоном чипа приложения и строка «Гололёд до 10:00».
-    private func weatherRow(_ weather: SharedDefaults.Snapshot.Weather, size: CGFloat) -> some View {
+    private func weatherRow(_ weather: SharedDefaults.Snapshot.Weather) -> some View {
         HStack(spacing: 4) {
             Image(systemName: weather.symbol)
-                .font(.system(size: size, weight: .bold))
+                .font(.widget(12, .bold))
                 .ink(weather.cold ? SW.weatherCold : SW.warning, accent: true)
             Text(verbatim: weather.line)
-                .font(.system(size: size, weight: .semibold))
+                .font(.widget(12, .semibold))
                 .ink(SW.primary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
@@ -318,229 +334,166 @@ private struct RadarStatsView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func scoreChip(_ rating: Int, size: CGFloat) -> some View {
+    /// «балл 67» цветом ступени — второй после километров, без подложки.
+    private func scoreText(_ rating: Int) -> some View {
         Text(String(format: String(localized: "балл %@"), "\(rating)"))
-            .font(.system(size: size, weight: .heavy))
+            .font(.widget(12, .heavy))
             .ink(SW.score(rating), accent: true)
             .lineLimit(1)
-            .padding(.horizontal, 7).padding(.vertical, 3)
-            .wash(SW.score(rating).opacity(0.14), in: Capsule())
             .fixedSize()
     }
 
-    /// Щит и «без штрафов» или риск: красный у значка и суммы, не у строки.
-    private func money(size: CGFloat) -> some View {
+    /// Средний: возможные штрафы — оценка, а не факт, и говорится как оценка.
+    @ViewBuilder
+    private var moneyLine: some View {
         let risk = snapshot.weekFineRisk
-        return HStack(spacing: 3) {
-            Image(systemName: risk > 0 ? "exclamationmark.shield.fill" : "checkmark.shield.fill")
-                .font(.system(size: size - 1, weight: .bold))
-                .ink(risk > 0 ? SW.camera : SW.success, accent: risk > 0)
-            Text(risk > 0 ? SW.moneyText(risk) : String(localized: "Без штрафов"))
-                .font(.system(size: size, weight: .bold, design: .rounded))
-                .ink(risk > 0 ? SW.camera : SW.primary, accent: risk > 0)
-                .lineLimit(1)
+        if risk > 0 {
+            Text(String(format: String(localized: "могут прийти %@"), SW.moneyText(risk)))
+                .font(.widget(12, .semibold))
+                .ink(SW.camera, accent: true)
+                .lineLimit(2)
                 .minimumScaleFactor(0.8)
         }
     }
 
-    /// Семь дней кольцами; пустой день не исчезает, иначе неделя короче.
-    private func days(side: CGFloat) -> some View {
-        let rings = WidgetWeek.dayRings(snapshot)
-        let labels = WidgetWeek.dayLabels()
-        return HStack(alignment: .top, spacing: 0) {
-            ForEach(0..<7, id: \.self) { index in
-                VStack(spacing: 3) {
-                    WidgetDayRing(ring: rings[index], side: side)
-                    Text(labels[index])
-                        .font(.system(size: 9, weight: today == index ? .heavy : .medium))
-                        .ink(today == index ? SW.primary : SW.tertiary, mono: today == index ? 1 : 0.6)
-                }
-                .frame(maxWidth: .infinity)
-            }
-        }
+    /// Большой: вместо суммы штрафов — сколько раз превысили у камер
+    /// (решение владельца 08.12: денег на домашнем экране большого нет).
+    private var overLine: some View {
+        let count = snapshot.weekOverPasses
+        return Text(count > 0
+                    ? String(format: String(localized: "превышений у камер: %lld"), count)
+                    : String(localized: "без превышений у камер"))
+            .font(.widget(12, .semibold))
+            .ink(count > 0 ? SW.camera : SW.secondary, mono: count > 0 ? 1 : 0.72, accent: count > 0)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+    }
+
+    private func bars(height: CGFloat) -> some View {
+        WidgetDayBars(distances: snapshot.dayDistances, overspeed: snapshot.dayOverspeed,
+                      today: today, height: height)
     }
 
     // MARK: - Состояния без данных
 
-    private var noAccess: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Image(systemName: "exclamationmark.lock.fill")
-                .font(.system(size: 20, weight: .bold))
-                .ink(SW.warning, accent: true)
-            Text("Нет доступа к данным")
-                .font(.system(size: 17, weight: .heavy))
+    /// Каждое состояние — что случилось и что делать (каркас D4).
+    private func stateCard(symbol: String, tint: Color, title: LocalizedStringKey,
+                           detail: String?) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Image(systemName: symbol)
+                .font(.widget(19, .bold))
+                .ink(tint, accent: true)
+            Spacer(minLength: 0)
+            Text(title)
+                .font(.widget(19, .heavy))
                 .ink(SW.primary)
                 .lineLimit(2)
-                .minimumScaleFactor(0.7)
+                .minimumScaleFactor(0.8)
+            if let detail { caption(detail, lines: 3) }
+            if let weather { weatherRow(weather) }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+    }
+
+    /// Без App Group данных нет, и открытие RadarMap этого не чинит: честный
+    /// совет — обновить приложение (сборка с правильной подписью).
+    private var noAccess: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Image(systemName: "exclamationmark.lock.fill")
+                .font(.widget(19, .bold))
+                .ink(SW.warning, accent: true)
+            Spacer(minLength: 0)
+            Text("Нет данных для виджета")
+                .font(.widget(19, .heavy))
+                .ink(SW.primary)
+                .lineLimit(2)
+                .minimumScaleFactor(0.8)
+            caption(String(localized: "Обновите приложение"), lines: 2)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     }
 
     private var firstTrip: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if family != .systemSmall { Spacer(minLength: 0) }
-            WidgetRings(score: nil, road: 0, side: family == .systemSmall ? 54 : 60)
-            if family == .systemSmall { Spacer(minLength: 0) }
-            Text("Первая поездка")
-                .font(.system(size: 17, weight: .heavy))
-                .ink(SW.primary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-            if family == .systemSmall, let weather {
-                weatherRow(weather, size: 12)
-            } else {
-                Text("Кольца заполнятся сами")
-                    .font(.system(size: 12))
-                    .ink(SW.secondary, mono: 0.72)
-                    .lineLimit(2)
-                if let weather { weatherRow(weather, size: 12) }
-            }
-            if family != .systemSmall { Spacer(minLength: 0) }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        stateCard(symbol: "car.fill", tint: SW.secondary, title: "Первая поездка",
+                  detail: String(localized: "Начните поездку — здесь появятся километры недели"))
     }
 
-    /// Понедельник у водителя с историей: пустые кольца, прошлая неделя.
+    /// Понедельник у водителя с историей: прошлая неделя вместо нулей.
     private var newWeek: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 11) {
-                WidgetRings(score: nil, road: 0, side: family == .systemSmall ? 62 : 72)
-                if family != .systemSmall {
-                    VStack(alignment: .leading, spacing: 2) {
-                        newWeekTitle(size: 19)
-                        if let usualHint { caption(usualHint, size: 12) }
-                    }
-                }
-                Spacer(minLength: 0)
-            }
-            if family == .systemSmall {
-                Spacer(minLength: 4)
-                newWeekTitle(size: 17)
-            } else {
-                Spacer(minLength: 6)
-            }
-            if family == .systemSmall, let weather {
-                weatherRow(weather, size: 12)
-            } else if let line = previousLine ?? (family == .systemSmall ? usualHint : nil) {
-                caption(line, size: 12, lines: family == .systemSmall ? 2 : 1)
-            }
-            if family != .systemSmall, let weather {
-                Spacer(minLength: 4)
-                weatherRow(weather, size: 12)
-            }
-            if family == .systemLarge {
-                Spacer(minLength: 10)
-                days(side: 34)
-                Spacer(minLength: 10)
-                tiles
-                Spacer(minLength: 0)
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-    }
-
-    private func newWeekTitle(size: CGFloat) -> some View {
-        Text("Новая неделя")
-            .font(.system(size: size, weight: .heavy))
-            .ink(SW.primary)
-            .lineLimit(1)
-            .minimumScaleFactor(0.8)
+        stateCard(symbol: "calendar", tint: SW.secondary, title: "Новая неделя", detail: previousLine)
     }
 
     // MARK: - Размеры
 
+    /// Малый (D1): «Неделя» → километры героем → подпись → полоса к норме и балл.
     private var small: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top, spacing: 2) {
-                WidgetRings(score: rating, road: roadProgress, side: 70)
-                Spacer(minLength: 2)
-                if let rating {
-                    VStack(alignment: .trailing, spacing: 0) {
-                        Text(verbatim: "\(rating)")
-                            .font(.system(size: 24, weight: .heavy, design: .rounded))
-                            .ink(SW.score(rating), accent: true)
-                        Text("балл")
-                            .font(.system(size: 10, weight: .medium))
-                            .ink(SW.secondary, mono: 0.72)
-                    }
-                }
-            }
+        VStack(alignment: .leading, spacing: 2) {
+            header(dates: false)
             Spacer(minLength: 2)
-            hero(size: 26)
+            hero(size: 30)
             // Явление дня важнее подписи под километрами: на малом — вместо неё.
             if let weather {
-                weatherRow(weather, size: 11)
+                weatherRow(weather)
             } else {
-                caption(subtitle(compact: true))
+                caption(subtitle(compact: true), lines: 2)
+            }
+            Spacer(minLength: 4)
+            HStack(spacing: 8) {
+                if let usualProgress {
+                    WidgetUsualBar(progress: usualProgress)
+                } else {
+                    Spacer(minLength: 0)
+                }
+                if let rating { scoreText(rating) }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     }
 
+    /// Средний (D2): шапка с датами и баллом, километры, столбики дней.
     private var medium: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 11) {
-                WidgetRings(score: rating, road: roadProgress, side: 60)
+        VStack(alignment: .leading, spacing: 6) {
+            header(dates: true)
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                hero(size: 30)
                 VStack(alignment: .leading, spacing: 1) {
-                    hero(size: 25)
-                    caption(subtitle(compact: true))
-                    if let weather { weatherRow(weather, size: 11) }
+                    caption(subtitle(compact: !showsBars), lines: 2)
+                    if let weather { weatherRow(weather) } else { moneyLine }
                 }
-                Spacer(minLength: 2)
-                VStack(alignment: .trailing, spacing: 5) {
-                    if let rating { scoreChip(rating, size: 11) }
-                    money(size: 11)
-                }
+                Spacer(minLength: 0)
             }
-            days(side: 27)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    /// Содержимое большого: система даёт 322 pt на экранах 390 и 292 на SE,
-    /// поэтому строки разложены по важности, а не по порядку на экране.
-    private var large: some View {
-        ViewThatFits(in: .vertical) {
-            largeBody(risk: true, tiles: true, rings: 100)
-            largeBody(risk: true, tiles: false, rings: 100)
-            largeBody(risk: true, tiles: false, rings: 84)
-            largeBody(risk: false, tiles: false, rings: 84)
+            if showsBars {
+                Spacer(minLength: 0)
+                bars(height: 26)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
-    private func largeBody(risk showsRisk: Bool, tiles showsTiles: Bool, rings side: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 11) {
-            HStack {
-                Text("Неделя")
-                    .font(.system(size: 13, weight: .semibold))
-                    .ink(SW.secondary, mono: 0.72)
-                Spacer()
-                if let weekDates {
-                    Text(verbatim: weekDates)
-                        .font(.system(size: 11))
-                        .ink(SW.tertiary, mono: 0.6)
-                        .lineLimit(1)
-                }
+    /// Большой (D3). Система даёт 322 pt на экранах 390 и 292 на SE, поэтому
+    /// необязательное уходит первым: сначала плитки, потом «работа и дом».
+    private var large: some View {
+        ViewThatFits(in: .vertical) {
+            largeBody(tiles: true, split: true)
+            largeBody(tiles: false, split: true)
+            largeBody(tiles: false, split: false)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private func largeBody(tiles showsTiles: Bool, split showsSplit: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            header(dates: true)
+            VStack(alignment: .leading, spacing: 2) {
+                hero(size: 38)
+                caption(subtitle(compact: false), lines: 2)
+                if state == .full || snapshot.weekOverPasses > 0 { overLine }
+                if let weather { weatherRow(weather).padding(.top, 2) }
             }
-            HStack(spacing: 14) {
-                WidgetRings(score: rating, road: roadProgress, side: side)
-                VStack(alignment: .leading, spacing: 3) {
-                    hero(size: 34)
-                    caption(subtitle(compact: false), size: 12)
-                    HStack(spacing: 7) {
-                        if let rating { scoreChip(rating, size: 12) }
-                        money(size: 12)
-                    }
-                    if let weather { weatherRow(weather, size: 12).padding(.top, 2) }
-                }
-                Spacer(minLength: 0)
-            }
-            days(side: 34)
-            let split = WidgetWeek.split(snapshot)
-            if let split { splitRow(split) }
-            if showsTiles || split == nil { tiles }
-            if showsRisk, let place = snapshot.topRiskPlace, snapshot.topRiskPasses > 0 {
+            if showsBars { bars(height: 40) }
+            if showsSplit, let split = WidgetWeek.split(snapshot) { splitRow(split) }
+            if showsTiles { tiles }
+            if let place = snapshot.topRiskPlace, snapshot.topRiskPasses > 0 {
                 riskRow(place: place, passes: snapshot.topRiskPasses)
             }
         }
@@ -551,10 +504,10 @@ private struct RadarStatsView: View {
         VStack(spacing: 5) {
             GeometryReader { geometry in
                 HStack(spacing: 2) {
-                    RoundedRectangle(cornerRadius: 3, style: .continuous)
+                    RoundedRectangle(cornerRadius: SW.cornerBar, style: .continuous)
                         .ink(SW.Ring.commute, accent: true)
                         .frame(width: max(4, (geometry.size.width - 2) * split.commuteShare))
-                    RoundedRectangle(cornerRadius: 3, style: .continuous)
+                    RoundedRectangle(cornerRadius: SW.cornerBar, style: .continuous)
                         .ink(SW.Ring.other, mono: 0.5)
                 }
             }
@@ -573,41 +526,44 @@ private struct RadarStatsView: View {
         HStack(spacing: 4) {
             Circle().ink(color, mono: accent ? 1 : 0.5, accent: accent).frame(width: 7, height: 7)
             Text(verbatim: text)
-                .font(.system(size: 11))
+                .font(.widget(12))
                 .ink(SW.secondary, mono: 0.72)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
         }
     }
 
+    /// Месяц · всего · за рулём. Разделитель — только МЕЖДУ плитками: до 08.12
+    /// после «за месяц» он стоял безусловно, и без «за рулём» висела черта.
     private var tiles: some View {
-        HStack(spacing: 0) {
-            tile(km(snapshot.monthDistance), String(localized: "за месяц"))
-            tileDivider
-            // «Всего» — только когда это не тот же месяц другими словами.
-            if WidgetWeek.showsLifetime(month: snapshot.monthDistance, lifetime: snapshot.lifetimeDistance) {
-                tileDivider
-                tile(km(snapshot.lifetimeDistance), String(localized: "всего"))
-            }
-            // Ноль минут — не факт, а его отсутствие.
-            if snapshot.weekMovingDuration >= 60 {
-                tileDivider
-                tile(duration(snapshot.weekMovingDuration), String(localized: "за рулём"))
+        var items: [(String, String)] = [(km(snapshot.monthDistance), String(localized: "за месяц"))]
+        // «Всего» — только когда это не тот же месяц другими словами.
+        if WidgetWeek.showsLifetime(month: snapshot.monthDistance, lifetime: snapshot.lifetimeDistance) {
+            items.append((km(snapshot.lifetimeDistance), String(localized: "всего")))
+        }
+        // Ноль минут — не факт, а его отсутствие.
+        if snapshot.weekMovingDuration >= 60 {
+            items.append((duration(snapshot.weekMovingDuration), String(localized: "за рулём")))
+        }
+        return HStack(spacing: 0) {
+            ForEach(Array(items.enumerated()), id: \.offset) { index, item in
+                if index > 0 { tileDivider }
+                tile(item.0, item.1)
             }
         }
         .padding(.vertical, 8)
-        .wash(SW.ink.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous), mono: 0.1)
+        .wash(SW.ink.opacity(0.05), in: RoundedRectangle(cornerRadius: SW.cornerTile, style: .continuous), mono: 0.1)
     }
 
     private func tile(_ value: String, _ label: String) -> some View {
         VStack(spacing: 1) {
             Text(value)
-                .font(.system(size: 15, weight: .heavy, design: .rounded))
+                .font(.widgetNumeral(15))
                 .ink(SW.primary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
             Text(label)
-                .font(.system(size: 10))
+                .font(.widget(12))
                 .ink(SW.secondary, mono: 0.72)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
@@ -623,25 +579,23 @@ private struct RadarStatsView: View {
     private func riskRow(place: String, passes: Int) -> some View {
         HStack(spacing: 8) {
             Image(systemName: "mappin.and.ellipse")
-                .font(.system(size: 13, weight: .bold))
+                .font(.widget(15, .bold))
                 .ink(SW.camera, accent: true)
             VStack(alignment: .leading, spacing: 0) {
                 Text("Где теряете баллы")
-                    .font(.system(size: 10))
+                    .font(.widget(12))
                     .ink(SW.secondary, mono: 0.72)
-                Text(place)
-                    .font(.system(size: 12, weight: .semibold))
+                Text(verbatim: "\(place) · \(String(format: String(localized: "%lld проезд"), passes))")
+                    .font(.widget(12, .semibold))
                     .ink(SW.primary)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.8)
                     .privacySensitive()
             }
-            Spacer(minLength: 4)
-            Text(String(format: String(localized: "×%lld"), passes))
-                .font(.system(size: 13, weight: .heavy, design: .rounded))
-                .ink(SW.camera, accent: true)
+            Spacer(minLength: 0)
         }
         .padding(.horizontal, 10).padding(.vertical, 7)
-        .wash(SW.camera.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous), mono: 0.1)
+        .wash(SW.camera.opacity(0.08), in: RoundedRectangle(cornerRadius: SW.cornerTile, style: .continuous), mono: 0.1)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(Text(String(format: String(localized: "Где теряете баллы: %@, проездов с превышением: %lld"),
                                         place, passes)))
@@ -654,9 +608,10 @@ private struct RadarStatsView: View {
             AccessoryWidgetBackground()
             VStack(spacing: 1) {
                 Image(systemName: "car.fill")
-                    .font(.system(size: 18, weight: .bold))
+                    .font(.widget(19, .bold))
                 Text("Старт")
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.widget(12, .semibold))
+                    .minimumScaleFactor(0.8)
             }
         }
         .widgetURL(TripLink.ownStartURL)
@@ -665,12 +620,12 @@ private struct RadarStatsView: View {
     private var lockRectangular: some View {
         HStack(spacing: 8) {
             Image(systemName: "car.fill")
-                .font(.system(size: 16, weight: .bold))
+                .font(.widget(15, .bold))
             VStack(alignment: .leading, spacing: 1) {
                 Text("RadarMap")
-                    .font(.system(size: 13, weight: .bold))
+                    .font(.widget(15, .bold))
                 Text("Начать поездку")
-                    .font(.system(size: 11))
+                    .font(.widget(12))
                     .opacity(0.75)
             }
             Spacer(minLength: 0)
@@ -707,5 +662,4 @@ private struct RadarStatsView: View {
             ? String(format: String(localized: "%lld ч %lld мин"), hours, minutes)
             : String(format: String(localized: "%lld мин"), minutes)
     }
-
 }

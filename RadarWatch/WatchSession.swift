@@ -57,6 +57,13 @@ final class WatchSession: NSObject {
     private(set) var alertLevel = 0
     /// Телефон доступен (для подсказки «откройте приложение на iPhone»).
     private(set) var isReachable = false
+    /// Связь с телефоном потеряна дольше WatchLink.lostAfter: HUD прячет
+    /// расстояние и «Радар!» (каркас E1b).
+    private(set) var isLinkLost = false
+    /// Когда пришли последние данные — «Последние данные — 12:04».
+    private(set) var lastReceivedAt: Date?
+    @ObservationIgnored private var unreachableSince: Date?
+    @ObservationIgnored private var linkTask: Task<Void, Never>?
 
     @ObservationIgnored private var lastHapticLevel = 0
     /// Компликация «следующая камера» (9.3б) — из того же контекста.
@@ -103,6 +110,7 @@ final class WatchSession: NSObject {
         // Контекст — всегда последний: применяем, даже если часы телефона
         // сбиты назад, и меряем толчки от него.
         if let sentAt { lastAppliedAt = sentAt }
+        lastReceivedAt = Date()
         // Пишем только на смене: каждое присваивание @Observable будит HUD,
         // а контекст с телефона приходит и с совпавшими значениями.
         let active = context["active"] as? Bool ?? false
@@ -139,6 +147,26 @@ final class WatchSession: NSObject {
 }
 
 extension WatchSession {
+    /// Доступность телефона сменилась. Потерю объявляем не сразу: короткое
+    /// мигание (WatchLink.lostAfter) экран не трогает.
+    func reachabilityChanged(_ reachable: Bool) {
+        if reachable != isReachable { isReachable = reachable }
+        linkTask?.cancel()
+        guard !reachable else {
+            unreachableSince = nil
+            if isLinkLost { isLinkLost = false }
+            return
+        }
+        let since = unreachableSince ?? Date()
+        unreachableSince = since
+        linkTask = Task {
+            try? await Task.sleep(for: .seconds(WatchLink.lostAfter))
+            guard !Task.isCancelled else { return }
+            let lost = WatchLink.isLost(unreachableSince: self.unreachableSince, now: Date())
+            if lost != self.isLinkLost { self.isLinkLost = lost }
+        }
+    }
+
     /// «Радар!» с запястья: телефон ставит отметку той же дверью, что кнопка
     /// на карте, и отвечает, ушла ли она. Не дотянулись до телефона — отказ
     /// сразу, а не тишина.
@@ -230,8 +258,9 @@ extension WatchSession: WCSessionDelegate {
                              error: Error?) {
         // Контекст мог прийти, пока приложение спало, — подхватываем последний.
         let context = session.receivedApplicationContext
+        let reachable = session.isReachable
         Task { @MainActor in
-            self.isReachable = session.isReachable
+            self.reachabilityChanged(reachable)
             if !context.isEmpty { self.apply(context) }
         }
     }
@@ -249,6 +278,6 @@ extension WatchSession: WCSessionDelegate {
 
     nonisolated func sessionReachabilityDidChange(_ session: WCSession) {
         let reachable = session.isReachable
-        Task { @MainActor in self.isReachable = reachable }
+        Task { @MainActor in self.reachabilityChanged(reachable) }
     }
 }

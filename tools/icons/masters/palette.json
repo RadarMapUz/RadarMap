@@ -20,9 +20,9 @@
   },
   "roles": {
     "cam_dot":        {"day": {"fill": "#6B7480", "ink": "#FFFFFF", "bare": "#4A5260"},
-                       "night": {"fill": "#8A96A3", "ink": "#14181D", "bare": "#AEB6C2"}},
+                       "night": {"fill": "#AEB6C2", "ink": "#14181D", "bare": "#AEB6C2"}},
     "cam_calm":       {"day": {"fill": "#6B7480", "ink": "#FFFFFF", "bare": "#4A5260"},
-                       "night": {"fill": "#8A96A3", "ink": "#14181D", "bare": "#AEB6C2"}},
+                       "night": {"fill": "#AEB6C2", "ink": "#14181D", "bare": "#AEB6C2"}},
     "cam_path":       {"day": {"fill": "#3D4652", "ink": "#FFFFFF", "bare": "#2E3440"},
                        "night": {"fill": "#C3CAD4", "ink": "#14181D", "bare": "#D5DAE1"}},
     "cam_alert":      {"day": {"fill": "#D93025", "ink": "#FFFFFF", "bare": "#C62B21"},

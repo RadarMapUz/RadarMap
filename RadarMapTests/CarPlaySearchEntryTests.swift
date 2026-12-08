@@ -168,6 +168,13 @@ final class CarPlaySearchEntryTests: XCTestCase {
         XCTAssertTrue(tiles.contains(.cameras))
     }
 
+    func testGridHasNoCancelWhileStopEndsTheRoute() {
+        // Идёт поездка — маршрут снимает ■ в баре, обзор и камеры остаются здесь.
+        let tiles = E.grid(routeActive: true, routeMenuInPanel: false, stopEndsRoute: true,
+                           slots: 2, stops: 0, recents: 0, limit: 8)
+        XCTAssertEqual(tiles, [.search, .overview, .cameras, .slot(0), .slot(1)])
+    }
+
     func testPanelFlagWithoutRouteChangesNothing() {
         XCTAssertEqual(E.grid(routeActive: false, routeMenuInPanel: true, slots: 2, stops: 1, recents: 8, limit: 8),
                        E.grid(routeActive: false, routeMenuInPanel: false, slots: 2, stops: 1, recents: 8, limit: 8))

@@ -43,9 +43,22 @@ final class CarPlayTripToggleTests: XCTestCase {
         XCTAssertFalse(CarPlayTripToggle.deferredEndStillWanted(askedAt: nil, now: t0, tripActive: true))
     }
 
-    func testEndQuestionSaysThatTheTripEndsToo() {
-        XCTAssertNotEqual(CarPlayTripToggle.endTitle(routeActive: true), CarPlayTripToggle.endTitle(routeActive: false))
-        XCTAssertTrue(CarPlayTripToggle.endTitle(routeActive: true).contains(CarPlayTripToggle.endTitle(routeActive: false)
-            .replacingOccurrences(of: "?", with: "")), "с маршрутом — тоже «поездку»")
+    func testStopEndsOnlyTheRouteWhileThereIsOne() {
+        XCTAssertEqual(CarPlayTripToggle.stop(routeActive: true), .endRoute)
+        XCTAssertEqual(CarPlayTripToggle.stop(routeActive: false), .endTrip)
+    }
+
+    func testEndQuestionSaysWhatTheButtonDoes() {
+        XCTAssertEqual(CarPlayTripToggle.endTitle(routeActive: true), String(localized: "Завершить маршрут?"))
+        XCTAssertEqual(CarPlayTripToggle.endTitle(routeActive: false), String(localized: "Завершить поездку?"))
+    }
+
+    func testSecondTapAfterRouteClearDoesNotEndTheTrip() {
+        // Первое ■ сняло маршрут; второе сразу следом — «нажалось ли?», а не конец поездки.
+        XCTAssertEqual(CarPlayTripToggle.decide(lastToggle: t0, now: t0.addingTimeInterval(0.7),
+                                                tripActive: true, routeCleared: true),
+                       .repeated(message: CarPlayInfo.routeClearedText(tripActive: true)))
+        XCTAssertEqual(CarPlayTripToggle.decide(lastToggle: t0, now: t0.addingTimeInterval(AppConfig.carPlayTripToggleGuard),
+                                                tripActive: true, routeCleared: true), .toggle)
     }
 }

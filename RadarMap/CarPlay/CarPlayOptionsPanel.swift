@@ -20,10 +20,7 @@ final class CarPlayOptionsPanel: NSObject {
     /// Снос без прыжка на актор — тот же обход бага рантайма, что у моделей.
     nonisolated deinit {}
 
-    /// «Завершить маршрут»: снять маршрут, поездка и камеры остаются. Ставит
-    /// делегат сцены.
-    var onEndRoute: (() -> Void)?
-    /// «Весь маршрут» — значок рядом с главной кнопкой панели.
+    /// «Весь маршрут» — главная кнопка панели. Снимает маршрут ■ в баре.
     var onOverview: (() -> Void)?
 
     /// CPMapPanel текущей сессии (тип — с iOS 27, поэтому без типа здесь).
@@ -41,19 +38,11 @@ final class CarPlayOptionsPanel: NSObject {
     @available(iOS 27.0, *)
     func attach() -> CPMapPanel {
         let content = currentContent()
-        let end = CPTextButton(title: String(localized: "Завершить маршрут"), textStyle: .cancel) { [weak self] _ in
-            Log.carplay.notice("панель «…»: завершить маршрут")
-            self?.onEndRoute?()
+        let overview = CPTextButton(title: String(localized: "Весь маршрут"), textStyle: .normal) { [weak self] _ in
+            Log.carplay.notice("панель «…»: весь маршрут")
+            self?.onOverview?()
         }
-        // Вторая кнопка — «Весь маршрут» (система берёт только картинку):
-        // всё про текущий маршрут — в одной панели, а «Куда» — только цели.
-        let overview = UIImage(systemName: "map").map { image in
-            CPButton(image: image) { [weak self] _ in
-                Log.carplay.notice("панель «…»: весь маршрут")
-                self?.onOverview?()
-            }
-        }
-        let buttons = CPMapPanelButtonConfiguration(primaryAction: end, secondaryButton: overview,
+        let buttons = CPMapPanelButtonConfiguration(primaryAction: overview, secondaryButton: nil,
                                                     travelEstimates: estimates())
         // Над кнопкой система печатает оценки поверх прокручиваемого списка;
         // прибытие и так на плашке, под которой открылась панель.

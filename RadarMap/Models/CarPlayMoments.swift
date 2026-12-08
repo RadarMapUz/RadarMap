@@ -75,7 +75,9 @@ enum CarPlayMoments {
         var opensGrid = false
         for button in bar.leading + bar.trailing {
             switch button {
-            case .trip: entries.insert(Entry(action: .tripToggle, place: .bar, taps: 1))
+            case .trip(let active):
+                let stop = active ? CarPlayTripToggle.stop(routeActive: state.routeActive) : nil
+                entries.insert(Entry(action: stop == .endRoute ? .endRoute : .tripToggle, place: .bar, taps: 1))
             case .sound: entries.insert(Entry(action: .sound, place: .bar, taps: 1))
             case .destinations: opensGrid = true
             case .panDone: entries.insert(Entry(action: .leavePanning, place: .bar, taps: 1))
@@ -94,9 +96,14 @@ enum CarPlayMoments {
             }
             entries.insert(Entry(action: action, place: .map, taps: 1))
         }
+        // Осмотр прячет ■: «Готово» возвращает бар, и маршрут снимает ■
+        // (и лупа из осмотра открывает сетку, только закрыв его).
+        if state.panning, state.tripActive, state.routeActive {
+            entries.insert(Entry(action: .endRoute, place: .bar, taps: 2))
+        }
         if opensGrid {
             let tiles = CarPlaySearchEntry.grid(routeActive: state.routeActive, routeMenuInPanel: state.hasPanel,
-                                                slots: PlaceSlot.allCases.count, stops: 1, recents: 1,
+                                                stopEndsRoute: state.tripActive, slots: PlaceSlot.allCases.count, stops: 1, recents: 1,
                                                 limit: AppConfig.carPlayGridLimit)
             for tile in tiles {
                 let action: Action
@@ -110,11 +117,10 @@ enum CarPlayMoments {
             }
         }
         if state.hasPanel {
-            // «…» открывает список камер сразу; «Весь маршрут» и «Завершить
-            // маршрут» — кнопками в нём.
+            // «…» открывает список камер сразу; «Весь маршрут» — кнопкой в нём.
+            // Маршрут снимает ■ в баре.
             entries.insert(Entry(action: .camerasAhead, place: .panel, taps: 1))
             entries.insert(Entry(action: .overview, place: .panel, taps: 2))
-            entries.insert(Entry(action: .endRoute, place: .panel, taps: 2))
         }
         return entries
     }

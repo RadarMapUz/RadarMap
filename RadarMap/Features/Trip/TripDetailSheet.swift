@@ -254,12 +254,18 @@ struct TripDetailSheet: View {
                         Button("Готово") { dismiss() }
                     }
                 }
+                // Проезд — уровнем стека, а не листом поверх листа: из него
+                // «Пришёл» открывает форму штрафа, и та была бы третьим листом.
+                .navigationDestination(isPresented: Binding(
+                    get: { selectedPass != nil },
+                    set: { if !$0 { selectedPass = nil } })) {
+                    if let pass = selectedPass {
+                        PassDetailView(pass: pass, track: record.trackPoints, record: record)
+                    }
+                }
         }
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
-        .sheet(item: $selectedPass) { pass in
-            PassMapSheet(pass: pass, track: record.trackPoints, record: record)
-        }
         #if DEBUG
         // Скриншот-хук: `-openFirstPass` открывает первый проезд поездки.
         .onAppear {

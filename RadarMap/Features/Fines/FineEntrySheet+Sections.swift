@@ -2,8 +2,8 @@
 //  FineEntrySheet+Sections.swift
 //  RadarMap
 //
-//  Разделы формы штрафа: вставка текста, когда и где, сверка с поездкой,
-//  постановление. Поле, найденное разбором без уверенности, помечено
+//  Разделы формы штрафа: вставка текста, постановление, когда и где,
+//  сверка с поездкой. Поле, найденное разбором без уверенности, помечено
 //  «проверьте» — пометка снимается, как только человек его поправит.
 //
 
@@ -37,12 +37,14 @@ extension FineEntrySheet {
                 }
             }
             .buttonBorderShape(.capsule)
-            Button {
-                parse()
-            } label: {
-                Label("Разобрать текст", systemImage: "text.viewfinder")
+            // Вставка разбирает сама; «Разобрать» — для текста, вбитого руками.
+            if !pasted.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Button {
+                    parse()
+                } label: {
+                    Label("Разобрать текст", systemImage: "text.viewfinder")
+                }
             }
-            .disabled(pasted.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             if let parseNote { noteView(parseNote) }
         } header: {
             FormHeader("Текст уведомления")
@@ -152,8 +154,7 @@ extension FineEntrySheet {
 
     var detailsSection: some View {
         Section {
-            numberRow(String(localized: "Скорость, км/ч"), \.speed, .speed)
-            numberRow(String(localized: "Ограничение, км/ч"), \.limit, .limit)
+            // Сумма — первой: главное поле постановления (аудит, окно 30).
             numberRow(String(localized: "Сумма, сум"), \.amount, .amount)
             LabeledContent {
                 TextField("не указан", text: text(\.resolution, .resolution))
@@ -163,6 +164,8 @@ extension FineEntrySheet {
             } label: {
                 fieldLabel(String(localized: "Номер"), .resolution)
             }
+            numberRow(String(localized: "Скорость, км/ч"), \.speed, .speed)
+            numberRow(String(localized: "Ограничение, км/ч"), \.limit, .limit)
             optionalDate(String(localized: "Дата постановления"), \.issued, .issued)
             optionalDate(String(localized: "Срок оплаты"), \.due, .due)
         } header: {

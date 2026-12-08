@@ -3,8 +3,8 @@
 //  RadarMap
 //
 //  «Где я превышал» — полноэкранная интерактивная карта периода: все треки,
-//  все пройденные камеры (зелёная — в лимите, красная — с превышением, размер
-//  и цифра по числу проездов). Тап по маркеру — карточка места: сколько раз
+//  все пройденные камеры (цвет — состояние PassVerdict, размер и цифра — по
+//  числу проездов; всё это названо в легенде под картой). Тап по маркеру — карточка места: сколько раз
 //  проезжал, макс скорость против лимита. Зона риска в Итогах открывает эту
 //  карту сразу сфокусированной на «своей» камере.
 //
@@ -34,47 +34,22 @@ struct PeriodMapSheet: View {
 
     var body: some View {
         NavigationStack {
-            ZStack(alignment: .bottom) {
-                map
-                if let marker = selected {
-                    markerCard(marker)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
+            VStack(spacing: 0) {
+                filterRow
+                ZStack(alignment: .bottom) {
+                    map
+                    if let marker = selected {
+                        markerCard(marker)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
                 }
+                .motionAnimation(Motion.standard, value: selected)
+                legend
             }
-            .motionAnimation(Motion.standard, value: selected)
+            .background(Theme.background)
             .navigationTitle("Карта проездов")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if let periodTitle {
-                    ToolbarItem(placement: .principal) {
-                        VStack(spacing: 0) {
-                            Text("Карта проездов").font(.rounded(15, .semibold))
-                            Text(periodTitle)
-                                .font(.rounded(12))
-                                .foregroundStyle(Theme.textTertiary)
-                        }
-                    }
-                }
-                if data.markers.contains(where: \.hasViolation),
-                   data.markers.contains(where: { !$0.hasViolation }) {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button {
-                            withMotion(Motion.standard) {
-                                onlyViolations.toggle()
-                                if onlyViolations, selected?.hasViolation == false { selected = nil }
-                            }
-                        } label: {
-                            // Фильтр словом (34): голый треугольник читался
-                            // «опасностью», а не переключателем списка.
-                            Label("Превышения", systemImage: onlyViolations
-                                  ? "line.3.horizontal.decrease.circle.fill"
-                                  : "line.3.horizontal.decrease.circle")
-                                .labelStyle(.titleAndIcon)
-                        }
-                        .accessibilityLabel(Text("Только превышения"))
-                        .accessibilityAddTraits(onlyViolations ? .isSelected : [])
-                    }
-                }
                 ToolbarItem(placement: .confirmationAction) { Button("Готово") { dismiss() } }
             }
         }
@@ -91,6 +66,56 @@ struct PeriodMapSheet: View {
                 position = .rect(rect)
             }
         }
+    }
+
+    /// Фильтр нужен, только когда есть из чего выбирать.
+    private var showsFilter: Bool {
+        data.markers.contains(where: \.hasViolation) && data.markers.contains(where: { !$0.hasViolation })
+    }
+
+    /// Период под заголовком и фильтр словом-чипом (каркас 8): воронка в углу
+    /// навбара не показывала, включена ли она.
+    @ViewBuilder private var filterRow: some View {
+        if periodTitle != nil || showsFilter {
+            HStack(spacing: 8) {
+                if let periodTitle {
+                    Text(periodTitle)
+                        .font(.rounded(12))
+                        .foregroundStyle(Theme.textSecondary)
+                }
+                Spacer(minLength: 0)
+                if showsFilter {
+                    ChoiceChip(title: "Только превышения", isSelected: onlyViolations) {
+                        withMotion(Motion.standard) {
+                            onlyViolations.toggle()
+                            if onlyViolations, selected?.hasViolation == false { selected = nil }
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, showsFilter ? 0 : 8)
+        }
+    }
+
+    /// Легенда — каждый цвет и цифра в круге названы; следует за фильтром.
+    /// Цвета — те же `.mark`, что у кругов и у превью «Итогов».
+    private var legend: some View {
+        let shown = onlyViolations ? data.markers.filter(\.hasViolation) : data.markers
+        let verdicts = Set(shown.map(\.verdict))
+        let order: [PassVerdict] = onlyViolations ? [.over] : [.clean, .edge, .over, .unknown]
+        let items = order.filter { verdicts.contains($0) }.map { ChartLegendItem.dot($0.mark, $0.word) }
+        return VStack(alignment: .leading, spacing: 6) {
+            ChartLegend(items: items)
+            if shown.contains(where: { $0.times > 1 }) {
+                Text("цифра — сколько раз проехали")
+                    .font(.rounded(12))
+                    .foregroundStyle(Theme.textTertiary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
     }
 
     private var map: some View {
@@ -185,81 +210,56 @@ struct PeriodMapSheet: View {
 
     /// Красный — превышение, зелёный — в лимите, серый — лимит неизвестен:
     /// зелёным такую точку красить нельзя, «в лимите» мы о ней не знаем.
-    /// Три состояния (PassVerdict) — то же слово и цвет, что в строках проездов.
-    static func tint(_ marker: PassMarker) -> Color { marker.verdict.tint }
+    /// Цвет формы (`PassVerdict.mark`) — тот же, что у превью «Итогов» и
+    /// легенды: днём «на грани» было бледным на превью и тёмным здесь.
+    static func tint(_ marker: PassMarker) -> Color { marker.verdict.mark }
 
-    /// Карточка выбранной камеры: место, проезды, макс скорость против лимита.
+    /// Карточка выбранной камеры: место, «до 88 при лимите 60 · проездов: 4»
+    /// и тег состояния. Сплошная подложка, общий крестик.
     private func markerCard(_ marker: PassMarker) -> some View {
-        GlassCard {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .top) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(marker.location.isEmpty ? String(localized: "Камера") : marker.location)
-                            .font(.rounded(15, .bold))
-                            .foregroundStyle(Theme.textPrimary)
-                            .lineLimit(2)
-                        Text(passCount(marker))
-                            .font(.rounded(15))
-                            .foregroundStyle(Theme.textSecondary)
-                    }
-                    Spacer(minLength: 8)
-                    Button {
-                        selected = nil
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.rounded(19))
-                            .foregroundStyle(Theme.textTertiary)
-                            .tapTarget()
-                    }
-                    .accessibilityLabel(Text("Закрыть"))
+        HStack(alignment: .top, spacing: 8) {
+            VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(marker.location.isEmpty ? String(localized: "Камера") : marker.location)
+                        .font(.rounded(15, .semibold))
+                        .foregroundStyle(Theme.textPrimary)
+                        .lineLimit(2)
+                    Text(markerFacts(marker))
+                        .font(.rounded(15))
+                        .foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                HStack(spacing: 10) {
-                    speedBadge(marker)
-                    if marker.hasViolation {
-                        Label(String(format: String(localized: "превышений: %lld"),
-                                     marker.overTimes),
-                              systemImage: "exclamationmark.triangle.fill")
-                            .font(.rounded(15, .semibold))
-                            .foregroundStyle(Theme.danger)
-                    } else if marker.limitUnknown {
-                        Label("лимит неизвестен", systemImage: "questionmark.circle.fill")
-                            .font(.rounded(15, .semibold))
-                            .foregroundStyle(Theme.textSecondary)
-                    } else {
-                        Label("все проезды в лимите", systemImage: "checkmark.seal.fill")
-                            .font(.rounded(15, .semibold))
-                            .foregroundStyle(Theme.success)
-                    }
-                    Spacer(minLength: 0)
-                }
+                StatusTag(title: markerTag(marker), level: marker.verdict.level)
             }
-            .padding(16)
+            Spacer(minLength: 0)
+            CloseButton { selected = nil }
         }
+        .padding(16)
+        .mapSurface(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
         .padding(.horizontal, 16)
         .padding(.bottom, 12)
     }
 
-    /// «макс 82 · лимит 60» — суть проезда одним взглядом.
-    private func speedBadge(_ marker: PassMarker) -> some View {
-        HStack(spacing: 5) {
-            Text(verbatim: PassVerdict.speedText(speedKmh: marker.maxSpeedKmh, limitKmh: marker.limitKmh))
-                .font(.rounded(19, .heavy).monospacedDigit())
-                .foregroundStyle(marker.limitUnknown ? Theme.textPrimary : Self.tint(marker))
-            if let limit = marker.limitKmh {
-                Text("/ \(limit)")
-                    .font(.rounded(15, .semibold).monospacedDigit())
-                    .foregroundStyle(Theme.textTertiary)
-            }
-            Text("км/ч")
-                .font(.rounded(12, .medium))
-                .foregroundStyle(Theme.textTertiary)
-        }
-        .padding(.horizontal, 10).padding(.vertical, 6)
-        .background(Theme.quietFill, in: Capsule())
+    /// «до 88 при лимите 60 · проездов: 4» — худший проезд и сколько их было.
+    private func markerFacts(_ marker: PassMarker) -> String {
+        let speed = PassVerdict.speedText(speedKmh: marker.maxSpeedKmh, limitKmh: marker.limitKmh)
+        let top = marker.limitKmh.map {
+            String(format: String(localized: "до %1$@ при лимите %2$lld"), speed, $0)
+        } ?? String(format: String(localized: "до %@ км/ч"), speed)
+        return top + " · " + String(format: String(localized: "проездов: %lld"), marker.times)
     }
 
-    private func passCount(_ marker: PassMarker) -> String {
-        String(format: String(localized: "Проездов за период: %lld"), marker.times)
+    /// «превышений: 1 · на грани: 1» — счёт по состояниям тем же словом.
+    private func markerTag(_ marker: PassMarker) -> String {
+        if marker.limitUnknown { return PassVerdict.unknown.word }
+        var parts: [String] = []
+        if marker.overTimes > 0 {
+            parts.append(String(format: String(localized: "превышений: %lld"), marker.overTimes))
+        }
+        if marker.edgeTimes > 0 {
+            parts.append(String(format: String(localized: "на грани: %lld"), marker.edgeTimes))
+        }
+        return parts.isEmpty ? String(localized: "все проезды в лимите") : parts.joined(separator: " · ")
     }
 
     private static func stroke(width: CGFloat) -> StrokeStyle {

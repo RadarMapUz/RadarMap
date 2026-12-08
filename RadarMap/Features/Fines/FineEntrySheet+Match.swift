@@ -36,7 +36,7 @@ extension FineEntrySheet {
                 dayPasses
             }
         } header: {
-            FormHeader("Поездка")
+            FormHeader("Сверка с поездкой")
         } footer: {
             FormFooter("Сверенный проезд получит «штраф пришёл»: сумма уйдёт из «возможных» в «пришло». Рейтинг не меняется.")
         }
@@ -51,8 +51,10 @@ extension FineEntrySheet {
             }
             Button("Не тот проезд — без поездки") { choice = FineEntrySheet.Choice.none }
         case .choose(let candidates)?:
-            Label("Похоже на несколько проездов — выберите свой", systemImage: "questionmark.circle")
-                .foregroundStyle(Theme.warning)
+            // Просьба, а не штраф и не кнопка: жирным, без цвета.
+            Text("Похоже на несколько проездов — выберите свой")
+                .font(.rounded(15, .semibold))
+                .foregroundStyle(Theme.textPrimary)
             ForEach(candidates) { candidate in
                 if let pass = pass(candidate.passID, tripID: candidate.tripID) {
                     Button {

@@ -45172,6 +45172,374 @@
           }
         }
       }
+    },
+    "Ничего: проезд в лимите": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ничего: проезд в лимите"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hech narsa: oʻtish limit ichida"
+          }
+        }
+      }
+    },
+    "Открыть проезд": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Открыть проезд"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Oʻtishni ochish"
+          }
+        }
+      }
+    },
+    "Последние %lld дней": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Последние %lld дней"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Oxirgi %lld kun"
+          }
+        }
+      }
+    },
+    "Приложение промолчало об этой камере": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Приложение промолчало об этой камере"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ilova bu kamera haqida jim qoldi"
+          }
+        }
+      }
+    },
+    "Пришёл — постановление не внесено": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пришёл — постановление не внесено"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keldi — qaror kiritilmagan"
+          }
+        }
+      }
+    },
+    "Сверка с поездкой": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сверка с поездкой"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Safar bilan solishtirish"
+          }
+        }
+      }
+    },
+    "Скажите — приложим место, скорость и лимит": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Скажите — приложим место, скорость и лимит"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ayting — joy, tezlik va limitni qoʻshib yuboramiz"
+          }
+        }
+      }
+    },
+    "Сохранить можно после выбора проезда": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сохранить можно после выбора проезда"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Oʻtishni tanlagach saqlash mumkin"
+          }
+        }
+      }
+    },
+    "Сохранить можно после даты нарушения — она в разделе «Когда и где»": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сохранить можно после даты нарушения — она в разделе «Когда и где»"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Qoidabuzarlik sanasini kiritgach saqlash mumkin — u «Qachon va qayerda» boʻlimida"
+          }
+        }
+      }
+    },
+    "Хранится на телефоне и в вашем iCloud": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Хранится на телефоне и в вашем iCloud"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telefonda va iCloudʼingizda saqlanadi"
+          }
+        }
+      }
+    },
+    "Хранится только на телефоне": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Хранится только на телефоне"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Faqat telefonda saqlanadi"
+          }
+        }
+      }
+    },
+    "Чего стоило": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Чего стоило"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nimaga tushdi"
+          }
+        }
+      }
+    },
+    "в суммы не входит": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "в суммы не входит"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "summalarga kirmaydi"
+          }
+        }
+      }
+    },
+    "до %1$@ при лимите %2$lld": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "до %1$@ при лимите %2$lld"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%2$lld limitda %1$@ gacha"
+          }
+        }
+      }
+    },
+    "до %@ км/ч": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "до %@ км/ч"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ km/soat gacha"
+          }
+        }
+      }
+    },
+    "дольше штраф обычно не приходит": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "дольше штраф обычно не приходит"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "bundan keyin jarima odatda kelmaydi"
+          }
+        }
+      }
+    },
+    "льготный — до %@": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "льготный — до %@"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "imtiyozli — %@ gacha"
+          }
+        }
+      }
+    },
+    "оценка первой фиксации: +%1$@ км/ч — %2$lld БРВ": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "оценка первой фиксации: +%1$@ км/ч — %2$lld БРВ"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "birinchi qayd bahosi: +%1$@ km/soat — %2$lld BHM"
+          }
+        }
+      }
+    },
+    "оценка по %@": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "оценка по %@"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ boʻyicha taxmin"
+          }
+        }
+      }
+    },
+    "оценка по проездам с достоверным лимитом": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "оценка по проездам с достоверным лимитом"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "limiti aniq oʻtishlar boʻyicha taxmin"
+          }
+        }
+      }
+    },
+    "период из «Итогов»": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "период из «Итогов»"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Natijalar»dagi davr"
+          }
+        }
+      }
+    },
+    "сумма из постановления": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "сумма из постановления"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "qarordagi summa"
+          }
+        }
+      }
+    },
+    "цифра — сколько раз проехали": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "цифра — сколько раз проехали"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "raqam — necha marta oʻtilgan"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -70,10 +70,16 @@ extension FinesScreen {
                     .font(.rounded(12))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 4)
             }
-            ForEach(items) { possibleRow($0) }
+            ActionRowGroup(data: items) { possibleRow($0) }
         }
-        explainer(open: items.isEmpty || explainerOpen, togglable: !items.isEmpty)
+        // Справка — следующим уровнем стека, а не тремя карточками внутри списка.
+        RowGroup(items: [ListRowItem(
+            id: "explainer",
+            symbol: "info.circle.fill",
+            title: String(localized: "Как считаем и ступени штрафа"),
+            action: { explainerOpen = true })])
     }
 
     private var emptyPossible: some View {
@@ -82,133 +88,107 @@ extension FinesScreen {
                    message: String(localized: "Отмечать «не пришёл» можно только по сохранённым поездкам — у самых старых остались лишь итоги дня."))
     }
 
-    /// «Как считаем и ступени КоАО» — раскрывашка и FinesExplainer.
-    @ViewBuilder private func explainer(open: Bool, togglable: Bool) -> some View {
-        RowGroup(items: [ListRowItem(
-            id: "explainer",
-            symbol: "info.circle.fill",
-            title: String(localized: "Как считаем и ступени штрафа"),
-            action: togglable ? { withMotion(Motion.standard) { explainerOpen.toggle() } } : nil,
-            expanded: open)])
-            .padding(.top, 4)
-        if open {
-            FinesExplainer(interval: explainerInterval)
-        }
-    }
-
     // MARK: - Строка проезда
 
+    /// «Чт, 3 дек, 08:47 · 88 км/ч при 60» — когда и с какой скоростью.
+    static func rowCaption(_ pass: PassedCamera) -> String {
+        let moment = Formatting.dateAndClock(pass.date, .dateTime.weekday(.abbreviated).day().month(.abbreviated))
+        let speed = Int(pass.speedKmh.rounded())
+        if let limit = pass.limitKmh {
+            return String(format: String(localized: "%1$@ · %2$lld км/ч при %3$lld"), moment, speed, limit)
+        }
+        return String(format: String(localized: "%1$@ · %2$lld км/ч"), moment, speed)
+    }
+
+    /// Строка группы: проезд (тап — его страница), сумма отдельной строкой —
+    /// справа от адреса «≈ 2 200 000 сум» на SE не влезала, — и судьба штрафа.
     private func possibleRow(_ item: FineItem) -> some View {
         let outcome = item.pass.fineOutcome
         let expired = outcome == .pending && Date().timeIntervalSince(item.pass.date)
             > Double(AppConfig.fineExpiresDays) * 86400
-        return VStack(spacing: 12) {
-            // Верх — сам проезд, тап открывает его карту.
+        return VStack(alignment: .leading, spacing: 8) {
             Button {
                 selectedPass = PassMapPayload(pass: item.pass, record: item.record)
             } label: {
                 HStack(spacing: RowMetrics.gap) {
                     CameraIcon(kind: item.pass.kind, side: RowMetrics.badge)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(item.pass.location.isEmpty ? item.pass.kind.displayName
-                                                        : item.pass.location)
-                            .font(.rounded(15, .semibold))
-                            .foregroundStyle(Theme.textPrimary)
-                            .lineLimit(2)
-                        Text(Formatting.dateAndClock(item.pass.date, .dateTime.day().month(.abbreviated)))
-                            .font(.rounded(12))
-                            .foregroundStyle(Theme.textTertiary)
-                            .lineLimit(1)
-                    }
-                    .layoutPriority(1)
-                    Spacer(minLength: 8)
-                    if let limit = item.pass.limitKmh {
-                        SpeedLimitSign(limit: limit, diameter: 26)
-                    }
-                    HStack(spacing: 4) {
-                        // Глиф состояния — второй носитель рядом с цветом.
-                        if let symbol = PassStyle.symbol(speed: item.pass.speedKmh,
-                                                         limit: item.pass.limitKmh) {
-                            Image(systemName: symbol).font(.rounded(12, .bold))
-                        }
-                        Text("\(Int(item.pass.speedKmh.rounded())) км/ч")
-                            .font(.rounded(15, .bold).monospacedDigit())
-                            // Одной строкой, ужимаясь: «88 km/ / soat» на
-                            // узбекском переносилось посреди единицы, а
-                            // жёсткая ширина ломала название камеры.
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.7)
-                    }
-                    .foregroundStyle(PassStyle.color(speed: item.pass.speedKmh,
-                                                     limit: item.pass.limitKmh))
-                    Image(systemName: "chevron.right")
-                        .font(.rounded(12, .semibold))
-                        .foregroundStyle(Theme.textTertiary)
+                    RowContent(title: item.pass.location.isEmpty ? item.pass.kind.displayName
+                                                                 : item.pass.location,
+                               caption: Self.rowCaption(item.pass),
+                               chevron: true)
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(PressableStyle(.row))
+            .accessibilityHint(Text("Открыть проезд"))
 
-            Divider().overlay(Theme.stroke)
-
-            // Низ — деньги и судьба штрафа. Кнопки РЯДОМ с кнопкой проезда,
-            // не внутри: вложенные кнопки в SwiftUI ненадёжны.
-            VStack(alignment: .leading, spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(outcome == .paid
-                         ? (item.pass.fineAmount.map {
-                               String(format: String(localized: "штраф %@"), FineFormat.money($0))
-                           } ?? String(format: String(localized: "штраф ≈ %@"),
-                                       Formatting.money(item.fine)))
-                         : String(format: String(localized: "риск ≈ %@"),
-                                  Formatting.money(item.fine)))
-                        .font(.rounded(15, .bold))
-                        .strikethrough(outcome == .dismissed)
-                        .foregroundStyle(outcome == .pending ? Theme.danger
-                                       : outcome == .paid ? Theme.warning
-                                       : Theme.textTertiary)
-                    if expired {
-                        Text(String(format: String(localized: "Прошло больше %lld дней — обычно уже не приходит"),
-                                    AppConfig.fineExpiresDays))
-                            .font(.rounded(12))
-                            .foregroundStyle(Theme.textSecondary)
-                    }
+            // Кнопки — РЯДОМ с кнопкой проезда, не внутри: вложенные кнопки в
+            // SwiftUI ненадёжны.
+            RowFooter {
+                Text(amountText(item))
+                    .font(.rounded(15, .bold).monospacedDigit())
+                    .strikethrough(outcome == .dismissed)
+                    .foregroundStyle(outcome == .pending ? Theme.danger
+                                     : outcome == .paid ? Theme.textPrimary
+                                     : Theme.textTertiary)
+                if expired {
+                    Text(String(format: String(localized: "Прошло больше %lld дней — обычно уже не приходит"),
+                                AppConfig.fineExpiresDays))
+                        .font(.rounded(12))
+                        .foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                HStack(spacing: 8) {
-                    if item.pass.fineReceiptID != nil {
-                        // Сверен с внесённым постановлением: судьбу правит
-                        // вкладка «Пришли», иначе штраф и проезд разошлись бы.
-                        Label("Постановление внесено — во вкладке «Пришли»", systemImage: Icon.fines)
-                            .font(.rounded(12))
-                            .foregroundStyle(Theme.textSecondary)
-                    } else if outcome == .pending {
-                        PillButton(title: String(localized: "Пришёл"), systemImage: "envelope.badge",
-                                   fill: true) {
-                            entry = FineEntryRequest(pass: item.pass, tripID: item.record.id)
-                        }
-                        .accessibilityLabel(Text("Штраф пришёл: внести постановление"))
-                        outcomeButton(item, set: .dismissed,
-                                      title: String(localized: "Не пришёл"),
-                                      symbol: "checkmark.circle",
-                                      hint: String(localized: "Отметить: штраф не пришёл"))
-                    } else {
-                        outcomeButton(item, set: .pending,
-                                      title: String(localized: "Вернуть"),
-                                      symbol: "arrow.uturn.backward.circle",
-                                      hint: String(localized: "Вернуть штраф в сумму"))
-                    }
-                }
+                actions(item, outcome: outcome)
             }
         }
-        .statCard()
         .opacity(outcome == .dismissed ? 0.6 : 1)
+    }
+
+    /// Ожидается — оценка «≈»; пришёл — сумма постановления, если внесена.
+    private func amountText(_ item: FineItem) -> String {
+        if item.pass.fineOutcome == .paid, let amount = item.pass.fineAmount {
+            return FineFormat.money(amount)
+        }
+        return "≈\u{00A0}" + FineFormat.money(item.fine)
+    }
+
+    @ViewBuilder
+    private func actions(_ item: FineItem, outcome: PassedCamera.FineOutcome) -> some View {
+        if item.pass.fineReceiptID != nil {
+            // Сверен с внесённым постановлением: судьбу правит вкладка
+            // «Пришли», иначе штраф и проезд разошлись бы.
+            Label("Постановление внесено — во вкладке «Пришли»", systemImage: Icon.fines)
+                .font(.rounded(12))
+                .foregroundStyle(Theme.textSecondary)
+        } else {
+            switch outcome {
+            case .pending:
+                // Две равные кнопки: ни одна не выглядит уже выбранной.
+                HStack(spacing: 8) {
+                    PillButton(title: String(localized: "Пришёл"), fill: true) {
+                        entry = FineEntryRequest(pass: item.pass, tripID: item.record.id)
+                    }
+                    .accessibilityLabel(Text("Штраф пришёл: внести постановление"))
+                    outcomeButton(item, set: .dismissed, title: String(localized: "Не пришёл"),
+                                  hint: String(localized: "Отметить: штраф не пришёл"))
+                }
+            case .paid:
+                Text("Пришёл — постановление не внесено")
+                    .font(.rounded(12))
+                    .foregroundStyle(Theme.textSecondary)
+                outcomeButton(item, set: .pending, title: String(localized: "Вернуть"),
+                              hint: String(localized: "Вернуть штраф в сумму"))
+            case .dismissed:
+                outcomeButton(item, set: .pending, title: String(localized: "Вернуть"),
+                              hint: String(localized: "Вернуть штраф в сумму"))
+            }
+        }
     }
 
     /// Кнопка судьбы штрафа: «Не пришёл» и «Вернуть» — тихий облик.
     private func outcomeButton(_ item: FineItem, set outcome: PassedCamera.FineOutcome,
-                               title: String, symbol: String,
-                               hint: String) -> some View {
-        PillButton(title: title, systemImage: symbol, style: .quiet, fill: true) {
+                               title: String, hint: String) -> some View {
+        PillButton(title: title, style: .quiet, fill: outcome == .dismissed) {
             withMotion(Motion.standard) {
                 env.trip.setFineOutcome(outcome, passID: item.pass.id, tripID: item.record.id)
             }

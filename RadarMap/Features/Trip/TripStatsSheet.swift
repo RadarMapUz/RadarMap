@@ -219,6 +219,9 @@ struct TripStatsSheet: View {
             .navigationTitle("Итоги")
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: ItogiRoute.self) { destination($0) }
+            // «Штрафы» — уровнем стека (каркас 28): листом поверх «Итогов»
+            // бывает только форма штрафа.
+            .navigationDestination(item: $finesRequest) { FinesScreen(request: $0, pushed: true) }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Готово") { dismiss() } }
                 if !isFirstRun, !lifetime, !summary.isEmpty {
@@ -313,7 +316,6 @@ struct TripStatsSheet: View {
                               interval: period.interval(containing: anchor),
                               anchor: anchor)
         }
-        .sheet(item: $finesRequest) { request in FinesScreen(request: request) }
         .sheet(item: $journalRequest) { request in
             JournalEntrySheet(request: request,
                               kinds: request.mode == .charge ? env.journalChargeKinds : env.journalFillKinds)

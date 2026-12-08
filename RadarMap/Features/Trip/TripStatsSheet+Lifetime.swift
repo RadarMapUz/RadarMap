@@ -18,7 +18,10 @@ extension TripStatsSheet {
     func lifetimeBody(trip: TripStats) -> some View {
         if trip.isLifetimeTrusted {
             let stats = trip.lifetime
-            lifetimeHero(stats)
+            // Пока дневные итоги не сложены — без нулей в герое.
+            if let facts = lifetimeFacts {
+                lifetimeHero(facts)
+            }
             ItogiRowGroup(items: lifetimeRows(stats, trip: trip))
             achievementGroups(stats)
         } else {
@@ -29,10 +32,11 @@ extension TripStatsSheet {
         }
     }
 
-    private func lifetimeHero(_ stats: LifetimeStats) -> some View {
-        let parts = ItogiPeriodHero<EmptyView>.split(Formatting.distance(stats.distanceMeters))
-        let moving = lifetimeFacts?.movingDuration ?? 0
-        let rest = " " + String(localized: "за рулём") + " · \(stats.trips)\u{00A0}" + Formatting.tripsLabel(stats.trips)
+    /// Пробег, время и поездки — из дневных итогов, как «с …» в шапке.
+    private func lifetimeHero(_ facts: ItogiLifetimeFacts) -> some View {
+        let parts = ItogiPeriodHero<EmptyView>.split(Formatting.distance(facts.distanceMeters))
+        let moving = facts.movingDuration
+        let rest = " " + String(localized: "за рулём") + " · \(facts.trips)\u{00A0}" + Formatting.tripsLabel(facts.trips)
         return VStack(alignment: .leading, spacing: 4) {
             Text("Пробег")
                 .font(.rounded(15, .semibold))
@@ -127,7 +131,17 @@ extension TripStatsSheet {
         .accessibilityElement(children: .combine)
     }
 
-    // MARK: - Шеринг периода
+    // MARK: - Шеринг
+
+    /// «Всё время» — та же карточка периода по дневным итогам с первого дня.
+    func shareLifetime() {
+        guard let first = lifetimeFacts?.firstDay else { return }
+        let summary = TripDayBook.summary(env.trip.days, in: DateInterval(start: first, end: Date()))
+        guard !summary.isEmpty else { return }
+        let title = String(format: String(localized: "с %@"),
+                           first.formatted(.dateTime.day().month(.wide).year().locale(Formatting.numberLocale)))
+        shareSubject = ShareSubjectBox(subject: .period(summary, title: title, map: nil))
+    }
 
     /// Рендерим карточку в момент тапа — данные всегда свежие, открытие не тормозим.
     func share(summary: PeriodSummary) {

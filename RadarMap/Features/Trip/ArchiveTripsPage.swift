@@ -16,7 +16,7 @@ struct ArchiveTripsPage: View {
 
     @State private var onlyFined = false
     @State private var months: [TripArchive.Month] = []
-    /// Километры месяца — вместе с группировкой, не в body.
+    /// Километры месяца (по дневным итогам) — вместе с группировкой, не в body.
     @State private var monthMeters: [Date: Double] = [:]
 
     private struct Key: Equatable {
@@ -97,8 +97,13 @@ struct ArchiveTripsPage: View {
         .task(id: Key(revision: env.trip.dataRevision, onlyFined: onlyFined)) {
             let grouped = TripArchive.months(env.trip.history, onlyFined: onlyFined)
             months = grouped
+            // Сумма месяца — по дневным итогам, как в календаре: записи
+            // старше месяца вычищены, и сумма по ним занижала бы месяц.
+            let days = env.trip.days
             monthMeters = Dictionary(uniqueKeysWithValues: grouped.map { month in
-                (month.start, month.records.reduce(0) { $0 + $1.distanceMeters })
+                let interval = Calendar.current.dateInterval(of: .month, for: month.start)
+                    ?? DateInterval(start: month.start, duration: 31 * 86_400)
+                return (month.start, TripDayBook.summary(days, in: interval).distance)
             })
         }
     }

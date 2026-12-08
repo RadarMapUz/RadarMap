@@ -155,11 +155,19 @@ struct TripStatsSheet: View {
             lifetime ? .lifetime : (period == .month ? .month : .week)
         } set: { value in
             withMotion(Motion.standard) {
-                autoShifted = false
+                // «Всё время» и обратно — то же окно: подпись «показана
+                // прошлая» остаётся, пока окно подменено. Смена недели на
+                // месяц — новое окно, подпись уходит.
                 switch value {
-                case .week:     lifetime = false; period = .week
-                case .month:    lifetime = false; period = .month
-                case .lifetime: lifetime = true
+                case .week:
+                    if period != .week { autoShifted = false }
+                    lifetime = false; period = .week
+                case .month:
+                    if period != .month { autoShifted = false }
+                    lifetime = false; period = .month
+                case .lifetime:
+                    lifetime = true
+                    selectedDay = nil
                 }
             }
         }
@@ -224,6 +232,14 @@ struct TripStatsSheet: View {
             .navigationDestination(item: $finesRequest) { FinesScreen(request: $0, pushed: true) }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Готово") { dismiss() } }
+                if !isFirstRun, lifetime, env.trip.isLifetimeTrusted {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button { shareLifetime() } label: {
+                            Image(systemName: Icon.export)
+                        }
+                        .accessibilityLabel(Text("Поделиться итогами"))
+                    }
+                }
                 if !isFirstRun, !lifetime, !summary.isEmpty {
                     ToolbarItemGroup(placement: .primaryAction) {
                         // Выгрузка — часть автодневника и закрыта тем же
@@ -261,10 +277,9 @@ struct TripStatsSheet: View {
         }
         // Деньги выбранного дня — тем же расчётом, что у периода.
         .task(id: DayKey(day: selectedDay, revision: env.trip.dataRevision)) {
-            guard let day = selectedDay else {
-                dayScreen = nil
-                return
-            }
+            // Сводка прошлого дня не должна стоять под новым столбиком.
+            dayScreen = nil
+            guard let day = selectedDay else { return }
             let built = await ItogiScreen.screen(days: env.trip.days, history: env.trip.history,
                                                  period: .day, anchor: day, now: Date())
             guard selectedDay == day else { return }
@@ -554,14 +569,20 @@ private struct LiveTripRow: View {
 
 // MARK: - За всё время: факты по дневным итогам
 
-/// Время за рулём и первый день — по дневным итогам: записи чистятся, дни нет.
+/// Пробег, время за рулём, поездки и первый день — из одного источника,
+/// дневных итогов: записи чистятся, дни нет, и числа героя сходятся друг с
+/// другом и с календарём.
 nonisolated struct ItogiLifetimeFacts: Equatable, Sendable {
+    let distanceMeters: Double
     let movingDuration: TimeInterval
+    let trips: Int
     let firstDay: Date?
 
     static func make(days: [TripDay]) -> ItogiLifetimeFacts {
         let driven = days.filter { $0.trips > 0 }
-        return ItogiLifetimeFacts(movingDuration: driven.reduce(0) { $0 + $1.movingDuration },
+        return ItogiLifetimeFacts(distanceMeters: driven.reduce(0) { $0 + $1.distanceMeters },
+                                  movingDuration: driven.reduce(0) { $0 + $1.movingDuration },
+                                  trips: driven.reduce(0) { $0 + $1.trips },
                                   firstDay: driven.map(\.day).min())
     }
 

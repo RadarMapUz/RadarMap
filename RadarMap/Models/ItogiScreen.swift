@@ -46,6 +46,8 @@ nonisolated struct ItogiScreen: Equatable {
     var averageKm: Double?
     /// Где сняли больше всего баллов — до трёх камер.
     var losses: [RatingHotspot] = []
+    /// Назвало ли приложение проезды окна (только поездки с флагом silent).
+    var warnings: ItogiWarnings.Tally?
 
     static func == (a: ItogiScreen, b: ItogiScreen) -> Bool {
         a.summary == b.summary && a.insights == b.insights
@@ -55,6 +57,7 @@ nonisolated struct ItogiScreen: Equatable {
             && a.overLimitPlaces == b.overLimitPlaces && a.goal == b.goal
             && a.availability == b.availability && a.taken == b.taken && a.bars == b.bars
             && a.barUnit == b.barUnit && a.averageKm == b.averageKm && a.losses == b.losses
+            && a.warnings == b.warnings
     }
 
     /// Чистая сборка — её и проверяет тест; `screen` лишь уводит её с main.
@@ -110,7 +113,8 @@ nonisolated struct ItogiScreen: Equatable {
                            goal: WeeklyGoal.build(days: days, now: now),
                            availability: availability, taken: taken, bars: bars, barUnit: barUnit,
                            averageKm: period == .day ? nil : ItogiCalendar.averageKm(bars: bars, now: now),
-                           losses: losses)
+                           losses: losses,
+                           warnings: ItogiWarnings.tally(trips, since: AppConfig.passSilentSince))
     }
 
     @concurrent

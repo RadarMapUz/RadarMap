@@ -24,6 +24,8 @@ struct ItogiPeriodHero<MapRow: View>: View {
     let bars: [DayBar]
     let unit: ItogiBarUnit
     @Binding var selectedDay: Date?
+    /// Первый день с поездкой: дни до него — пусто, не «—» (их не было).
+    var firstDay: Date? = nil
     /// Факты выбранного дня: метры, время за рулём, поездки.
     let dayFacts: (Date) -> (meters: Double, moving: TimeInterval, trips: Int)
     @ViewBuilder var mapRow: MapRow
@@ -34,7 +36,7 @@ struct ItogiPeriodHero<MapRow: View>: View {
             headline
                 .padding(.top, 4)
             if !bars.isEmpty {
-                ItogiBarsChart(bars: bars, unit: unit, selected: $selectedDay)
+                ItogiBarsChart(bars: bars, unit: unit, selected: $selectedDay, firstDay: firstDay)
                     .padding(.top, 16)
             }
             mapRow

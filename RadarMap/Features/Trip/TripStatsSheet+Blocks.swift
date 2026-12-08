@@ -31,7 +31,8 @@ extension TripStatsSheet {
                                bars: itogi.bars,
                                unit: itogi.barUnit,
                                selectedDay: $selectedDay,
-                               dayFacts: { Self.dayFacts($0, trips: itogi.trips) }) {
+                               firstDay: lifetimeFacts?.firstDay,
+                               dayFacts: { Self.dayFacts($0, days: env.trip.days) }) {
             mapRow(itogi)
         }
     }
@@ -47,11 +48,15 @@ extension TripStatsSheet {
         return summary.distanceChange.map { ItogiHeroWords.distanceChange($0, period: period) }
     }
 
-    static func dayFacts(_ day: Date, trips: [TripRecord]) -> (meters: Double, moving: TimeInterval, trips: Int) {
-        let records = dayRecords(day, trips: trips)
-        return (records.reduce(0) { $0 + $1.distanceMeters },
-                records.reduce(0) { $0 + $1.movingDuration },
-                records.count)
+    /// Факты дня — по дневным итогам: они вечные, а записи старше месяца
+    /// вычищены, и старый день из календаря показывал бы 0 км.
+    static func dayFacts(_ day: Date, days: [TripDay]) -> (meters: Double, moving: TimeInterval, trips: Int) {
+        let summary = daySummary(day, days: days)
+        return (summary.distance, summary.movingDuration, summary.trips)
+    }
+
+    static func daySummary(_ day: Date, days: [TripDay]) -> PeriodSummary {
+        TripDayBook.summary(days, in: StatsPeriod.day.interval(containing: day))
     }
 
     static func dayRecords(_ day: Date, trips: [TripRecord]) -> [TripRecord] {
@@ -65,9 +70,8 @@ extension TripStatsSheet {
     func mapRow(_ itogi: ItogiScreen) -> some View {
         if !mapData.isEmpty {
             let dayKey = selectedDay.map { Int($0.timeIntervalSince1970) } ?? 0
-            let passes = selectedDay.map { day in
-                Self.dayRecords(day, trips: itogi.trips).reduce(0) { $0 + $1.camerasPassed }
-            } ?? itogi.summary.cameras
+            let passes = selectedDay.map { Self.daySummary($0, days: env.trip.days).cameras }
+                ?? itogi.summary.cameras
             let shape = RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous)
             Divider().overlay(Theme.stroke).padding(.top, 14)
             Button {
@@ -154,8 +158,18 @@ extension TripStatsSheet {
                 group(String(localized: "Как ездили в этот день"), money)
             }
         }
-        tripsGroup(Self.dayRecords(day, trips: itogi.trips).filter { !deletedTripIDs.contains($0.id) },
-                   title: String(localized: "Поездки дня"), showsAll: false)
+        let records = Self.dayRecords(day, trips: itogi.trips).filter { !deletedTripIDs.contains($0.id) }
+        if records.isEmpty {
+            // Записи дня вычищены (хранятся месяц), дневные итоги остались.
+            Text("Полные записи за этот день уже удалены — остались дневные итоги.")
+                .font(.rounded(12))
+                .foregroundStyle(Theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 4)
+        } else {
+            tripsGroup(records, title: String(localized: "Поездки дня"), showsAll: false)
+        }
     }
 
     func group(_ title: String, _ items: [ItogiRowItem]) -> some View {
@@ -170,6 +184,7 @@ extension TripStatsSheet {
     func howItems(_ itogi: ItogiScreen) -> [ItogiRowItem] {
         var items: [ItogiRowItem] = []
         if let rating = ratingItem(itogi) { items.append(rating) }
+        if let warnings = itogi.warnings { items.append(warningsItem(warnings)) }
         if let action = itogi.action {
             // Совет у камеры: тап ставит камеру на карту.
             items.append(ItogiRowItem(
@@ -237,6 +252,30 @@ extension TripStatsSheet {
             lines.append(words)
         }
         return lines
+    }
+
+    /// «Предупреждения · 37 из 38» — главный факт продукта: назвало ли
+    /// приложение камеры. Считаются только поездки с флагом тишины (с 19.10);
+    /// окно, где есть более старые, подписано.
+    func warningsItem(_ tally: ItogiWarnings.Tally) -> ItogiRowItem {
+        var lines: [String] = []
+        if tally.silent > 0 {
+            var line = String(format: String(localized: "без предупреждения: %lld"), tally.silent)
+            if let place = tally.lastSilentPlace, let date = tally.lastSilentDate {
+                line += " — " + date.formatted(.dateTime.weekday(.abbreviated).locale(Formatting.numberLocale))
+                    + ", " + ItogiCalendar.shortPlace(place)
+            }
+            lines.append(line)
+        } else {
+            lines.append(String(localized: "о каждой камере сказали заранее"))
+        }
+        if tally.partial {
+            lines.append(String(localized: "по поездкам с 19 октября"))
+        }
+        return ItogiRowItem(id: "warnings", symbol: Icon.alertSignal,
+                            title: String(localized: "Предупреждения"),
+                            caption: lines.joined(separator: "\n"),
+                            value: String(format: String(localized: "%1$lld из %2$lld"), tally.warned, tally.passes))
     }
 
     /// «Цель: неделя без превышений» — строка, статус серым словом справа.
@@ -385,6 +424,20 @@ extension TripStatsSheet {
                 caption: String(localized: "поездки и превышения по сменам"),
                 value: "\(shifts.count)",
                 action: { path.append(.shifts) }))
+        }
+        // Свои отметки радаров — сообщество на ваших дорогах; подтверждения
+        // подтягивает refreshImpactIfDue при открытии «Итогов».
+        let _ = env.mobile.impactRevision
+        let impact = env.mobile.impactSummary()
+        if impact.reports > 0 {
+            items.append(ItogiRowItem(
+                id: "community", symbol: Icon.community,
+                title: String(localized: "Ваши отметки радаров"),
+                caption: impact.confirmations > 0
+                    ? String(format: String(localized: "за 30 дней · подтвердили %@"),
+                             ItogiWords.times(impact.confirmations))
+                    : String(localized: "за 30 дней · пока без подтверждений"),
+                value: "\(impact.reports)"))
         }
         if env.showsCarLog(.expenses), let expenses = expensesRow(summary) {
             items.append(expenses)

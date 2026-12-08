@@ -337,10 +337,27 @@ private struct SettingsTitle: ViewModifier {
 /// под секцией остаётся в одно предложение. Так экран читается за взгляд, а
 /// объяснение не потеряно.
 struct SettingsExplainer: View {
-    private let lines: [LocalizedStringKey]
+    private let lines: [Text]
+    private let title: LocalizedStringKey
+    private let symbol: String
     @State private var expanded = false
 
-    init(_ lines: [LocalizedStringKey]) { self.lines = lines }
+    init(_ lines: [LocalizedStringKey], title: LocalizedStringKey = "Как это работает",
+         symbol: String = "questionmark.circle") {
+        self.lines = lines.map { Text($0) }
+        self.title = title
+        self.symbol = symbol
+    }
+
+    /// Готовые строки (расчёт с числами), не ключи перевода.
+    init(verbatim lines: [String], title: LocalizedStringKey, symbol: String) {
+        self.lines = lines.map { Text(verbatim: $0) }
+        self.title = title
+        self.symbol = symbol
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-energyFormula") { _expanded = State(initialValue: true) }
+        #endif
+    }
 
     var body: some View {
         DisclosureGroup(isExpanded: $expanded) {
@@ -349,7 +366,7 @@ struct SettingsExplainer: View {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Circle().fill(Theme.textTertiary).frame(width: 5, height: 5)
                             .padding(.top, 6)
-                        Text(line)
+                        line
                             .font(.rounded(15))
                             .foregroundStyle(Theme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -358,7 +375,7 @@ struct SettingsExplainer: View {
             }
             .padding(.vertical, 6)
         } label: {
-            Label("Как это работает", systemImage: "questionmark.circle")
+            Label(title, systemImage: symbol)
                 .font(.rounded(15))
                 .foregroundStyle(Theme.accent)
         }

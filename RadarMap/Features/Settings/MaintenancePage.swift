@@ -151,17 +151,17 @@ struct MaintenancePage: View {
                         // Тем же шрифтом, что и число: системный кегль рос на
                         // крупном шрифте вдвое, а число — по шкале приложения.
                         Text("Пробег")
-                            .font(.rounded(17))
+                            .font(.rounded(15))
                             .foregroundStyle(Theme.textPrimary)
                         Spacer(minLength: 8)
                         Text(Formatting.distance(odometer * 1000))
-                            .font(.numeral(20, .bold).monospacedDigit())
+                            .font(.numeral(19, .bold).monospacedDigit())
                             .foregroundStyle(Theme.textPrimary)
                     }
                     if added >= 1 {
                         Text(String(format: String(localized: "%@ — по поездкам после ввода"),
                                     Formatting.distance(added * 1000)))
-                            .font(.rounded(13))
+                            .font(.rounded(12))
                             .foregroundStyle(Theme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -211,7 +211,7 @@ struct MaintenanceRow: View {
             Button { onEdit(state.kind) } label: {
                 HStack(alignment: .top, spacing: 12) {
                     IconBadge(symbol: state.kind.symbol,
-                              tint: state.status == .unknown ? Theme.accent : color, size: 34)
+                              tint: state.status == .unknown ? Theme.accent : color, size: RowMetrics.badge)
                     VStack(alignment: .leading, spacing: 6) {
                         ViewThatFits(in: .horizontal) {
                             HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -231,37 +231,24 @@ struct MaintenanceRow: View {
                                 .accessibilityHidden(true)
                         }
                         Text(MaintenanceText.detail(state))
-                            .font(.rounded(13))
+                            .font(.rounded(12))
                             .foregroundStyle(Theme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressableStyle(.row))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(MaintenanceText.spoken(state)))
             .accessibilityHint(Text("Изменить срок и интервал"))
 
             if state.status.needsAttention,
                Maintenance.canMarkDone(state.kind, record: env.maintenance.book.record(state.kind)) {
-                Button {
+                PillButton(title: doneTitle) {
                     env.maintenance.markDone(state.kind)
-                } label: {
-                    // HStack, а не Label: в строке формы Label уводит текст на
-                    // колонку иконок списка — глиф и подпись разъезжались.
-                    HStack(spacing: 6) {
-                        Image(systemName: "checkmark.circle.fill")
-                        Text(doneTitle)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .font(.rounded(15, .semibold))
-                    .foregroundStyle(Theme.accent)
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.borderless)
-                .padding(.leading, 46)
+                .padding(.leading, RowMetrics.badge + RowMetrics.gap)
                 .accessibilityLabel(Text(String(format: String(localized: "%1$@: %2$@"),
                                                 state.kind.title, doneTitle)))
             }
@@ -271,7 +258,7 @@ struct MaintenanceRow: View {
 
     private var title: some View {
         Text(state.kind.title)
-            .font(.rounded(16, .semibold))
+            .font(.rounded(15, .semibold))
             .foregroundStyle(Theme.textPrimary)
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -286,18 +273,7 @@ struct MaintenanceChip: View {
     let state: Maintenance.State
 
     var body: some View {
-        let color = MaintenanceText.color(state.status)
-        HStack(spacing: 4) {
-            if let symbol = Theme.symbol(MaintenanceText.level(state.status)) {
-                Image(systemName: symbol)
-            }
-            Text(MaintenanceText.status(state))
-        }
-        .font(.rounded(12, .semibold))
-        .foregroundStyle(color)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 3)
-        .background(Theme.quietFill, in: Capsule())
-        .fixedSize()
+        StatusTag(title: MaintenanceText.status(state), level: MaintenanceText.level(state.status))
+            .fixedSize()
     }
 }

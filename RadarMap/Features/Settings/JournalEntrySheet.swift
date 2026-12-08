@@ -179,7 +179,7 @@ struct JournalEntrySheet: View {
             }
             ForEach(Array(doubts.enumerated()), id: \.offset) { _, doubt in
                 Label(JournalText.doubt(doubt, kind: form.kind), systemImage: "exclamationmark.circle")
-                    .font(.rounded(13, .semibold))
+                    .font(.rounded(12, .semibold))
                     .foregroundStyle(Theme.warning)
                     .fixedSize(horizontal: false, vertical: true)
             }

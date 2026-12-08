@@ -173,8 +173,9 @@ struct EnergySettingsPage: View {
             }
             .id("prices")
             Section {
-                EnergyFormula(lines: EnergyText.explanation(profile: profile, energy: energy,
-                                                            model: env.energyLedger.model))
+                SettingsExplainer(verbatim: EnergyText.explanation(profile: profile, energy: energy,
+                                                                   model: env.energyLedger.model),
+                                  title: "Как посчитано", symbol: "function")
             }
             .id("formula")
             Section {
@@ -239,14 +240,14 @@ struct EnergySettingsPage: View {
     }
 
     private func typeRow(_ energy: VehicleEnergy) -> some View {
-        HStack(spacing: 14) {
+        HStack(spacing: RowMetrics.gap) {
             IconBadge(symbol: EnergyText.symbol(energy), size: 44)
             VStack(alignment: .leading, spacing: 2) {
                 Text(energy.title)
-                    .font(.rounded(17, .semibold))
+                    .font(.rounded(19, .semibold))
                     .foregroundStyle(Theme.textPrimary)
                 Text(EnergyText.subtitle(energy))
-                    .font(.rounded(13))
+                    .font(.rounded(12))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -362,15 +363,15 @@ struct HybridPlugQuestion: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 12) {
-                IconBadge(symbol: EnergyText.symbol(.hybrid), size: 40)
-                VStack(alignment: .leading, spacing: 4) {
+                IconBadge(symbol: EnergyText.symbol(.hybrid), size: RowMetrics.badge)
+                VStack(alignment: .leading, spacing: 2) {
                     Text("Ваш гибрид заряжается от розетки?")
-                        .font(.rounded(17, .semibold))
+                        .font(.rounded(15, .semibold))
                         .foregroundStyle(Theme.textPrimary)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
                     Text("С розеткой — сначала едет на электричестве, без розетки — только на бензине. От этого зависят расходы и плитка «Зарядка» в CarPlay.")
-                        .font(.rounded(13))
+                        .font(.rounded(12))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -387,42 +388,5 @@ struct HybridPlugQuestion: View {
             }
         }
         .padding(.vertical, 6)
-    }
-}
-
-// MARK: - Как посчитано
-
-/// «Как посчитано» — раскрывается формулой; сумма проверяется глазами.
-struct EnergyFormula: View {
-    let lines: [String]
-    @State private var expanded = false
-
-    var body: some View {
-        DisclosureGroup(isExpanded: $expanded) {
-            VStack(alignment: .leading, spacing: 10) {
-                ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Circle().fill(Theme.textTertiary).frame(width: 5, height: 5)
-                            .padding(.top, 6)
-                            .accessibilityHidden(true)
-                        Text(line)
-                            .font(.rounded(14))
-                            .foregroundStyle(Theme.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-            }
-            .padding(.vertical, 6)
-        } label: {
-            Label("Как посчитано", systemImage: "function")
-                .font(.rounded(15))
-                .foregroundStyle(Theme.accent)
-        }
-        .tint(Theme.accent)
-        #if DEBUG
-        .onAppear {
-            if ProcessInfo.processInfo.arguments.contains("-energyFormula") { expanded = true }
-        }
-        #endif
     }
 }

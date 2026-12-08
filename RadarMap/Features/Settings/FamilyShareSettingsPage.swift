@@ -142,10 +142,10 @@ struct FamilyRecipientRow: View {
             FamilyAvatar(recipient: recipient)
             VStack(alignment: .leading, spacing: 2) {
                 Text(recipient.name)
-                    .font(.rounded(16, .semibold))
+                    .font(.rounded(15, .semibold))
                     .foregroundStyle(Theme.textPrimary)
                 Text(statusText)
-                    .font(.rounded(13))
+                    .font(.rounded(12))
                     .foregroundStyle(statusTint)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -181,11 +181,11 @@ struct FamilyAvatar: View {
             Circle().fill(Theme.quietFill)
             if recipient.emoji.isEmpty {
                 Text(verbatim: String(recipient.name.prefix(1)).uppercased())
-                    .font(.rounded(size * 0.45, .bold))
+                    .font(.roundedFree(size * 0.45, .bold))
                     .foregroundStyle(Theme.accent)
             } else {
                 Text(verbatim: recipient.emoji)
-                    .font(.system(size: size * 0.55))
+                    .font(.roundedFree(size * 0.55))
             }
         }
         .frame(width: size, height: size)

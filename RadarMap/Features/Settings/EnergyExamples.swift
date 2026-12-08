@@ -43,7 +43,7 @@ struct EnergyExamples: View {
         if compact {
             VStack(alignment: .leading, spacing: 14) { content }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .statCard(padding: 14, radius: Theme.cornerMedium)
+                .statCard()
         } else {
             content
         }
@@ -60,14 +60,14 @@ struct EnergyExamples: View {
 
     private func row(title: String, line: String, caption: String, symbol: String) -> some View {
         HStack(alignment: .top, spacing: 12) {
-            IconBadge(symbol: symbol, tint: Theme.Icon.money, size: 32)
-            VStack(alignment: .leading, spacing: 3) {
+            IconBadge(symbol: symbol, tint: Theme.Icon.money, size: RowMetrics.badge)
+            VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(.rounded(15, .semibold))
                     .foregroundStyle(Theme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(line)
-                    .font(.rounded(17, .bold))
+                    .font(.rounded(15, .bold))
                     .foregroundStyle(Theme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(caption)

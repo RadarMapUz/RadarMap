@@ -74,7 +74,7 @@ struct CloudStatusRow: View {
         let line = remoteWiped && status == .off ? CloudStatus.remoteWiped.line : status.line
         Label {
             Text(line.text)
-                .font(.subheadline)
+                .font(.rounded(15))
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         } icon: {
@@ -153,16 +153,14 @@ struct CloudOfferCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label("Сохранять поездки в iCloud?", systemImage: "icloud.fill")
-                .font(.rounded(17, .semibold))
-                .foregroundStyle(Theme.textPrimary)
+            CardHeader(symbol: "icloud.fill", title: String(localized: "Сохранять поездки в iCloud?"))
             Text("Чтобы не потерять историю при смене телефона. Поездки шифруются ключом вашего Apple ID — нам они не видны.")
-                .font(.subheadline)
+                .font(.rounded(15))
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             PrimaryButton(title: "Сохранять в iCloud") { env.cloud.answerOffer(accept: true) }
             SecondaryButton(title: "Только на iPhone") { env.cloud.answerOffer(accept: false) }
         }
-        .statCard(padding: 14, radius: Theme.cornerMedium)
+        .statCard()
     }
 }

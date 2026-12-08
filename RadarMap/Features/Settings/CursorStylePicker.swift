@@ -83,7 +83,7 @@ private struct CursorStyleTile: View {
             .frame(maxWidth: .infinity)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableStyle(.choice))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(style.title))
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)

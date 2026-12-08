@@ -74,10 +74,10 @@ struct OfflineMapsView: View {
         return HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(region.title(language: Self.language(env.settings.appLanguage)))
-                    .font(.rounded(17, .semibold))
+                    .font(.rounded(15, .semibold))
                     .foregroundStyle(Theme.textPrimary)
                 Text(caption(region, state: state))
-                    .font(.rounded(13))
+                    .font(.rounded(12))
                     .foregroundStyle(Theme.textSecondary)
             }
             Spacer(minLength: 8)
@@ -117,31 +117,20 @@ struct OfflineMapsView: View {
                 service.download(region)
             } label: {
                 Image(systemName: "arrow.down.circle.fill")
-                    .font(.rounded(26))
+                    .font(.rounded(24))
                     .foregroundStyle(Theme.accent)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressableStyle())
             .tapTarget()
             .accessibilityLabel(Text("Скачать"))
         case .downloading(let fraction):
             HStack(spacing: 10) {
                 ProgressView(value: fraction)
                     .frame(width: 70)
-                Button {
-                    service.cancel(region)
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.rounded(22))
-                        .foregroundStyle(Theme.textTertiary)
-                }
-                .buttonStyle(.plain)
-                .tapTarget()
-                .accessibilityLabel(Text("Отменить"))
+                CloseButton(label: "Отменить загрузку") { service.cancel(region) }
             }
         case .updateAvailable:
-            Button("Обновить") { service.download(region) }
-                .font(.rounded(15, .semibold))
-                .buttonStyle(.bordered)
+            PillButton(title: String(localized: "Обновить")) { service.download(region) }
         case .ready:
             Image(systemName: "checkmark.circle.fill")
                 .font(.rounded(24))

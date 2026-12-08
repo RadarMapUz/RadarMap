@@ -60,7 +60,7 @@ struct FamilyRecipientPage: View {
                     } icon: {
                         Image(systemName: "exclamationmark.triangle.fill")
                     }
-                    .font(.rounded(14, .medium))
+                    .font(.rounded(15, .medium))
                     .foregroundStyle(Theme.warning)
                 }
             } header: {
@@ -86,18 +86,18 @@ struct FamilyRecipientPage: View {
                 if let sent = recipient.linkSentAt {
                     Text(String(format: String(localized: "Ссылка отправлена %@"),
                                 sent.formatted(.dateTime.day().month(.wide).locale(NumberFormat.locale))))
-                        .font(.rounded(14))
+                        .font(.rounded(15))
                         .foregroundStyle(Theme.textSecondary)
                 } else if recipient.linkLost == true {
                     // Восстановление на новый телефон: ключ старой ссылки не
                     // переехал, выдана новая (FamilyKeys).
                     Text("Ссылка не перенеслась на этот телефон — отправьте её заново: старая у близкого больше не обновляется.")
-                        .font(.rounded(14, .medium))
+                        .font(.rounded(15, .medium))
                         .foregroundStyle(Theme.warning)
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
                     Text("Ссылка ещё не отправлена — пока ничего не видно.")
-                        .font(.rounded(14, .medium))
+                        .font(.rounded(15, .medium))
                         .foregroundStyle(Theme.warning)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -152,12 +152,12 @@ struct FamilyRecipientPage: View {
                         env.family.setEmoji(id, selected ? "" : emoji)
                     } label: {
                         Text(verbatim: emoji)
-                            .font(.system(size: 26))
+                            .font(.roundedFree(26)) // lint:allow эмодзи
                             .frame(width: 44, height: 44)
                             .background(selected ? Theme.quietFill : Color.clear, in: Circle())
                             .overlay(Circle().strokeBorder(selected ? Theme.accent : Color.clear, lineWidth: 2))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressableStyle(.choice))
                     .accessibilityAddTraits(selected ? .isSelected : [])
                     .id(emoji)
                 }

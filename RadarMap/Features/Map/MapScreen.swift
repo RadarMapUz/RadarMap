@@ -298,7 +298,7 @@ struct MapScreen: View {
             Text("Заезд в маршруте один: новый заменит прежний.")
         }
         .sheet(isPresented: $showRouteCameras) {
-            RouteCamerasSheet(onSelect: { map.focus(on: $0) },
+            RouteCamerasSheet(onSelect: { focusInTrip($0) },
                               onNearby: {
                                   // Второй лист — после того, как уйдёт первый.
                                   Task {
@@ -311,7 +311,7 @@ struct MapScreen: View {
             AlongRouteSheet(onPick: { venue in addStop(venue.point, name: venue.title) })
         }
         .sheet(isPresented: $showLongTrip) {
-            LongTripSheet(onFocus: { map.focus(on: $0) },
+            LongTripSheet(onFocus: { focusInTrip($0) },
                           onPick: { venue in addStop(venue.point, name: venue.title) })
         }
         .sheet(isPresented: $showLayers) {

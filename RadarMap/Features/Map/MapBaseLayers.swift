@@ -120,7 +120,7 @@ struct EngineBaseLayer: View {
                         // (владелец, 12.10); заодно нет сотни запросов лимитов
                         // на главном потоке при выезде за край области.
                         limitProvider: nil,
-                        alertCameraID: inRange ? env.location.displayNearestCamera?.id : nil,
+                        alertCameraID: alertCameraID(inRange: inRange),
                         // Вариант B: цвет типа — только у камер на нашем пути;
                         // они же — на линии маршрута (27.B, CameraOnLine).
                         pathCameraIDs: cameraLine.pathIDs,
@@ -204,6 +204,7 @@ struct EngineBaseLayer: View {
                         onSelectTripodPlace: { map.selectedTripodPlace = $0 },
                         onLongPress: onLongPress,
                         onRegion: { map.updateVisible(for: $0) },
+                        onGesture: { map.noteMapTouch() },
                         showsPosition: known != nil,
                         markerMotion: env.location.markerMotion,
                         // Плашка улицы (29.F): пишет только на смене имени.
@@ -245,6 +246,13 @@ struct EngineBaseLayer: View {
             && ApproachAlertView.Layout.current(isTripActive: env.location.isTripActive,
                                                 hasRoute: env.route.isActive,
                                                 isBuildingRoute: env.route.isBuilding).coversMap
+    }
+
+    /// Большая красная булавка с ореолом — тем же фактом, что окно тревоги и
+    /// красный чип (isApproachingCamera): стоя без движения её нет.
+    private func alertCameraID(inRange: Bool) -> Int? {
+        guard inRange, env.location.isApproachingCamera else { return nil }
+        return env.location.displayNearestCamera?.id
     }
 
     /// Решение «что показывать» для телефона (MapDetailPolicy, 29.H). «Стоим»

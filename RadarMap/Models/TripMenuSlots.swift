@@ -65,7 +65,17 @@ nonisolated enum TripMenuSlots {
         let action: Action
         /// Неприменимая плитка бледнеет, но стоит на своём месте.
         let enabled: Bool
+        /// Почему бледная — подписью под строкой: без неё бледность читается
+        /// как «не работает».
+        var hint: Hint? = nil
         var id: Slot { slot }
+    }
+
+    enum Hint: Equatable, Sendable {
+        /// Ссылка прибытия — только с маршрутом.
+        case needsRoute
+        /// Маршрут есть, но ссылки сейчас нет (выключены пультом).
+        case unavailable
     }
 
     struct Situation: Equatable, Sendable {
@@ -117,9 +127,12 @@ nonisolated enum TripMenuSlots {
                             enabled: true)
             }
             if s.isSharingArrival { return Tile(slot: slot, action: .stopSharing, enabled: true) }
-            if s.hasRoute { return Tile(slot: slot, action: .shareArrival, enabled: s.canShareArrival) }
-            return Tile(slot: slot, action: s.offersGoingHome ? .goingHome : .shareArrival,
-                        enabled: s.offersGoingHome)
+            if s.hasRoute {
+                return Tile(slot: slot, action: .shareArrival, enabled: s.canShareArrival,
+                            hint: s.canShareArrival ? nil : .unavailable)
+            }
+            if s.offersGoingHome { return Tile(slot: slot, action: .goingHome, enabled: true) }
+            return Tile(slot: slot, action: .shareArrival, enabled: false, hint: .needsRoute)
         case .stats:     return Tile(slot: slot, action: .stats, enabled: true)
         case .addCamera: return Tile(slot: slot, action: .addCamera, enabled: true)
         case .settings:  return Tile(slot: slot, action: .settings, enabled: true)

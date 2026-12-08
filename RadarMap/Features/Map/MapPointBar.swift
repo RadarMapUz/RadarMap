@@ -131,7 +131,9 @@ struct MapPointBar: View {
             }
             .foregroundStyle(Theme.textPrimary)
             .frame(maxWidth: .infinity, minHeight: Theme.controlSize)
-            .background(Theme.background,
+            // Тихая заливка, как у кнопок дока: на `background` ночью плитка
+            // была чёрной дырой, и отключённая выглядела светлее включённой.
+            .background(Theme.quietFill,
                         in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
         }
@@ -190,7 +192,7 @@ struct ReportPickerBar: View {
                     .foregroundStyle(Theme.textPrimary)
                     .frame(maxWidth: .infinity, minHeight: Theme.controlSize)
                     .padding(.vertical, 6)
-                    .background(Theme.background,
+                    .background(Theme.quietFill,
                                 in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
                     .contentShape(RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
                 }

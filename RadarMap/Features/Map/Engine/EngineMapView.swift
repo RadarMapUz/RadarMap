@@ -1475,6 +1475,10 @@ struct EngineMapView: UIViewRepresentable {
                 lastOverviewCommand = model.overviewCommand
                 lastZoomCommand = model.zoomCommand
                 lastPanTotal = model.panTotal
+                // Карта пересоздана (возврат из фона): старая команда «в
+                // точку» уже исполнена прежним видом — не прыгать к ней снова.
+                lastCenterCommand = model.centerCommand
+                lastAim = model.aimPoint
             }
             if model.overviewCommand != lastOverviewCommand {
                 lastOverviewCommand = model.overviewCommand
@@ -2082,6 +2086,9 @@ struct EngineMapView: UIViewRepresentable {
                 lastAim = model.aimPoint
                 if let target = model.centerTarget {
                     browsing = true
+                    // Выбранное место важнее удержанного обзора маршрута.
+                    overviewHeld = false
+                    entryUntil = 0
                     model.onBrowse()
                     let zoom = max(view.zoomLevel, AppConfig.mapCenterZoom)
                     aimHeld = model.aimPoint == nil ? nil : target

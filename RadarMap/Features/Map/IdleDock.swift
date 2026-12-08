@@ -165,33 +165,48 @@ struct IdleDockContent: View {
 
     // MARK: - Чипы «Домой» / «На работу»
 
+    @ViewBuilder
     private func chipButton(_ chip: DestinationChips.Chip) -> some View {
-        let title = [chip.kind.suggestionTitle,
-                     chip.minutes.map { Formatting.unbreakable(Formatting.duration(Double($0) * 60)) }]
-            .compactMap { $0 }.joined(separator: " · ")
-        return Button { onChip(chip) } label: {
-            HStack(spacing: 6) {
-                Image(systemName: chip.kind.symbol)
-                    .font(.dense(12, .bold))
-                Text(verbatim: title)
-                    .font(.dense(15, .semibold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+        if chip.isHere {
+            // Уже здесь — словами и в полную яркость, без касания: бледный
+            // «Домой» читался как «не работает» (снимок 08.12).
+            chipFace(symbol: "checkmark", title: Self.hereTitle(chip.kind))
+                .accessibilityElement(children: .combine)
+        } else {
+            let title = [chip.kind.suggestionTitle,
+                         chip.minutes.map { Formatting.unbreakable(Formatting.duration(Double($0) * 60)) }]
+                .compactMap { $0 }.joined(separator: " · ")
+            Button { onChip(chip) } label: {
+                chipFace(symbol: chip.kind.symbol, title: title)
+                    .contentShape(Capsule())
             }
-            .foregroundStyle(Theme.textPrimary)
-            .padding(.horizontal, 14)
-            .frame(minHeight: Theme.controlSize)
-            .background(Theme.quietFill, in: Capsule())
-            .contentShape(Capsule())
+            .buttonStyle(PressableStyle())
+            .layoutPriority(chip.guessed ? 1 : 0)
+            // Голосом — словами: «Домой, сейчас около 44 минут», а не «тильда 44 мин».
+            .accessibilityLabel(Text(verbatim: chip.guessed ? (guessSpoken ?? title) : title))
+            .accessibilityHint(chip.place == nil ? Text("Задать место") : Text("Маршрут сюда"))
+            .modifier(GuessMenu(isGuess: chip.guessed, onStopSuggesting: onStopSuggesting))
         }
-        .buttonStyle(PressableStyle())
-        // Уже здесь — бледный, но на своём месте (бледнит стиль).
-        .disabled(chip.isHere)
-        .layoutPriority(chip.guessed ? 1 : 0)
-        // Голосом — словами: «Домой, сейчас около 44 минут», а не «тильда 44 мин».
-        .accessibilityLabel(Text(verbatim: chip.guessed ? (guessSpoken ?? title) : title))
-        .accessibilityHint(chip.place == nil ? Text("Задать место") : Text("Маршрут сюда"))
-        .modifier(GuessMenu(isGuess: chip.guessed, onStopSuggesting: onStopSuggesting))
+    }
+
+    static func hereTitle(_ kind: FrequentPlaces.Kind) -> String {
+        kind == .home ? String(localized: "Вы дома") : String(localized: "Вы на работе")
+    }
+
+    private func chipFace(symbol: String, title: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: symbol)
+                .font(.dense(12, .bold))
+                .accessibilityHidden(true)
+            Text(verbatim: title)
+                .font(.dense(15, .semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+        .foregroundStyle(Theme.textPrimary)
+        .padding(.horizontal, 14)
+        .frame(minHeight: Theme.controlSize)
+        .background(Theme.quietFill, in: Capsule())
     }
 
     private func circleButton(_ symbol: String, tint: Color, label: LocalizedStringKey,

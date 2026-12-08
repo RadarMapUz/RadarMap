@@ -57,8 +57,10 @@ struct WeatherTodayChip: View {
                             .foregroundStyle(Theme.textPrimary)
                     }
                 }
-                .mapChip(glyph: true, tappable: true, trailing: reading.temperature == nil ? 8 : 14)
-                .contentShape(Capsule())
+                // Справка высотой 36, вровень с чипом камеры; когда чип
+                // открывает карточку, мишень 44 — шире рамки, не выше вида.
+                .mapChip(glyph: true, trailing: reading.temperature == nil ? 8 : 14)
+                .contentShape(Rectangle().inset(by: -(Theme.controlSize - 36) / 2))
             }
             .buttonStyle(PressableStyle())
             .allowsHitTesting(reopens)

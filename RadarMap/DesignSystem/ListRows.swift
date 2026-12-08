@@ -51,28 +51,38 @@ struct RowContent: View {
             if let symbol {
                 IconBadge(symbol: symbol, tint: tint, size: RowMetrics.badge)
             }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.rounded(15, titleWeight))
-                    .foregroundStyle(Theme.textPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let caption, !caption.isEmpty {
-                    Text(caption)
-                        .font(.rounded(12))
-                        .foregroundStyle(Theme.textTertiary)
-                        .fixedSize(horizontal: false, vertical: true)
+            if valueKind == .choice, let value {
+                // Выбор не сжимает заголовок в столбик по букве: не влез рядом
+                // с заголовком — уходит под него (снимок 08.12: «Д/о/м и
+                // р/а/б/о/т/а»). Меряется только заголовок со значением —
+                // длинная подпись ниже не гонит значение вниз.
+                VStack(alignment: .leading, spacing: 2) {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: RowMetrics.gap) {
+                            titleText
+                            Spacer(minLength: 8)
+                            valueText(value).fixedSize()
+                        }
+                        VStack(alignment: .leading, spacing: 2) {
+                            titleText
+                            valueText(value)
+                                .lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    captionText
                 }
-            }
-            Spacer(minLength: 8)
-            if let value {
-                Text(value)
-                    .font(valueKind == .fact
-                          ? .rounded(15, .bold).monospacedDigit()
-                          : .rounded(15))
-                    .foregroundStyle(valueTint ?? (valueKind == .fact ? Theme.textPrimary : Theme.textSecondary))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-                    .layoutPriority(1)
+            } else {
+                texts
+                Spacer(minLength: 8)
+                if let value {
+                    // Факт — число целиком: ему ширина в первую очередь.
+                    valueText(value)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                        .layoutPriority(1)
+                }
             }
             if chevron {
                 Image(systemName: expanded == nil ? "chevron.right" : "chevron.down")
@@ -82,6 +92,38 @@ struct RowContent: View {
                     .accessibilityHidden(true)
             }
         }
+    }
+
+    private var texts: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            titleText
+            captionText
+        }
+    }
+
+    private var titleText: some View {
+        Text(title)
+            .font(.rounded(15, titleWeight))
+            .foregroundStyle(Theme.textPrimary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder
+    private var captionText: some View {
+        if let caption, !caption.isEmpty {
+            Text(caption)
+                .font(.rounded(12))
+                .foregroundStyle(Theme.textTertiary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func valueText(_ value: String) -> some View {
+        Text(value)
+            .font(valueKind == .fact
+                  ? .rounded(15, .bold).monospacedDigit()
+                  : .rounded(15))
+            .foregroundStyle(valueTint ?? (valueKind == .fact ? Theme.textPrimary : Theme.textSecondary))
     }
 }
 

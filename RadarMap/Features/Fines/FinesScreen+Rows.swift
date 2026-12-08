@@ -172,6 +172,8 @@ struct ReceivedFineHeader: View {
                    title: fine.place ?? String(localized: "Место не указано"),
                    caption: caption,
                    value: fine.amount.map { FineFormat.money($0) } ?? String(localized: "сумма не указана"),
+                   // Без суммы — слова, а не число: уступают адресу место.
+                   valueKind: fine.amount == nil ? .choice : .fact,
                    valueTint: fine.amount == nil ? Theme.textTertiary
                               : (fine.isPaid ? Theme.textPrimary : Theme.danger),
                    chevron: true)

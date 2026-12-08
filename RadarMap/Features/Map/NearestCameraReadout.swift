@@ -9,11 +9,14 @@
 //  поездке — число 23 pt, красное, с полосой, в навигации — SF Pro 17 в
 //  строку и без полосы. Водитель видел три прибора там, где прибор один.
 //
-//  Правило цвета одно: красная цифра и полоса близости — только пока идёт
-//  оповещение, по тому же признаку, что и раньше красил HUD (камера в радиусе
-//  оповещения и позиция живая, не грубый фикс). Вне оповещения — обычная
-//  цифра без полосы, где бы чип ни стоял. Пороги и логика оповещения здесь
-//  не решаются — только читаются (LocationService).
+//  Правило цвета одно: красный — тот же факт, что окно тревоги и тактильный
+//  сигнал (LocationService.isApproachingCamera: в радиусе, на скорости от
+//  directionalMinSpeedKmh, с живым сигналом; поездка не нужна), плюс
+//  позиция не грубая. Окно встаёт и у своей камеры (молчит только голос),
+//  значит, и красное у неё есть. Без тревоги — облик типа и обычная цифра:
+//  стоя у дома красный кружок рядом с «без голоса» спорил сам с собой
+//  (снимок 08.12). Пороги и логика оповещения здесь не решаются — только
+//  читаются.
 //
 
 import SwiftUI
@@ -21,11 +24,12 @@ import SwiftUI
 struct NearestCameraReadout: View {
     @Environment(AppEnvironment.self) private var env
 
-    /// Идёт ли оповещение — тот же признак, что красил цифру HUD до 33H3:
-    /// камера в радиусе оповещения, и позиция не грубая (цифра от кэша при
-    /// запуске на красный права не имеет).
-    nonisolated static func isAlerting(distance: Double, radius: Double, positionCoarse: Bool) -> Bool {
-        distance <= radius && !positionCoarse
+    /// Красить ли тревогой: идёт тревога (`approaching` —
+    /// LocationService.isApproachingCamera), камера в радиусе оповещения и
+    /// позиция не грубая (цифра от кэша при запуске на красный права не имеет).
+    nonisolated static func isAlerting(distance: Double, radius: Double, positionCoarse: Bool,
+                                       approaching: Bool) -> Bool {
+        approaching && distance <= radius && !positionCoarse
     }
 
     var body: some View {
@@ -49,11 +53,12 @@ struct NearestCameraReadout: View {
     private func readout(camera: Camera, distance: Double, location: LocationService) -> some View {
         let radius = location.effectiveAlertRadius
         let alerting = Self.isAlerting(distance: distance, radius: radius,
-                                       positionCoarse: location.isPositionCoarse)
+                                       positionCoarse: location.isPositionCoarse,
+                                       approaching: location.isApproachingCamera)
         return HStack(spacing: 8) {
             CameraCoinView(glyph: camera.kind.glyph,
-                           fill: SpeedHUDView.proximityTint(distance, camera, radius: radius),
-                           ink: SpeedHUDView.proximityGlyph(distance, camera, radius: radius),
+                           fill: SpeedHUDView.proximityTint(distance, camera, radius: radius, alerting: alerting),
+                           ink: SpeedHUDView.proximityGlyph(distance, camera, radius: radius, alerting: alerting),
                            side: 30, shadow: false)
             Text(Formatting.distance(distance))
                 .font(.denseNumeral(19, .bold))

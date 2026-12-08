@@ -7,6 +7,7 @@
 //  любой подложке; здесь — правила, на которых это держится.
 //
 
+import CoreLocation
 import XCTest
 @testable import RadarMap
 
@@ -79,5 +80,57 @@ final class MapViewStateTests: XCTestCase {
         map.cycleOrientation(coordinate: nil, course: -1, inTrip: true)
         XCTAssertEqual(map.orientation, .heading)
         XCTAssertFalse(map.orientationChosenByHand)
+    }
+
+    /// Выбранное место (поиск, «Мои места», список камер) — командой движку:
+    /// регион MapKit движок не читает, и карта молча оставалась на «я».
+    func testMoveToPlaceCommandsEngineAndReleasesFollow() {
+        let map = MapState()
+        let place = CLLocationCoordinate2D(latitude: 41.35, longitude: 69.29)
+        let before = map.centerCommand
+        map.move(to: place)
+        XCTAssertEqual(map.centerCommand, before + 1)
+        XCTAssertEqual(map.centerTarget?.latitude, place.latitude)
+        XCTAssertEqual(map.centerTarget?.longitude, place.longitude)
+        XCTAssertEqual(map.orientation, .free, "слежение снято, иначе следующий фикс вернёт карту к машине")
+    }
+
+    func testFocusOnCameraCommandsEngine() {
+        let map = MapState()
+        let camera = Camera(id: 1_000_002, region: "", city: "", location: "", lat: 41.3,
+                            lon: 69.2, type: "Стационар радар", violations: [], needsReview: nil)
+        let before = map.centerCommand
+        map.focus(on: camera)
+        XCTAssertEqual(map.centerCommand, before + 1)
+        XCTAssertEqual(map.centerTarget?.latitude, 41.3)
+        XCTAssertEqual(map.highlightedID, camera.id)
+        XCTAssertEqual(map.orientation, .free)
+    }
+
+    /// В поездке камера из списка снимает слежение не навсегда: через
+    /// `phoneFollowReturnSeconds` без касаний карта возвращается к «я»;
+    /// касание отодвигает срок, «к себе» и новая команда отменяют.
+    func testFollowReturnCountsFromLastTouch() {
+        let map = MapState()
+        let t0 = Date(timeIntervalSince1970: 1_000)
+        map.focus(on: Camera(id: 1_000_003, region: "", city: "", location: "", lat: 41.3, lon: 69.2,
+                             type: "Стационар радар", violations: [], needsReview: nil))
+        let token = map.armFollowReturn(now: t0)
+        XCTAssertEqual(map.followReturnWait(token: token, now: t0, after: 20), 20)
+        XCTAssertEqual(map.followReturnWait(token: token, now: t0.addingTimeInterval(25), after: 20), 0)
+        map.noteMapTouch(now: t0.addingTimeInterval(15))
+        XCTAssertEqual(map.followReturnWait(token: token, now: t0.addingTimeInterval(25), after: 20), 10,
+                       "трогали карту — отсчёт заново")
+        map.move(to: CLLocationCoordinate2D(latitude: 41.31, longitude: 69.21))
+        XCTAssertNil(map.followReturnWait(token: token, now: t0.addingTimeInterval(60), after: 20),
+                     "новая команда отменяет прежний возврат")
+    }
+
+    func testFollowReturnCancelledWhenAlreadyFollowing() {
+        let map = MapState()
+        map.releaseToFree()
+        let token = map.armFollowReturn(now: Date(timeIntervalSince1970: 0))
+        map.cycleOrientation(coordinate: nil, course: -1, inTrip: true)
+        XCTAssertNil(map.followReturnWait(token: token, now: Date(timeIntervalSince1970: 100), after: 20))
     }
 }

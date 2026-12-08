@@ -3,7 +3,7 @@
 //  RadarMap
 //
 //  Долгий тап по карте: «поеду вот сюда» — базовый жест навигатора.
-//  Glass-бар с действиями для выбранной точки + быстрые чипы Дом/Работа.
+//  Сплошной бар с действиями для выбранной точки.
 //
 
 import SwiftUI
@@ -20,10 +20,17 @@ struct MapPoint: Identifiable, Equatable {
 }
 
 /// Бар действий для точки: маршрут / передвижной радар / своя камера.
+/// Вне поездки главное — жёлтая «Маршрут сюда»; в поездке с маршрутом
+/// (`onAddStop`) жёлтой нет: «Заехать по пути» и «Новый маршрут».
 struct MapPointBar: View {
+    @Environment(AppEnvironment.self) private var env
     var title: String? = nil
+    /// Точка бара: по ней берём ближайший адрес и расстояние от вас; nil — только `title`.
+    var coordinate: CLLocationCoordinate2D? = nil
     /// nil — геопозиции нет, маршрут строить не из чего.
     let onRoute: (() -> Void)?
+    /// Не nil — в поездке есть маршрут: «Маршрут сюда» заменил бы текущий молча.
+    var onAddStop: (() -> Void)? = nil
     let onRadar: () -> Void
     /// Почему «Радар здесь» сейчас нельзя (TripodAvailability); nil — можно.
     /// Зовётся в body бара, а не экрана: своя точка меняется каждый фикс.
@@ -31,84 +38,117 @@ struct MapPointBar: View {
     let onOwnCamera: () -> Void
     let onCancel: () -> Void
 
+    @State private var address: String?
+    @State private var meters: Double?
+
     var body: some View {
         let radarNote = radarNote()
         VStack(spacing: 10) {
-            HStack {
-                Label {
-                    if let title { Text(title).lineLimit(1) } else { Text("Точка на карте") }
-                } icon: {
-                    Image(systemName: "mappin.and.ellipse")
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: title ?? address ?? String(localized: "Точка на карте"))
+                        .font(.dense(15, .semibold))
+                        .foregroundStyle(Theme.textPrimary)
+                        .lineLimit(1)
+                    if let meters {
+                        Text(verbatim: String(format: String(localized: "%@ от вас"), Formatting.distance(meters)))
+                            .font(.dense(12, .medium))
+                            .foregroundStyle(Theme.textSecondary)
+                    }
                 }
-                .font(.dense(15, .semibold))
-                .foregroundStyle(Theme.textPrimary)
-                Spacer()
+                Spacer(minLength: 0)
                 CloseButton(action: onCancel)
             }
-            HStack(spacing: 8) {
-                if let onRoute {
-                    action("Маршрут сюда", "arrow.triangle.turn.up.right.circle.fill",
-                           tint: Theme.accent, action: onRoute)
+            .accessibilityElement(children: .combine)
+            routeActions
+            VStack(spacing: 4) {
+                HStack(spacing: 8) {
+                    // «Радар!» — то же имя и значок, что у кнопки поездки (08.12).
+                    action("Радар!", Icon.reportRadar, action: onRadar)
+                        .disabled(radarNote != nil)
+                    action("Своя камера", "plus.viewfinder", action: onOwnCamera)
                 }
-                // «Радар!» — то же имя и значок, что у кнопки поездки (08.12).
-                action("Радар!", Icon.reportRadar, tint: Theme.textPrimary, action: onRadar)
-                    .disabled(radarNote != nil)
-                action("Своя камера", "plus.viewfinder",
-                       tint: Theme.textPrimary, action: onOwnCamera)
-            }
-            if let radarNote {
-                Text(radarNote)
-                    .font(.dense(12))
-                    .foregroundStyle(Theme.textSecondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
+                if let radarNote {
+                    Text(radarNote)
+                        .font(.dense(12))
+                        .foregroundStyle(Theme.textSecondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
         .padding(12)
+        .typeDensity(.dense)
         .mapSurface(RoundedRectangle(cornerRadius: Theme.cornerLarge, style: .continuous))
         .transition(.move(edge: .bottom).combined(with: .opacity))
+        .task(id: coordinate.map { "\($0.latitude),\($0.longitude)" }) { await resolve() }
     }
 
-    /// `chip` — заливка кружка под значком (тогда значок — `glyph`), для
-    /// цветов, которые нельзя ставить текстом. Без неё значок в цвет `tint`.
-    /// Ячейка значка одной высоты в обоих случаях, иначе кнопки ряда разной
-    /// высоты.
-    private func action(_ title: LocalizedStringKey, _ icon: String, tint: Color,
-                        chip: Color? = nil, glyph: Color = .white,
+    @ViewBuilder
+    private var routeActions: some View {
+        if let onAddStop {
+            HStack(spacing: 8) {
+                SecondaryButton(title: "Заехать по пути", touch: .primary, action: onAddStop)
+                if let onRoute {
+                    SecondaryButton(title: "Новый маршрут", action: onRoute)
+                }
+            }
+        } else if let onRoute {
+            PrimaryButton(title: "Маршрут сюда", systemImage: "arrow.triangle.turn.up.right.circle.fill",
+                          action: onRoute)
+        }
+    }
+
+    /// Адрес — из своего индекса, как у булавки выбора места; расстояние — раз, не по фиксам.
+    private func resolve() async {
+        guard let coordinate else { return }
+        if let here = env.location.currentCoordinate {
+            meters = GeoMath.fastDistance(here.latitude, here.longitude,
+                                          coordinate.latitude, coordinate.longitude)
+        }
+        guard title == nil else { return }
+        let book = await env.roads.addressBook(for: coordinate)
+        guard !Task.isCancelled,
+              let found = book?.nearest(to: coordinate, within: AppConfig.placePickerAddressMeters)
+        else { return }
+        let street = StreetName.display(found.street, language: env.settings.appLanguage.mapCode)
+        address = found.house.isEmpty ? street : "\(street), \(found.house)"
+    }
+
+    /// Плитка 44: значок и слово в одну строку. Отключённая — стилем (каталог, правило 3).
+    private func action(_ title: LocalizedStringKey, _ icon: String,
                         action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            VStack(spacing: 4) {
-                if let chip {
-                    TypeChipGlyph(symbol: icon, camera: CameraGlyph(symbol: icon), fill: chip, glyph: glyph)
-                } else {
-                    Image(systemName: icon).font(.dense(19, .semibold))
-                        .frame(height: TypeChipGlyph.side)
-                }
+            HStack(spacing: 6) {
+                Image(systemName: icon).font(.dense(15, .semibold))
                 Text(title)
-                    .font(.dense(12, .medium))
+                    .font(.dense(15, .semibold))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
-            .foregroundStyle(tint)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 8)
+            .foregroundStyle(Theme.textPrimary)
+            .frame(maxWidth: .infinity, minHeight: Theme.controlSize)
             .background(Theme.background,
                         in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
         }
-        // Отклик и отключённый вид — стилем, как у всех кнопок (каталог, правило 3).
         .buttonStyle(PressableStyle())
     }
 }
 
-/// Пикер типа отметки: что впереди — радар, тренога, пост ДПС или ДТП.
-/// Больше типов → живее карта: этим живут Waze и водительские чаты.
+/// Пикер типа отметки для точки: касание отправляет сразу, выбора-рамки нет.
+/// Плитки — как в вопросе на ходу: значок 30, подпись 15.
 struct ReportPickerBar: View {
     /// Засады — первым рядом; перекрытие и ремонт — вторым, когда сервер их
-    /// знает (12б.5): дорога — не засада, и в один ряд шесть кружков на SE
-    /// сжимали подписи до нечитаемого.
+    /// знает (12б.5): дорога — не засада.
     var roadKinds: [ReportKind] = []
     let onPick: (ReportKind) -> Void
     let onCancel: () -> Void
+
+    /// Тренога, Пост ДПС, ДТП — как на ходу, затем остальное из `offered` (радар).
+    private static var kinds: [ReportKind] {
+        ReportKind.chosenOnTheGo + ReportKind.offered.filter { !ReportKind.chosenOnTheGo.contains($0) }
+    }
 
     var body: some View {
         VStack(spacing: 10) {
@@ -119,7 +159,7 @@ struct ReportPickerBar: View {
                 Spacer()
                 CloseButton(action: onCancel)
             }
-            row(ReportKind.offered)
+            row(Self.kinds)
             if !roadKinds.isEmpty { row(roadKinds) }
         }
         .padding(12)
@@ -128,32 +168,32 @@ struct ReportPickerBar: View {
     }
 
     private func row(_ kinds: [ReportKind]) -> some View {
-            HStack(spacing: 8) {
-                ForEach(kinds) { kind in
-                    Button {
-                        onPick(kind)
-                    } label: {
-                        // Цвет типа — заливкой кружка, не краской подписи:
-                        // янтарная тренога текстом на светлой панели давала
-                        // 1,9:1. Кружок с глифом — тот же язык, что маркер
-                        // на карте; подпись — обычный текст.
-                        VStack(spacing: 4) {
-                            TypeChipGlyph(symbol: kind.symbol, camera: kind.cameraGlyph,
-                                          fill: kind.tint, glyph: kind.glyphTint)
-                            Text(kind.title)
-                                .font(.dense(12, .medium))
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.7)
-                        }
-                        .foregroundStyle(Theme.textPrimary)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
-                        .background(Theme.background,
-                                    in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
+        HStack(spacing: 8) {
+            ForEach(kinds) { kind in
+                Button {
+                    onPick(kind)
+                } label: {
+                    // Цвет типа — заливкой кружка, не краской подписи:
+                    // янтарная тренога текстом на светлой панели давала 1,9:1.
+                    VStack(spacing: 6) {
+                        TypeChipGlyph(symbol: kind.symbol, camera: kind.cameraGlyph,
+                                      fill: kind.tint, glyph: kind.glyphTint)
+                        Text(kind == .radar ? kind.title : ReportWords.title(kind))
+                            .font(.dense(15, .medium))
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.7)
+                            .multilineTextAlignment(.center)
                     }
-                    .buttonStyle(PressableStyle())
+                    .foregroundStyle(Theme.textPrimary)
+                    .frame(maxWidth: .infinity, minHeight: Theme.controlSize)
+                    .padding(.vertical, 6)
+                    .background(Theme.background,
+                                in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
+                    .contentShape(RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
                 }
+                .buttonStyle(PressableStyle(.primary))
             }
+        }
     }
 }
 
@@ -161,7 +201,7 @@ struct ReportPickerBar: View {
 /// подобраны как ЗАЛИВКИ (глиф на них ≥ 4,6:1), а не как текст: светлый
 /// янтарь радара текстом на светлой панели нечитаем.
 private struct TypeChipGlyph: View {
-    static let side: CGFloat = 26
+    static let side: CGFloat = 30
     let symbol: String
     /// Тип камеры — значок «Монета» (у треноги и радара — ромб), как маркер
     /// на карте; nil — событие дороги со своим символом.
@@ -174,7 +214,7 @@ private struct TypeChipGlyph: View {
             CameraCoinView(glyph: camera, fill: fill, ink: glyph, side: Self.side)
         } else {
             Image(systemName: symbol)
-                .font(.dense(12, .bold))
+                .font(.dense(15, .bold))
                 .foregroundStyle(glyph)
                 .frame(width: Self.side, height: Self.side)
                 .background(fill, in: Circle())

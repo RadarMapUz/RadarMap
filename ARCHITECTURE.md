@@ -83,7 +83,7 @@ View (SwiftUI)  →  @Observable модели/сервисы  →  чистые 
     крупных экранов — любое такое чтение пересобирает весь экран ежесекундно
     (это был главный лаг карты). Читать их можно только в маленькой дочерней
     вью, чья единственная работа — показать это значение (примеры:
-    `OverspeedVignetteGate`, `ManeuverBannerGate`, `LiveTripCard`,
+    `ApproachOverlayGate`, `ManeuverBannerGate`, `LiveTripCard`,
     `LocationFollowDriver`). Сервис, в свою очередь, не перезаписывает
     @Observable-свойство тем же значением (см. `nearestCamera`).
 14. **Экран и его расшифровка читают ОДИН посчитанный объект.** Карточка и

@@ -11,9 +11,9 @@
 //  лист снизу; здесь так же. Лист открыт только до середины экрана, карта над
 //  ним видна и двигается — результат переключения виден сразу.
 //
-//  Вид карты — переключатель «Плоская / Наклон» сверху, как у Яндекса
-//  «Схема / Спутник». «Вождение 3D» — отдельной строкой, а не третьим
-//  сегментом: оно действует только в поездке и не зависит от наклона в покое.
+//  Вид карты стоя — сегмент «Плоская / Наклон», как у Яндекса «Схема /
+//  Спутник». «Асфальт и полосы объёмом» — отдельной группой «В поездке»: там
+//  наклон подбирается по скорости, а переключатель даёт только объём.
 //
 
 import SwiftUI
@@ -32,161 +32,78 @@ struct MapMoreButton: View {
     }
 }
 
-/// Круг «Слои» — первым в колонке, в покое и в поездке.
-struct MapLayersButton: View {
-    let isOpen: Bool
-    let action: () -> Void
-
-    var body: some View {
-        CircleControl(systemName: Icon.layers,
-                      tint: isOpen ? Theme.accent : Theme.textPrimary,
-                      accessibilityLabel: "Слои",
-                      action: action)
-            .accessibilityAddTraits(isOpen ? .isSelected : [])
-    }
-}
-
-/// Лист «Слои»: вид карты, слои и кнопки масштаба.
+/// Лист «Слои» (каркас 14): вид карты стоя, слои, объём в поездке и кнопки
+/// масштаба. «Весь маршрут» живёт кругом в колонке навигации, не здесь.
 struct MapLayersSheet: View {
     /// Пробки от водителей (TrafficService) — первыми: их смотрят перед выездом.
     @Binding var traffic: Bool
-    /// «Места» прячут кафе и банки, заправки и парковки остаются всегда.
+    /// «Кафе и магазины» прячут кафе и банки, заправки и парковки остаются всегда.
     @Binding var places: Bool
-    /// Объёмные дома (78 МБ из 347 по стране). «Тротуаров» в листе нет: слой
+    /// Объёмные здания (78 МБ из 347 по стране). «Тротуаров» в листе нет: слой
     /// остался от снятой своей схемы, и движок настройку не читает (аудит 07.12).
     @Binding var houses: Bool
+    /// Вид карты стоя: плоская или с наклоном.
     @Binding var threeD: Bool
-    /// Серый асфальт и лента во всю полосу — только пока идёт поездка.
+    /// Серый асфальт и лента во всю полосу — только пока идёт поездка. Наклон
+    /// в поездке подбирает DriveCamera по скорости, этот переключатель его не трогает.
     @Binding var drive3D: Bool
     /// Кнопки «+ / −» в колонке.
     @Binding var zoomButtons: Bool
-    /// «Весь маршрут» — пока маршрут есть.
-    var onOverview: (() -> Void)? = nil
     /// Пробки выключены на сервере (пульт) — подпись у строки.
     var trafficPaused = false
 
-    @Environment(\.dismiss) private var dismiss
-
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                header
-                viewPicker
-                    .padding(.bottom, 8)
-                row("Пробки", Icon.trafficLayer,
-                    caption: trafficPaused && traffic ? "временно выключены на сервере" : nil, isOn: $traffic)
-                row("Места", Icon.placesLayer, isOn: $places)
-                row("Дома", Icon.buildingsLayer, isOn: $houses)
-                row("Вождение 3D", "road.lanes", caption: "в поездке: асфальт и полосы объёмом", isOn: $drive3D)
-                if let onOverview {
-                    Button {
-                        dismiss()
-                        onOverview()
-                    } label: {
-                        HStack(spacing: 14) {
-                            glyph("point.topleft.down.to.point.bottomright.curvepath", isOn: false)
-                            Text("Весь маршрут")
-                                .font(.dense(15, .medium))
-                                .foregroundStyle(Theme.textPrimary)
-                            Spacer(minLength: 8)
-                            Image(systemName: "chevron.right")
-                                .font(.dense(12, .semibold))
-                                .foregroundStyle(Theme.textTertiary)
-                        }
-                        .frame(minHeight: 56)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(PressableStyle(.row))
+        SheetPage(title: Text("Слои")) {
+            GroupTitle(title: String(localized: "Карта стоя"))
+            VStack(spacing: 0) {
+                Picker("Карта стоя", selection: $threeD) {
+                    Text("Плоская").tag(false)
+                    Text("Наклон").tag(true)
                 }
-                Text("Кнопки на карте")
-                    .font(.dense(12, .medium))
-                    .foregroundStyle(Theme.textTertiary)
-                    .padding(.top, 14)
-                    .padding(.bottom, 2)
-                    .accessibilityAddTraits(.isHeader)
-                row("Масштаб +/−", Icon.zoomButtons, isOn: $zoomButtons)
+                .pickerStyle(.segmented)
+                .controlSize(.large)
+                .padding(.horizontal, RowMetrics.horizontal)
+                .padding(.vertical, RowMetrics.vertical)
+                divider
+                toggleRow(String(localized: "Пробки"), Icon.trafficLayer,
+                          caption: trafficPaused && traffic ? String(localized: "временно выключены на сервере") : nil,
+                          isOn: $traffic)
+                divider
+                toggleRow(String(localized: "Кафе и магазины"), Icon.placesLayer, isOn: $places)
+                divider
+                toggleRow(String(localized: "Здания"), Icon.buildingsLayer, isOn: $houses)
             }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 20)
+            .statCard(padding: 0, radius: Theme.cornerMedium)
+
+            GroupTitle(title: String(localized: "В поездке"))
+            toggleRow(String(localized: "Асфальт и полосы объёмом"), "road.lanes",
+                      caption: String(localized: "Наклон в поездке подбирается по скорости сам"),
+                      isOn: $drive3D)
+                .statCard(padding: 0, radius: Theme.cornerMedium)
+
+            GroupTitle(title: String(localized: "Кнопки"))
+            toggleRow(String(localized: "Масштаб +/−"), Icon.zoomButtons, isOn: $zoomButtons)
+                .statCard(padding: 0, radius: Theme.cornerMedium)
         }
-        .scrollBounceBehavior(.basedOnSize)
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
-        .presentationBackground(Theme.surface)
         .presentationBackgroundInteraction(.enabled(upThrough: .medium))
-        .presentationCornerRadius(Theme.cornerPanel + 4)
     }
 
-    private var header: some View {
-        HStack {
-            Text("Слои")
-                .font(.dense(19, .semibold))
-                .foregroundStyle(Theme.textPrimary)
-                .accessibilityAddTraits(.isHeader)
-            Spacer()
-            CloseButton { dismiss() }
-        }
-        .padding(.top, 18)
-        .padding(.bottom, 10)
+    private var divider: some View {
+        Divider().overlay(Theme.stroke)
+            .padding(.leading, RowMetrics.dividerLeading)
     }
 
-    /// «Плоская / Наклон» — одна плашка переезжает между сегментами.
-    private var viewPicker: some View {
-        HStack(spacing: 4) {
-            segment("Плоская", selected: !threeD) { threeD = false }
-            segment("Наклон", selected: threeD) { threeD = true }
-        }
-        .padding(4)
-        .background(Theme.quietFill, in: RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
-    }
-
-    private func segment(_ title: LocalizedStringKey, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button {
-            withMotion(Motion.standard) { action() }
-        } label: {
-            Text(title)
-                .font(.dense(15, .semibold))
-                .foregroundStyle(selected ? Theme.onAccentFill : Theme.textSecondary)
-                .frame(maxWidth: .infinity, minHeight: 40)
-                .background {
-                    if selected {
-                        RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous)
-                            .fill(Theme.accentFill)
-                    }
-                }
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(PressableStyle(.choice))
-        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
-    }
-
-    private func row(_ title: LocalizedStringKey, _ icon: String, caption: LocalizedStringKey? = nil,
-                     isOn: Binding<Bool>) -> some View {
+    /// Строка-переключатель: тело `RowContent` (контрол — заголовок regular).
+    private func toggleRow(_ title: String, _ icon: String, caption: String? = nil,
+                           isOn: Binding<Bool>) -> some View {
         Toggle(isOn: isOn) {
-            HStack(spacing: 14) {
-                glyph(icon, isOn: isOn.wrappedValue)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .font(.dense(15, .medium))
-                        .foregroundStyle(Theme.textPrimary)
-                    if let caption {
-                        Text(caption)
-                            .font(.dense(12))
-                            .foregroundStyle(Theme.textTertiary)
-                    }
-                }
-            }
+            RowContent(symbol: icon, tint: isOn.wrappedValue ? Theme.accent : Theme.textSecondary,
+                       title: title, titleWeight: .regular, caption: caption)
         }
-        .frame(minHeight: 56)
-    }
-
-    /// Значок в скруглённом квадрате: включённый слой — синий, выключенный — серый.
-    private func glyph(_ systemName: String, isOn: Bool) -> some View {
-        Image(systemName: systemName)
-            .font(.dense(19, .medium))
-            .foregroundStyle(isOn ? Theme.accent : Theme.textSecondary)
-            .frame(width: 44, height: 44)
-            .background(Theme.quietFill, in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
-            .accessibilityHidden(true)
+        .padding(.horizontal, RowMetrics.horizontal)
+        .padding(.vertical, RowMetrics.vertical)
+        .frame(minHeight: Theme.controlSize)
     }
 }

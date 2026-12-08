@@ -24,7 +24,7 @@ struct MapScreen: View {
     @State var showLongTrip = false
     /// «Мои места» из нижнего бара: Дом, Работа, недавние — маршрут в один тап.
     @State var showMyPlaces = false
-    /// Лист «Слои» (этап 155): своя кнопка в колонке вместо плитки «Карта» в «…».
+    /// Лист «Слои» — первая строка меню «…» (каркас 13).
     @State var showLayers = false
     /// Экранная модель своей схемы. Живёт всегда, а считается только когда
     /// схема действительно на экране: пустая модель не стоит ничего.
@@ -137,10 +137,8 @@ struct MapScreen: View {
                 bottomLayer
                     .environment(\.onLightMap, scheme == .light)
 
-                // Превышение у камеры: свечение по краям. Отдельная вью: условие
-                // читает скорость и дистанцию, меняющиеся каждый тик GPS, — в body
-                // MapScreen это чтение пересобирало весь экран с картой ежесекундно.
-                OverspeedVignetteGate()
+                // Свечения по краям при превышении больше нет (каркас 2):
+                // превышение — красная цифра прибора, один сигнал вместо трёх.
 
                 // Следование за GPS: единственный подписчик locationTick.
                 LocationFollowDriver(map: map)
@@ -285,16 +283,17 @@ struct MapScreen: View {
                     }
             }
         }
-        .confirmationDialog(Text(String(format: String(localized: "В маршруте уже есть заезд «%@»"),
-                                        stopToConfirm?.replacing ?? "")),
+        // Вопрос называет оба заезда (каркас 25): «Оставить» было двусмысленно.
+        .confirmationDialog(Text(String(format: String(localized: "Заменить «%1$@» на «%2$@»?"),
+                                        stopToConfirm?.replacing ?? "", stopToConfirm?.name ?? "")),
                             isPresented: Binding(get: { stopToConfirm != nil },
                                                  set: { if !$0 { stopToConfirm = nil } }),
                             titleVisibility: .visible,
                             presenting: stopToConfirm) { pending in
-            Button(String(format: String(localized: "Заехать в «%@» вместо него"), pending.name)) {
+            Button("Заменить") {
                 performAddStop(pending.coordinate, name: pending.name)
             }
-            Button(String(format: String(localized: "Оставить «%@»"), pending.replacing), role: .cancel) {}
+            Button("Отмена", role: .cancel) {}
         } message: { _ in
             Text("Заезд в маршруте один: новый заменит прежний.")
         }
@@ -326,7 +325,6 @@ struct MapScreen: View {
                                            }),
                            drive3D: setting(\.drive3D),
                            zoomButtons: setting(\.mapZoomButtons),
-                           onOverview: routeOverviewAction,
                            trafficPaused: !env.config.current.isTrafficEnabled)
         }
         .sheet(isPresented: $showMyPlaces) {

@@ -14,8 +14,8 @@
 //  ЗАКРЕПЛЕНА тёмной: до 12.10 фон был чёрным, а цвета брались из темы
 //  приложения, днём светлой, — тёмно-синий заголовок на чёрном и серая
 //  кнопка на сером, которую не прочесть («сделай нормально», владелец).
-//  Значок — машина на связи, а не две машины с восклицательным знаком: тот читался
-//  как «авария».
+//  Шапка — строкой, без большого круга по центру. Значок — машина на связи,
+//  а не две машины с восклицательным знаком: тот читался как «авария».
 //
 //  Карточка состояния — для взгляда мельком и для пассажира: прибытие по
 //  маршруту, ближайшая камера, время и путь в поездке — каждое число с
@@ -40,44 +40,33 @@ struct CarPlayHandoffView: View {
             VStack(spacing: 0) {
                 Spacer()
 
-                ZStack {
-                    Circle()
-                        .fill(Theme.quietFill)
-                        .frame(width: 92, height: 92)
+                HStack(spacing: 12) {
                     Image(systemName: "car.front.waves.up.fill")
-                        .font(.rounded(38, .semibold))
+                        .font(.dense(24, .semibold))
                         .foregroundStyle(Theme.accent)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Едем в CarPlay")
+                            .font(.dense(24, .heavy))
+                            .foregroundStyle(Theme.textPrimary)
+                        Text("Карта и предупреждения — на экране машины.\nТелефон отдыхает и не греется.")
+                            .font(.dense(15))
+                            .foregroundStyle(Theme.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 0)
                 }
-                .accessibilityHidden(true)
-                .padding(.bottom, 22)
-
-                Text("Едем в CarPlay")
-                    .font(.dense(30, .heavy))
-                    .foregroundStyle(Theme.textPrimary)
-                Text("Карта и предупреждения — на экране машины.\nТелефон отдыхает и не греется.")
-                    .font(.dense(15))
-                    .foregroundStyle(Theme.textSecondary)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 8)
+                .frame(maxWidth: 340)
+                .accessibilityElement(children: .combine)
 
                 HandoffStatus()
-                    .padding(.top, 28)
+                    .padding(.top, 24)
 
                 Spacer()
 
-                Button(action: onShowMap) {
-                    Label("Открыть карту на телефоне", systemImage: "iphone")
-                        .font(.dense(15, .semibold))
-                        .foregroundStyle(Theme.textPrimary)
-                        .frame(maxWidth: 340)
-                        .padding(.vertical, 15)
-                        .background(Theme.surface, in: Capsule())
-                        .overlay(Capsule().strokeBorder(Theme.stroke, lineWidth: 1))
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(PressableStyle())
-                .padding(.bottom, 24)
+                SecondaryButton(title: "Открыть карту на телефоне", systemImage: "iphone", action: onShowMap)
+                    .frame(maxWidth: 340)
+                    .padding(.bottom, 24)
             }
             .padding(.horizontal, 24)
         }
@@ -108,69 +97,74 @@ private struct HandoffStatus: View {
                 HandoffCamera()
                 divider
                 if let started = env.trip.startedAt {
-                    row(symbol: "clock.fill", tint: Theme.success) {
-                        HStack(spacing: 6) {
-                            Text("В пути")
-                                .foregroundStyle(Theme.textSecondary)
-                            Text(timerInterval: started...Date.distantFuture, countsDown: false)
-                                .font(.dense(19, .heavy).monospacedDigit())
-                                .foregroundStyle(Theme.textPrimary)
-                            Text(verbatim: "·").foregroundStyle(Theme.textTertiary)
-                            HandoffDistance()
-                        }
+                    HStack(spacing: RowMetrics.gap) {
+                        IconBadge(symbol: "clock.fill", tint: Theme.textSecondary, size: RowMetrics.badge)
+                        Text("В пути")
+                            .font(.dense(15, .semibold))
+                            .foregroundStyle(Theme.textSecondary)
+                        Text(timerInterval: started...Date.distantFuture, countsDown: false)
+                            .font(.dense(15, .semibold).monospacedDigit())
+                            .foregroundStyle(Theme.textPrimary)
+                        Text(verbatim: "·").foregroundStyle(Theme.textTertiary)
+                        HandoffDistance()
+                        Spacer(minLength: 0)
                     }
+                    .padding(.horizontal, RowMetrics.horizontal)
+                    .padding(.vertical, RowMetrics.vertical)
+                    .frame(minHeight: Theme.controlSize)
                 }
             } else {
-                row(symbol: "car.fill", tint: Theme.accent) {
-                    Text(env.settings.tripStartMode.usesMotion
-                         ? String(localized: "Поездка начнётся сама, когда тронетесь")
-                         : String(localized: "Начните поездку кнопкой на экране машины"))
-                        .foregroundStyle(Theme.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                RowContent(symbol: "car.fill", tint: Theme.accent,
+                           title: env.settings.tripStartMode.usesMotion
+                               ? String(localized: "Поездка начнётся сама, когда тронетесь")
+                               : String(localized: "Начните поездку кнопкой на экране машины"),
+                           titleWeight: .regular)
+                    .padding(.horizontal, RowMetrics.horizontal)
+                    .padding(.vertical, RowMetrics.vertical)
+                    .frame(minHeight: Theme.controlSize)
             }
         }
-        .font(.dense(15, .semibold))
         .frame(maxWidth: 340)
         .mapSurface(RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
     }
 
     private var divider: some View {
-        Rectangle().fill(Theme.stroke).frame(height: 1).padding(.leading, 60)
+        Rectangle().fill(Theme.stroke).frame(height: 1).padding(.leading, RowMetrics.dividerLeading)
     }
 }
 
-/// Строка карточки: значок в плашке и содержимое.
-private func row<Content: View>(symbol: String, tint: Color,
-                                @ViewBuilder content: () -> Content) -> some View {
-    HStack(spacing: 12) {
-        IconBadge(symbol: symbol, tint: tint, size: 34)
-        content()
-        Spacer(minLength: 0)
-    }
-    .padding(.horizontal, 14)
-    .padding(.vertical, 12)
-}
-
-/// Прибытие по маршруту — отдельным листом: оценка меняется с каждым фиксом.
+/// Прибытие по маршруту — главное в карточке, отдельным листом: оценка
+/// меняется с каждым фиксом.
 private struct HandoffArrival: View {
     @Environment(AppEnvironment.self) private var env
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        row(symbol: "flag.checkered", tint: Theme.success) {
-            if scenePhase != .background {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(String(format: String(localized: "Прибытие в %@"),
-                                env.route.arrivalText))
-                        .foregroundStyle(Theme.textPrimary)
-                    Text([env.route.destinationName, Formatting.duration(env.route.remainingTime)]
-                        .filter { !$0.isEmpty }.joined(separator: " · "))
-                        .font(.dense(12))
+        if scenePhase != .background {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: env.route.destinationName.isEmpty
+                         ? String(localized: "Прибытие")
+                         : String(format: String(localized: "Прибытие · %@"), env.route.destinationName))
+                        .font(.dense(12, .medium))
                         .foregroundStyle(Theme.textSecondary)
                         .lineLimit(1)
+                    Text(verbatim: env.route.arrivalText)
+                        .font(.dense(38, .heavy).monospacedDigit())
+                        .foregroundStyle(Theme.textPrimary)
                 }
+                Spacer(minLength: 0)
+                Text(verbatim: [Formatting.duration(env.route.remainingTime),
+                                Formatting.distance(env.route.remainingDistance)]
+                    .joined(separator: " · "))
+                    .font(.dense(15, .semibold))
+                    .foregroundStyle(Theme.textSecondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
+            .padding(.horizontal, RowMetrics.horizontal)
+            .padding(.vertical, RowMetrics.vertical)
+            .accessibilityElement(children: .combine)
         }
     }
 }
@@ -189,23 +183,21 @@ private struct HandoffCamera: View {
         } else if let camera = env.location.displayNearestCamera,
                   let distance = env.location.displayDistanceToNearest,
                   distance <= AppConfig.carPlayNearestCameraMeters {
-            row(symbol: camera.kind.symbolName,
-                tint: env.location.isApproachingCamera ? Theme.danger : Theme.Types.camera) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(String(format: String(localized: "%1$@ через %2$@"),
-                                camera.kind.shortName, Formatting.distance(distance)))
-                        .foregroundStyle(Theme.textPrimary)
-                        .liveNumber()
-                    Text("Голос предупредит заранее")
-                        .font(.dense(12))
-                        .foregroundStyle(Theme.textSecondary)
-                }
-            }
+            RowContent(symbol: camera.kind.symbolName,
+                       tint: env.location.isApproachingCamera ? Theme.danger : Theme.Types.camera,
+                       title: String(format: String(localized: "%1$@ через %2$@"),
+                                     camera.kind.shortName, Formatting.distance(distance)),
+                       caption: String(localized: "Голос предупредит заранее"))
+                .padding(.horizontal, RowMetrics.horizontal)
+                .padding(.vertical, RowMetrics.vertical)
+                .frame(minHeight: Theme.controlSize)
+                .liveNumber()
         } else {
-            row(symbol: "checkmark.shield.fill", tint: Theme.success) {
-                Text("Камер рядом нет")
-                    .foregroundStyle(Theme.textPrimary)
-            }
+            RowContent(symbol: "checkmark.shield.fill", tint: Theme.success,
+                       title: String(localized: "Камер рядом нет"))
+                .padding(.horizontal, RowMetrics.horizontal)
+                .padding(.vertical, RowMetrics.vertical)
+                .frame(minHeight: Theme.controlSize)
         }
     }
 }

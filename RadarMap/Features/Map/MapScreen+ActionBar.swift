@@ -12,16 +12,6 @@ import UIKit
 
 extension MapScreen {
 
-    /// «Начать поездку» там, где без нажатия поездки не будет вовсе (ручной
-    /// старт): та же главная кнопка, что «Поехали» и «Отправить», — жёлтая
-    /// PrimaryButton над доком. Где поездка начнётся и сама, отдельной кнопки
-    /// нет: старт — пятая кнопка дока (`tripStartsByItself`).
-    var tripButtonPrimary: some View {
-        PrimaryButton(title: "Начать поездку", systemImage: "play.fill") { toggleTrip() }
-            .typeDensity(.dense)
-            .liftAccent()
-    }
-
     /// Поездка начнётся сама (автостарт или «умный»): кнопка старта —
     /// запасной выход, ей место в доке, а не крик над картой.
     var tripStartsByItself: Bool {
@@ -29,17 +19,16 @@ extension MapScreen {
     }
 
     /// Док главного экрана (этап 45, вариант A, выбор владельца 05.11):
-    /// поле «Куда едем?» и квадрат «Итоги», под ними чипы «Домой» / «На
-    /// работу» и звезда «Мои места» (IdleDock). Поиск, «Рядом», «Добавить
-    /// камеру» и Настройки — плитки круга «…» в колонке справа, те же, что в
-    /// поездке. При ручном старте над доком — жёлтая «Начать поездку»; где
-    /// поездка начнётся сама, запасной старт — круг ▶ в строке чипов.
+    /// поле «Куда едем?», под ним чипы «Домой» / «На работу» и круги «Мои
+    /// места» и «Итоги» (IdleDock, каркас 1). «Слои», «Добавить камеру» и
+    /// Настройки — строки круга «…» в колонке справа, те же, что в поездке.
+    /// При ручном старте — «Начать поездку» второй кнопкой дока.
     var actionBar: some View {
         IdleDock(onSearch: { map.showSearch = true },
                  onStats: { map.showStats = true },
                  onRoute: { coordinate, name in buildRoute(to: coordinate, name: name) },
                  onMyPlaces: { showMyPlaces = true },
-                 onStartTrip: tripStartsByItself ? { toggleTrip() } : nil)
+                 onStartTrip: tripStartsByItself ? nil : { toggleTrip() })
     }
 
     // MARK: - Действия

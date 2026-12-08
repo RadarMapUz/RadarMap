@@ -116,7 +116,7 @@ extension MapScreen {
         }
     }
 
-    /// «Весь маршрут» в листе «Слои» — пока маршрут есть.
+    /// «Весь маршрут» — кругом в колонке, пока маршрут есть (каркас 3).
     var routeOverviewAction: (() -> Void)? {
         guard let polyline = env.route.polyline else { return nil }
         return { map.showRouteOverview(rect: polyline.boundingMapRect) }
@@ -126,6 +126,9 @@ extension MapScreen {
     func performMenu(_ action: TripMenuSlots.Action) {
         send(.dismissed(.tripMenu))
         switch action {
+        case .layers:
+            send(.sheetOpened)
+            showLayers = true
         case .search:        map.showSearch = true
         case .myPlaces:      showMyPlaces = true
         case .alongRoute:    showAlongRoute = true

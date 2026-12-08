@@ -21,7 +21,7 @@ final class TripMenuSlotsTests: XCTestCase {
                           Slots.Situation(offersGoingHome: true)]
         for situation in situations {
             XCTAssertEqual(Slots.tiles(situation).map(\.slot),
-                           [.search, .myPlaces, .along, .cameras, .share, .stats], "\(situation)")
+                           [.layers, .search, .myPlaces, .along, .cameras, .share], "\(situation)")
         }
     }
 
@@ -29,59 +29,60 @@ final class TripMenuSlotsTests: XCTestCase {
     func testParkedAddsThirdRowBelow() {
         let moving = Slots.tiles(Slots.Situation(hasRoute: true))
         let parked = Slots.tiles(Slots.Situation(hasRoute: true, parked: true))
-        XCTAssertEqual(parked.count, 8)
+        XCTAssertEqual(parked.count, 9)
         XCTAssertEqual(Array(parked.prefix(6)), moving)
-        XCTAssertEqual(parked.suffix(2).map(\.action), [.addCamera, .settings])
+        XCTAssertEqual(parked.suffix(3).map(\.action), [.stats, .addCamera, .settings])
     }
 
     /// Поиск уже в доке — первая плитка «Настройки», и в третьем ряду их нет.
     func testSettingsReplaceSearchWhenDockIsOnScreen() {
         let idle = Slots.tiles(Slots.Situation(parked: true, searchOnScreen: true))
-        XCTAssertEqual(idle.first?.slot, .search)
-        XCTAssertEqual(idle.first?.action, .settings)
+        XCTAssertEqual(idle.first?.action, .layers)
+        XCTAssertEqual(idle[1].slot, .search)
+        XCTAssertEqual(idle[1].action, .settings)
         XCTAssertEqual(idle.map(\.action).filter { $0 == .settings }.count, 1)
         XCTAssertEqual(idle.suffix(2).map(\.action), [.stats, .addCamera])
         XCTAssertFalse(idle.contains { $0.action == .search })
 
         let moving = Slots.tiles(Slots.Situation(searchOnScreen: true))
-        XCTAssertEqual(moving.map(\.slot), [.search, .myPlaces, .along, .cameras, .share, .stats])
-        XCTAssertEqual(moving.first?.action, .settings)
+        XCTAssertEqual(moving.map(\.slot), [.layers, .search, .myPlaces, .along, .cameras, .share])
+        XCTAssertEqual(moving[1].action, .settings)
 
         // В поездке дока нет — поиск остаётся на своём месте.
-        XCTAssertEqual(Slots.tiles(Slots.Situation(hasRoute: true)).first?.action, .search)
+        XCTAssertEqual(Slots.tiles(Slots.Situation(hasRoute: true))[1].action, .search)
     }
 
     /// Без маршрута «По пути» — заправки рядом, «Камеры впереди» — ближайшие.
     func testRouteDependentActions() {
         let route = Slots.tiles(Slots.Situation(hasRoute: true))
-        XCTAssertEqual(route[2].action, .alongRoute)
-        XCTAssertEqual(route[3].action, .routeCameras)
+        XCTAssertEqual(route[3].action, .alongRoute)
+        XCTAssertEqual(route[4].action, .routeCameras)
         let free = Slots.tiles(Slots.Situation())
-        XCTAssertEqual(free[2].action, .nearbyStops)
-        XCTAssertEqual(free[3].action, .nearbyCameras)
+        XCTAssertEqual(free[3].action, .nearbyStops)
+        XCTAssertEqual(free[4].action, .nearbyCameras)
         XCTAssertTrue(free.allSatisfy { $0.slot == .share || $0.enabled })
     }
 
     /// «Поделиться»: прибытием с маршрутом, «Еду домой» без него, иначе
     /// бледная — но на своём месте.
     func testShareTileNeverDisappears() {
-        let pale = Slots.tiles(Slots.Situation())[4]
+        let pale = Slots.tiles(Slots.Situation())[5]
         XCTAssertEqual(pale.slot, .share)
         XCTAssertFalse(pale.enabled)
 
-        let home = Slots.tiles(Slots.Situation(offersGoingHome: true))[4]
+        let home = Slots.tiles(Slots.Situation(offersGoingHome: true))[5]
         XCTAssertEqual(home.action, .goingHome)
         XCTAssertTrue(home.enabled)
 
-        let arrival = Slots.tiles(Slots.Situation(hasRoute: true, canShareArrival: true))[4]
+        let arrival = Slots.tiles(Slots.Situation(hasRoute: true, canShareArrival: true))[5]
         XCTAssertEqual(arrival.action, .shareArrival)
         XCTAssertTrue(arrival.enabled)
 
-        let noServer = Slots.tiles(Slots.Situation(hasRoute: true, canShareArrival: false))[4]
+        let noServer = Slots.tiles(Slots.Situation(hasRoute: true, canShareArrival: false))[5]
         XCTAssertEqual(noServer.action, .shareArrival)
         XCTAssertFalse(noServer.enabled)
 
-        let live = Slots.tiles(Slots.Situation(hasRoute: true, isSharingArrival: true))[4]
+        let live = Slots.tiles(Slots.Situation(hasRoute: true, isSharingArrival: true))[5]
         XCTAssertEqual(live.action, .stopSharing)
         XCTAssertTrue(live.enabled)
     }
@@ -89,12 +90,12 @@ final class TripMenuSlotsTests: XCTestCase {
     /// С маршрутом и уместным «Еду домой» — выбор из двух: прежнее меню
     /// давало оба пункта, и ни один не теряется.
     func testShareChoiceKeepsGoingHomeWithRoute() {
-        let both = Slots.tiles(Slots.Situation(hasRoute: true, canShareArrival: true, offersGoingHome: true))[4]
+        let both = Slots.tiles(Slots.Situation(hasRoute: true, canShareArrival: true, offersGoingHome: true))[5]
         XCTAssertEqual(both.action, .shareChoice(arrivalEnabled: true, sharing: false))
         XCTAssertTrue(both.enabled)
-        let noServer = Slots.tiles(Slots.Situation(hasRoute: true, offersGoingHome: true))[4]
+        let noServer = Slots.tiles(Slots.Situation(hasRoute: true, offersGoingHome: true))[5]
         XCTAssertEqual(noServer.action, .shareChoice(arrivalEnabled: false, sharing: false))
-        let live = Slots.tiles(Slots.Situation(hasRoute: true, isSharingArrival: true, offersGoingHome: true))[4]
+        let live = Slots.tiles(Slots.Situation(hasRoute: true, isSharingArrival: true, offersGoingHome: true))[5]
         XCTAssertEqual(live.action, .shareChoice(arrivalEnabled: true, sharing: true))
     }
 

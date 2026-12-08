@@ -67,10 +67,12 @@ struct StopTripButton: View {
                     .minimumScaleFactor(0.8)
             }
             .font(.dense(15, .bold))
-            .foregroundStyle(Theme.onAccentFill)
+            // Не красная: красный в приложении — только камеры и штрафы, а
+            // конец поездки — обычное действие (каркас 11).
+            .foregroundStyle(Theme.textPrimary)
             .frame(maxWidth: .infinity)
             .frame(minHeight: 52)
-            .background(Theme.dangerFill, in: RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
+            .background(Theme.quietFill, in: RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
         }
         // Взвод и подтверждение звучат по-разному — отклик ведёт сама кнопка.
@@ -86,7 +88,7 @@ struct StopTripButton: View {
             HStack(spacing: 6) {
                 Image(systemName: isArmed ? "questionmark" : "stop.fill")
                     .font(.dense(15, .bold))
-                    .foregroundStyle(Theme.danger)
+                    .foregroundStyle(Theme.textPrimary)
                     .contentTransition(.symbolEffect(.replace))
                 if isArmed {
                     Text("Точно?")

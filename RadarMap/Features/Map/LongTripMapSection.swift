@@ -23,42 +23,50 @@ struct LongTripMapSection: View {
     var body: some View {
         let regions = env.corridor.regionPlan(route: env.route)
         let offer = env.corridor.offer()
-        Section {
+        let pending = (offer?.totalBytes ?? 0) + Int64(missingBytes) > 0
+        VStack(alignment: .leading, spacing: 16) {
+            GroupTitle(title: String(localized: "Карта без интернета"))
             if let regions {
-                ForEach(regions.rows) { regionRow($0) }
+                VStack(spacing: 0) {
+                    ForEach(Array(regions.rows.enumerated()), id: \.element.id) { index, item in
+                        if index > 0 { divider }
+                        regionRow(item)
+                    }
+                    if let bytes = offer?.graphBytes {
+                        if !regions.rows.isEmpty { divider }
+                        row(title: String(localized: "Маршрут без сети"), caption: OfflineMapsView.size(Int64(bytes))) {
+                            Image(systemName: "arrow.down.circle")
+                                .font(.rounded(19))
+                                .foregroundStyle(Theme.textTertiary)
+                        }
+                    }
+                }
+                .statCard(padding: 0, radius: Theme.cornerMedium)
             } else {
                 Text(env.offlineMaps.catalog == nil
                      ? String(localized: "Список областей не загрузился — проверьте интернет.")
                      : String(localized: "Считаем области по пути…"))
                     .font(.rounded(15))
                     .foregroundStyle(Theme.textSecondary)
-                    .listRowBackground(Theme.surface)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .statCard(padding: 16, radius: Theme.cornerMedium)
             }
-            if let bytes = offer?.graphBytes {
-                row(title: String(localized: "Маршрут без сети"), caption: OfflineMapsView.size(Int64(bytes))) {
-                    Image(systemName: "arrow.down.circle")
-                        .font(.rounded(19))
-                        .foregroundStyle(Theme.textTertiary)
-                }
-            }
-            let total = (offer?.totalBytes ?? 0) + Int64(missingBytes)
-            if total > 0 {
-                downloadButton(total: total, offer: offer)
+            if pending {
+                downloadButton(total: (offer?.totalBytes ?? 0) + Int64(missingBytes), offer: offer)
                     .id(LongTripSheet.Anchor.download)
             }
-        } header: {
-            Text("Карта без интернета")
-                .font(.rounded(12, .semibold))
-                .foregroundStyle(Theme.textSecondary)
-                .textCase(nil)
-        } footer: {
-            Text(verbatim: footer(regions: regions, pending: (offer?.totalBytes ?? 0) + Int64(missingBytes) > 0))
-                .font(.rounded(12))
-                .foregroundStyle(Theme.textSecondary)
+            if let status = statusLine(regions: regions, pending: pending) {
+                Text(verbatim: status)
+                    .font(.rounded(12))
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 4)
+            }
         }
     }
 
-    private func footer(regions: LongTripBrief.Regions?, pending: Bool) -> String {
+    /// Состояние сети и карты одной строкой под разделом; общий футер листа — в конце.
+    private func statusLine(regions: LongTripBrief.Regions?, pending: Bool) -> String? {
         if pending, !env.network.isOnline {
             return String(localized: "Нет связи — скачать сейчас не выйдет. Камеры предупреждают и без сети.")
         }
@@ -68,7 +76,12 @@ struct LongTripMapSection: View {
         if let regions, regions.allOnPhone, !pending {
             return String(localized: "Карта всего пути на телефоне — без связи дорога не будет серой.")
         }
-        return String(localized: "Камеры предупреждают и без сети — карта нужна, чтобы дорога не была серой.")
+        return nil
+    }
+
+    private var divider: some View {
+        Divider().overlay(Theme.stroke)
+            .padding(.leading, RowMetrics.horizontal)
     }
 
     // MARK: - Строки
@@ -76,7 +89,9 @@ struct LongTripMapSection: View {
     private func regionRow(_ row: LongTripBrief.RegionRow) -> some View {
         let title = row.region.title(language: OfflineMapsView.language(env.settings.appLanguage))
         let size = OfflineMapsView.size(row.region.totalBytes)
-        return self.row(title: title, caption: caption(row.status, size: size)) {
+        // Сбой скачивания сервис помнит по области; в плане он выглядит как «нет».
+        let failure = row.status == .missing ? env.offlineMaps.errors[row.region.id] : nil
+        return self.row(title: title, caption: failure ?? caption(row.status, size: size)) {
             switch row.status {
             case .ready, .updateAvailable:
                 Image(systemName: "checkmark.circle.fill")
@@ -86,9 +101,9 @@ struct LongTripMapSection: View {
                 MeterBar(value: share)
                     .frame(width: 64)
             case .missing:
-                Image(systemName: "arrow.down.circle")
+                Image(systemName: failure == nil ? "arrow.down.circle" : "exclamationmark.circle.fill")
                     .font(.rounded(19))
-                    .foregroundStyle(Theme.textTertiary)
+                    .foregroundStyle(failure == nil ? Theme.textTertiary : Theme.warning)
             }
         }
     }
@@ -104,22 +119,14 @@ struct LongTripMapSection: View {
 
     private func row<Trailing: View>(title: String, caption: String,
                                      @ViewBuilder trailing: () -> Trailing) -> some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: title)
-                    .font(.rounded(15, .semibold))
-                    .foregroundStyle(Theme.textPrimary)
-                Text(verbatim: caption)
-                    .font(.rounded(12))
-                    .foregroundStyle(Theme.textSecondary)
-            }
-            Spacer(minLength: 8)
+        HStack(spacing: RowMetrics.gap) {
+            RowContent(title: title, caption: caption)
             trailing()
                 .accessibilityHidden(true)
         }
+        .padding(.horizontal, RowMetrics.horizontal)
+        .padding(.vertical, RowMetrics.vertical)
         .frame(minHeight: Theme.controlSize)
-        .listRowBackground(Theme.surface)
-        .listRowSeparatorTint(Theme.stroke)
         .accessibilityElement(children: .combine)
     }
 
@@ -127,7 +134,7 @@ struct LongTripMapSection: View {
         // Синяя, как у карточки «Карта по пути»: то же действие.
         PillButton(title: String(format: String(localized: "Скачать недостающее · %@"),
                                  Formatting.unbreakable(OfflineMapsView.size(total))),
-                   isBusy: !env.network.isOnline) {
+                   fill: true, isBusy: !env.network.isOnline) {
             guard let points = env.route.selected?.points,
                   let destination = env.route.destinationCoordinate else { return }
             let key = RouteCorridor.routeKey(destination: destination)
@@ -136,7 +143,6 @@ struct LongTripMapSection: View {
                                       key: key, points: points)
             }
         }
-        .listRowBackground(Theme.surface)
         .accessibilityLabel(Text(String(format: String(localized: "Скачать недостающее, %@"),
                                         CorridorOfferText.spokenSize(total))))
     }

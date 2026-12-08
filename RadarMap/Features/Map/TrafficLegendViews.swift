@@ -114,9 +114,10 @@ struct TrafficTapSheet: View {
     let tap: TrafficTap
 
     var body: some View {
-        // Общий короткий лист над картой (MapShortSheet): заголовок по
-        // центру, «Готово», высота по содержимому.
-        MapShortSheet(title: "Пробки") {
+        // Общий короткий лист над картой (MapShortSheet): заголовок слева,
+        // крестик, высота по содержимому. Заголовок — про участок, а не
+        // «Пробки», как у листа балла города.
+        MapShortSheet(title: "Участок дороги") {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 12) {
                     TrafficSwatch(level: tap.level, usual: tap.usual, arrow: true, width: 34, thickness: 7)
@@ -191,7 +192,7 @@ struct TrafficScoreChip: View {
     }
 }
 
-/// Лист «Пробки»: балл города и легенда.
+/// Лист «Пробки»: балл города одной строкой и легенда цветов линий карты.
 struct TrafficLegendSheet: View {
     let score: TrafficCityScore.Score?
 
@@ -199,24 +200,31 @@ struct TrafficLegendSheet: View {
         MapShortSheet(title: "Пробки") {
             VStack(alignment: .leading, spacing: 16) {
                 if let score {
-                    HStack(spacing: 14) {
-                        TrafficScoreChip(score: score) {}
-                            .allowsHitTesting(false)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Балл города")
-                                .font(.rounded(15, .semibold))
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 12) {
+                            TrafficSwatch(level: score.level, usual: score.usual, width: 34, thickness: 7)
+                            Text(verbatim: headline(score))
+                                .font(.rounded(19, .semibold))
                                 .foregroundStyle(Theme.textPrimary)
-                            Text(score.usual ? "Обычно в это время" : "По данным водителей сейчас")
-                                .font(.rounded(12))
-                                .foregroundStyle(Theme.textSecondary)
-                            Text("0 — свободно, 10 — город стоит")
-                                .font(.rounded(12))
-                                .foregroundStyle(Theme.textSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
+                        Text(score.usual ? "Обычно в это время" : "По данным водителей сейчас")
+                            .font(.rounded(15))
+                            .foregroundStyle(Theme.textSecondary)
                     }
+                    .accessibilityElement(children: .combine)
                 }
                 TrafficLegend()
             }
+        }
+    }
+
+    /// «7 из 10 — пробки»: слово — по уровню цвета балла.
+    private func headline(_ score: TrafficCityScore.Score) -> String {
+        switch score.level {
+        case 1: return String(format: String(localized: "%lld из 10 — свободно"), score.value)
+        case 2: return String(format: String(localized: "%lld из 10 — медленно"), score.value)
+        default: return String(format: String(localized: "%lld из 10 — пробки"), score.value)
         }
     }
 }

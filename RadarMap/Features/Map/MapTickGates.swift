@@ -19,21 +19,6 @@
 import CoreLocation
 import SwiftUI
 
-/// Красное свечение по краям при превышении у камеры.
-struct OverspeedVignetteGate: View {
-    @Environment(AppEnvironment.self) private var env
-
-    var body: some View {
-        ZStack {
-            if env.location.isApproachingCamera && env.speedLimits.isOverspeeding {
-                OverspeedVignette()
-            }
-        }
-        .motionAnimation(.easeInOut(duration: 0.25), value: env.location.isApproachingCamera)
-        .allowsHitTesting(false)
-    }
-}
-
 /// Предупреждение о камере (со своим «Скрыть до следующей»).
 ///
 /// Одно условие, два места: весь экран и верхняя карточка — оверлеем экрана,
@@ -99,14 +84,11 @@ struct ManeuverBannerGate: View {
                                    hasRoute: env.route.isActive)
         ZStack {
             if mode.showsManeuver {
-                VStack(spacing: 8) {
-                    if let step = env.route.nextStep {
-                        ManeuverBanner(step: step, distance: env.route.nextStepDistance,
-                                       speedKmh: env.location.speedKmh, then: env.route.thenStep)
-                    }
-                    if let notice = env.route.laneNotice {
-                        LaneNoticeBanner(lanes: notice.lanes, distance: env.route.laneNoticeDistance)
-                    }
+                if let step = env.route.nextStep {
+                    // Ряд прямого проезда — внутри карточки манёвра (каркас 3).
+                    ManeuverBanner(step: step, distance: env.route.nextStepDistance,
+                                   speedKmh: env.location.speedKmh, then: env.route.thenStep,
+                                   notice: env.route.laneNotice.map { ($0.lanes, env.route.laneNoticeDistance) })
                 }
             }
         }
@@ -149,7 +131,7 @@ struct DrivingHintChip: View {
         if env.location.isProbablyDriving {
             VStack(spacing: 8) {
                 Text("Похоже, вы едете")
-                    .font(.dense(12, .medium))
+                    .font(.dense(15, .medium))
                     .foregroundStyle(Theme.textSecondary)
                 PrimaryButton(title: "Начать поездку", systemImage: "play.fill", action: onStart)
                     .typeDensity(.dense)

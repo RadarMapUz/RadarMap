@@ -4320,15 +4320,6 @@ nonisolated enum AppConfig {
     /// Мгновенная перекраска всего полотна на старте читалась миганием.
     static let driveAsphaltTransitionSeconds: TimeInterval = 0.6
 
-    /// Полоса хода маршрута в нижней панели поездки (29.G; в 29.B стояла
-    /// вертикально справа): высота строки, толщина шкалы, значки, pt.
-    static let routeStripHeight: CGFloat = 14
-    static let routeStripTrackHeight: CGFloat = 5
-    static let routeStripCameraSize: CGFloat = 9
-    static let routeStripMeSize: CGFloat = 14
-    /// Шаг отметки «я», pt: перерисовка не чаще одного шага.
-    static let routeStripStepPoints: Double = 1
-
     /// Знак смены лимита у машины: ближе этого к точке смены — уже проехали, м.
     static let limitBadgeGoneMeters: Double = 12
     /// Отдалились от точки смены больше чем на это от ближайшего — проехали

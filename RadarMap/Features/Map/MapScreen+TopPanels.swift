@@ -119,30 +119,25 @@ extension MapScreen {
             if mode.speedPlacement == .bottomLeading {
                 TripCameraChip(isAlertPanelShown: alertPanelShown)
             }
-            // Тап по HUD — быстрые тумблеры оповещений (долгий тап — тоже).
-            // HUD сверху всегда компактный: в покое главное «куда поедем», а в
-            // поездке без маршрута полноразмерная карточка занимала пятую часть
-            // экрана ради двух чисел. В навигации его здесь нет вовсе.
+            // Тап по прибору — «Оповещения» (долгий тап — тоже). В навигации
+            // прибор внизу слева, здесь его нет.
             if mode.speedPlacement == .top, !Self.screenshotHidesIdleHUD {
-                // Стоя — компактный чип камеры (44 pt вместо 76): на стоянке
-                // смотрят на карту, а не на прибор. Поехали — прежний HUD со
-                // скоростью и лимитом.
-                if SpeedHUDView.showsSpeed(isTripActive: env.location.isTripActive,
-                                           isProbablyDriving: env.location.isProbablyDriving) {
-                    hudGestures(SpeedHUDView(secondary: true))
-                    // В поездке погода — только при явлении, строкой под HUD.
-                    if env.weatherToday.isEnabled, env.weatherToday.showsChip {
-                        WeatherTodayChip()
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                // Едем — прибор скорости (тот же, что внизу слева в
+                // навигации) и под ним чип камеры; стоя — только чип.
+                VStack(alignment: .leading, spacing: 8) {
+                    if SpeedHUDView.showsSpeed(isTripActive: env.location.isTripActive,
+                                               isProbablyDriving: env.location.isProbablyDriving) {
+                        hudGestures(SpeedHUDView())
                     }
-                } else {
                     HStack(alignment: .top, spacing: 8) {
-                        hudGestures(IdleCameraChip())
+                        // Чип камеры и погода — справка, не кнопки (каркас 1).
+                        IdleCameraChip()
                         if env.weatherToday.isEnabled, env.weatherToday.showsChip {
                             WeatherTodayChip()
                         }
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             // ОДНА плашка сверху (очередь MapTopQueue, каркас 26а): обновление,
             // доступ, сеть, сервер карты, камеры, объявление, уведомления,
@@ -259,12 +254,14 @@ extension MapScreen {
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: "figure.seated.seatbelt")
-                    .font(.dense(12, .semibold))
+                    .font(.dense(15, .semibold))
                 Text("Вы пассажир — оповещения выключены")
-                    .font(.dense(12, .semibold))
+                    .font(.dense(15, .semibold))
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.85)
                 Spacer(minLength: 4)
                 Text("Я за рулём")
-                    .font(.dense(12, .bold))
+                    .font(.dense(15, .bold))
                     .foregroundStyle(Theme.accent)
             }
             .foregroundStyle(Theme.textSecondary)

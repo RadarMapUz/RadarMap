@@ -4,8 +4,8 @@
 //
 //  «По пути» (19.3): заправки под топливо машины (метан — со статусом
 //  водителей), гостиницы и кафе не дальше 2 км от дороги впереди — в том
-//  порядке, в котором они встретятся. Тап — заезд по пути (`addStop`): цель
-//  остаётся прежней.
+//  порядке, в котором они встретятся. «Заехать» у строки — заезд по пути
+//  (`addStop`): цель остаётся прежней; касание самой строки заезд не добавляет.
 //
 //  Что найдено и откуда данные — RouteCorridorService и чистый
 //  CorridorVenues; здесь чипы, строки и честная подпись о том, чего нет.
@@ -34,18 +34,20 @@ struct AlongRouteSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
-            List {
-                content
-            }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
-            .background(Theme.background)
-            .safeAreaInset(edge: .top, spacing: 0) { chips }
-            .navigationTitle("По пути")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Готово") { dismiss() } }
+        SheetPage(title: Text("По пути"),
+                  caption: found == nil ? nil
+                      : Text(String(format: String(localized: "Не дальше %@ от дороги, по порядку вдоль пути"),
+                                    Formatting.distance(AppConfig.corridorVenueMeters))),
+                  scrolls: false) {
+            VStack(spacing: 0) {
+                chips
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) { content }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 4)
+                        .padding(.bottom, 24)
+                }
             }
         }
         .presentationDetents([.medium, .large], selection: $detent)
@@ -102,15 +104,13 @@ struct AlongRouteSheet: View {
     private var chips: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
+                chip(.all, title: String(localized: "Все"))
                 chip(.group(.fuel), title: fuelTitle)
                 chip(.group(.hotel), title: String(localized: "Гостиницы"))
                 chip(.group(.food), title: String(localized: "Кафе"))
-                chip(.all, title: String(localized: "Все"))
             }
             .padding(.horizontal, 16)
-            .padding(.vertical, 8)
         }
-        .background(Theme.surface)
     }
 
     /// «Зарядки» электромобилю, «Заправки» остальным (метан и пропан — тоже
@@ -136,40 +136,42 @@ struct AlongRouteSheet: View {
                     .font(.rounded(15))
                     .foregroundStyle(Theme.textSecondary)
             }
-            .listRowBackground(Theme.surface)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .statCard(padding: 16, radius: Theme.cornerMedium)
         } else if found == nil {
             Text("Маршрута нет")
                 .font(.rounded(15))
                 .foregroundStyle(Theme.textSecondary)
-                .listRowBackground(Theme.surface)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .statCard(padding: 16, radius: Theme.cornerMedium)
         } else {
-            Section {
-                ForEach(rows) { row($0) }
-                if rows.isEmpty { emptyRow }
-            } header: {
-                Text(String(format: String(localized: "Не дальше %@ от дороги, по порядку вдоль пути"),
-                            Formatting.distance(AppConfig.corridorVenueMeters)))
-                    .font(.rounded(12))
-                    .foregroundStyle(Theme.textSecondary)
-                    .textCase(nil)
+            if rows.isEmpty {
+                emptyState
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(Array(rows.enumerated()), id: \.element.id) { index, item in
+                        if index > 0 {
+                            Divider().overlay(Theme.stroke)
+                                .padding(.leading, RowMetrics.dividerLeading)
+                        }
+                        row(item)
+                    }
+                }
+                .statCard(padding: 0, radius: Theme.cornerMedium)
             }
-            if let found, found.missingCells > 0 {
-                Section { dataNote(found) }
-            }
+            if let found, found.missingCells > 0 { dataNote(found) }
         }
     }
 
-    private var emptyRow: some View {
+    private var emptyState: some View {
         let nothingKnown = (found?.unpublishedCells ?? 0) == (found?.totalCells ?? 0)
             && (found?.totalCells ?? 0) > 0
-        return Text(nothingKnown
-                    ? String(localized: "Для этого пути данных о заведениях пока нет")
-                    : String(format: String(localized: "Впереди в %@ от дороги ничего не нашлось"),
-                             Formatting.distance(AppConfig.corridorVenueMeters)))
-            .font(.rounded(15))
-            .foregroundStyle(Theme.textSecondary)
-            .fixedSize(horizontal: false, vertical: true)
-            .listRowBackground(Theme.surface)
+        return EmptyState(symbol: "magnifyingglass",
+                          title: nothingKnown
+                          ? String(localized: "Для этого пути данных о заведениях пока нет")
+                          : String(format: String(localized: "Впереди в %@ от дороги ничего не нашлось"),
+                                   Formatting.distance(AppConfig.corridorVenueMeters)),
+                          card: false)
     }
 
     /// Чего нет на телефоне — словами и с размером, а по мобильной сети —
@@ -191,62 +193,55 @@ struct AlongRouteSheet: View {
                 noteButton(String(localized: "Повторить"), consent: false)
             }
         }
-        .font(.rounded(12))
+        .font(.rounded(15))
         .foregroundStyle(Theme.textSecondary)
         .fixedSize(horizontal: false, vertical: true)
-        .listRowBackground(Theme.surface)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .statCard(padding: 16, radius: Theme.cornerMedium)
     }
 
     private func noteButton(_ title: String, consent: Bool) -> some View {
-        Button {
+        PillButton(title: title) {
             if consent, let destination = env.route.destinationCoordinate {
                 env.corridor.consent(key: RouteCorridor.routeKey(destination: destination))
             }
             loading = true
             Task { await load() }
-        } label: {
-            Text(verbatim: title)
-                .font(.rounded(15, .semibold))
-                .foregroundStyle(Theme.accent)
-                .frame(minHeight: Theme.controlSize)
         }
-        .buttonStyle(PressableStyle(.row))
     }
 
+    /// Строка только сообщает; заезд — кнопкой «Заехать», чтобы было видно,
+    /// что маршрут изменится.
     private func row(_ item: CorridorVenues.Item) -> some View {
         let venue = item.venue
         let ahead = item.ahead(of: progress)
         let station = venue.kind == .cng && env.cng.isActive ? env.cng.station(for: venue.point) : nil
-        return Button {
-            onPick(venue)
-            dismiss()
-        } label: {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: RowMetrics.gap) {
-                    RowContent(symbol: venue.kind.symbol, tint: Theme.accent, title: venue.title,
-                               caption: AlongRouteText.detail(item, ahead: ahead))
-                    Image(systemName: "plus.circle.fill")
-                        .font(.rounded(24))
-                        .foregroundStyle(Theme.accent)
+        return VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: RowMetrics.gap) {
+                RowContent(symbol: venue.kind.symbol, title: venue.title,
+                           caption: AlongRouteText.detail(item, ahead: ahead))
+                    .accessibilityHidden(true)
+                PillButton(title: String(localized: "Заехать")) {
+                    onPick(venue)
+                    dismiss()
                 }
-                if let station, let caption = CngRules.caption(station) {
-                    Text(verbatim: caption)
-                        .font(.rounded(12, .semibold))
-                        .foregroundStyle(station.status == .nogas ? Theme.textTertiary : Theme.success)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.leading, RowMetrics.dividerLeading)
-                }
+                // Голосом — одной фразой и словами: «через 47 километров, заправка
+                // метан, газ есть», а не «47 км» буквами.
+                .accessibilityLabel(Text(verbatim: AlongRouteText.spoken(item, ahead: ahead, station: station)))
+                .accessibilityHint(Text("Заехать по пути"))
             }
-            .frame(minHeight: Theme.controlSize)
-            .contentShape(Rectangle())
+            if let station, let caption = CngRules.caption(station) {
+                Text(verbatim: caption)
+                    .font(.rounded(12, .semibold))
+                    .foregroundStyle(station.status == .nogas ? Theme.textTertiary : Theme.success)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, RowMetrics.dividerLeading - RowMetrics.horizontal)
+                    .accessibilityHidden(true)
+            }
         }
-        .buttonStyle(PressableStyle(.row))
-        .listRowBackground(Theme.surface)
-        .listRowSeparatorTint(Theme.stroke)
-        // Голосом — одной фразой и словами: «через 47 километров, заправка
-        // метан, газ есть», а не «47 км» буквами.
-        .accessibilityLabel(Text(verbatim: AlongRouteText.spoken(item, ahead: ahead, station: station)))
-        .accessibilityHint(Text("Заехать по пути"))
+        .padding(.horizontal, RowMetrics.horizontal)
+        .padding(.vertical, RowMetrics.vertical)
+        .frame(minHeight: Theme.controlSize)
     }
 }
 

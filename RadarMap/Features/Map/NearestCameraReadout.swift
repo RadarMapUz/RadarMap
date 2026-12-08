@@ -19,9 +19,6 @@
 import SwiftUI
 
 struct NearestCameraReadout: View {
-    /// Чип (стоянка, навигация): значок 30, цифра 17. Иначе — блок HUD:
-    /// значок 38 со стрелкой на камеру, цифра 23, на всю ширину панели.
-    var compact = false
     @Environment(AppEnvironment.self) private var env
 
     /// Идёт ли оповещение — тот же признак, что красил цифру HUD до 33H3:
@@ -46,116 +43,71 @@ struct NearestCameraReadout: View {
 
     // MARK: - Камера
 
+    /// Одна строка (каркасы 1, 2, 3): значок, «360 м» 19, подпись 15 и стрелка
+    /// на камеру. Стрелка — и у чипа: стоя без неё не понять, где камера —
+    /// впереди, сбоку или позади.
     private func readout(camera: Camera, distance: Double, location: LocationService) -> some View {
         let radius = location.effectiveAlertRadius
         let alerting = Self.isAlerting(distance: distance, radius: radius,
                                        positionCoarse: location.isPositionCoarse)
-        return HStack(spacing: compact ? 8 : 12) {
-            ZStack {
-                CameraCoinView(glyph: camera.kind.glyph,
-                               fill: SpeedHUDView.proximityTint(distance, camera, radius: radius),
-                               ink: SpeedHUDView.proximityGlyph(distance, camera, radius: radius),
-                               side: compact ? 30 : 38, shadow: !compact && alerting)
-                // Стрелка направления на камеру относительно курса (вверх =
-                // прямо по ходу) — в HUD, где есть место над значком.
-                // Мёртвая зона: почти по курсу — строго вверх, без дрожи.
-                if !compact, let rel = location.relativeBearingToNearest {
-                    let angle = CameraDirection.arrowAngle(relativeBearing: rel)
-                    Image(systemName: "arrowtriangle.up.fill")
-                        .font(.dense(12, .bold))
-                        .foregroundStyle(alerting ? camera.kind.alertTint : Theme.textSecondary)
-                        .offset(y: -27)
-                        .rotationEffect(.degrees(angle))
-                        .motionAnimation(.easeOut(duration: 0.3), value: Int(angle / 10))
-                }
+        return HStack(spacing: 8) {
+            CameraCoinView(glyph: camera.kind.glyph,
+                           fill: SpeedHUDView.proximityTint(distance, camera, radius: radius),
+                           ink: SpeedHUDView.proximityGlyph(distance, camera, radius: radius),
+                           side: 30, shadow: false)
+            Text(Formatting.distance(distance))
+                .font(.denseNumeral(19, .bold))
+                .monospacedDigit()
+                .lineLimit(1)
+                .fixedSize()
+                .foregroundStyle(alerting ? Theme.danger : Theme.textPrimary)
+                .liveNumber()
+            SpeedHUDView.caption(for: camera, location: location)
+                .font(.dense(15, .medium))
+                .lineLimit(1)
+                .truncationMode(.tail)
+            // Мёртвая зона: почти по курсу — строго вверх, без дрожи.
+            if let rel = location.relativeBearingToNearest {
+                let angle = CameraDirection.arrowAngle(relativeBearing: rel)
+                Image(systemName: "arrow.up")
+                    .font(.dense(15, .bold))
+                    .foregroundStyle(alerting ? camera.kind.alertTint : Theme.textSecondary)
+                    .rotationEffect(.degrees(angle))
+                    .motionAnimation(.easeOut(duration: 0.3), value: Int(angle / 10))
+                    .accessibilityHidden(true)
             }
-            VStack(alignment: .leading, spacing: compact ? 0 : 2) {
-                Text(Formatting.distance(distance))
-                    .font(.denseNumeral(compact ? 17 : 23, .bold))
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .fixedSize()
-                    .foregroundStyle(alerting ? Theme.danger : Theme.textPrimary)
-                    .liveNumber()
-                SpeedHUDView.caption(for: camera, location: location)
-                    .font(.dense(12, .medium))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                // Полоса близости — только в оповещении: заполняется к камере
-                // и «греется», боковым зрением читается быстрее цифр.
-                if alerting, let progress = location.approachProgress {
-                    approachBar(progress)
-                }
-            }
-            if !compact { Spacer(minLength: 0) }
         }
-        .frame(maxWidth: compact ? nil : .infinity, alignment: .leading)
-    }
-
-    private func approachBar(_ progress: Double) -> some View {
-        // «Греется» по состоянию, а не произвольными системными цветами: те
-        // же три роли, что и везде.
-        let tint = Theme.role(progress > 0.66 ? .alarm : progress > 0.33 ? .attention : .neutral)
-        return Capsule()
-            .fill(Theme.stroke)
-            .overlay(alignment: .leading) {
-                Capsule()
-                    .fill(tint)
-                    .scaleEffect(x: max(progress, 0.04), y: 1, anchor: .leading)
-            }
-            .clipShape(Capsule())
-            .frame(width: compact ? 72 : nil, height: 3)
-            .padding(.top, compact ? 3 : 4)
-            .motionAnimation(.easeOut(duration: 0.3), value: progress)
     }
 
     // MARK: - Нет сигнала
 
-    @ViewBuilder
     private func stale(_ location: LocationService) -> some View {
         // Фиксов нет: показывать старое расстояние как живое — врать водителю.
-        // Антенна без сигнала — в кружке на месте значка камеры, как клетка
-        // статуса в CarPlay; без ДОСТУПА к геопозиции — свой значок.
-        HStack(spacing: compact ? 8 : 12) {
+        // Причину и кнопку уже показывает плашка над картой — здесь коротко.
+        HStack(spacing: 8) {
             Image(systemName: location.isAuthorized ? Icon.noGPSSignal : Icon.noLocationAccess)
-                .font(.dense(compact ? 13 : 16, .semibold))
+                .font(.dense(15, .semibold))
                 .foregroundStyle(Theme.warning)
-                .symbolEffect(.pulse, options: .repeating, isActive: !compact)
-                .frame(width: compact ? 30 : 38, height: compact ? 30 : 38)
+                .frame(width: 30, height: 30)
                 .background(Theme.quietFill, in: Circle())
-            VStack(alignment: .leading, spacing: 1) {
-                // Причину и кнопку уже показывает баннер над картой — здесь
-                // то, что работает и без позиции (12в A10).
-                (location.isAuthorized ? Text("Нет сигнала GPS") : Text("Оповещений нет"))
-                    .font(.dense(compact ? 15 : 14, .semibold))
-                    .foregroundStyle(Theme.textPrimary)
-                    .lineLimit(1)
-                if !compact {
-                    (location.isAuthorized ? Text("Оповещения ждут спутники")
-                                           : Text("Камеры на карте видны и без позиции"))
-                        .font(.dense(12))
-                        .foregroundStyle(Theme.textSecondary)
-                }
-            }
-            if !compact { Spacer(minLength: 0) }
+            (location.isAuthorized ? Text("Нет сигнала GPS") : Text("Оповещений нет"))
+                .font(.dense(15, .semibold))
+                .foregroundStyle(Theme.textPrimary)
+                .lineLimit(1)
         }
-        .frame(maxWidth: compact ? nil : .infinity, alignment: .leading)
-        .padding(.leading, compact ? 0 : 6)
     }
 
     // MARK: - Камер нет
 
     private var clear: some View {
-        HStack(spacing: compact ? 6 : 10) {
+        HStack(spacing: 6) {
             Image(systemName: "checkmark.shield.fill")
-                .font(.dense(compact ? 13 : 16, .semibold))
-                .foregroundStyle(Theme.success)
-            Text("Камер рядом нет")
-                .font(.dense(compact ? 13 : 15, .medium))
+                .font(.dense(15, .semibold))
                 .foregroundStyle(Theme.textSecondary)
-            if !compact { Spacer(minLength: 0) }
+            Text("Камер рядом нет")
+                .font(.dense(15, .medium))
+                .foregroundStyle(Theme.textSecondary)
         }
-        .frame(maxWidth: compact ? nil : .infinity, alignment: .leading)
-        .padding(.leading, compact ? 7 : 6)
+        .padding(.leading, 7)
     }
 }

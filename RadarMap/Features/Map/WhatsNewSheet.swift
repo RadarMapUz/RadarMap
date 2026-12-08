@@ -16,40 +16,26 @@ struct WhatsNewSheet: View {
         // выпуска 2 по-узбекски заняли экран почти до кнопки (снимок 14.6),
         // и любой следующий выпуск подлиннее уже обрезался бы. Кнопка — под
         // прокруткой, всегда на виду.
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                Text("Что нового")
-                    .font(.rounded(24, .bold))
-                    .foregroundStyle(Theme.textPrimary)
-                    .accessibilityAddTraits(.isHeader)
-                    .padding(.top, 28)
-                ForEach(WhatsNew.items) { item in
-                    VStack(alignment: .leading, spacing: 2) {
-                        RowContent(symbol: item.symbol, tint: Theme.accent, title: item.title)
-                        Text(item.text)
-                            .font(.rounded(15))
-                            .foregroundStyle(Theme.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(.leading, RowMetrics.dividerLeading)
-                    }
-                    .accessibilityElement(children: .combine)
+        SheetPage(title: Text("Что нового"), close: .cross) {
+            ForEach(WhatsNew.items) { item in
+                VStack(alignment: .leading, spacing: 4) {
+                    RowContent(symbol: item.symbol, title: item.title)
+                    // Абзац — от левого края: отступ под значок съедал ширину на SE.
+                    Text(item.text)
+                        .font(.rounded(15))
+                        .foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
+                .accessibilityElement(children: .combine)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 16)
-            .padding(.bottom, 12)
         }
-        .scrollBounceBehavior(.basedOnSize)
         .safeAreaInset(edge: .bottom) {
             PrimaryButton(title: "Понятно", systemImage: "checkmark") { dismiss() }
                 .padding(.horizontal, 16)
                 .padding(.top, 12)
                 .padding(.bottom, 24)
-                // Сплошной цвет края градиента, а не сам градиент: радиальный
-                // фон начался бы заново от верха полосы и лёг светлой ступенью.
                 .background(Theme.background)
         }
-        .background(Theme.background)
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
     }

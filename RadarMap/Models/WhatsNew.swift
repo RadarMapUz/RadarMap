@@ -25,7 +25,7 @@ nonisolated enum WhatsNew {
     static let edition = 2
 
     static var items: [Item] {
-        [
+        let all = [
             // Выпуск 2 (2.2.23): только то, что работает без выкладки сервера —
             // перекрытия, метан и семейная ссылка появятся после неё.
             Item(symbol: "car.fill",
@@ -38,6 +38,8 @@ nonisolated enum WhatsNew {
                  title: String(localized: "«На работу» на экране блокировки"),
                  text: String(localized: "Виджет: сколько ехать сейчас и не мешают ли пробки — ещё до выезда.")),
         ]
+        // Стоимость поездок скрыта (AppConfig.tripExpensesShown) — пункт о ней тоже.
+        return AppConfig.tripExpensesShown ? all : all.filter { $0.symbol != "fuelpump.fill" }
     }
 
     /// Показать ли экран: человек уже пользовался приложением (онбординг

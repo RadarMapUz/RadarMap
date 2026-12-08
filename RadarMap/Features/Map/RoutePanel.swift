@@ -15,11 +15,6 @@ struct RoutePanel: View {
     let onTripToggle: () -> Void
     /// Убрать заезд, оставив цель.
     var onRemoveStop: () -> Void = {}
-    /// «Поделиться прибытием» до старта — пока человек ещё стоит и может
-    /// выбрать, кому написать (5.13).
-    var onShareArrival: (() -> Void)?
-    /// «По пути» (19.3): заправки, гостиницы, кафе впереди — лист со списком.
-    var onShowAlongRoute: (() -> Void)?
     /// «Перед дальней дорогой» (12.4): маршрут длиннее 100 км — карта по
     /// пути, камеры и посты по порядку, где заправиться.
     var onShowLongTrip: (() -> Void)?
@@ -29,107 +24,67 @@ struct RoutePanel: View {
     var onSelectVariant: ((Int) -> Void)?
 
     var body: some View {
-        let route = env.route
-        VStack(spacing: 10) {
-            // Выбор варианта — только пока стоим и есть из чего выбирать.
-            if route.variants.count > 1, !env.location.isTripActive {
-                variantChips
-                if let selected = route.selected, let why = Self.reason(selected, among: route.variants) {
-                    Text(why)
-                        .font(.dense(12, .medium))
-                        .foregroundStyle(Theme.textSecondary)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 12).padding(.vertical, 6)
-                        // Сплошная, как карточки: стекло над картой пропускало
-                        // подписи улиц сквозь строку (27.D).
-                        .mapSurface(Capsule())
-                        .contentTransition(.opacity)
-                }
-            } else if !env.location.isTripActive, let line = Self.builtLine(route.selected) {
-                // Один вариант (без выбора, 3.1): откуда он — одной строкой.
-                Text(line)
-                    .font(.dense(12, .medium))
-                    .foregroundStyle(Theme.textSecondary)
-                    .lineLimit(1)
-                    .padding(.horizontal, 12).padding(.vertical, 6)
-                    .mapSurface(Capsule())
-            }
-
-            // Маршрут по своему графу трасс (12б.10): без запретов поворотов и
-            // без подсказок манёвров — так и сказать. Связь вернётся — его
-            // молча заменит серверный.
-            if route.selected?.isOffline == true {
-                Label("Маршрут без сети, приблизительно", systemImage: "wifi.slash")
-                    .font(.dense(12, .semibold))
-                    .foregroundStyle(Theme.warning)
-                    .padding(.horizontal, 12).padding(.vertical, 6)
-                    .mapSurface(Capsule())
-            }
-
-            summaryCard
-        }
-        .motionAnimation(Motion.standard, value: route.selectedID)
-        .motionAnimation(Motion.standard, value: env.location.isTripActive)
-        .motionAnimation(Motion.standard, value: route.departureLine)
+        summaryCard
+            .motionAnimation(Motion.standard, value: env.route.selectedID)
+            .motionAnimation(Motion.standard, value: env.location.isTripActive)
+            .motionAnimation(Motion.standard, value: env.route.departureLine)
     }
 
-    // MARK: - Сводка и «Поехали»
+    // MARK: - Карточка выбора (каркасы 4, 4б)
 
-    /// Время — герой (этап 31, выбор владельца 26.10; как у Яндекса): первое,
-    /// что ищут глазами, — «сколько ехать». Ниже путь, флаг и время прибытия,
-    /// пробки словами; «Поехали», камеры числом и «…» — одной строкой.
-    /// Сплошная панель, а не стекло: днём стекло было белёсым, а бледные
-    /// круги «поделиться» и «по пути» читались выключенными. Док главного
-    /// экрана на это время уходит (MapScreen.bottomPanels).
+    /// Цель первой строкой («туда ли построил» проверяют первым), варианты
+    /// плитками — время, км и камеры только в них; ниже причина ярлыка и
+    /// прибытие одной строкой; «Через» и «Выезд в» — строки с «Убрать»;
+    /// одна жёлтая «Поехали». Всё в одной сплошной карточке: капсулы третьим
+    /// слоем над ней пропускали подписи улиц и спорили за взгляд.
     private var summaryCard: some View {
         let route = env.route
         let shape = RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous)
-        return VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 8) {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(route.destinationName)
-                        .font(.dense(12, .medium))
-                        .foregroundStyle(Theme.textSecondary)
-                        .lineLimit(1)
-                    Text(verbatim: route.etaText)
-                        .font(.denseNumeral(30, .heavy))
-                        .foregroundStyle(route.trafficNote == nil ? Theme.textPrimary
-                                         : Self.trafficTint(route.trafficTintDelay))
-                        .lineLimit(1)
-                        .contentTransition(.numericText())
-                    // Подпись пробок не влезла в строку (SE, «обычно +12 мин в
-                    // это время») — своей строкой ниже, а не многоточием.
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 6) {
-                            pathAndArrival
-                            if let note = route.trafficNote {
-                                Text(verbatim: "·").foregroundStyle(Theme.textTertiary)
-                                trafficNoteText(note)
-                            }
-                        }
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack(spacing: 6) { pathAndArrival }
-                            if let note = route.trafficNote { trafficNoteText(note) }
-                        }
-                    }
-                    .font(.dense(12, .medium).monospacedDigit())
-                    .foregroundStyle(Theme.textSecondary)
+        let choosing = route.variants.count > 1 && !env.location.isTripActive
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .center, spacing: 8) {
+                Text(route.destinationName)
+                    .font(.dense(19, .semibold))
+                    .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                    // Заезд по пути — видно, что цель та же, а линия идёт
-                    // через остановку.
-                    if let stop = route.stop {
-                        stopRow(stop.name)
-                            .padding(.top, 4)
-                    }
-                    if let line = route.departureLine {
-                        departureRow(line)
-                            .padding(.top, 4)
-                    }
-                }
                 Spacer(minLength: 0)
                 CloseButton(label: "Сбросить маршрут") { route.clear() }
+            }
+            .padding(.trailing, -8)
+            if choosing {
+                variantChips
+                if let selected = route.selected {
+                    Text(verbatim: Self.choiceLine(selected, among: route.variants, arrival: route.arrivalText))
+                        .font(.dense(12, .medium))
+                        .foregroundStyle(Theme.textSecondary)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .contentTransition(.opacity)
+                }
+            } else {
+                singleSummary
+            }
+            // Маршрут по своему графу трасс (12б.10): без запретов поворотов и
+            // без подсказок манёвров — так и сказать (4б). Связь вернётся —
+            // его молча заменит серверный.
+            if route.selected?.isOffline == true {
+                offlineNote
+            }
+            if let stop = route.stop {
+                optionRow(symbol: "mappin.circle.fill",
+                          title: String(format: String(localized: "Через: %@"), stop.name),
+                          removeLabel: "Убрать заезд", action: onRemoveStop)
+                    .disabled(env.route.isBuilding)
+            }
+            if !env.location.isTripActive {
+                if let line = route.departureLine {
+                    optionRow(symbol: "clock", title: line, removeLabel: "Убрать время выезда") {
+                        env.route.planDeparture(inMinutes: nil)
+                    }
+                    .transition(.opacity)
+                } else if !route.variants.isEmpty {
+                    departureMenu
+                }
             }
             if let onShowLongTrip, let selected = route.selected, RouteCorridor.isLong(selected.distance) {
                 longTripRow(onShowLongTrip)
@@ -139,24 +94,125 @@ struct RoutePanel: View {
                 PrimaryButton(title: "Поехали", systemImage: "play.fill", action: onTripToggle)
                     .typeDensity(.dense)
                 camerasPlate
-                moreMenu
             }
         }
         .padding(14)
         .mapSurface(shape)
     }
 
-    /// «8,2 км · 🏁 15:56» — путь и прибытие (тем же временем, что крупная цифра).
-    @ViewBuilder private var pathAndArrival: some View {
-        Text(verbatim: env.route.distanceText)
-        Text(verbatim: "·").foregroundStyle(Theme.textTertiary)
-        Image(systemName: "flag.checkered").font(.dense(12, .semibold))
-            .accessibilityHidden(true)
-        Text(verbatim: env.route.arrivalText)
+    /// Один вариант (без выбора или без сети): время один раз крупно, под
+    /// ним путь, камеры и прибытие; пробки — словами, без красного.
+    private var singleSummary: some View {
+        let route = env.route
+        return VStack(alignment: .leading, spacing: 2) {
+            Text(verbatim: route.etaText)
+                .font(.denseNumeral(30, .heavy))
+                .foregroundStyle(Theme.textPrimary)
+                .lineLimit(1)
+                .contentTransition(.numericText())
+            Text(verbatim: [route.distanceText,
+                            Self.camerasText(route.ourCameraCount),
+                            String(format: String(localized: "прибытие %@"), route.arrivalText)]
+                .joined(separator: " · "))
+                .font(.dense(15, .medium).monospacedDigit())
+                .foregroundStyle(Theme.textSecondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+            if let note = route.trafficNote, route.selected?.isOffline != true {
+                Text(verbatim: note)
+                    .font(.dense(15, .medium))
+                    .foregroundStyle(Self.trafficTint(route.trafficTintDelay))
+                    .lineLimit(1)
+            }
+            // Один вариант (без выбора, 3.1): откуда он — одной строкой.
+            if !env.location.isTripActive, let line = Self.builtLine(route.selected) {
+                Text(line)
+                    .font(.dense(12, .medium))
+                    .foregroundStyle(Theme.textSecondary)
+                    .lineLimit(2)
+            }
+        }
     }
 
-    private func trafficNoteText(_ note: String) -> some View {
-        Text(verbatim: note).foregroundStyle(Self.trafficTint(env.route.trafficTintDelay))
+    /// «Маршрут без сети, приблизительно» — янтарём, с пояснением одной фразой.
+    private var offlineNote: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "wifi.slash")
+                .font(.dense(15, .semibold))
+                .foregroundStyle(Theme.warning)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Маршрут без сети, приблизительно")
+                    .font(.dense(15, .semibold))
+                    .foregroundStyle(Theme.warning)
+                Text("Без запретов поворотов и подсказок манёвров. Появится связь — заменю точным")
+                    .font(.dense(12))
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    /// Строка «Через: Заправка» / «Выезд в 18:00 · в пути 42 мин» с «Убрать» 44.
+    private func optionRow(symbol: String, title: String, removeLabel: LocalizedStringKey,
+                           action: @escaping () -> Void) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: symbol)
+                .font(.dense(15, .semibold))
+                .foregroundStyle(Theme.textSecondary)
+                .accessibilityHidden(true)
+            Text(verbatim: title)
+                .font(.dense(15, .medium).monospacedDigit())
+                .foregroundStyle(Theme.textPrimary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            Spacer(minLength: 4)
+            PillButton(title: String(localized: "Убрать"), style: .quiet, touch: .cancel, action: action)
+                .accessibilityLabel(Text(removeLabel))
+        }
+    }
+
+    /// Время выезда не задано — строка «Выехать позже ›»: решение про этот
+    /// маршрут, поэтому в его карточке, а не в общем «…».
+    private var departureMenu: some View {
+        Menu {
+            ForEach(AppConfig.departureOffsetsMinutes, id: \.self) { minutes in
+                Button(DepartureTime.offsetTitle(minutes)) {
+                    env.route.planDeparture(inMinutes: minutes)
+                }
+            }
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "clock")
+                    .font(.dense(15, .semibold))
+                    .foregroundStyle(Theme.textSecondary)
+                    .accessibilityHidden(true)
+                Text("Выехать позже")
+                    .font(.dense(15, .semibold))
+                    .foregroundStyle(Theme.accent)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.dense(12, .bold))
+                    .foregroundStyle(Theme.textTertiary)
+                    .accessibilityHidden(true)
+            }
+            .frame(minHeight: Theme.controlSize)
+            .contentShape(Rectangle())
+        }
+    }
+
+    /// «3 камеры» — числом со словом (плюральная форма каталога).
+    static func camerasText(_ count: Int) -> String {
+        String(localized: "\(count) камер")
+    }
+
+    /// Причина ярлыка и прибытие одной строкой под плитками.
+    static func choiceLine(_ variant: RouteService.Variant, among all: [RouteService.Variant],
+                           arrival: String) -> String {
+        let tail = String(format: String(localized: "прибытие %@"), arrival)
+        guard let why = reason(variant, among: all) else { return tail }
+        return why + " · " + tail
     }
 
     /// Строка «Перед дальней дорогой» — видна сразу, а не в «…»: на трассе без
@@ -166,11 +222,11 @@ struct RoutePanel: View {
             HStack(spacing: 10) {
                 Image(systemName: "road.lanes")
                     .font(.dense(15, .semibold))
-                    .foregroundStyle(Theme.accent)
+                    .foregroundStyle(Theme.textSecondary)
                     .accessibilityHidden(true)
                 Text("Перед дальней дорогой")
                     .font(.dense(15, .semibold))
-                    .foregroundStyle(Theme.textPrimary)
+                    .foregroundStyle(Theme.accent)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                 Spacer(minLength: 0)
@@ -179,101 +235,32 @@ struct RoutePanel: View {
                     .foregroundStyle(Theme.textTertiary)
                     .accessibilityHidden(true)
             }
-            .padding(.horizontal, 12)
             .frame(minHeight: Theme.controlSize)
-            .background(Theme.background, in: RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
+            .contentShape(Rectangle())
         }
-        .buttonStyle(PressableStyle())
+        .buttonStyle(PressableStyle(.row))
         .accessibilityHint(Text("Карта по пути, камеры и посты, где заправиться"))
     }
 
-    private func stopRow(_ name: String) -> some View {
-        HStack(spacing: 6) {
-            Label(String(format: String(localized: "через %@"), name),
-                  systemImage: "mappin.circle.fill")
-                .font(.dense(12, .semibold))
-                .foregroundStyle(Theme.accent)
-                .lineLimit(1)
-            CloseButton(label: "Убрать заезд", action: onRemoveStop)
-                .disabled(env.route.isBuilding)
-        }
-    }
-
-    /// «Если выехать в 18:00 — 42 мин» (М5): справка, вариант она не меняет.
-    private func departureRow(_ line: String) -> some View {
-        HStack(spacing: 6) {
-            Label(line, systemImage: "clock")
-                .font(.dense(12, .medium).monospacedDigit())
-                .foregroundStyle(Theme.textSecondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-            CloseButton(label: "Убрать время выезда") { env.route.planDeparture(inMinutes: nil) }
-        }
-        .transition(.opacity)
-    }
-
     /// Камеры на маршруте — числом под значком, высотой с «Поехали». Нет
-    /// камер — зелёный значок и 0, как раньше.
+    /// камер — значок и 0.
     private var camerasPlate: some View {
         let route = env.route
         return Button(action: onShowCameras) {
             VStack(spacing: 0) {
-                SymbolIcon(Icon.cameras, size: 13, weight: .bold)
-                    .foregroundStyle(route.ourCameraCount == 0 ? Theme.success : Theme.Types.camera)
+                SymbolIcon(Icon.cameras, size: 15, weight: .bold)
+                    .foregroundStyle(route.ourCameraCount == 0 ? Theme.textSecondary : Theme.Types.camera)
                 Text(verbatim: "\(route.ourCameraCount)")
                     .font(.dense(15, .heavy).monospacedDigit())
                     .foregroundStyle(Theme.textPrimary)
             }
             .frame(width: 56, height: 54)
-            .background(Theme.background, in: RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
+            .background(Theme.quietFill, in: RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
         }
         .buttonStyle(PressableStyle())
         .disabled(route.camerasOnRoute.isEmpty)
         .accessibilityLabel(Text("Камеры на маршруте"))
         .accessibilityValue(Text("\(route.ourCameraCount) камер"))
-    }
-
-    /// «По пути» и «Поделиться прибытием» — пунктами: значками в ряд они
-    /// выглядели выключенными и сжимали камеры в две строки.
-    @ViewBuilder private var moreMenu: some View {
-        let canShare = onShareArrival != nil && env.etaShare.isAvailable && !env.etaShare.isSharing
-        let canPlan = !env.route.variants.isEmpty && !env.location.isTripActive
-        if onShowAlongRoute != nil || canShare || canPlan {
-            Menu {
-                if canPlan {
-                    Menu {
-                        ForEach(AppConfig.departureOffsetsMinutes, id: \.self) { minutes in
-                            Button(DepartureTime.offsetTitle(minutes)) {
-                                env.route.planDeparture(inMinutes: minutes)
-                            }
-                        }
-                        if env.route.departurePlan != nil {
-                            Button("Сейчас") { env.route.planDeparture(inMinutes: nil) }
-                        }
-                    } label: {
-                        Label("Выехать позже", systemImage: "clock")
-                    }
-                }
-                if let onShowAlongRoute {
-                    Button(action: onShowAlongRoute) {
-                        Label("По пути", systemImage: AlongRouteText.symbol(env.settings.vehicleEnergy))
-                    }
-                }
-                if canShare, let onShareArrival {
-                    Button(action: onShareArrival) {
-                        Label("Поделиться прибытием", systemImage: "square.and.arrow.up")
-                    }
-                }
-            } label: {
-                Image(systemName: "ellipsis")
-                    .font(.dense(19, .semibold))
-                    .foregroundStyle(Theme.textPrimary)
-                    .frame(width: 48, height: 54)
-                    .background(Theme.background, in: RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
-            }
-            .accessibilityLabel(Text("Ещё"))
-        }
     }
 
     // MARK: - Варианты маршрута
@@ -300,7 +287,6 @@ struct RoutePanel: View {
     /// на карте — по ней карточку и линию связывает глаз.
     private func variantChip(_ variant: RouteService.Variant, labeled: Bool, traffic: Bool) -> some View {
         let isSelected = variant.id == env.route.selectedID
-        let delay = variant.trafficTintDelay ?? 0
         let line = Self.trafficLine(variant)
         return Button {
             if let onSelectVariant {
@@ -319,18 +305,14 @@ struct RoutePanel: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.75)
                 }
+                // Время — цифрой интерфейса: пробки сказаны словами ниже,
+                // красный в приложении — только камеры и штрафы.
                 Text(variant.etaText)
                     .font(.denseNumeral(19, .heavy))
-                    .foregroundStyle(isSelected ? Theme.onAccentFill
-                                     : delay >= AppConfig.routeTrafficNoticeSeconds
-                                        ? Self.trafficTint(delay) : Theme.textPrimary)
+                    .foregroundStyle(isSelected ? Theme.onAccentFill : Theme.textPrimary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
-                HStack(spacing: 4) {
-                    Text(variant.distanceText)
-                    SymbolIcon(Icon.cameras, size: 10)
-                    Text("\(variant.ourCameraCount)")
-                }
+                Text(verbatim: "\(variant.distanceText) · \(Self.camerasText(variant.ourCameraCount))")
                 .font(.dense(12, .semibold))
                 .foregroundStyle(isSelected ? Theme.onAccentFillSecondary : Theme.textSecondary)
                 .lineLimit(1)
@@ -386,13 +368,13 @@ struct RoutePanel: View {
         return "+" + Formatting.unbreakable(Formatting.duration(delay))
     }
 
-    /// Цвет пробки на маршруте: заметная задержка — янтарь, большая — красный,
-    /// без пробок — зелёный, данных нет — нейтральный (зелёный утверждал бы
-    /// «свободно»). Пороги — общие с машиной (RoutePreview.trafficTone).
+    /// Цвет пробки на маршруте: задержка — янтарь (и большая тоже: красный
+    /// в приложении — только камеры и штрафы), без пробок — зелёный, данных
+    /// нет — нейтральный (зелёный утверждал бы «свободно»). Пороги — общие с
+    /// машиной (RoutePreview.trafficTone).
     static func trafficTint(_ delay: TimeInterval?) -> Color {
         switch RoutePreview.trafficTone(delay: delay) {
-        case .heavy:    return Theme.danger
-        case .slow:     return Theme.warning
+        case .heavy, .slow: return Theme.warning
         case .free:     return Theme.success
         case .unknown:  return Theme.textSecondary
         }
@@ -505,7 +487,11 @@ struct RoutePanel: View {
 
 }
 
-/// Баннер ближайшего манёвра (turn-by-turn) — крупно, читается боковым зрением.
+/// Карточка ближайшего манёвра (каркасы 3, 3б): стрелка 38 в плашке 56 и
+/// «300 м» 38 — главное число навигации; ниже улица и «затем ↰» одной
+/// строкой; ряд полос — внутри карточки. Ряд на прямом проезде (`notice`)
+/// показывается этим же рядом: отдельной плашки под карточкой больше нет —
+/// верх в навигации доходил до 330 pt из 667 на SE.
 struct ManeuverBanner: View {
     let step: RouteStep
     let distance: CLLocationDistance
@@ -513,124 +499,66 @@ struct ManeuverBanner: View {
     var speedKmh: Double = 0
     /// Второй манёвр сразу за этим (ManeuverThen, 29.G); nil — далеко или нет.
     var then: RouteStep? = nil
+    /// Ограничение полос на перекрёстке, который проезжаем прямо, и до него.
+    var notice: (lanes: [LaneHint], distance: CLLocationDistance)? = nil
     /// Манёвр, для которого ряд полос уже показан: дальше он не прячется.
     /// Порог зависит от скорости, и на 68–72 км/ч между 600 и 1000 м ряд
     /// мигал бы — появился, исчез, появился.
     @State private var lanesShownFor: CLLocationDistance?
     /// Карточка манёвра — синяя заливка с белым текстом (вариант А, 10.10):
     /// главный предмет экрана в поездке, и он должен отделяться от белых
-    /// панелей и от карты одним взглядом, как у Amap. Раньше это была ещё
-    /// одна белая карточка среди белых карточек.
+    /// панелей и от карты одним взглядом, как у Amap.
     private let fill = Theme.accentFill
     private let ink = Theme.onAccentFill
 
+    /// Фраза над рядом — только при 5+ полосах: меньше считается взглядом.
+    nonisolated static func showsLanePhrase(laneCount: Int) -> Bool { laneCount >= 5 }
+
     var body: some View {
         VStack(spacing: 0) {
-        HStack(spacing: 12) {
-            Image(systemName: step.icon)
-                .font(.dense(24, .bold))
-                .foregroundStyle(ink)
-                .frame(width: 52, height: 52)
-                .background(ink.opacity(0.18), in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
-            VStack(alignment: .leading, spacing: 1) {
-                // Моноширинные цифры — как у приборки и CarPlay: дистанция
-                // тает каждый тик, и без них баннер дрожал шириной.
-                Text(Formatting.distance(distance))
-                    .font(.denseNumeral(30, .bold).monospacedDigit())
+            HStack(spacing: 12) {
+                Image(systemName: step.icon)
+                    .font(.dense(38, .bold))
                     .foregroundStyle(ink)
-                    .liveNumber()
-                Text(step.text)
-                    .font(.dense(15, .semibold))
-                    .foregroundStyle(Theme.onAccentFillSecondary)
-                    .lineLimit(2)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(14)
-        if let edge = step.laneEdge, showsLaneRow {
-            Rectangle().fill(ink.opacity(0.22)).frame(height: 1)
-            // Полос от OSRM нет — край словами и значком «к кромке»: ряд
-            // стрелок по догадке рисовать нельзя, а «перестройтесь в левый
-            // ряд» — правило ПДД для многополосного подъезда (20.3).
-            HStack(spacing: 10) {
-                Image(systemName: LaneAdvice.symbol(edge))
-                    .font(.dense(19, .heavy))
-                    .foregroundStyle(fill)
-                    .frame(width: 44, height: 34)
-                    .background(ink, in: RoundedRectangle(cornerRadius: Theme.cornerTiny, style: .continuous))
-                Text(LaneAdvice.spoken(edge))
-                    .font(.dense(15, .bold))
-                    .foregroundStyle(ink)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.85)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .accessibilityElement(children: .combine)
-        }
-        if !step.lanes.isEmpty, step.lanes.count <= 8,
-           step.lanes.contains(where: \.isValid), showsLaneRow {
-            Rectangle().fill(ink.opacity(0.22)).frame(height: 1)
-            // Как у Amap: ряд полос — сама дорога, полосы разделены
-            // разметкой, нужные — залиты белым, и над рядом словами,
-            // в какой ряд встать: считать стрелки на ходу — лишний взгляд.
-            VStack(spacing: 6) {
-                if let advice = LaneAdvice.phrase(step.lanes) {
-                    Text(advice)
-                        .font(.dense(15, .bold))
+                    .frame(width: 56, height: 56)
+                    .background(ink.opacity(0.18), in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 0) {
+                    // Моноширинные цифры — как у CarPlay: дистанция тает
+                    // каждый тик, и без них карточка дрожала шириной.
+                    Text(Formatting.distance(distance))
+                        .font(.denseNumeral(38, .bold).monospacedDigit())
                         .foregroundStyle(ink)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                HStack(spacing: 0) {
-                    ForEach(Array(step.lanes.enumerated()), id: \.offset) { index, lane in
-                        if index > 0 {
-                            // Высота разделителя — своя, а не «сколько дадут»:
-                            // прямоугольник без высоты растягивал весь ряд на
-                            // высоту экрана (снимок 21.10 — пол-экрана синей
-                            // панели под карточкой манёвра).
-                            Rectangle()
-                                .fill(ink.opacity(0.3))
-                                .frame(width: 1.5, height: 28)
+                        .lineLimit(1)
+                        .liveNumber()
+                    HStack(spacing: 8) {
+                        Text(step.text)
+                            .font(.dense(19, .semibold))
+                            .foregroundStyle(ink)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                        if let then, distance <= AppConfig.maneuverThenShowMeters {
+                            Spacer(minLength: 4)
+                            // «Затем ↰» — как у Яндекса: второй поворот близко,
+                            // и ряд под него выбирают ещё до первого.
+                            HStack(spacing: 4) {
+                                Text("затем")
+                                    .font(.dense(15, .semibold))
+                                    .foregroundStyle(Theme.onAccentFillSecondary)
+                                Image(systemName: then.icon)
+                                    .font(.dense(19, .heavy))
+                                    .foregroundStyle(ink)
+                            }
+                            .fixedSize()
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel(Text(String(format: String(localized: "Затем: %@"), then.text)))
                         }
-                        Image(systemName: lane.primaryArrow(for: step.kind).symbolName)
-                            .font(.dense(24, lane.isValid ? .heavy : .regular))
-                            .foregroundStyle(lane.isValid ? fill : ink.opacity(0.45))
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 8)
-                            .background(lane.isValid ? ink : .clear,
-                                        in: RoundedRectangle(cornerRadius: Theme.cornerTiny, style: .continuous))
-                            .padding(.horizontal, 3)
-                            .accessibilityLabel(Text("Полоса \(index + 1)"))
-                            .accessibilityValue(lane.isValid ? Text("Подходит для манёвра") : Text("Не подходит для манёвра"))
                     }
                 }
-                .padding(4)
-                .background(ink.opacity(0.12),
-                            in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .accessibilityElement(children: .contain)
-        }
-        if let then, distance <= AppConfig.maneuverThenShowMeters {
-            Rectangle().fill(ink.opacity(0.22)).frame(height: 1)
-            // «Затем ↰» — как у Яндекса: второй поворот близко, и ряд под
-            // него выбирают ещё до первого.
-            HStack(spacing: 8) {
-                Text("Затем")
-                    .font(.dense(15, .semibold))
-                    .foregroundStyle(Theme.onAccentFillSecondary)
-                Image(systemName: then.icon)
-                    .font(.dense(19, .heavy))
-                    .foregroundStyle(ink)
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(String(format: String(localized: "Затем: %@"), then.text)))
-        }
+            .padding(12)
+            laneSection
         }
         .liftedBackground(fill, in: RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous).stroke(ink.opacity(0.12), lineWidth: 1))
@@ -640,116 +568,92 @@ struct ManeuverBanner: View {
         }
     }
 
-    /// Ряд (стрелки или край) — на подходе, и раз показанный уже не прячется.
-    private var showsLaneRow: Bool {
-        lanesShownFor == step.distanceAlong || distance <= LaneAdvice.showDistance(speedKmh: speedKmh)
-    }
-}
-
-/// Ограничение полос на перекрёстке, который проезжаем прямо: «через 200 м —
-/// из левых рядов» и короткий ряд стрелок. Меньше баннера манёвра: это не
-/// команда, а предупреждение не оказаться в ряду «только направо».
-struct LaneNoticeBanner: View {
-    let lanes: [LaneHint]
-    let distance: CLLocationDistance
-
-    var body: some View {
-        HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 1) {
-                Text(Formatting.distance(distance))
-                    .font(.dense(15, .semibold).monospacedDigit())
-                    .foregroundStyle(Theme.textPrimary)
-                    .liveNumber()
-                Text(LaneAdvice.phrase(lanes) ?? String(localized: "Ряд для проезда прямо"))
-                    .font(.dense(12, .semibold))
-                    .foregroundStyle(Theme.accent)
+    /// Ряд под карточкой манёвра: стрелки полос, край словами или ряд
+    /// прямого проезда — не больше одного.
+    @ViewBuilder private var laneSection: some View {
+        if showsLaneRow, !step.lanes.isEmpty, step.lanes.count <= 8, step.lanes.contains(where: \.isValid) {
+            laneRow(step.lanes, kind: step.kind,
+                    phrase: Self.showsLanePhrase(laneCount: step.lanes.count) ? LaneAdvice.phrase(step.lanes) : nil)
+        } else if showsLaneRow, let edge = step.laneEdge {
+            // Полос от OSRM нет — край словами и значком «к кромке»: ряд
+            // стрелок по догадке рисовать нельзя, а «перестройтесь в левый
+            // ряд» — правило ПДД для многополосного подъезда (20.3).
+            HStack(spacing: 10) {
+                Image(systemName: LaneAdvice.symbol(edge))
+                    .font(.dense(19, .heavy))
+                    .foregroundStyle(fill)
+                    .frame(width: 44, height: 32)
+                    .background(ink, in: RoundedRectangle(cornerRadius: Theme.cornerTiny, style: .continuous))
+                Text(LaneAdvice.spoken(edge))
+                    .font(.dense(15, .bold))
+                    .foregroundStyle(ink)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
+                Spacer(minLength: 0)
             }
-            Spacer(minLength: 0)
-            HStack(spacing: 2) {
+            .padding(.horizontal, 12)
+            .padding(.bottom, 10)
+            .accessibilityElement(children: .combine)
+        } else if let notice, !notice.lanes.isEmpty, notice.lanes.count <= 8 {
+            // Прямой проезд с ограничением полос: тем же рядом, с расстоянием.
+            laneRow(notice.lanes, kind: .straight,
+                    phrase: LaneAdvice.phrase(notice.lanes) ?? String(localized: "Ряд для проезда прямо"),
+                    distance: notice.distance)
+        }
+    }
+
+    /// Как у Amap: ряд полос — сама дорога, полосы разделены разметкой,
+    /// нужные — залиты белым. Высота ряда 32 (3б: карточка с полосами 150 pt).
+    private func laneRow(_ lanes: [LaneHint], kind: ManeuverKind?, phrase: String?,
+                         distance: CLLocationDistance? = nil) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if phrase != nil || distance != nil {
+                HStack(spacing: 6) {
+                    if let distance {
+                        Text(Formatting.distance(distance))
+                            .font(.dense(15, .bold).monospacedDigit())
+                            .liveNumber()
+                    }
+                    if let phrase {
+                        Text(phrase)
+                            .font(.dense(15, .semibold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
+                }
+                .foregroundStyle(ink)
+            }
+            HStack(spacing: 0) {
                 ForEach(Array(lanes.enumerated()), id: \.offset) { index, lane in
-                    Image(systemName: lane.primaryArrow(for: .straight).symbolName)
-                        .font(.dense(15, lane.isValid ? .heavy : .regular))
-                        .foregroundStyle(lane.isValid ? Theme.onAccentFill : Theme.textTertiary)
-                        .frame(width: 26, height: 28)
-                        .background(lane.isValid ? Theme.accentFill : .clear,
+                    if index > 0 {
+                        // Высота разделителя — своя: прямоугольник без высоты
+                        // растягивал весь ряд на высоту экрана (снимок 21.10).
+                        Rectangle()
+                            .fill(ink.opacity(0.3))
+                            .frame(width: 1.5, height: 24)
+                    }
+                    Image(systemName: lane.primaryArrow(for: kind).symbolName)
+                        .font(.dense(19, lane.isValid ? .heavy : .regular))
+                        .foregroundStyle(lane.isValid ? fill : ink.opacity(0.45))
+                        .frame(maxWidth: .infinity, minHeight: 32)
+                        .background(lane.isValid ? ink : .clear,
                                     in: RoundedRectangle(cornerRadius: Theme.cornerTiny, style: .continuous))
+                        .padding(.horizontal, 2)
                         .accessibilityLabel(Text("Полоса \(index + 1)"))
                         .accessibilityValue(lane.isValid ? Text("Подходит для манёвра") : Text("Не подходит для манёвра"))
                 }
             }
+            .padding(2)
+            .background(ink.opacity(0.12),
+                        in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .mapSurface(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
-        .transition(.move(edge: .top).combined(with: .opacity))
+        .padding(.horizontal, 12)
+        .padding(.bottom, 10)
+        .accessibilityElement(children: .contain)
     }
-}
 
-/// Список камер вдоль маршрута — по порядку следования.
-struct RouteCamerasSheet: View {
-    @Environment(AppEnvironment.self) private var env
-    @Environment(\.dismiss) private var dismiss
-    let onSelect: (Camera) -> Void
-    /// «Все рядом» — ближайшие камеры вокруг. С маршрутом плитка меню ведёт
-    /// сюда, и без этой кнопки камер вокруг было не увидеть (аудит 07.12).
-    var onNearby: (() -> Void)? = nil
-
-    var body: some View {
-        NavigationStack {
-            List(Array(env.route.camerasOnRoute.enumerated()), id: \.element.id) { index, item in
-                Button {
-                    onSelect(item.camera)
-                    dismiss()
-                } label: {
-                    HStack(spacing: 12) {
-                        Text("\(index + 1)")
-                            .font(.dense(12, .medium))
-                            .foregroundStyle(Theme.textSecondary)
-                            .frame(width: 24)
-                        CameraIcon(kind: item.camera.kind, side: 34)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(item.camera.displayTitle)
-                                .font(.dense(15, .semibold))
-                                .foregroundStyle(Theme.textPrimary)
-                                .lineLimit(1)
-                            Text("\(Formatting.distance(item.distanceAlong)) от старта")
-                                .font(.dense(12))
-                                .foregroundStyle(Theme.textSecondary)
-                        }
-                        Spacer(minLength: 0)
-                    }
-                }
-                .listRowBackground(Theme.surface)
-                .listRowSeparatorTint(Theme.stroke)
-            }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
-            .background(Theme.background)
-            .overlay {
-                if env.route.camerasOnRoute.isEmpty {
-                    EmptyState(symbol: Icon.noCameras, title: String(localized: "На маршруте камер нет"),
-                               message: String(localized: "Камеры вокруг — по кнопке «Все рядом»."),
-                               card: false)
-                        .padding(16)
-                }
-            }
-            .navigationTitle("Камеры на маршруте")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                if let onNearby {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Все рядом") {
-                            dismiss()
-                            onNearby()
-                        }
-                    }
-                }
-                ToolbarItem(placement: .confirmationAction) { Button("Готово") { dismiss() } }
-            }
-        }
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
+    /// Ряд (стрелки или край) — на подходе, и раз показанный уже не прячется.
+    private var showsLaneRow: Bool {
+        lanesShownFor == step.distanceAlong || distance <= LaneAdvice.showDistance(speedKmh: speedKmh)
     }
 }

@@ -16,81 +16,62 @@ struct AddCameraBar: View {
 
     @State private var kind: AddPointKind = .speedCamera
     @State private var name = ""
-    /// Поле названия свёрнуто в «+ Название»: оно нужно редко, а место над
-    /// панелью — это карта с прицелом.
-    @State private var naming = false
-    @FocusState private var nameFocused: Bool
 
     var body: some View {
         let tripodState = tripod()
-        GlassCard(cornerRadius: Theme.cornerLarge) {
-            VStack(alignment: .leading, spacing: 10) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(kind == .tripod ? String(localized: "Где стоит тренога?")
-                                         : String(localized: "Где стоит камера?"))
-                        .font(.dense(19, .semibold))
-                        .foregroundStyle(Theme.textPrimary)
-                    Text("Подвиньте карту, чтобы прицел встал на неё")
-                        .font(.dense(12))
-                        .foregroundStyle(Theme.textSecondary)
-                }
-                .accessibilityElement(children: .combine)
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(kind == .tripod ? String(localized: "Где стоит тренога?")
+                                     : String(localized: "Где стоит камера?"))
+                    .font(.dense(19, .semibold))
+                    .foregroundStyle(Theme.textPrimary)
+                Text("Подвиньте карту, чтобы прицел встал на неё")
+                    .font(.dense(12))
+                    .foregroundStyle(Theme.textSecondary)
+            }
+            .accessibilityElement(children: .combine)
 
-                HStack(spacing: 8) {
-                    ForEach(AddPointKind.allCases) { option in
-                        tile(option, tripod: tripodState)
-                    }
-                }
-
-                HStack(spacing: 8) {
-                    Text(Self.consequence(kind, tripod: tripodState))
-                        .font(.dense(12))
-                        .foregroundStyle(Theme.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    if kind.isOwnCamera && !naming {
-                        Button {
-                            withMotion { naming = true }
-                            nameFocused = true
-                        } label: {
-                            Label("Название", systemImage: "plus")
-                                .font(.dense(12, .semibold))
-                                .foregroundStyle(Theme.accent)
-                                .tapTarget()
-                        }
-                        .accessibilityLabel(Text("Добавить название"))
-                    }
-                }
-
-                if kind.isOwnCamera && naming {
-                    TextField("Название (необязательно)", text: $name)
-                        .focused($nameFocused)
-                        .textFieldStyle(.plain)
-                        .padding(.horizontal, 12)
-                        .frame(minHeight: Theme.controlSize)
-                        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
-                        .foregroundStyle(Theme.textPrimary)
-                }
-
-                HStack(spacing: 12) {
-                    SecondaryButton(title: "Отмена", touch: .cancel, action: onCancel)
-                    // Отклик — по итогу сохранения или отметки (MapScreen.addPoint).
-                    PrimaryButton(title: kind == .tripod ? LocalizedStringKey("Радар!")
-                                                         : LocalizedStringKey("Сохранить камеру"),
-                                  systemImage: kind == .tripod ? Icon.reportRadar : "checkmark",
-                                  tint: Theme.accentFill,
-                                  touch: .ownFeedback) {
-                        onAdd(kind, kind.isOwnCamera ? name : "")
-                    }
-                    .disabled(kind == .tripod && !tripodState.isAvailable)
+            VStack(spacing: 6) {
+                ForEach(AddPointKind.allCases) { option in
+                    tile(option, tripod: tripodState)
                 }
             }
-            .padding(14)
-            .typeDensity(.dense)
+
+            Text(Self.consequence(kind, tripod: tripodState))
+                .font(.dense(12))
+                .foregroundStyle(Theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            if kind.isOwnCamera {
+                TextField("Название (необязательно)", text: $name)
+                    .font(.dense(15))
+                    .textFieldStyle(.plain)
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: Theme.controlSize)
+                    .background(Theme.background, in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
+                    .foregroundStyle(Theme.textPrimary)
+            }
+
+            HStack(spacing: 12) {
+                QuietButton(title: "Отмена", touch: .cancel, action: onCancel)
+                    .frame(maxWidth: 140)
+                // Отклик — по итогу сохранения или отметки (MapScreen.addPoint).
+                PrimaryButton(title: kind == .tripod ? LocalizedStringKey("Радар!")
+                                                     : LocalizedStringKey("Сохранить"),
+                              systemImage: kind == .tripod ? Icon.reportRadar : "checkmark",
+                              touch: .ownFeedback) {
+                    onAdd(kind, kind.isOwnCamera ? name : "")
+                }
+                .disabled(kind == .tripod && !tripodState.isAvailable)
+            }
         }
+        .padding(14)
+        .typeDensity(.dense)
+        .mapSurface(RoundedRectangle(cornerRadius: Theme.cornerLarge, style: .continuous))
     }
 
-    /// Плитка ряда: значок и короткое имя; что будет — строкой под рядом.
+    /// Строка 44: значок и полное имя. Выбранная залита `accentFill`.
     /// Тренога выбирается и там, где её сейчас не поставить: прицел можно
     /// довести до места, а кнопка честно ждёт.
     private func tile(_ option: AddPointKind, tripod: TripodAvailability) -> some View {
@@ -100,24 +81,23 @@ struct AddCameraBar: View {
         return Button {
             withMotion { kind = option }
         } label: {
-            VStack(spacing: 4) {
+            HStack(spacing: 10) {
                 // Пунктирный кант — так свежая отметка водителей и встанет на карте.
                 CameraIcon(kind: option.cameraType, side: 26, dashedRim: option == .tripod)
                     .opacity(open ? 1 : 0.55)
-                Text(Self.shortTitle(option))
-                    .font(.dense(12, .semibold))
-                    .foregroundStyle(Theme.textPrimary)
+                Text(Self.title(option))
+                    .font(.dense(15, .semibold))
+                    .foregroundStyle(selected ? Theme.onAccentFill : Theme.textPrimary)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+                    .minimumScaleFactor(0.8)
+                Spacer(minLength: 0)
             }
-            .padding(.horizontal, 6)
-            .padding(.vertical, 8)
+            .padding(.horizontal, 12)
             .frame(maxWidth: .infinity, minHeight: Theme.controlSize)
-            .background(Theme.surface, in: shape)
-            .overlay(shape.strokeBorder(selected ? Theme.accent : Theme.stroke, lineWidth: selected ? 2 : 1))
+            .background(selected ? Theme.accentFill : Theme.background, in: shape)
             .contentShape(shape)
         }
-        .buttonStyle(PressableStyle())
+        .buttonStyle(PressableStyle(.choice))
         .accessibilityLabel(Text(Self.title(option)))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
@@ -126,14 +106,6 @@ struct AddCameraBar: View {
         switch option {
         case .speedCamera:  return String(localized: "Камера скорости")
         case .signalCamera: return String(localized: "Камера на светофоре")
-        case .tripod:       return ReportWords.title(.tripod)
-        }
-    }
-
-    private static func shortTitle(_ option: AddPointKind) -> String {
-        switch option {
-        case .speedCamera:  return String(localized: "Скорость")
-        case .signalCamera: return String(localized: "Светофор")
         case .tripod:       return ReportWords.title(.tripod)
         }
     }

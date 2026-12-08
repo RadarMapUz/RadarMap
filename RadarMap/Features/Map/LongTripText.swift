@@ -50,6 +50,42 @@ enum LongTripText {
         }
     }
 
+    /// «3 заправки с метаном», «1 зарядка»: заправки своего топлива в сводке.
+    static func fuelTally(_ kind: Venue.Kind, count: Int) -> String {
+        "\(count)\u{00A0}" + fuelLabel(kind, count)
+    }
+
+    /// Форма по `PluralRu`; в узбекском все три — одно слово.
+    static func fuelLabel(_ kind: Venue.Kind, _ count: Int) -> String {
+        let form = PluralRu.form(count)
+        switch kind {
+        case .cng:
+            switch form {
+            case .one:  return String(localized: "заправка с метаном")
+            case .few:  return String(localized: "заправки с метаном")
+            case .many: return String(localized: "заправок с метаном")
+            }
+        case .lpg:
+            switch form {
+            case .one:  return String(localized: "заправка с пропаном")
+            case .few:  return String(localized: "заправки с пропаном")
+            case .many: return String(localized: "заправок с пропаном")
+            }
+        case .charging:
+            switch form {
+            case .one:  return String(localized: "зарядка")
+            case .few:  return String(localized: "зарядки")
+            case .many: return String(localized: "зарядок")
+            }
+        default:
+            switch form {
+            case .one:  return String(localized: "заправка")
+            case .few:  return String(localized: "заправки")
+            case .many: return String(localized: "заправок")
+            }
+        }
+    }
+
     // MARK: - Камеры и посты
 
     /// «Пост ДПС», «Пост ДПС · ещё 2 камеры».

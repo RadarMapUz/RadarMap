@@ -43,7 +43,7 @@ struct GlassCard<Content: View>: View {
             // заливки, поэтому цвет тени поделён на неё — на глаз как было.
             .background {
                 shape.fill(Theme.background.opacity(veil))
-                    .shadow(color: .black.opacity(min(0.25 / veil, 0.8)), radius: 14, y: 6)
+                    .shadow(color: Theme.shadowInk.opacity(min(0.25 / veil, 0.8)), radius: 14, y: 6)
             }
             .backport.glassEffect(.regular, in: .rect(cornerRadius: cornerRadius))
             // Световая кромка сверху — единый премиальный язык стекла в приложении.
@@ -210,7 +210,7 @@ extension View {
             // Тень у круга, а не у глифа поверх него (см. statCard).
             .background {
                 Circle().fill(Theme.surface)
-                    .shadow(color: .black.opacity(0.18), radius: 8, y: 3)
+                    .shadow(color: Theme.shadowInk.opacity(0.18), radius: 8, y: 3)
             }
             .overlay(Circle().strokeBorder(Theme.edgeControl, lineWidth: 1))
     }
@@ -231,7 +231,7 @@ extension View {
     /// КАЖДЫЙ вложенный элемент, и цифры, меняющиеся на каждом тике GPS,
     /// получали своё размытие заново.
     func liftPanel() -> some View {
-        shadow(color: .black.opacity(0.3), radius: 14, y: 6)
+        shadow(color: Theme.shadowInk.opacity(0.3), radius: 14, y: 6)
     }
 
     /// Заливка панели с тенью у ФОРМЫ — та же тень, что у `liftPanel`, но
@@ -249,7 +249,7 @@ extension View {
 
     /// Ближняя тень акцентной кнопки — та, что даёт объём под пальцем.
     func liftAccent() -> some View {
-        shadow(color: .black.opacity(0.25), radius: 4, y: 2)
+        shadow(color: Theme.shadowInk.opacity(0.25), radius: 4, y: 2)
     }
 
     /// Панель состояния: блок, покрашенный целиком, а не подпись внутри него.
@@ -330,40 +330,6 @@ struct SecondaryButton: View {
     }
 }
 
-/// Красное свечение по краям экрана: превышение у камеры. Видно периферийным
-/// зрением — на телефон смотреть не нужно. Один слой с пульсом, тапы пропускает.
-struct OverspeedVignette: View {
-    /// Пульс уместен у камеры (короткие секунды). На приборке свечение
-    /// статично: вечная анимация на экране экономии — GPU-композитинг
-    /// часами, ровно то, против чего этот экран построен.
-    var pulses = true
-
-    @State private var pulse = false
-
-    var body: some View {
-        // Размытая рамка растеризуется ОДИН раз (drawingGroup), а пульсирует
-        // только непрозрачность готовой картинки. Прежде пульс менял цвет
-        // обводки ПОД blur(24) — и размытие во весь экран пересчитывалось
-        // каждый кадр анимации, пока длится превышение
-        // (docs/perf_audit_2026-10-07.md). Картинка та же: 0.25…0.55.
-        RoundedRectangle(cornerRadius: 44, style: .continuous)  // lint:allow виньетка во весь экран, радиус под скругление экрана
-            .strokeBorder(Theme.danger, lineWidth: 22)
-            .blur(radius: 24)
-            .drawingGroup()
-            .opacity(pulses ? (pulse ? 0.55 : 0.25) : 0.4)
-            .ignoresSafeArea()
-            .allowsHitTesting(false)
-            .onAppear {
-                guard pulses else { return }
-                withMotion(.easeInOut(duration: 0.7).repeatForever(autoreverses: true)) {
-                    pulse = true
-                }
-            }
-            .transition(.opacity)
-            .accessibilityHidden(true)   // VoiceOver уже читает алерт приближения
-    }
-}
-
 /// Каскадное появление секций экрана: прозрачность + сдвиг, задержка по индексу.
 /// Одноразовая анимация — после появления GPU не нагружает.
 struct EntranceModifier: ViewModifier {
@@ -414,7 +380,7 @@ struct RatingRing: View {
                 // и на белой карточке читался размытым краем кольца.
             VStack(spacing: 0) {
                 Text("\(rating)")
-                    .font(.numeral(compact ? 20 : 30, .heavy).monospacedDigit())
+                    .font(.numeral(compact ? 19 : 30, .heavy).monospacedDigit())
                     .foregroundStyle(Theme.textPrimary)
                 // «из 100», а не «рейтинг» (аудит «Итогов» 05.11): число
                 // без шкалы читалось наравне с километрами рядом.

@@ -81,6 +81,11 @@ struct ArrivalCardView: View {
             UINotificationFeedbackGenerator().notificationOccurred(.success)
         }
         .onDisappear { disarmTask?.cancel() }
+        // Поехали дальше (искать парковку) — карточка сворачивается сама:
+        // иначе до конца поездки не было бы ни «Стоп», ни «Радар!», ни колонки.
+        .onChange(of: collapses, initial: true) { _, collapse in
+            if collapse { onDismiss() }
+        }
         .task(id: env.location.isTripActive) {
             // Пока поездка идёт, карточка не гаснет: убирает её «Свернуть» или
             // конец поездки. Без поездки — сама, водителю не до кнопок.
@@ -88,6 +93,16 @@ struct ArrivalCardView: View {
             await Task.pause(seconds: 12)
             onDismiss()
         }
+    }
+
+    private var collapses: Bool {
+        let location = env.location
+        let meters: Double? = {
+            guard let target = arrival.destination, let here = location.currentCoordinate else { return nil }
+            return GeoMath.fastDistance(here.latitude, here.longitude, target.lat, target.lon)
+        }()
+        return TripScreenLayout.collapsesArrival(isTripActive: location.isTripActive,
+                                                 speedKmh: location.speedKmh, metersFromTarget: meters)
     }
 
     private func tapEnd() {

@@ -25,14 +25,24 @@ struct QuickTogglesBar: View {
             // Голос — одна шкала «молча → умно → обо всех». Переключают её
             // именно в дороге («хватит болтать»), поэтому место ей здесь.
             VStack(alignment: .leading, spacing: 6) {
-                Picker("Голос", selection: $settings.voiceMode) {
-                    ForEach(VoiceMode.allCases) { mode in
-                        Text(mode.title).tag(mode)
+                // Узбекские названия на SE в сегмент не влезают — тогда
+                // столбиком из трёх строк 44, а не обрезанные слова.
+                ViewThatFits(in: .horizontal) {
+                    Picker("Голос", selection: $settings.voiceMode) {
+                        ForEach(VoiceMode.allCases) { mode in
+                            Text(mode.title).tag(mode)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .controlSize(.large)
+                    .fixedSize()
+                    .frame(minHeight: Theme.controlSize)
+                    VStack(spacing: 6) {
+                        ForEach(VoiceMode.allCases) { mode in
+                            voiceRow(mode, selected: settings.voiceMode == mode) { settings.voiceMode = mode }
+                        }
                     }
                 }
-                .pickerStyle(.segmented)
-                .controlSize(.large)
-                .frame(minHeight: Theme.controlSize)
                 // Описание выбранного — всегда: без него «Умно» читают как
                 // «молчит о треноге», а оно о внезапных точках как раз говорит.
                 Text(settings.voiceMode.detail)
@@ -104,6 +114,21 @@ struct QuickTogglesBar: View {
         let sound: Bool
         let haptics: Bool
         let voice: VoiceMode
+    }
+
+    /// Режим голоса строкой — когда сегмент не влез: выбор залит, как у ChoiceChip.
+    private func voiceRow(_ mode: VoiceMode, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(verbatim: mode.title)
+                .font(.dense(15, .semibold))
+                .foregroundStyle(selected ? Theme.onAccentFill : Theme.textPrimary)
+                .frame(maxWidth: .infinity, minHeight: Theme.controlSize)
+                .background(selected ? AnyShapeStyle(Theme.accentFill) : AnyShapeStyle(Theme.quietFill),
+                            in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(PressableStyle(.choice))
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private func toggleRow(_ title: LocalizedStringKey, _ icon: String,

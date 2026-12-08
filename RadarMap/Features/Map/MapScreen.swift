@@ -518,7 +518,7 @@ struct MapScreen: View {
 
 }
 
-// Изоляторы пер-тиковых чтений (OverspeedVignetteGate, ApproachOverlayGate,
+// Изоляторы пер-тиковых чтений (ApproachOverlayGate,
 // ManeuverBannerGate, DrivingHintChip, LocationFollowDriver) живут в
 // MapTickGates.swift: они ЕДИНСТВЕННЫЕ читают то, что меняется каждый GPS-тик.
 // Новое такое чтение добавляется туда, а не в body MapScreen.

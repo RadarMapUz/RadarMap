@@ -23,9 +23,11 @@ struct SpeedHUDView: View {
     /// ходу, рядом знак лимита 46. До этого их было три: 26/34 в HUD сверху,
     /// 24 в круге внизу и 23 у камеры — один факт тремя приборами.
     ///
-    /// Превышение — только красная цифра (это штраф): пульс знака и
-    /// виньетка по краям убраны, три красных сигнала одного факта читались
-    /// тревогой сильнее камеры.
+    /// Превышение — красная заливка прибора с белой цифрой (это штраф): не
+    /// только цветом цифры — красная цифра против графитовой днём и при
+    /// протанопии ночью почти не отличается, а заливка меняет светлоту всей
+    /// панели (PaletteTests). Пульс знака и виньетка по краям убраны: три
+    /// красных сигнала одного факта читались тревогой сильнее камеры.
     var body: some View {
         let location = env.location
         let stale = location.isSignalStale
@@ -38,11 +40,11 @@ struct SpeedHUDView: View {
                         .font(.denseNumeral(46, .bold))
                         .monospacedDigit()
                         .lineLimit(1)
-                        .foregroundStyle(over ? Theme.danger : Theme.textPrimary)
+                        .foregroundStyle(over ? Theme.onAccentFill : Theme.textPrimary)
                         .liveNumber()
                     Text("км/ч")
                         .font(.dense(15, .semibold))
-                        .foregroundStyle(Theme.textSecondary)
+                        .foregroundStyle(over ? Theme.onAccentFill : Theme.textSecondary)
                         .lineLimit(1)
                 }
                 // Состояние — словом под скоростью, а не молнией 12 pt без слова.
@@ -61,7 +63,8 @@ struct SpeedHUDView: View {
             }
             .fixedSize()
             // Знак лимита дороги, по которой едем (данные OSM с нашего сервера).
-            if env.settings.speedLimitsEnabled, let limit = env.speedLimits.currentLimit {
+            // Без фиксов знака нет: лимит прошлой дороги рядом с «—» — догадка.
+            if !stale, env.settings.speedLimitsEnabled, let limit = env.speedLimits.currentLimit {
                 SpeedLimitSign(limit: limit, diameter: 46,
                                isAssumed: env.speedLimits.isCurrentLimitAssumed)
                     .transition(.scale.combined(with: .opacity))
@@ -71,7 +74,10 @@ struct SpeedHUDView: View {
         .padding(.trailing, 8)
         .frame(minHeight: 62)
         // Сплошная, не стекло: под прибором едет карта (см. SolidPanel).
-        .mapSurface(RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
+        .liftedBackground(over ? AnyShapeStyle(Theme.dangerFill) : AnyShapeStyle(Theme.surface),
+                          in: RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous)
+            .strokeBorder(Theme.edgePanel, lineWidth: 1))
         .fixedSize()
         .motionAnimation(Motion.standard, value: env.speedLimits.currentLimit)
         // VoiceOver: прибор — одна связная фраза, а не россыпь цифр.

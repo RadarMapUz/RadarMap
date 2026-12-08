@@ -168,6 +168,18 @@ final class PaletteTests: XCTestCase {
         }
     }
 
+    /// Превышение на приборе скорости — красная заливка панели с белой
+    /// цифрой: отличается от обычной панели светлотой (≥ 3:1), а не только
+    /// оттенком, — признак читается и при протанопии.
+    func testOverspeedInstrumentDiffersByLightness() {
+        inBothThemes { theme in
+            XCTAssertGreaterThanOrEqual(contrast(Theme.dangerFill, Theme.surface), 3,
+                                        "заливка превышения против панели \(theme)")
+            XCTAssertGreaterThanOrEqual(contrast(Theme.onAccentFill, Theme.dangerFill), 4.5,
+                                        "белая цифра на заливке превышения \(theme)")
+        }
+    }
+
     /// Маршрут — не «в норме». Он был зелёным, и «твой путь» красился тем же
     /// цветом, что «в лимите»; теперь синий, и это держит тест.
     func testRouteIsNotTheSuccessColour() {

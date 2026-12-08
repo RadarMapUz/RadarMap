@@ -58,7 +58,8 @@ extension MapScreen {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .allowsHitTesting(false)
                 if let open {
-                    popoverCard(open.card, at: open.rect)
+                    popoverCard(open.card, at: open.rect,
+                                topEdge: anchors[.quickToggles].map { proxy[$0].maxY } ?? 0)
                 }
             }
             .background {
@@ -92,7 +93,7 @@ extension MapScreen {
     /// собственной, и появление «из кнопки» (масштаб от угла) считается от
     /// угла меню, а не от угла экрана.
     @ViewBuilder
-    private func popoverCard(_ card: MapPopover, at rect: CGRect) -> some View {
+    private func popoverCard(_ card: MapPopover, at rect: CGRect, topEdge: CGFloat) -> some View {
         let gap = AppConfig.mapPopoverGap
         switch card {
         case .quickToggles:
@@ -107,7 +108,10 @@ extension MapScreen {
         case .tripMenu:
             // Над нижними панелями, во всю их ширину: палец уже внизу, и
             // плитки встают там же, где «Отметить» и панель поездки.
+            // Не выше зазора до верхней стопки: девять строк на SE над
+            // панелью маршрута уходили под статус-бар — дальше прокрутка.
             TripMenuHost(searchOnScreen: mode.showsActionBar && !map.corridorCardShown && !env.route.isActive,
+                         maxHeight: max(Theme.controlSize * 3, rect.minY - gap - (topEdge + gap)),
                          onPick: performMenu, onClose: { send(.dismissed(.tripMenu)) })
                 .frame(width: rect.width)
                 .alignmentGuide(.leading) { _ in -rect.minX }
@@ -129,6 +133,8 @@ extension MapScreen {
         case .layers:
             send(.sheetOpened)
             showLayers = true
+        case .startTrip:
+            if !env.location.isTripActive { toggleTrip() }
         case .search:        map.showSearch = true
         case .myPlaces:      showMyPlaces = true
         case .alongRoute:    showAlongRoute = true

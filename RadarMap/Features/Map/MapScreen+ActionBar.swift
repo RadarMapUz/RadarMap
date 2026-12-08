@@ -28,7 +28,8 @@ extension MapScreen {
                  onStats: { map.showStats = true },
                  onRoute: { coordinate, name in buildRoute(to: coordinate, name: name) },
                  onMyPlaces: { showMyPlaces = true },
-                 onStartTrip: tripStartsByItself ? nil : { toggleTrip() })
+                 // Не под карточкой «Поездка сохранена»: только что приехали.
+                 onStartTrip: tripStartsByItself || tripEndRecord != nil ? nil : { toggleTrip() })
     }
 
     // MARK: - Действия

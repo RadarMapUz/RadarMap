@@ -19,8 +19,8 @@
 import SwiftUI
 
 /// Камера впереди — компактным чипом под карточкой манёвра: только на подходе
-/// (`AppConfig.tripCameraChipMeters`) или пока камера говорит. Дальше камера
-/// живёт капсулой в нижней панели. Правило — в `TripScreenLayout`.
+/// (`AppConfig.tripCameraChipMeters`) или пока камера говорит. Весь список —
+/// «Камеры на маршруте» в «…». Правило — в `TripScreenLayout`.
 struct TripCameraChip: View {
     @Environment(AppEnvironment.self) private var env
     var isAlertPanelShown = false

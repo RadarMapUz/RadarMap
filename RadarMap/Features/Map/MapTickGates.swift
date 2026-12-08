@@ -89,6 +89,9 @@ struct ManeuverBannerGate: View {
                     ManeuverBanner(step: step, distance: env.route.nextStepDistance,
                                    speedKmh: env.location.speedKmh, then: env.route.thenStep,
                                    notice: env.route.laneNotice.map { ($0.lanes, env.route.laneNoticeDistance) })
+                } else if let notice = env.route.laneNotice, !notice.lanes.isEmpty, notice.lanes.count <= 8 {
+                    // Манёвра впереди нет, а ряд на прямом проезде есть.
+                    LaneNoticeCard(lanes: notice.lanes, distance: env.route.laneNoticeDistance)
                 }
             }
         }

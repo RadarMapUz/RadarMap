@@ -15,6 +15,8 @@ import SwiftUI
 
 struct TripMenuPanel: View {
     let tiles: [TripMenuSlots.Tile]
+    /// Не выше зазора до верхней стопки; не влезли строки — прокрутка.
+    var maxHeight: CGFloat = .infinity
     /// Свой вид топлива для «… рядом» без маршрута (АЗС, Метан, Зарядка).
     var stopKind: Venue.Kind = .fuel
     /// Символ «По пути» по виду машины (заправка или зарядка).
@@ -33,22 +35,31 @@ struct TripMenuPanel: View {
                 .padding(.trailing, 6)
             // Строки 44 с подписью 15, а не сетка плиток (каркас 13): десять
             // равных плиток с подписью 12 за три секунды на светофоре не прочесть.
-            VStack(spacing: 0) {
-                ForEach(Array(shownTiles.enumerated()), id: \.offset) { index, tile in
-                    if index > 0 {
-                        Divider().overlay(Theme.stroke)
-                            .padding(.leading, RowMetrics.dividerLeading)
-                    }
-                    row(tile)
-                }
+            ViewThatFits(in: .vertical) {
+                rows
+                ScrollView { rows }
+                    .scrollBounceBehavior(.basedOnSize)
             }
         }
+        .frame(maxHeight: maxHeight)
         .padding(.top, 4)
         .padding(.bottom, 6)
         // Сплошная, как все панели над живой картой: стекло пересчитывало бы
         // размытие каждый кадр.
         .mapSurface(shape)
         .mapPopoverCard(activity: ActivityKey(tiles: tiles.count, choosing: shareChoice != nil), onClose: onClose)
+    }
+
+    private var rows: some View {
+        VStack(spacing: 0) {
+            ForEach(Array(shownTiles.enumerated()), id: \.offset) { index, tile in
+                if index > 0 {
+                    Divider().overlay(Theme.stroke)
+                        .padding(.leading, RowMetrics.dividerLeading)
+                }
+                row(tile)
+            }
+        }
     }
 
     private struct ActivityKey: Equatable {
@@ -111,6 +122,7 @@ struct TripMenuPanel: View {
         // за языком окружения.
         switch action {
         case .layers:        return (Icon.layers, Text("Слои"))
+        case .startTrip:     return ("play.fill", Text("Начать поездку"))
         case .search:        return ("magnifyingglass", Text("Поиск"))
         case .myPlaces:      return (Icon.myPlaces, Text("Мои места"))
         case .alongRoute:    return (alongSymbol, Text("По пути"))
@@ -135,6 +147,7 @@ struct TripMenuHost: View {
     @Environment(AppEnvironment.self) private var env
     /// Док с полем поиска сейчас на экране (простой без маршрута).
     var searchOnScreen = false
+    var maxHeight: CGFloat = .infinity
     let onPick: (TripMenuSlots.Action) -> Void
     let onClose: () -> Void
 
@@ -143,7 +156,7 @@ struct TripMenuHost: View {
 
     var body: some View {
         let speed = env.location.speedKmh
-        return TripMenuPanel(tiles: tiles,
+        return TripMenuPanel(tiles: tiles, maxHeight: maxHeight,
                       stopKind: env.settings.vehicleEnergy.stops.first ?? .fuel,
                       alongSymbol: AlongRouteText.symbol(env.settings.vehicleEnergy),
                       onPick: onPick, onClose: onClose)
@@ -167,7 +180,8 @@ struct TripMenuHost: View {
                                                          pausedThisTrip: env.family.pausedThisTrip,
                                                          headingHome: env.family.isHeadingHome, now: Date()),
             parked: parked ?? TripScreenLayout.tripMenuShowsParkedItems(speedKmh: location.speedKmh),
-            searchOnScreen: searchOnScreen))
+            searchOnScreen: searchOnScreen,
+            canStartTrip: !location.isTripActive))
     }
 }
 

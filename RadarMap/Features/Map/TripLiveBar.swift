@@ -131,8 +131,10 @@ struct TripLiveBar: View {
                     .liveNumber()
                 if let started = env.trip.startedAt {
                     TimelineView(.periodic(from: started, by: 60)) { context in
-                        Text(String(format: String(localized: "в пути %@"),
-                                    Formatting.duration(max(0, context.date.timeIntervalSince(started)))))
+                        let elapsed = max(0, context.date.timeIntervalSince(started))
+                        // Первую минуту — словами: «в пути 0 сек» читается сбоем.
+                        Text(elapsed < 60 ? String(localized: "в пути меньше минуты")
+                                          : String(format: String(localized: "в пути %@"), Formatting.duration(elapsed)))
                             .font(.dense(15, .medium).monospacedDigit())
                             .foregroundStyle(Theme.textSecondary)
                     }

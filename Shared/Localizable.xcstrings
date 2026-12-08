@@ -52524,6 +52524,22 @@
           }
         }
       }
+    },
+    "в пути меньше минуты": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "в пути меньше минуты"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "yoʻlda bir daqiqadan kam"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

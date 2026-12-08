@@ -268,9 +268,20 @@ nonisolated enum AppConfig {
     static let mapColumnSlotHeight: CGFloat = 56
     static let mapColumnSpacing: CGFloat = 12
     /// Обязательных кнопок в колонке — в покое и в поездке одни и те же
-    /// («Слои», «…», «к себе», звук): они не прячутся никогда, и карточкам
-    /// внизу нельзя загонять их под себя.
-    static let mapColumnFixedButtons = 4
+    /// («…», «к себе», звук; «Слои» с 08.12 — строка «…»): они не прячутся
+    /// никогда, и карточкам внизу нельзя загонять их под себя. В навигации
+    /// к ним добавляется «Весь маршрут» — см. `mapColumnFixedButtons(navigating:)`.
+    static let mapColumnFixedButtons = 3
+
+    /// «Приехали» в поездке сворачивается сама, когда поехали дальше (искать
+    /// парковку): быстрее этого, км/ч, или дальше этого от цели, м. Иначе
+    /// карточка до конца поездки прятала «Стоп», «Радар!» и колонку.
+    static let arrivalCardCollapseKmh: Double = 20
+    static let arrivalCardCollapseMeters: Double = 300
+
+    static func mapColumnFixedButtons(navigating: Bool) -> Int {
+        mapColumnFixedButtons + (navigating ? 1 : 0)
+    }
     /// Меню на карте («Карта», «Оповещения») закрывается само через столько
     /// секунд без касаний внутри. Открытое, оно перехватывает касания всей
     /// карты (касание мимо только закрывает его — MapPopover), а водитель,

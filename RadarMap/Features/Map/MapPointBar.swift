@@ -101,6 +101,9 @@ struct MapPointBar: View {
 
     /// Адрес — из своего индекса, как у булавки выбора места; расстояние — раз, не по фиксам.
     private func resolve() async {
+        // Новая точка — прежний адрес и расстояние не её.
+        address = nil
+        meters = nil
         guard let coordinate else { return }
         if let here = env.location.currentCoordinate {
             meters = GeoMath.fastDistance(here.latitude, here.longitude,

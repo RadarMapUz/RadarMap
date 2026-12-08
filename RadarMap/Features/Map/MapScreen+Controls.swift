@@ -39,7 +39,7 @@ extension MapScreen {
     /// где её только что видела.
     @ViewBuilder var tripControls: some View {
         let extras = TripScreenLayout.columnExtras(
-            slots: columnSlots, fixed: AppConfig.mapColumnFixedButtons,
+            slots: columnSlots, fixed: AppConfig.mapColumnFixedButtons(navigating: mode == .navigating),
             candidates: (map.isRotated ? [(.compass, 1)] : []) + trafficScoreCandidate)
         tripMenu
         if mode == .navigating { routeOverviewButton }

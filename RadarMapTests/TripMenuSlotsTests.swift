@@ -106,4 +106,17 @@ final class TripMenuSlotsTests: XCTestCase {
         XCTAssertTrue(Slots.parked(speedKmh: 19, wasParked: true, enter: 15, leave: 20))
         XCTAssertFalse(Slots.parked(speedKmh: 21, wasParked: true, enter: 15, leave: 20))
     }
+
+    /// Запасной старт: строка «Начать поездку» в покое (любой режим старта),
+    /// в поездке её нет; первые шесть строк не сдвигаются.
+    func testStartTripRowOnlyWithoutTrip() {
+        let idle = Slots.tiles(Slots.Situation(parked: true, searchOnScreen: true, canStartTrip: true))
+        XCTAssertEqual(idle.filter { $0.action == .startTrip }.count, 1)
+        XCTAssertEqual(idle[6].action, .startTrip)
+        XCTAssertEqual(Array(idle.prefix(6)), Array(Slots.tiles(Slots.Situation(parked: true, searchOnScreen: true)).prefix(6)))
+        let trip = Slots.tiles(Slots.Situation(hasRoute: true, parked: true, canStartTrip: false))
+        XCTAssertFalse(trip.contains { $0.action == .startTrip })
+        let movingIdle = Slots.tiles(Slots.Situation(canStartTrip: true))
+        XCTAssertFalse(movingIdle.contains { $0.action == .startTrip }, "на ходу — «Похоже, вы едете»")
+    }
 }

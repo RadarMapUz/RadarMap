@@ -210,9 +210,15 @@ struct RoutePanel: View {
     /// Причина ярлыка и прибытие одной строкой под плитками.
     static func choiceLine(_ variant: RouteService.Variant, among all: [RouteService.Variant],
                            arrival: String) -> String {
+        choiceLine(reason: reason(variant, among: all), arrival: arrival)
+    }
+
+    /// «Знакомый · поездок этим путём: 12 · прибытие 19:38»; причины нет —
+    /// только прибытие.
+    nonisolated static func choiceLine(reason: String?, arrival: String) -> String {
         let tail = String(format: String(localized: "прибытие %@"), arrival)
-        guard let why = reason(variant, among: all) else { return tail }
-        return why + " · " + tail
+        guard let reason, !reason.isEmpty else { return tail }
+        return reason + " · " + tail
     }
 
     /// Строка «Перед дальней дорогой» — видна сразу, а не в «…»: на трассе без
@@ -569,11 +575,17 @@ struct ManeuverBanner: View {
     }
 
     /// Ряд под карточкой манёвра: стрелки полос, край словами или ряд
-    /// прямого проезда — не больше одного.
+    /// прямого проезда — не больше одного. Ряд прямого проезда ближе манёвра —
+    /// он первым: ближнее событие важнее.
     @ViewBuilder private var laneSection: some View {
-        if showsLaneRow, !step.lanes.isEmpty, step.lanes.count <= 8, step.lanes.contains(where: \.isValid) {
-            laneRow(step.lanes, kind: step.kind,
-                    phrase: Self.showsLanePhrase(laneCount: step.lanes.count) ? LaneAdvice.phrase(step.lanes) : nil)
+        if let notice, Self.noticeFirst(noticeDistance: notice.distance, maneuverDistance: distance),
+           !notice.lanes.isEmpty, notice.lanes.count <= 8 {
+            LaneRowView(lanes: notice.lanes, kind: .straight,
+                        phrase: LaneAdvice.phrase(notice.lanes) ?? String(localized: "Ряд для проезда прямо"),
+                        distance: notice.distance)
+        } else if showsLaneRow, !step.lanes.isEmpty, step.lanes.count <= 8, step.lanes.contains(where: \.isValid) {
+            LaneRowView(lanes: step.lanes, kind: step.kind,
+                        phrase: Self.showsLanePhrase(laneCount: step.lanes.count) ? LaneAdvice.phrase(step.lanes) : nil)
         } else if showsLaneRow, let edge = step.laneEdge {
             // Полос от OSRM нет — край словами и значком «к кромке»: ряд
             // стрелок по догадке рисовать нельзя, а «перестройтесь в левый
@@ -594,18 +606,32 @@ struct ManeuverBanner: View {
             .padding(.horizontal, 12)
             .padding(.bottom, 10)
             .accessibilityElement(children: .combine)
-        } else if let notice, !notice.lanes.isEmpty, notice.lanes.count <= 8 {
-            // Прямой проезд с ограничением полос: тем же рядом, с расстоянием.
-            laneRow(notice.lanes, kind: .straight,
-                    phrase: LaneAdvice.phrase(notice.lanes) ?? String(localized: "Ряд для проезда прямо"),
-                    distance: notice.distance)
         }
     }
 
-    /// Как у Amap: ряд полос — сама дорога, полосы разделены разметкой,
-    /// нужные — залиты белым. Высота ряда 32 (3б: карточка с полосами 150 pt).
-    private func laneRow(_ lanes: [LaneHint], kind: ManeuverKind?, phrase: String?,
-                         distance: CLLocationDistance? = nil) -> some View {
+    /// Ряд прямого проезда показывается вместо ряда манёвра, пока он ближе.
+    nonisolated static func noticeFirst(noticeDistance: Double, maneuverDistance: Double) -> Bool {
+        noticeDistance < maneuverDistance
+    }
+
+    /// Ряд (стрелки или край) — на подходе, и раз показанный уже не прячется.
+    private var showsLaneRow: Bool {
+        lanesShownFor == step.distanceAlong || distance <= LaneAdvice.showDistance(speedKmh: speedKmh)
+    }
+}
+
+/// Ряд полос (как у Amap): сама дорога, полосы разделены разметкой, нужные —
+/// залиты белым. Высота ряда 32 (3б: карточка с полосами 150 pt). Живёт в
+/// карточке манёвра и сам по себе — ряд прямого проезда без манёвра впереди.
+struct LaneRowView: View {
+    let lanes: [LaneHint]
+    let kind: ManeuverKind?
+    var phrase: String? = nil
+    var distance: CLLocationDistance? = nil
+    private let fill = Theme.accentFill
+    private let ink = Theme.onAccentFill
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if phrase != nil || distance != nil {
                 HStack(spacing: 6) {
@@ -651,9 +677,20 @@ struct ManeuverBanner: View {
         .padding(.bottom, 10)
         .accessibilityElement(children: .contain)
     }
+}
 
-    /// Ряд (стрелки или край) — на подходе, и раз показанный уже не прячется.
-    private var showsLaneRow: Bool {
-        lanesShownFor == step.distanceAlong || distance <= LaneAdvice.showDistance(speedKmh: speedKmh)
+/// Ряд прямого проезда, когда манёвра впереди нет (`nextStep == nil`):
+/// та же синяя карточка, только с рядом.
+struct LaneNoticeCard: View {
+    let lanes: [LaneHint]
+    let distance: CLLocationDistance
+
+    var body: some View {
+        LaneRowView(lanes: lanes, kind: .straight,
+                    phrase: LaneAdvice.phrase(lanes) ?? String(localized: "Ряд для проезда прямо"),
+                    distance: distance)
+            .padding(.top, 10)
+            .liftedBackground(Theme.accentFill, in: RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
+            .transition(.move(edge: .top).combined(with: .opacity))
     }
 }

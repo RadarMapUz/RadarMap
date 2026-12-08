@@ -120,8 +120,7 @@ private struct TileMapStatus: View {
                 .font(.dense(15, .bold))
                 .foregroundStyle(Theme.warning)
                 .padding(8)
-                .background(Theme.background.opacity(0.94), in: Capsule())
-                .overlay(Capsule().stroke(Theme.warning.opacity(0.35), lineWidth: 1))
+                .carPanel(Capsule())
                 .accessibilityLabel(Text(text))
                 .allowsHitTesting(false)
         } else {
@@ -154,9 +153,12 @@ private struct CarPlayDashboardGauge: View {
 
     var body: some View {
         HStack(spacing: 10) {
+            // Цвет превышения — то же правило, что у круга скорости экрана машины
+            // (OverspeedThreshold.showsOverspeed): без показанного знака цифра
+            // не краснеет (аудит C15).
             Text("\(Int(env.location.speedKmh.rounded()))")
                 .font(.denseNumeral(24, .heavy).monospacedDigit())
-                .foregroundStyle(env.speedLimits.isOverspeeding ? Theme.danger : Theme.textPrimary)
+                .foregroundStyle(isOver ? Theme.danger : Theme.textPrimary)
                 .liveNumber()
             if env.settings.speedLimitsEnabled, let limit = env.speedLimits.currentLimit {
                 SpeedLimitSign(limit: limit, diameter: 32, isAssumed: env.speedLimits.isCurrentLimitAssumed)
@@ -193,9 +195,14 @@ private struct CarPlayDashboardGauge: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
-        .background(Theme.background.opacity(0.9), in: Capsule())
-        .overlay(Capsule().stroke(Theme.stroke, lineWidth: 1))
+        .carPanel(Capsule())
         .allowsHitTesting(false)
+    }
+
+    private var isOver: Bool {
+        OverspeedThreshold.showsOverspeed(
+            limitShown: env.settings.speedLimitsEnabled ? env.speedLimits.currentLimit : nil,
+            isOverspeeding: env.speedLimits.isOverspeeding)
     }
 
     @ViewBuilder private var cameraCell: some View {
@@ -235,7 +242,7 @@ private struct CarPlayTileCamerasAhead: View {
     var body: some View {
         let count = RouteCamerasAhead.count(env.route.camerasOnRoute, progress: env.route.progressAlong)
         if count > 0 {
-            Label { Text(verbatim: "\(count)") } icon: { SymbolIcon(Icon.cameras, size: 14, weight: .bold) }
+            Label { Text(verbatim: "\(count)") } icon: { SymbolIcon(Icon.cameras, size: 15, weight: .bold) }
                 .font(.dense(15, .bold).monospacedDigit())
                 .foregroundStyle(Theme.Types.camera)
                 .labelStyle(.titleAndIcon)

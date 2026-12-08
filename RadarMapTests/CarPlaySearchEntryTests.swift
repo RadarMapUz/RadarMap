@@ -24,7 +24,7 @@ final class CarPlaySearchEntryTests: XCTestCase {
     }
 
     private func contains(_ bar: E.BarLayout, destinations route: Bool) -> Bool {
-        (bar.leading + bar.trailing).contains(.destinations(routeActive: route, inPanel: false))
+        (bar.leading + bar.trailing).contains(.destinations)
     }
 
     // MARK: - Лупа в любом состоянии
@@ -46,19 +46,19 @@ final class CarPlaySearchEntryTests: XCTestCase {
     func testParkedWithoutTripHasTheFullBar() {
         let bar = E.bar(.init(tripActive: false, routeActive: false, panning: false, previewing: false))
         XCTAssertEqual(bar.leading, [.trip(active: false), .sound])
-        XCTAssertEqual(bar.trailing, [.destinations(routeActive: false, inPanel: false)])
+        XCTAssertEqual(bar.trailing, [.destinations])
     }
 
     func testTripWithoutRouteKeepsSearch() {
         let bar = E.bar(.init(tripActive: true, routeActive: false, panning: false, previewing: false))
         XCTAssertEqual(bar.leading, [.trip(active: true), .sound])
-        XCTAssertEqual(bar.trailing, [.destinations(routeActive: false, inPanel: false)])
+        XCTAssertEqual(bar.trailing, [.destinations])
     }
 
     func testGuidingKeepsSearchAndStop() {
         let bar = E.bar(.init(tripActive: true, routeActive: true, panning: false, previewing: false))
         XCTAssertEqual(bar.leading, [.trip(active: true), .sound])
-        XCTAssertEqual(bar.trailing, [.destinations(routeActive: true, inPanel: false)])
+        XCTAssertEqual(bar.trailing, [.destinations])
     }
 
     func testEveryBarButtonStandsOnce() {
@@ -75,7 +75,7 @@ final class CarPlaySearchEntryTests: XCTestCase {
     func testPanningKeepsDoneAndSearch() {
         let bar = E.bar(.init(tripActive: true, routeActive: false, panning: true, previewing: false))
         XCTAssertEqual(bar.trailing, [.panDone], "выход из осмотра — обязательно в баре")
-        XCTAssertEqual(bar.leading, [.destinations(routeActive: false, inPanel: false)])
+        XCTAssertEqual(bar.leading, [.destinations])
     }
 
     func testOpeningFromPanningClosesItFirst() {
@@ -95,7 +95,7 @@ final class CarPlaySearchEntryTests: XCTestCase {
     func testPreviewKeepsCancelAndSearch() {
         let bar = E.bar(.init(tripActive: false, routeActive: true, panning: false, previewing: true))
         XCTAssertEqual(bar.leading, [.cancelPreview])
-        XCTAssertEqual(bar.trailing, [.destinations(routeActive: true, inPanel: false)])
+        XCTAssertEqual(bar.trailing, [.destinations])
     }
 
     // MARK: - Кэш отправленного бара
@@ -118,47 +118,61 @@ final class CarPlaySearchEntryTests: XCTestCase {
 
     // MARK: - Сетка «Куда»
 
-    func testSearchTileIsFirstInEveryCase() {
+    func testHomeAndWorkKeepTheirPlacesInEveryCase() {
+        // Касание «по памяти»: Дом — первая плитка, Работа — вторая, с маршрутом
+        // и без, сколько бы ни было недавних (каркас C6).
         for route in [false, true] {
-            for stops in 0...2 {
-                for recents in 0...8 {
-                    let tiles = E.grid(routeActive: route, slots: 2, stops: stops, recents: recents, limit: 8)
-                    XCTAssertEqual(tiles.first, .search)
-                    XCTAssertLessThanOrEqual(tiles.count, 8)
-                    XCTAssertEqual(Set(tiles).count, tiles.count)
+            for panel in [false, true] {
+                for stop in [false, true] {
+                    for stops in 0...2 {
+                        for recents in 0...8 {
+                            let tiles = E.grid(routeActive: route, routeMenuInPanel: panel, stopEndsRoute: stop,
+                                               slots: 2, stops: stops, recents: recents, limit: 8)
+                            XCTAssertEqual(Array(tiles.prefix(2)), [.slot(0), .slot(1)])
+                            XCTAssertEqual(tiles[2 + stops], .search, "поиск — сразу за топливом")
+                            XCTAssertLessThanOrEqual(tiles.count, 8)
+                            XCTAssertEqual(Set(tiles).count, tiles.count)
+                        }
+                    }
                 }
             }
         }
     }
 
     func testGuidingGridKeepsHomeWorkAndCancelOnHybrid() {
+        // Плитки маршрута — последними, место у них берут недавние.
         let tiles = E.grid(routeActive: true, slots: 2, stops: 2, recents: 8, limit: 8)
-        XCTAssertEqual(tiles, [.search, .cancelRoute, .overview, .cameras, .slot(0), .slot(1), .stop(0), .stop(1)])
+        XCTAssertEqual(tiles, [.slot(0), .slot(1), .stop(0), .stop(1), .search, .overview, .cameras, .cancelRoute])
+    }
+
+    func testRouteTilesNeverPushOutRecentsBeforeTheyFit() {
+        let tiles = E.grid(routeActive: true, slots: 2, stops: 1, recents: 8, limit: 8)
+        XCTAssertEqual(tiles, [.slot(0), .slot(1), .stop(0), .search, .recent(0), .overview, .cameras, .cancelRoute])
     }
 
     func testRouteMenuInPanelIsNotRepeatedInTheGrid() {
         // Панель «…» уже держит «Завершить маршрут» и камеры впереди —
         // освободившиеся места уходят недавним.
         let tiles = E.grid(routeActive: true, routeMenuInPanel: true, slots: 2, stops: 2, recents: 8, limit: 8)
-        XCTAssertEqual(tiles, [.search, .slot(0), .slot(1), .stop(0), .stop(1), .recent(0), .recent(1), .recent(2)])
+        XCTAssertEqual(tiles, [.slot(0), .slot(1), .stop(0), .stop(1), .search, .recent(0), .recent(1), .recent(2)])
         XCTAssertFalse(tiles.contains(.overview), "«Весь маршрут» — в панели «…»")
         XCTAssertFalse(tiles.contains(.cancelRoute))
         XCTAssertFalse(tiles.contains(.cameras))
     }
 
-    func testSearchIsCalledRouteOnlyWhileTheGridHoldsTheRouteMenu() {
-        XCTAssertEqual(E.destinationsTitle(routeActive: true, routeMenuInPanel: false),
-                       String(localized: "Маршрут"))
+    func testTheGridIsAlwaysCalledWhereTo() {
+        XCTAssertEqual(E.destinationsTitle(routeActive: true, routeMenuInPanel: false), String(localized: "Куда"))
         XCTAssertEqual(E.destinationsTitle(routeActive: true, routeMenuInPanel: true), String(localized: "Куда"))
         XCTAssertEqual(E.destinationsTitle(routeActive: false, routeMenuInPanel: false), String(localized: "Куда"))
     }
 
-    func testPanelChangeResendsTheBar() {
-        // Сессия с панелью поднялась — ключ бара другой, подпись лупы переотправится.
+    func testPanelChangeDoesNotResendTheBar() {
+        // Подпись лупы всегда «Куда»: панель «…» на экране бара ничего не меняет,
+        // а лишняя переотправка кнопок теряет касание на головном устройстве.
         let without = E.bar(.init(tripActive: true, routeActive: true, panning: false, previewing: false))
         let with = E.bar(.init(tripActive: true, routeActive: true, panning: false, previewing: false,
                                routeMenuInPanel: true))
-        XCTAssertNotEqual(without, with)
+        XCTAssertEqual(without, with)
     }
 
     func testWithoutPanelTheGridKeepsTheOnlyWayToCancel() {
@@ -172,7 +186,7 @@ final class CarPlaySearchEntryTests: XCTestCase {
         // Идёт поездка — маршрут снимает ■ в баре, обзор и камеры остаются здесь.
         let tiles = E.grid(routeActive: true, routeMenuInPanel: false, stopEndsRoute: true,
                            slots: 2, stops: 0, recents: 0, limit: 8)
-        XCTAssertEqual(tiles, [.search, .overview, .cameras, .slot(0), .slot(1)])
+        XCTAssertEqual(tiles, [.slot(0), .slot(1), .search, .overview, .cameras])
     }
 
     func testPanelFlagWithoutRouteChangesNothing() {
@@ -182,7 +196,7 @@ final class CarPlaySearchEntryTests: XCTestCase {
 
     func testGridWithoutRouteHasRecentsInTheFreePlaces() {
         let tiles = E.grid(routeActive: false, slots: 2, stops: 1, recents: 8, limit: 8)
-        XCTAssertEqual(tiles, [.search, .slot(0), .slot(1), .stop(0), .recent(0), .recent(1), .recent(2), .recent(3)])
+        XCTAssertEqual(tiles, [.slot(0), .slot(1), .stop(0), .search, .recent(0), .recent(1), .recent(2), .recent(3)])
     }
 
     // MARK: - Стоянка и ход

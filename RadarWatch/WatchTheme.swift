@@ -23,16 +23,18 @@ enum WatchTheme {
     static let action = color(WidgetPalette.action)
     static let onAction = color(WidgetPalette.onAction)
     static let signRed = color(WidgetPalette.signRed)
+    /// Циферблат чёрный — фон HUD сливается с рамкой часов.
+    static let background = color(0x000000)
+    /// Белый значок на заливке и поле знака лимита; цифра знака — графит.
+    static let onFill = color(0xFFFFFF)
+    static let signFill = color(0xFFFFFF)
+    static let signInk = color(0x1C1C1E)
 
-    /// Дистанция по уровню тревоги — та же лестница, что у плашки: ближе —
-    /// горячее. Цвет не единственный носитель: уровень 3 — это и тук по
-    /// запястью, и скорость на экране.
+    /// Дистанция по уровню тревоги — та же лестница, что у Live Activity
+    /// (AlertLadder): далеко — белый, ближе — янтарь, у камеры — красный.
+    /// Цвет не единственный носитель: уровень 3 — это и тук по запястью.
     static func level(_ level: Int) -> Color {
-        switch level {
-        case 3...: return danger
-        case 2: return warning
-        default: return accent
-        }
+        color(AlertLadder.darkHex(AlertLadder.tone(level: level)))
     }
 
     private static func color(_ hex: UInt32) -> Color { WidgetPalette.color(hex) }

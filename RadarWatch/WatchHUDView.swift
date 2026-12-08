@@ -2,12 +2,17 @@
 //  WatchHUDView.swift
 //  RadarWatch
 //
-//  HUD на запястье (9.3). Главное — дистанция до камеры и знак ограничения:
-//  взгляд на часы длится секунду, и спрашивает он «далеко ли камера и сколько
-//  тут можно». Скорость — только в тревоге или при превышении и цветом против
-//  лимита: в спокойном режиме она шла ступенью 5 км/ч раз в 10 с, то есть
-//  была старой цифрой на руке. Внизу — «Радар!»: телефон в держателе, рука на
-//  руле, запястье ближе экрана.
+//  HUD на запястье (9.3, каркас E1). Главное — дистанция до камеры и знак
+//  ограничения: взгляд на часы длится секунду, и спрашивает он «далеко ли
+//  камера и сколько тут можно». Дистанция — цветом уровня, той же лестницей,
+//  что Live Activity на тех же часах (AlertLadder). Скорость телефон шлёт
+//  только в тревоге или при превышении: в спокойной езде она шла бы ступенью
+//  5 км/ч раз в 10 с, то есть была бы старой цифрой на руке. Место под неё
+//  держится всегда — строки не прыгают. Внизу — «Радар!» на всю ширину, 44 pt:
+//  телефон в держателе, рука на руле, запястье ближе экрана.
+//
+//  Без связи с телефоном (E1b) расстояние прячется: застывшее «300 м»
+//  опаснее пустого экрана.
 //
 
 import SwiftUI
@@ -24,14 +29,18 @@ struct WatchHUDView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.black)
+        .background(WatchTheme.background)
     }
 
     // MARK: - Поездка
 
     private var tripHUD: some View {
         VStack(spacing: 6) {
-            cameraRow
+            if session.isLinkLost {
+                lostRow
+            } else {
+                cameraRow
+            }
             Spacer(minLength: 0)
             speedRow
             Spacer(minLength: 0)
@@ -48,20 +57,20 @@ struct WatchHUDView: View {
             HStack(spacing: 8) {
                 // Значок «Монета» типа (29.C) — как на карте и в HUD телефона, по
                 // правилам C (93): графит камеры, янтарный ромб треноги и
-                // радара, красный — только в оповещении.
+                // радара, красный — только у самой камеры.
                 let glyph = CameraGlyph(symbol: session.cameraSymbol) ?? .camera
-                let alert = session.alertLevel >= 1
+                let alert = AlertLadder.tone(level: session.alertLevel) == .atCamera
                 CameraCoinView(glyph: glyph, fill: color(CameraEmblem.fill(glyph, alert: alert, dark: true)),
                                ink: color(CameraEmblem.ink(glyph, alert: alert)), side: 30)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(distanceText(distance))
-                        .font(.system(size: 26, weight: .bold, design: .rounded))
+                        .font(.widgetNumeral(38))
                         .monospacedDigit()
                         .foregroundStyle(WatchTheme.level(session.alertLevel))
-                        .minimumScaleFactor(0.7)
+                        .minimumScaleFactor(0.6)
                         .lineLimit(1)
                     Text(session.cameraTitle ?? String(localized: "до камеры"))
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.widget(15, .medium))
                         .foregroundStyle(WatchTheme.secondary)
                         .lineLimit(1)
                 }
@@ -70,13 +79,13 @@ struct WatchHUDView: View {
         } else {
             HStack(spacing: 8) {
                 Image(systemName: "checkmark.shield.fill")
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(.white)
+                    .font(.widget(15, .bold))
+                    .foregroundStyle(WatchTheme.onFill)
                     .frame(width: 30, height: 30)
                     .background(WatchTheme.successFill, in: Circle())
                     .accessibilityHidden(true)
                 Text("Камер рядом нет")
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.widget(15, .semibold))
                     .foregroundStyle(WatchTheme.primary)
                     .lineLimit(2)
                     .minimumScaleFactor(0.8)
@@ -85,13 +94,40 @@ struct WatchHUDView: View {
         }
     }
 
+    /// Нет связи с iPhone: время последних данных, расстояния нет.
+    private var lostRow: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 6) {
+                Image(systemName: "iphone.slash")
+                    .font(.widget(15, .bold))
+                    .foregroundStyle(WatchTheme.warning)
+                    .accessibilityHidden(true)
+                Text("Нет связи с iPhone")
+                    .font(.widget(15, .semibold))
+                    .foregroundStyle(WatchTheme.primary)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
+            }
+            if let at = session.lastReceivedAt {
+                Text(String(format: String(localized: "Последние данные — %@. Расстояние скрыто: оно устарело"),
+                            at.formatted(.dateTime.hour().minute().locale(NumberFormat.locale))))
+                    .font(.widget(12))
+                    .foregroundStyle(WatchTheme.secondary)
+                    .lineLimit(3)
+                    .minimumScaleFactor(0.8)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     /// Скорость (в тревоге или при превышении) слева, знак ограничения справа.
+    /// Высота строки постоянная: знак держит её и без скорости.
     private var speedRow: some View {
         HStack(alignment: .center, spacing: 6) {
-            if let speed = session.speedKmh {
+            if let speed = session.speedKmh, !session.isLinkLost {
                 HStack(alignment: .lastTextBaseline, spacing: 3) {
                     Text("\(speed)")
-                        .font(.system(size: 40, weight: .heavy, design: .rounded))
+                        .font(.widgetNumeral(30))
                         .monospacedDigit()
                         .foregroundStyle(session.isOverspeeding ? WatchTheme.danger : WatchTheme.primary)
                         .minimumScaleFactor(0.6)
@@ -99,17 +135,18 @@ struct WatchHUDView: View {
                         .layoutPriority(1)
                     // «km/soat» на 40 мм переносился и ломал базовую линию.
                     Text("км/ч")
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.widget(12, .semibold))
                         .foregroundStyle(WatchTheme.secondary)
                         .lineLimit(1)
                         .fixedSize()
                 }
             }
             Spacer(minLength: 0)
-            if let limit = session.limitKmh {
-                WatchLimitSign(limit: limit, size: session.speedKmh == nil ? 46 : 38)
+            if let limit = session.limitKmh, !session.isLinkLost {
+                WatchLimitSign(limit: limit, size: 46)
             }
         }
+        .frame(minHeight: 46)
     }
 
     private var reportButton: some View {
@@ -118,19 +155,24 @@ struct WatchHUDView: View {
         } label: {
             HStack(spacing: 5) {
                 Image(systemName: reportSymbol)
-                    .font(.system(size: 13, weight: .bold))
+                    .font(.widget(15, .bold))
                     .accessibilityHidden(true)
                 reportTitle
-                    .font(.system(size: 15, weight: .heavy))
+                    .font(.widget(15, .heavy))
                     .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    .minimumScaleFactor(0.7)
             }
             .foregroundStyle(reportForeground)
-            .frame(maxWidth: .infinity, minHeight: 34)
+            .frame(maxWidth: .infinity, minHeight: 44)
             .background(reportFill, in: Capsule())
         }
         .buttonStyle(.plain)
-        .disabled(session.report == .sending || session.report == .cancelling)
+        // Двойное касание пальцами — тоже «Радар!» (watchOS 11): меньше
+        // касаний мимо кнопки на 41 мм.
+        // Только в покое: в окне отмены или в отправке случайный щипок не должен
+        // ни отменять, ни ставить вторую треногу.
+        .handGestureShortcut(.primaryAction, isEnabled: session.report == nil && !session.isLinkLost)
+        .disabled(session.isLinkLost || session.report == .sending || session.report == .cancelling)
     }
 
     // MARK: - Ожидание
@@ -138,15 +180,15 @@ struct WatchHUDView: View {
     private var idleView: some View {
         VStack(spacing: 8) {
             Image(systemName: "car.fill")
-                .font(.system(size: 30))
-                .foregroundStyle(WatchTheme.accent)
-            Text("Поездка не идёт.")
-                .font(.system(size: 14, weight: .semibold))
+                .font(.widget(30))
+                .foregroundStyle(WatchTheme.secondary)
+            Text("Поездка не идёт")
+                .font(.widget(15, .semibold))
                 .foregroundStyle(WatchTheme.primary)
             Text(session.isReachable
                  ? String(localized: "Начните поездку на iPhone — скорость и камеры появятся здесь.")
                  : String(localized: "Откройте RadarMap на iPhone."))
-                .font(.system(size: 12))
+                .font(.widget(12))
                 .foregroundStyle(WatchTheme.secondary)
                 .multilineTextAlignment(.center)
         }
@@ -156,6 +198,7 @@ struct WatchHUDView: View {
     // MARK: - Помощники
 
     private var reportSymbol: String {
+        if session.isLinkLost { return "iphone.slash" }
         switch session.report {
         case .done(ok: true): return "checkmark"
         case .done(ok: false): return "xmark"
@@ -167,25 +210,32 @@ struct WatchHUDView: View {
 
     @ViewBuilder
     private var reportTitle: some View {
-        switch session.report {
-        case .done(ok: true): Text("Отмечено")
-        case .done(ok: false): Text("Не отправлено")
-        case .pending: Text("Отправляется")
-        // Тренога по умолчанию (02.11): одно касание — тренога, 8 с — «Отменить».
-        case .undoable: Text("Отменить")
-        case .cancelling: Text("Отменяем")
-        case .sending, nil: Text("Радар!")
+        if session.isLinkLost {
+            Text("Радар! — нет связи")
+        } else {
+            switch session.report {
+            // Отметка с часов — всегда тренога (тот же черновик, что у кнопки на карте).
+            case .done(ok: true): Text("Тренога отмечена")
+            case .done(ok: false): Text("Не отправлено")
+            case .pending: Text("Отправляется")
+            // Тренога по умолчанию (02.11): одно касание — тренога, 8 с — «Отменить».
+            case .undoable: Text("Отменить")
+            case .cancelling: Text("Отменяем")
+            case .sending, nil: Text("Радар!")
+            }
         }
     }
 
     private var reportForeground: Color {
+        if session.isLinkLost { return WatchTheme.secondary }
         switch session.report {
-        case .done?, .pending?, .undoable?, .cancelling?: return .white
+        case .done?, .pending?, .undoable?, .cancelling?: return WatchTheme.onFill
         case .sending?, nil: return WatchTheme.onAction
         }
     }
 
     private var reportFill: Color {
+        if session.isLinkLost { return WatchTheme.primary.opacity(0.12) }
         switch session.report {
         case .done(ok: true): return WatchTheme.successFill
         case .done(ok: false), .pending, .undoable, .cancelling: return WatchTheme.primary.opacity(0.22)
@@ -214,11 +264,11 @@ private struct WatchLimitSign: View {
 
     var body: some View {
         Text("\(limit)")
-            .font(.system(size: size * 0.42, weight: .heavy, design: .rounded))
-            .foregroundStyle(.black)
+            .font(.widgetFigure(size * 0.42, .heavy, rounded: true))
+            .foregroundStyle(WatchTheme.signInk)
             .minimumScaleFactor(0.6)
             .frame(width: size, height: size)
-            .background(Circle().fill(.white))
+            .background(Circle().fill(WatchTheme.signFill))
             .overlay(Circle().stroke(WatchTheme.signRed, lineWidth: size * 0.12))
             .accessibilityLabel(Text(String(format: String(localized: "Ограничение %lld"), limit)))
     }

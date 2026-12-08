@@ -127,11 +127,11 @@ private struct RadarCommuteView: View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 5) {
                 Image(systemName: icon(zone))
-                    .font(.system(size: 13, weight: .bold))
+                    .font(.widget(15, .bold))
                     .ink(SW.accent, accent: true)
                     .accessibilityHidden(true)
                 Text(title(zone))
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.widget(15, .semibold))
                     .ink(SW.secondary, mono: 0.72)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
@@ -141,19 +141,19 @@ private struct RadarCommuteView: View {
             Spacer(minLength: 2)
             bigValue(zone, size: 38, color: SW.primary)
             Text(captionText(zone))
-                .font(.system(size: 12))
+                .font(.widget(12))
                 .ink(SW.secondary, mono: 0.72)
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
             if let jam = zone.jam {
                 Text(jamText(jam))
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.widget(12, .semibold))
                     .ink(SW.warning, accent: true)
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
             } else if let hint = zone.hint {
                 Text(hintText(hint))
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.widget(12, .semibold))
                     .ink(isAdvice(hint) ? SW.success : SW.secondary, mono: isAdvice(hint) ? 1 : 0.72,
                          accent: isAdvice(hint))
                     .lineLimit(1)
@@ -168,17 +168,17 @@ private struct RadarCommuteView: View {
                 Image(systemName: "house.fill")
                 Image(systemName: "briefcase.fill")
             }
-            .font(.system(size: 15, weight: .bold))
+            .font(.widget(15, .bold))
             .ink(SW.accent, accent: true)
             .accessibilityHidden(true)
             Spacer(minLength: 0)
             Text("Домой — одним касанием")
-                .font(.system(size: 15, weight: .heavy))
+                .font(.widget(15, .heavy))
                 .ink(SW.primary)
                 .lineLimit(3)
                 .minimumScaleFactor(0.8)
             Text("Укажите адреса")
-                .font(.system(size: 12, weight: .semibold))
+                .font(.widget(12, .semibold))
                 .ink(SW.accent, accent: true)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
@@ -187,8 +187,10 @@ private struct RadarCommuteView: View {
 
     // MARK: Средний
 
-    /// Две зоны и у каждой своя ссылка. Края виджета заходят в его поля:
-    /// карточки держат собственный отступ.
+    /// Две зоны одной формы и у каждой своя ссылка (каркас D8): главная
+    /// выделена весом цифры и жёлтой стрелкой, а не синей заливкой — три
+    /// акцента в одной карточке спорили. Без отрицательного отступа: он
+    /// выводил карточки в поля виджета.
     private var medium: some View {
         HStack(spacing: 8) {
             Link(destination: url(panel.primary)) { zoneCard(panel.primary, main: true) }
@@ -197,7 +199,6 @@ private struct RadarCommuteView: View {
             }
             .frame(width: panel.primary.state == .setup ? nil : 112)
         }
-        .padding(-6)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
@@ -211,21 +212,21 @@ private struct RadarCommuteView: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 5) {
                     Image(systemName: icon(zone))
-                        .font(.system(size: 12, weight: .bold))
-                        .ink(main ? .white : SW.primary, accent: main)
+                        .font(.widget(12, .bold))
+                        .ink(SW.primary, accent: main)
                     Text(title(zone))
-                        .font(.system(size: 13, weight: .semibold))
-                        .ink(main ? .white.opacity(0.85) : SW.secondary, mono: 0.72)
+                        .font(.widget(15, .semibold))
+                        .ink(SW.secondary, mono: 0.72)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                     Spacer(minLength: 0)
                     if main { WidgetGo(size: 22) }
                 }
                 Spacer(minLength: 0)
-                bigValue(zone, size: 30, color: main ? .white : SW.primary)
+                bigValue(zone, size: main ? 30 : 24, color: SW.primary)
                 Text(cardCaption(zone, main: main))
-                    .font(.system(size: 11, weight: main ? .semibold : .regular))
-                    .ink(main ? .white.opacity(0.85) : SW.secondary, mono: 0.72)
+                    .font(.widget(12, main ? .semibold : .regular))
+                    .ink(SW.secondary, mono: 0.72)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
                     .minimumScaleFactor(0.8)
@@ -233,8 +234,7 @@ private struct RadarCommuteView: View {
             }
             .padding(11)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            .wash(main ? SW.accentFill : SW.quiet, in: RoundedRectangle(cornerRadius: 16, style: .continuous),
-                  mono: main ? 0.22 : 0.1)
+            .wash(SW.quiet, in: RoundedRectangle(cornerRadius: SW.cornerTile, style: .continuous), mono: 0.1)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(verbatim: spoken(zone)))
         }
@@ -243,22 +243,22 @@ private struct RadarCommuteView: View {
     private func setupCard(_ zone: WidgetCommute.Zone) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Image(systemName: icon(zone))
-                .font(.system(size: 14, weight: .bold))
+                .font(.widget(15, .bold))
                 .ink(SW.accent, accent: true)
             Spacer(minLength: 0)
             Text(place(zone))
-                .font(.system(size: 15, weight: .heavy))
+                .font(.widget(15, .heavy))
                 .ink(SW.primary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
             Text("Указать")
-                .font(.system(size: 11))
+                .font(.widget(12))
                 .ink(SW.accent, accent: true)
                 .lineLimit(1)
         }
         .padding(11)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous)
+        .background(RoundedRectangle(cornerRadius: SW.cornerTile, style: .continuous)
             .strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
             .ink(SW.primary.opacity(0.22), mono: 0.3))
     }
@@ -281,13 +281,13 @@ private struct RadarCommuteView: View {
             if case .time = zone.state {
                 HStack(alignment: .firstTextBaseline, spacing: 3) {
                     Text(verbatim: minutesNumber(zone))
-                        .font(.system(size: size, weight: .heavy, design: .rounded))
+                        .font(.widgetNumeral(size, .heavy))
                     Text("мин")
-                        .font(.system(size: size * 0.45, weight: .bold, design: .rounded))
+                        .font(.widgetNumeral(size * 0.45, .bold))
                 }
             } else {
                 Text("Маршрут")
-                    .font(.system(size: size * 0.66, weight: .heavy))
+                    .font(.widget(size * 0.66, .heavy))
             }
         }
         .ink(color)
@@ -303,19 +303,19 @@ private struct RadarCommuteView: View {
             VStack(spacing: 0) {
                 if panel.primary.state == .setup {
                     Text("Указать")
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.widget(12, .semibold))
                         .minimumScaleFactor(0.7)
                 } else {
                     Image(systemName: lockIcon(panel.primary))
-                        .font(.system(size: 15, weight: .bold))
+                        .font(.widget(15, .bold))
                         .accessibilityHidden(true)
                     if case .time = panel.primary.state {
                         Text(verbatim: minutesNumber(panel.primary))
-                            .font(.system(size: 16, weight: .heavy, design: .rounded))
+                            .font(.widgetNumeral(15, .heavy))
                             .minimumScaleFactor(0.6)
                     } else {
                         Image(systemName: "arrow.up.right")
-                            .font(.system(size: 13, weight: .bold))
+                            .font(.widget(15, .bold))
                             .accessibilityHidden(true)
                     }
                 }
@@ -331,28 +331,28 @@ private struct RadarCommuteView: View {
             switch zone.state {
             case .time:
                 Text(lockTitle(zone))
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.widget(12, .semibold))
                 Text(verbatim: "\(minutesNumber(zone)) \(String(localized: "мин"))")
-                    .font(.system(size: 17, weight: .heavy))
+                    .font(.widget(19, .heavy))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                 if let note = lockNote(zone) {
                     Text(verbatim: note)
-                        .font(.system(size: 11))
+                        .font(.widget(12))
                         .opacity(0.8)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                 }
             case .route:
                 Text(lockTitle(zone))
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.widget(12, .semibold))
                 Text("Маршрут")
-                    .font(.system(size: 17, weight: .heavy))
+                    .font(.widget(19, .heavy))
             case .setup:
                 Text("Дорога")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.widget(12, .semibold))
                 Text("Укажите адреса")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.widget(15, .semibold))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }

@@ -16,11 +16,14 @@
 //  Решение «предупреждать ли» по-прежнему принимают гейты оповещений: баннер
 //  говорит ровно о той камере, о которой говорит голос и док.
 //
-//  iOS 27 (25.H1): аватар — значок типа цветом маркера, картинка над кнопкой —
-//  знак ограничения у камеры и полоса приближения (CarPlayCameraBannerLook,
-//  CarPlayBannerArt); крестика нет — закрывает «Понятно». Картинка
-//  перерисовывается вместе с расстоянием, но только при смене ступени
-//  полосы или знака. Раньше iOS 27 — как было: значок типа и строка лимита.
+//  Два пути (каркас C11a/b). iOS 18–26 — картинки у баннера нет, поэтому вид
+//  и лимит идут текстом: «Камера скорости · 300 м» / «Ограничение 60». iOS 27
+//  (25.H1) — аватар-значок типа и картинка «знак лимита + полоса
+//  приближения» (CarPlayCameraBannerLook, CarPlayBannerArt): лимит уже на
+//  картинке, и подзаголовок отдан улице. Картинка перерисовывается вместе с
+//  расстоянием, но только при смене ступени полосы или знака. Кнопка одна —
+//  «Скрыть»: баннер без действия система не принимает, а «Понятно» звало
+//  тянуться к экрану на ходу.
 //
 
 import CarPlay
@@ -35,21 +38,30 @@ nonisolated enum CarPlayCameraBannerText {
     }
 
     /// Варианты — от длинного к короткому: машина берёт первый, что влезет.
-    /// Расстояние есть в каждом заголовке: иначе на узком экране баннер
-    /// говорил бы «Камера» без самого важного.
+    /// Вид и расстояние — в заголовке: «Камера скорости · 300 м»; расстояние
+    /// есть в каждом варианте, иначе на узком экране баннер говорил бы
+    /// «Камера» без самого важного.
+    /// Подзаголовок: без картинки (iOS 18–26) — лимит текстом; со знаком на
+    /// картинке (`signInImage`, iOS 27) — улица, лимит там уже нарисован.
     /// `age` — подзаголовок отметки водителей с её возрастом (ReportAge.banner,
     /// 02.11: тренога — это «сейчас»): «Отметка водителей · 12 мин». Заголовок
     /// с расстоянием тот же; nil — камера базы или время неизвестно.
     static func text(name: String, kind: String, distance: String, limit: Int?,
-                     age: [String]? = nil) -> Text {
+                     age: [String]? = nil, street: String? = nil, signInImage: Bool = false) -> Text {
         let limitText = limit.map {
             String(format: String(localized: "Ограничение %lld"), locale: .current, $0)
         }
-        return Text(
-            titles: [String(format: String(localized: "%1$@ через %2$@"), locale: .current, name, distance),
-                     "\(name) · \(distance)",
-                     distance],
-            subtitles: age ?? [limitText.map { "\($0) · \(kind)" }, limitText, kind].compactMap { $0 })
+        let place = street.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 }
+        let subtitles: [String]
+        if let age {
+            subtitles = age
+        } else if signInImage {
+            subtitles = [place ?? limitText].compactMap { $0 }
+        } else {
+            subtitles = [limitText].compactMap { $0 }
+        }
+        return Text(titles: ["\(kind) · \(distance)", "\(name) · \(distance)", distance],
+                    subtitles: subtitles)
     }
 
     /// Пора ли переписать баннер: цифра сменилась, и прошлое обновление было
@@ -214,15 +226,16 @@ final class CarPlayCameraBanner {
         // На нашем экране — до конца подъезда (снимаем сами); поверх чужого
         // приложения — уведомление, как до 18.10.
         let duration = onScreen ? 0 : AppConfig.carPlayCameraAlertSeconds
-        let understood = CPAlertAction(title: String(localized: "Понятно"), style: .cancel) { _ in }
+        let understood = CPAlertAction(title: String(localized: "Скрыть"), style: .cancel) { _ in }
         let next: CPNavigationAlert
         if #available(iOS 27.0, *), let art {
             let images = images(for: camera, art: art, onDark: onDark)
             next = CPNavigationAlert(titleVariants: text.titles, subtitleVariants: text.subtitles,
                                      avatarImage: images.avatar, alert: images.alert,
                                      actions: [understood], duration: duration)
-            // Закрывает «Понятно»; второй крестик рядом с ним — лишняя цель
-            // для пальца на ходу.
+            // Закрывает «Скрыть»; второй крестик рядом с ним — лишняя цель
+            // для пальца на ходу. Пустой список кнопок с одним крестиком —
+            // проверить на устройстве (каркас C11b), пока — «Скрыть».
             next.showsCloseButton = false
         } else {
             next = CPNavigationAlert(
@@ -259,9 +272,14 @@ final class CarPlayCameraBanner {
             ?? env.mobile.confirmation(for: camera.id).flatMap {
             ReportAge.banner(created: $0.created, confirmed: $0.confirmed, now: Date())
         }
+        // Улица — только когда знак лимита нарисован на картинке (iOS 27):
+        // иначе лимит важнее и стоит текстом.
+        var signInImage = false
+        if #available(iOS 27.0, *), limit?.value != nil { signInImage = true }
         return CarPlayCameraBannerText.text(name: camera.kind.shortName, kind: camera.kind.displayName,
                                             distance: Formatting.distance(distance),
-                                            limit: limit?.value, age: age)
+                                            limit: limit?.value, age: age,
+                                            street: camera.location, signInImage: signInImage)
     }
 
     /// Картинка баннера — только на iOS 27 (раньше у баннера её нет).

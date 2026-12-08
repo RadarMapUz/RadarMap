@@ -19,6 +19,7 @@
 //
 
 import CoreGraphics
+import Foundation
 
 nonisolated enum CarPlayReportChoice {
 
@@ -35,6 +36,28 @@ nonisolated enum CarPlayReportChoice {
         let kinds = ReportKind.chosenOnTheGo
         guard let maximumActions, maximumActions >= kinds.count else { return .viaGrid }
         return .inBanner(kinds)
+    }
+
+    /// Заголовок выбора — видом и живым отсчётом (каркас C12a/b): «Тренога ·
+    /// через 3 с» → 2 → 1. «Радар!» — имя кнопки, а баннер говорит видом
+    /// отметки: по умолчанию уходит тренога, и «Через 3 с отмечу треногу»
+    /// одной статичной строкой через секунду уже врало.
+    static func countdownTitles(kind: ReportKind, secondsLeft: Double) -> [String] {
+        let seconds = max(1, Int(secondsLeft.rounded(.up)))
+        let name = ReportWords.title(kind)
+        return [String(format: String(localized: "%1$@ · через %2$lld с"), name, seconds),
+                String(format: String(localized: "%1$@ · %2$lld с"), name, seconds)]
+    }
+
+    /// Кнопки баннера «Тренога отмечена». Словарь баннеров (каркас C12, C14):
+    /// «Отменить» — без красного (отмена своей отметки не разрушение), второе
+    /// — «Скрыть». На iOS 27 баннер переписывается на месте и гаснет сам —
+    /// там одна «Отменить». Отменить уже нельзя — одна «Скрыть».
+    enum SentActions: Equatable { case undoAndHide, undoOnly, hideOnly }
+
+    static func sentActions(canUndo: Bool, rewritable: Bool) -> SentActions {
+        guard canUndo else { return .hideOnly }
+        return rewritable ? .undoOnly : .undoAndHide
     }
 
     /// Показывать ли баннер «отмечена · Отменить» после того, как экран

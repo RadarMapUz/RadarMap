@@ -2096,7 +2096,8 @@ final class AppEnvironment {
                             line: String(localized: "Гололёд") + " "
                                 + String(format: String(localized: "до %@"), Formatting.clock(Date().addingTimeInterval(3 * 3600))),
                             cold: true, until: Date().addingTimeInterval(3 * 3600))
-                    : nil)
+                    : nil,
+                weekOverPasses: 3)
         }
     }
     #endif
@@ -2218,7 +2219,8 @@ final class AppEnvironment {
             weekCommuteDistance: commuteMeters,
             lastTripDistance: trip.history.first?.distanceMeters ?? 0,
             lastTripAt: trip.history.first?.startedAt,
-            weather: widgetWeather(now: now)
+            weather: widgetWeather(now: now),
+            weekOverPasses: week.overPasses
         )
         // Сравниваем с тем, что виджет уже видит: перезагрузка без новых цифр
         // тратит дневной бюджет WidgetKit (см. WidgetWeek.needsRefresh).

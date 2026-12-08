@@ -7,6 +7,12 @@
 //  проверки — в `exclusions` с причиной. Строка с `// lint:allow <причина>`
 //  и файл с `// lint:allow-file <причина>` не проверяются; комментарии тоже.
 //
+//  С 08.12 — и виджеты с часами (аудит, сквозная №5): там своя мини-шкала
+//  `Font.widget`/`widgetNumeral` (Shared/WidgetType: 12/15/19/24/30/38), без
+//  `.system(size:)`, системных текстовых стилей, сырых цветов и радиусов
+//  числом. `.buttonStyle(.plain)` там разрешён: у виджета и часов нет
+//  PressableStyle, а `.plain` снимает системную подложку кнопки намерения.
+//
 
 import XCTest
 @testable import RadarMap
@@ -18,6 +24,8 @@ final class DesignLintTests: XCTestCase {
         "RadarMap/Features/",
         "RadarMap/CarPlay/",
         "RadarMap/DesignSystem/",
+        "RadarMapWidgets/",
+        "RadarWatch/",
     ]
 
     /// Что внутри `cleanPaths` не проверяется: часть пути и причина.
@@ -30,6 +38,12 @@ final class DesignLintTests: XCTestCase {
     ]
 
     private let scale: Set<Int> = [12, 15, 19, 24, 30, 38, 46]
+    /// Мини-шкала виджетов и часов (Font.widgetScale).
+    private let widgetScale: Set<Int> = [12, 15, 19, 24, 30, 38]
+
+    private static func isExtension(_ path: String) -> Bool {
+        path.hasPrefix("RadarMapWidgets/") || path.hasPrefix("RadarWatch/")
+    }
 
     private struct Rule {
         let name: String
@@ -47,18 +61,22 @@ final class DesignLintTests: XCTestCase {
     private var rules: [Rule] {
         [
             Rule(name: "R1 кегль вне шкалы",
-                 regex: re(#"\.(rounded|dense|numeral|denseNumeral)\((\d+)"#),
+                 regex: re(#"\.(rounded|dense|numeral|denseNumeral|widget|widgetNumeral)\((\d+)"#),
                  isViolation: { match, line in
-                     guard let range = Range(match.range(at: 2), in: line), let size = Int(line[range]) else { return false }
-                     return !self.scale.contains(size)
+                     guard let name = Range(match.range(at: 1), in: line),
+                           let range = Range(match.range(at: 2), in: line), let size = Int(line[range]) else { return false }
+                     return !(line[name].hasPrefix("widget") ? self.widgetScale : self.scale).contains(size)
                  }),
             Rule(name: "R2 .system(size:)",
                  regex: re(#"\.system\(size:"#),
                  appliesTo: { !$0.hasPrefix("RadarMap/DesignSystem/") }),
             Rule(name: "R3 текстовый стиль системы",
                  regex: re(#"\.font\(\.(footnote|subheadline|caption2?|headline|body|callout|title[23]?|largeTitle)\b"#)),
+            Rule(name: "R3 текстовый стиль системы через .system",
+                 regex: re(#"\.system\(\.(footnote|subheadline|caption2?|headline|body|callout|title[23]?|largeTitle)\b"#)),
             Rule(name: "R4 системный buttonStyle",
-                 regex: re(#"\.buttonStyle\(\.(plain|bordered|borderless|borderedProminent)\)"#)),
+                 regex: re(#"\.buttonStyle\(\.(plain|bordered|borderless|borderedProminent)\)"#),
+                 appliesTo: { !Self.isExtension($0) }),
             Rule(name: "R5 сырой радиус",
                  regex: re(#"cornerRadius: *\d"#)),
             Rule(name: "R6 сырой белый или чёрный",

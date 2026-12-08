@@ -13,6 +13,7 @@
 
 #if DEBUG
 import SwiftUI
+import Charts
 
 struct DesignCatalogView: View {
     private enum Schemes: CaseIterable, Identifiable {
@@ -66,6 +67,7 @@ struct DesignCatalogPage: View {
     @State private var showsShortSheet = false
     @State private var tilesDeadline = Date().addingTimeInterval(3)
     @State private var chip = 0
+    @State private var chartDay: Date?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 28) {
@@ -81,6 +83,7 @@ struct DesignCatalogPage: View {
             signsSection
             markersSection
             trafficSection
+            chartsSection
             paletteSection
         }
         .padding(16)
@@ -423,6 +426,84 @@ struct DesignCatalogPage: View {
                                 .foregroundStyle(Theme.textSecondary)
                         }
                     }
+                }
+            }
+        }
+    }
+
+    // MARK: - Графики
+
+    private static let demoBars: [DayBar] = {
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: Date())
+        let km: [Double] = [12, 0, 34, 20, 48, 9, 26]
+        return km.enumerated().map { index, value in
+            var bar = DayBar(day: cal.date(byAdding: .day, value: index - 6, to: today) ?? today)
+            bar.km = value
+            bar.trips = value > 0 ? 1 : 0
+            bar.overPasses = index == 4 ? 1 : 0
+            return bar
+        }
+    }()
+
+    private static let demoSpeeds: [(km: Double, speed: Double)] = (0..<24).map { i in
+        (Double(i), 45 + 25 * sin(Double(i) / 3.5))
+    }
+
+    private var chartsSection: some View {
+        CatalogSection("Графики", note: "Облик — только ChartStyle: нейтральный столбик, синий — выбранный, состояние — точкой.") {
+            CatalogItem("ItogiBarsChart", when: "Период по дням; тап выбирает столбик.") {
+                ItogiBarsChart(bars: Self.demoBars, unit: .weekday, selected: $chartDay)
+                    .statCard()
+            }
+            CatalogItem("Chart + ChartStyle", when: "Линия профиля: площадь, сетка по Y, подписи 12, выбор — выноска.") {
+                VStack(alignment: .leading, spacing: 12) {
+                    CardHeader(title: "Скорость по маршруту") { ChartHint() }
+                    Chart {
+                        ForEach(Self.demoSpeeds, id: \.km) { point in
+                            AreaMark(x: .value("км", point.km), y: .value("км/ч", point.speed))
+                                .interpolationMethod(.monotone)
+                                .foregroundStyle(ChartStyle.area)
+                            LineMark(x: .value("км", point.km), y: .value("км/ч", point.speed))
+                                .interpolationMethod(.monotone)
+                                .lineStyle(StrokeStyle(lineWidth: ChartStyle.lineWidth, lineCap: .round))
+                                .foregroundStyle(ChartStyle.line)
+                        }
+                        RuleMark(x: .value("км", 12))
+                            .foregroundStyle(ChartStyle.reference)
+                            .lineStyle(StrokeStyle(lineWidth: ChartStyle.referenceStroke, dash: ChartStyle.referenceDash))
+                            .annotation(position: .top, overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
+                                ChartCallout(value: "72 км/ч", caption: "12 км")
+                            }
+                    }
+                    .chartXAxis {
+                        AxisMarks(values: .automatic(desiredCount: 5)) { value in
+                            if let km = value.as(Double.self) { ChartStyle.axisLabel("\(Int(km)) км") }
+                        }
+                    }
+                    .chartYAxis {
+                        AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) { value in
+                            ChartStyle.gridLine()
+                            if let speed = value.as(Double.self) { ChartStyle.axisLabel("\(Int(speed)) км/ч") }
+                        }
+                    }
+                    .chartHeight(.regular)
+                }
+                .statCard()
+            }
+            CatalogItem("ChartLegend", when: "Образец 8 pt и слово состояния; строкой, иначе столбиком.") {
+                ChartLegend(items: [
+                    .ring(PassVerdict.clean.mark, PassVerdict.clean.word),
+                    .ring(PassVerdict.edge.mark, PassVerdict.edge.word),
+                    .dot(PassVerdict.over.mark, PassVerdict.over.word),
+                    .dash("обычно"),
+                    .band("окно", color: ChartStyle.goodBand)
+                ])
+            }
+            CatalogItem("MeterBar", when: "Полоса прогресса вместо ProgressView(value:).") {
+                VStack(spacing: 10) {
+                    MeterBar(value: 0.35)
+                    MeterBar(value: 0.8, tint: Theme.danger)
                 }
             }
         }

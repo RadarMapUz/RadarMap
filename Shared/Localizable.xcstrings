@@ -22931,22 +22931,6 @@
         }
       }
     },
-    "слегка выше": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "слегка выше"
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "biroz yuqori"
-          }
-        }
-      }
-    },
     "снег": {
       "localizations": {
         "ru": {
@@ -43627,6 +43611,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Meʼyorda"
+          }
+        }
+      }
+    },
+    "Скорость до %.0f км/ч, камер: %lld": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Скорость до %.0f км/ч, камер: %lld"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tezlik %.0f km/soat gacha, kameralar: %lld"
           }
         }
       }

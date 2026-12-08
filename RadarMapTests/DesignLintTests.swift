@@ -14,7 +14,7 @@ import XCTest
 final class DesignLintTests: XCTestCase {
 
     /// Пути от корня проекта: папка или файл.
-    private let cleanPaths = ["RadarMap/DesignSystem/"]
+    private let cleanPaths = ["RadarMap/DesignSystem/", "RadarMap/Features/Trip/SpeedProfileChart.swift"]
 
     private let scale: Set<Int> = [12, 15, 19, 24, 30, 38, 46]
 

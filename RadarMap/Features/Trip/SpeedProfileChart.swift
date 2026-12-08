@@ -62,12 +62,12 @@ struct SpeedProfileChart: View {
                 let d = GeoMath.fastDistance(lat, lon, point.lat, point.lon)
                 if d < bestDistance { bestDistance = d; bestIndex = index }
             }
+            let level = PassStyle.level(speed: pass.speedKmh, limit: pass.limitKmh)
             return PassMark(id: pass.id,
                             km: samples[bestIndex].km,
                             speedKmh: samples[bestIndex].speedKmh,
-                            color: PassStyle.color(speed: pass.speedKmh, limit: pass.limitKmh),
-                            isOver: PassStyle.symbol(speed: pass.speedKmh,
-                                                     limit: pass.limitKmh) != nil)
+                            color: level == .attention ? Theme.warningMark : Theme.role(level),
+                            isOver: level == .alarm)
         }
     }
 
@@ -85,27 +85,17 @@ struct SpeedProfileChart: View {
         if samples.count >= 8 {
             let topSpeed = samples.map(\.speedKmh).max() ?? 60
             VStack(alignment: .leading, spacing: 12) {
-                SectionHeader(title: String(localized: "Скорость по маршруту")) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "hand.tap.fill").font(.rounded(9))
-                        Text("коснитесь графика").font(.rounded(10))
-                    }
-                    .foregroundStyle(Theme.textTertiary)
-                }
+                CardHeader(title: String(localized: "Скорость по маршруту")) { ChartHint() }
 
                 Chart {
                     ForEach(samples) { sample in
                         AreaMark(x: .value("км", sample.km), y: .value("км/ч", sample.speedKmh))
                             .interpolationMethod(.monotone)
-                            .foregroundStyle(
-                                Theme.route.opacity(0.14)
-                            )
+                            .foregroundStyle(ChartStyle.area)
                         LineMark(x: .value("км", sample.km), y: .value("км/ч", sample.speedKmh))
                             .interpolationMethod(.monotone)
-                            .lineStyle(StrokeStyle(lineWidth: 2.5, lineCap: .round))
-                            // Один цвет маршрута (палитра А): переход в индиго
-                            // читался «вторым типом», а индиго — цвет камеры.
-                            .foregroundStyle(Theme.route)
+                            .lineStyle(StrokeStyle(lineWidth: ChartStyle.lineWidth, lineCap: .round))
+                            .foregroundStyle(ChartStyle.line)
                     }
                     ForEach(marks) { mark in
                         PointMark(x: .value("км", mark.km), y: .value("км/ч", mark.speedKmh))
@@ -114,72 +104,63 @@ struct SpeedProfileChart: View {
                                     if mark.isOver {
                                         Circle().fill(mark.color)
                                     } else {
-                                        Circle().fill(Theme.background)
+                                        Circle().fill(Theme.surface)
                                         Circle().strokeBorder(mark.color, lineWidth: 3)
                                     }
-                                    Circle().strokeBorder(.white.opacity(0.9), lineWidth: 1.5)
+                                    Circle().strokeBorder(Theme.surface, lineWidth: 1.5)
                                 }
-                                .frame(width: 11, height: 11)
+                                .frame(width: ChartStyle.eventDiameter, height: ChartStyle.eventDiameter)
                             }
                     }
                     // Линейка: тап или протяжка — скорость в этой точке маршрута.
                     if let selectedKm, let sample = nearestSample(to: selectedKm, in: samples) {
                         RuleMark(x: .value("км", sample.km))
-                            .foregroundStyle(Theme.textTertiary.opacity(0.55))
-                            .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                            .foregroundStyle(ChartStyle.reference)
+                            .lineStyle(StrokeStyle(lineWidth: ChartStyle.referenceStroke,
+                                                   dash: ChartStyle.referenceDash))
                             .annotation(position: .top,
                                         overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
-                                VStack(spacing: 1) {
-                                    Text("\(Int(sample.speedKmh)) км/ч")
-                                        .font(.rounded(12, .bold).monospacedDigit())
-                                        .foregroundStyle(Theme.textPrimary)
-                                    Text(String(format: String(localized: "%@ км"), Formatting.decimal(sample.km)))
-                                        .font(.rounded(9, .medium))
-                                        .foregroundStyle(Theme.textTertiary)
-                                }
-                                .padding(.horizontal, 8).padding(.vertical, 5)
-                                .background(Theme.background.opacity(0.92),
-                                            in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .stroke(Theme.stroke, lineWidth: 1))
+                                ChartCallout(value: String(localized: "\(Int(sample.speedKmh)) км/ч"),
+                                             caption: String(format: String(localized: "%@ км"),
+                                                             Formatting.decimal(sample.km)))
                             }
                         PointMark(x: .value("км", sample.km), y: .value("км/ч", sample.speedKmh))
-                            .symbolSize(120)
-                            .foregroundStyle(Theme.accent)
+                            .symbol {
+                                Circle().fill(ChartStyle.line)
+                                    .overlay(Circle().strokeBorder(Theme.surface, lineWidth: 2))
+                                    .frame(width: ChartStyle.pointDiameter, height: ChartStyle.pointDiameter)
+                            }
                     }
                 }
                 .chartXSelection(value: $selectedKm)
-                // Запас сверху — пузырёк линейки не упирается в край графика.
+                .sensoryFeedback(.selection, trigger: selectedKm.map { Int($0 * 10) })
+                // Запас сверху — выноска не упирается в край графика.
                 .chartYScale(domain: 0...max(topSpeed * 1.25, 20))
                 .chartXAxis {
                     AxisMarks(values: .automatic(desiredCount: 5)) { value in
-                        AxisGridLine().foregroundStyle(Theme.stroke.opacity(0.35))
-                        AxisValueLabel {
-                            if let km = value.as(Double.self) {
-                                Text(String(format: String(localized: "%.0f км"), km))
-                            }
+                        if let km = value.as(Double.self) {
+                            ChartStyle.axisLabel(String(format: String(localized: "%.0f км"), km))
                         }
-                        .foregroundStyle(Theme.textTertiary)
-                        .font(.rounded(9, .medium))
                     }
                 }
                 .chartYAxis {
-                    AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) { _ in
-                        AxisGridLine().foregroundStyle(Theme.stroke.opacity(0.6))
-                        AxisValueLabel()
-                            .foregroundStyle(Theme.textTertiary)
-                            .font(.rounded(10, .medium))
+                    AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) { value in
+                        ChartStyle.gridLine()
+                        if let speed = value.as(Double.self) {
+                            ChartStyle.axisLabel(String(localized: "\(Int(speed)) км/ч"))
+                        }
                     }
                 }
-                .frame(height: 150)
+                .chartHeight(.regular)
+                .accessibilityLabel(String(format: String(localized: "Скорость до %.0f км/ч, камер: %lld"),
+                                           topSpeed, marks.count))
 
-                // Точки — проезды камер, цвет по честности относительно лимита.
-                HStack(spacing: 12) {
-                    chartLegendDot(Theme.success, "в лимите")
-                    chartLegendDot(Theme.warning, "слегка выше")
-                    chartLegendDot(Theme.danger, "превышение")
-                    Spacer(minLength: 0)
-                }
+                // Точки — проезды камер, слова и цвета те же, что в «Итогах».
+                ChartLegend(items: [
+                    .ring(PassVerdict.clean.mark, PassVerdict.clean.word),
+                    .ring(PassVerdict.edge.mark, PassVerdict.edge.word),
+                    .dot(PassVerdict.over.mark, PassVerdict.over.word)
+                ])
             }
             .statCard()
         }
@@ -194,16 +175,4 @@ struct SpeedProfileChart: View {
     private func nearestSample(to km: Double, in samples: [SpeedSample]) -> SpeedSample? {
         samples.min { abs($0.km - km) < abs($1.km - km) }
     }
-
-    private func chartLegendDot(_ color: Color, _ text: LocalizedStringKey) -> some View {
-        HStack(spacing: 5) {
-            Circle().fill(color).frame(width: 7, height: 7)
-            Text(text)
-                .font(.rounded(11))
-                .foregroundStyle(Theme.textTertiary)
-                .lineLimit(1)
-                .fixedSize()
-        }
-    }
-
 }

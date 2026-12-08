@@ -59,13 +59,7 @@ struct ItogiLegendDot: View {
     let title: String
 
     var body: some View {
-        HStack(spacing: 5) {
-            Circle().fill(color).frame(width: 8, height: 8)
-            Text(title)
-                .font(.rounded(12))
-                .foregroundStyle(Theme.textTertiary)
-        }
-        .accessibilityElement(children: .combine)
+        ChartLegendItem.dot(color, title)
     }
 }
 

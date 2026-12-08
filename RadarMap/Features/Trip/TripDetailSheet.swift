@@ -55,14 +55,14 @@ struct PassRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            CameraIcon(kind: pass.kind, side: 34)
+            CameraIcon(kind: pass.kind, side: 30)
             VStack(alignment: .leading, spacing: 2) {
                 Text(pass.location.isEmpty ? pass.kind.displayName : pass.location)
-                    .font(.rounded(14, .semibold))
+                    .font(.rounded(15, .semibold))
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(2)
                 Text(Formatting.clock(pass.date))
-                    .font(.rounded(11))
+                    .font(.rounded(12))
                     .foregroundStyle(Theme.textTertiary)
             }
             Spacer(minLength: 8)
@@ -114,13 +114,13 @@ struct PassRow: View {
             }
             if showsChevron {
                 Image(systemName: "chevron.right")
-                    .font(.rounded(11, .semibold))
+                    .font(.rounded(12, .semibold))
                     .foregroundStyle(Theme.textTertiary)
             }
         }
         // Без своей карточки: строки лежат в общей (passCard) — тень на
         // каждой строке пересчитывалась при прокрутке (6.5).
-        .padding(.horizontal, 12).padding(.vertical, 10)
+        .padding(.horizontal, 16).padding(.vertical, 12)
     }
 }
 
@@ -137,7 +137,7 @@ struct PassRowButton: View {
                 PassRow(pass: pass, showsChevron: true, showsRisk: showsRisk)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressableStyle(.row))
         } else {
             PassRow(pass: pass, showsRisk: showsRisk)
         }
@@ -446,7 +446,7 @@ struct TripDetailContent: View {
                     .padding(.horizontal, 4)
             }
         } else {
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
                 Image(systemName: "point.bottomleft.forward.to.point.topright.scurvepath")
                     .foregroundStyle(Theme.textTertiary)
                 Text("Трек не записан — появится у новых поездок")
@@ -454,7 +454,7 @@ struct TripDetailContent: View {
                     .foregroundStyle(Theme.textSecondary)
             }
             .frame(maxWidth: .infinity)
-            .statCard(padding: 18, radius: Theme.cornerMedium)
+            .statCard()
         }
     }
 
@@ -503,7 +503,7 @@ struct TripDetailContent: View {
         let tally = record.cameraTally
         if !record.passed.isEmpty {
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 10) { legendKeys(tally) }
+                HStack(spacing: 12) { legendKeys(tally) }
                 VStack(alignment: .leading, spacing: 4) { legendKeys(tally) }
             }
         }
@@ -525,7 +525,7 @@ struct TripDetailContent: View {
     }
 
     private func legendDot(_ color: Color, _ text: String) -> some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 4) {
             Circle().fill(color).frame(width: 8, height: 8)
             Text(text)
                 .font(.rounded(12, .semibold).monospacedDigit())
@@ -544,8 +544,8 @@ struct TripDetailContent: View {
             let items = record.score == nil ? [] : DrivingScore.breakdown(
                 passed: record.passed, trackSpeeds: record.trackPoints.map(\.speedKmh),
                 score: record.score)
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack(spacing: 16) {
                     if let score = record.score {
                         RatingRing(rating: Int(score), compact: true)
                             .frame(width: 56, height: 56)
@@ -564,17 +564,17 @@ struct TripDetailContent: View {
                             Label(String(format: String(localized: "Могут прийти ≈ %@ · оценка, не постановления"),
                                          Formatting.money(risk)),
                                   systemImage: PassVerdict.over.symbol)
-                                .font(.rounded(13, .medium))
+                                .font(.rounded(12, .medium))
                                 .foregroundStyle(Theme.danger)
                         } else if record.cameraTally.edge > 0 {
                             Label(String(format: String(localized: "Штрафа нет, но на грани у камер: %lld"),
                                          record.cameraTally.edge),
                                   systemImage: PassVerdict.edge.symbol)
-                                .font(.rounded(13, .medium))
+                                .font(.rounded(12, .medium))
                                 .foregroundStyle(PassVerdict.edge.tint)
                         } else {
                             Label("Без штрафуемых превышений", systemImage: "checkmark.shield.fill")
-                                .font(.rounded(13, .medium))
+                                .font(.rounded(12, .medium))
                                 .foregroundStyle(Theme.success)
                         }
                     }
@@ -587,7 +587,7 @@ struct TripDetailContent: View {
                     // только в «Как считаем рейтинг» (аудит, п. 4).
                     let taken = items.reduce(0) { $0 + $1.points }
                     Text(taken > 0 ? String(localized: "Сняли \(taken) баллов — за что") : String(localized: "За что сняли"))
-                        .font(.rounded(13, .semibold))
+                        .font(.rounded(12, .semibold))
                         .foregroundStyle(Theme.textSecondary)
                     ForEach(items) { item in
                         penaltyRow(item)
@@ -609,7 +609,7 @@ struct TripDetailContent: View {
             } label: {
                 penaltyContent(item, openable: true)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressableStyle(.row))
             .accessibilityElement(children: .combine)
         } else {
             // Не кнопка: выключенная кнопка рисуется системой бледной, и
@@ -641,12 +641,12 @@ struct TripDetailContent: View {
             Text(returned ? "+\(-item.points)" : "−\(item.points)")
                 .font(.rounded(15, .heavy).monospacedDigit())
                 .foregroundStyle(tint)
-                .padding(.top, 5)
+                .padding(.top, 4)
             if openable {
                 Image(systemName: "chevron.right")
                     .font(.rounded(12, .semibold))
                     .foregroundStyle(Theme.textTertiary)
-                    .padding(.top, 7)
+                    .padding(.top, 6)
             }
         }
         .contentShape(Rectangle())
@@ -688,8 +688,8 @@ struct TripDetailContent: View {
         let costly = passes.filter { $0.verdict == .over || $0.verdict == .edge }
         let calm = passes.filter { $0.verdict == .clean || $0.verdict == .unknown }
         let allClean = calm.allSatisfy { $0.verdict == .clean }
-        return VStack(alignment: .leading, spacing: 10) {
-            SectionHeader(String(localized: "Пройденные камеры"))
+        return VStack(alignment: .leading, spacing: 12) {
+            GroupTitle(title: String(localized: "Пройденные камеры"))
             if !costly.isEmpty { passCard(costly) }
             if !calm.isEmpty {
                 // Без снятых баллов свёрнутому списку нечего уступать.
@@ -697,27 +697,15 @@ struct TripDetailContent: View {
                     passCard(calm)
                 }
                 if !costly.isEmpty {
-                    Button {
-                        withMotion(Motion.standard) { calmExpanded.toggle() }
-                    } label: {
-                        HStack(spacing: 10) {
-                            Image(systemName: allClean ? PassVerdict.clean.symbol : "list.bullet")
-                                .foregroundStyle(allClean ? PassVerdict.clean.tint : Theme.textSecondary)
-                            Text(allClean
-                                 ? String(format: String(localized: "В лимите: %lld"), calm.count)
-                                 : String(format: String(localized: "Остальные камеры: %lld"), calm.count))
-                                .font(.rounded(15, .semibold))
-                                .foregroundStyle(Theme.textPrimary)
-                            Spacer(minLength: 0)
-                            Image(systemName: "chevron.down")
-                                .font(.rounded(12, .bold))
-                                .foregroundStyle(Theme.textTertiary)
-                                .rotationEffect(.degrees(calmExpanded ? 180 : 0))
-                        }
-                        .statCard(padding: 12, radius: Theme.cornerMedium)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
+                    RowGroup(items: [ListRowItem(
+                        id: "calm",
+                        symbol: allClean ? PassVerdict.clean.symbol : "list.bullet",
+                        tint: allClean ? PassVerdict.clean.tint : Theme.textSecondary,
+                        title: allClean
+                            ? String(format: String(localized: "В лимите: %lld"), calm.count)
+                            : String(format: String(localized: "Остальные камеры: %lld"), calm.count),
+                        action: { withMotion(Motion.standard) { calmExpanded.toggle() } },
+                        expanded: calmExpanded)])
                 }
             }
         }
@@ -726,7 +714,7 @@ struct TripDetailContent: View {
     private func passCard(_ passes: [PassedCamera]) -> some View {
         LazyVStack(spacing: 0) {
             ForEach(Array(passes.enumerated()), id: \.element.id) { index, pass in
-                if index > 0 { Divider().overlay(Theme.stroke).padding(.leading, 58) }
+                if index > 0 { Divider().overlay(Theme.stroke).padding(.leading, RowMetrics.dividerLeading) }
                 PassRowButton(pass: pass, onTap: onOpenPass,
                               showsRisk: record.passed.filter(Self.isFined).count > 1)
             }

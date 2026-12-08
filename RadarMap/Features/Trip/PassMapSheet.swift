@@ -127,7 +127,7 @@ struct PassDetailView: View {
                 Button { showsFullMap = true } label: {
                     Color.clear.contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressableStyle(.card))
                 .accessibilityLabel(String(localized: "Открыть карту проезда"))
                 .accessibilityAddTraits(.isButton)
             }
@@ -137,9 +137,9 @@ struct PassDetailView: View {
                 Image(systemName: "arrow.up.left.and.arrow.down.right")
                     .font(.rounded(15, .bold))
                     .foregroundStyle(Theme.textPrimary)
-                    .padding(7)
+                    .padding(8)
                     .background(.ultraThinMaterial, in: Circle())
-                    .padding(10)
+                    .padding(12)
                     .allowsHitTesting(false)
             }
     }
@@ -209,7 +209,7 @@ struct PassDetailView: View {
     /// первые два отвечали, а остальные объясняли. Объяснения уехали под
     /// «Подробнее»: они нужны один раз, а не при каждом открытии.
     private var answerCard: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 16) {
             speedSection
             costSection
         }
@@ -219,9 +219,9 @@ struct PassDetailView: View {
     }
 
     private var speedSection: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 16) {
             HStack(spacing: 12) {
-                CameraIcon(kind: pass.kind, side: 38)
+                CameraIcon(kind: pass.kind, side: 44)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(pass.location.isEmpty ? pass.kind.displayName : pass.location)
                         .font(.rounded(19, .bold))
@@ -237,7 +237,7 @@ struct PassDetailView: View {
             // Скорость живёт в ПАНЕЛИ СОСТОЯНИЯ, а не строкой среди серых
             // соседей: покрашен целый блок, и ответ виден боковым зрением.
             // Разделителя перед ней больше нет — панель отделяет себя сама.
-            HStack(spacing: 14) {
+            HStack(spacing: 16) {
                 if let limit = pass.limitKmh {
                     SpeedLimitSign(limit: limit, diameter: 50)
                 }
@@ -270,7 +270,7 @@ struct PassDetailView: View {
             if pass.verdict == .edge, let over = overKmh,
                let shown = PassVerdict.excessText(speedKmh: pass.speedKmh, limitKmh: pass.limitKmh) {
                 Text(edgeExplanation(over: over, shown: shown))
-                    .font(.rounded(13, .medium))
+                    .font(.rounded(12, .medium))
                     .foregroundStyle(Theme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -283,7 +283,7 @@ struct PassDetailView: View {
                 Text(String(format: String(localized:
                     "На дороге знак %lld, но камеры в городе фиксируют от %lld — считаем по %lld."),
                     road, limit, limit))
-                    .font(.rounded(11))
+                    .font(.rounded(12))
                     .foregroundStyle(Theme.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -307,9 +307,9 @@ struct PassDetailView: View {
             Label(PassVerdict.edge.word, systemImage: PassVerdict.edge.symbol)
                 .font(.rounded(15, .bold))
                 .foregroundStyle(PassVerdict.edge.tint)
-                .padding(.horizontal, 10).padding(.vertical, 8)
+                .padding(.horizontal, 12).padding(.vertical, 8)
                 .background(Theme.quietFill,
-                            in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
         } else if fine > 0 {
             // «+28 км/ч» со знаком опасности: что это превышение, говорит
             // красная панель; слово «превышение» рядом с крупной скоростью
@@ -329,22 +329,22 @@ struct PassDetailView: View {
             .accessibilityLabel(Text(String(format: String(localized: "превышение на %@ км/ч"),
                                             PassVerdict.excessText(speedKmh: pass.speedKmh,
                                                                    limitKmh: pass.limitKmh) ?? "0")))
-            .padding(.horizontal, 10).padding(.vertical, 6)
+            .padding(.horizontal, 12).padding(.vertical, 6)
             .background(Theme.quietFill,
-                        in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
         } else if pass.limitKmh != nil {
             Label("в лимите", systemImage: "checkmark.shield.fill")
                 .font(.rounded(15, .bold))
                 .foregroundStyle(Theme.success)
-                .padding(.horizontal, 10).padding(.vertical, 8)
+                .padding(.horizontal, 12).padding(.vertical, 8)
                 .background(Theme.quietFill,
-                            in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
         } else {
             Label("лимит неизвестен", systemImage: "questionmark.circle")
                 .font(.rounded(15, .bold))
                 .foregroundStyle(Theme.textTertiary)
-                .padding(.horizontal, 10).padding(.vertical, 8)
-                .background(Theme.stroke, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .padding(.horizontal, 12).padding(.vertical, 8)
+                .background(Theme.stroke, in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
         }
     }
 
@@ -377,7 +377,7 @@ struct PassDetailView: View {
                         // Сверен с постановлением (этап 17): судьбу правит
                         // экран «Штрафы» — там же сумма, срок и оплата.
                         Label("Постановление внесено — в «Штрафах»", systemImage: "doc.text")
-                            .font(.rounded(13, .medium))
+                            .font(.rounded(12, .medium))
                             .foregroundStyle(Theme.textSecondary)
                     } else if record != nil {
                         // Судьба штрафа отмечается и отсюда: человек смотрит на
@@ -465,14 +465,14 @@ struct PassDetailView: View {
             Image(systemName: icon)
                 .font(.rounded(15, .bold))
                 .foregroundStyle(tint)
-                .frame(width: 32, height: 32)
+                .frame(width: 30, height: 30)
                 .background(Theme.quietFill, in: Circle())
             Text(title)
                 .font(.rounded(15, .medium))
                 .foregroundStyle(Theme.textSecondary)
             Spacer(minLength: 8)
             Text(value)
-                .font(.rounded(16, .heavy).monospacedDigit())
+                .font(.rounded(15, .heavy).monospacedDigit())
                 .foregroundStyle(tint)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
@@ -487,8 +487,8 @@ struct PassDetailView: View {
     /// арифметика на уже случившихся данных. Числа готовит .task.
     @ViewBuilder private var whatIfCard: some View {
         if let record, let limit = pass.limitKmh, let whatIf {
-            VStack(alignment: .leading, spacing: 10) {
-                SectionHeader(String(localized: "А если бы в лимите"))
+            VStack(alignment: .leading, spacing: 12) {
+                CardHeader(title: String(localized: "А если бы в лимите"))
                 Text(String(format: String(localized: "Пройди вы эту камеру на %lld км/ч:"), limit))
                     .font(.rounded(15))
                     .foregroundStyle(Theme.textSecondary)
@@ -507,7 +507,7 @@ struct PassDetailView: View {
     }
 
     private func whatIfRow(title: String, from: Int, to: Int) -> some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 12) {
             Text(title)
                 .font(.rounded(15, .medium))
                 .foregroundStyle(Theme.textSecondary)
@@ -516,7 +516,7 @@ struct PassDetailView: View {
                 .font(.rounded(15, .bold).monospacedDigit())
                 .foregroundStyle(Theme.textTertiary)
             Image(systemName: "arrow.right")
-                .font(.rounded(11, .bold))
+                .font(.rounded(12, .bold))
                 .foregroundStyle(Theme.textTertiary)
             Text("\(to)")
                 .font(.numeral(19, .heavy).monospacedDigit())
@@ -529,13 +529,13 @@ struct PassDetailView: View {
 
     private var methodCard: some View {
         VStack(alignment: .leading, spacing: 8) {
-            SectionHeader(String(localized: "Как мы считаем скорость"))
+            CardHeader(title: String(localized: "Как мы считаем скорость"))
             Text("Берём минимальную скорость в зоне 80 м перед камерой — так же, как измеряет она сама. Разгон сразу после проезда в расчёт не идёт.")
                 .font(.rounded(15))
                 .foregroundStyle(Theme.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
             Text("Лимит дороги — из OpenStreetMap, но ниже 60 км/ч мы по нему не судим: камеры в городе с меньшей скорости не фиксируют. Штраф — оценка первой фиксации: повторность нарушений и допуски конкретной камеры нам неизвестны.")
-                .font(.rounded(11))
+                .font(.rounded(12))
                 .foregroundStyle(Theme.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -551,7 +551,7 @@ struct PassDetailView: View {
     @ViewBuilder
     private var missedAlertCard: some View {
         VStack(alignment: .leading, spacing: 8) {
-            SectionHeader(String(localized: "Что-то не так с этим проездом?"))
+            CardHeader(title: String(localized: "Что-то не так с этим проездом?"))
             if missedSent {
                 Label(String(localized: "Спасибо — разберёмся"), systemImage: "checkmark.circle.fill")
                     .font(.rounded(15, .semibold))
@@ -572,13 +572,13 @@ struct PassDetailView: View {
                         }
                         Text("Не предупредила о камере")
                     }
-                    .font(.rounded(14, .semibold))
+                    .font(.rounded(15, .semibold))
                     .foregroundStyle(Theme.warning)
                     // Строка 14 pt — ~18 pt мишени, а это и есть та самая
                     // жалоба, ради которой карточка существует.
                     .tapTarget()
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressableStyle())
                 .disabled(isSendingMissed)
             }
         }

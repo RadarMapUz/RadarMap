@@ -7,6 +7,7 @@
 //
 
 import SwiftUI
+import Charts
 
 enum ChartStyle {
     /// Столбик с данными, когда ничего не выбрано.
@@ -28,4 +29,60 @@ enum ChartStyle {
     static let axisColor = Theme.textTertiary
     static let valueFont = Font.numeral(12, .semibold).monospacedDigit()
     static let markDiameter: CGFloat = 5
+
+    /// Линия данных и площадь под ней (площадь — только у профилей).
+    static let line = Theme.accent
+    static let lineWidth: CGFloat = 2
+    static let area = Theme.accent.opacity(0.12)
+    /// Опорная линия («обычно», «норма»): тонкий пунктир.
+    static let referenceStroke: CGFloat = 1
+    static let referenceDash: [CGFloat] = [4, 4]
+    /// Полоса диапазона и окно-совет.
+    static let band = Theme.quietFill
+    static let goodBand = Theme.success.opacity(0.14)
+    /// Точка данных на линии и событие на ней (проезд камеры).
+    static let pointDiameter: CGFloat = 8
+    static let eventDiameter: CGFloat = 10
+    /// Невыбранные и прошлые точки.
+    static let faded = 0.35
+    static let gridStroke: CGFloat = 0.5
+
+    enum Height {
+        case compact, regular, tall
+
+        var value: CGFloat {
+            switch self {
+            case .compact: return 120
+            case .regular: return 160
+            case .tall:    return 200
+            }
+        }
+    }
+
+    /// Горизонтальная сетка: одна толщина и один цвет на всё приложение.
+    static func gridLine() -> some AxisMark {
+        AxisGridLine(stroke: StrokeStyle(lineWidth: gridStroke))
+            .foregroundStyle(grid)
+    }
+
+    /// Подпись оси готовым текстом (единица уже внутри: «5 км»).
+    static func axisLabel(_ text: String) -> some AxisMark {
+        AxisValueLabel {
+            Text(text).font(axisFont).foregroundStyle(axisColor)
+        }
+    }
+
+    /// Подпись оси времени по формату даты.
+    static func axisLabel(format: Date.FormatStyle) -> some AxisMark {
+        AxisValueLabel(format: format)
+            .font(axisFont)
+            .foregroundStyle(axisColor)
+    }
+}
+
+extension View {
+    /// Высота графика по шкале `ChartStyle.Height`.
+    func chartHeight(_ height: ChartStyle.Height) -> some View {
+        frame(height: height.value)
+    }
 }

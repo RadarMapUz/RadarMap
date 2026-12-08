@@ -65,8 +65,10 @@ nonisolated enum Perf {
         static let carEta: StaticString = "carEta"
         /// Тело `EngineBaseLayer` — пересборка всей модели карты.
         static let engineBody: StaticString = "engineBody"
-        /// `EngineMapView.Coordinator.apply` — модель ушла в движок.
+        /// `EngineMapView.Coordinator.apply` на телефоне — модель ушла в движок.
         static let engineApply: StaticString = "engineApply"
+        /// То же на карте машины и плитке (`healthTag` задан).
+        static let carEngineApply: StaticString = "carEngineApply"
         /// Запись полей `MapFrameState.insets` (после порога).
         static let panelInsets: StaticString = "panelInsets"
         /// Замер кромок панелей, сменивший поля, — столько было бы записей

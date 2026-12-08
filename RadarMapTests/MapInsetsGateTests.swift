@@ -18,12 +18,29 @@ final class MapInsetsGateTests: XCTestCase {
         MapInsetsGate(threshold: 0.015, coalesce: 0.05, settle: 0.3)
     }
 
-    /// Сдвиг меньше порога — не повод будить карту.
+    /// Освобождение места меньше порога — не повод будить карту.
     func testSmallShiftIsNotWritten() {
         XCTAssertFalse(MapInsetsGate.differs(Insets(top: 0.2, bottom: 0.25),
-                                             Insets(top: 0.21, bottom: 0.24), threshold: 0.015))
+                                             Insets(top: 0.19, bottom: 0.24), threshold: 0.015))
         XCTAssertTrue(MapInsetsGate.differs(Insets(top: 0.2, bottom: 0.25),
                                             Insets(top: 0.2, bottom: 0.27), threshold: 0.015))
+    }
+
+    /// Панель заняла место — пишется всегда, даже на 8 pt: запас у кромки
+    /// меньше порога, и камера ушла бы под панель.
+    func testGrowthBelowThresholdIsWritten() {
+        XCTAssertTrue(MapInsetsGate.differs(Insets(top: 0.2, bottom: 0.25),
+                                            Insets(top: 0.21, bottom: 0.25), threshold: 0.015))
+        XCTAssertTrue(MapInsetsGate.differs(Insets(top: 0.2, bottom: 0.25),
+                                            Insets(top: 0.2, bottom: 0.26), threshold: 0.015))
+        XCTAssertFalse(MapInsetsGate.differs(Insets(top: 0.2, bottom: 0.25),
+                                             Insets(top: 0.19, bottom: 0.24), threshold: 0.015),
+                       "освободили меньше порога — не будим карту")
+        var g = MapInsetsGate(threshold: 0.015, coalesce: 0.05, settle: 0.3)
+        _ = g.offer(Insets(top: 0.2, bottom: 0.25), now: 0)
+        _ = g.fire(now: 0.05)
+        XCTAssertNotNil(g.offer(Insets(top: 0.21, bottom: 0.25), now: 1))
+        XCTAssertEqual(g.fire(now: 1.05), Insets(top: 0.21, bottom: 0.25))
     }
 
     /// «Есть панель / нет» — всегда заметно, даже если сама доля крошечная:
@@ -80,9 +97,10 @@ final class MapInsetsGateTests: XCTestCase {
         var g = gate()
         _ = g.offer(Insets(top: 0.2, bottom: 0.25), now: 0)
         _ = g.fire(now: 0.05)
+        XCTAssertNil(g.offer(Insets(top: 0.2, bottom: 0.245), now: 1), "один шаг освобождения — меньше порога")
         var due: TimeInterval?
-        for step in 1...4 where due == nil {
-            due = g.offer(Insets(top: 0.2, bottom: 0.25 + 0.005 * Double(step)), now: Double(step))
+        for step in 2...4 where due == nil {
+            due = g.offer(Insets(top: 0.2, bottom: 0.25 - 0.005 * Double(step)), now: Double(step))
         }
         XCTAssertNotNil(due)
     }

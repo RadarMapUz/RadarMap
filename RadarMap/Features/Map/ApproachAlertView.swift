@@ -25,6 +25,7 @@
 //
 
 import SwiftUI
+import UIKit
 
 struct ApproachAlertView: View {
     /// Как показать предупреждение. Чистое решение — ApproachAlertLayoutTests.
@@ -74,15 +75,18 @@ struct ApproachAlertView: View {
     var onTopCardEdge: (CGFloat?) -> Void = { _ in }
     let onDismiss: () -> Void
 
-    /// Включён ли VoiceOver: фраза для него собирается только тогда.
+    /// Кто читает метку вслух: VoiceOver, Switch Control, «Экран вслух».
+    /// Полная фраза собирается только для них.
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
 
     var body: some View {
         let _ = Perf.event(Perf.Name.approachView)
         // Расстояние форматируется один раз за тик: число, единица и фраза
-        // для VoiceOver берут его отсюда.
+        // для чтения вслух берут его отсюда.
         let parts = Self.parts(of: distance)
-        let spoken = voiceOver ? accessibilitySummary(parts) : title
+        let reader = voiceOver || switchControl || UIAccessibility.isSpeakScreenEnabled
+        let spoken = reader ? accessibilitySummary(parts) : title
         switch layout {
         case .fullScreen: fullScreen(parts, spoken: spoken)
         case .bottomCard: bottomCard(parts, spoken: spoken)

@@ -31,7 +31,6 @@ final class MapFrameState {
     /// Порог и склейка записей (MapInsetsGate): кромки меняются на каждом
     /// переходе панели, а запись пересобирает карту.
     @ObservationIgnored private var gate = MapInsetsGate()
-    @ObservationIgnored private var pendingWrite: Task<Void, Never>?
 
     /// Карта измерила себя.
     func setViewHeight(_ height: CGFloat) {
@@ -54,7 +53,7 @@ final class MapFrameState {
         // Сколько записей было бы без порога — «до» в той же сборке.
         if fresh != gate.latest { Perf.event(Perf.Name.panelEdges) }
         guard let due = gate.offer(fresh, now: now) else { return }
-        pendingWrite = Task { [weak self] in
+        Task { [weak self] in
             await Task.pause(seconds: max(0, due - now))
             guard !Task.isCancelled, let self else { return }
             self.write(at: ProcessInfo.processInfo.systemUptime)
@@ -124,11 +123,17 @@ nonisolated struct MapInsetsGate: Equatable {
     private(set) var dueAt: TimeInterval?
     private var lastWriteAt: TimeInterval = -.infinity
 
-    /// Стоит ли переписывать `old` на `new`.
+    /// Стоит ли переписывать `old` на `new`. Порог — только когда панели
+    /// ОСВОБОДИЛИ место: запас у кромки меньше порога (у верхней 7–9 pt), и
+    /// неписаный рост панели на 10 pt уводил бы тревожную камеру под неё.
     static func differs(_ old: MapViewport.Insets, _ new: MapViewport.Insets, threshold: Double) -> Bool {
         if (old.top > 0) != (new.top > 0) || (old.bottom > 0) != (new.bottom > 0) { return true }
-        return abs(old.top - new.top) > threshold || abs(old.bottom - new.bottom) > threshold
+        if new.top > old.top + growthEpsilon || new.bottom > old.bottom + growthEpsilon { return true }
+        return old.top - new.top > threshold || old.bottom - new.bottom > threshold
     }
+
+    /// Рост меньше этого — дрожание раскладки (доли пункта), не панель.
+    static let growthEpsilon = 0.0005
 
     /// Новый замер. Возвращает время, на которое назначить запись, если её
     /// надо назначить сейчас; nil — уже назначена или писать нечего.

@@ -92,12 +92,18 @@ struct CarPlayEngineLayer: View {
         let cursor = env.settings.cursorStyle
         // Док и плашка улицы в строке машины (29.11) — по той же раскладке, что
         // HUD (CarPlayOverlay): камера сбоку держится между ними. Вторая капсула
-        // дока — призрак дороги на работу без маршрута.
+        // дока — по тому же правилу, что в HUD (CarPlayCameraCue.dock).
+        let dockPhase = NavigationFlow.phase(hasRoute: env.route.isActive, isTripActive: env.location.isTripActive)
+        let dockItems = CarPlayCameraCue.dock(
+            ownArrival: CarPlayCameraCue.ownsArrival(phase: dockPhase,
+                                                     systemDraws: model.hasSystemGuidance || model.isPreviewing),
+            hasRoute: env.route.isActive, hasGhost: env.commuteLive.display != nil,
+            tripActive: env.location.isTripActive, fitsSecond: true)
         let carCorners = CarPlaySurface.carCorners(
             windowWidth: width, hudLeading: Double(safe.leading) + 14,
             dockTrailing: Double(max(safe.trailing + 14, model.mapButtonInsets.trailing + 8)),
             cursorWidth: cursor.screenWidth,
-            secondShown: !env.route.isActive && env.commuteLive.display != nil,
+            secondShown: dockItems.count > 1,
             weatherShown: env.weatherToday.liveHazard != nil)
         // Верх окна машины — бар с кнопками, низ под «я» — плашка улицы, справа — кнопки карты и док.
         // Приборка: края окна кластера закрывают стрелки приборов машины —

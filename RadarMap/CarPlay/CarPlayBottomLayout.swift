@@ -20,7 +20,8 @@ extension CarPlaySurface {
     /// Что показывает прибор плитки (Р2: при ведении — без времени в пути и
     /// прибытия, их рисует системная полоса).
     enum TileGauge: Equatable, Sendable {
-        /// Скорость, знак, камера и подпись без маршрута: призрак, «строим маршрут».
+        /// Скорость, знак, камера и подпись (TileLine): «строим маршрут»,
+        /// призрак, поездка без маршрута.
         case wide
         /// Скорость, знак и камера с расстоянием.
         case full
@@ -62,6 +63,42 @@ extension CarPlaySurface {
                 return gauge.width + (fitsCamerasAhead(gauge) ? AppConfig.carPlayGaugeAheadWidth : 0)
             }.max() ?? 0
         }
+    }
+
+    /// Подпись широкого прибора плитки.
+    enum TileLine: Equatable, Sendable {
+        /// «Строим маршрут…» — ответ на касание Дом/Работа.
+        case building
+        /// Дорога на работу без маршрута (призрак).
+        case ghost
+        /// Поездка без маршрута: «12,4 км», «в пути 24 мин» (09.12).
+        case trip
+    }
+
+    /// Какая подпись у прибора: постройка → призрак → поездка. При маршруте ни
+    /// призрака, ни поездки (Р2): время рисует системная полоса плитки.
+    static func tileLine(building: Bool, hasRoute: Bool, hasGhost: Bool, tripActive: Bool) -> TileLine? {
+        if building { return .building }
+        guard !hasRoute else { return nil }
+        if hasGhost { return .ghost }
+        return tripActive ? .trip : nil
+    }
+
+    /// Как поездка без маршрута встаёт в прибор.
+    enum TileTrip: Equatable, Sendable {
+        /// Широкий прибор: «12,4 км» и «в пути 24 мин» за разделителем.
+        case line
+        /// Полный прибор: только «12,4 км» — в месте счётчика «камер впереди»,
+        /// который без маршрута пуст (плитка 672: 224 + 56 из 288). Широкий
+        /// прибор просит 340 pt правее машины и на обычных плитках не встаёт;
+        /// камеру с расстоянием поездка не вытесняет никогда.
+        case distance
+    }
+
+    static func tileTrip(line: TileLine?, gauge: TileGauge, layout: TileLayout) -> TileTrip? {
+        guard line == .trip else { return nil }
+        if gauge == .wide { return .line }
+        return layout.fitsCamerasAhead(gauge) ? .distance : nil
     }
 
     /// Какой прибор влезает в `room`; `extra` — есть подпись без маршрута.
@@ -146,7 +183,7 @@ extension CarPlaySurface {
     struct CarDockLayout: Equatable, Sendable {
         /// Ширина под плашку улицы, точки; nil — без улицы.
         var streetWidth: Double?
-        /// Ширина под вторую капсулу дока (призрак, прибытие), точки; nil — её нет.
+        /// Ширина под вторую капсулу дока (прибытие, призрак, поездка), точки; nil — её нет.
         var secondWidth: Double?
         /// Круг скорости правее машины: целиком, уменьшенный или никак.
         var speed: Speed
@@ -161,16 +198,18 @@ extension CarPlaySurface {
             return room - used >= AppConfig.carPlayDockWeatherWidth
         }
 
-        /// Сколько займёт вторая капсула: прибытие — по своей ступени, призрак — всё место.
-        func secondUsed(arrival shown: Bool, ghost: Bool) -> Double? {
-            if shown, let arrival {
+        /// Сколько займёт вторая капсула: прибытие и поездка — по своей
+        /// ступени (те же ширины), призрак — всё место.
+        func secondUsed(arrival shown: Bool, ghost: Bool, trip: Bool = false) -> Double? {
+            if shown || trip, let arrival {
                 return arrival == .full ? AppConfig.carPlayDockEtaWidth : AppConfig.carPlayDockEtaCompactWidth
             }
             return ghost ? secondWidth : nil
         }
 
         /// Капсула прибытия: целиком (значок, время, «22:01 · 12,8 км», камеры)
-        /// или сжатая (время и строка под ним); nil — не влезает.
+        /// или сжатая (время и строка под ним); nil — не влезает. По той же
+        /// ступени — капсула поездки (значок и «камер: N» только целиком).
         var arrival: Arrival? {
             guard let secondWidth else { return nil }
             if secondWidth >= AppConfig.carPlayDockEtaWidth { return .full }

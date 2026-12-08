@@ -165,7 +165,9 @@ private struct CarPlayDashboardGauge: View {
             }
             let line = env.route.buildFlow.state.gaugeLine
             let ghost = env.route.isActive ? nil : env.commuteLive.display
-            let gauge = CarPlaySurface.tileGauge(room: layout.gaugeRoom, extra: line != nil || ghost != nil)
+            let shown = CarPlaySurface.tileLine(building: line != nil, hasRoute: env.route.isActive,
+                                                hasGhost: ghost != nil, tripActive: env.location.isTripActive)
+            let gauge = CarPlaySurface.tileGauge(room: layout.gaugeRoom, extra: shown != nil)
             // Камера — всегда, кроме сжатого прибора. Кнопка плитки может и не
             // перерисоваться: отклик «строим» — и здесь, в уже существующей
             // капсуле, но только при месте под него; иначе — кнопка и голос.
@@ -191,6 +193,11 @@ private struct CarPlayDashboardGauge: View {
                         .foregroundStyle(GhostText.tint(ghost))
                         .lineLimit(1)
                 }
+            } else if let trip = CarPlaySurface.tileTrip(line: shown, gauge: gauge, layout: layout) {
+                // Поездка без маршрута (09.12): те же слова, что в доке экрана
+                // машины и на панели поездки телефона (TripProgressText).
+                if trip == .line { Rectangle().fill(Theme.stroke).frame(width: 1, height: 24) }
+                CarPlayTileTrip(withTime: trip == .line)
             }
         }
         .padding(.horizontal, 12)
@@ -230,6 +237,33 @@ private struct CarPlayDashboardGauge: View {
         case .hidden:
             EmptyView()
         }
+    }
+}
+
+/// Поездка без маршрута в приборе плитки: «12,4 км» и, в широком приборе,
+/// «в пути 24 мин». Свой лист: пробег меняется каждый фикс, время — раз в минуту.
+private struct CarPlayTileTrip: View {
+    @Environment(AppEnvironment.self) private var env
+    let withTime: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(verbatim: TripProgressText.distance(env.trip.distanceMeters))
+                .font(.dense(15, .heavy).monospacedDigit())
+                .foregroundStyle(Theme.textPrimary)
+                .minimumScaleFactor(0.7)
+                .liveNumber()
+                // Без времени — в месте счётчика камер впереди, не шире его.
+                .frame(maxWidth: withTime ? nil : CGFloat(AppConfig.carPlayGaugeAheadWidth - 10), alignment: .leading)
+            if withTime, let started = env.trip.startedAt {
+                TimelineView(.periodic(from: started, by: 60)) { context in
+                    Text(verbatim: TripProgressText.elapsed(since: started, now: context.date))
+                        .font(.dense(12, .semibold))
+                        .foregroundStyle(Theme.textSecondary)
+                }
+            }
+        }
+        .lineLimit(1)
     }
 }
 

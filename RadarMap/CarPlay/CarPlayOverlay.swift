@@ -34,9 +34,9 @@ struct CarPlayOverlay: View {
     /// версии дока на КАЖДЫЙ фикс (perf-аудит 07.10, п. 12).
     @State private var width: CGFloat = 0
 
-    /// Свой манёвр и прибытие — только в ведении (NavigationFlow): маршрут
-    /// без поездки — это выбор с «Поехали» на телефоне, а не «через 300 м
-    /// направо» без голоса (сценарий D1, 20.10).
+    /// Свой манёвр — только в ведении (NavigationFlow): маршрут без поездки —
+    /// это выбор с «Поехали» на телефоне, а не «через 300 м направо» без
+    /// голоса (сценарий D1, 20.10). Прибытие — и при выборе (ownsArrival).
     private var isGuiding: Bool {
         NavigationFlow.phase(hasRoute: env.route.isActive, isTripActive: env.location.isTripActive) == .guiding
     }
@@ -113,18 +113,21 @@ struct CarPlayOverlay: View {
     /// (стр. 7, 36) своих панелей поверх карты не любит, Waze и Google Maps
     /// держат в углу только скорость с лимитом, а о камере говорят системный
     /// баннер и подпись «400 м» у её значка на самой карте. Док — скорость со
-    /// знаком; прибытие или призрак — только пока их не рисует сама машина.
+    /// знаком; прибытие, призрак или поездка без маршрута (09.12) — только
+    /// пока их не рисует сама машина.
     private var dock: some View {
-        let ownArrival = showsManeuver && isGuiding && env.route.isActive
+        let phase = NavigationFlow.phase(hasRoute: env.route.isActive, isTripActive: env.location.isTripActive)
+        let ownArrival = CarPlayCameraCue.ownsArrival(phase: phase, systemDraws: !showsManeuver)
         let bottom = bottomRow
         let layout = bottom.layout
-        // Вторая капсула — правее машины или никак: прибытие — целиком или
-        // сжатым, подпись призрака — сжимается.
+        // Вторая капсула — правее машины или никак: прибытие и поездка —
+        // целиком или сжатыми, подпись призрака — сжимается.
         let second = layout.secondWidth
         let secondFits = ownArrival ? layout.arrival != nil : second != nil
         let items = CarPlayCameraCue.dock(ownArrival: ownArrival,
                                           hasRoute: env.route.isActive,
                                           hasGhost: env.commuteLive.display != nil,
+                                          tripActive: env.location.isTripActive,
                                           fitsSecond: Self.fitsRoute(hudWidth: width) && secondFits)
         return HStack(alignment: .bottom, spacing: 10) {
             // Плашка улицы (29.F) — в левом углу (29.11): середина низа —
@@ -142,11 +145,18 @@ struct CarPlayOverlay: View {
                 pill { ghostCell(ghost, maxWidth: second.map { CGFloat($0) - 28 - 50 }) }
                     .driveFrameProbe("капсула", surface: CarPlaySurface.car.healthTag)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
+            } else if items.contains(.trip) {
+                // Поездка без маршрута (09.12): те же слова, что на панели
+                // поездки телефона (TripProgressText).
+                pill { CarTripCell(compact: layout.arrival != .full, maxWidth: second.map { CGFloat($0) - 28 }) }
+                    .driveFrameProbe("капсула", surface: CarPlaySurface.car.healthTag)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             // Явление погоды рядом с лимитом (3.6) — первым уходит при нехватке места.
             if let hazard = env.weatherToday.liveHazard,
                layout.fitsWeather(second: layout.secondUsed(arrival: items.contains(.arrival),
-                                                            ghost: items.contains(.ghost))) {
+                                                            ghost: items.contains(.ghost),
+                                                            trip: items.contains(.trip))) {
                 CarWeatherBadge(window: hazard)
                     .transition(.opacity)
             }
@@ -186,11 +196,14 @@ struct CarPlayOverlay: View {
             .carPanel(Capsule())
     }
 
-    /// Влезает ли третья зона (прибытие): ширина дока — ширина HUD без его
-    /// отступов, но не шире потолка острова; минус внутренние поля.
+    /// Влезает ли вторая капсула рядом с кругом скорости: ширина HUD без его
+    /// полей против самой узкой капсулы и круга. До 09.12 здесь стоял порог
+    /// дока на три зоны (570 pt, камера в доке была до 21.10), и на окнах
+    /// около 640 pt капсула молча пропадала, хотя место правее машины
+    /// (`CarPlaySurface.carDock`) её вмещало. Решает carDock; это — только
+    /// «HUD уже измерен».
     static func fitsRoute(hudWidth: CGFloat) -> Bool {
-        let dock = min(hudWidth - 28, AppConfig.carPlayDockMaxWidth) - 36
-        return dock >= AppConfig.carPlayDockThreeZoneWidth
+        Double(hudWidth) - 28 >= AppConfig.carPlayDockPillsWidth
     }
 
     /// Значок карточки: квадрат со скруглением, глиф по центру. Один на все
@@ -443,4 +456,60 @@ private struct CarEtaCell: View {
         RouteCamerasAhead.count(env.route.camerasOnRoute, progress: env.route.progressAlong)
     }
 
+}
+
+/// Капсула поездки без маршрута (09.12): «12,4 км» крупно, «в пути 24 мин» под
+/// ним; целиком — ещё значок и «камер: N» (пройденные за поездку).
+private struct CarTripCell: View {
+    @Environment(AppEnvironment.self) private var env
+    /// Сжатая (окно около 800 pt): без значка и камер.
+    var compact = false
+    /// Место под капсулу без её полей: подпись не раздвигает док на машину.
+    var maxWidth: CGFloat?
+
+    var body: some View {
+        HStack(spacing: 10) {
+            if !compact {
+                CarPlayOverlay.glyphTile("road.lanes", fill: Theme.quietFill, glyph: Theme.Icon.distance)
+            }
+            VStack(alignment: .leading, spacing: 1) {
+                CarTripDistance()
+                CarTripCaption(cameras: compact ? nil : env.trip.camerasPassed,
+                               maxWidth: maxWidth.map { max(0, $0 - (compact ? 0 : 50)) })
+            }
+        }
+    }
+}
+
+/// Пробег поездки — меняется на каждом фиксе: свой лист, `liveNumber`.
+private struct CarTripDistance: View {
+    @Environment(AppEnvironment.self) private var env
+
+    var body: some View {
+        Text(verbatim: TripProgressText.distance(env.trip.distanceMeters))
+            .font(.denseNumeral(24, .heavy).monospacedDigit())
+            .foregroundStyle(Theme.textPrimary)
+            .liveNumber()
+    }
+}
+
+/// «в пути 24 мин · камер: 3» — раз в минуту, а не на фиксе.
+private struct CarTripCaption: View {
+    @Environment(AppEnvironment.self) private var env
+    let cameras: Int?
+    var maxWidth: CGFloat?
+
+    var body: some View {
+        if let started = env.trip.startedAt {
+            TimelineView(.periodic(from: started, by: 60)) { context in
+                Text(verbatim: TripProgressText.caption(elapsed: max(0, context.date.timeIntervalSince(started)),
+                                                        cameras: cameras))
+                    .font(.dense(12, .semibold).monospacedDigit())
+                    .foregroundStyle(Theme.textSecondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: maxWidth ?? .infinity, alignment: .leading)
+            }
+        }
+    }
 }

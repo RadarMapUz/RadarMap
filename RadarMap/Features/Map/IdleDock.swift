@@ -197,6 +197,7 @@ struct IdleDockContent: View {
         HStack(spacing: 6) {
             Image(systemName: symbol)
                 .font(.dense(12, .bold))
+                .accessibilityHidden(true)
             Text(verbatim: title)
                 .font(.dense(15, .semibold))
                 .lineLimit(1)

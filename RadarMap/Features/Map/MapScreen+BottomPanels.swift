@@ -420,6 +420,26 @@ extension MapScreen {
         }
     }
 
+    /// Камера из списка: карта едет к ней, а в поездке сама возвращается к
+    /// «я» через `phoneFollowReturnSeconds` без касаний — иначе слежение
+    /// терялось до конца поездки.
+    func focusInTrip(_ camera: Camera) {
+        map.focus(on: camera)
+        guard env.location.isTripActive else { return }
+        let token = map.armFollowReturn()
+        Task { @MainActor in
+            while let wait = map.followReturnWait(token: token) {
+                guard env.location.isTripActive else { return }
+                if wait <= 0 {
+                    map.cycleOrientation(coordinate: env.location.currentCoordinate,
+                                         course: env.location.currentCourse, inTrip: true)
+                    return
+                }
+                await Task.pause(seconds: wait)
+            }
+        }
+    }
+
     func buildRoute(to coordinate: CLLocationCoordinate2D, name: String) {
         // Отклик — сейчас, до GPS и сети. Второе касание той же цели — не
         // второе построение: карточка уже говорит, что идёт работа.

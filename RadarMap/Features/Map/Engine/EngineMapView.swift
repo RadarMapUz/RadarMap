@@ -1475,6 +1475,10 @@ struct EngineMapView: UIViewRepresentable {
                 lastOverviewCommand = model.overviewCommand
                 lastZoomCommand = model.zoomCommand
                 lastPanTotal = model.panTotal
+                // Карта пересоздана (возврат из фона): старая команда «в
+                // точку» уже исполнена прежним видом — не прыгать к ней снова.
+                lastCenterCommand = model.centerCommand
+                lastAim = model.aimPoint
             }
             if model.overviewCommand != lastOverviewCommand {
                 lastOverviewCommand = model.overviewCommand

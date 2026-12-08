@@ -204,6 +204,7 @@ struct EngineBaseLayer: View {
                         onSelectTripodPlace: { map.selectedTripodPlace = $0 },
                         onLongPress: onLongPress,
                         onRegion: { map.updateVisible(for: $0) },
+                        onGesture: { map.noteMapTouch() },
                         showsPosition: known != nil,
                         markerMotion: env.location.markerMotion,
                         // Плашка улицы (29.F): пишет только на смене имени.
@@ -247,14 +248,11 @@ struct EngineBaseLayer: View {
                                                 isBuildingRoute: env.route.isBuilding).coversMap
     }
 
-    /// Большая красная булавка с ореолом — тем же правилом, что красный чип
-    /// (NearestCameraReadout.mayAlarm): стоя без поездки и у своей камеры её нет.
+    /// Большая красная булавка с ореолом — тем же фактом, что окно тревоги и
+    /// красный чип (isApproachingCamera): стоя без движения её нет.
     private func alertCameraID(inRange: Bool) -> Int? {
-        guard inRange, let id = env.location.displayNearestCamera?.id else { return nil }
-        let location = env.location
-        return NearestCameraReadout.mayAlarm(tripActive: location.isTripActive,
-                                             probablyDriving: location.isProbablyDriving,
-                                             familiar: location.familiarCameraIDs.contains(id)) ? id : nil
+        guard inRange, env.location.isApproachingCamera else { return nil }
+        return env.location.displayNearestCamera?.id
     }
 
     /// Решение «что показывать» для телефона (MapDetailPolicy, 29.H). «Стоим»

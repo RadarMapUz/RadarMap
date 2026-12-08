@@ -2906,6 +2906,9 @@ nonisolated enum AppConfig {
     /// Через столько секунд без касаний отпанорамированная карта в машине
     /// сама возвращается к слежению: водитель смотрел в сторону и забыл.
     static let carPlayFollowReturnSeconds: TimeInterval = 20
+    /// То же на телефоне в поездке: камера из списка сняла слежение — через
+    /// столько секунд без касаний карта возвращается к «я».
+    static let phoneFollowReturnSeconds: TimeInterval = 20
     /// Сторож застывшего окна машины: период проверки и на сколько тиков GPS
     /// экран вправе отстать (тик — каждый принятый фикс, то есть секунды).
     static let carPlayFreezeCheckSeconds: TimeInterval = 10

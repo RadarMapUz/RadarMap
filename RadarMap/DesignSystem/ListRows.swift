@@ -52,21 +52,26 @@ struct RowContent: View {
                 IconBadge(symbol: symbol, tint: tint, size: RowMetrics.badge)
             }
             if valueKind == .choice, let value {
-                // Выбор не сжимает заголовок в столбик по букве: не влез рядом —
-                // уходит под заголовок (снимок 08.12: «Д/о/м и р/а/б/о/т/а»).
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: RowMetrics.gap) {
-                        texts
-                        Spacer(minLength: 8)
-                        valueText(value).fixedSize()
+                // Выбор не сжимает заголовок в столбик по букве: не влез рядом
+                // с заголовком — уходит под него (снимок 08.12: «Д/о/м и
+                // р/а/б/о/т/а»). Меряется только заголовок со значением —
+                // длинная подпись ниже не гонит значение вниз.
+                VStack(alignment: .leading, spacing: 2) {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: RowMetrics.gap) {
+                            titleText
+                            Spacer(minLength: 8)
+                            valueText(value).fixedSize()
+                        }
+                        VStack(alignment: .leading, spacing: 2) {
+                            titleText
+                            valueText(value)
+                                .lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    VStack(alignment: .leading, spacing: 2) {
-                        texts
-                        valueText(value)
-                            .lineLimit(2)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    captionText
                 }
             } else {
                 texts
@@ -91,16 +96,25 @@ struct RowContent: View {
 
     private var texts: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title)
-                .font(.rounded(15, titleWeight))
-                .foregroundStyle(Theme.textPrimary)
+            titleText
+            captionText
+        }
+    }
+
+    private var titleText: some View {
+        Text(title)
+            .font(.rounded(15, titleWeight))
+            .foregroundStyle(Theme.textPrimary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder
+    private var captionText: some View {
+        if let caption, !caption.isEmpty {
+            Text(caption)
+                .font(.rounded(12))
+                .foregroundStyle(Theme.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
-            if let caption, !caption.isEmpty {
-                Text(caption)
-                    .font(.rounded(12))
-                    .foregroundStyle(Theme.textTertiary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
         }
     }
 

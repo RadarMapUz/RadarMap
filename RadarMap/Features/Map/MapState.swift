@@ -495,6 +495,7 @@ final class MapState {
 
     func showRouteOverview(rect: MKMapRect) {
         guard !rect.isNull else { return }
+        followReturnToken &+= 1
         releaseOrientation()
         overviewCommand += 1
         let padded = rect.insetBy(dx: -rect.width * 0.18, dy: -rect.height * 0.18)
@@ -567,9 +568,38 @@ final class MapState {
     /// Карту — к месту: движок читает команду «в точку», а не регион MapKit
     /// (`position` после ухода подложки Apple не читает никто).
     private func show(_ coordinate: CLLocationCoordinate2D, widthMeters: Double) {
+        followReturnToken &+= 1
         releaseToFree()
         center(on: coordinate)
         refreshVisible(around: coordinate, widthMeters: widthMeters)
+    }
+
+    // MARK: - Возврат слежения в поездке
+
+    @ObservationIgnored private var followReturnToken = 0
+    @ObservationIgnored private var followReturnArmed = Date.distantPast
+    @ObservationIgnored private var lastMapTouch = Date.distantPast
+
+    /// Каждый шаг жеста пальцем: отсчёт возврата слежения идёт от него.
+    func noteMapTouch(now: Date = Date()) {
+        lastMapTouch = now
+    }
+
+    /// Взвести возврат к слежению (в поездке после камеры из списка): как у
+    /// машины, карта сама вернётся к «я», если её не трогают.
+    func armFollowReturn(now: Date = Date()) -> Int {
+        followReturnToken &+= 1
+        followReturnArmed = now
+        return followReturnToken
+    }
+
+    /// Сколько ещё ждать до возврата; 0 — пора; nil — отменено: новая
+    /// команда, обзор маршрута или карта уже следит.
+    func followReturnWait(token: Int, now: Date = Date(),
+                          after seconds: TimeInterval = AppConfig.phoneFollowReturnSeconds) -> TimeInterval? {
+        guard token == followReturnToken, orientation == .free else { return nil }
+        let since = max(followReturnArmed, lastMapTouch)
+        return max(0, seconds - now.timeIntervalSince(since))
     }
 
     func zoom(_ factor: Double) {

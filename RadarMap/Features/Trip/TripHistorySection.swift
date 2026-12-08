@@ -185,7 +185,7 @@ struct TripListRow: View {
                 // «14,2 км · 41 мин · 6 камер» — одной подписью 13 pt
                 // (аудит 05.11): справа остаются только балл и шеврон.
                 Text(factsLine)
-                    .font(.rounded(13))
+                    .font(.rounded(12))
                     .foregroundStyle(Theme.textSecondary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
@@ -195,7 +195,7 @@ struct TripListRow: View {
                 if let worst = TripHistorySection.worstPenalty(record) {
                     Text(String(format: String(localized: "%1$@ к баллу · %2$@"),
                                 Formatting.points(worst.points), worst.place))
-                        .font(.rounded(13, .medium))
+                        .font(.rounded(12, .medium))
                         .foregroundStyle(worst.edge ? PassVerdict.edge.tint : PassVerdict.over.tint)
                         .lineLimit(2)
                 }
@@ -266,7 +266,7 @@ struct TripListRow: View {
         }
         .frame(width: 44, height: 44)
         .background(Theme.background.opacity(0.6),
-                    in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
     }
 }
 

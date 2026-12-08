@@ -59,12 +59,12 @@ extension TripStatsSheet {
             Button { showRingsCalendar = true } label: {
                 HStack(spacing: 6) {
                     Text(period.rangeTitle(containing: anchor))
-                        .font(.rounded(14, .semibold))
+                        .font(.rounded(15, .semibold))
                         .foregroundStyle(Theme.textPrimary)
                         .contentTransition(.numericText())
                         .motionAnimation(Motion.quick, value: anchor)
                     Image(systemName: "calendar")
-                        .font(.rounded(14, .semibold))
+                        .font(.rounded(15, .semibold))
                         .foregroundStyle(Theme.accent)
                 }
                 .frame(maxWidth: .infinity, minHeight: Theme.controlSize)
@@ -122,7 +122,7 @@ extension TripStatsSheet {
                     .foregroundStyle(Theme.textSecondary)
                     .accessibilityHidden(true)
                 Text(text)
-                    .font(.rounded(13, .medium))
+                    .font(.rounded(12, .medium))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)

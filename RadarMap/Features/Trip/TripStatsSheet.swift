@@ -487,17 +487,17 @@ private struct LiveTripCard: View {
                     Circle().fill(Theme.quietFill)
                         .frame(width: 46, height: 46)
                     Image(systemName: "record.circle")
-                        .font(.rounded(20, .bold))
+                        .font(.rounded(19, .bold))
                         .foregroundStyle(Theme.success)
                         .symbolEffect(.pulse, options: .repeating, isActive: true)
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Поездка идёт")
-                        .font(.rounded(17, .bold))
+                        .font(.rounded(19, .bold))
                         .foregroundStyle(Theme.textPrimary)
                     if let started = trip.startedAt {
                         Text(timerInterval: started...Date.distantFuture, countsDown: false)
-                            .font(.rounded(14, .medium).monospacedDigit())
+                            .font(.rounded(15, .medium).monospacedDigit())
                             .foregroundStyle(Theme.success)
                     }
                 }
@@ -505,13 +505,13 @@ private struct LiveTripCard: View {
                 // Живая скорость — Итоги можно держать открытыми в поездке.
                 VStack(spacing: 0) {
                     Text("\(Int(env.location.speedKmh))")
-                        .font(.numeral(26, .heavy).monospacedDigit())
+                        .font(.numeral(24, .heavy).monospacedDigit())
                         .foregroundStyle(Theme.textPrimary)
                         // Скорость меняется на каждом фиксе: liveNumber, не
                         // numericText (CPU-размытие, правило 11.10).
                         .liveNumber()
                     Text("км/ч")
-                        .font(.rounded(10, .medium))
+                        .font(.rounded(12, .medium))
                         .foregroundStyle(Theme.textTertiary)
                 }
             }
@@ -533,7 +533,7 @@ private struct LiveTripCard: View {
     func metric(_ value: String, _ label: LocalizedStringKey) -> some View {
         VStack(spacing: 3) {
             Text(value)
-                .font(.rounded(18, .heavy).monospacedDigit())
+                .font(.rounded(19, .heavy).monospacedDigit())
                 .foregroundStyle(Theme.textPrimary)
                 .liveNumber()
                 .lineLimit(1)
@@ -541,7 +541,7 @@ private struct LiveTripCard: View {
             // Две строки, как у KPIStrip: «проездов камер» в одну строку на SE
             // ужималось до нечитаемого кегля.
             Text(label)
-                .font(.rounded(10, .medium))
+                .font(.rounded(12, .medium))
                 .foregroundStyle(Theme.textTertiary)
                 .multilineTextAlignment(.center)
                 .lineLimit(2)

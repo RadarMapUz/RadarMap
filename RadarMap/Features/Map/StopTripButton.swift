@@ -67,7 +67,7 @@ struct StopTripButton: View {
                     .minimumScaleFactor(0.8)
             }
             .font(.dense(15, .bold))
-            .foregroundStyle(.white)
+            .foregroundStyle(Theme.onAccentFill)
             .frame(maxWidth: .infinity)
             .frame(minHeight: 52)
             .background(Theme.dangerFill, in: RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))

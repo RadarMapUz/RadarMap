@@ -50,7 +50,7 @@ struct PeriodMapSheet: View {
                         VStack(spacing: 0) {
                             Text("Карта проездов").font(.rounded(15, .semibold))
                             Text(periodTitle)
-                                .font(.rounded(11))
+                                .font(.rounded(12))
                                 .foregroundStyle(Theme.textTertiary)
                         }
                     }
@@ -207,7 +207,7 @@ struct PeriodMapSheet: View {
                         selected = nil
                     } label: {
                         Image(systemName: "xmark.circle.fill")
-                            .font(.rounded(20))
+                            .font(.rounded(19))
                             .foregroundStyle(Theme.textTertiary)
                             .tapTarget()
                     }
@@ -243,7 +243,7 @@ struct PeriodMapSheet: View {
     private func speedBadge(_ marker: PassMarker) -> some View {
         HStack(spacing: 5) {
             Text(verbatim: PassVerdict.speedText(speedKmh: marker.maxSpeedKmh, limitKmh: marker.limitKmh))
-                .font(.rounded(17, .heavy).monospacedDigit())
+                .font(.rounded(19, .heavy).monospacedDigit())
                 .foregroundStyle(marker.limitUnknown ? Theme.textPrimary : Self.tint(marker))
             if let limit = marker.limitKmh {
                 Text("/ \(limit)")
@@ -251,7 +251,7 @@ struct PeriodMapSheet: View {
                     .foregroundStyle(Theme.textTertiary)
             }
             Text("км/ч")
-                .font(.rounded(10, .medium))
+                .font(.rounded(12, .medium))
                 .foregroundStyle(Theme.textTertiary)
         }
         .padding(.horizontal, 10).padding(.vertical, 6)

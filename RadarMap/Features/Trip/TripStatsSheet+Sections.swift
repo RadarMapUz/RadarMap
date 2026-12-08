@@ -27,7 +27,7 @@ extension TripStatsSheet {
         VStack(spacing: 12) {
             IconBadge(symbol: Icon.trips, tint: Theme.textSecondary, size: 72)
             Text("Здесь появятся ваши поездки")
-                .font(.rounded(16, .bold))
+                .font(.rounded(15, .bold))
                 .foregroundStyle(Theme.textPrimary)
             // По режиму старта (Н13 плана 34): при «Авто» поездка начинается
             // сама, и «нажмите» было неправдой о приложении.

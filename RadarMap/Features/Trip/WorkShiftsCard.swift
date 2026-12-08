@@ -33,7 +33,7 @@ struct WorkShiftsCard: View {
             .foregroundStyle(Theme.textPrimary)
         let hours = Text(String(format: String(localized: "%1$@–%2$@"),
                                 Formatting.clock(shift.start), Formatting.clock(shift.end)))
-            .font(.rounded(13).monospacedDigit())
+            .font(.rounded(12).monospacedDigit())
             .foregroundStyle(Theme.textSecondary)
         let length = Text(Formatting.duration(shift.duration))
             .font(.rounded(15, .bold).monospacedDigit())

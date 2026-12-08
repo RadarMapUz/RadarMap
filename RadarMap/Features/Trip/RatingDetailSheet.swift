@@ -701,7 +701,7 @@ private struct ContributionRow: View {
                         .foregroundStyle(Theme.textPrimary)
                     Text(String(format: String(localized: "балл %lld"), item.score)
                          + " · \(Formatting.distance(item.distanceMeters))")
-                        .font(.rounded(13))
+                        .font(.rounded(12))
                         .foregroundStyle(Theme.textTertiary)
                 }
                 Spacer(minLength: 8)
@@ -712,13 +712,13 @@ private struct ContributionRow: View {
                     .foregroundStyle(item.points >= 1 ? Theme.danger : Theme.textSecondary)
                 if item.isTrip {
                     Image(systemName: "chevron.right")
-                        .font(.rounded(11, .semibold))
+                        .font(.rounded(12, .semibold))
                         .foregroundStyle(Theme.textTertiary)
                 }
             }
             .padding(.vertical, 2)
             .background(highlighted ? Theme.quietFill : .clear,
-                        in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(PressableStyle(.row))
@@ -852,7 +852,7 @@ private struct AllContributionsView: View {
                 .foregroundStyle(Theme.textTertiary)
             Spacer(minLength: 0)
             Text(Formatting.points(shown.reduce(0) { $0 + $1.points }))
-                .font(.rounded(14, .heavy).monospacedDigit())
+                .font(.rounded(15, .heavy).monospacedDigit())
                 .foregroundStyle(Theme.textSecondary)
         }
         .padding(.top, 4)
@@ -892,10 +892,10 @@ private struct AllContributionsView: View {
     private func dayMetric(_ value: String, _ label: String) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             Text(value)
-                .font(.rounded(14, .bold).monospacedDigit())
+                .font(.rounded(15, .bold).monospacedDigit())
                 .foregroundStyle(Theme.textPrimary)
             Text(label)
-                .font(.rounded(10))
+                .font(.rounded(12))
                 .foregroundStyle(Theme.textTertiary)
         }
     }

@@ -55,7 +55,7 @@ struct CommuteLossCard: View {
                 IconBadge(symbol: "hourglass", tint: Theme.textSecondary, size: 30)
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Где ушло время")
-                        .font(.rounded(14, .bold))
+                        .font(.rounded(15, .bold))
                         .foregroundStyle(Theme.textPrimary)
                     Text(String(format: String(localized: "Последняя поездка, %@ · сверх обычного в это время"),
                                 CommuteCard.dayLine(lastDeparture).lowercased()))

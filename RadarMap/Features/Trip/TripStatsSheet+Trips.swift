@@ -39,7 +39,7 @@ extension TripStatsSheet {
                 IconBadge(symbol: "arrow.triangle.merge", tint: Theme.textSecondary, size: 30)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Похоже, это одна поездка")
-                        .font(.rounded(14, .bold))
+                        .font(.rounded(15, .bold))
                         .foregroundStyle(Theme.textPrimary)
                     Text(String(format: String(localized: "%1$@ и %2$@ разделяет стоянка %3$@"),
                                 Formatting.clock(pair.previous.startedAt),

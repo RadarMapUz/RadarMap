@@ -22,7 +22,7 @@ struct MaintenanceCard: View {
         VStack(alignment: .leading, spacing: 10) {
             SectionHeader(title: String(localized: "Обслуживание")) {
                 Image(systemName: "chevron.right")
-                    .font(.rounded(13, .bold))
+                    .font(.rounded(12, .bold))
                     .foregroundStyle(Theme.textTertiary)
                     .accessibilityHidden(true)
             }
@@ -34,7 +34,7 @@ struct MaintenanceCard: View {
                 if hidden > 0 {
                     Divider().overlay(Theme.stroke)
                     Text(String(format: String(localized: "Ещё %lld — на странице обслуживания"), hidden))
-                        .font(.rounded(13, .medium))
+                        .font(.rounded(12, .medium))
                         // Синий — только у нажимаемого (аудит «Итогов» 05.11).
                         .foregroundStyle(Theme.textSecondary)
                         .frame(maxWidth: .infinity, alignment: .leading)

@@ -18,11 +18,11 @@ struct WeeklyGoalCard: View {
                 IconBadge(symbol: Icon.goal, tint: tint, size: 30)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Цель недели — без превышений у камер")
-                        .font(.rounded(14, .semibold))
+                        .font(.rounded(15, .semibold))
                         .foregroundStyle(Theme.textPrimary)
                         .fixedSize(horizontal: false, vertical: true)
                     Text(stateText)
-                        .font(.rounded(13))
+                        .font(.rounded(12))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -36,7 +36,7 @@ struct WeeklyGoalCard: View {
                             .overlay(Circle().stroke(Theme.stroke, lineWidth: mark == .future ? 1 : 0))
                             .frame(width: 14, height: 14)
                         Text(Self.weekdays[index % Self.weekdays.count])
-                            .font(.rounded(11))
+                            .font(.rounded(12))
                             .foregroundStyle(Theme.textTertiary)
                     }
                     .frame(maxWidth: .infinity)
@@ -51,7 +51,7 @@ struct WeeklyGoalCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .foregroundStyle(Theme.textSecondary)
                 }
-                .font(.rounded(13, .semibold))
+                .font(.rounded(12, .semibold))
             }
         }
         .statCard()

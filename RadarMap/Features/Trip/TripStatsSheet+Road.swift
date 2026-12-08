@@ -110,13 +110,13 @@ struct RoadHabitSheet: View {
     private var headline: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(kindTitle + " · " + payload.periodTitle)
-                .font(.rounded(13))
+                .font(.rounded(12))
                 .foregroundStyle(Theme.textSecondary)
             Text(headlineValue)
                 .font(.numeral(30, .heavy))
                 .foregroundStyle(Theme.textPrimary)
             Text(headlineCaption)
-                .font(.rounded(13))
+                .font(.rounded(12))
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -168,7 +168,7 @@ struct RoadHabitSheet: View {
                         }
                         .padding(.vertical, 10)
                         Text(rows[index].caption(kind))
-                            .font(.rounded(13))
+                            .font(.rounded(12))
                             .foregroundStyle(Theme.textSecondary)
                             .padding(.bottom, 10)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -247,7 +247,7 @@ struct RoadHabitSheet: View {
         Text(kind == .jams
              ? String(localized: "Считаем по вашим трекам на телефоне: три минуты подряд медленнее 10 км/ч — пробка, короткий светофор — нет. Заезды по пути (магазин, заправка) не входят. Места и часы — по поездкам этого периода.")
              : String(localized: "Это не про штрафы: путь у камер сюда не входит, у них своя карточка. Считаем по лимиту дороги из OpenStreetMap, когда он известен, и только заметные превышения — на 10 км/ч и больше. С телефона ничего не уходит."))
-            .font(.rounded(13))
+            .font(.rounded(12))
             .foregroundStyle(Theme.textSecondary)
             .fixedSize(horizontal: false, vertical: true)
     }

@@ -197,8 +197,7 @@ struct AchievementInfoSheet: View {
                     .padding(.top, 4)
                 } else {
                     VStack(spacing: 6) {
-                        ProgressView(value: badge.fraction)
-                            .tint(Theme.accent)
+                        MeterBar(value: badge.fraction)
                             .padding(.horizontal, 40)
                         Text(String(format: String(localized: "%@ из %@"),
                                     Self.count(badge.progress), Self.count(badge.target)))

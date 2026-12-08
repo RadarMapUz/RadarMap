@@ -30,6 +30,7 @@ final class DesignLintTests: XCTestCase {
         "RadarMap/Features/Map/WhatsNewSheet.swift",
         "RadarMap/Features/Map/TrafficLegendViews.swift",
         "RadarMap/Features/Trip/SpeedProfileChart.swift",
+        "RadarMap/Features/Trip/CommuteChartCard.swift",
     ]
 
     private let scale: Set<Int> = [12, 15, 19, 24, 30, 38, 46]

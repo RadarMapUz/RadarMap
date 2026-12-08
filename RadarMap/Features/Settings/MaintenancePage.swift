@@ -226,8 +226,7 @@ struct MaintenanceRow: View {
                         }
                         if let progress = state.progress {
                             // Полоса ОСТАТКА: пустеет к сроку.
-                            ProgressView(value: 1 - progress)
-                                .tint(color)
+                            MeterBar(value: 1 - progress, tint: color)
                                 .accessibilityHidden(true)
                         }
                         Text(MaintenanceText.detail(state))

@@ -125,8 +125,8 @@ struct OfflineMapsView: View {
             .accessibilityLabel(Text("Скачать"))
         case .downloading(let fraction):
             HStack(spacing: 10) {
-                ProgressView(value: fraction)
-                    .frame(width: 70)
+                MeterBar(value: fraction)
+                    .frame(width: 64)
                 Button {
                     service.cancel(region)
                 } label: {

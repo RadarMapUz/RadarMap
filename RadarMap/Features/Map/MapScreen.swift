@@ -53,6 +53,8 @@ struct MapScreen: View {
     /// диплинк виджета закрывал его вместе с остальными.
     @State var showsWhatsNew = false
     @State var hintConsumedThisLaunch = false
+    /// Срок показанной подсказки идёт (MapScreen.hintDidAppear).
+    @State var hintTimerArmed = false
     /// «Батарея садится — погасите экран»: поездка началась, заряд тает, а
     /// зарядки нет.
     @State var showBatterySaverHint = false

@@ -19,7 +19,8 @@
 //  Кнопки: «Скрыть до следующей» — широкая и тихая; «Без звука до конца
 //  поездки» — ниже, отдельно и ещё тише: промах между «убрать окно» и
 //  «замолчать до вечера» — худшая ошибка продукта. Жёлтой здесь нет: самое
-//  яркое пятно экрана — расстояние, а не кнопка. Скрыть окно — только
+//  яркое пятно экрана — расстояние, а не кнопка; «Радар!» на весь экран —
+//  тихой кнопкой рядом со «Скрыть» (панель поездки под окном не видна). Скрыть окно — только
 //  кнопкой: телефон в держателе задевают (аудит 10.10).
 //
 
@@ -161,7 +162,15 @@ struct ApproachAlertView: View {
                     closeSampleButton
                 } else {
                     VStack(spacing: 14) {
-                        hideButton(height: 46)
+                        HStack(spacing: 12) {
+                            hideButton(height: ReportButton.side)
+                            // Окно на весь экран закрывает панель поездки — без
+                            // этой кнопки радар у камеры было бы не отметить.
+                            // Тихая, не жёлтая: главное на экране — расстояние.
+                            if env.location.isTripActive {
+                                ReportButton(source: .phoneAlert, quiet: true)
+                            }
+                        }
                         muteButton(fill: false)
                     }
                 }
@@ -245,6 +254,9 @@ struct ApproachAlertView: View {
         card(showsSpeed: true)
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { onCardEdge($0) }
             .onDisappear { onCardEdge(nil) }
+            // Зазор до панели поездки — у самой карточки: без тревоги в стопке
+            // не остаётся пустого места (стопка над панелями — без отступов).
+            .padding(.bottom, 10)
             .environment(\.colorScheme, .dark)
             .transition(.move(edge: .bottom).combined(with: .opacity))
     }
@@ -258,8 +270,10 @@ struct ApproachAlertView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(alignment: .lastTextBaseline, spacing: 4) {
                         Text(verbatim: distanceParts.number)
-                            .font(.numeral(38, .heavy))
+                            .font(.denseNumeral(38, .heavy))
                             .foregroundStyle(Theme.textPrimary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
                             .liveNumber()
                         Text(verbatim: distanceParts.unit)
                             .font(.dense(15, .bold))

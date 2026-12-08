@@ -122,6 +122,16 @@ struct MapMuteButton: View {
             longPressed = true
             onMenu()
         })
+        // Палец отпустили — где угодно, хоть мимо кнопки: флаг долгого нажатия
+        // гаснет чуть позже действия кнопки, иначе следующее касание «без
+        // звука» у камеры проглатывалось бы.
+        .simultaneousGesture(DragGesture(minimumDistance: 0).onEnded { _ in
+            guard longPressed else { return }
+            Task {
+                await Task.pause(seconds: 0.15)
+                longPressed = false
+            }
+        })
         .accessibilityLabel(muted ? Text("Звук выключен") : Text("Звук включён"))
         .accessibilityHint(muted ? Text("Включить звук")
                                  : Text(verbatim: TripMute.title(isTripActive: env.location.isTripActive)))

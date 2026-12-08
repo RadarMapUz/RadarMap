@@ -295,16 +295,19 @@ extension MapScreen {
                 }
             }
             // Карточка камеры в навигации — над панелью поездки, а не поверх
-            // неё: «Радар!» и «Стоп» остаются под рукой (каркас 6б).
-            approachAlert(.bottomStack)
-            bottomPanels
-                // Рамка стопки — плитки «Ещё» встают над ней (этап 45).
-                .anchorPreference(key: MapPopoverAnchors.self, value: .bounds) { [.tripMenu: $0] }
-                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: {
-                    bottomPanelEdge = $0 - 8
-                    applySketchInsets()
-                    updateColumnSlots()
-                }
+            // неё: «Радар!» и «Стоп» остаются под рукой (каркас 6б). В своей
+            // стопке без отступа: пустой гейт не оставляет зазора.
+            VStack(spacing: 0) {
+                approachAlert(.bottomStack)
+                bottomPanels
+                    // Рамка стопки — плитки «Ещё» встают над ней (этап 45).
+                    .anchorPreference(key: MapPopoverAnchors.self, value: .bounds) { [.tripMenu: $0] }
+                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: {
+                        bottomPanelEdge = $0 - 8
+                        applySketchInsets()
+                        updateColumnSlots()
+                    }
+            }
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 8)

@@ -71,6 +71,7 @@ extension MapScreen {
     /// над ней, а не под ней (ревью 19.10).
     func setAlertCardEdge(_ edge: CGFloat?) {
         guard edge != alertCardEdge else { return }
+        if alertCardEdge == nil, edge != nil { send(.alertCardShown) }
         alertCardEdge = edge
         noteAlertPanel()
         applySketchInsets()
@@ -150,6 +151,7 @@ extension MapScreen {
             // чипом камеры: прибор и манёвр — на постоянных местах.
             MapStatusBanner(modernMap: true,
                             access: accessNotice,
+                            accessAlways: accessAlwaysNotice,
                             notifications: notificationsNotice,
                             camerasError: loadErrorHidden ? nil : env.loadError,
                             onHideCamerasError: { withMotion { loadErrorHidden = true } },
@@ -157,7 +159,8 @@ extension MapScreen {
                             hint: activeHint?.text
                                 ?? (showBatterySaverHint
                                     ? String(localized: "Батарея садится — погасите экран, о камерах скажу голосом")
-                                    : nil))
+                                    : nil),
+                            onHintShown: hintDidAppear)
             // «Мама увидит, что вы едете домой» — раз в день (22.1). Вне
             // очереди: человек должен знать, что за ним следят.
             FamilyNoticeChip()

@@ -95,6 +95,8 @@ struct MapPointBar: View {
             .background(Theme.background,
                         in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
         }
+        // Отклик и отключённый вид — стилем, как у всех кнопок (каталог, правило 3).
+        .buttonStyle(PressableStyle())
     }
 }
 

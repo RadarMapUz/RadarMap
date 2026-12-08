@@ -119,15 +119,20 @@ extension MapScreen {
             }
             return MapNotice(title: String(localized: "Геолокация выключена. Включите «Всегда» для оповещений о камерах."),
                              button: String(localized: "Настройки"), action: openSettings)
-        case .authorizedWhenInUse:
-            // Через потерю, а не выгоду (40D). «До поездки» — правда: поездка,
-            // начатая на экране, звучит и в фоне (S2), молчит свёрнутое или
-            // погашенное заранее. Кнопка — тот же шаг, что в онбординге.
-            return MapNotice(title: String(localized: "Свернёте или погасите экран до поездки — о камерах промолчу. Нужен доступ «Всегда»."),
-                             button: String(localized: "Включить"), action: { env.location.takeAccessStep() })
         default:
             return nil
         }
+    }
+
+    /// Мягкая просьба «Всегда» — ниже сети и камер, с крестиком
+    /// (MapTopQueue.accessAlways). Через потерю, а не выгоду (40D). «До
+    /// поездки» — правда: поездка, начатая на экране, звучит и в фоне (S2),
+    /// молчит свёрнутое или погашенное заранее. Кнопка — тот же шаг, что в
+    /// онбординге.
+    var accessAlwaysNotice: MapNotice? {
+        guard accessNotice == nil, env.location.authorizationStatus == .authorizedWhenInUse else { return nil }
+        return MapNotice(title: String(localized: "Свернёте или погасите экран до поездки — о камерах промолчу. Нужен доступ «Всегда»."),
+                         button: String(localized: "Включить"), action: { env.location.takeAccessStep() })
     }
 
     /// Уведомления выключены — №7 очереди сверху (MapTopQueue.notifications).

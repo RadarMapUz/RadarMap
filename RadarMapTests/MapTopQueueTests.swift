@@ -15,7 +15,7 @@ final class MapTopQueueTests: XCTestCase {
     /// Порядок из каркаса 26а.
     func testOrderMatchesTheBoard() {
         XCTAssertEqual(Queue.Item.allCases.sorted(),
-                       [.update, .access, .offline, .serverDown, .camerasFailed, .announcement,
+                       [.update, .access, .camerasFailed, .offline, .serverDown, .accessAlways, .announcement,
                         .notifications, .iceToday, .overheated, .savingBattery, .noLimits, .hint])
     }
 
@@ -47,10 +47,10 @@ final class MapTopQueueTests: XCTestCase {
         XCTAssertEqual(Queue.pick(wanted, inTrip: false), .hint)
     }
 
-    /// За рулём объявление, перегрев, лимиты, гололёд и доступ ждут остановки.
-    func testWhileDrivingOnlyNetworkServerBatteryAndHints() {
-        XCTAssertNil(Queue.pick([.update, .access, .announcement, .overheated, .noLimits, .iceToday,
-                                 .notifications, .camerasFailed], inTrip: true))
+    /// За рулём объявление, перегрев, лимиты, гололёд и просьба «Всегда» ждут остановки.
+    func testWhileDrivingOnlyWhatBreaksWarningsNetworkBatteryAndHints() {
+        XCTAssertNil(Queue.pick([.update, .accessAlways, .announcement, .overheated, .noLimits, .iceToday,
+                                 .notifications], inTrip: true))
         XCTAssertEqual(Queue.pick([.announcement, .savingBattery], inTrip: true), .savingBattery)
         XCTAssertEqual(Queue.pick([.offline, .savingBattery], inTrip: true), .offline,
                        "серая карта без объяснения читается как поломка — сеть важнее батареи")
@@ -66,5 +66,24 @@ final class MapTopQueueTests: XCTestCase {
     func testDrivingBannerIsOneLine() {
         XCTAssertTrue(Queue.isCompact(inTrip: true))
         XCTAssertFalse(Queue.isCompact(inTrip: false))
+    }
+
+    /// Поездка стартует сама: запрет геопозиции и непрочитанная база видны и
+    /// в ней — оповещений нет вовсе. Выше сети.
+    func testDrivingShowsAccessAndCameraFailureAboveNetwork() {
+        XCTAssertEqual(Queue.pick([.offline, .access], inTrip: true), .access)
+        XCTAssertEqual(Queue.pick([.offline, .camerasFailed, .savingBattery], inTrip: true), .camerasFailed)
+    }
+
+    /// Мягкая просьба «Всегда» не держит место навсегда: сеть, сервер и
+    /// ошибка камер — выше неё, а сама она закрывается крестиком (тогда
+    /// встают объявление и остальные).
+    func testSoftAlwaysRequestYieldsToNetworkAndCameras() {
+        XCTAssertEqual(Queue.pick([.accessAlways, .offline], inTrip: false), .offline)
+        XCTAssertEqual(Queue.pick([.accessAlways, .serverDown], inTrip: false), .serverDown)
+        XCTAssertEqual(Queue.pick([.accessAlways, .camerasFailed], inTrip: false), .camerasFailed)
+        XCTAssertEqual(Queue.pick([.accessAlways, .announcement, .overheated], inTrip: false), .accessAlways)
+        XCTAssertEqual(Queue.pick([.announcement, .overheated], inTrip: false), .announcement,
+                       "закрытая просьба (её нет среди желающих) — встаёт следующая")
     }
 }

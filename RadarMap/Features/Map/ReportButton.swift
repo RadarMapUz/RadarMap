@@ -31,6 +31,9 @@ struct ReportButton: View {
     /// На экране оповещения о камере выбор не встаёт (экран занят камерой):
     /// тренога уходит сразу, «Отменить» — после.
     var source: ReportDraft.Source = .phone
+    /// Тихий облик (окно камеры на весь экран): не жёлтая — главное там
+    /// расстояние, а жёлтая перетягивала взгляд (каркас 6а).
+    var quiet = false
 
     @State private var refusedFlash = false
 
@@ -62,28 +65,30 @@ struct ReportButton: View {
     private var label: some View {
         ZStack {
             RoundedRectangle(cornerRadius: Theme.cornerControl, style: .continuous)
-                .fill(refusedFlash ? Theme.textTertiary : Theme.action)
+                .fill(refusedFlash ? Theme.textTertiary : (quiet ? Theme.quietFill : Theme.action))
             if draft.isInFlight {
-                ProgressView().controlSize(.small).tint(Theme.onAction)
+                ProgressView().controlSize(.small).tint(ink)
             } else if env.reports.awaitingFix {
                 // Точка ещё не годна (до 3 с): касание принято, ждём GPS.
                 VStack(spacing: 3) {
-                    ProgressView().controlSize(.mini).tint(Theme.onAction)
+                    ProgressView().controlSize(.mini).tint(ink)
                     Text(verbatim: "GPS")
                         .font(.dense(12, .heavy))
                 }
-                .foregroundStyle(Theme.onAction)
+                .foregroundStyle(ink)
                 .accessibilityLabel(Text("Ищу GPS"))
             } else {
                 VStack(spacing: 2) {
                     content
                 }
-                .foregroundStyle(refusedFlash ? Theme.onAccentFill : Theme.onAction)
+                .foregroundStyle(refusedFlash ? Theme.onAccentFill : ink)
                 .padding(.horizontal, 3)
             }
         }
         .frame(width: Self.side, height: Self.side)
     }
+
+    private var ink: Color { quiet ? Theme.textPrimary : Theme.onAction }
 
     @ViewBuilder private var content: some View {
         if refusedFlash {

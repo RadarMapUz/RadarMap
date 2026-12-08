@@ -32,6 +32,8 @@ struct MapStatusBanner: View {
     var modernMap: Bool = false
     /// Доступ к геопозиции (MapScreen.accessNotice); nil — всё в порядке.
     var access: MapNotice?
+    /// Мягкая просьба «Всегда» (MapScreen.accessAlwaysNotice); nil — не нужна.
+    var accessAlways: MapNotice?
     /// Уведомления выключены; nil — включены.
     var notifications: MapNotice?
     /// Встроенная база камер не прочиталась (текст ошибки); nil — прочиталась
@@ -42,6 +44,9 @@ struct MapStatusBanner: View {
     var weatherAllowed = false
     /// Разовая подсказка или «Батарея садится»; nil — нет.
     var hint: String?
+    /// Подсказка действительно встала на экран (а не ждёт старших): только
+    /// тогда её можно считать показанной и заводить ей срок.
+    var onHintShown: () -> Void = {}
     /// Что уже закрыли руками. В памяти сцены, а не в Storage: состояния
     /// недолгие, а лишний ключ в настройках — навсегда.
     @State private var dismissed: Set<String> = []
@@ -75,6 +80,7 @@ struct MapStatusBanner: View {
             case .serverDownRegion?: return "offline:server-region"
             case nil:                return "offline"
             }
+        case .hint:          return "hint:\(hint ?? "")"
         default:             return "\(item)"
         }
     }
@@ -106,6 +112,7 @@ struct MapStatusBanner: View {
         var wanted: Set<MapTopQueue.Item> = []
         if env.config.updateBanner != nil { wanted.insert(.update) }
         if access != nil { wanted.insert(.access) }
+        if accessAlways != nil { wanted.insert(.accessAlways) }
         switch offline {
         case .serverDown?, .serverDownRegion?: wanted.insert(.serverDown)
         case .some:                            wanted.insert(.offline)
@@ -150,8 +157,17 @@ struct MapStatusBanner: View {
         case .access:
             if let access {
                 // Без крестика — без доступа приложение не делает главного.
+                // В поездке одной строкой: кнопка ждёт остановки.
                 StatusBanner(symbol: Icon.noLocationAccess, tint: Theme.warning, title: access.title,
-                             action: StatusBanner.Action(title: access.button, perform: access.action))
+                             action: compact ? nil
+                                 : StatusBanner.Action(title: access.button, perform: access.action))
+            }
+        case .accessAlways:
+            if let accessAlways {
+                // Мягкая просьба: приложение работает — можно отложить крестиком.
+                StatusBanner(symbol: Icon.noLocationAccess, tint: Theme.warning, title: accessAlways.title,
+                             action: StatusBanner.Action(title: accessAlways.button, perform: accessAlways.action),
+                             onDismiss: { dismiss(id) })
             }
         case .offline, .serverDown:
             offlineBanner(offline ?? .general, id: id)
@@ -159,9 +175,11 @@ struct MapStatusBanner: View {
             if let camerasError {
                 StatusBanner(symbol: Icon.hazard, tint: Theme.warning,
                              title: String(localized: "Камеры не загрузились"),
-                             detail: camerasError + " " + String(localized: "Карта, маршруты и отметки водителей работают."),
-                             action: StatusBanner.Action(title: String(localized: "Скрыть"),
-                                                         perform: onHideCamerasError))
+                             detail: compact ? nil
+                                 : camerasError + " " + String(localized: "Карта, маршруты и отметки водителей работают."),
+                             action: compact ? nil
+                                 : StatusBanner.Action(title: String(localized: "Скрыть"),
+                                                       perform: onHideCamerasError))
             }
         case .announcement:
             if let message = env.config.announcement {
@@ -194,7 +212,7 @@ struct MapStatusBanner: View {
                   id: id,
                   action: (String(localized: "Повторить"), retryLimits))
         case .hint:
-            if let hint { HintChip(text: hint) }
+            if let hint { HintChip(text: hint).onAppear(perform: onHintShown) }
         }
     }
 

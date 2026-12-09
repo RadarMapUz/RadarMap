@@ -217,12 +217,13 @@ final class EngineTripodZone {
                                          ["match", ["get", "g"],
                                           TripodZone.Grade.unconfirmed.rawValue, unconfirmed, confirmed]])
         }
+        let strength = TripodZone.Strength.pick(daylight: daylight)
         (style.layer(withIdentifier: Self.hatchLayerID) as? MLNLineStyleLayer)?.lineOpacity =
-            opacity(confirmed: daylight ? 0.75 : 0.85, unconfirmed: daylight ? 0.55 : 0.6)
+            opacity(confirmed: strength.hatch.confirmed, unconfirmed: strength.hatch.unconfirmed)
         (style.layer(withIdentifier: Self.calmLayerID) as? MLNLineStyleLayer)?.lineOpacity =
-            NSExpression(mglJSONObject: ["*", ["get", "a"], daylight ? 0.5 : 0.55])
+            NSExpression(mglJSONObject: ["*", ["get", "a"], strength.calm])
         (style.layer(withIdentifier: Self.flatLayerID) as? MLNLineStyleLayer)?.lineOpacity =
-            opacity(confirmed: daylight ? 0.32 : 0.4, unconfirmed: daylight ? 0.18 : 0.22)
+            opacity(confirmed: strength.flat.confirmed, unconfirmed: strength.flat.unconfirmed)
         (style.layer(withIdentifier: Self.caseLayerID) as? MLNLineStyleLayer)?.lineOpacity =
             opacity(confirmed: 1, unconfirmed: 0.55)
     }

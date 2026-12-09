@@ -1580,7 +1580,8 @@ struct EngineMapView: UIViewRepresentable {
             // Кромки лежат на асфальте — тема асфальта, как у линии: днём на
             // тёмном асфальте машины дневной красный давал 1,9:1.
             cameraZone.update(shownZone, daylight: routeDaylight, routeScale: routeScale, in: view)
-            tripodZone.update(model.tripodZone, daylight: model.daylight, hot: model.performance != .full,
+            // Зона треноги тоже лежит на асфальте — его тема, как у кромок камеры.
+            tripodZone.update(model.tripodZone, daylight: routeDaylight, hot: model.performance != .full,
                               routeScale: routeScale, in: view)
             mapDetail.update(EngineMapDetail.Content(
                 marks: model.detailMarks,

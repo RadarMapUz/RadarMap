@@ -51,6 +51,7 @@ fun RootScreen(
     pendingDeepLinkUri: String?,
     onDeepLinkConsumed: () -> Unit,
     onCarHandoffShowingChanged: (Boolean) -> Unit = {},
+    onDaylightChanged: (Boolean) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val appSettings by env.settings.state.collectAsState()
@@ -91,6 +92,10 @@ fun RootScreen(
         MapAppearance.LIGHT -> true
         MapAppearance.DARK -> false
         MapAppearance.AUTO -> Sun.isDaytime(telemetry.coordinate, System.currentTimeMillis() / 1000.0)
+    }
+
+    LaunchedEffect(daylight) {
+        onDaylightChanged(daylight)
     }
 
     fun executeDeepLink(link: DeepLink) {

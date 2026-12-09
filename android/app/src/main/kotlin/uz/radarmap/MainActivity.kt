@@ -1,8 +1,10 @@
 package uz.radarmap
 
 import android.content.Intent
+import android.graphics.Color
 import android.os.Bundle
 import android.view.WindowManager
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
@@ -33,6 +35,22 @@ class MainActivity : AppCompatActivity() {
             val trip by appEnv.locationEngine.tripState.collectAsState()
             val settings by appEnv.settings.state.collectAsState()
             var carHandoffShowing by remember { mutableStateOf(false) }
+            var daylightMode by remember { mutableStateOf(false) }
+
+            LaunchedEffect(daylightMode, carHandoffShowing) {
+                val useLightBars = daylightMode && !carHandoffShowing
+                if (useLightBars) {
+                    enableEdgeToEdge(
+                        statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
+                        navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
+                    )
+                } else {
+                    enableEdgeToEdge(
+                        statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+                        navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+                    )
+                }
+            }
 
             LaunchedEffect(trip.isActive, settings.keepScreenOn, carHandoffShowing) {
                 if (trip.isActive && settings.keepScreenOn && !carHandoffShowing) {
@@ -47,6 +65,7 @@ class MainActivity : AppCompatActivity() {
                 pendingDeepLinkUri = uri,
                 onDeepLinkConsumed = { pendingDeepLink.value = null },
                 onCarHandoffShowingChanged = { carHandoffShowing = it },
+                onDaylightChanged = { daylightMode = it },
             )
         }
     }

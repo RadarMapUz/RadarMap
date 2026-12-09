@@ -79,8 +79,12 @@ object EngineTileGuard {
         tileReleaseStore: TileReleaseStore,
         baseOkHttpClient: OkHttpClient,
     ) {
+        val appContext = context.applicationContext
+        if (!MapLibre.hasInstance()) {
+            MapLibre.getInstance(appContext)
+        }
         install(tileReleaseStore, baseOkHttpClient)
-        configureCacheOnce(context)
+        configureCacheOnce(appContext)
     }
 
     /**

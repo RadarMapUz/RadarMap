@@ -4344,6 +4344,9 @@ nonisolated enum AppConfig {
     /// Смена асфальта на старте и конце поездки — переход цвета слоёв, с.
     /// Мгновенная перекраска всего полотна на старте читалась миганием.
     static let driveAsphaltTransitionSeconds: TimeInterval = 0.6
+    /// Середина перехода асфальта поездки днём к тёмному (make_style.py
+    /// DRIVE_ASPHALT, z15→16): выше — слои на асфальте ночной темой.
+    nonisolated static let driveAsphaltDarkFromZoom = 15.5
 
     /// Знак смены лимита у машины: ближе этого к точке смены — уже проехали, м.
     static let limitBadgeGoneMeters: Double = 12

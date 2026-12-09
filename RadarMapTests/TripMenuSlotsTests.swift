@@ -52,6 +52,53 @@ final class TripMenuSlotsTests: XCTestCase {
         XCTAssertEqual(Slots.tiles(Slots.Situation(hasRoute: true))[1].action, .search)
     }
 
+    /// Третий ряд «…» уже есть (ниже 15 км/ч), а строки «Куда едем?» ещё
+    /// нет — она ждёт «стоим» кадра: поиск и «Мои места» остаются плитками,
+    /// «Итоги» — в третьем ряду.
+    func testParkedMenuWithoutTheRowKeepsSearchAndPlaces() {
+        let tiles = Slots.tiles(Slots.Situation(parked: true, searchOnScreen: false, placesOnScreen: false))
+        XCTAssertEqual(tiles[1].action, .search)
+        XCTAssertEqual(tiles[2].action, .myPlaces)
+        XCTAssertEqual(tiles.suffix(3).map(\.action), [.stats, .addCamera, .settings])
+    }
+
+    /// Меню открыто — плитки не переставляются: тронулись (третий ряд ушёл
+    /// бы), строка «Куда едем?» пропала (поиск и места вернулись бы).
+    func testOpenMenuKeepsItsTilesInPlace() {
+        let atOpen = Slots.Situation(parked: true, searchOnScreen: true, placesOnScreen: true)
+        let opened = Slots.Opened(parked: true, row: true)
+        let moved = Slots.Situation(parked: false, searchOnScreen: false, placesOnScreen: false)
+        XCTAssertNotEqual(Slots.tiles(moved), Slots.tiles(atOpen), "без снимка плитки переставились бы")
+        XCTAssertEqual(Slots.tiles(Slots.situation(moved, dockSearch: false, opened: opened, speedKmh: 10)),
+                       Slots.tiles(atOpen), "тронулись до 10 км/ч — плитки на местах")
+        // Остальное — живое: маршрут построили при открытом меню.
+        var routed = moved
+        routed.hasRoute = true
+        XCTAssertTrue(Slots.situation(routed, dockSearch: false, opened: opened, speedKmh: 10).hasRoute)
+        XCTAssertEqual(Slots.situation(moved, dockSearch: false, opened: nil, speedKmh: 10), moved)
+    }
+
+    /// Поехали быстрее 20 км/ч при открытом меню — третий ряд гаснет
+    /// («Итоги» и «Настройки» на ходу не показываем).
+    func testOpenMenuDropsTheThirdRowOnTheMove() {
+        let opened = Slots.Opened(parked: true, row: true)
+        let live = Slots.Situation(parked: false)
+        let fast = Slots.situation(live, dockSearch: false, opened: opened, speedKmh: AppConfig.speakSpeedThresholdKmh)
+        XCTAssertFalse(fast.parked)
+        XCTAssertFalse(Slots.tiles(fast).contains { $0.action == .addCamera })
+        XCTAssertTrue(fast.placesOnScreen, "расстановка строки — по снимку")
+    }
+
+    /// Поиск в снимке — только от строки «Куда едем?»; док — живой.
+    func testOpenMenuTakesSearchOnlyFromTheRow() {
+        let noRow = Slots.Opened(parked: true, row: false)
+        let live = Slots.Situation(parked: true, searchOnScreen: true)   // поиск — от дока
+        XCTAssertTrue(Slots.situation(live, dockSearch: true, opened: noRow, speedKmh: 0).searchOnScreen)
+        XCTAssertFalse(Slots.situation(live, dockSearch: false, opened: noRow, speedKmh: 0).searchOnScreen,
+                       "док ушёл (построили маршрут) — поиск снова плиткой")
+        XCTAssertFalse(Slots.situation(live, dockSearch: false, opened: noRow, speedKmh: 0).placesOnScreen)
+    }
+
     /// Без маршрута «По пути» — заправки рядом, «Камеры впереди» — ближайшие.
     func testRouteDependentActions() {
         let route = Slots.tiles(Slots.Situation(hasRoute: true))

@@ -77,7 +77,7 @@ struct TripDestinationRowContent: View {
             Button(action: onMyPlaces) {
                 Image(systemName: Icon.myPlaces)
                     .font(.dense(15, .bold))
-                    .foregroundStyle(Theme.textPrimary)
+                    .foregroundStyle(IconTone.money.ink)
                     .frame(width: Theme.controlSize, height: Theme.controlSize)
                     .background(Theme.quietFill, in: Circle())
                     .contentShape(Circle())
@@ -117,6 +117,7 @@ struct TripDestinationRowContent: View {
             HStack(spacing: 6) {
                 Image(systemName: guess.kind.symbol)
                     .font(.dense(12, .bold))
+                    .foregroundStyle(guess.kind.tone.ink)
                     .accessibilityHidden(true)
                 Text(verbatim: title)
                     .font(.dense(15, .semibold))
@@ -135,9 +136,10 @@ struct TripDestinationRowContent: View {
     }
 }
 
-/// «Стоим ли» — одно на экран: строка «Куда едем?» и третий ряд «…».
-/// Читает скорость и пишет `map.tripParked` только на смене (гистерезис
-/// TripMenuSlots.parked); конец поездки и уход с экрана — с чистого листа.
+/// «Стоим ли» на экране: третий ряд «…» (гистерезис TripMenuSlots.parked) и
+/// строка «Куда едем?» — по кадру поездки (`map.frameParked`, единственный
+/// источник), уходит по гистерезису (TripScreenLayout.whereToRow). Пишет
+/// только на смене; конец поездки и уход с экрана — с чистого листа.
 struct TripParkedDriver: View {
     @Environment(AppEnvironment.self) private var env
     let map: MapState
@@ -148,11 +150,12 @@ struct TripParkedDriver: View {
             .allowsHitTesting(false)
             .accessibilityHidden(true)
             .onChange(of: speed, initial: true) { _, now in update(now) }
+            .onChange(of: map.frameParked) { update(env.location.speedKmh) }
             .onChange(of: env.location.isTripActive) { _, active in
-                if !active { map.tripParked = nil }
+                if !active { clear() }
                 update(env.location.speedKmh)
             }
-            .onDisappear { map.tripParked = nil }
+            .onDisappear { clear() }
     }
 
     private func update(_ speed: Double) {
@@ -160,6 +163,15 @@ struct TripParkedDriver: View {
                                         wasParked: map.tripParked
                                             ?? TripScreenLayout.tripMenuShowsParkedItems(speedKmh: speed))
         if next != map.tripParked { map.tripParked = next }
+        guard env.location.isTripActive else { return }
+        let row = TripScreenLayout.whereToRow(wasShown: map.whereToShown ?? false,
+                                              frameParked: map.frameParked ?? false, speedKmh: speed)
+        if row != map.whereToShown { map.whereToShown = row }
+    }
+
+    private func clear() {
+        map.tripParked = nil
+        map.whereToShown = nil
     }
 }
 

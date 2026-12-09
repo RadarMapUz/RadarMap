@@ -79,9 +79,8 @@ final class EngineDriveAsphalt {
                       seconds: seconds, in: style)
             }
         }
-        let routeDaylight = threeD ? Drive3D.routeDaylight(daylight: daylight)
-            : car?.routeDaylight(daylight: daylight, active: active)
-            ?? DriveAsphalt.routeDaylight(daylight: daylight, active: active)
+        let routeDaylight = DriveAsphalt.routeDaylight(daylight: daylight, active: active,
+                                                       drive3D: threeD, car: car)
         let glow = threeD ? Drive3D.glowOpacity : car?.glowOpacity(daylight: daylight)
             ?? (routeDaylight ? RouteColors.glowOpacity.day : RouteColors.glowOpacity.night)
         // Стиль собран с линией темы дня; перекрашивать — только если нужна другая.

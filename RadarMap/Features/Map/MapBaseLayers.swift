@@ -283,6 +283,7 @@ struct EngineBaseLayer: View {
         let viewHeight = max(1, Double(size.height))
         guard env.location.isTripActive else {
             map.cameraDirector.reset()
+            map.noteFrameParked(nil)
             #if DEBUG
             // Показ пробок 33H: ровно заданный масштаб, сверху.
             if let zoom = TrafficDemo.zoom {
@@ -302,8 +303,11 @@ struct EngineBaseLayer: View {
         // радар?» (владелец, 12.10); стоя курса нет, и камера бывает сбоку.
         // Поворот — тот, что у карты: север, курс или последний (движок).
         let now = Date()
+        // Старт поездки стоя (или без фиксов) — «стоим» для строки сразу,
+        // кадр замирает по своему правилу (Director.standing).
         let course = map.cameraDirector.observe(speedKmh: env.location.speedKmh,
-                                                course: env.location.displayCourse, at: now)
+                                                course: env.location.displayCourse, at: now, standsAtStart: true)
+        map.noteFrameParked(map.cameraDirector.standing)
         let bearing: Double = map.orientation == .following ? 0
             : (course >= 0 ? course : map.displayedDirection)
         // Своя камера («без голоса») — не цель (снимок 63, 21.10).
@@ -311,7 +315,10 @@ struct EngineBaseLayer: View {
             DriveCamera.keep(camera: $0.id, at: CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon),
                              familiar: env.location.familiarCameraIDs, from: me, bearing: bearing)
         }
-        let clear = DriveCamera.Clear(top: insets.safeTop, bottom: insets.safeBottom,
+        let bottom = TripScreenLayout.frameClearBottom(base: insets.safeBottom, rowHeight: Double(map.tripRowExtra),
+                                                       viewHeight: viewHeight, rowShown: map.whereToShown ?? false,
+                                                       frameParked: map.cameraDirector.parked)
+        let clear = DriveCamera.Clear(top: insets.safeTop, bottom: bottom,
                                       width: Double(size.width), side: AppConfig.engineKeepSidePoints)
         // У цели кадр держит и её, и ближайшие парковки (29.H) — вместе с камерой.
         let arrivalKeep = keepPoints.map { DriveCamera.Keep.offset(from: me, to: $0, bearing: bearing) }

@@ -152,8 +152,27 @@ nonisolated enum TripScreenLayout {
     /// стоим — только сели, светофор, пробка. На ходу поиск — плиткой «…»:
     /// клавиатура за рулём — дело стоянки, как в машине (CarPlaySearchEntry),
     /// и панель на ходу не растёт. Вопрос на ходу занимает панель целиком.
-    static func showsTripDestinations(mode: MapMode, parked: Bool, promptShown: Bool) -> Bool {
-        mode == .driving && parked && !promptShown
+    /// `standing` — строка по «стоим» кадра (`whereToRow`).
+    static func showsTripDestinations(mode: MapMode, standing: Bool, promptShown: Bool) -> Bool {
+        mode == .driving && standing && !promptShown
+    }
+
+    /// Строка «Куда едем?»: появляется, когда кадр заморожен
+    /// (`DriveCamera.Director.parked`), уходит только от `leave` — в пробке
+    /// 0→10→0 кадр трогается и встаёт, а строка не мигает.
+    static func whereToRow(wasShown: Bool, frameParked: Bool, speedKmh: Double,
+                           leave: Double = AppConfig.speakSpeedThresholdKmh) -> Bool {
+        speedKmh < leave && (wasShown || frameParked)
+    }
+
+    /// Нижняя кромка «держать в кадре» (DriveCamera.Clear.bottom, доля
+    /// высоты): пока кадр заморожен, строку он не вычитает (стрелка не
+    /// прыгает на светофоре); строка видна, а кадр уже ведёт — вычитает,
+    /// иначе камера в кадре уходит под неё.
+    static func frameClearBottom(base: Double, rowHeight: Double, viewHeight: Double,
+                                 rowShown: Bool, frameParked: Bool) -> Double {
+        guard rowShown, !frameParked, viewHeight > 0 else { return base }
+        return base + max(0, rowHeight) / viewHeight
     }
 
     /// Колонка кнопок справа. Под прибытием прячется: карточка — последний

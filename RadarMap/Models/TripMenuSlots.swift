@@ -100,6 +100,27 @@ nonisolated enum TripMenuSlots {
         var canStartTrip = false
     }
 
+    /// Расстановка плиток на момент открытия меню: третий ряд и строка
+    /// «Куда едем?». Пока меню открыто, строка не переставляет плитки под
+    /// пальцем; док и маршрут — живые, а третий ряд гаснет, если поехали
+    /// быстрее `leave` (на ходу «Итоги» и «Настройки» не показываем).
+    struct Opened: Equatable, Sendable {
+        var parked: Bool
+        /// Строка «Куда едем?» была на экране.
+        var row: Bool
+    }
+
+    /// `dockSearch` — поле поиска дока на экране сейчас (не от строки).
+    static func situation(_ live: Situation, dockSearch: Bool, opened: Opened?, speedKmh: Double,
+                          leave: Double = AppConfig.speakSpeedThresholdKmh) -> Situation {
+        guard let opened else { return live }
+        var s = live
+        s.parked = opened.parked && speedKmh < leave
+        s.placesOnScreen = opened.row
+        s.searchOnScreen = dockSearch || opened.row
+        return s
+    }
+
     /// Третий ряд с гистерезисом: появляется ниже `enter`, уходит от `leave`.
     /// Без него у 20 км/ч ряд мигал, и первые два ряда прыгали под пальцем
     /// (панель прижата низом к стопке).

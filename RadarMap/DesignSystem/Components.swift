@@ -63,6 +63,8 @@ struct IconBadge: View {
     /// `.glyph` — прежний облик (цветной глиф на тихом круге) для вопроса
     /// на карте в поездке (`RoadPromptCard`): панель поездки здесь не меняем.
     var style: Style = .tile
+    /// Свежая отметка водителей (Camera.isActiveLiveMark): ромб янтарный.
+    var cameraActive = false
 
     enum Style { case tile, glyph }
 
@@ -84,10 +86,10 @@ struct IconBadge: View {
         case .tile(let tone):
             IconTile(symbol: symbol, tone: tone, size: size)
         case .camera(let glyph):
-            CameraGlyphView(glyph: glyph, ink: Theme.onAccentFill, side: size * 0.56)
-                .frame(width: size, height: size)
-                .background(Color(uiColor: Theme.rgb(CameraEmblem.fill(glyph, alert: false))), in: Circle())
-                .accessibilityHidden(true)
+            // Тот же значок, что на карте и в HUD: монета с кантом, у отметок
+            // водителей — ромб (графит погасшей, янтарь свежей).
+            let emblem = CameraEmblemColors(glyph, alert: false, active: cameraActive)
+            CameraCoinView(glyph: glyph, fill: emblem.fill, ink: emblem.ink, rim: emblem.rim, side: size)
         case .quiet:
             Image(systemName: symbol)
                 .font(.system(size: size * 0.44, weight: .semibold))

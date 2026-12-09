@@ -5,7 +5,7 @@
 //  Тон плитки значка (09.12, владелец: «красочность добавь»): белый глиф в
 //  залитой скруглённой плитке, цвет — по смыслу, семь тонов. Квадрат, а не
 //  круг: круг с глифом камеры — это камера на карте, и значок типа камеры в
-//  строке остаётся диском цвета типа. Макет и таблица цветов —
+//  строке остаётся значком CameraEmblem (круг или ромб с кантом). Макет и таблица цветов —
 //  docs/design_catalog.md, правило 1.4.
 //
 
@@ -49,7 +49,8 @@ enum IconTone: String, CaseIterable, Sendable {
         case .route:  return .init(light: 0x1F66D1, dark: 0x5FA2FF)
         case .map:    return .init(light: 0x0A6E9E, dark: 0x5CC0EA)
         case .trip:   return .init(light: 0x177A41, dark: 0x4CC27A)
-        case .money:  return .init(light: 0x9A5800, dark: 0xE59A40)
+        // Ночью не #E59A40: тот был в ΔE 23 от янтаря свежей треноги.
+        case .money:  return .init(light: 0x9A5800, dark: 0xDA9240)
         case .sound:  return .init(light: 0xB0306E, dark: 0xF27BB0)
         case .system: return WidgetPalette.secondary
         case .camera: return WidgetPalette.danger
@@ -128,7 +129,8 @@ enum IconTone: String, CaseIterable, Sendable {
     // MARK: - Облик значка
 
     enum Look: Equatable {
-        /// Диск цвета типа камеры с белым глифом — как маркер на карте.
+        /// Значок камеры CameraEmblem — как маркер на карте: круг цвета типа,
+        /// у отметок водителей ромб; кант белый, у свежей янтарной — тёмный.
         case camera(CameraGlyph)
         case tile(IconTone)
         /// Неприменимое и не заданное: глиф третьей ступени на тихом круге.
@@ -187,6 +189,11 @@ extension VehicleEnergy {
 extension PlaceSlot {
     /// Дом — синий маршрута, Работа — янтарь (те же смыслы, что `Theme.Icon.home/work`).
     var tone: IconTone { self == .home ? .route : .money }
+}
+
+extension FrequentPlaces.Kind {
+    /// Догадка «Домой» / «На работу» — тоном своего места (чип дока и строки поездки).
+    var tone: IconTone { self == .home ? PlaceSlot.home.tone : PlaceSlot.work.tone }
 }
 
 // MARK: - Плитка

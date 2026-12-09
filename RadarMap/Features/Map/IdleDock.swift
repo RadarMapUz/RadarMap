@@ -171,14 +171,14 @@ struct IdleDockContent: View {
         if chip.isHere {
             // Уже здесь — словами и в полную яркость, без касания: бледный
             // «Домой» читался как «не работает» (снимок 08.12).
-            chipFace(symbol: "checkmark", tone: Self.tone(chip.kind), title: Self.hereTitle(chip.kind))
+            chipFace(symbol: "checkmark", tone: chip.kind.tone, title: Self.hereTitle(chip.kind))
                 .accessibilityElement(children: .combine)
         } else {
             let title = [chip.kind.suggestionTitle,
                          chip.minutes.map { Formatting.unbreakable(Formatting.duration(Double($0) * 60)) }]
                 .compactMap { $0 }.joined(separator: " · ")
             Button { onChip(chip) } label: {
-                chipFace(symbol: chip.kind.symbol, tone: Self.tone(chip.kind), title: title)
+                chipFace(symbol: chip.kind.symbol, tone: chip.kind.tone, title: title)
                     .contentShape(Capsule())
             }
             .buttonStyle(PressableStyle())
@@ -192,11 +192,6 @@ struct IdleDockContent: View {
 
     static func hereTitle(_ kind: FrequentPlaces.Kind) -> String {
         kind == .home ? String(localized: "Вы дома") : String(localized: "Вы на работе")
-    }
-
-    /// Цвет значка чипа — тон места (Дом синий, Работа янтарь), подпись — текстом.
-    static func tone(_ kind: FrequentPlaces.Kind) -> IconTone {
-        kind == .home ? PlaceSlot.home.tone : PlaceSlot.work.tone
     }
 
     private func chipFace(symbol: String, tone: IconTone, title: String) -> some View {

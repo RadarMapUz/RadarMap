@@ -38,6 +38,8 @@ struct RowContent: View {
     var tint: Color = Theme.textSecondary
     /// Тон плитки, если смысл не выводится из символа и цвета (IconTone).
     var tone: IconTone? = nil
+    /// Свежая отметка водителей — значок типа янтарный (IconBadge.cameraActive).
+    var cameraActive = false
     let title: String
     var titleWeight: Font.Weight = .semibold
     var caption: String? = nil
@@ -51,7 +53,7 @@ struct RowContent: View {
     var body: some View {
         HStack(spacing: RowMetrics.gap) {
             if let symbol {
-                IconBadge(symbol: symbol, tint: tint, size: RowMetrics.badge, tone: tone)
+                IconBadge(symbol: symbol, tint: tint, size: RowMetrics.badge, tone: tone, cameraActive: cameraActive)
             }
             if valueKind == .choice, let value {
                 // Выбор не сжимает заголовок в столбик по букве: не влез рядом

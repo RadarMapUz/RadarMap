@@ -111,9 +111,8 @@ extension MapScreen {
             // Не выше зазора до верхней стопки: девять строк на SE над
             // панелью маршрута уходили под статус-бар — дальше прокрутка.
             let tripRow = tripDestinationsOnScreen
-            TripMenuHost(searchOnScreen: (mode.showsActionBar && !map.corridorCardShown && !env.route.isActive)
-                            || tripRow,
-                         placesOnScreen: tripRow,
+            TripMenuHost(dockSearchOnScreen: mode.showsActionBar && !map.corridorCardShown && !env.route.isActive,
+                         rowOnScreen: tripRow,
                          parked: map.tripParked,
                          maxHeight: max(Theme.controlSize * 3, rect.minY - gap - (topEdge + gap)),
                          onPick: performMenu, onClose: { send(.dismissed(.tripMenu)) })
@@ -131,7 +130,7 @@ extension MapScreen {
     var tripDestinationsOnScreen: Bool {
         !map.isAddingCamera && TripScreenLayout.showsTripBar(mode: mode, arrivalShown: arrivalShown)
             && TripScreenLayout.showsTripDestinations(
-                mode: mode, parked: map.tripParked ?? false,
+                mode: mode, standing: map.whereToShown ?? false,
                 promptShown: map.roadPrompt.map { TripLiveBar.morphs($0.kind) } ?? false)
     }
 

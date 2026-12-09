@@ -411,8 +411,8 @@ struct DesignCatalogPage: View {
 
     private var markersSection: some View {
         CatalogSection("Маркеры камер · «Яркие камеры»",
-                       note: "Камера из базы — в цвете типа: диск вне пути, булавка на пути. Тренога — графитовый ромб. Тревога — красная, крупнее всех.") {
-            CatalogItem("CameraMarkerLook: все облики", when: "Ни одна камера не пропадает и не бывает серой; серые — только треноги.") {
+                       note: "Камера из базы — в цвете типа: диск вне пути, булавка на пути. Отметка водителей — ромб: свежая янтарная, погасшая серая. Тревога — красная, крупнее всех.") {
+            CatalogItem("CameraMarkerLook: все облики", when: "Ни одна камера не пропадает и не бывает серой; серой бывает только погасшая отметка водителей.") {
                 VStack(alignment: .leading, spacing: 12) {
                     ForEach(Self.markerTypes, id: \.self) { kind in
                         HStack(alignment: .bottom, spacing: 14) {

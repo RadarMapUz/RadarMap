@@ -303,6 +303,124 @@ final class CameraZoneTests: XCTestCase {
         }
     }
 
+    private func contrast(_ a: (Double, Double, Double), _ b: (Double, Double, Double)) -> Double {
+        func luminance(_ c: (Double, Double, Double)) -> Double {
+            0.2126 * linear(c.0) + 0.7152 * linear(c.1) + 0.0722 * linear(c.2)
+        }
+        let la = luminance(a), lb = luminance(b)
+        return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+    }
+
+    /// Кромки красятся темой асфальта, на котором лежат, — той же, что линия
+    /// маршрута (DriveAsphalt.routeDaylight): днём на тёмном асфальте машины A
+    /// и поездки телефона — ночной красный (дневной давал там 1,6–1,9:1).
+    /// Нарисованный цвет на своём асфальте не хуже другого по контрасту и
+    /// отличается от полотна (ΔE ≥ 30).
+    func testZoneColourFollowsTheAsphaltItLiesOn() {
+        let phoneDriveDay: [UInt32] = [0x4B4F5A, 0x3F4859, 0x434C5E]   // PaletteTests: асфальт поездки
+        let drive3DDay: [UInt32] = [0x7E8895, 0x848E9B]                  // PaletteTests: лента «Вождения 3D»
+        func theme(daylight: Bool, active: Bool, drive3D: Bool = false, car: CarMapStyle?) -> Bool {
+            DriveAsphalt.routeDaylight(daylight: daylight, active: active, drive3D: drive3D, car: car)
+        }
+        XCTAssertFalse(theme(daylight: true, active: true, car: .a), "машина A днём — ночной красный")
+        XCTAssertFalse(theme(daylight: true, active: true, car: nil), "поездка телефона днём — ночной красный")
+        let surfaces: [(String, Bool, [UInt32])] = [
+            ("машина A днём", theme(daylight: true, active: true, car: .a), asphaltCar),
+            ("поездка телефона днём, z17",
+             DriveAsphalt.surfaceTheme(daylight: true, active: true, drive3D: false, car: nil).daylight(atZoom: 17),
+             phoneDriveDay),
+            ("«Вождение 3D» днём", theme(daylight: true, active: true, drive3D: true, car: nil), drive3DDay),
+            ("обзор днём", theme(daylight: true, active: false, car: nil), asphaltDay),
+            ("машина ночью", theme(daylight: false, active: true, car: .a), asphaltCar),
+            ("поездка телефона ночью", theme(daylight: false, active: true, car: nil), asphaltNight + phoneDriveDay),
+        ]
+        for (name, routeDaylight, roads) in surfaces {
+            let drawn = Zone.Colors.pick(daylight: routeDaylight), other = Zone.Colors.pick(daylight: !routeDaylight)
+            for road in roads {
+                let ground = rgb(road)
+                XCTAssertGreaterThanOrEqual(contrast(over(drawn, road), ground), contrast(over(other, road), ground),
+                                            "\(name): на #\(String(road, radix: 16)) другой красный виднее")
+                XCTAssertGreaterThanOrEqual(deltaE(over(drawn, road), ground), 30,
+                                            "\(name): кромка на #\(String(road, radix: 16))")
+            }
+        }
+    }
+
+    /// Поездка телефона днём: асфальт темнеет по масштабу (z15→16), и кромка
+    /// — ступенью: на z15 под ней ещё светлое полотно, и ночной красный дал
+    /// бы там 2–2,8:1. Машина A днём — тёмный асфальт с z15, цвет постоянный.
+    func testPhoneTripByDayFollowsTheAsphaltAcrossItsZoomTransition() throws {
+        let surface = DriveAsphalt.surfaceTheme(daylight: true, active: true, drive3D: false, car: nil)
+        XCTAssertEqual(surface, .darkFrom(zoom: AppConfig.driveAsphaltDarkFromZoom))
+        XCTAssertGreaterThan(AppConfig.driveAsphaltDarkFromZoom, 15)
+        XCTAssertLessThan(AppConfig.driveAsphaltDarkFromZoom, 16)
+        // z15 — светлое полотно поездки (map_drive_light: магистраль #ffe2a8, улицы #ffffff).
+        let z15 = Zone.Colors.pick(daylight: surface.daylight(atZoom: 15))
+        let other = Zone.Colors.pick(daylight: !surface.daylight(atZoom: 15))
+        for road: UInt32 in [0xFFE2A8, 0xFFFFFF] {
+            XCTAssertGreaterThanOrEqual(contrast(over(z15, road), rgb(road)), 3, "z15 на #\(String(road, radix: 16))")
+            XCTAssertGreaterThan(contrast(over(z15, road), rgb(road)), contrast(over(other, road), rgb(road)))
+        }
+        // z16 — тёмное полотно: ночной красный.
+        XCTAssertFalse(surface.daylight(atZoom: 16))
+        let json = try XCTUnwrap(Zone.Colors.colorJSON(surface) as? [Any])
+        XCTAssertEqual(json.first as? String, "step")
+        XCTAssertEqual(json[2] as? String, String(format: "#%06x", Zone.Colors.day.hex))
+        XCTAssertEqual(json[3] as? Double, AppConfig.driveAsphaltDarkFromZoom)
+        XCTAssertEqual(json[4] as? String, String(format: "#%06x", Zone.Colors.night.hex))
+        XCTAssertEqual(DriveAsphalt.surfaceTheme(daylight: true, active: true, drive3D: false, car: .a),
+                       .fixed(daylight: false), "машина — как была")
+        XCTAssertEqual(DriveAsphalt.surfaceTheme(daylight: false, active: true, drive3D: false, car: nil),
+                       .fixed(daylight: false))
+        XCTAssertEqual(DriveAsphalt.surfaceTheme(daylight: true, active: false, drive3D: false, car: nil),
+                       .fixed(daylight: true))
+    }
+
+    // MARK: - Зона треноги на асфальте (TripodZoneTests без MapLibre не собирается)
+
+    private func tripodLuminance(_ c: (Double, Double, Double)) -> Double {
+        func linear(_ v: Double) -> Double { v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+        return 0.2126 * linear(c.0) + 0.7152 * linear(c.1) + 0.0722 * linear(c.2)
+    }
+
+    /// Контраст красного слоя силы `alpha` поверх полотна к самому полотну.
+    private func tripodContrast(red alpha: Double, on road: UInt32) -> Double {
+        let z = rgb(CameraGlyph.camera.fillRGB), r = rgb(road)   // EngineTripodZone.red
+        let mixed = (r.0 + (z.0 - r.0) * alpha, r.1 + (z.1 - r.1) * alpha, r.2 + (z.2 - r.2) * alpha)
+        let a = tripodLuminance(mixed), b = tripodLuminance(r)
+        return (max(a, b) + 0.05) / (min(a, b) + 0.05)
+    }
+
+    /// Зона треноги красится темой асфальта, как кромки камеры и линия
+    /// (DriveAsphalt.routeDaylight): днём на тёмном асфальте машины A и
+    /// поездки телефона — сила тёмной темы, и штрих с заливкой там виднее
+    /// дневных (дневная сила рассчитана на светлое полотно).
+    func testTripodZoneStrengthFollowsTheAsphaltItLiesOn() {
+        let darkByDay: [UInt32] = [0x4B4F5A, 0x3F4859, 0x434C5E, 0x504B43, 0x2C3139, 0x3D424C]
+        for (name, car) in [("машина A", CarMapStyle.a as CarMapStyle?), ("поездка телефона", nil)] {
+            let theme = DriveAsphalt.routeDaylight(daylight: true, active: true, drive3D: false, car: car)
+            XCTAssertFalse(theme, "\(name) днём — тёмная тема зоны")
+            let drawn = TripodZone.Strength.pick(daylight: theme), day = TripodZone.Strength.light
+            for road in darkByDay {
+                XCTAssertGreaterThan(tripodContrast(red: drawn.hatch.confirmed, on: road),
+                                     tripodContrast(red: day.hatch.confirmed, on: road), "\(name): штрих на #\(String(road, radix: 16))")
+                XCTAssertGreaterThan(tripodContrast(red: drawn.flat.confirmed, on: road),
+                                     tripodContrast(red: day.flat.confirmed, on: road), "\(name): заливка на #\(String(road, radix: 16))")
+            }
+        }
+        XCTAssertEqual(TripodZone.Strength.pick(daylight: DriveAsphalt.routeDaylight(daylight: true, active: false,
+                                                                                    drive3D: false, car: nil)),
+                       .light, "обзор днём — светлое полотно, дневная сила")
+        // Поездка телефона днём — ступенью: на z15 полотно ещё светлое, сила дневная.
+        let phone = DriveAsphalt.surfaceTheme(daylight: true, active: true, drive3D: false, car: nil)
+        XCTAssertEqual(TripodZone.Strength.pick(daylight: phone.daylight(atZoom: 15)), .light)
+        XCTAssertEqual(TripodZone.Strength.pick(daylight: phone.daylight(atZoom: 17)), .dark)
+        let json = TripodZone.Strength.json(phone) { $0.calm } as? [Any]
+        XCTAssertEqual(json?.first as? String, "step")
+        XCTAssertEqual(json?[2] as? Double, TripodZone.Strength.light.calm)
+        XCTAssertEqual(json?[4] as? Double, TripodZone.Strength.dark.calm)
+    }
+
     func testZoneIsNotTheRouteNorItsTraffic() {
         for (zone, daylight, theme) in [(Zone.Colors.day, true, "днём"), (Zone.Colors.night, false, "ночью")] {
             func pick(_ pair: RouteColors.Pair) -> (Double, Double, Double) { rgb(daylight ? pair.day : pair.night) }

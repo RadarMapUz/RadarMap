@@ -576,6 +576,38 @@ final class DriveCameraTests: XCTestCase {
         }
     }
 
+    /// Старт поездки без фикса: кадр замер без камеры. Фикс приносит камеру
+    /// сбоку — стоя она в кадре, а не за краем до трогания.
+    func testCameraArrivingAfterTheFrameFroze() throws {
+        var d = Cam.Director()
+        let t0 = Date(timeIntervalSince1970: 1_000_000)
+        func step(_ second: Double, keep: Cam.Keep?) -> Cam.Frame {
+            _ = d.observe(speedKmh: 0, course: -1, at: t0.addingTimeInterval(second), standsAtStart: true)
+            return d.step(speedKmh: 0, maneuverDistance: nil, pitchAllowed: true, keep: keep,
+                          viewHeight: 760, latitude: tashkent, clear: phone, carY: { _ in 0.72 },
+                          at: t0.addingTimeInterval(second)).target
+        }
+        _ = step(0, keep: nil)
+        XCTAssertTrue(d.standing)
+        XCTAssertFalse(d.parked, "без фикса кадр не морозится сразу")
+        let still = step(AppConfig.driveParkEnterSeconds + 0.5, keep: nil)
+        XCTAssertTrue(d.parked, "секунда стоя — кадр замер без камеры")
+        // Камера сбоку, которую план держит стоя: самая дальняя из тех, что
+        // влезают отъездом на ступень (дальше план кадр не трогает и на ходу).
+        let base = phoneFrame(0, keep: nil)
+        let candidates = [Cam.Keep(forward: 0, right: 300, id: 7)]
+            + stride(from: 300.0, through: 30, by: -10).map { Cam.Keep(forward: 0, right: $0, anyDirection: true, id: 7) }
+        let side = try XCTUnwrap(candidates.first { phoneFrame(0, keep: $0).zoom < base.zoom - 1e-6 },
+                                 "ни одна камера сбоку не держится стоя")
+        let wanted = phoneFrame(0, keep: side)
+        let target = step(AppConfig.driveParkEnterSeconds + 1.5, keep: side)
+        XCTAssertTrue(d.parked, "всё ещё стоим")
+        XCTAssertLessThanOrEqual(target.zoom, wanted.zoom + 1e-6, "кадр отъехал к камере \(side)")
+        XCTAssertTrue(isVisible(side, in: target, carY: target.carShare), "камера сбоку в кадре стоя \(side)")
+        // Та же камера дальше кадр не трогает.
+        XCTAssertEqual(step(AppConfig.driveParkEnterSeconds + 2.5, keep: side).zoom, target.zoom, accuracy: 1e-9)
+    }
+
     func testHoldIsDroppedWhenTheCameraChangesOrWeTurnAway() {
         let car = DriveCameraSim.car()
         func run(_ keepAt: (Int, Double) -> Cam.Keep?) -> [Double] {
@@ -971,6 +1003,15 @@ final class DriveCameraTests: XCTestCase {
         XCTAssertTrue(DriveCamera.biasResets(wasTrip: false, isTrip: true))
         XCTAssertFalse(DriveCamera.biasResets(wasTrip: true, isTrip: true))
         XCTAssertFalse(DriveCamera.biasResets(wasTrip: true, isTrip: false), "конец — не начало: поправку не трогаем")
+    }
+
+    /// Телефон: «−» обзора города не переносится в кадр поездки, «−»
+    /// поездки — в обзор после неё.
+    func testPhoneBiasResetsOnTripStartAndEnd() {
+        XCTAssertTrue(DriveCamera.phoneBiasResets(wasTrip: false, isTrip: true), "старт: поправка обзора не в поездку")
+        XCTAssertTrue(DriveCamera.phoneBiasResets(wasTrip: true, isTrip: false), "конец: поправка поездки не в обзор")
+        XCTAssertFalse(DriveCamera.phoneBiasResets(wasTrip: true, isTrip: true))
+        XCTAssertFalse(DriveCamera.phoneBiasResets(wasTrip: false, isTrip: false))
     }
 
     func testZoomStepsWithinTheLimit() {

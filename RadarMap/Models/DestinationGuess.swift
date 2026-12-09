@@ -145,6 +145,30 @@ struct DestinationGuess: Equatable {
                                 placeTitle: nil, usual: typical, crowdUsual: fromCrowd, estimate: forNow)
     }
 
+    /// Откуда гадать — «где сели», а не нынешняя точка: вечером в 300 м от
+    /// дома машина уже «не у дома», и догадка предложила бы «Домой» тому, кто
+    /// только что из дома выехал. В поездке — её начало; машина без поездки
+    /// помнит первую точку после подключения (`seatedAt`).
+    static func origin(isTripActive: Bool, tripStart: CLLocationCoordinate2D?,
+                       seatedAt: CLLocationCoordinate2D? = nil,
+                       current: CLLocationCoordinate2D?) -> CLLocationCoordinate2D? {
+        if isTripActive, let tripStart { return tripStart }
+        return seatedAt ?? current
+    }
+
+    /// Уже у места догадки (доехали, поездка ещё не кончилась) — предлагать нечего.
+    func isReached(from current: CLLocationCoordinate2D?,
+                   radius: CLLocationDistance = AppConfig.placeAtRadiusMeters) -> Bool {
+        guard let current else { return false }
+        return GeoMath.fastDistance(current.latitude, current.longitude,
+                                    coordinate.latitude, coordinate.longitude) <= radius
+    }
+
+    /// Минуты для чипа: оценка на сейчас, своё «обычно», «по водителям».
+    var minutes: Int? {
+        (estimate?.seconds ?? usual ?? crowdUsual).map { max(1, Int(($0 / 60).rounded())) }
+    }
+
     private static func zip2<A, B>(_ a: A?, _ b: B?) -> (A, B)? {
         guard let a, let b else { return nil }
         return (a, b)

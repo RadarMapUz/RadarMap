@@ -17,7 +17,10 @@ struct TripLiveBar: View {
     let onStop: () -> Void
     /// «Опаздываю — предупредить?» → лист «Поделиться» у экрана карты.
     let onLateShare: (String) -> Void
-
+    /// Режим экрана: строка «Куда едем?» — только в поездке без маршрута.
+    var mode: MapMode = .driving
+    /// Поиск, догадка, «Мои места»; nil — строки нет.
+    var destinations: TripDestinationRow.Actions? = nil
 
     var body: some View {
         let _ = Perf.event(Perf.Name.tripBar)
@@ -33,12 +36,21 @@ struct TripLiveBar: View {
                     .id(shown.id)
                     .transition(.opacity)
             } else {
-                tripRow
-                    .padding(.horizontal, 12).padding(.vertical, 8)
-                    .transition(.opacity)
+                VStack(spacing: 8) {
+                    // Над строкой поездки: «Радар!» и «Стоп» не сдвигаются —
+                    // по ним бьют вслепую, панель растёт вверх.
+                    if let destinations, showsDestinations {
+                        TripDestinationRow(actions: destinations)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+                    tripRow
+                }
+                .padding(.horizontal, 12).padding(.vertical, 8)
+                .transition(.opacity)
             }
         }
         .motionAnimation(Motion.standard, value: map.roadPrompt)
+        .motionAnimation(Motion.standard, value: showsDestinations)
         // Сплошная панель, как у кластера скорости и чипа камеры: под ней
         // живая карта, и материал заставлял систему заново размывать её на
         // каждом кадре всю поездку (аудит 11.10).
@@ -49,6 +61,12 @@ struct TripLiveBar: View {
     /// Становится ли панель этим вопросом. «Карта по пути» — нет: срока у неё
     /// нет, и «Стоп» не должен прятаться, пока не ответят или не тронутся.
     static func morphs(_ kind: RoadPromptPolicy.Kind) -> Bool { kind != .corridor }
+
+    /// Вопрос на ходу на месте строки поездки — строки «Куда едем?» нет.
+    private var showsDestinations: Bool {
+        TripScreenLayout.showsTripDestinations(mode: mode, parked: map.tripParked ?? false,
+                                               promptShown: map.roadPrompt.map { Self.morphs($0.kind) } ?? false)
+    }
 
     /// Прибытие в углу вопроса: по маршруту или по своим прошлым поездкам.
     private var promptETA: String? {

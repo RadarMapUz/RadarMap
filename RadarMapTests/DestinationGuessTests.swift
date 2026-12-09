@@ -136,4 +136,64 @@ final class DestinationGuessTests: XCTestCase {
         let guess = DestinationGuess(kind: .home, coordinate: atHome, placeTitle: nil, usual: nil)
         XCTAssertEqual(guess.subtitle, String(localized: "Ваш обычный маршрут"))
     }
+
+    // MARK: - В поездке и в машине (09.12)
+
+    private let nearHome = CLLocationCoordinate2D(latitude: 41.3040, longitude: 69.2440)   // ~550 м от дома
+
+    /// Вечером выехали из дома: в 500 м от него «Домой» не предлагаем —
+    /// гадаем от начала поездки, а не от нынешней точки.
+    func testTripGuessesFromWhereWeGotIn() {
+        let from = DestinationGuess.origin(isTripActive: true, tripStart: atHome, current: nearHome)
+        XCTAssertEqual(from?.latitude, atHome.latitude)
+        XCTAssertNil(DestinationGuess.make(learned: [home, work], manual: { _ in nil }, usual: { _ in nil },
+                                           from: from, now: monday(20), calendar: calendar))
+        // Тот же вечер от нынешней точки сказал бы «Домой» — ровно то, что чиним.
+        XCTAssertEqual(DestinationGuess.make(learned: [home, work], manual: { _ in nil }, usual: { _ in nil },
+                                             from: nearHome, now: monday(20), calendar: calendar)?.kind, .home)
+    }
+
+    /// Утром из дома в поездке — «На работу» и в пути, а не только у порога.
+    func testMorningTripFromHomeKeepsWork() throws {
+        let from = DestinationGuess.origin(isTripActive: true, tripStart: atHome, current: nearHome)
+        let guess = try XCTUnwrap(DestinationGuess.make(learned: [home, work], manual: { _ in nil },
+                                                        usual: { _ in 39 * 60 },
+                                                        from: from, now: monday(8), calendar: calendar))
+        XCTAssertEqual(guess.kind, .work)
+        XCTAssertEqual(guess.minutes, 39)
+    }
+
+    func testOriginFallsBackAndCarRemembersWhereItConnected() {
+        // Начало поездки ещё неизвестно — нынешняя точка.
+        XCTAssertEqual(DestinationGuess.origin(isTripActive: true, tripStart: nil, current: nearHome)?.latitude,
+                       nearHome.latitude)
+        // Машина без поездки — точка подключения, а не та, где уже едем.
+        XCTAssertEqual(DestinationGuess.origin(isTripActive: false, tripStart: nil, seatedAt: atHome,
+                                               current: nearHome)?.latitude, atHome.latitude)
+        // Поездка старше подключения: её начало.
+        XCTAssertEqual(DestinationGuess.origin(isTripActive: true, tripStart: atHome, seatedAt: nearHome,
+                                               current: nearHome)?.latitude, atHome.latitude)
+        // Телефон в покое — как раньше, нынешняя точка.
+        XCTAssertEqual(DestinationGuess.origin(isTripActive: false, tripStart: atHome, current: nearHome)?.latitude,
+                       nearHome.latitude)
+    }
+
+    /// Доехали, поездка ещё идёт — «Домой» у дома не предлагаем.
+    func testReachedPlaceIsNotSuggested() {
+        let guess = DestinationGuess(kind: .home, coordinate: atHome, placeTitle: nil, usual: nil)
+        XCTAssertTrue(guess.isReached(from: CLLocationCoordinate2D(latitude: 41.3005, longitude: 69.2405)))
+        XCTAssertFalse(guess.isReached(from: nearHome))
+        XCTAssertFalse(guess.isReached(from: nil), "без позиции — не «на месте»")
+    }
+
+    func testChipMinutesPreferNowThenOwnThenCrowd() {
+        var guess = DestinationGuess(kind: .work, coordinate: atHome, placeTitle: nil, usual: 39 * 60, crowdUsual: 50 * 60)
+        XCTAssertEqual(guess.minutes, 39)
+        guess = DestinationGuess(kind: .work, coordinate: atHome, placeTitle: nil, usual: nil, crowdUsual: 50 * 60)
+        XCTAssertEqual(guess.minutes, 50)
+        guess = DestinationGuess(kind: .work, coordinate: atHome, placeTitle: nil, usual: nil)
+        XCTAssertNil(guess.minutes)
+        guess = DestinationGuess(kind: .work, coordinate: atHome, placeTitle: nil, usual: 10)
+        XCTAssertEqual(guess.minutes, 1, "меньше минуты — «1 мин», не ноль")
+    }
 }

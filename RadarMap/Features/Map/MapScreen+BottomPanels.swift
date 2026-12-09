@@ -220,8 +220,15 @@ extension MapScreen {
                 TripLiveBar(
                     map: map,
                     onStop: { toggleTrip() },
-                    onLateShare: shareLate
+                    onLateShare: shareLate,
+                    mode: mode,
+                    destinations: .init(onSearch: { map.showSearch = true },
+                                        onRoute: { coordinate, name in buildRoute(to: coordinate, name: name) },
+                                        onMyPlaces: { showMyPlaces = true })
                 )
+                // Скорость читает пустая вью сбоку (правило 13): строка
+                // «Куда едем?» ждёт только смены «стоим / едем».
+                .background { TripParkedDriver(map: map) }
             }
         }
         // Коридор длинного маршрута считается, пока экран на виду: новая

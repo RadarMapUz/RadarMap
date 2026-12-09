@@ -212,4 +212,31 @@ final class TripScreenLayoutTests: XCTestCase {
         XCTAssertFalse(TripScreenLayout.collapsesArrival(isTripActive: false, speedKmh: 60, metersFromTarget: 900),
                        "без поездки карточку гасит её таймер")
     }
+
+    // MARK: - «Куда едем?» в поездке (09.12)
+
+    /// Сели в машину, поездка началась сама — поиск и «Домой» в одно касание.
+    func testTripWithoutRouteParkedOffersWhereTo() {
+        XCTAssertTrue(TripScreenLayout.showsTripDestinations(mode: .driving, parked: true, promptShown: false))
+    }
+
+    /// На ходу панель не растёт (поиск — в «…»), с маршрутом цель уже есть,
+    /// вне поездки — свой док, вопрос на ходу занимает панель целиком.
+    func testWhereToStaysOutOfTheWayOtherwise() {
+        XCTAssertFalse(TripScreenLayout.showsTripDestinations(mode: .driving, parked: false, promptShown: false))
+        XCTAssertFalse(TripScreenLayout.showsTripDestinations(mode: .navigating, parked: true, promptShown: false))
+        XCTAssertFalse(TripScreenLayout.showsTripDestinations(mode: .idle, parked: true, promptShown: false))
+        XCTAssertFalse(TripScreenLayout.showsTripDestinations(mode: .driving, parked: true, promptShown: true))
+    }
+
+    /// Строка на экране — плитка поиска в «…» становится «Настройками», и
+    /// второй «Настройки» в нижнем ряду нет: одно действие — одно место.
+    func testMenuDoesNotRepeatTheSearchRow() {
+        let tiles = TripMenuSlots.tiles(.init(parked: true, searchOnScreen: true))
+        XCTAssertFalse(tiles.contains { $0.action == .search })
+        XCTAssertEqual(tiles.filter { $0.action == .settings }.count, 1)
+        XCTAssertTrue(tiles.contains { $0.action == .myPlaces })
+        // На ходу строки нет — поиск в «…» на своём месте.
+        XCTAssertTrue(TripMenuSlots.tiles(.init()).contains { $0.action == .search })
+    }
 }

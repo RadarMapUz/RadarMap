@@ -147,6 +147,15 @@ nonisolated enum TripScreenLayout {
         mode.showsTripBar && !arrivalShown
     }
 
+    /// Строка «Куда едем?» · «Домой» · «Мои места» над строкой панели поездки
+    /// (09.12, владелец: «сел в машину — поиска нет»): поездка без маршрута и
+    /// стоим — только сели, светофор, пробка. На ходу поиск — плиткой «…»:
+    /// клавиатура за рулём — дело стоянки, как в машине (CarPlaySearchEntry),
+    /// и панель на ходу не растёт. Вопрос на ходу занимает панель целиком.
+    static func showsTripDestinations(mode: MapMode, parked: Bool, promptShown: Bool) -> Bool {
+        mode == .driving && parked && !promptShown
+    }
+
     /// Колонка кнопок справа. Под прибытием прячется: карточка — последний
     /// экран поездки, и крутить карту в этот момент незачем.
     static func showsControlColumn(arrivalShown: Bool, isAddingCamera: Bool) -> Bool {

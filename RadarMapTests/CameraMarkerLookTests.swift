@@ -103,20 +103,24 @@ final class CameraMarkerLookTests: XCTestCase {
         for glyph in [CameraGlyph.camera, .post, .other] {
             for raster in Look.rasters(glyph) where raster.suffix != "-alert" {
                 let daylight = raster.suffix.hasSuffix("-d")
-                XCTAssertEqual(raster.fill, Look.pinFill(glyph, daylight: daylight), "\(glyph)\(raster.suffix)")
+                XCTAssertEqual(raster.fill, Look.pinFill(glyph), "\(glyph)\(raster.suffix)")
                 XCTAssertNotEqual(raster.fill, Look.liveDayRGB, "\(glyph)\(raster.suffix): графит — только у треноги")
                 XCTAssertNotEqual(raster.fill, Look.liveNightRGB, "\(glyph)\(raster.suffix): графит — только у треноги")
             }
             for daylight in [true, false] {
                 for tier in [Look.Tier.calm, .path] {
                     XCTAssertEqual(Look.dotColor(glyph: glyph, tier: tier, daylight: daylight),
-                                   Look.hex(Look.pinFill(glyph, daylight: daylight)))
+                                   Look.hex(Look.pinFill(glyph)))
                 }
             }
         }
-        // Камера — красная всегда; пост и «прочее» — свои цвета, а не графит треноги.
-        XCTAssertEqual(Look.pinFill(.camera, daylight: true), CameraGlyph.camera.fillRGB)
-        XCTAssertEqual(Look.pinFill(.camera, daylight: false), CameraGlyph.camera.fillRGB)
+        // Камера — красная всегда; пост и «прочее» — свои яркие цвета, а не графит треноги.
+        XCTAssertEqual(Look.pinFill(.camera), CameraGlyph.camera.fillRGB)
+        for glyph in [CameraGlyph.post, .other] {
+            let r = (Look.pinFill(glyph) >> 16) & 0xFF, g = (Look.pinFill(glyph) >> 8) & 0xFF, b = Look.pinFill(glyph) & 0xFF
+            XCTAssertGreaterThanOrEqual(max(r, g, b) - min(r, g, b), 0x60, "\(glyph): яркий цвет, не графит треноги")
+            XCTAssertGreaterThanOrEqual(contrast(Look.pinFill(glyph), 0xFFFFFF), 4.5, "\(glyph): белый глиф")
+        }
         for glyph in CameraGlyph.allCases {
             let alert = Look.rasters(glyph).first { $0.suffix == "-alert" }
             XCTAssertEqual(alert?.fill, glyph == .accident ? glyph.fillRGB : Look.alertRGB, "\(glyph): тревога — красная")

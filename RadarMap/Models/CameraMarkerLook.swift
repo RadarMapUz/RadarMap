@@ -58,21 +58,25 @@ nonisolated enum CameraMarkerLook {
     static let alertRGB: UInt32 = CameraEmblem.alertRGB
     /// Тёмный глиф на светлой ночной заливке.
     static let nightInkRGB: UInt32 = WidgetPalette.alertSurface
-    /// Пост и «прочее» ночью: их графит на ночной карте пропадал.
-    static let pinNightGraphiteRGB: UInt32 = 0x8A96A3
+    /// Пост ДПС и «прочее» — свои яркие цвета (владелец 09.12: «серые —
+    /// треноги, остальные — яркими»): фиолетовый и бирюзовый, не красный
+    /// камеры, не синий маршрута, не цвета пробок и не зелёный «своей».
+    static let postRGB: UInt32 = 0x7A2FB0
+    static let otherRGB: UInt32 = 0x007C80
     /// Отметка водителей — графит: днём тёмный, ночью светлый.
     static let liveDayRGB: UInt32 = CameraEmblem.graphiteDay
     static let liveNightRGB: UInt32 = CameraEmblem.graphiteBare
     /// Пунктир неподтверждённой днём — тёмный: белый на светлой карте не виден.
     static let liveRimDayRGB: UInt32 = 0x1C1C1E
 
-    /// Заливка камеры из базы: цвет типа; пост и «прочее» ночью светлее.
-    static func pinFill(_ glyph: CameraGlyph, daylight: Bool) -> UInt32 {
-        daylight || glyph == .camera ? glyph.fillRGB : pinNightGraphiteRGB
-    }
-
-    static func pinInk(_ glyph: CameraGlyph, daylight: Bool) -> UInt32 {
-        daylight || glyph == .camera ? whiteRGB : nightInkRGB
+    /// Заливка камеры из базы — цвет типа, одна на обе темы (белый глиф,
+    /// белый кант отделяет её от любого полотна).
+    static func pinFill(_ glyph: CameraGlyph) -> UInt32 {
+        switch glyph {
+        case .post:  return postRGB
+        case .other: return otherRGB
+        default:     return glyph.fillRGB
+        }
     }
 
     static func liveFill(daylight: Bool) -> UInt32 { daylight ? liveDayRGB : liveNightRGB }
@@ -176,12 +180,11 @@ nonisolated enum CameraMarkerLook {
         switch figure(glyph) {
         case .pin:
             let theme: [(String, Bool)] = [("-d", true), ("-n", false)]
-            return theme.map { suffix, daylight in
-                Raster(suffix: "-calm" + suffix, shape: .disc, side: discSide, fill: pinFill(glyph, daylight: daylight),
-                       ink: pinInk(glyph, daylight: daylight), rim: whiteRGB)
-            } + theme.map { suffix, daylight in
-                Raster(suffix: suffix, shape: .pin, side: pinSide, fill: pinFill(glyph, daylight: daylight),
-                       ink: pinInk(glyph, daylight: daylight), rim: whiteRGB)
+            return theme.map { suffix, _ in
+                Raster(suffix: "-calm" + suffix, shape: .disc, side: discSide, fill: pinFill(glyph), ink: whiteRGB,
+                       rim: whiteRGB)
+            } + theme.map { suffix, _ in
+                Raster(suffix: suffix, shape: .pin, side: pinSide, fill: pinFill(glyph), ink: whiteRGB, rim: whiteRGB)
             } + [Raster(suffix: "-alert", shape: .pin, side: pinAlertSide, fill: alertRGB, ink: whiteRGB, rim: whiteRGB)]
         case .diamond:
             let day = liveFill(daylight: true), night = liveFill(daylight: false)
@@ -343,7 +346,7 @@ nonisolated enum CameraMarkerLook {
     static func dotColor(glyph: CameraGlyph, tier: Tier, daylight: Bool) -> String {
         if tier == .alert { return hex(alertRGB) }
         switch figure(glyph) {
-        case .pin:      return hex(pinFill(glyph, daylight: daylight))
+        case .pin:      return hex(pinFill(glyph))
         case .diamond:  return hex(liveFill(daylight: daylight))
         case .triangle: return hex(glyph.fillRGB)
         }

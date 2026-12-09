@@ -20,7 +20,7 @@ import make_style  # noqa: E402
 # Поверх карты — из приложения (Theme.RouteColors, Theme.Types, MarkerLook).
 ROUTE = {"light": {"body": "#0b62d0", "casing": "#0a3f8f",
                    "alternative": "#93b4ea", "alternativeCasing": "#46679f"},
-         "dark": {"body": "#66a3ff", "casing": "#0e1a33",
+         "dark": {"body": "#709dff", "casing": "#0e1a33",
                   "alternative": "#98acd2", "alternativeCasing": "#0e1a33"}}
 # Пробки — «Сигнал» (TrafficPalette.active, 33H3): свободно, медленно,
 # пробка, стоят.
@@ -509,7 +509,7 @@ D3_RIBBON_CONTRAST_MIN = 1.3
 D3_EDGE_DAY_MIN = 1.5
 D3_EDGE_NIGHT_MAX = 1.6
 # Ночью лента — приглушённый синий: не светлее половины ночного тела линии
-# маршрута (#66a3ff, 0,36) — без «прожектора».
+# маршрута (#709dff, 0,36) — без «прожектора».
 D3_NIGHT_RIBBON_MAX_L = 0.18
 D3_MARKED_KEYS = ("road_trunk", "road", "road_secondary", "road_tertiary")
 D3_CAR_CAMERA_LABEL = ("#f2f4f7", "#3f4859")

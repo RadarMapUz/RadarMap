@@ -95,6 +95,62 @@ final class CameraGlyphTests: XCTestCase {
         }
     }
 
+    /// Мелкий значок (диск 20 pt — спокойная камера на карте и в машине,
+    /// 24 pt) рисуется линией толще стиля: кольцо объектива не въезжает в
+    /// рамку корпуса — над ним по x = 12 есть заливка, — а просвет
+    /// видоискателя не закрыт.
+    func testCameraStaysOpenOnSmallDiscs() throws {
+        for side: CGFloat in [20, 24, 30] {
+            let glyphSide = side * CameraCoin.glyphShare
+            let w = CameraGlyph.gridLineWidth(side: glyphSide)
+            let body = CameraGlyph.cameraBody
+            let lens = body.height / 2 - w - CameraGlyph.cameraGap
+            let image = CameraIconArt.image(.camera, side: side, fill: 0x000000, ink: 0xFF0000, rim: 0x000000,
+                                            shadow: false, scale: 3)
+            let gapY = (body.minY + w / 2 + body.midY - lens - w / 2) / 2
+            XCTAssertLessThan(try red(image, side: side, grid: CGPoint(x: 12, y: gapY)), 128,
+                              "\(side) pt: кольцо объектива на рамке корпуса")
+            let opening = body.minY - (w + CameraGlyph.cameraViewfinderGap) / 2
+            XCTAssertLessThan(try red(image, side: side, grid: CGPoint(x: 11.5, y: opening)), 128,
+                              "\(side) pt: просвет видоискателя закрыт")
+            // Сам глиф на месте: рамка корпуса и кольцо — линия.
+            XCTAssertGreaterThan(try red(image, side: side, grid: CGPoint(x: 12, y: body.minY)), 128, "\(side) pt: рамка")
+            XCTAssertGreaterThan(try red(image, side: side, grid: CGPoint(x: 12, y: body.midY - lens)), 128,
+                                 "\(side) pt: кольцо")
+        }
+    }
+
+    /// Форма для строки текста (`outline`) — тот же рисунок, что `draw`: в
+    /// перекрытиях частей нет прозрачных зарубок. Расхождение — только по краю.
+    func testOutlineMatchesDrawing() throws {
+        for glyph in CameraGlyph.allCases {
+            for side: CGFloat in [11, 14] {
+                let rect = CGRect(x: 0, y: 0, width: side, height: side)
+                let drawn = try mask(side: side) { glyph.draw(in: $0, rect: rect, ink: CGColor(gray: 1, alpha: 1)) }
+                let shaped = try mask(side: side) { cg in
+                    cg.addPath(glyph.outline(in: rect))
+                    cg.setFillColor(CGColor(gray: 1, alpha: 1))
+                    cg.fillPath()
+                }
+                let n = drawn.side
+                for y in 0..<n {
+                    for x in 0..<n where drawn.bits[y * n + x] != shaped.bits[y * n + x] {
+                        // Край — где в соседях рисунка есть и линия, и пусто.
+                        var values = Set<Bool>()
+                        for dy in -1...1 {
+                            for dx in -1...1 {
+                                let xx = x + dx, yy = y + dy
+                                if xx >= 0, yy >= 0, xx < n, yy < n { values.insert(drawn.bits[yy * n + xx]) }
+                            }
+                        }
+                        XCTAssertEqual(values.count, 2, "\(glyph) \(side) pt: расхождение не по краю (\(x), \(y))")
+                        if values.count != 2 { return }
+                    }
+                }
+            }
+        }
+    }
+
     /// На 24 pt контур 2,2 давал 1,3 pt — терялся боковым зрением и на тёмном
     /// асфальте поездки. Пол — 1,5 pt; крупный значок держит линию стиля.
     func testLineIsNeverThinnerThanTheFloor() {
@@ -151,6 +207,36 @@ final class CameraGlyphTests: XCTestCase {
     }
 
     // MARK: - Помощники
+
+    /// Красный канал пикселя значка (@3x) в точке сетки глифа диска `side`.
+    private func red(_ image: UIImage, side: CGFloat, grid: CGPoint) throws -> Int {
+        let cg = try XCTUnwrap(image.cgImage)
+        let w = cg.width, h = cg.height
+        var data = [UInt8](repeating: 0, count: w * h * 4)
+        let context = try XCTUnwrap(CGContext(data: &data, width: w, height: h, bitsPerComponent: 8,
+                                              bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        let scale = CGFloat(w) / image.size.width
+        let glyphSide = side * CameraCoin.glyphShare
+        let origin = image.size.width / 2 - glyphSide / 2
+        let x = Int((origin + grid.x * glyphSide / CameraGlyph.grid) * scale)
+        let y = Int((origin + grid.y * glyphSide / CameraGlyph.grid) * scale)
+        return Int(data[(min(h - 1, y) * w + min(w - 1, x)) * 4])
+    }
+
+    /// Маска (@3x) того, что нарисовано белым на чёрном в квадрате `side` pt.
+    private func mask(side: CGFloat, _ paint: (CGContext) -> Void) throws -> (bits: [Bool], side: Int) {
+        let n = Int(side * 3)
+        var data = [UInt8](repeating: 0, count: n * n * 4)
+        let cg = try XCTUnwrap(CGContext(data: &data, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4,
+                                         space: CGColorSpaceCreateDeviceRGB(),
+                                         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        cg.translateBy(x: 0, y: CGFloat(n))
+        cg.scaleBy(x: 3, y: -3)
+        paint(cg)
+        return ((0..<(n * n)).map { data[$0 * 4] > 128 }, n)
+    }
 
     /// Пиксели глифа (красный на чёрном) стороной `side` в @3x.
     private func inkMask(_ glyph: CameraGlyph, side: CGFloat) throws -> (bits: [Bool], ink: Int, total: Int, outside: Int) {

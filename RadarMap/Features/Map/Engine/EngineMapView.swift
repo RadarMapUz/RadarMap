@@ -814,15 +814,16 @@ struct EngineMapView: UIViewRepresentable {
         /// 09.12): скруглённый графитовый корпус с кантом, три огня — красный,
         /// жёлтый, зелёный — с козырьками. Без свечения и градиентов; тот же
         /// рисунок — в server/omt/make_arrows.py (traffic_light).
-        static let trafficLightSize = CGSize(width: 16, height: 30)
+        static let trafficLightSize = CGSize(width: 14, height: 30)
         /// Корпус (кант по его контуру, половина канта — снаружи) и радиус скругления.
-        static let trafficLightHousing = CGRect(x: 2, y: 1.2, width: 12, height: 27.6)
+        /// Рамка — по корпусу с кантом: лишнее поле раздувало место значка в раскладке.
+        static let trafficLightHousing = CGRect(x: 1, y: 1.2, width: 12, height: 27.6)
         static let trafficLightCorner: CGFloat = 4
         static let trafficLightRim: CGFloat = 1.4
         /// Центры огней (pt от верхнего левого угла) и их диаметр.
-        static let trafficLightStopCenter = CGPoint(x: 8, y: 6.9)
-        static let trafficLightCautionCenter = CGPoint(x: 8, y: 15)
-        static let trafficLightGoCenter = CGPoint(x: 8, y: 23.1)
+        static let trafficLightStopCenter = CGPoint(x: 7, y: 6.9)
+        static let trafficLightCautionCenter = CGPoint(x: 7, y: 15)
+        static let trafficLightGoCenter = CGPoint(x: 7, y: 23.1)
         static let trafficLightLamp: CGFloat = 6
         /// Козырёк — дуга над огнём (200°…340°, отсчёт по часовой от «вправо»).
         static let trafficLightVisorGap: CGFloat = 1.05

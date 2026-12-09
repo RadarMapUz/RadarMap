@@ -93,15 +93,15 @@ def waffle(ratio):
     return image
 
 
-# Светофор «корпус без стойки» (владелец, 09.12): рамка 16×30 pt, корпус со
+# Светофор «корпус без стойки» (владелец, 09.12): рамка 14×30 pt (по корпусу с кантом), корпус со
 # скруглением и кантом, три огня с козырьками. Те же числа и цвета — в
 # приложении (EngineMapView.trafficLightIcon, MapIconColors.signal).
-SIGNAL_SIZE = (16, 30)
-SIGNAL_HOUSING = (2.0, 1.2, 12.0, 27.6)    # x, y, ширина, высота
+SIGNAL_SIZE = (14, 30)
+SIGNAL_HOUSING = (1.0, 1.2, 12.0, 27.6)    # x, y, ширина, высота
 SIGNAL_CORNER = 4.0
 SIGNAL_RIM = 1.4
 SIGNAL_LAMP = 3.0                          # радиус огня
-SIGNAL_LAMPS = ((8.0, 6.9, "stop"), (8.0, 15.0, "caution"), (8.0, 23.1, "go"))
+SIGNAL_LAMPS = ((7.0, 6.9, "stop"), (7.0, 15.0, "caution"), (7.0, 23.1, "go"))
 SIGNAL_VISOR_GAP, SIGNAL_VISOR_WIDTH = 1.05, 1.3
 SIGNAL_COLOURS = {"body": (43, 50, 59), "rim": (255, 255, 255), "visor": (74, 83, 95),
                   "stop": (255, 122, 112), "caution": (255, 176, 32), "go": (76, 194, 122)}

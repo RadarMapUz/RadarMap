@@ -1,10 +1,10 @@
 {
-  "about": "Камеры и тренога. Глифы camera, post, accident, other, tripod, mobileRadar — перевод Shared/CameraGlyph.swift один к одному (сетка 24); question — свой, для неподтверждённой отметки.",
+  "about": "Камеры и тренога. Глифы camera, post, accident, other, tripod, mobileRadar — перевод Shared/CameraGlyph.swift один к одному (сетка 24; камера — при линии стиля 2,2, CameraGlyph.parts(lineWidth: 2.2)); question — свой, для неподтверждённой отметки.",
   "glyphs": {
     "camera": {"sym": false, "parts": [
-      {"stroke": {"rect": [2.6, 8.2, 18.8, 11.6, 2.4]}},
-      {"stroke": "M8.2 8.2 V6.6 Q8.2 5.2 9.6 5.2 H13.4 Q14.8 5.2 14.8 6.6 V8.2"},
-      {"stroke": {"circle": [12, 14, 3.5]}},
+      {"stroke": {"rect": [2.4, 7.4, 19.2, 13.2, 2.4]}, "width": 2.2},
+      {"stroke": "M8.2 7.4 V5.7 Q8.2 4.3 9.6 4.3 H13.4 Q14.8 4.3 14.8 5.7 V7.4", "width": 2.2},
+      {"stroke": {"circle": [12, 14, 3.4]}, "width": 2.2},
       {"fill": {"circle": [12, 14, 1.2]}},
       {"fill": {"circle": [18, 11, 0.95]}}
     ]},

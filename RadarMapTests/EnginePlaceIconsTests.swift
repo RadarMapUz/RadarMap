@@ -53,13 +53,13 @@ final class EnginePlaceIconsTests: XCTestCase {
         }
     }
 
-    /// Светофор (владелец, 09.12, «корпус без стойки»): 16×30 pt, сверху вниз
+    /// Светофор (владелец, 09.12, «корпус без стойки»): 14×30 pt, сверху вниз
     /// красный, жёлтый и зелёный огни, над каждым козырёк, вокруг корпус — по
     /// пикселям, в обе темы.
     @MainActor
     func testTrafficLightLampsAreInPlace() throws {
         typealias Coordinator = EngineMapView.Coordinator
-        XCTAssertEqual(Coordinator.trafficLightSize, CGSize(width: 16, height: 30))
+        XCTAssertEqual(Coordinator.trafficLightSize, CGSize(width: 14, height: 30))
         for daylight in [true, false] {
             let image = Coordinator.trafficLightIcon(daylight: daylight)
             XCTAssertEqual(image.size, Coordinator.trafficLightSize)

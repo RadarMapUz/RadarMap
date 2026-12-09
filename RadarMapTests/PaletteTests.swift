@@ -1007,11 +1007,13 @@ extension PaletteTests {
     }
 
     /// Ни один тон, кроме камеры, не читается красным камеры, жёлтым
-    /// действия, постом ДПС или «прочим» (ΔE ≥ 25); графит системы теплее
+    /// действия, постом ДПС, «прочим» или янтарём свежей треноги (ΔE ≥ 25); графит системы теплее
     /// графита треноги (ΔE ≥ 18 — оба нейтральные, отличаются формой).
     func testTilesAreNotCamerasOrTheAction() {
+        // Свежая тренога — тоже значок камеры: янтарь денег не должен читаться ею.
         let types: [(String, Color)] = [("camera", Theme.Types.camera), ("accident", Theme.Types.accident),
-                                        ("post", Theme.Types.post), ("other", Theme.Types.other)]
+                                        ("post", Theme.Types.post), ("other", Theme.Types.other),
+                                        ("liveActive", Theme.Types.liveActive)]
         inBothThemes { theme in
             for tone in tileTones where tone != .camera {
                 for colour in [tone.fill, tone.ink] {

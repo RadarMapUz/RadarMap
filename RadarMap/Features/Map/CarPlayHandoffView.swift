@@ -185,6 +185,7 @@ private struct HandoffCamera: View {
                   distance <= AppConfig.carPlayNearestCameraMeters {
             RowContent(symbol: camera.kind.symbolName,
                        tone: .camera,
+                       cameraActive: camera.isActiveLiveMark(now: Date()),
                        title: String(format: String(localized: "%1$@ через %2$@"),
                                      camera.kind.shortName, Formatting.distance(distance)),
                        caption: String(localized: "Голос предупредит заранее"))

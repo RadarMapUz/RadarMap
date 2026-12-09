@@ -77,7 +77,7 @@ struct TripDestinationRowContent: View {
             Button(action: onMyPlaces) {
                 Image(systemName: Icon.myPlaces)
                     .font(.dense(15, .bold))
-                    .foregroundStyle(Theme.textPrimary)
+                    .foregroundStyle(IconTone.money.ink)
                     .frame(width: Theme.controlSize, height: Theme.controlSize)
                     .background(Theme.quietFill, in: Circle())
                     .contentShape(Circle())
@@ -117,6 +117,7 @@ struct TripDestinationRowContent: View {
             HStack(spacing: 6) {
                 Image(systemName: guess.kind.symbol)
                     .font(.dense(12, .bold))
+                    .foregroundStyle(guess.kind.tone.ink)
                     .accessibilityHidden(true)
                 Text(verbatim: title)
                     .font(.dense(15, .semibold))

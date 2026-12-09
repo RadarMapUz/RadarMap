@@ -10,7 +10,8 @@
 //
 //  Один источник на все поверхности (карта, HUD, оповещение, списки,
 //  CarPlay, Live Activity, часы). Стационарные камеры (камера, радар,
-//  интеллектуальная) — один глиф камеры (29.C2); тренога и передвижной радар
+//  интеллектуальная) — один глиф камеры (29.C2; с 09.12 — пиктограмма знака
+//  «Фотовидеофиксация»); тренога и передвижной радар
 //  — свои глифы на графитовом РОМБЕ (владелец 14.11: «только треногу
 //  по-другому нужно отмечать»; 09.12: «серые — треноги»); пост ДПС, ДТП и
 //  «прочее» — свои глифы на круге.
@@ -110,24 +111,23 @@ nonisolated enum CameraGlyph: String, CaseIterable, Sendable {
     var parts: [Part] {
         switch self {
         case .camera:
-            // Камера наблюдения: корпус с козырьком, наклонён к дороге, на
-            // кронштейне. Объектив уже корпуса — иначе читается рупором. Один
-            // значок на все типы камер: на 24 pt он читается «камерой» (как
-            // и «до камеры» в HUD), а волны «радара» — это кнопка «Радар!»,
-            // то есть «отметить», а не «здесь стоит».
-            var tilt = CGAffineTransform(translationX: 11, y: 10).rotated(by: 14 * .pi / 180)
-                .translatedBy(x: -11, y: -10)
-            let body = CGMutablePath()
-            body.addRoundedRect(in: CGRect(x: 3, y: 7, width: 12.5, height: 6.5), cornerWidth: 1.8, cornerHeight: 1.8)
-            body.addRoundedRect(in: CGRect(x: 15.5, y: 8.1, width: 4.6, height: 4.3), cornerWidth: 1.2, cornerHeight: 1.2)
-            let visor = Self.lines([CGPoint(x: 2.6, y: 4.6), CGPoint(x: 19.6, y: 4.6)])
-            let mount = CGMutablePath()
-            mount.move(to: CGPoint(x: 7.5, y: 14.2)); mount.addLine(to: CGPoint(x: 7.5, y: 19))
-            mount.move(to: CGPoint(x: 4, y: 19.6)); mount.addLine(to: CGPoint(x: 11, y: 19.6))
-            return [Part(role: .stroke, path: body.copy(using: &tilt) ?? body),
-                    Part(role: .stroke, path: visor.copy(using: &tilt) ?? visor),
-                    Part(role: .stroke, path: mount),
-                    Part(role: .fill, path: Self.circle(6.4, 10.25, 1.2).copy(using: &tilt) ?? Self.circle(6.4, 10.25, 1.2))]
+            // Пиктограмма знака «Фотовидеофиксация» (6.21 / 8.23 — её водитель
+            // знает с дороги; выбор владельца 09.12, вариант А): корпус,
+            // видоискатель сверху, объектив со зрачком и точка вспышки. Один
+            // значок на все стационарные типы — камеру, радар и интеллектуальную.
+            let viewfinder = CGMutablePath()
+            viewfinder.move(to: CGPoint(x: 8.2, y: 8.2))
+            viewfinder.addLine(to: CGPoint(x: 8.2, y: 6.6))
+            viewfinder.addQuadCurve(to: CGPoint(x: 9.6, y: 5.2), control: CGPoint(x: 8.2, y: 5.2))
+            viewfinder.addLine(to: CGPoint(x: 13.4, y: 5.2))
+            viewfinder.addQuadCurve(to: CGPoint(x: 14.8, y: 6.6), control: CGPoint(x: 14.8, y: 5.2))
+            viewfinder.addLine(to: CGPoint(x: 14.8, y: 8.2))
+            return [Part(role: .stroke, path: CGPath(roundedRect: CGRect(x: 2.6, y: 8.2, width: 18.8, height: 11.6),
+                                                     cornerWidth: 2.4, cornerHeight: 2.4, transform: nil)),
+                    Part(role: .stroke, path: viewfinder),
+                    Part(role: .stroke, path: Self.circle(12, 14, 3.5)),
+                    Part(role: .fill, path: Self.circle(12, 14, 1.2)),
+                    Part(role: .fill, path: Self.circle(18, 11, 0.95))]
         case .post:
             // Пост ДПС: щит со звездой.
             let shield = CGMutablePath()

@@ -2,11 +2,11 @@
   "about": "Камеры и тренога. Глифы camera, post, accident, other, tripod, mobileRadar — перевод Shared/CameraGlyph.swift один к одному (сетка 24); question — свой, для неподтверждённой отметки.",
   "glyphs": {
     "camera": {"sym": false, "parts": [
-      {"stroke": {"rect": [3, 7, 12.5, 6.5, 1.8]}, "transform": "rotate(14 11 10)"},
-      {"stroke": {"rect": [15.5, 8.1, 4.6, 4.3, 1.2]}, "transform": "rotate(14 11 10)"},
-      {"stroke": "M2.6 4.6 H19.6", "transform": "rotate(14 11 10)"},
-      {"stroke": "M7.5 14.2 V19 M4 19.6 H11"},
-      {"fill": {"circle": [6.4, 10.25, 1.2]}, "transform": "rotate(14 11 10)"}
+      {"stroke": {"rect": [2.6, 8.2, 18.8, 11.6, 2.4]}},
+      {"stroke": "M8.2 8.2 V6.6 Q8.2 5.2 9.6 5.2 H13.4 Q14.8 5.2 14.8 6.6 V8.2"},
+      {"stroke": {"circle": [12, 14, 3.5]}},
+      {"fill": {"circle": [12, 14, 1.2]}},
+      {"fill": {"circle": [18, 11, 0.95]}}
     ]},
     "post": {"sym": true, "parts": [
       {"stroke": "M12 2.8 L19.5 5.6 L19.5 11.2 C19.5 15.8 16.4 19.3 12 21.2 C7.6 19.3 4.5 15.8 4.5 11.2 L4.5 5.6 Z"},

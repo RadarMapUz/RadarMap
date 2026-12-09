@@ -72,6 +72,29 @@ final class CameraGlyphTests: XCTestCase {
         }
     }
 
+    /// Камера — пиктограмма знака «Фотовидеофиксация» (выбор владельца 09.12,
+    /// вариант А): корпус шире своей высоты, объектив со зрачком по центру
+    /// корпуса. Мастер набора значков (tools/icons/masters/cameras.json →
+    /// IconPaths) — тот же рисунок: часть к части, рамка к рамке.
+    func testCameraIsTheSignPictogramAndMatchesTheMaster() throws {
+        let parts = CameraGlyph.camera.parts
+        let body = try XCTUnwrap(parts.first).path.boundingBoxOfPath
+        XCTAssertGreaterThan(body.width, body.height * 1.4, "корпус лежит, а не стоит")
+        let fills = parts.filter { $0.role == .fill }.map(\.path.boundingBoxOfPath)
+        XCTAssertTrue(fills.contains { abs($0.midX - body.midX) < 0.01 && abs($0.midY - body.midY) < 0.01 },
+                      "зрачок по центру корпуса")
+        let master = try XCTUnwrap(IconPaths.glyphs["camera"])
+        XCTAssertEqual(master.count, parts.count, "частей столько же")
+        let grid = CGRect(x: 0, y: 0, width: CameraGlyph.grid, height: CameraGlyph.grid)
+        for (mine, theirs) in zip(parts, master) {
+            let a = mine.path.boundingBoxOfPath, b = IconPaths.path(theirs.d, in: grid).boundingBoxOfPath
+            for (x, y) in [(a.minX, b.minX), (a.minY, b.minY), (a.maxX, b.maxX), (a.maxY, b.maxY)] {
+                XCTAssertEqual(x, y, accuracy: 0.05, "мастер разошёлся с CameraGlyph")
+            }
+            XCTAssertEqual(mine.role == .fill, theirs.role == .fill)
+        }
+    }
+
     /// На 24 pt контур 2,2 давал 1,3 pt — терялся боковым зрением и на тёмном
     /// асфальте поездки. Пол — 1,5 pt; крупный значок держит линию стиля.
     func testLineIsNeverThinnerThanTheFloor() {

@@ -37,8 +37,7 @@ final class EngineCarDecor {
     func layout(at point: CGPoint, coordinate: CLLocationCoordinate2D, mapDirection: Double,
                 pitchDegrees: Double, compass: Bool, accuracyMeters: Double,
                 limit: LimitAhead.Notice?, visible: Bool, in view: MLNMapView) {
-        layoutHalo(at: point, accuracyMeters: accuracyMeters, pitchDegrees: pitchDegrees,
-                   latitude: coordinate.latitude, visible: visible, in: view)
+        layoutHalo(at: point, coordinate: coordinate, accuracyMeters: accuracyMeters, visible: visible, in: view)
         layoutRing(at: point, mapDirection: mapDirection, pitchDegrees: pitchDegrees,
                    shown: compass && visible, in: view)
         layoutBadge(at: point, coordinate: coordinate, limit: visible ? limit : nil, in: view)
@@ -47,19 +46,28 @@ final class EngineCarDecor {
     // MARK: - Ореол точности
 
     /// Ореол — вид над картой, как стрелка: двигается вместе с ней, без записи в источники.
-    private func layoutHalo(at point: CGPoint, accuracyMeters: Double, pitchDegrees: Double,
-                            latitude: Double, visible: Bool, in view: MLNMapView) {
-        let radius = visible
-            ? AccuracyHalo.radiusPoints(accuracyMeters: accuracyMeters,
-                                        metersPerPoint: view.metersPerPoint(atLatitude: latitude))
-            : nil
-        guard let radius else {
+    /// Форма — по двум точкам на земле, сдвинутым на погрешность к северу и востоку:
+    /// верно при любом повороте и фактическом наклоне камеры.
+    private func layoutHalo(at point: CGPoint, coordinate: CLLocationCoordinate2D, accuracyMeters: Double,
+                            visible: Bool, in view: MLNMapView) {
+        guard visible, accuracyMeters > 0 else {
             if halo?.isHidden == false { halo?.isHidden = true }
             return
         }
+        let dLat = accuracyMeters / 111_320
+        let dLon = accuracyMeters / (111_320 * max(0.2, cos(coordinate.latitude * .pi / 180)))
+        let north = view.convert(CLLocationCoordinate2D(latitude: coordinate.latitude + dLat,
+                                                        longitude: coordinate.longitude), toPointTo: view)
+        let east = view.convert(CLLocationCoordinate2D(latitude: coordinate.latitude,
+                                                       longitude: coordinate.longitude + dLon), toPointTo: view)
+        var vn = CGVector(dx: north.x - point.x, dy: north.y - point.y)
+        var ve = CGVector(dx: east.x - point.x, dy: east.y - point.y)
+        let k = AccuracyHalo.scale(longestPoints: max(hypot(vn.dx, vn.dy), hypot(ve.dx, ve.dy)))
+        vn = CGVector(dx: vn.dx * k, dy: vn.dy * k)
+        ve = CGVector(dx: ve.dx * k, dy: ve.dy * k)
         let halo = self.halo ?? makeHalo(in: view)
         if halo.isHidden { halo.isHidden = false }
-        halo.update(center: point, radius: radius, pitchDegrees: pitchDegrees)
+        halo.update(center: point, north: vn, east: ve)
     }
 
     private func makeHalo(in view: MLNMapView) -> AccuracyHaloView {
@@ -180,7 +188,8 @@ struct LimitAheadBadge: View {
 final class AccuracyHaloView: UIView {
 
     private let disc = CAShapeLayer()
-    private var shown: (center: CGPoint, radius: CGFloat, pitch: Double)?
+    private var shownCenter: CGPoint?
+    private var axes: (north: CGVector, east: CGVector)?
 
     init() {
         super.init(frame: .zero)
@@ -195,17 +204,27 @@ final class AccuracyHaloView: UIView {
 
     required init?(coder: NSCoder) { nil }
 
-    func update(center: CGPoint, radius: CGFloat, pitchDegrees: Double) {
-        if let shown, abs(shown.center.x - center.x) < 0.25, abs(shown.center.y - center.y) < 0.25,
-           abs(shown.radius - radius) < 0.5, abs(shown.pitch - pitchDegrees) < 0.5 { return }
-        shown = (center, radius, pitchDegrees)
-        // Круг на земле под наклоном карты — эллипс, сплющенный на cos(наклона).
-        let squash = CGFloat(cos(min(max(0, pitchDegrees), 89) * .pi / 180))
+    /// Сдвиг центра — только позиция слоя; путь пересобирается, когда оси изменились
+    /// (радиус, наклон, поворот карты).
+    func update(center: CGPoint, north: CGVector, east: CGVector) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        layer.position = center
-        disc.path = UIBezierPath(ovalIn: CGRect(x: -radius, y: -radius * squash,
-                                                width: radius * 2, height: radius * 2 * squash)).cgPath
+        if let shown = shownCenter, abs(shown.x - center.x) < 0.25, abs(shown.y - center.y) < 0.25 {
+            // позиция та же
+        } else {
+            shownCenter = center
+            layer.position = center
+        }
+        if let axes, abs(axes.north.dx - north.dx) < 0.5, abs(axes.north.dy - north.dy) < 0.5,
+           abs(axes.east.dx - east.dx) < 0.5, abs(axes.east.dy - east.dy) < 0.5 {
+            CATransaction.commit()
+            return
+        }
+        axes = (north, east)
+        // Единичный круг, переведённый в экран матрицей из векторов «восток» и «север».
+        let unit = UIBezierPath(ovalIn: CGRect(x: -1, y: -1, width: 2, height: 2))
+        unit.apply(CGAffineTransform(a: east.dx, b: east.dy, c: north.dx, d: north.dy, tx: 0, ty: 0))
+        disc.path = unit.cgPath
         CATransaction.commit()
     }
 }

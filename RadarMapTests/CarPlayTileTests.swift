@@ -362,26 +362,6 @@ final class CarPlayTileTests: XCTestCase {
         }
     }
 
-    /// Капсула поездки — та же ступень, что прибытие: её текст обрезается по ступени.
-    func testDockTripCapsuleTakesTheArrivalStep() {
-        let car = CarPlaySurface.carDock(windowWidth: 800, hudLeading: 14, dockTrailing: 68)
-        XCTAssertEqual(car.arrival, .compact)
-        XCTAssertEqual(car.secondUsed(arrival: false, ghost: false, trip: true),
-                       CarPlaySurface.tripTextWidth(.compact) + 28, "сжатая: текст и поля капсулы")
-        let wide = CarPlaySurface.carDock(windowWidth: 1280, hudLeading: 14, dockTrailing: 68)
-        XCTAssertEqual(wide.arrival, .full)
-        XCTAssertEqual(wide.secondUsed(arrival: false, ghost: false, trip: true),
-                       CarPlaySurface.tripTextWidth(.full) + 28 + 50, "целиком: текст, значок с зазором и поля")
-        // Капсула по оценке не заходит в полосу «я» ни на одном окне.
-        for window in stride(from: 300.0, through: 1920, by: 10) {
-            let dock = CarPlaySurface.carDock(windowWidth: window, hudLeading: 14, dockTrailing: 68)
-            guard let used = dock.secondUsed(arrival: false, ghost: false, trip: true) else { continue }
-            XCTAssertLessThanOrEqual(used, dock.secondWidth ?? 0, "\(window)")
-        }
-        XCTAssertNil(CarPlaySurface.carDock(windowWidth: 380, hudLeading: 14, dockTrailing: 68)
-            .secondUsed(arrival: false, ghost: false, trip: true), "узко — капсулы нет")
-    }
-
     /// Р2: при ведении в приборе нет времени в пути — подпись только без маршрута и при месте.
     func testGaugeExtraOnlyWithRoom() {
         XCTAssertEqual(CarPlaySurface.tileGauge(room: 400, extra: true), .wide)

@@ -48,6 +48,16 @@ final class CarPlaySoundChoiceTests: XCTestCase {
         let symbols = Set(CarPlaySoundChoice.allCases.map(\.symbol))
         XCTAssertEqual(symbols.count, CarPlaySoundChoice.allCases.count)
     }
+
+    /// Всё, при чём камера молчит (голос выключен), перечёркнуто.
+    func testSilentCameraChoicesAreStruck() {
+        for choice in CarPlaySoundChoice.allCases where choice.voiceMode == .off {
+            XCTAssertTrue(choice.symbol.contains(".slash"), "\(choice)")
+        }
+        for choice in CarPlaySoundChoice.allCases where choice.voiceMode != .off {
+            XCTAssertFalse(choice.symbol.contains(".slash"), "\(choice)")
+        }
+    }
 }
 
 /// Звук, выбранный в машине, — атрибут поездки (ревью 20.10): выбор голоса

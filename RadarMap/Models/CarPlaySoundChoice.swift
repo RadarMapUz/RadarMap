@@ -127,7 +127,8 @@ enum CarPlaySoundChoice: CaseIterable, Hashable {
     var symbol: String {
         switch self {
         case .all, .smart, .silent: return voiceMode.symbol
-        case .beepOnly: return Icon.alertSignal
+        // Голос выключен — камера молчит (VoiceDirector: .off → .silent), даже с включённым сигналом.
+        case .beepOnly: return Icon.alertSignalOff
         }
     }
 }

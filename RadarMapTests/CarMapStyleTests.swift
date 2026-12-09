@@ -175,9 +175,8 @@ final class CarMapStyleTests: XCTestCase {
         XCTAssertNil(CarMapStyle.b.cameraLabel(daylight: true, active: true), "B днём — светлая карта")
     }
 
-    func testNorthMarkIsBlueNotRed() {
-        // Метка севера на кольце видна и на тёмном асфальте, и на светлой
-        // земле (с тёмной кромкой), и это не красный камеры.
+    func testNorthLetterIsBlueNotRed() {
+        // Буква N на кольце компаса телефона видна на тёмном асфальте и это не красный камеры.
         let north = CompassRing.northRGB
         XCTAssertGreaterThanOrEqual(Self.contrast(north, 0x3F4859), 3)
         XCTAssertGreaterThanOrEqual(Self.contrast(north, 0x3D424C), 3)

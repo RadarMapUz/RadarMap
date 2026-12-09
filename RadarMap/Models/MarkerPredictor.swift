@@ -57,15 +57,15 @@ nonisolated struct MarkerPredictor {
         /// Линия маршрута вперёд от точки (первая точка — сама точка или
         /// рядом); пусто — маршрута нет, едем по курсу.
         var path: [CLLocationCoordinate2D] = []
-        /// Погрешность фикса, м; < 0 — неизвестна (ореол точности не рисуется).
+        /// Погрешность для ореола точности (AccuracyHalo.meters), м; < 0 — ореола нет.
         var accuracyMeters: Double = -1
 
-        /// Линия не сравнивается: у одного фикса она одна.
+        /// Линия не сравнивается: у одного фикса она одна; ореол — сравнивается (флаги меняются без нового фикса).
         static func == (lhs: Self, rhs: Self) -> Bool {
             lhs.coordinate.latitude == rhs.coordinate.latitude
                 && lhs.coordinate.longitude == rhs.coordinate.longitude
                 && lhs.courseDegrees == rhs.courseDegrees && lhs.speedMps == rhs.speedMps
-                && lhs.time == rhs.time
+                && lhs.time == rhs.time && lhs.accuracyMeters == rhs.accuracyMeters
         }
     }
 

@@ -2,7 +2,7 @@
 //  AccuracyHaloTests.swift
 //  RadarMapTests
 //
-//  Ореол точности GPS у значка «я»: только при плохом фиксе, радиус по метрам с потолками.
+//  Ореол точности GPS у значка «я»: когда он есть и какого размера.
 //
 
 import XCTest
@@ -10,27 +10,42 @@ import XCTest
 
 final class AccuracyHaloTests: XCTestCase {
 
-    func testNoHaloWhenAccuracyIsGoodOrUnknown() {
-        for accuracy in [-1.0, 0, 5, 24.9, AppConfig.accuracyHaloThresholdMeters] {
-            XCTAssertNil(AccuracyHalo.radiusPoints(accuracyMeters: accuracy, metersPerPoint: 1), "\(accuracy)")
+    private func meters(allowed: Bool = true, fix: Double = 5, coarse: Bool = false, coarseAccuracy: Double = -1,
+                        stale: Bool = false) -> Double? {
+        AccuracyHalo.meters(allowed: allowed, fixAccuracy: fix, isCoarse: coarse, coarseAccuracy: coarseAccuracy,
+                            isStale: stale)
+    }
+
+    func testGoodOrUnknownAccuracyHasNoHalo() {
+        for accuracy in [-1.0, 0, 5, AppConfig.accuracyHaloThresholdMeters] {
+            XCTAssertNil(meters(fix: accuracy), "\(accuracy)")
         }
     }
 
-    func testRadiusFollowsMetersOnTheGround() throws {
-        let near = try XCTUnwrap(AccuracyHalo.radiusPoints(accuracyMeters: 40, metersPerPoint: 1))
-        XCTAssertEqual(Double(near), 40, accuracy: 1e-9)
-        let zoomedOut = try XCTUnwrap(AccuracyHalo.radiusPoints(accuracyMeters: 80, metersPerPoint: 2))
-        XCTAssertEqual(Double(zoomedOut), 40, accuracy: 1e-9)
+    func testPoorFixShowsItsAccuracyCapped() {
+        XCTAssertEqual(meters(fix: 40), 40)
+        XCTAssertEqual(meters(fix: 5_000), AppConfig.accuracyHaloMaxMeters)
     }
 
-    func testRadiusIsCapped() throws {
-        let huge = try XCTUnwrap(AccuracyHalo.radiusPoints(accuracyMeters: 5_000, metersPerPoint: 0.1))
-        XCTAssertEqual(huge, AppConfig.accuracyHaloMaxPoints)
-        let tiny = try XCTUnwrap(AccuracyHalo.radiusPoints(accuracyMeters: 30, metersPerPoint: 100))
-        XCTAssertEqual(tiny, AppConfig.accuracyHaloMinPoints)
+    func testCoarsePositionUsesTheRejectedFixAccuracy() {
+        XCTAssertEqual(meters(fix: 5, coarse: true, coarseAccuracy: 120), 120)
+        XCTAssertEqual(meters(fix: 5, coarse: true, coarseAccuracy: 900), AppConfig.accuracyHaloMaxMeters)
+        XCTAssertNil(meters(fix: 80, coarse: true, coarseAccuracy: -1), "точность отброшенного неизвестна")
     }
 
-    func testBadScaleGivesNoHalo() {
-        XCTAssertNil(AccuracyHalo.radiusPoints(accuracyMeters: 60, metersPerPoint: 0))
+    func testStaleSignalIsAtTheCeiling() {
+        XCTAssertEqual(meters(fix: 5, stale: true), AppConfig.accuracyHaloMaxMeters)
+    }
+
+    func testTileAndClusterNeverShowIt() {
+        XCTAssertNil(meters(allowed: false, fix: 80))
+        XCTAssertNil(meters(allowed: false, fix: 5, stale: true))
+    }
+
+    func testScaleKeepsTheLongestAxisInBounds() {
+        XCTAssertEqual(AccuracyHalo.scale(longestPoints: 400) * 400, AppConfig.accuracyHaloMaxPoints, accuracy: 1e-6)
+        XCTAssertEqual(AccuracyHalo.scale(longestPoints: 4) * 4, AppConfig.accuracyHaloMinPoints, accuracy: 1e-6)
+        XCTAssertEqual(AccuracyHalo.scale(longestPoints: 50), 1)
+        XCTAssertEqual(AccuracyHalo.scale(longestPoints: 0), 1)
     }
 }

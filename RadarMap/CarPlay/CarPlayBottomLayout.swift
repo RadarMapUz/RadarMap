@@ -202,16 +202,6 @@ extension CarPlaySurface {
         /// Место правее машины до кнопок карты, точки.
         var room: Double = 0
 
-        /// Сколько займёт вторая капсула: прибытие и поездка — по своей
-        /// ступени (те же ширины; подпись поездки обрезается по
-        /// `tripTextWidth`), призрак — всё место.
-        func secondUsed(arrival shown: Bool, ghost: Bool, trip: Bool = false) -> Double? {
-            if shown || trip, let arrival {
-                return arrival == .full ? AppConfig.carPlayDockEtaWidth : AppConfig.carPlayDockEtaCompactWidth
-            }
-            return ghost ? secondWidth : nil
-        }
-
         /// Капсула прибытия: целиком (значок, время, «22:01 · 12,8 км», камеры)
         /// или сжатая (время и строка под ним); nil — не влезает. По той же
         /// ступени — капсула поездки (значок и «камер: N» только целиком).

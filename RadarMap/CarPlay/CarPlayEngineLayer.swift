@@ -260,8 +260,8 @@ struct CarPlayEngineLayer: View {
             trafficUsual: env.traffic.isShown ? env.traffic.usualSnapshot : nil,
             labelLanguage: env.settings.appLanguage.mapCode,
             cursorStyle: env.settings.cursorStyle,
-            // Компас вокруг машины и знак смены лимита (29.B) — на карте
-            // машины; плитка и приборка малы, там они закрыли бы дорогу.
+            // Знак смены лимита (29.B) — на карте машины; плитка и приборка
+            // малы, там он закрыл бы дорогу.
             limitAhead: surface == .car ? env.speedLimits.limitAheadCue : nil,
             // Выбор маршрута: линия целиком, слева — место под карточку
             // вариантов, справа — под кнопки карты.
@@ -291,6 +291,7 @@ struct CarPlayEngineLayer: View {
             onBrowse: { model.mapStartedBrowsing() },
             // Значок и камера — по оценке «где машина сейчас» (MarkerPredictor).
             markerMotion: env.location.markerMotion,
+            accuracyHaloMeters: env.location.accuracyHaloMeters(allowed: surface == .car),
             // Плашка улицы и крупные подписи (29.F) — на карте машины и на
             // плитке, где улице есть место левее машины (tileLayout);
             // узкой плитке и приборке она закрыла бы дорогу.

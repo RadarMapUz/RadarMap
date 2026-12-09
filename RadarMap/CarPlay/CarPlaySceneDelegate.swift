@@ -150,8 +150,8 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         // didDisconnect пришёл позже и вышел как устаревший, здесь снимается.
         env.route.choiceShownInCar = false
 
-        // День/ночь — ДО первого кадра: тема машины (датчик света) в «Авто»
-        // старше солнца, и первый кадр раньше всегда был тёмным.
+        // День/ночь — ДО первого кадра, иначе он был бы тёмным.
+        model.resetDaylight()
         model.carIsDark = scene.contentStyle == .dark
         model.refreshDaylight(appearance: env.settings.mapAppearance, sunDay: env.sunIsUp)
 

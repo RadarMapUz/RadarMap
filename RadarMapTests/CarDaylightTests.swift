@@ -1,0 +1,63 @@
+//
+//  CarDaylightTests.swift
+//  RadarMapTests
+//
+//  Тема экрана машины в «Авто»: солнце главное, сигнал машины — только если
+//  он сменился посреди подключения; ручная тема старше всего.
+//
+
+import XCTest
+@testable import RadarMap
+
+final class CarDaylightTests: XCTestCase {
+
+    func testSunriseWithPermanentlyDarkCar() {
+        var state = CarDaylight()
+        XCTAssertFalse(state.decide(appearance: .auto, sunDay: false, carDark: true).day)
+        XCTAssertTrue(state.decide(appearance: .auto, sunDay: true, carDark: true).day)
+        XCTAssertTrue(state.decide(appearance: .auto, sunDay: true, carDark: true).day)
+    }
+
+    func testInitialCarSignalDoesNotBeatSun() {
+        var state = CarDaylight()
+        XCTAssertTrue(state.decide(appearance: .auto, sunDay: true, carDark: true).day)
+        var other = CarDaylight()
+        XCTAssertFalse(other.decide(appearance: .auto, sunDay: false, carDark: false).day)
+    }
+
+    func testTunnelByDay() {
+        var state = CarDaylight()
+        XCTAssertTrue(state.decide(appearance: .auto, sunDay: true, carDark: false).day)
+        XCTAssertFalse(state.decide(appearance: .auto, sunDay: true, carDark: true).day)
+        XCTAssertFalse(state.decide(appearance: .auto, sunDay: true, carDark: true).day)
+        XCTAssertTrue(state.decide(appearance: .auto, sunDay: true, carDark: false).day)
+    }
+
+    func testManualNightByDay() {
+        var state = CarDaylight()
+        XCTAssertFalse(state.decide(appearance: .dark, sunDay: true, carDark: false).day)
+        XCTAssertFalse(state.decide(appearance: .dark, sunDay: true, carDark: true).day)
+        XCTAssertTrue(state.decide(appearance: .light, sunDay: false, carDark: true).day)
+    }
+
+    func testSunsetAfterCarSwitchedToLightByDay() {
+        var state = CarDaylight()
+        XCTAssertTrue(state.decide(appearance: .auto, sunDay: true, carDark: true).day)
+        XCTAssertTrue(state.decide(appearance: .auto, sunDay: true, carDark: false).day)
+        XCTAssertFalse(state.decide(appearance: .auto, sunDay: false, carDark: false).day)
+    }
+
+    func testManualBackToAutoFollowsSun() {
+        var state = CarDaylight()
+        _ = state.decide(appearance: .auto, sunDay: true, carDark: false)
+        _ = state.decide(appearance: .auto, sunDay: true, carDark: true)
+        XCTAssertFalse(state.decide(appearance: .auto, sunDay: true, carDark: true).day)
+        XCTAssertFalse(state.decide(appearance: .dark, sunDay: true, carDark: true).day)
+        XCTAssertTrue(state.decide(appearance: .auto, sunDay: true, carDark: true).day)
+    }
+
+    func testUnknownCarSignalFollowsSun() {
+        var state = CarDaylight()
+        XCTAssertTrue(state.decide(appearance: .auto, sunDay: true, carDark: nil).day)
+    }
+}

@@ -43,6 +43,7 @@ final class CarPlayDashboardSceneDelegate: UIResponder, CPTemplateApplicationDas
         // появлялась ни разу — на главном экране машины была чужая карта.
         Log.carplay.notice("CarPlay: приборная панель подключена")
         controller = dashboardController
+        model.resetDaylight()
         model.carIsDark = window.traitCollection.userInterfaceStyle == .dark
         model.refreshDaylight(appearance: env.settings.mapAppearance, sunDay: env.sunIsUp)
         // Тема машины меняется на ходу (фары, тоннель). У панели нет

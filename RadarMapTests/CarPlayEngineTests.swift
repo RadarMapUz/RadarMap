@@ -74,12 +74,19 @@ final class CarPlayEngineTests: XCTestCase {
         XCTAssertTrue(model.isFollowing, "пустой сдвиг не уводит карту в осмотр")
     }
 
-    func testCarThemeBeatsSunOnlyInAuto() {
+    func testCarThemeFollowsSunUntilItFlipsInAuto() {
         let model = model()
-        // Полдень в Ташкенте: солнце сказало бы «день».
+        // Полдень: начальное «тёмное» от машины солнце не перебивает.
         model.carIsDark = true
         model.refreshDaylight(appearance: .auto, sunDay: true)
-        XCTAssertFalse(model.isDaylight, "в «Авто» фары машины старше таблицы восходов")
+        XCTAssertTrue(model.isDaylight)
+        // Тоннель: машина переключилась на светлую и обратно.
+        model.carIsDark = false
+        model.refreshDaylight(appearance: .auto, sunDay: true)
+        XCTAssertTrue(model.isDaylight)
+        model.carIsDark = true
+        model.refreshDaylight(appearance: .auto, sunDay: true)
+        XCTAssertFalse(model.isDaylight, "переключение посреди подключения — следуем машине")
         model.refreshDaylight(appearance: .light, sunDay: false)
         XCTAssertTrue(model.isDaylight, "ручной выбор старше машины")
         model.carIsDark = false

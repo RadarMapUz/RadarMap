@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="loc_channel_trip_ongoing">Активная поездка</string>
+    <string name="loc_channel_trip_ongoing_desc">Постоянная карточка поездки: скорость, ближайшая камера и быстрые кнопки</string>
+    <string name="loc_channel_camera_approaching">Приближение к камере</string>
+    <string name="loc_channel_camera_approaching_desc">Предупреждения о камерах и радарах в фоне</string>
+    <string name="loc_channel_interactive_prompts">Вопросы в пути</string>
+    <string name="loc_channel_interactive_prompts_desc">Подтверждение «за рулём / пассажир» и статус АГНКС</string>
+    <string name="loc_channel_reminders">Итоги и напоминания</string>
+    <string name="loc_channel_reminders_desc">Итоги поездки, сроки оплаты штрафов и ТО</string>
+
+    <string name="loc_trip_public_title">RadarMap · Поездка активна</string>
+    <string name="loc_trip_public_body">Отслеживание камер в пути</string>
+    <string name="loc_trip_watching_cameras">Слежу за камерами</string>
+    <string name="loc_trip_speed_kmh">%1$d км/ч</string>
+    <string name="loc_trip_limit_part">лимит %1$d</string>
+    <string name="loc_trip_eta_part">ETA %1$s</string>
+    <string name="loc_trip_camera_ahead">%1$s · %2$d м</string>
+
+    <string name="loc_action_report_radar">Радар!</string>
+    <string name="loc_action_undo_report">Отменить</string>
+    <string name="loc_action_sound_on">Звук</string>
+    <string name="loc_action_sound_muted">Без звука</string>
+    <string name="loc_action_stop">Стоп</string>
+
+    <string name="loc_camera_alert_title">%1$s через %2$d м</string>
+    <string name="loc_camera_alert_body_limit">Ограничение %1$d км/ч · %2$s</string>
+    <string name="loc_camera_alert_body_plain">%1$s</string>
+
+    <string name="loc_driver_check_title">Похоже, вы в пути</string>
+    <string name="loc_driver_check_body">Поездка включилась сама. Если вы пассажир, нажмите — сбережём заряд.</string>
+    <string name="loc_action_driver">Я за рулём</string>
+    <string name="loc_action_passenger">Я пассажир</string>
+
+    <string name="loc_cng_title">Как на заправке?</string>
+    <string name="loc_cng_body">%1$s: есть газ, очередь? Ответ увидят водители рядом.</string>
+    <string name="loc_cng_gas">Газ есть</string>
+    <string name="loc_cng_nogas">Газа нет</string>
+    <string name="loc_cng_queue15">~15 мин</string>
+
+    <string name="loc_trip_summary_title">Поездка: %1$.1f км</string>
+    <string name="loc_trip_summary_clean">без риска штрафов</string>
+    <string name="loc_trip_summary_rating">рейтинг %1$d</string>
+    <string name="loc_trip_summary_risk">риск штрафов %1$d сум</string>
+</resources>

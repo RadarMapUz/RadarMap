@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Home Screen Widgets -->
+    <string name="widget_stats_label">RadarMap · Haftalik natija</string>
+    <string name="widget_stats_desc">Haftalik masofa, haydash reytingi, toza kameralar va jarima xavfi</string>
+
+    <string name="widget_commute_label">RadarMap · Ishga / Uyga</string>
+    <string name="widget_commute_desc">Ishga yoki uyga yoʻl vaqti va marshrutni tezkor boshlash</string>
+
+    <string name="widget_start_trip_label">RadarMap · Ketdik va Radar!</string>
+    <string name="widget_start_trip_desc">Asosiy ekrandan safarni boshlash va radarni belgilash</string>
+
+    <!-- Quick Settings Tiles -->
+    <string name="tile_trip_label">RadarMap safari</string>
+    <string name="tile_trip_active">Safar ketmoqda</string>
+    <string name="tile_trip_idle">Boshlash</string>
+
+    <string name="tile_radar_label">Radar!</string>
+    <string name="tile_radar_subtitle">Belgilash</string>
+
+    <string name="tile_sound_label">RadarMap ovozi</string>
+    <string name="tile_sound_on">Yoqilgan</string>
+    <string name="tile_sound_off">Ovozsiz</string>
+
+    <string name="tile_go_home_label">Uyga</string>
+    <string name="tile_go_work_label">Ishga</string>
+    <string name="tile_route_subtitle">RadarMap</string>
+</resources>

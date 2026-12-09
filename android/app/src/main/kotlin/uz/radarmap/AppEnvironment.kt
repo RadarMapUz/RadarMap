@@ -1,0 +1,264 @@
+package uz.radarmap
+
+import android.content.Context
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import uz.radarmap.audio.AlertPlayer
+import uz.radarmap.audio.VoicePackManager
+import uz.radarmap.auto.CarSessionBridge
+import uz.radarmap.data.AppSettings
+import uz.radarmap.data.CameraStore
+import uz.radarmap.data.FineStore
+import uz.radarmap.data.SecretStore
+import uz.radarmap.data.Storage
+import uz.radarmap.data.TripStore
+import uz.radarmap.data.UserPlacesAndCarStore
+import uz.radarmap.domain.AppConfig
+import uz.radarmap.domain.NavigationFlow
+import uz.radarmap.domain.PerformanceMode
+import uz.radarmap.domain.SyncPlan
+import uz.radarmap.location.LocationEngine
+import uz.radarmap.map.EngineModernStyle
+import uz.radarmap.map.EngineTileGuard
+import uz.radarmap.network.ApiClient
+import uz.radarmap.network.CngService
+import uz.radarmap.network.HotspotService
+import uz.radarmap.network.LaneOverlaySyncService
+import uz.radarmap.network.MobileCameraService
+import uz.radarmap.network.NetScheduler
+import uz.radarmap.network.NetworkMonitor
+import uz.radarmap.network.OfflineRegionService
+import uz.radarmap.network.OfflineRouteSyncService
+import uz.radarmap.network.RemoteConfigService
+import uz.radarmap.network.RemoteSyncService
+import uz.radarmap.network.RouteClient
+import uz.radarmap.network.SearchIndexStore
+import uz.radarmap.network.SpeedLimitSyncService
+import uz.radarmap.network.TelemetryAndShareService
+import uz.radarmap.network.TileReleaseStore
+import uz.radarmap.network.TrafficService
+import uz.radarmap.network.WeatherService
+import java.util.UUID
+
+/**
+ * Единый композиционный корень RadarMap Android (зеркало `Wiring.swift`).
+ * Конструирует все сервисы, устанавливает Ed25519/SHA-256 сторож тайлов ДО MapView
+ * и запускает единый планировщик сети (`NetScheduler`).
+ */
+class AppEnvironment(context: Context) {
+    val appContext: Context = context.applicationContext
+    val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    // --- Базовые хранилища ---
+    val storage = Storage(appContext)
+    val secretStore = SecretStore(appContext)
+    val settings = AppSettings(appContext, appScope)
+    val cameraStore = CameraStore(appContext, storage)
+    val tripStore = TripStore(appContext, appScope)
+    val fineStore = FineStore(appContext, appScope)
+    val userStore = UserPlacesAndCarStore(appContext, appScope)
+
+    // --- Сеть и OTA-сервисы ---
+    val apiClient = ApiClient(baseUrl = AppConfig.SYNC_BASE_URL)
+    val networkMonitor = NetworkMonitor(appContext)
+    val tileReleaseStore = TileReleaseStore(appContext, storage, apiClient)
+    val remoteConfigService = RemoteConfigService(appContext, storage, apiClient)
+    val remoteSyncService = RemoteSyncService(cameraStore, storage, apiClient)
+    val mobileCameraService = MobileCameraService(cameraStore, storage, apiClient)
+    val cngService = CngService(storage, apiClient)
+    val trafficService = TrafficService(storage, apiClient)
+    val weatherService = WeatherService(storage, apiClient)
+    val hotspotService = HotspotService(appContext, storage, apiClient)
+    val speedLimitService = SpeedLimitSyncService(appContext, storage, apiClient)
+    val laneOverlayService = LaneOverlaySyncService(appContext, storage, apiClient)
+    val offlineRouteService = OfflineRouteSyncService(appContext, storage, apiClient)
+    val searchIndexStore = SearchIndexStore(appContext, apiClient)
+    val offlineRegionService = OfflineRegionService(appContext, apiClient)
+    val shareService = TelemetryAndShareService(storage, apiClient)
+
+    val routeClient = RouteClient(
+        offlineGraphProvider = { offlineRouteService.graph.value },
+    )
+
+    // --- Аудио и геолокация ---
+    val voicePackManager = VoicePackManager(appContext)
+    val alertPlayer = AlertPlayer(appContext, settings, voicePackManager, appScope)
+    val locationEngine = LocationEngine(
+        context = appContext,
+        scope = appScope,
+        cameraStore = cameraStore,
+        speedLimitService = speedLimitService,
+        trafficService = trafficService,
+        routeClient = routeClient,
+        tripStore = tripStore,
+        settings = settings,
+        alertPlayer = alertPlayer,
+        mobileCameraService = mobileCameraService,
+        cngService = cngService,
+        laneOverlayService = laneOverlayService,
+    )
+
+    @Volatile
+    var isForeground: Boolean = false
+
+    val netScheduler = NetScheduler(
+        scope = appScope,
+        situationProvider = { buildSyncSituation() },
+    )
+
+    init {
+        // КРИТИЧНО: ставим сторож тайлов MapLibre ДО создания любого MapView / MapSnapshotter!
+        EngineTileGuard.install(appContext, tileReleaseStore)
+        networkMonitor.onBackOnline = {
+            netScheduler.triggerAsync(SyncPlan.Trigger.ONLINE)
+        }
+        networkMonitor.start()
+        registerNetworkJobs()
+        bootstrapAsync()
+    }
+
+    private fun bootstrapAsync() {
+        appScope.launch {
+            if (storage.get(Storage.Keys.INTERNAL_LINK_SECRET).isNullOrEmpty()) {
+                storage.set(Storage.Keys.INTERNAL_LINK_SECRET, UUID.randomUUID().toString())
+            }
+            launch { EngineModernStyle.ensureSeedPmtilesExtracted(appContext) }
+            launch { cameraStore.loadInitial() }
+            launch { tripStore.loadInitial() }
+            launch { fineStore.loadInitial() }
+            launch { userStore.loadInitial() }
+            launch { voicePackManager.loadPacks() }
+            launch { remoteConfigService.loadCached() }
+            launch { tileReleaseStore.loadCachedRoot() }
+            launch { speedLimitService.loadCached() }
+            launch { laneOverlayService.loadCached() }
+            launch { offlineRouteService.loadCached() }
+            launch { hotspotService.loadCached() }
+            launch { offlineRegionService.loadCatalog(forceRefresh = false) }
+            netScheduler.start()
+            netScheduler.triggerAsync(SyncPlan.Trigger.ACTIVATION)
+        }
+    }
+
+    private fun registerNetworkJobs() {
+        netScheduler.register(
+            SyncPlan.Job.REMOTE_CONFIG,
+            object : NetScheduler.JobHandler {
+                override suspend fun run() = remoteConfigService.refreshIfDue()
+            },
+        )
+        netScheduler.register(
+            SyncPlan.Job.MOBILE,
+            object : NetScheduler.JobHandler {
+                override suspend fun run() = mobileCameraService.poll()
+            },
+        )
+        netScheduler.register(
+            SyncPlan.Job.CNG,
+            object : NetScheduler.JobHandler {
+                override suspend fun run() = cngService.poll()
+            },
+        )
+        netScheduler.register(
+            SyncPlan.Job.TRAFFIC,
+            object : NetScheduler.JobHandler {
+                override suspend fun run() = trafficService.refresh()
+            },
+        )
+        netScheduler.register(
+            SyncPlan.Job.ROAD_WEATHER,
+            object : NetScheduler.JobHandler {
+                override suspend fun run() = weatherService.refreshRoadWeather()
+            },
+        )
+        netScheduler.register(
+            SyncPlan.Job.WEATHER_TODAY,
+            object : NetScheduler.JobHandler {
+                override suspend fun run() = weatherService.refreshWeatherToday()
+            },
+        )
+        netScheduler.register(
+            SyncPlan.Job.CAMERA_DB,
+            object : NetScheduler.JobHandler {
+                override suspend fun run(): Boolean {
+                    val ov = remoteSyncService.checkOverridesIfDue()
+                    val db = remoteSyncService.checkDatabase()
+                    val tiles = tileReleaseStore.refreshRootIfDue()
+                    return ov && db && tiles
+                }
+            },
+        )
+        netScheduler.register(
+            SyncPlan.Job.HOTSPOTS,
+            object : NetScheduler.JobHandler {
+                override suspend fun run() = hotspotService.refreshIfDue()
+            },
+        )
+        netScheduler.register(
+            SyncPlan.Job.SPEED_LIMITS,
+            object : NetScheduler.JobHandler {
+                override suspend fun run() = speedLimitService.refreshIfDue()
+            },
+        )
+        netScheduler.register(
+            SyncPlan.Job.LANE_OVERLAY,
+            object : NetScheduler.JobHandler {
+                override suspend fun run() = laneOverlayService.refreshIfDue()
+            },
+        )
+        netScheduler.register(
+            SyncPlan.Job.OFFLINE_GRAPH,
+            object : NetScheduler.JobHandler {
+                override suspend fun run() = offlineRouteService.refreshIfDue()
+            },
+        )
+    }
+
+    private fun buildSyncSituation(): SyncPlan.Situation {
+        val tel = locationEngine.telemetry.value
+        val trip = locationEngine.tripState.value
+        val route = locationEngine.routeState.value
+        val car = locationEngine.carLinkState.value
+        val health = locationEngine.deviceHealth.value
+        val cfg = remoteConfigService.config.value
+
+        val disabled = buildSet {
+            if (!cfg.isTrafficEnabled) add(SyncPlan.Job.TRAFFIC)
+            if (cfg.features?.roadWeather == false) add(SyncPlan.Job.ROAD_WEATHER)
+            if (cfg.features?.weatherToday == false) add(SyncPlan.Job.WEATHER_TODAY)
+            if (cfg.features?.laneOverlay == false) add(SyncPlan.Job.LANE_OVERLAY)
+            if (!cfg.isEtaShareEnabled) add(SyncPlan.Job.ETA_SHARE)
+        }
+        val carLinked = car.isLinked || CarSessionBridge.isCarConnected.value
+        val mode = when {
+            trip.isActive -> SyncPlan.Mode.TRIP
+            isForeground || carLinked -> SyncPlan.Mode.WATCHING
+            else -> SyncPlan.Mode.IDLE
+        }
+        val thermal = when (health.performanceMode) {
+            uz.radarmap.location.PerformanceMode.FULL -> PerformanceMode.FULL
+            uz.radarmap.location.PerformanceMode.REDUCED -> PerformanceMode.REDUCED
+            uz.radarmap.location.PerformanceMode.MINIMAL -> PerformanceMode.MINIMAL
+        }
+        return SyncPlan.Situation(
+            nowEpochSec = System.currentTimeMillis() / 1000.0,
+            mode = mode,
+            isOnline = networkMonitor.isOnline.value,
+            screenOn = isForeground,
+            carConnected = carLinked,
+            hasRoute = route.phase != NavigationFlow.Phase.FREE,
+            speedKmh = tel.speedKmh,
+            thermal = thermal,
+            remotePollInterval = cfg.mobilePollInterval,
+            remoteTrafficInterval = cfg.trafficPollInterval,
+            disabled = disabled,
+        )
+    }
+
+    fun onForegroundChanged(foreground: Boolean) {
+        isForeground = foreground
+        netScheduler.triggerAsync(if (foreground) SyncPlan.Trigger.ACTIVATION else SyncPlan.Trigger.BACKGROUND)
+    }
+}

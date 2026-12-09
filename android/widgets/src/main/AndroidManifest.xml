@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+        <!-- ==================== 3 Jetpack Glance Home Screen Widgets ==================== -->
+
+        <receiver
+            android:name=".RadarStatsWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_stats_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_stats_info" />
+        </receiver>
+
+        <receiver
+            android:name=".RadarCommuteWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_commute_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_commute_info" />
+        </receiver>
+
+        <receiver
+            android:name=".StartTripWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_start_trip_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_start_trip_info" />
+        </receiver>
+
+        <!-- ==================== 5 Quick Settings TileServices ==================== -->
+
+        <service
+            android:name=".TripTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_trip"
+            android:label="@string/tile_trip_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".RadarReportTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_radar"
+            android:label="@string/tile_radar_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".SoundTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_sound"
+            android:label="@string/tile_sound_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".GoHomeTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_home"
+            android:label="@string/tile_go_home_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".GoWorkTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_work"
+            android:label="@string/tile_go_work_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+    </application>
+</manifest>

@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="start_trip"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_trip_short"
+        android:shortcutLongLabel="@string/shortcut_trip_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="uz.radarmap.android"
+            android:targetClass="uz.radarmap.MainActivity"
+            android:data="radarmap://trip" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="report_radar"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_radar_short"
+        android:shortcutLongLabel="@string/shortcut_radar_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="uz.radarmap.android"
+            android:targetClass="uz.radarmap.MainActivity"
+            android:data="radarmap://report" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="go_home"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_home_short"
+        android:shortcutLongLabel="@string/shortcut_home_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="uz.radarmap.android"
+            android:targetClass="uz.radarmap.MainActivity"
+            android:data="radarmap://home" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="go_work"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_work_short"
+        android:shortcutLongLabel="@string/shortcut_work_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="uz.radarmap.android"
+            android:targetClass="uz.radarmap.MainActivity"
+            android:data="radarmap://work" />
+    </shortcut>
+</shortcuts>

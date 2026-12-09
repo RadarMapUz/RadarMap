@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Приватность RadarMap: личные поездки, места и ключи семьи никогда не выгружаются в незашифрованный облачный бэкап. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="root" path="." />
+        <exclude domain="file" path="." />
+        <exclude domain="database" path="." />
+        <exclude domain="sharedpref" path="." />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="radarmap_secrets.xml" />
+    </device-transfer>
+</data-extraction-rules>

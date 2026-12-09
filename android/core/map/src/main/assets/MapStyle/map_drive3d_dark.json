@@ -1,0 +1,1627 @@
+{
+ "layers": {
+  "airport-label-major": {
+   "text-color": "#8a93a0",
+   "text-halo-color": "#0f1215"
+  },
+  "background": {
+   "background-color": "#0f1215"
+  },
+  "bridge-link-all": {
+   "line-color": [
+    "interpolate",
+    [
+     "linear"
+    ],
+    [
+     "zoom"
+    ],
+    13,
+    [
+     "match",
+     [
+      "get",
+      "class"
+     ],
+     "motorway",
+     "#6b717d",
+     "trunk",
+     "#636975",
+     "primary",
+     "#464b55",
+     "secondary",
+     "#3a3e47",
+     "#32363e"
+    ],
+    14.5,
+    [
+     "match",
+     [
+      "get",
+      "class"
+     ],
+     "motorway",
+     "#6b717d",
+     "trunk",
+     "#636975",
+     "primary",
+     "#464b55",
+     "secondary",
+     "#3a3e47",
+     "#32363e"
+    ],
+    15.5,
+    [
+     "match",
+     [
+      "get",
+      "class"
+     ],
+     [
+      "motorway",
+      "trunk"
+     ],
+     "#454b55",
+     "primary",
+     "#3f4754",
+     "secondary",
+     "#3f4754",
+     "tertiary",
+     "#3f4754",
+     "#2c323b"
+    ]
+   ]
+  },
+  "bridge-minor": {
+   "line-color": [
+    "interpolate",
+    [
+     "linear"
+    ],
+    [
+     "zoom"
+    ],
+    14.5,
+    "#2c323b",
+    15.5,
+    "#2c323b"
+   ]
+  },
+  "bridge-minor-casing": {
+   "line-color": [
+    "interpolate",
+    [
+     "linear"
+    ],
+    [
+     "zoom"
+    ],
+    13,
+    "#1f232a",
+    15,
+    "#1f232a"
+   ]
+  },
+  "bridge-path-shadow": {
+   "line-color": "rgba(0,0,0,0.5)"
+  },
+  "bridge-street-major": {
+   "line-color": [
+    "interpolate",
+    [
+     "linear"
+    ],
+    [
+     "zoom"
+    ],
+    13,
+    [
+     "match",
+     [
+      "get",
+      "class"
+     ],
+     "motorway",
+     "#6b717d",
+     "trunk",
+     "#636975",
+     "primary",
+     "#464b55",
+     "secondary",
+     "#3a3e47",
+     "#32363e"
+    ],
+    14.5,
+    [
+     "match",
+     [
+      "get",
+      "class"
+     ],
+     "motorway",
+     "#6b717d",
+     "trunk",
+     "#636975",
+     "primary",
+     "#464b55",
+     "secondary",
+     "#3a3e47",
+     "#32363e"
+    ],
+    15.5,
+    [
+     "match",
+     [
+      "get",
+      "class"
+     ],
+     [
+      "motorway",
+      "trunk"
+     ],
+     "#454b55",
+     "primary",
+     "#3f4754",
+     "secondary",
+     "#3f4754",
+     "tertiary",
+     "#3f4754",
+     "#2c323b"
+    ]
+   ]
+  },
+  "building-3d": {
+   "fill-extrusion-color": [
+    "match",
+    [
+     "get",
+     "use"
+    ],
+    "health",
+    "#272228",
+    "education",
+    "#262522",
+    "religious",
+    "#1e282c",
+    "retail",
+    "#23222e",
+    "industrial",
+    "#1c242e",
+    "#1a1d23"
+   ],
+   "fill-extrusion-height": [
+    "interpolate",
+    [
+     "linear"
+    ],
+    [
+     "zoom"
+    ],
+    15,
+    0,
+    16,
+    [
+     "min",
+     24,
+     [
+      "*",
+      0.6,
+      [
+       "coalesce",
+       [
+        "get",
+        "render_height"
+       ],
+       10
+      ]
+     ]
+    ]
+   ]
+  },
+  "building-flat": {
+   "fill-color": [
+    "match",
+    [
+     "get",
+     "use"
+    ],
+    "health",
+    "#272228",
+    "education",
+    "#262522",
+    "religious",
+    "#1e282c",
+    "retail",
+    "#23222e",
+    "industrial",
+    "#1c242e",
+    "#1a1d23"
+   ],
+   "fill-outline-color": "#15181d"
+  },
+  "building-ground-shadow": {
+   "line-color": "rgba(0,0,0,0.35)"
+  },
+  "highway-link": {
+   "line-color": [
+    "interpolate",
+    [
+     "linear"
+    ],
+    [
+     "zoom"
+    ],
+    13,
+    [
+     "match",
+     [
+      "get",
+      "class"
+     ],
+     "motorway",
+     "#6b717d",
+     "trunk",
+     "#636975",
+     "primary",
+     "#464b55",
+     "secondary",
+     "#3a3e47",
+     "#32363e"
+    ],
+    14.5,
+    [
+     "match",
+     [
+      "get",
+      "class"
+     ],
+     "motorway",
+     "#6b717d",
+     "trunk",
+     "#636975",
+     "primary",
+     "#464b55",
+     "secondary",
+     "#3a3e47",
+     "#32363e"
+    ],
+    15.5,
+    [
+     "match",
+     [
+      "get",
+      "class"
+     ],
+     [
+      "motorway",
+      "trunk"
+     ],
+     "#454b55",
+     "primary",
+     "#3f4754",
+     "secondary",
+     "#3f4754",
+     "tertiary",
+     "#3f4754",
+     "#2c323b"
+    ]
+   ]
+  },
+  "highway-minor": {
+   "line-color": [
+    "interpolate",
+    [
+     "linear"
+    ],
+    [
+     "zoom"
+    ],
+    14.5,
+    "#2c323b",
+    15.5,
+    "#2c323b"
+   ]
+  },
+  "highway-minor-casing": {
+   "line-color": [
+    "interpolate",
+    [
+     "linear"
+    ],
+    [
+     "zoom"
+    ],
+    13,
+    "#1f232a",
+    15,
+    "#1f232a"
+   ]
+  },
+  "highway-motorway": {
+   "line-color": [
+    "interpolate",
+    [
+     "linear"
+    ],
+    [
+     "zoom"
+    ],
+    13,
+    [
+     "match",
+     [
+      "get",
+      "class"
+     ],
+     "motorway",
+     "#6b717d",
+     "trunk",
+     "#636975",
+     "primary",
+     "#464b55",
+     "secondary",
+     "#3a3e47",
+     "#32363e"
+    ],
+    14.5,
+    [
+     "match",
+     [
+      "get",
+      "class"
+     ],
+     "motorway",
+     "#6b717d",
+     "trunk",
+     "#636975",
+     "primary",
+     "#464b55",
+     "secondary",
+     "#3a3e47",
+     "#32363e"
+    ],
+    15.5,
+    [
+     "match",
+     [
+      "get",
+      "class"
+     ],
+     [
+      "motorway",
+      "trunk"
+     ],
+     "#454b55",
+     "primary",
+     "#3f4754",
+     "secondary",
+     "#3f4754",
+     "tertiary",
+     "#3f4754",
+     "#2c323b"
+    ]
+   ]
+  },
+  "highway-motorway-link": {
+   "line-color": [
+    "interpolate",
+    [
+     "linear"
+    ],
+    [
+     "zoom"
+    ],
+    13,
+    [
+     "match",
+     [
+      "get",
+      "class"
+     ],
+     "motorway",
+     "#6b717d",
+     "trunk",
+     "#636975",
+     "primary",
+     "#464b55",
+     "secondary",
+     "#3a3e47",
+     "#32363e"
+    ],
+    14.5,
+    [
+     "match",
+     [
+      "get",
+      "class"
+     ],
+     "motorway",
+     "#6b717d",
+     "trunk",
+     "#636975",
+     "primary",
+     "#464b55",
+     "secondary",
+     "#3a3e47",
+     "#32363e"
+    ],
+    15.5,
+    [
+     "match",
+     [
+      "get",
+      "class"
+     ],
+     [
+      "motorway",
+      "trunk"
+     ],
+     "#454b55",
+     "primary",
+     "#3f4754",
+     "secondary",
+     "#3f4754",
+     "tertiary",
+     "#3f4754",
+     "#2c323b"
+    ]
+   ]
+  },
+  "highway-name-major": {
+   "text-color": "#b8bfc9",
+   "text-halo-color": [
+    "interpolate",
+    [
+     "linear"
+    ],
+    [
+     "zoom"
+    ],
+    14.5,
+    "#0f1215",
+    15.5,
+    [
+     "match",
+     [
+      "get",
+      "class"
+     ],
+     [
+      "motorway",
+      "trunk"
+     ],
+     "#454b55",
+     "primary",
+     "#3f4754",
+     "secondary",
+     "#3f4754",
+     "tertiary",
+     "#3f4754",
+     "#2c323b"
+    ]
+   ]
+  },
+  "highway-name-minor": {
+   "text-color": "#b8bfc9",
+   "text-halo-color": [
+    "interpolate",
+    [
+     "linear"
+    ],
+    [
+     "zoom"
+    ],
+    14.5,
+    "#0f1215",
+    15.5,
+    [
+     "match",
+     [
+      "get",
+      "class"
+     ],
+     [
+      "motorway",
+      "trunk"
+     ],
+     "#454b55",
+     "primary",
+     "#3f4754",
+     "secondary",
+     "#3f4754",
+     "tertiary",
+     "#3f4754",
+     "#2c323b"
+    ]
+   ]
+  },
+  "highway-name-path": {
+   "text-color": "#b8bfc9",
+   "text-halo-color": [
+    "interpolate",
+    [
+     "linear"
+    ],
+    [
+     "zoom"
+    ],
+    14.5,
+    "#0f1215",
+    15.5,
+    [
+     "match",
+     [
+      "get",
+      "class"
+     ],
+     [
+      "motorway",
+      "trunk"
+     ],
+     "#454b55",
+     "primary",
+     "#3f4754",
+     "secondary",
+     "#3f4754",
+     "tertiary",
+     "#3f4754",
+     "#2c323b"
+    ]
+   ]
+  },
+  "highway-primary": {
+   "line-color": [
+    "interpolate",
+    [
+     "linear"
+    ],
+    [
+     "zoom"
+    ],
+    13,
+    [
+     "match",
+     [
+      "get",
+      "class"
+     ],
+     "motorway",
+     "#6b717d",
+     "trunk",
+     "#636975",
+     "primary",
+     "#464b55",
+     "secondary",
+     "#3a3e47",
+     "#32363e"
+    ],
+    14.5,
+    [
+     "match",
+     [
+      "get",
+      "class"
+     ],
+     "motorway",
+     "#6b717d",
+     "trunk",
+     "#636975",
+     "primary",
+     "#464b55",
+     "secondary",
+     "#3a3e47",
+     "#32363e"
+    ],
+    15.5,
+    [
+     "match",
+     [
+      "get",
+      "class"
+     ],
+     [
+      "motorway",
+      "trunk"
+     ],
+     "#454b55",
+     "primary",
+     "#3f4754",
+     "secondary",
+     "#3f4754",
+     "tertiary",
+     "#3f4754",
+     "#2c323b"
+    ]
+   ]
+  },
+  "highway-secondary-tertiary": {
+   "line-color": [
+    "interpolate",
+    [
+     "linear"
+    ],
+    [
+     "zoom"
+    ],
+    13,
+    [
+     "match",
+     [
+      "get",
+      "class"
+     ],
+     "motorway",
+     "#6b717d",
+     "trunk",
+     "#636975",
+     "primary",
+     "#464b55",
+     "secondary",
+     "#3a3e47",
+     "#32363e"
+    ],
+    14.5,
+    [
+     "match",
+     [
+      "get",
+      "class"
+     ],
+     "motorway",
+     "#6b717d",
+     "trunk",
+     "#636975",
+     "primary",
+     "#464b55",
+     "secondary",
+     "#3a3e47",
+     "#32363e"
+    ],
+    15.5,
+    [
+     "match",
+     [
+      "get",
+      "class"
+     ],
+     [
+      "motorway",
+      "trunk"
+     ],
+     "#454b55",
+     "primary",
+     "#3f4754",
+     "secondary",
+     "#3f4754",
+     "tertiary",
+     "#3f4754",
+     "#2c323b"
+    ]
+   ]
+  },
+  "highway-shield": {
+   "text-color": "#8a93a0",
+   "text-halo-color": "#0f1215"
+  },
+  "highway-trunk": {
+   "line-color": [
+    "interpolate",
+    [
+     "linear"
+    ],
+    [
+     "zoom"
+    ],
+    13,
+    [
+     "match",
+     [
+      "get",
+      "class"
+     ],
+     "motorway",
+     "#6b717d",
+     "trunk",
+     "#636975",
+     "primary",
+     "#464b55",
+     "secondary",
+     "#3a3e47",
+     "#32363e"
+    ],
+    14.5,
+    [
+     "match",
+     [
+      "get",
+      "class"
+     ],
+     "motorway",
+     "#6b717d",
+     "trunk",
+     "#636975",
+     "primary",
+     "#464b55",
+     "secondary",
+     "#3a3e47",
+     "#32363e"
+    ],
+    15.5,
+    [
+     "match",
+     [
+      "get",
+      "class"
+     ],
+     [
+      "motorway",
+      "trunk"
+     ],
+     "#454b55",
+     "primary",
+     "#3f4754",
+     "secondary",
+     "#3f4754",
+     "tertiary",
+     "#3f4754",
+     "#2c323b"
+    ]
+   ]
+  },
+  "housenumber": {
+   "text-halo-color": "#1a1d23"
+  },
+  "landcover-grass": {
+   "fill-color": "#15281c"
+  },
+  "landcover-grass-park": {
+   "fill-color": "#15281c"
+  },
+  "landcover-sand": {
+   "fill-color": "#121519"
+  },
+  "landcover-wood": {
+   "fill-color": "#15281c"
+  },
+  "landuse-cemetery": {
+   "fill-color": "#121519"
+  },
+  "landuse-commercial": {
+   "fill-color": [
+    "match",
+    [
+     "get",
+     "class"
+    ],
+    "retail",
+    "#121519",
+    "#121519"
+   ]
+  },
+  "landuse-hospital": {
+   "fill-color": "#121519"
+  },
+  "landuse-industrial": {
+   "fill-color": "#121519"
+  },
+  "landuse-railway": {
+   "fill-color": "#0f1215"
+  },
+  "landuse-residential": {
+   "fill-color": "#0f1215"
+  },
+  "landuse-school": {
+   "fill-color": "#121519"
+  },
+  "place-city": {
+   "text-color": "#8a93a0",
+   "text-halo-color": "#0f1215"
+  },
+  "place-city-capital": {
+   "text-color": "#8a93a0",
+   "text-halo-color": "#0f1215"
+  },
+  "place-country-1": {
+   "text-color": "#8a93a0",
+   "text-halo-color": "#0f1215"
+  },
+  "place-country-2": {
+   "text-color": "#8a93a0",
+   "text-halo-color": "#0f1215"
+  },
+  "place-country-3": {
+   "text-color": "#8a93a0",
+   "text-halo-color": "#0f1215"
+  },
+  "place-country-other": {
+   "text-color": "#8a93a0",
+   "text-halo-color": "#0f1215"
+  },
+  "place-other": {
+   "text-color": "#8a93a0",
+   "text-halo-color": "#0f1215"
+  },
+  "place-state": {
+   "text-color": "#8a93a0",
+   "text-halo-color": "#0f1215"
+  },
+  "place-town": {
+   "text-color": "#8a93a0",
+   "text-halo-color": "#0f1215"
+  },
+  "place-village": {
+   "text-color": "#8a93a0",
+   "text-halo-color": "#0f1215"
+  },
+  "poi-level-1": {
+   "text-color": [
+    "match",
+    [
+     "get",
+     "class"
+    ],
+    [
+     "restaurant",
+     "fast_food",
+     "cafe",
+     "bar",
+     "beer",
+     "ice_cream",
+     "bakery"
+    ],
+    "#f0a24f",
+    [
+     "shop",
+     "grocery",
+     "clothing_store",
+     "supermarket",
+     "department_store",
+     "mall",
+     "jewelry",
+     "electronics",
+     "furniture",
+     "hardware",
+     "mobile_phone",
+     "books",
+     "gift",
+     "alcohol_shop",
+     "convenience",
+     "shoe",
+     "florist",
+     "optician",
+     "cosmetics",
+     "bank",
+     "atm",
+     "car",
+     "car_repair",
+     "laundry",
+     "hairdresser",
+     "beauty"
+    ],
+    "#7aa5f2",
+    [
+     "hospital",
+     "pharmacy",
+     "doctors",
+     "dentist",
+     "clinic",
+     "veterinary"
+    ],
+    "#6cc5b5",
+    [
+     "museum",
+     "theatre",
+     "cinema",
+     "art_gallery",
+     "arts_centre",
+     "library",
+     "attraction",
+     "monument",
+     "castle",
+     "college",
+     "school",
+     "university",
+     "kindergarten",
+     "place_of_worship"
+    ],
+    "#b694f0",
+    "#8a93a0"
+   ],
+   "text-halo-color": "#0f1215"
+  },
+  "poi-level-2": {
+   "text-color": [
+    "match",
+    [
+     "get",
+     "class"
+    ],
+    [
+     "restaurant",
+     "fast_food",
+     "cafe",
+     "bar",
+     "beer",
+     "ice_cream",
+     "bakery"
+    ],
+    "#f0a24f",
+    [
+     "shop",
+     "grocery",
+     "clothing_store",
+     "supermarket",
+     "department_store",
+     "mall",
+     "jewelry",
+     "electronics",
+     "furniture",
+     "hardware",
+     "mobile_phone",
+     "books",
+     "gift",
+     "alcohol_shop",
+     "convenience",
+     "shoe",
+     "florist",
+     "optician",
+     "cosmetics",
+     "bank",
+     "atm",
+     "car",
+     "car_repair",
+     "laundry",
+     "hairdresser",
+     "beauty"
+    ],
+    "#7aa5f2",
+    [
+     "hospital",
+     "pharmacy",
+     "doctors",
+     "dentist",
+     "clinic",
+     "veterinary"
+    ],
+    "#6cc5b5",
+    [
+     "museum",
+     "theatre",
+     "cinema",
+     "art_gallery",
+     "arts_centre",
+     "library",
+     "attraction",
+     "monument",
+     "castle",
+     "college",
+     "school",
+     "university",
+     "kindergarten",
+     "place_of_worship"
+    ],
+    "#b694f0",
+    "#8a93a0"
+   ],
+   "text-halo-color": "#0f1215"
+  },
+  "poi-level-3": {
+   "text-color": [
+    "match",
+    [
+     "get",
+     "class"
+    ],
+    [
+     "restaurant",
+     "fast_food",
+     "cafe",
+     "bar",
+     "beer",
+     "ice_cream",
+     "bakery"
+    ],
+    "#f0a24f",
+    [
+     "shop",
+     "grocery",
+     "clothing_store",
+     "supermarket",
+     "department_store",
+     "mall",
+     "jewelry",
+     "electronics",
+     "furniture",
+     "hardware",
+     "mobile_phone",
+     "books",
+     "gift",
+     "alcohol_shop",
+     "convenience",
+     "shoe",
+     "florist",
+     "optician",
+     "cosmetics",
+     "bank",
+     "atm",
+     "car",
+     "car_repair",
+     "laundry",
+     "hairdresser",
+     "beauty"
+    ],
+    "#7aa5f2",
+    [
+     "hospital",
+     "pharmacy",
+     "doctors",
+     "dentist",
+     "clinic",
+     "veterinary"
+    ],
+    "#6cc5b5",
+    [
+     "museum",
+     "theatre",
+     "cinema",
+     "art_gallery",
+     "arts_centre",
+     "library",
+     "attraction",
+     "monument",
+     "castle",
+     "college",
+     "school",
+     "university",
+     "kindergarten",
+     "place_of_worship"
+    ],
+    "#b694f0",
+    "#8a93a0"
+   ],
+   "text-halo-color": "#0f1215"
+  },
+  "poi-railway": {
+   "text-color": "#8a93a0",
+   "text-halo-color": "#0f1215"
+  },
+  "radar-bridge": {
+   "line-color": [
+    "match",
+    [
+     "get",
+     "cls"
+    ],
+    [
+     1,
+     2
+    ],
+    "#454b55",
+    3,
+    "#3f4754",
+    4,
+    "#3f4754",
+    5,
+    "#3f4754",
+    "#2c323b"
+   ]
+  },
+  "radar-bridge-shadow": {
+   "line-color": "rgba(0,0,0,0.5)"
+  },
+  "radar-bridge-shadow-up": {
+   "line-color": "rgba(0,0,0,0.5)"
+  },
+  "radar-bridge-up": {
+   "line-color": [
+    "match",
+    [
+     "get",
+     "cls"
+    ],
+    [
+     1,
+     2
+    ],
+    "#454b55",
+    3,
+    "#3f4754",
+    4,
+    "#3f4754",
+    5,
+    "#3f4754",
+    "#2c323b"
+   ]
+  },
+  "radar-centre-dashed": {
+   "line-color": "#b4bbc5"
+  },
+  "radar-centre-dashed-bridge": {
+   "line-color": "#b4bbc5"
+  },
+  "radar-centre-solid": {
+   "line-color": "#b4bbc5"
+  },
+  "radar-centre-solid-bridge": {
+   "line-color": "#b4bbc5"
+  },
+  "radar-crossing": {
+   "line-color": "#b4bbc5"
+  },
+  "radar-divider": {
+   "line-color": "#1c2026"
+  },
+  "radar-divider-kerb": {
+   "line-color": "#8e959f"
+  },
+  "radar-fillet": {
+   "fill-color": "#3f4754"
+  },
+  "radar-junction": {
+   "fill-color": [
+    "case",
+    [
+     "has",
+     "cls"
+    ],
+    [
+     "match",
+     [
+      "get",
+      "cls"
+     ],
+     [
+      1,
+      2
+     ],
+     "#454b55",
+     3,
+     "#3f4754",
+     4,
+     "#3f4754",
+     5,
+     "#3f4754",
+     "#2c323b"
+    ],
+    "#3f4754"
+   ]
+  },
+  "radar-junction-kerb": {
+   "line-color": [
+    "case",
+    [
+     "get",
+     "major"
+    ],
+    "#8e959f",
+    "#8e959f"
+   ]
+  },
+  "radar-markings": {
+   "line-color": "#b4bbc5"
+  },
+  "radar-markings-bridge": {
+   "line-color": "#b4bbc5"
+  },
+  "radar-markings-solid": {
+   "line-color": "#b4bbc5"
+  },
+  "radar-markings-solid-bridge": {
+   "line-color": "#b4bbc5"
+  },
+  "radar-median": {
+   "fill-color": "#3f4754",
+   "fill-outline-color": "#b4bbc5"
+  },
+  "radar-median-kerb": {
+   "line-color": "#8e959f"
+  },
+  "radar-median-strip": {
+   "fill-color": [
+    "case",
+    [
+     "has",
+     "concrete"
+    ],
+    "#1c2026",
+    "#1c2026"
+   ]
+  },
+  "radar-poi-fuel": {
+   "text-color": "#8a93a0",
+   "text-halo-color": "#0f1215"
+  },
+  "radar-roads": {
+   "line-color": [
+    "match",
+    [
+     "get",
+     "cls"
+    ],
+    [
+     1,
+     2
+    ],
+    "#454b55",
+    3,
+    "#3f4754",
+    4,
+    "#3f4754",
+    5,
+    "#3f4754",
+    "#2c323b"
+   ]
+  },
+  "radar-roads-case": {
+   "line-color": [
+    "case",
+    [
+     "<=",
+     [
+      "get",
+      "cls"
+     ],
+     2
+    ],
+    "#8e959f",
+    [
+     "<=",
+     [
+      "get",
+      "cls"
+     ],
+     4
+    ],
+    "#8e959f",
+    [
+     "<=",
+     [
+      "get",
+      "cls"
+     ],
+     5
+    ],
+    "#8e959f",
+    "#1f232a"
+   ]
+  },
+  "radar-roads-stub": {
+   "line-color": [
+    "match",
+    [
+     "get",
+     "cls"
+    ],
+    [
+     1,
+     2
+    ],
+    "#454b55",
+    3,
+    "#3f4754",
+    4,
+    "#3f4754",
+    5,
+    "#3f4754",
+    "#2c323b"
+   ]
+  },
+  "radar-stop-line": {
+   "line-color": "#b4bbc5"
+  },
+  "radar-trunk-glow": {
+   "line-opacity": 0
+  },
+  "radar-tunnel-case": {
+   "line-color": "#8e959f"
+  },
+  "radar-zebra": {
+   "line-color": "#b4bbc5"
+  },
+  "radar-zebra-base": {
+   "line-color": "#3f4754"
+  },
+  "tunnel-link": {
+   "line-color": [
+    "interpolate",
+    [
+     "linear"
+    ],
+    [
+     "zoom"
+    ],
+    13,
+    [
+     "match",
+     [
+      "get",
+      "class"
+     ],
+     "motorway",
+     "#6b717d",
+     "trunk",
+     "#636975",
+     "primary",
+     "#464b55",
+     "secondary",
+     "#3a3e47",
+     "#32363e"
+    ],
+    14.5,
+    [
+     "match",
+     [
+      "get",
+      "class"
+     ],
+     "motorway",
+     "#6b717d",
+     "trunk",
+     "#636975",
+     "primary",
+     "#464b55",
+     "secondary",
+     "#3a3e47",
+     "#32363e"
+    ],
+    15.5,
+    [
+     "match",
+     [
+      "get",
+      "class"
+     ],
+     [
+      "motorway",
+      "trunk"
+     ],
+     "#454b55",
+     "primary",
+     "#3f4754",
+     "secondary",
+     "#3f4754",
+     "tertiary",
+     "#3f4754",
+     "#2c323b"
+    ]
+   ]
+  },
+  "tunnel-minor": {
+   "line-color": [
+    "interpolate",
+    [
+     "linear"
+    ],
+    [
+     "zoom"
+    ],
+    14.5,
+    "#2c323b",
+    15.5,
+    "#2c323b"
+   ]
+  },
+  "tunnel-minor-casing": {
+   "line-color": [
+    "interpolate",
+    [
+     "linear"
+    ],
+    [
+     "zoom"
+    ],
+    13,
+    "#1f232a",
+    15,
+    "#1f232a"
+   ]
+  },
+  "tunnel-motorway-link": {
+   "line-color": [
+    "interpolate",
+    [
+     "linear"
+    ],
+    [
+     "zoom"
+    ],
+    13,
+    [
+     "match",
+     [
+      "get",
+      "class"
+     ],
+     "motorway",
+     "#6b717d",
+     "trunk",
+     "#636975",
+     "primary",
+     "#464b55",
+     "secondary",
+     "#3a3e47",
+     "#32363e"
+    ],
+    14.5,
+    [
+     "match",
+     [
+      "get",
+      "class"
+     ],
+     "motorway",
+     "#6b717d",
+     "trunk",
+     "#636975",
+     "primary",
+     "#464b55",
+     "secondary",
+     "#3a3e47",
+     "#32363e"
+    ],
+    15.5,
+    [
+     "match",
+     [
+      "get",
+      "class"
+     ],
+     [
+      "motorway",
+      "trunk"
+     ],
+     "#454b55",
+     "primary",
+     "#3f4754",
+     "secondary",
+     "#3f4754",
+     "tertiary",
+     "#3f4754",
+     "#2c323b"
+    ]
+   ]
+  },
+  "tunnel-service-track": {
+   "line-color": [
+    "interpolate",
+    [
+     "linear"
+    ],
+    [
+     "zoom"
+    ],
+    14.5,
+    "#2c323b",
+    15.5,
+    "#2c323b"
+   ]
+  },
+  "tunnel-service-track-casing": {
+   "line-color": [
+    "interpolate",
+    [
+     "linear"
+    ],
+    [
+     "zoom"
+    ],
+    13,
+    "#1f232a",
+    15,
+    "#1f232a"
+   ]
+  },
+  "tunnel-street-major": {
+   "line-color": [
+    "interpolate",
+    [
+     "linear"
+    ],
+    [
+     "zoom"
+    ],
+    13,
+    [
+     "match",
+     [
+      "get",
+      "class"
+     ],
+     "motorway",
+     "#6b717d",
+     "trunk",
+     "#636975",
+     "primary",
+     "#464b55",
+     "secondary",
+     "#3a3e47",
+     "#32363e"
+    ],
+    14.5,
+    [
+     "match",
+     [
+      "get",
+      "class"
+     ],
+     "motorway",
+     "#6b717d",
+     "trunk",
+     "#636975",
+     "primary",
+     "#464b55",
+     "secondary",
+     "#3a3e47",
+     "#32363e"
+    ],
+    15.5,
+    [
+     "match",
+     [
+      "get",
+      "class"
+     ],
+     [
+      "motorway",
+      "trunk"
+     ],
+     "#454b55",
+     "primary",
+     "#3f4754",
+     "secondary",
+     "#3f4754",
+     "tertiary",
+     "#3f4754",
+     "#2c323b"
+    ]
+   ]
+  },
+  "water": {
+   "fill-color": "#12283c"
+  },
+  "water-intermittent": {
+   "fill-color": "#12283c"
+  },
+  "water-name-lakeline": {
+   "text-halo-color": "#0f1215"
+  },
+  "water-name-other": {
+   "text-halo-color": "#0f1215"
+  },
+  "water-offset": {
+   "fill-color": "#12283c"
+  },
+  "waterway-name": {
+   "text-halo-color": "#0f1215"
+  },
+  "waterway-other": {
+   "line-color": "#12283c"
+  },
+  "waterway-other-intermittent": {
+   "line-color": "#12283c"
+  },
+  "waterway-river": {
+   "line-color": "#12283c"
+  },
+  "waterway-river-intermittent": {
+   "line-color": "#12283c"
+  },
+  "waterway-stream-canal": {
+   "line-color": "#12283c"
+  },
+  "waterway-stream-canal-intermittent": {
+   "line-color": "#12283c"
+  },
+  "waterway_tunnel": {
+   "line-color": "#12283c"
+  }
+ },
+ "light": {
+  "intensity": 0.25,
+  "position": [
+   1.25,
+   210,
+   30
+  ]
+ }
+}

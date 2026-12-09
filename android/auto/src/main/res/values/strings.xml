@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="car_app_name">RadarMap</string>
+
+    <!-- ActionStrip & Controls -->
+    <string name="car_action_where">Куда</string>
+    <string name="car_action_radar">Радар!</string>
+    <string name="car_action_sound">Звук</string>
+    <string name="car_action_muted">Тихо</string>
+    <string name="car_action_go">Поехать</string>
+    <string name="car_action_stop">Стоп</string>
+    <string name="car_action_cancel_route">Снять маршрут</string>
+
+    <!-- Navigation & Maneuvers -->
+    <string name="car_destination_default">Цель маршрута</string>
+    <string name="car_building_route">Строим маршрут…</string>
+    <string name="car_rerouting">Перестраиваю маршрут…</string>
+    <string name="car_arrived_title">Вы прибыли</string>
+    <string name="car_maneuver_straight">Прямо</string>
+    <string name="car_maneuver_left">Поверните налево</string>
+    <string name="car_maneuver_right">Поверните направо</string>
+    <string name="car_maneuver_slight_left">Плавно левее</string>
+    <string name="car_maneuver_slight_right">Плавно правее</string>
+    <string name="car_maneuver_sharp_left">Круто налево</string>
+    <string name="car_maneuver_sharp_right">Круто направо</string>
+    <string name="car_maneuver_uturn">Разворот</string>
+    <string name="car_maneuver_roundabout">На кольце %1$d-й съезд</string>
+    <string name="car_maneuver_arrive">Вы прибыли</string>
+
+    <!-- Alerts (CarAlertQueue) -->
+    <string name="car_alert_limit">Лимит %1$d км/ч</string>
+    <string name="car_alert_ack">Понятно</string>
+    <string name="car_alert_cancel">Отмена</string>
+    <string name="car_alert_undo">Отменить</string>
+    <string name="car_report_countdown_title">Тренога · %1$d с</string>
+    <string name="car_report_countdown_sub">Отправится автоматически</string>
+    <string name="car_report_other_btn">Пост · ДТП</string>
+    <string name="car_report_sent_title">Отметка отправлена</string>
+    <string name="car_report_sent_sub">Увидят другие водители</string>
+    <string name="car_report_cancelled">Отметка отменена</string>
+    <string name="car_jam_title">Пробка впереди · %1$s</string>
+    <string name="car_jam_sub">+%1$d мин · %2$s</string>
+    <string name="car_trip_started">Поездка началась</string>
+    <string name="car_trip_stopped">Поездка завершена</string>
+    <string name="car_sound_off">Без звука до конца поездки</string>
+    <string name="car_sound_on">Звук включён</string>
+    <string name="car_auto_drive_enabled">Авто-режим тестирования включён</string>
+
+    <!-- Destinations & Secondary Screens -->
+    <string name="car_dest_title">Куда едем</string>
+    <string name="car_dest_home">Дом</string>
+    <string name="car_dest_work">Работа</string>
+    <string name="car_dest_not_set">Не задано — задайте в поиске</string>
+    <string name="car_dest_search">Поиск</string>
+    <string name="car_dest_search_sub">Адрес, улица или место</string>
+    <string name="car_dest_cameras_nearby">Камеры рядом</string>
+    <string name="car_dest_cameras_count">Ближайшие: %1$d</string>
+    <string name="car_dest_favorites">Избранные</string>
+    <string name="car_dest_recents">Недавние</string>
+    <string name="car_dest_empty">Список пока пуст</string>
+    <string name="car_dest_count">Мест: %1$d</string>
+
+    <!-- Search -->
+    <string name="car_search_hint">Улица, дом или место</string>
+    <string name="car_search_no_results">Ничего не найдено</string>
+    <string name="car_search_former">бывш. %1$s</string>
+    <string name="car_search_loading_index">Загружаем карту поиска…</string>
+    <string name="car_quick_fuel">АЗС рядом</string>
+    <string name="car_quick_cng">Метан (АГНКС)</string>
+    <string name="car_quick_parking">Парковка</string>
+    <string name="car_quick_pharmacy">Аптека</string>
+
+    <!-- Route Preview -->
+    <string name="car_route_preview_title">Выбор маршрута</string>
+    <string name="car_route_start_btn">Поехали</string>
+    <string name="car_route_cameras_count">Камер: %1$d</string>
+    <string name="car_route_offline_tag">Оффлайн</string>
+
+    <!-- Report Grid -->
+    <string name="car_report_grid_title">Что отметить?</string>
+    <string name="car_report_tripod">Тренога</string>
+    <string name="car_report_mobile">Передвижной радар</string>
+    <string name="car_report_dps">Пост ДПС</string>
+    <string name="car_report_accident">ДТП</string>
+</resources>

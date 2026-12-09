@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Home Screen Widgets -->
+    <string name="widget_stats_label">RadarMap · Итоги недели</string>
+    <string name="widget_stats_desc">Пробег, рейтинг вождения, чистые камеры и риск штрафов за неделю</string>
+
+    <string name="widget_commute_label">RadarMap · На работу / Домой</string>
+    <string name="widget_commute_desc">Оценка времени дороги на работу или домой и быстрый запуск маршрута</string>
+
+    <string name="widget_start_trip_label">RadarMap · Поехать и Радар!</string>
+    <string name="widget_start_trip_desc">Быстрый старт поездки и отметка радара с главного экрана</string>
+
+    <!-- Quick Settings Tiles -->
+    <string name="tile_trip_label">Поездка RadarMap</string>
+    <string name="tile_trip_active">Идёт поездка</string>
+    <string name="tile_trip_idle">Начать</string>
+
+    <string name="tile_radar_label">Радар!</string>
+    <string name="tile_radar_subtitle">Отметить</string>
+
+    <string name="tile_sound_label">Звук RadarMap</string>
+    <string name="tile_sound_on">Включён</string>
+    <string name="tile_sound_off">Без звука</string>
+
+    <string name="tile_go_home_label">Домой</string>
+    <string name="tile_go_work_label">На работу</string>
+    <string name="tile_route_subtitle">RadarMap</string>
+</resources>

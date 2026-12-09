@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="loc_channel_trip_ongoing">Faol safar</string>
+    <string name="loc_channel_trip_ongoing_desc">Safar kartasi: tezlik, yaqin kamera va tezkor tugmalar</string>
+    <string name="loc_channel_camera_approaching">Kameraga yaqinlashish</string>
+    <string name="loc_channel_camera_approaching_desc">Fon rejimida kamera va radar ogohlantirishlari</string>
+    <string name="loc_channel_interactive_prompts">Yo‘ldagi savollar</string>
+    <string name="loc_channel_interactive_prompts_desc">«Ruldaman / Yo‘lovchiman» va metan zapravka holati</string>
+    <string name="loc_channel_reminders">Yakunlar va eslatmalar</string>
+    <string name="loc_channel_reminders_desc">Safar yakunlari, jarima muddatlari va texnik ko‘rik</string>
+
+    <string name="loc_trip_public_title">RadarMap · Safar faol</string>
+    <string name="loc_trip_public_body">Yo‘lda kameralar kuzatilmoqda</string>
+    <string name="loc_trip_watching_cameras">Kameralar kuzatilmoqda</string>
+    <string name="loc_trip_speed_kmh">%1$d km/soat</string>
+    <string name="loc_trip_limit_part">limit %1$d</string>
+    <string name="loc_trip_eta_part">ETA %1$s</string>
+    <string name="loc_trip_camera_ahead">%1$s · %2$d m</string>
+
+    <string name="loc_action_report_radar">Radar!</string>
+    <string name="loc_action_undo_report">Bekor</string>
+    <string name="loc_action_sound_on">Ovoz</string>
+    <string name="loc_action_sound_muted">Ovozsiz</string>
+    <string name="loc_action_stop">To‘xtat</string>
+
+    <string name="loc_camera_alert_title">%2$d m dan keyin %1$s</string>
+    <string name="loc_camera_alert_body_limit">Cheklov %1$d km/soat · %2$s</string>
+    <string name="loc_camera_alert_body_plain">%1$s</string>
+
+    <string name="loc_driver_check_title">Yo‘ldasiz shekilli</string>
+    <string name="loc_driver_check_body">Safar avtomatik boshlandi. Yo‘lovchi bo‘lsangiz bosing — quvvat tejaladi.</string>
+    <string name="loc_action_driver">Ruldaman</string>
+    <string name="loc_action_passenger">Yo‘lovchiman</string>
+
+    <string name="loc_cng_title">Zapravkada vaziyat qanday?</string>
+    <string name="loc_cng_body">%1$s: gaz bormi, navbat bormi? Javobni yaqindagi haydovchilar ko‘radi.</string>
+    <string name="loc_cng_gas">Gaz bor</string>
+    <string name="loc_cng_nogas">Gaz yo‘q</string>
+    <string name="loc_cng_queue15">~15 daq</string>
+
+    <string name="loc_trip_summary_title">Safar: %1$.1f km</string>
+    <string name="loc_trip_summary_clean">jarima xavfisiz</string>
+    <string name="loc_trip_summary_rating">reyting %1$d</string>
+    <string name="loc_trip_summary_risk">jarima xavfi %1$d so‘m</string>
+</resources>

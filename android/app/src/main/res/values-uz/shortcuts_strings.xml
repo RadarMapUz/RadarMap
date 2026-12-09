@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shortcut_trip_short">Safar</string>
+    <string name="shortcut_trip_long">Radar bilan safarni boshlash</string>
+    <string name="shortcut_radar_short">Radar!</string>
+    <string name="shortcut_radar_long">Ko‘chma radarni belgilash</string>
+    <string name="shortcut_home_short">Uyga</string>
+    <string name="shortcut_home_long">Uyga yo‘nalish</string>
+    <string name="shortcut_work_short">Ishga</string>
+    <string name="shortcut_work_long">Ishga yo‘nalish</string>
+</resources>

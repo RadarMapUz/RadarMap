@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shortcut_trip_short">Поехать</string>
+    <string name="shortcut_trip_long">Начать поездку с радаром</string>
+    <string name="shortcut_radar_short">Радар!</string>
+    <string name="shortcut_radar_long">Отметить мобильный радар</string>
+    <string name="shortcut_home_short">Домой</string>
+    <string name="shortcut_home_long">Маршрут домой</string>
+    <string name="shortcut_work_short">На работу</string>
+    <string name="shortcut_work_long">Маршрут на работу</string>
+</resources>

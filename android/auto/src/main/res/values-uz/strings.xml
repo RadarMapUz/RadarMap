@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="car_app_name">RadarMap</string>
+
+    <!-- ActionStrip & Controls -->
+    <string name="car_action_where">Qayerga</string>
+    <string name="car_action_radar">Radar!</string>
+    <string name="car_action_sound">Ovoz</string>
+    <string name="car_action_muted">Jim</string>
+    <string name="car_action_go">Ketdik</string>
+    <string name="car_action_stop">Toʻxtat</string>
+    <string name="car_action_cancel_route">Yoʻnalishni bekor qilish</string>
+
+    <!-- Navigation & Maneuvers -->
+    <string name="car_destination_default">Manzil</string>
+    <string name="car_building_route">Yoʻnalish tuzilmoqda…</string>
+    <string name="car_rerouting">Yoʻnalish qayta tuzilmoqda…</string>
+    <string name="car_arrived_title">Manzilga yetdingiz</string>
+    <string name="car_maneuver_straight">Toʻgʻriga</string>
+    <string name="car_maneuver_left">Chapga buriling</string>
+    <string name="car_maneuver_right">Oʻngga buriling</string>
+    <string name="car_maneuver_slight_left">Biroz chaproqqa</string>
+    <string name="car_maneuver_slight_right">Biroz oʻngroqqa</string>
+    <string name="car_maneuver_sharp_left">Keskin chapga</string>
+    <string name="car_maneuver_sharp_right">Keskin oʻngga</string>
+    <string name="car_maneuver_uturn">Qayrilib oling</string>
+    <string name="car_maneuver_roundabout">Aylanada %1$d-chiqish</string>
+    <string name="car_maneuver_arrive">Manzilga yetdingiz</string>
+
+    <!-- Alerts (CarAlertQueue) -->
+    <string name="car_alert_limit">Cheklov %1$d km/soat</string>
+    <string name="car_alert_ack">Tushunarli</string>
+    <string name="car_alert_cancel">Bekor</string>
+    <string name="car_alert_undo">Bekor qilish</string>
+    <string name="car_report_countdown_title">Uchoyoq · %1$d s</string>
+    <string name="car_report_countdown_sub">Avtomatik yuboriladi</string>
+    <string name="car_report_other_btn">Post · YTH</string>
+    <string name="car_report_sent_title">Belgi yuborildi</string>
+    <string name="car_report_sent_sub">Boshqa haydovchilar koʻradi</string>
+    <string name="car_report_cancelled">Belgi bekor qilindi</string>
+    <string name="car_jam_title">Oldinda tirbandlik · %1$s</string>
+    <string name="car_jam_sub">+%1$d daq · %2$s</string>
+    <string name="car_trip_started">Safar boshlandi</string>
+    <string name="car_trip_stopped">Safar yakunlandi</string>
+    <string name="car_sound_off">Safar oxirigacha ovozsiz</string>
+    <string name="car_sound_on">Ovoz yoqildi</string>
+    <string name="car_auto_drive_enabled">Avto-test rejimi yoqildi</string>
+
+    <!-- Destinations & Secondary Screens -->
+    <string name="car_dest_title">Qayerga boramiz</string>
+    <string name="car_dest_home">Uy</string>
+    <string name="car_dest_work">Ish</string>
+    <string name="car_dest_not_set">Belgilanmagan — qidiruvdan tanlang</string>
+    <string name="car_dest_search">Qidiruv</string>
+    <string name="car_dest_search_sub">Manzil, koʻcha yoki joy</string>
+    <string name="car_dest_cameras_nearby">Yaqin kameralar</string>
+    <string name="car_dest_cameras_count">Eng yaqin: %1$d</string>
+    <string name="car_dest_favorites">Sevimlilar</string>
+    <string name="car_dest_recents">Oxirgilar</string>
+    <string name="car_dest_empty">Roʻyxat hozircha boʻsh</string>
+    <string name="car_dest_count">Joylar: %1$d</string>
+
+    <!-- Search -->
+    <string name="car_search_hint">Koʻcha, uy yoki joy</string>
+    <string name="car_search_no_results">Hech narsa topilmadi</string>
+    <string name="car_search_former">avvalgi %1$s</string>
+    <string name="car_search_loading_index">Qidiruv xaritasi yuklanmoqda…</string>
+    <string name="car_quick_fuel">Yaqin AYOQSh</string>
+    <string name="car_quick_cng">Metan (AGTKSh)</string>
+    <string name="car_quick_parking">Avtoturargoh</string>
+    <string name="car_quick_pharmacy">Dorixona</string>
+
+    <!-- Route Preview -->
+    <string name="car_route_preview_title">Yoʻnalishni tanlang</string>
+    <string name="car_route_start_btn">Ketdik</string>
+    <string name="car_route_cameras_count">Kameralar: %1$d</string>
+    <string name="car_route_offline_tag">Oflayn</string>
+
+    <!-- Report Grid -->
+    <string name="car_report_grid_title">Nimani belgilash?</string>
+    <string name="car_report_tripod">Uchoyoq</string>
+    <string name="car_report_mobile">Koʻchma radar</string>
+    <string name="car_report_dps">YPX posti</string>
+    <string name="car_report_accident">YTH</string>
+</resources>

@@ -1,0 +1,582 @@
+package uz.radarmap.map
+
+import org.maplibre.android.maps.Style
+import org.maplibre.android.style.expressions.Expression
+import org.maplibre.android.style.expressions.Expression.get
+import org.maplibre.android.style.expressions.Expression.gte
+import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.Property
+import org.maplibre.android.style.layers.PropertyFactory
+import org.maplibre.android.style.layers.SymbolLayer
+import org.maplibre.android.style.sources.GeoJsonSource
+import org.maplibre.geojson.Feature
+import org.maplibre.geojson.FeatureCollection
+import org.maplibre.geojson.LineString
+import org.maplibre.geojson.Point
+import uz.radarmap.domain.AppConfig
+import uz.radarmap.domain.Camera
+import uz.radarmap.domain.CngStationDto
+import uz.radarmap.domain.GeoMath
+import uz.radarmap.domain.GeoPoint
+import uz.radarmap.domain.RouteCut
+import uz.radarmap.domain.TrafficEdge
+import uz.radarmap.domain.TrafficSnapshot
+import uz.radarmap.domain.TripodHotspot
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+
+/** Альтернативный маршрут на экране выбора. */
+data class AlternativeRoute(
+    val id: Int,
+    val coordinates: List<GeoPoint>,
+)
+
+/** Точка POI на живом слое `poi-src`. */
+data class MapPoiMarker(
+    val id: String,
+    val coordinate: GeoPoint,
+    val iconName: String = EngineRuntimeIcons.POI_DEFAULT,
+    val title: String = "",
+)
+
+/**
+ * Сборщик GeoJSON `FeatureCollection` и управляющий живыми источниками маршрута,
+ * пробок, камер, зон и позиции пользователя (зеркало `EngineRouteLine.swift`,
+ * `EngineCameraZone.swift`, `EngineManeuverArrow.swift`).
+ *
+ * Минимизирует перетайливание MapLibre:
+ * - пройденный маршрут (`route-passed-src`) и стрелки (`route-arrows-src`) пишутся один раз на маршрут;
+ * - окно у машины (`route-near-src` с `lineMetrics=true`) режется градиентом `line-gradient` каждый тик без перетайливания;
+ * - стрелки за спиной скрываются фильтром `gte(get("a"), threshold)`.
+ */
+class EngineRouteLayers {
+
+    private var activeRouteSignature: RouteSignature? = null
+    private var activeRouteLine: RouteCut.Line? = null
+    private var activeWindow: RouteCut.Window? = null
+    private var activeArrows: List<RouteCut.Arrow> = emptyList()
+    private var lastArrowThreshold: Double = Double.NaN
+    private var lastPaintedCut: Double = Double.NaN
+    private var lastPaintedDark: Boolean? = null
+    private var lastManeuverKey: Pair<Double?, Boolean>? = null
+
+    private data class RouteSignature(
+        val size: Int,
+        val firstLat: Double,
+        val firstLon: Double,
+        val lastLat: Double,
+        val lastLon: Double,
+    )
+
+    /** Сбрасывает кэш записанных источников после перезагрузки стиля MapLibre. */
+    fun styleLoaded() {
+        activeRouteSignature = null
+        activeWindow = null
+        lastArrowThreshold = Double.NaN
+        lastPaintedCut = Double.NaN
+        lastPaintedDark = null
+        lastManeuverKey = null
+    }
+
+    /**
+     * Обновляет активный маршрут, окно `route-near` с `line-gradient`, стрелки направления,
+     * пробки на маршруте и стрелку ближайшего манёвра.
+     */
+    fun updateActiveRoute(
+        style: Style,
+        coords: List<GeoPoint>,
+        progressMeters: Double,
+        maneuverAlongMeters: Double? = null,
+        routeTrafficEdges: List<TrafficEdge> = emptyList(),
+        isDark: Boolean = false,
+        zoom: Double = 16.0,
+    ) {
+        if (coords.size < 2) {
+            clearActiveRoute(style)
+            return
+        }
+
+        val sig = RouteSignature(
+            size = coords.size,
+            firstLat = coords.first().lat,
+            firstLon = coords.first().lon,
+            lastLat = coords.last().lat,
+            lastLon = coords.last().lon,
+        )
+
+        val line: RouteCut.Line
+        if (sig != activeRouteSignature || activeRouteLine == null) {
+            activeRouteSignature = sig
+            line = RouteCut.Line(coords)
+            activeRouteLine = line
+            activeWindow = null
+            lastArrowThreshold = Double.NaN
+            lastPaintedCut = Double.NaN
+            lastManeuverKey = null
+            activeArrows = RouteCut.arrows(line)
+
+            setSource(style, MapIds.SRC_ROUTE_PASSED, buildPolylineCollection(coords))
+            setSource(style, MapIds.SRC_ROUTE_ARROWS, buildRouteArrowFeatures(activeArrows))
+            setSource(style, MapIds.SRC_ROUTE_TRAFFIC, buildRouteTrafficCollection(routeTrafficEdges))
+        } else {
+            line = activeRouteLine!!
+        }
+
+        val cut = progressMeters.coerceIn(0.0, line.length)
+        val wantedWindow = RouteCut.window(activeWindow, cut = cut, routeLength = line.length)
+        if (wantedWindow != null && wantedWindow != activeWindow) {
+            activeWindow = wantedWindow
+            val nearSlice = sliceLine(line, wantedWindow.start, wantedWindow.end)
+            val remainSlice = sliceLine(line, wantedWindow.end, line.length)
+            setSource(style, MapIds.SRC_ROUTE_NEAR, buildPolylineCollection(nearSlice))
+            setSource(style, MapIds.SRC_ROUTE_REMAIN, buildPolylineCollection(remainSlice))
+            lastPaintedCut = Double.NaN
+        }
+
+        // Обновляем line-gradient окна без перетайливания источника
+        val window = activeWindow
+        if (window != null && (lastPaintedDark != isDark || lastPaintedCut.isNaN() || abs(cut - lastPaintedCut) >= GRADIENT_STEP_METERS)) {
+            lastPaintedCut = cut
+            lastPaintedDark = isDark
+            applyNearGradient(style, window, cut, isDark)
+        }
+
+        // Обновляем порог фильтра стрелок позади машины
+        if (activeArrows.isNotEmpty()) {
+            val minRank = RouteCut.arrowMinRank(zoom)
+            val threshold = nextVisibleArrowAlong(activeArrows, cut, minRank)
+            if (threshold != lastArrowThreshold) {
+                lastArrowThreshold = threshold
+                style.getLayerAs<SymbolLayer>(MapIds.LAYER_ROUTE_ARROWS)?.setFilter(gte(get("a"), threshold))
+            }
+        }
+
+        // Стрелка ближайшего манёвра
+        val maneuverVisible = maneuverAlongMeters != null &&
+            (maneuverAlongMeters - cut) in -MANEUVER_GONE_METERS..MANEUVER_SHOW_METERS
+        val maneuverKey = (if (maneuverVisible) maneuverAlongMeters else null) to maneuverVisible
+        if (maneuverKey != lastManeuverKey) {
+            lastManeuverKey = maneuverKey
+            val maneuverFc = if (maneuverVisible && maneuverAlongMeters != null) {
+                buildManeuverArrowFeatures(line, maneuverAlongMeters)
+            } else {
+                EMPTY_FC
+            }
+            setSource(style, MapIds.SRC_MANEUVER_ARROW, maneuverFc)
+        }
+    }
+
+    /** Очищает все слои активного маршрута и стрелку манёвра. */
+    fun clearActiveRoute(style: Style) {
+        activeRouteSignature = null
+        activeRouteLine = null
+        activeWindow = null
+        activeArrows = emptyList()
+        lastArrowThreshold = Double.NaN
+        lastPaintedCut = Double.NaN
+        lastManeuverKey = null
+        setSource(style, MapIds.SRC_ROUTE_PASSED, EMPTY_FC)
+        setSource(style, MapIds.SRC_ROUTE_REMAIN, EMPTY_FC)
+        setSource(style, MapIds.SRC_ROUTE_NEAR, EMPTY_FC)
+        setSource(style, MapIds.SRC_ROUTE_TRAFFIC, EMPTY_FC)
+        setSource(style, MapIds.SRC_ROUTE_ARROWS, EMPTY_FC)
+        setSource(style, MapIds.SRC_MANEUVER_ARROW, EMPTY_FC)
+    }
+
+    fun updateAlternativeRoutes(style: Style, alternatives: List<AlternativeRoute>) {
+        setSource(style, MapIds.SRC_ROUTE_ALT, buildAlternativeRoutes(alternatives))
+    }
+
+    fun updateTraffic(style: Style, live: TrafficSnapshot?, usual: TrafficSnapshot? = null) {
+        setSource(style, MapIds.SRC_TRAFFIC_LIVE, buildTrafficFeatures(live, isUsual = false))
+        setSource(style, MapIds.SRC_TRAFFIC_USUAL, buildTrafficFeatures(usual, isUsual = true))
+    }
+
+    fun updateCameras(
+        style: Style,
+        cameras: List<Camera>,
+        alertCameraId: Int? = null,
+        pathCameraIds: Set<Int> = emptySet(),
+        cameraLimits: Map<Int, Int> = emptyMap(),
+        isDark: Boolean = false,
+    ) {
+        setSource(
+            style,
+            MapIds.SRC_CAMERAS,
+            buildCameraFeatures(cameras, alertCameraId, pathCameraIds, cameraLimits, isDark),
+        )
+    }
+
+    fun updateCameraZone(
+        style: Style,
+        center: GeoPoint?,
+        bearingDeg: Double?,
+        lengthMeters: Double = AppConfig.PASS_ZONE_METERS,
+        coneHalfAngleDeg: Double? = null,
+    ) {
+        setSource(
+            style,
+            MapIds.SRC_CAMERA_ZONE,
+            buildCameraZoneFeatures(center, bearingDeg, lengthMeters, coneHalfAngleDeg),
+        )
+    }
+
+    fun updateTripodZones(
+        style: Style,
+        hotspots: List<TripodHotspot>,
+        radiusMeters: Double = DEFAULT_HOTSPOT_RADIUS_METERS,
+    ) {
+        setSource(style, MapIds.SRC_TRIPOD_ZONE, buildTripodZoneFeatures(hotspots, radiusMeters))
+    }
+
+    fun updateDestination(style: Style, point: GeoPoint?) {
+        val fc = if (point != null && point.isValid) {
+            FeatureCollection.fromFeature(Feature.fromGeometry(Point.fromLngLat(point.lon, point.lat)))
+        } else {
+            EMPTY_FC
+        }
+        setSource(style, MapIds.SRC_DESTINATION, fc)
+    }
+
+    fun updateParkedCar(style: Style, point: GeoPoint?) {
+        val fc = if (point != null && point.isValid) {
+            FeatureCollection.fromFeature(Feature.fromGeometry(Point.fromLngLat(point.lon, point.lat)))
+        } else {
+            EMPTY_FC
+        }
+        setSource(style, MapIds.SRC_PARKED_CAR, fc)
+    }
+
+    fun updateCngStations(style: Style, stations: List<CngStationDto>) {
+        setSource(style, MapIds.SRC_CNG, buildCngFeatures(stations))
+    }
+
+    fun updatePois(style: Style, pois: List<MapPoiMarker>) {
+        setSource(style, MapIds.SRC_POI, buildPoiFeatures(pois))
+    }
+
+    fun updateUserPosition(
+        style: Style,
+        point: GeoPoint?,
+        bearingDeg: Double,
+        accuracyPx: Double = 0.0,
+        cursorStyle: CursorStyle = CursorStyle.ARROW,
+    ) {
+        setSource(
+            style,
+            MapIds.SRC_USER_PUCK,
+            buildUserPuckFeatures(point, bearingDeg, accuracyPx, cursorStyle),
+        )
+    }
+
+    private fun applyNearGradient(style: Style, window: RouteCut.Window, cut: Double, isDark: Boolean) {
+        val daylight = !isDark
+        val bodyHex = if (daylight) EngineModernStyle.RoutePalette.BODY_DAY else EngineModernStyle.RoutePalette.BODY_NIGHT
+        val casingHex = if (daylight) EngineModernStyle.RoutePalette.CASING_DAY else EngineModernStyle.RoutePalette.CASING_NIGHT
+        val coreRgba = if (daylight) EngineModernStyle.RoutePalette.CORE_DAY else EngineModernStyle.RoutePalette.CORE_NIGHT
+
+        val progress = window.progress(cut)
+        val bodyGrad = buildCutGradientExpression(progress, bodyHex)
+        val casingGrad = buildCutGradientExpression(progress, casingHex)
+        val coreGrad = buildCutGradientExpression(progress, coreRgba)
+
+        style.getLayerAs<LineLayer>(MapIds.LAYER_ROUTE_NEAR_GLOW)?.setProperties(PropertyFactory.lineGradient(bodyGrad))
+        style.getLayerAs<LineLayer>(MapIds.LAYER_ROUTE_NEAR_CASE)?.setProperties(PropertyFactory.lineGradient(casingGrad))
+        style.getLayerAs<LineLayer>(MapIds.LAYER_ROUTE_NEAR_LINE)?.setProperties(PropertyFactory.lineGradient(bodyGrad))
+        style.getLayerAs<LineLayer>(MapIds.LAYER_ROUTE_NEAR_CORE)?.setProperties(PropertyFactory.lineGradient(coreGrad))
+    }
+
+    private fun setSource(style: Style, sourceId: String, fc: FeatureCollection) {
+        style.getSourceAs<GeoJsonSource>(sourceId)?.setGeoJson(fc)
+    }
+
+    companion object {
+        private const val GRADIENT_STEP_METERS = 1.5
+        private const val GRADIENT_EPSILON = 1e-4
+        private const val MANEUVER_SHOW_METERS = 350.0
+        private const val MANEUVER_GONE_METERS = 20.0
+        private const val MANEUVER_SHAFT_BEFORE_METERS = 28.0
+        private const val MANEUVER_SHAFT_AFTER_METERS = 22.0
+        private const val DEFAULT_HOTSPOT_RADIUS_METERS = 120.0
+
+        val EMPTY_FC: FeatureCollection = FeatureCollection.fromFeatures(emptyList())
+
+        /** Строит FeatureCollection из одной полилинии (или пустую коллекцию, если точек < 2). */
+        fun buildPolylineCollection(coords: List<GeoPoint>): FeatureCollection {
+            if (coords.size < 2) return EMPTY_FC
+            val points = coords.map { Point.fromLngLat(it.lon, it.lat) }
+            return FeatureCollection.fromFeature(Feature.fromGeometry(LineString.fromLngLats(points)))
+        }
+
+        /** Строит FeatureCollection альтернативных маршрутов со свойством `"id"`. */
+        fun buildAlternativeRoutes(alternatives: List<AlternativeRoute>): FeatureCollection {
+            if (alternatives.isEmpty()) return EMPTY_FC
+            val features = ArrayList<Feature>(alternatives.size)
+            for (alt in alternatives) {
+                if (alt.coordinates.size < 2) continue
+                val pts = alt.coordinates.map { Point.fromLngLat(it.lon, it.lat) }
+                val f = Feature.fromGeometry(LineString.fromLngLats(pts))
+                f.addNumberProperty("id", alt.id)
+                features.add(f)
+            }
+            return FeatureCollection.fromFeatures(features)
+        }
+
+        /** Строит FeatureCollection пробок (`TrafficSnapshot`) со свойствами `level`, `speed`, `usual`. */
+        fun buildTrafficFeatures(snapshot: TrafficSnapshot?, isUsual: Boolean = false): FeatureCollection {
+            val edges = snapshot?.edges ?: return EMPTY_FC
+            if (edges.isEmpty()) return EMPTY_FC
+            val features = ArrayList<Feature>(edges.size)
+            for (edge in edges) {
+                val ls = LineString.fromLngLats(
+                    listOf(
+                        Point.fromLngLat(edge.lon1, edge.lat1),
+                        Point.fromLngLat(edge.lon2, edge.lat2),
+                    ),
+                )
+                val f = Feature.fromGeometry(ls)
+                f.addNumberProperty("level", edge.level)
+                f.addNumberProperty("speed", edge.speedKmh)
+                f.addNumberProperty("usual", if (isUsual) 1 else 0)
+                features.add(f)
+            }
+            return FeatureCollection.fromFeatures(features)
+        }
+
+        /** Строит FeatureCollection пробок поверх маршрута (`level >= 1`). */
+        fun buildRouteTrafficCollection(edges: List<TrafficEdge>): FeatureCollection {
+            if (edges.isEmpty()) return EMPTY_FC
+            val features = ArrayList<Feature>(edges.size)
+            for (edge in edges) {
+                if (edge.level < 1) continue
+                val ls = LineString.fromLngLats(
+                    listOf(
+                        Point.fromLngLat(edge.lon1, edge.lat1),
+                        Point.fromLngLat(edge.lon2, edge.lat2),
+                    ),
+                )
+                val f = Feature.fromGeometry(ls)
+                f.addNumberProperty("level", edge.level)
+                features.add(f)
+            }
+            return FeatureCollection.fromFeatures(features)
+        }
+
+        /**
+         * Строит FeatureCollection камер со свойствами `id`, `icon` (`radar-*`), `anchor`,
+         * `dir`, `limit`, `alert`, `sort`, `unconfirmed`, `color`.
+         */
+        fun buildCameraFeatures(
+            cameras: List<Camera>,
+            alertCameraId: Int? = null,
+            pathCameraIds: Set<Int> = emptySet(),
+            cameraLimits: Map<Int, Int> = emptyMap(),
+            isDark: Boolean = false,
+        ): FeatureCollection {
+            if (cameras.isEmpty()) return EMPTY_FC
+            val features = ArrayList<Feature>(cameras.size)
+            for (cam in cameras) {
+                if (!cam.coordinate.isValid) continue
+                val isAlert = cam.id == alertCameraId
+                val onPath = cam.id in pathCameraIds
+                val kind = cam.kind
+                val icon = EngineRuntimeIcons.iconNameFor(kind, isAlert = isAlert, onPath = onPath)
+                val anchor = if (EngineRuntimeIcons.usesBottomAnchor(kind, isAlert, onPath)) {
+                    Property.ICON_ANCHOR_BOTTOM
+                } else {
+                    Property.ICON_ANCHOR_CENTER
+                }
+                val sort = when {
+                    isAlert -> 3
+                    kind.isSudden -> 2
+                    onPath -> 1
+                    else -> 0
+                }
+                val f = Feature.fromGeometry(Point.fromLngLat(cam.lon, cam.lat))
+                f.addNumberProperty("id", cam.id)
+                f.addStringProperty("icon", icon)
+                f.addStringProperty("anchor", anchor)
+                f.addNumberProperty("dir", cam.markerDirection ?: cam.dir ?: -1)
+                f.addNumberProperty("limit", cameraLimits[cam.id] ?: 0)
+                f.addBooleanProperty("alert", isAlert)
+                f.addBooleanProperty("unconfirmed", cam.isUnconfirmedMobile)
+                f.addNumberProperty("sort", sort)
+                f.addStringProperty("color", EngineRuntimeIcons.dotColorHex(kind, isAlert, isDark))
+                features.add(f)
+            }
+            return FeatureCollection.fromFeatures(features)
+        }
+
+        /** Строит стрелки направления вдоль линии маршрута (`a` = along, `r` = rank, `b` = bearing). */
+        fun buildRouteArrowFeatures(arrows: List<RouteCut.Arrow>): FeatureCollection {
+            if (arrows.isEmpty()) return EMPTY_FC
+            val features = ArrayList<Feature>(arrows.size)
+            for (arrow in arrows) {
+                val f = Feature.fromGeometry(Point.fromLngLat(arrow.coordinate.lon, arrow.coordinate.lat))
+                f.addNumberProperty("a", arrow.along)
+                f.addNumberProperty("r", arrow.rank)
+                f.addNumberProperty("b", arrow.bearing)
+                features.add(f)
+            }
+            return FeatureCollection.fromFeatures(features)
+        }
+
+        /** Строит белую стрелку поворота (древко + наконечник) в точке манёвра [maneuverAlong]. */
+        fun buildManeuverArrowFeatures(line: RouteCut.Line, maneuverAlong: Double): FeatureCollection {
+            if (line.length <= 1.0) return EMPTY_FC
+            val from = max(0.0, maneuverAlong - MANEUVER_SHAFT_BEFORE_METERS)
+            val to = min(line.length, maneuverAlong + MANEUVER_SHAFT_AFTER_METERS)
+            val shaft = sliceLine(line, from, to)
+            if (shaft.size < 2) return EMPTY_FC
+
+            val shaftLine = Feature.fromGeometry(
+                LineString.fromLngLats(shaft.map { Point.fromLngLat(it.lon, it.lat) }),
+            )
+            val tip = shaft.last()
+            val prev = shaft[shaft.size - 2]
+            val headBearing = GeoMath.bearing(prev, tip)
+            val headPoint = Feature.fromGeometry(Point.fromLngLat(tip.lon, tip.lat)).apply {
+                addNumberProperty("b", headBearing)
+            }
+            return FeatureCollection.fromFeatures(listOf(shaftLine, headPoint))
+        }
+
+        fun buildCameraZoneFeatures(
+            center: GeoPoint?,
+            bearingDeg: Double?,
+            lengthMeters: Double = AppConfig.PASS_ZONE_METERS,
+            coneHalfAngleDeg: Double? = null,
+        ): FeatureCollection {
+            if (center == null || !center.isValid) return EMPTY_FC
+            return FeatureCollection.fromFeature(
+                EngineRuntimeIcons.drawPolygonZone(
+                    center = center,
+                    bearingDeg = bearingDeg,
+                    lengthMeters = lengthMeters,
+                    coneHalfAngleDeg = coneHalfAngleDeg,
+                ),
+            )
+        }
+
+        fun buildTripodZoneFeatures(
+            hotspots: List<TripodHotspot>,
+            radiusMeters: Double = DEFAULT_HOTSPOT_RADIUS_METERS,
+        ): FeatureCollection {
+            if (hotspots.isEmpty()) return EMPTY_FC
+            val features = ArrayList<Feature>(hotspots.size)
+            for (spot in hotspots) {
+                if (!spot.coordinate.isValid) continue
+                features.add(EngineRuntimeIcons.drawCircleZone(spot.coordinate, radiusMeters))
+            }
+            return FeatureCollection.fromFeatures(features)
+        }
+
+        fun buildCngFeatures(stations: List<CngStationDto>): FeatureCollection {
+            if (stations.isEmpty()) return EMPTY_FC
+            val features = ArrayList<Feature>(stations.size)
+            for (st in stations) {
+                val icon = when (st.status) {
+                    "gas" -> EngineRuntimeIcons.CNG_GAS
+                    "nogas" -> EngineRuntimeIcons.CNG_NOGAS
+                    else -> EngineRuntimeIcons.CNG_UNKNOWN
+                }
+                val f = Feature.fromGeometry(Point.fromLngLat(st.lon, st.lat))
+                f.addStringProperty("icon", icon)
+                f.addBooleanProperty("confirmed", st.confirmed)
+                st.queue?.let { f.addNumberProperty("queue", it) }
+                features.add(f)
+            }
+            return FeatureCollection.fromFeatures(features)
+        }
+
+        fun buildPoiFeatures(pois: List<MapPoiMarker>): FeatureCollection {
+            if (pois.isEmpty()) return EMPTY_FC
+            val features = ArrayList<Feature>(pois.size)
+            for (poi in pois) {
+                if (!poi.coordinate.isValid) continue
+                val f = Feature.fromGeometry(Point.fromLngLat(poi.coordinate.lon, poi.coordinate.lat))
+                f.addStringProperty("id", poi.id)
+                f.addStringProperty("icon", poi.iconName)
+                f.addStringProperty("title", poi.title)
+                features.add(f)
+            }
+            return FeatureCollection.fromFeatures(features)
+        }
+
+        fun buildUserPuckFeatures(
+            point: GeoPoint?,
+            bearingDeg: Double,
+            accuracyPx: Double,
+            cursorStyle: CursorStyle,
+        ): FeatureCollection {
+            if (point == null || !point.isValid) return EMPTY_FC
+            val f = Feature.fromGeometry(Point.fromLngLat(point.lon, point.lat))
+            f.addStringProperty("icon", cursorStyle.iconName)
+            f.addNumberProperty("bearing", if (bearingDeg.isFinite() && bearingDeg >= 0.0) bearingDeg % 360.0 else 0.0)
+            f.addNumberProperty("accuracyPx", max(0.0, accuracyPx))
+            return FeatureCollection.fromFeature(f)
+        }
+
+        /** Вырезает подлинию [RouteCut.Line] на отрезке `[fromMeters, toMeters]`. */
+        fun sliceLine(line: RouteCut.Line, fromMeters: Double, toMeters: Double): List<GeoPoint> {
+            if (line.coordinates.size < 2 || toMeters <= fromMeters) return emptyList()
+            val start = fromMeters.coerceIn(0.0, line.length)
+            val end = toMeters.coerceIn(0.0, line.length)
+            if (end - start < 0.5) return emptyList()
+
+            val out = ArrayList<GeoPoint>()
+            out.add(line.pose(start).first)
+            val firstIdx = line.segment(start) + 1
+            val lastIdx = line.segment(end)
+            for (i in firstIdx..lastIdx) {
+                if (i in line.coordinates.indices) {
+                    val d = line.cumulative[i]
+                    if (d > start + 0.25 && d < end - 0.25) {
+                        out.add(line.coordinates[i])
+                    }
+                }
+            }
+            out.add(line.pose(end).first)
+            return out
+        }
+
+        /**
+         * Выражение `line-gradient`: до `cutProgress` полностью прозрачно (`rgba(0,0,0,0)`),
+         * после `cutProgress` — сплошной цвет [activeColorCss].
+         */
+        fun buildCutGradientExpression(cutProgress: Double, activeColorCss: String): Expression {
+            val t = cutProgress.coerceIn(0.0, 1.0)
+            val json = when {
+                t <= GRADIENT_EPSILON -> {
+                    """["interpolate",["linear"],["line-progress"],0,"$activeColorCss",1,"$activeColorCss"]"""
+                }
+                t >= 1.0 - GRADIENT_EPSILON -> {
+                    """["interpolate",["linear"],["line-progress"],0,"rgba(0,0,0,0)",1,"rgba(0,0,0,0)"]"""
+                }
+                else -> {
+                    val before = max(GRADIENT_EPSILON, t - GRADIENT_EPSILON)
+                    val after = min(1.0 - GRADIENT_EPSILON, max(before + GRADIENT_EPSILON, t))
+                    val bStr = String.format(Locale.US, "%.5f", before)
+                    val aStr = String.format(Locale.US, "%.5f", after)
+                    """["interpolate",["linear"],["line-progress"],0,"rgba(0,0,0,0)",$bStr,"rgba(0,0,0,0)",$aStr,"$activeColorCss",1,"$activeColorCss"]"""
+                }
+            }
+            return Expression.raw(json)
+        }
+
+        private fun nextVisibleArrowAlong(arrows: List<RouteCut.Arrow>, cut: Double, minRank: Int): Double {
+            var lo = 0
+            var hi = arrows.size
+            while (lo < hi) {
+                val mid = (lo + hi) ushr 1
+                if (arrows[mid].along <= cut) lo = mid + 1 else hi = mid
+            }
+            for (i in lo until arrows.size) {
+                if (arrows[i].rank >= minRank) return arrows[i].along
+            }
+            return (arrows.lastOrNull()?.along ?: 0.0) + 1.0
+        }
+    }
+}

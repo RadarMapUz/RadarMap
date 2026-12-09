@@ -1,0 +1,1951 @@
+package uz.radarmap.location
+
+import android.content.Context
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import uz.radarmap.audio.AlertPlayer
+import uz.radarmap.audio.VoicePackManager
+import uz.radarmap.data.AlertMode
+import uz.radarmap.data.AppLanguage
+import uz.radarmap.data.AppSettings
+import uz.radarmap.data.CameraFilter
+import uz.radarmap.data.CameraStore
+import uz.radarmap.data.OverspeedVoice
+import uz.radarmap.data.TripStartMode
+import uz.radarmap.data.TripStore
+import uz.radarmap.data.VoiceMode
+import uz.radarmap.domain.AlertContext
+import uz.radarmap.domain.AlertEngine
+import uz.radarmap.domain.AlertPolicy
+import uz.radarmap.domain.AlertRecall
+import uz.radarmap.domain.AngleSmoother
+import uz.radarmap.domain.AppConfig
+import uz.radarmap.domain.ArrivalClock
+import uz.radarmap.domain.ArrivalFinish
+import uz.radarmap.domain.Camera
+import uz.radarmap.domain.CameraDirection
+import uz.radarmap.domain.CameraType
+import uz.radarmap.domain.DrivingScore
+import uz.radarmap.domain.EnforcedLimit
+import uz.radarmap.domain.FineSchedule
+import uz.radarmap.domain.GeoMath
+import uz.radarmap.domain.GeoPoint
+import uz.radarmap.domain.GpsTiers
+import uz.radarmap.domain.JamAhead
+import uz.radarmap.domain.LaneHint
+import uz.radarmap.domain.LimitAhead
+import uz.radarmap.domain.LocationFilter
+import uz.radarmap.domain.LocationGates
+import uz.radarmap.domain.ManeuverKind
+import uz.radarmap.domain.NavigationFlow
+import uz.radarmap.domain.NearestDisplayHold
+import uz.radarmap.domain.OffRouteSprt
+import uz.radarmap.domain.OverLimitTally
+import uz.radarmap.domain.OverspeedRun
+import uz.radarmap.domain.ParkedCar
+import uz.radarmap.domain.PassTracker
+import uz.radarmap.domain.PassedCamera
+import uz.radarmap.domain.RerouteGate
+import uz.radarmap.domain.RoadSnapper
+import uz.radarmap.domain.RouteCut
+import uz.radarmap.domain.RouteProjection
+import uz.radarmap.domain.SpeedBound
+import uz.radarmap.domain.SpeedSmoother
+import uz.radarmap.domain.Standstill
+import uz.radarmap.domain.Sun
+import uz.radarmap.domain.TripHistory
+import uz.radarmap.domain.TripJam
+import uz.radarmap.domain.TripRecord
+import uz.radarmap.domain.VoiceDirector
+import uz.radarmap.domain.VoiceEvent
+import uz.radarmap.domain.VoiceLanguage
+import uz.radarmap.network.CngService
+import uz.radarmap.network.LaneOverlaySyncService
+import uz.radarmap.network.MobileCameraService
+import uz.radarmap.network.RouteClient
+import uz.radarmap.network.RouteFetchResult
+import uz.radarmap.network.RouteOption
+import uz.radarmap.network.RouteStep
+import uz.radarmap.network.SpeedLimitSyncService
+import uz.radarmap.network.TrafficService
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import java.util.UUID
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+/** Гранулярный поток живой телеметрии (1 Гц, для изоляции перерисовок спидометра и курсора). */
+data class LiveTelemetry(
+    val coordinate: GeoPoint? = null,
+    val snappedCoordinate: GeoPoint? = null,
+    val course: Double = -1.0,
+    val speedKmh: Double = 0.0,
+    val rawSpeedKmh: Double = 0.0,
+    val isStopped: Boolean = true,
+    val accuracyMeters: Double = Double.POSITIVE_INFINITY,
+    val isGpsStale: Boolean = false,
+    val currentLimitKmh: Int? = null,
+    val limitAssumed: Boolean = false,
+    val isOverspeeding: Boolean = false,
+    val alertContext: AlertContext = AlertContext.CITY,
+)
+
+/** Гранулярный поток состояния приближения к камерам, смены лимита и пробки впереди. */
+data class LiveAlertState(
+    val nearestCamera: Camera? = null,
+    val displayCamera: Camera? = null,
+    val distanceMeters: Double = Double.POSITIVE_INFINITY,
+    val level: Int = 0,
+    val relativeBearing: Double = 0.0,
+    val direction: CameraDirection = CameraDirection.AHEAD,
+    val isApproaching: Boolean = false,
+    val limitAheadBadgeMeters: Int? = null,
+    val limitAheadValue: Int? = null,
+    val jamAhead: JamAhead.Jam? = null,
+    val effectiveRadiusMeters: Double = AppConfig.ALERT_RADIUS_METERS,
+)
+
+/** Гранулярный поток состояния активной поездки. */
+data class LiveTripState(
+    val isActive: Boolean = false,
+    val isPassengerMode: Boolean = false,
+    val startedAtSec: Double? = null,
+    val distanceMeters: Double = 0.0,
+    val maxSpeedKmh: Double = 0.0,
+    val passedCameras: List<PassedCamera> = emptyList(),
+    val isMutedThisTrip: Boolean = false,
+    val lastFinishedTrip: TripRecord? = null,
+    val canUndoLastReport: Boolean = false,
+    val alertRecall: AlertRecall.Tally = AlertRecall.Tally(),
+)
+
+/** Гранулярный поток состояния маршрута и ведения. */
+data class LiveRouteState(
+    val phase: NavigationFlow.Phase = NavigationFlow.Phase.FREE,
+    val destination: GeoPoint? = null,
+    val destinationLabel: String? = null,
+    val alternatives: List<RouteOption> = emptyList(),
+    val selectedIndex: Int = 0,
+    val activeRoute: RouteOption? = null,
+    val remainingMeters: Double = 0.0,
+    val remainingSeconds: Double = 0.0,
+    val arrivalEpochSec: Double? = null,
+    val nextManeuver: RouteStep? = null,
+    val distanceToManeuverMeters: Double = Double.POSITIVE_INFINITY,
+    val laneHint: List<LaneHint> = emptyList(),
+    val routeCutWindow: RouteCut.Window? = null,
+    val routeAlongMeters: Double = 0.0,
+    val isRerouting: Boolean = false,
+    val isBuildingRoute: Boolean = false,
+    val isOfflineRoute: Boolean = false,
+    val hasArrived: Boolean = false,
+    val routeError: String? = null,
+)
+
+/**
+ * Центральный MV-координатор геолокации, камер, оповещений, поездок и ведения маршрута
+ * (зеркало `LocationService.swift` + `RouteService.swift`, чистый state-holder на `StateFlow`).
+ */
+class LocationEngine(
+    context: Context,
+    private val scope: CoroutineScope,
+    private val cameraStore: CameraStore,
+    private val speedLimitService: SpeedLimitSyncService,
+    private val trafficService: TrafficService,
+    private val routeClient: RouteClient,
+    private val tripStore: TripStore,
+    private val settings: AppSettings,
+    private val alertPlayer: AlertPlayer,
+    private val locationProvider: LocationProvider = HybridLocationProvider(context),
+    val geofenceManager: GeofenceManager = GeofenceManager(context),
+    val carLinkService: CarLinkService = CarLinkService(context, settings, scope),
+    val thermalMonitor: ThermalAndBatteryMonitor = ThermalAndBatteryMonitor(context),
+    private val notificationController: NotificationController = NotificationController(context),
+    private val mobileCameraService: MobileCameraService? = null,
+    private val cngService: CngService? = null,
+    private val laneOverlayService: LaneOverlaySyncService? = null,
+) {
+    private val appContext = context.applicationContext
+    private val motionLogStore = MotionLogStore(appContext)
+    private val engineMutex = Mutex()
+
+    // --- Выходные гранулярные StateFlow ---
+    private val _telemetry = MutableStateFlow(LiveTelemetry())
+    val telemetry: StateFlow<LiveTelemetry> = _telemetry.asStateFlow()
+
+    private val _alertState = MutableStateFlow(LiveAlertState())
+    val alertState: StateFlow<LiveAlertState> = _alertState.asStateFlow()
+
+    private val _tripState = MutableStateFlow(LiveTripState())
+    val tripState: StateFlow<LiveTripState> = _tripState.asStateFlow()
+
+    private val _routeState = MutableStateFlow(LiveRouteState())
+    val routeState: StateFlow<LiveRouteState> = _routeState.asStateFlow()
+
+    val carLinkState: StateFlow<CarLinkState> get() = carLinkService.state
+    val deviceHealth: StateFlow<DeviceHealthState> get() = thermalMonitor.state
+
+    // --- Доменные автоматы ---
+    private val locationFilter = LocationFilter()
+    private val standstill = Standstill()
+    private val speedSmoother = SpeedSmoother()
+    private val roadSnapper = RoadSnapper()
+    private val contextDetector = AlertPolicy.ContextDetector()
+    private val alertEngine = AlertEngine()
+    private val passTracker = PassTracker()
+    private val alertRecall = AlertRecall()
+    private val angleSmoother = AngleSmoother()
+    private val overspeedRun = OverspeedRun()
+    private val nearestDisplayHold = NearestDisplayHold()
+    private val limitBadge = LimitAhead.Badge()
+    private val limitAnnouncer = LimitAhead.Announcer()
+    private val jamAnnouncer = JamAhead.Announcer()
+    private val rerouteGate = RerouteGate()
+
+    // --- Рабочее состояние ---
+    private var observing = false
+    private var fixJob: Job? = null
+    private var commandJob: Job? = null
+    private var tickJob: Job? = null
+    private var routeBuildJob: Job? = null
+    private var undoReportJob: Job? = null
+
+    private var currentGpsRequest: GpsTiers.Request = GpsTiers.foreground(lowPower = false)
+    private var lastFixEpochSec: Double = 0.0
+    private var lastSpeedEpochSec: Double = 0.0
+    private var lastMovementEpochSec: Double = 0.0
+    private var lastSpeedCoord: GeoPoint? = null
+    private var lastKnownCoord: GeoPoint? = null
+    private var lastAcceptedCourse: Double = -1.0
+    private var lastSmoothedSpeedKmh: Double = 0.0
+    private var lastLimitCheckSec: Double = 0.0
+    private var lastJamCheckSec: Double = 0.0
+    private var lastOverspeedSpeechSec: Double = 0.0
+    private var lastGeofenceSyncCoord: GeoPoint? = null
+
+    private val speedSamples = ArrayDeque<Double>()
+    private val dismissedCameraIds = HashSet<Int>()
+
+    // --- Аккумулятор активной поездки ---
+    private var tripStartedByCarLink = false
+    private var tripStartedAutomatically = false
+    private var tripBatteryStartPercent: Int? = null
+    private var tripStartCoord: GeoPoint? = null
+    private var tripLastFixCoord: GeoPoint? = null
+    private var tripLastFixSec: Double = 0.0
+    private var tripLastTrackCoord: GeoPoint? = null
+    private var tripLastTrackSec: Double = 0.0
+    private val tripTrackFlat = ArrayList<Double>()
+    private val tripPassed = ArrayList<PassedCamera>()
+    private val tripJams = ArrayList<TripJam>()
+    private var activeJamStartSec: Double? = null
+    private var activeJamCoord: GeoPoint? = null
+    private var tripOverLimit = OverLimitTally()
+
+    // --- Состояние маршрута ---
+    private var activeRouteLine: RouteCut.Line? = null
+    private var activeRouteStop: GeoPoint? = null
+    private var routeHintSegment: Int = 0
+    private val announcedManeuverKeys = HashSet<String>()
+    private var pendingArrival: ArrivalFinish.Arrival? = null
+
+    // --- Последняя пользовательская отметка (окно «Отменить» 8 с) ---
+    private var lastSubmittedReportId: Int? = null
+
+    // ==================== Публичное управление ====================
+
+    fun startObserving() {
+        if (observing) return
+        observing = true
+
+        notificationController.ensureChannels()
+        thermalMonitor.start()
+        carLinkService.start()
+
+        carLinkService.onCarConnected = { _, _ ->
+            scope.launch(Dispatchers.Default) {
+                val mode = settings.current.tripStartMode
+                if (mode != TripStartMode.MANUAL && !_tripState.value.isActive && !_tripState.value.isPassengerMode) {
+                    startTripInternal(manual = false, byCarLink = true)
+                }
+            }
+        }
+        carLinkService.onCarDisconnectedAfterGrace = {
+            scope.launch(Dispatchers.Default) {
+                if (_tripState.value.isActive && (tripStartedByCarLink || tripStartedAutomatically)) {
+                    pendingArrival = pendingArrival?.copy(carDisconnected = true)
+                    stopTripInternal(NavigationFlow.TripEnd.AUTO)
+                }
+            }
+        }
+
+        val initialReq = GpsTiers.foreground(lowPower = thermalMonitor.state.value.isSavingBattery)
+        currentGpsRequest = initialReq
+        locationProvider.start(initialReq)
+
+        fixJob = scope.launch(Dispatchers.Default) {
+            // Засеваем последнюю известную координату для быстрого старта карты/маршрутов
+            locationProvider.lastKnownFix()?.let { seed ->
+                engineMutex.withLock {
+                    if (lastKnownCoord == null && seed.coordinate.isValid) {
+                        lastKnownCoord = seed.coordinate
+                        _telemetry.value = _telemetry.value.copy(
+                            coordinate = seed.coordinate,
+                            snappedCoordinate = seed.coordinate,
+                            accuracyMeters = seed.horizontalAccuracy,
+                        )
+                    }
+                }
+            }
+            locationProvider.fixes.collect { fix ->
+                engineMutex.withLock {
+                    processFixLocked(fix)
+                }
+            }
+        }
+
+        commandJob = scope.launch(Dispatchers.Default) {
+            DrivingServiceBridge.commands.collect { cmd ->
+                handleServiceCommand(cmd)
+            }
+        }
+
+        tickJob = scope.launch(Dispatchers.Default) {
+            while (isActive) {
+                delay(HOUSEKEEPING_TICK_MS)
+                engineMutex.withLock {
+                    housekeepingTickLocked()
+                }
+            }
+        }
+    }
+
+    fun stopObserving() {
+        if (!observing) return
+        observing = false
+        fixJob?.cancel()
+        commandJob?.cancel()
+        tickJob?.cancel()
+        routeBuildJob?.cancel()
+        undoReportJob?.cancel()
+        fixJob = null
+        commandJob = null
+        tickJob = null
+        locationProvider.stop()
+        carLinkService.stop()
+        thermalMonitor.stop()
+
+        // При остановке наблюдения в фоне держим геозоны взведёнными вокруг последней точки.
+        val center = lastKnownCoord
+        if (center != null && !_tripState.value.isActive) {
+            scope.launch(Dispatchers.IO) {
+                val cams = cameraStore.nearestCameras(center, AppConfig.MAX_MONITORED_CAMERA_GEOFENCES)
+                geofenceManager.syncGeofences(center, cams, AppConfig.ALERT_RADIUS_METERS)
+            }
+        }
+    }
+
+    fun startTrip(manual: Boolean = true) {
+        scope.launch(Dispatchers.Default) {
+            startTripInternal(manual = manual, byCarLink = false)
+        }
+    }
+
+    fun stopTrip(end: NavigationFlow.TripEnd = NavigationFlow.TripEnd.MANUAL) {
+        scope.launch(Dispatchers.Default) {
+            stopTripInternal(end)
+        }
+    }
+
+    fun toggleMuteThisTrip() {
+        scope.launch(Dispatchers.Default) {
+            engineMutex.withLock {
+                val nextMuted = !_tripState.value.isMutedThisTrip
+                _tripState.value = _tripState.value.copy(isMutedThisTrip = nextMuted)
+                if (nextMuted) {
+                    alertPlayer.hush()
+                }
+                settings.setMuteUntilTripEnd(nextMuted)
+                pushOngoingNotificationLocked()
+            }
+        }
+    }
+
+    fun setPassengerMode(enabled: Boolean) {
+        scope.launch(Dispatchers.Default) {
+            engineMutex.withLock {
+                _tripState.value = _tripState.value.copy(isPassengerMode = enabled)
+            }
+            if (enabled && _tripState.value.isActive) {
+                stopTripInternal(NavigationFlow.TripEnd.PASSENGER)
+            }
+        }
+    }
+
+    fun buildRoute(to: GeoPoint, label: String? = null, stop: GeoPoint? = null) {
+        routeBuildJob?.cancel()
+        routeBuildJob = scope.launch(Dispatchers.Default) {
+            val origin = engineMutex.withLock {
+                lastKnownCoord ?: _telemetry.value.coordinate
+            } ?: locationProvider.lastKnownFix()?.coordinate
+
+            if (origin == null || !to.isValid) {
+                _routeState.value = _routeState.value.copy(
+                    isBuildingRoute = false,
+                    routeError = "Нет GPS-координат",
+                )
+                speakPhrase(VoiceEvent.Phrase.ROUTE_NO_POSITION, urgent = false)
+                return@launch
+            }
+
+            val heading = engineMutex.withLock { lastAcceptedCourse.takeIf { it >= 0.0 } }
+            _routeState.value = _routeState.value.copy(
+                destination = to,
+                destinationLabel = label,
+                isBuildingRoute = true,
+                routeError = null,
+                hasArrived = false,
+            )
+
+            val result = routeClient.buildRoutes(
+                from = origin,
+                to = to,
+                stop = stop,
+                headingDeg = heading,
+                alternatives = settings.current.routeAlternativesEnabled,
+            )
+
+            engineMutex.withLock {
+                when (result) {
+                    is RouteFetchResult.Success -> {
+                        activeRouteStop = stop
+                        applyRouteOptionsLocked(result.options, selectedIndex = 0, to = to, label = label)
+                    }
+                    RouteFetchResult.NoRoute -> {
+                        _routeState.value = _routeState.value.copy(
+                            isBuildingRoute = false,
+                            routeError = "Маршрут не найден",
+                        )
+                        speakPhrase(VoiceEvent.Phrase.ROUTE_FAILED, urgent = false)
+                    }
+                    is RouteFetchResult.Error -> {
+                        _routeState.value = _routeState.value.copy(
+                            isBuildingRoute = false,
+                            routeError = result.message,
+                        )
+                        speakPhrase(VoiceEvent.Phrase.ROUTE_FAILED, urgent = false)
+                    }
+                }
+            }
+        }
+    }
+
+    fun selectAlternative(index: Int) {
+        scope.launch(Dispatchers.Default) {
+            engineMutex.withLock {
+                val cur = _routeState.value
+                if (index !in cur.alternatives.indices) return@withLock
+                val dest = cur.destination ?: return@withLock
+                applyRouteOptionsLocked(cur.alternatives, selectedIndex = index, to = dest, label = cur.destinationLabel)
+            }
+        }
+    }
+
+    fun startGuidance() {
+        scope.launch(Dispatchers.Default) {
+            val hasRoute = engineMutex.withLock { _routeState.value.activeRoute != null }
+            if (!hasRoute) return@launch
+            if (!_tripState.value.isActive) {
+                startTripInternal(manual = true, byCarLink = false)
+            }
+            engineMutex.withLock {
+                _routeState.value = _routeState.value.copy(
+                    phase = NavigationFlow.Phase.GUIDING,
+                    hasArrived = false,
+                )
+                pushOngoingNotificationLocked()
+            }
+        }
+    }
+
+    fun clearRoute() {
+        routeBuildJob?.cancel()
+        scope.launch(Dispatchers.Default) {
+            engineMutex.withLock {
+                clearRouteLocked()
+                pushOngoingNotificationLocked()
+            }
+        }
+    }
+
+    fun dismissApproachAlert(cameraId: Int) {
+        scope.launch(Dispatchers.Default) {
+            engineMutex.withLock {
+                dismissedCameraIds.add(cameraId)
+                alertPlayer.hush()
+                notificationController.clearCameraApproaching()
+                val cur = _alertState.value
+                if (cur.nearestCamera?.id == cameraId || cur.displayCamera?.id == cameraId) {
+                    _alertState.value = cur.copy(
+                        isApproaching = false,
+                        level = 0,
+                    )
+                }
+            }
+        }
+    }
+
+    fun reportMobileCamera(type: String = "radar") {
+        scope.launch(Dispatchers.Default) {
+            val (coord, course) = engineMutex.withLock {
+                (lastKnownCoord ?: _telemetry.value.coordinate) to lastAcceptedCourse.takeIf { it >= 0.0 }
+            }
+            if (coord == null) {
+                speakPhrase(VoiceEvent.Phrase.REPORT_NO_POSITION, urgent = false)
+                return@launch
+            }
+
+            val service = mobileCameraService
+            val resp = service?.submitReport(
+                lat = coord.lat,
+                lon = coord.lon,
+                type = type,
+                courseDeg = course,
+            )
+
+            if (resp != null && resp.id > 0) {
+                engineMutex.withLock {
+                    lastSubmittedReportId = resp.id
+                    _tripState.value = _tripState.value.copy(canUndoLastReport = true)
+                    DrivingServiceBridge.updateUndoReportFlag(true)
+                }
+                undoReportJob?.cancel()
+                undoReportJob = scope.launch(Dispatchers.Default) {
+                    delay(DrivingForegroundService.UNDO_REPORT_WINDOW_MS)
+                    engineMutex.withLock {
+                        lastSubmittedReportId = null
+                        _tripState.value = _tripState.value.copy(canUndoLastReport = false)
+                        DrivingServiceBridge.updateUndoReportFlag(false)
+                    }
+                }
+                val phrase = when {
+                    resp.amended -> VoiceEvent.Phrase.REPORT_AMENDED
+                    resp.merged -> VoiceEvent.Phrase.REPORT_CONFIRMED
+                    else -> VoiceEvent.Phrase.REPORT_ACCEPTED
+                }
+                speakPhrase(phrase, urgent = false)
+            } else {
+                speakPhrase(VoiceEvent.Phrase.REPORT_QUEUED_OFFLINE, urgent = false)
+            }
+        }
+    }
+
+    fun undoLastReport() {
+        undoReportJob?.cancel()
+        scope.launch(Dispatchers.Default) {
+            val reportId = engineMutex.withLock {
+                val id = lastSubmittedReportId
+                lastSubmittedReportId = null
+                _tripState.value = _tripState.value.copy(canUndoLastReport = false)
+                DrivingServiceBridge.updateUndoReportFlag(false)
+                id
+            }
+            if (reportId != null) {
+                val ok = mobileCameraService?.cancelReport(reportId) ?: false
+                if (ok) {
+                    speakPhrase(VoiceEvent.Phrase.REPORT_REMOVED, urgent = false)
+                }
+            }
+        }
+    }
+
+    // ==================== Внутренняя логика поездки ====================
+
+    private suspend fun startTripInternal(manual: Boolean, byCarLink: Boolean) {
+        val startedNow = engineMutex.withLock {
+            if (_tripState.value.isActive) return@withLock false
+            val nowSec = nowEpochSec()
+            if (manual) {
+                _tripState.value = _tripState.value.copy(isPassengerMode = false)
+            }
+            tripStartedByCarLink = byCarLink || carLinkService.state.value.isLinked
+            tripStartedAutomatically = !manual
+            tripBatteryStartPercent = thermalMonitor.state.value.batteryPercent
+            tripStartCoord = lastKnownCoord
+            tripLastFixCoord = null
+            tripLastFixSec = nowSec
+            tripLastTrackCoord = null
+            tripLastTrackSec = 0.0
+            tripTrackFlat.clear()
+            tripPassed.clear()
+            tripJams.clear()
+            activeJamStartSec = null
+            activeJamCoord = null
+            tripOverLimit = OverLimitTally()
+            pendingArrival = null
+            alertRecall.reset()
+            passTracker.reset()
+            alertEngine.reset()
+            dismissedCameraIds.clear()
+            lastMovementEpochSec = nowSec
+
+            _tripState.value = _tripState.value.copy(
+                isActive = true,
+                startedAtSec = nowSec,
+                distanceMeters = 0.0,
+                maxSpeedKmh = 0.0,
+                passedCameras = emptyList(),
+                isMutedThisTrip = false,
+                alertRecall = AlertRecall.Tally(),
+            )
+
+            // Переводим маршрут из CHOOSING в GUIDING, если маршрут уже выбран.
+            val curRoute = _routeState.value
+            if (curRoute.activeRoute != null) {
+                _routeState.value = curRoute.copy(
+                    phase = NavigationFlow.phase(hasRoute = true, isTripActive = true),
+                )
+            }
+
+            DrivingServiceBridge.setTripActive(true)
+            pushOngoingNotificationLocked()
+            true
+        }
+
+        if (!startedNow) return
+
+        settings.setMuteUntilTripEnd(false)
+        tripStore.setParkedCar(null)
+        DrivingForegroundService.start(appContext, DrivingForegroundService.ACTION_START_TRIP)
+        if (manual) {
+            speakPhrase(VoiceEvent.Phrase.TRIP_STARTED, urgent = false)
+        }
+    }
+
+    private suspend fun stopTripInternal(end: NavigationFlow.TripEnd) {
+        val finishedRecord: TripRecord?
+        val endCoord: GeoPoint?
+        engineMutex.withLock {
+            if (!_tripState.value.isActive) return
+            val nowSec = nowEpochSec()
+            val curTrip = _tripState.value
+            val startSec = curTrip.startedAtSec ?: nowSec
+
+            closeActiveJamLocked(nowSec)
+
+            val durationSec = max(0.0, nowSec - startSec)
+            val batteryDrop = tripBatteryStartPercent?.let { startPct ->
+                (startPct - thermalMonitor.state.value.batteryPercent).takeIf { it >= 0 }
+            }
+            val speeds = ArrayList<Double>(tripTrackFlat.size / 3)
+            var idx = 2
+            while (idx < tripTrackFlat.size) {
+                speeds.add(tripTrackFlat[idx])
+                idx += 3
+            }
+
+            val finalPassed = tripPassed.toList()
+            val finalScore = DrivingScore.tripScore(
+                passes = finalPassed.map { DrivingScore.Pass(it.speedKmh, it.limitKmh) },
+                trackSpeeds = speeds,
+            )
+
+            endCoord = lastKnownCoord
+            val shouldSave = end != NavigationFlow.TripEnd.PASSENGER &&
+                (curTrip.distanceMeters >= MIN_RECORDED_TRIP_METERS || durationSec >= MIN_RECORDED_TRIP_SECONDS)
+
+            finishedRecord = if (shouldSave) {
+                TripRecord(
+                    id = nowSec,
+                    startedAtEpochSec = startSec,
+                    endedAtEpochSec = nowSec,
+                    distanceMeters = curTrip.distanceMeters,
+                    maxSpeedKmh = curTrip.maxSpeedKmh,
+                    passed = finalPassed,
+                    endLat = endCoord?.lat,
+                    endLon = endCoord?.lon,
+                    track = if (tripTrackFlat.size >= 6) tripTrackFlat.toList() else null,
+                    score = finalScore,
+                    endedManually = end == NavigationFlow.TripEnd.MANUAL,
+                    batteryDropPercent = batteryDrop,
+                    startLat = tripStartCoord?.lat,
+                    startLon = tripStartCoord?.lon,
+                    work = if (settings.current.workDriverMode) true else null,
+                    endedAtDestination = _routeState.value.hasArrived.takeIf { it },
+                    jams = tripJams.takeIf { it.isNotEmpty() }?.toList(),
+                    overLimit = tripOverLimit.takeIf { it.knownMeters > 0.0 },
+                )
+            } else {
+                null
+            }
+
+            _tripState.value = curTrip.copy(
+                isActive = false,
+                startedAtSec = null,
+                isMutedThisTrip = false,
+                lastFinishedTrip = finishedRecord ?: curTrip.lastFinishedTrip,
+                alertRecall = alertRecall.tally(),
+            )
+
+            if (!NavigationFlow.keepsRoute(end)) {
+                clearRouteLocked()
+            } else if (_routeState.value.activeRoute != null) {
+                _routeState.value = _routeState.value.copy(
+                    phase = NavigationFlow.phase(hasRoute = true, isTripActive = false),
+                )
+            }
+
+            pendingArrival = null
+            DrivingServiceBridge.setTripActive(false)
+            notificationController.clearCameraApproaching()
+            notificationController.clearDriverCheckPrompt()
+        }
+
+        settings.setMuteUntilTripEnd(false)
+        DrivingForegroundService.stop(appContext)
+
+        if (finishedRecord != null) {
+            tripStore.recordTrip(finishedRecord)
+            if (end == NavigationFlow.TripEnd.AUTO) {
+                notificationController.showTripSummary(
+                    tripId = finishedRecord.id,
+                    distanceMeters = finishedRecord.distanceMeters,
+                    rating = finishedRecord.score?.roundToInt(),
+                    fineRisk = TripHistory.fineRisk(finishedRecord.passed),
+                )
+            }
+        }
+
+        if (end != NavigationFlow.TripEnd.PASSENGER && endCoord != null && settings.current.parkedCarHintEnabled) {
+            tripStore.setParkedCar(
+                ParkedCar(
+                    lat = endCoord.lat,
+                    lon = endCoord.lon,
+                    parkedAtEpochSec = nowEpochSec(),
+                ),
+            )
+        }
+
+        if (end == NavigationFlow.TripEnd.MANUAL) {
+            speakPhrase(VoiceEvent.Phrase.TRIP_ENDED, urgent = false)
+        }
+
+        // Перенарезаем фоновые геозоны вокруг точки остановки.
+        if (endCoord != null) {
+            scope.launch(Dispatchers.IO) {
+                val cams = cameraStore.nearestCameras(endCoord, AppConfig.MAX_MONITORED_CAMERA_GEOFENCES)
+                geofenceManager.syncGeofences(endCoord, cams, AppConfig.ALERT_RADIUS_METERS)
+            }
+        }
+    }
+
+    private suspend fun handleServiceCommand(cmd: DrivingServiceBridge.Command) {
+        when (cmd) {
+            DrivingServiceBridge.Command.StartTrip -> startTripInternal(manual = true, byCarLink = false)
+            DrivingServiceBridge.Command.StopTrip -> stopTripInternal(NavigationFlow.TripEnd.MANUAL)
+            DrivingServiceBridge.Command.ReportRadar -> reportMobileCamera("radar")
+            DrivingServiceBridge.Command.UndoReport -> undoLastReport()
+            DrivingServiceBridge.Command.ToggleSound -> toggleMuteThisTrip()
+            DrivingServiceBridge.Command.ConfirmDriver -> {
+                engineMutex.withLock { _tripState.value = _tripState.value.copy(isPassengerMode = false) }
+                if (!_tripState.value.isActive) startTripInternal(manual = true, byCarLink = false)
+            }
+            DrivingServiceBridge.Command.ConfirmPassenger -> setPassengerMode(true)
+            is DrivingServiceBridge.Command.CngAnswer -> {
+                scope.launch(Dispatchers.IO) {
+                    cngService?.reportStatus(cmd.lat, cmd.lon, cmd.kind)
+                }
+            }
+            DrivingServiceBridge.Command.StaleTimeout -> {
+                if (_tripState.value.isActive) {
+                    stopTripInternal(NavigationFlow.TripEnd.AUTO)
+                }
+            }
+        }
+    }
+
+    // ==================== Главный конвейер обработки GPS-фикса ====================
+
+    private fun processFixLocked(rawFix: LocationFilter.Fix) {
+        val nowSec = nowEpochSec()
+        val outcome = locationFilter.process(rawFix, nowSec)
+        if (outcome !is LocationFilter.Outcome.Accepted) return
+
+        val fix = outcome.fix
+        val coord = fix.coordinate
+        val rawKmh = if (outcome.trustedSpeedMps >= 0.0) outcome.trustedSpeedMps * 3.6 else -1.0
+        val speedAccKmh = if (fix.speedAccuracy >= 0.0) fix.speedAccuracy * 3.6 else -1.0
+
+        standstill.update(
+            coordinate = coord,
+            rawKmh = rawKmh,
+            speedAccuracyKmh = speedAccKmh,
+            accuracy = fix.horizontalAccuracy,
+            course = outcome.trustedCourse,
+            atSec = nowSec,
+        )
+
+        val smoothedKmh = when {
+            standstill.isStopped -> {
+                speedSmoother.reset()
+                0.0
+            }
+            rawKmh >= 0.0 -> speedSmoother.update(rawKmh, speedAccKmh, nowSec)
+            else -> lastSmoothedSpeedKmh
+        }
+
+        lastFixEpochSec = nowSec
+        lastKnownCoord = coord
+        lastSmoothedSpeedKmh = smoothedKmh
+        if (rawKmh >= 0.0) {
+            lastSpeedEpochSec = nowSec
+            lastSpeedCoord = coord
+        }
+        if (smoothedKmh >= AppConfig.MOVEMENT_SEEN_SPEED_KMH) {
+            lastMovementEpochSec = nowSec
+            DrivingServiceBridge.noteMovementOrFix()
+        } else {
+            DrivingServiceBridge.noteMovementOrFix()
+        }
+
+        val effectiveCourse = when {
+            standstill.isStopped && standstill.anchorCourse >= 0.0 -> standstill.anchorCourse
+            outcome.trustedCourse >= 0.0 -> outcome.trustedCourse
+            else -> lastAcceptedCourse
+        }
+        if (outcome.trustedCourse >= 0.0) {
+            lastAcceptedCourse = outcome.trustedCourse
+        }
+
+        // Скользящая средняя скорость для ContextDetector
+        speedSamples.addLast(smoothedKmh)
+        while (speedSamples.size > AVG_SPEED_WINDOW) speedSamples.removeFirst()
+        val avgSpeedKmh = if (speedSamples.isEmpty()) 0.0 else speedSamples.average()
+
+        // Сохраняем фикс в журнал для тихого фона (не чаще чем раз в ~5 с)
+        if (!_tripState.value.isActive) {
+            motionLogStore.recordFix(fix)
+        }
+
+        // 1. Поиск лимита дороги и прижим к геометрии (RoadSnapper)
+        val limitIdx = speedLimitService.limitIndex.value
+        val roadHit = if (limitIdx != null && effectiveCourse >= 0.0) {
+            limitIdx.matchHit(coord, effectiveCourse)
+        } else {
+            null
+        }
+        val snapped = roadSnapper.update(effectiveCourse, roadHit)
+        val displayCoord = snapped?.coordinate ?: coord
+        val displayCourse = snapped?.courseDegrees ?: effectiveCourse
+
+        val roadLimit = roadHit?.limit ?: limitIdx?.limitNear(coord)
+        val assumedLimit = if (roadLimit == null) roadHit?.cls?.assumedLimitKmhOffline else null
+        val enforcedLimit = if (settings.current.speedLimitsEnabled) {
+            EnforcedLimit.applied(roadLimit ?: assumedLimit)
+        } else {
+            null
+        }
+        val isLimitAssumed = roadLimit == null && assumedLimit != null
+
+        // 2. Активный маршрут: проекция, срез линии, ETA, манёвры, перестроение
+        val routeProj = updateRouteProgressLocked(coord, displayCourse, smoothedKmh, fix.horizontalAccuracy, nowSec)
+
+        // 3. Ближайшие камеры + контекст город/трасса + 5 гейтов LocationGates
+        val rawCameras = cameraStore.nearestCameras(coord, AppConfig.TRACKED_CAMERAS_LIMIT, nowSec.toLong())
+        val filteredCameras = filterCamerasBySettings(rawCameras, settings.current.cameraFilter)
+        val nearbyDensityCount = filteredCameras.count {
+            GeoMath.fastDistance(coord.lat, coord.lon, it.lat, it.lon) <= AppConfig.MAX_DYNAMIC_RADIUS_METERS
+        }
+        val detectedContext = when (settings.current.alertMode) {
+            AlertMode.CITY -> AlertContext.CITY
+            AlertMode.HIGHWAY -> AlertContext.HIGHWAY
+            AlertMode.AUTO -> contextDetector.update(roadLimit, avgSpeedKmh, nearbyDensityCount, nowSec)
+        }
+
+        val gateSituation = LocationGates.Situation(
+            coordinate = coord,
+            course = displayCourse,
+            speedKmh = smoothedKmh,
+            horizontalAccuracy = fix.horizontalAccuracy,
+            context = detectedContext,
+        )
+
+        val candidates = filteredCameras.map { cam ->
+            val dist = GeoMath.fastDistance(coord.lat, coord.lon, cam.lat, cam.lon)
+            val routeRemaining = if (dist <= AppConfig.TRACKED_COVERAGE_METERS) {
+                routeCameraRemainingMeters(cam, routeProj)
+            } else {
+                null
+            }
+            LocationGates.Candidate(
+                camera = cam,
+                distance = dist,
+                onRoute = routeRemaining != null,
+                remainingRouteMeters = routeRemaining,
+            )
+        }
+
+        // Очищаем dismissedCameraIds, если уже уехали за пределы радиуса
+        val effectiveRadius = AlertPolicy.effectiveRadius(smoothedKmh, AppConfig.ALERT_RADIUS_METERS, detectedContext)
+        dismissedCameraIds.removeAll { id ->
+            val c = candidates.firstOrNull { it.camera.id == id }
+            c == null || c.distance > effectiveRadius + AppConfig.ALERT_EXIT_HYSTERESIS_METERS
+        }
+
+        // Собираем статистику AlertRecall для траверза
+        for (c in candidates) {
+            if (c.distance <= AppConfig.ALERT_TRAVERSE_METERS) {
+                val verdict = LocationGates.evaluate(c.camera, gateSituation, c.onRoute, c.remainingRouteMeters)
+                alertRecall.noteTraverse(c.camera.id, AlertRecall.traverseEvidence(verdict, fix.horizontalAccuracy))
+            }
+        }
+
+        val alertIdx = LocationGates.nearestOursIndex(candidates, gateSituation)
+        val heldIdx = nearestDisplayHold.update(candidates, alertIdx, gateSituation, nowSec)
+        val nearestCand = alertIdx?.let { candidates[it] }
+        val displayCand = (heldIdx ?: alertIdx)?.let { candidates[it] }
+
+        // 4. Конечный автомат приближения (AlertEngine)
+        val alertTarget = nearestCand?.takeIf { it.camera.id !in dismissedCameraIds }
+        val alertOut = alertEngine.tick(
+            nearestCamera = alertTarget?.camera,
+            distanceMeters = alertTarget?.distance ?: Double.POSITIVE_INFINITY,
+            effectiveRadius = effectiveRadius,
+            speedKmh = smoothedKmh,
+            course = displayCourse,
+            position = coord,
+            nowSec = nowSec,
+        )
+
+        alertOut.passedCameraId?.let { passedId ->
+            alertRecall.notePassed(passedId)
+            notificationController.clearCameraApproaching()
+        }
+
+        val firedLevel = alertOut.firedLevel
+        val approachingCam = alertOut.approachingCamera
+        var voicePlan = VoiceDirector.Plan.SILENT
+
+        if (approachingCam != null && firedLevel != null) {
+            alertRecall.noteAlert(approachingCam.id, alertOut.distanceMeters)
+            val tripMuted = _tripState.value.isMutedThisTrip || _tripState.value.isPassengerMode
+            if (!tripMuted) {
+                val over = enforcedLimit?.let { smoothedKmh - it.toDouble() }
+                val isNight = !Sun.isDaytime(coord, nowSec)
+                voicePlan = VoiceDirector.decide(
+                    VoiceDirector.Situation(
+                        mode = mapVoiceMode(settings.current.voiceMode),
+                        context = detectedContext,
+                        isSudden = approachingCam.kind.isSudden,
+                        isFamiliar = false,
+                        overKmh = over,
+                        limitKmh = enforcedLimit,
+                        isCrawling = smoothedKmh < AppConfig.VOICE_MIN_SPEED_KMH && !approachingCam.kind.isSudden,
+                        isFirst = alertOut.isFirstAlertForCamera,
+                        isNight = isNight && !settings.current.nightVoiceEnabled,
+                    ),
+                )
+
+                alertPlayer.vibrate(firedLevel)
+                if (voicePlan.beeps || firedLevel >= 2 || voicePlan.voice == VoiceDirector.Voice.NONE) {
+                    alertPlayer.beep(firedLevel)
+                }
+                if (alertOut.isFirstAlertForCamera && voicePlan.voice != VoiceDirector.Voice.NONE) {
+                    val relBearing = relativeBearing(coord, approachingCam.coordinate, displayCourse)
+                    speakCameraAlert(
+                        camera = approachingCam,
+                        distanceMeters = alertOut.distanceMeters,
+                        relativeBearing = relBearing,
+                        onRoute = alertTarget?.onRoute == true,
+                        speedKmh = smoothedKmh,
+                        limitKmh = enforcedLimit,
+                        plan = voicePlan,
+                    )
+                }
+                notificationController.showCameraApproaching(
+                    camera = approachingCam,
+                    distanceMeters = AlertPolicy.spokenDistanceMeters(alertOut.distanceMeters),
+                    limitKmh = enforcedLimit,
+                    quietMode = false,
+                    lockScreenPrivate = settings.current.lockScreenPrivate,
+                )
+            }
+        }
+
+        // 5. Устойчивое превышение скорости (OverspeedRun)
+        val tolKmh = settings.current.overspeedToleranceKmh.toDouble()
+        val isOverspeeding = enforcedLimit != null && smoothedKmh > enforcedLimit + tolKmh
+        overspeedRun.note(smoothedKmh, isOverspeeding, nowSec)
+        val sustainSec = if (approachingCam != null) {
+            AppConfig.OVERSPEED_SUSTAIN_NEAR_CAMERA_SECONDS
+        } else {
+            AppConfig.OVERSPEED_SUSTAIN_SECONDS
+        }
+        if (isOverspeeding &&
+            enforcedLimit != null &&
+            overspeedRun.isSustained(enforcedLimit + tolKmh, sustainSec, nowSec) &&
+            shouldSpeakStandaloneOverspeed(approachingCam != null, voicePlan, nowSec)
+        ) {
+            lastOverspeedSpeechSec = nowSec
+            speakPhrase(VoiceEvent.Phrase.OVERSPEED, urgent = true)
+        }
+
+        // 6. Смена лимита впереди (LimitAhead) и пробка впереди (JamAhead)
+        val (badgeMeters, badgeLimit) = checkLimitAheadLocked(
+            coord = coord,
+            course = displayCourse,
+            currentLimit = enforcedLimit,
+            speedKmh = smoothedKmh,
+            tolKmh = tolKmh,
+            routeAlong = routeProj?.along,
+            nowSec = nowSec,
+        )
+        val jam = checkJamAheadLocked(coord, displayCourse, nowSec)
+
+        // 7. Проезд камер (PassTracker) и накопление поездки
+        if (_tripState.value.isActive) {
+            updateTripAccumulatorsLocked(
+                coord = coord,
+                speedKmh = smoothedKmh,
+                course = displayCourse,
+                candidates = candidates,
+                enforcedLimit = enforcedLimit,
+                roadLimit = roadLimit,
+                limitAssumed = isLimitAssumed,
+                nowSec = nowSec,
+            )
+        }
+
+        // 8. Относительный пеленг для стрелки на HUD
+        val dispCam = displayCand?.camera
+        val dispDist = displayCand?.distance ?: Double.POSITIVE_INFINITY
+        val rawRelBearing = if (dispCam != null && displayCourse >= 0.0) {
+            relativeBearing(coord, dispCam.coordinate, displayCourse)
+        } else {
+            0.0
+        }
+        val smoothRelBearing = if (dispCam != null) angleSmoother.update(rawRelBearing) else 0.0
+        val direction = CameraDirection.classify(smoothRelBearing)
+
+        // 9. Публикуем гранулярные StateFlow
+        _telemetry.value = LiveTelemetry(
+            coordinate = coord,
+            snappedCoordinate = displayCoord,
+            course = displayCourse,
+            speedKmh = smoothedKmh,
+            rawSpeedKmh = max(0.0, rawKmh),
+            isStopped = standstill.isStopped,
+            accuracyMeters = fix.horizontalAccuracy,
+            isGpsStale = false,
+            currentLimitKmh = enforcedLimit,
+            limitAssumed = isLimitAssumed,
+            isOverspeeding = isOverspeeding,
+            alertContext = detectedContext,
+        )
+
+        _alertState.value = LiveAlertState(
+            nearestCamera = nearestCand?.camera,
+            displayCamera = dispCam,
+            distanceMeters = dispDist,
+            level = alertOut.level,
+            relativeBearing = smoothRelBearing,
+            direction = direction,
+            isApproaching = approachingCam != null,
+            limitAheadBadgeMeters = badgeMeters,
+            limitAheadValue = badgeLimit,
+            jamAhead = jam,
+            effectiveRadiusMeters = effectiveRadius,
+        )
+
+        // 10. Адаптивный GPS-тир и обновление живого уведомления
+        updateAdaptiveGpsTierLocked(dispDist, smoothedKmh, nowSec)
+        if (_tripState.value.isActive) {
+            pushOngoingNotificationLocked()
+        } else {
+            maybeSyncGeofencesInBackgroundLocked(coord, filteredCameras)
+        }
+    }
+
+    private fun housekeepingTickLocked() {
+        val nowSec = nowEpochSec()
+        if (lastFixEpochSec <= 0.0) return
+
+        val sinceFix = max(0.0, nowSec - lastFixEpochSec)
+        val stale = sinceFix >= AppConfig.GPS_STALE_SECONDS
+
+        val movedSinceSpeed = if (lastKnownCoord != null && lastSpeedCoord != null) {
+            GeoMath.fastDistance(lastKnownCoord!!, lastSpeedCoord!!)
+        } else {
+            0.0
+        }
+        val curTel = _telemetry.value
+        val cappedKmh = SpeedBound.capped(
+            kmh = curTel.speedKmh,
+            distanceFilter = currentGpsRequest.distanceFilterMeters,
+            secondsSinceFix = sinceFix,
+            secondsSinceSpeed = if (lastSpeedEpochSec > 0.0) max(0.0, nowSec - lastSpeedEpochSec) else null,
+            movedSinceSpeed = movedSinceSpeed,
+            accuracy = if (curTel.accuracyMeters.isFinite()) curTel.accuracyMeters else 0.0,
+            motionStationary = curTel.isStopped,
+        )
+
+        if (stale != curTel.isGpsStale || cappedKmh != curTel.speedKmh) {
+            lastSmoothedSpeedKmh = cappedKmh
+            _telemetry.value = curTel.copy(
+                speedKmh = cappedKmh,
+                isStopped = curTel.isStopped || cappedKmh < 1.0,
+                isGpsStale = stale,
+            )
+            if (_tripState.value.isActive) {
+                pushOngoingNotificationLocked()
+            }
+        }
+
+        // Обновляем ETA-часы, если есть активный маршрут
+        val curRoute = _routeState.value
+        if (curRoute.activeRoute != null && !curRoute.hasArrived) {
+            val nextArrival = ArrivalClock.next(
+                shownSec = curRoute.arrivalEpochSec,
+                rawSec = ArrivalClock.raw(nowSec, curRoute.remainingSeconds),
+                sameRoute = true,
+            )
+            if (nextArrival != curRoute.arrivalEpochSec) {
+                _routeState.value = curRoute.copy(arrivalEpochSec = nextArrival)
+            }
+        }
+
+        // Автозавершение поездки после прибытия (ArrivalFinish)
+        val arrival = pendingArrival
+        if (arrival != null && _tripState.value.isActive) {
+            val decision = ArrivalFinish.decide(
+                ArrivalFinish.Situation(
+                    arrival = arrival,
+                    nowSec = nowSec,
+                    isTripActive = _tripState.value.isActive,
+                    startsByItself = tripStartedAutomatically || tripStartedByCarLink,
+                    hasNewRoute = curRoute.activeRoute != null && !curRoute.hasArrived,
+                    speedKmh = _telemetry.value.speedKmh,
+                    lastMovementAtSec = lastMovementEpochSec,
+                    here = lastKnownCoord,
+                ),
+            )
+            when (decision) {
+                is ArrivalFinish.Decision.Finish -> {
+                    pendingArrival = null
+                    scope.launch(Dispatchers.Default) { stopTripInternal(NavigationFlow.TripEnd.AUTO) }
+                }
+                ArrivalFinish.Decision.Drop -> pendingArrival = null
+                is ArrivalFinish.Decision.Wait -> Unit
+            }
+        }
+    }
+
+    // ==================== Маршрут, манёвры и перестроение ====================
+
+    private fun applyRouteOptionsLocked(
+        options: List<RouteOption>,
+        selectedIndex: Int,
+        to: GeoPoint,
+        label: String?,
+    ) {
+        val chosen = options.getOrNull(selectedIndex) ?: return
+        activeRouteLine = RouteCut.Line(chosen.points)
+        routeHintSegment = 0
+        rerouteGate.reset()
+        announcedManeuverKeys.clear()
+        pendingArrival = null
+
+        val nowSec = nowEpochSec()
+        val lineLen = activeRouteLine?.length ?: chosen.distanceMeters
+        val window = RouteCut.window(current = null, cut = 0.0, routeLength = lineLen)
+        val arrival = ArrivalClock.next(
+            shownSec = null,
+            rawSec = ArrivalClock.raw(nowSec, chosen.durationSeconds),
+            sameRoute = false,
+        )
+        val firstStep = chosen.steps.firstOrNull { it.distanceAlongMeters > 10.0 } ?: chosen.steps.firstOrNull()
+
+        _routeState.value = LiveRouteState(
+            phase = NavigationFlow.phase(hasRoute = true, isTripActive = _tripState.value.isActive),
+            destination = to,
+            destinationLabel = label,
+            alternatives = options,
+            selectedIndex = selectedIndex,
+            activeRoute = chosen,
+            remainingMeters = chosen.distanceMeters,
+            remainingSeconds = chosen.durationSeconds,
+            arrivalEpochSec = arrival,
+            nextManeuver = firstStep,
+            distanceToManeuverMeters = firstStep?.distanceAlongMeters ?: chosen.distanceMeters,
+            laneHint = firstStep?.lanes.orEmpty(),
+            routeCutWindow = window,
+            routeAlongMeters = 0.0,
+            isRerouting = false,
+            isBuildingRoute = false,
+            isOfflineRoute = chosen.isOffline,
+            hasArrived = false,
+            routeError = null,
+        )
+    }
+
+    private fun clearRouteLocked() {
+        activeRouteLine = null
+        activeRouteStop = null
+        routeHintSegment = 0
+        rerouteGate.reset()
+        announcedManeuverKeys.clear()
+        _routeState.value = LiveRouteState(phase = NavigationFlow.Phase.FREE)
+    }
+
+    private fun updateRouteProgressLocked(
+        coord: GeoPoint,
+        course: Double,
+        speedKmh: Double,
+        accuracy: Double,
+        nowSec: Double,
+    ): RouteProjection.Result? {
+        val route = _routeState.value.activeRoute ?: return null
+        val line = activeRouteLine ?: return null
+        if (_routeState.value.hasArrived) return null
+
+        var proj = RouteProjection.project(
+            point = coord,
+            coords = line.coordinates,
+            mercator = line.points,
+            cumulative = line.cumulative,
+            hintSegment = routeHintSegment,
+            allowFullScan = false,
+            course = course,
+        )
+        if (proj.deviationMeters > AppConfig.REROUTE_DEVIATION_METERS) {
+            proj = RouteProjection.project(
+                point = coord,
+                coords = line.coordinates,
+                mercator = line.points,
+                cumulative = line.cumulative,
+                hintSegment = 0,
+                allowFullScan = true,
+                course = course,
+            )
+        }
+        routeHintSegment = proj.segmentIndex
+
+        val remainingMeters = max(0.0, line.length - proj.along)
+        val fractionLeft = if (line.length > 0.0) (remainingMeters / line.length).coerceIn(0.0, 1.0) else 0.0
+        val remainingSeconds = route.durationSeconds * fractionLeft
+        val nextArrival = ArrivalClock.next(
+            shownSec = _routeState.value.arrivalEpochSec,
+            rawSec = ArrivalClock.raw(nowSec, remainingSeconds),
+            sameRoute = true,
+        )
+        val nextWindow = RouteCut.window(
+            current = _routeState.value.routeCutWindow,
+            cut = proj.along,
+            routeLength = line.length,
+        )
+
+        // Ближайший манёвр и подсказка полос (OSRM + подписанный LaneOverlay)
+        val nextStep = route.steps.firstOrNull { it.distanceAlongMeters > proj.along + MANEUVER_PASS_MARGIN_METERS }
+        val distToManeuver = nextStep?.let { max(0.0, it.distanceAlongMeters - proj.along) } ?: remainingMeters
+        val laneHints = resolveLaneHints(nextStep, course)
+
+        // Проверка прибытия
+        val dest = _routeState.value.destination
+        val distToDest = dest?.let { GeoMath.fastDistance(coord, it) } ?: remainingMeters
+        val arrived = remainingMeters <= ARRIVAL_REMAINING_METERS || distToDest <= ARRIVAL_DIRECT_METERS
+
+        if (arrived) {
+            pendingArrival = ArrivalFinish.Arrival(
+                atSec = nowSec,
+                destination = dest,
+                point = coord,
+            )
+            _routeState.value = _routeState.value.copy(
+                remainingMeters = 0.0,
+                remainingSeconds = 0.0,
+                routeAlongMeters = line.length,
+                routeCutWindow = nextWindow,
+                hasArrived = true,
+                nextManeuver = null,
+                laneHint = emptyList(),
+            )
+            if (settings.current.routeVoiceEnabled && !_tripState.value.isMutedThisTrip) {
+                speakPhrase(VoiceEvent.Phrase.ARRIVED, urgent = false)
+            }
+            return proj
+        }
+
+        // Голосовые подсказки манёвров (850 м / 280 м / 45 м)
+        if (_routeState.value.phase == NavigationFlow.Phase.GUIDING &&
+            nextStep != null &&
+            settings.current.routeVoiceEnabled &&
+            !_tripState.value.isMutedThisTrip &&
+            !_tripState.value.isPassengerMode
+        ) {
+            maybeAnnounceManeuverLocked(nextStep, distToManeuver)
+        }
+
+        // Проверка ухода с маршрута (RerouteGate + SPRT)
+        if (_routeState.value.phase == NavigationFlow.Phase.GUIDING && !_routeState.value.isRerouting) {
+            val devLimit = if (route.isOffline) AppConfig.OFFLINE_ROUTE_REROUTE_METERS else AppConfig.REROUTE_DEVIATION_METERS
+            val drift = if (route.isOffline) null else RerouteGate.driftLimit(accuracy)
+            val heading = RerouteGate.Heading(
+                along = proj.along,
+                against = RerouteGate.isAgainst(course, speedKmh, proj.segmentBearing),
+            )
+            val motion = OffRouteSprt.Motion(
+                accuracy = accuracy,
+                speedKmh = speedKmh,
+                courseError = RerouteGate.courseError(course, proj.segmentBearing),
+            )
+            if (rerouteGate.note(proj.deviationMeters, nowSec, limit = devLimit, drift = drift, heading = heading, motion = motion)) {
+                triggerRerouteLocked(coord, course)
+            }
+        }
+
+        _routeState.value = _routeState.value.copy(
+            remainingMeters = remainingMeters,
+            remainingSeconds = remainingSeconds,
+            arrivalEpochSec = nextArrival,
+            nextManeuver = nextStep,
+            distanceToManeuverMeters = distToManeuver,
+            laneHint = laneHints,
+            routeCutWindow = nextWindow,
+            routeAlongMeters = proj.along,
+        )
+        return proj
+    }
+
+    private fun triggerRerouteLocked(from: GeoPoint, course: Double) {
+        val dest = _routeState.value.destination ?: return
+        val label = _routeState.value.destinationLabel
+        val stop = activeRouteStop
+        _routeState.value = _routeState.value.copy(isRerouting = true)
+        routeBuildJob?.cancel()
+        routeBuildJob = scope.launch(Dispatchers.Default) {
+            val res = routeClient.buildRoutes(
+                from = from,
+                to = dest,
+                stop = stop,
+                headingDeg = course.takeIf { it >= 0.0 },
+                alternatives = false,
+            )
+            engineMutex.withLock {
+                when (res) {
+                    is RouteFetchResult.Success -> {
+                        rerouteGate.noteSuccess()
+                        applyRouteOptionsLocked(res.options, selectedIndex = 0, to = dest, label = label)
+                        if (settings.current.routeVoiceEnabled && !_tripState.value.isMutedThisTrip) {
+                            speakPhrase(VoiceEvent.Phrase.REROUTED, urgent = false)
+                        }
+                    }
+                    else -> {
+                        rerouteGate.noteFailure()
+                        _routeState.value = _routeState.value.copy(isRerouting = false)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun resolveLaneHints(step: RouteStep?, course: Double): List<LaneHint> {
+        if (step == null) return emptyList()
+        if (step.lanes.isNotEmpty()) return step.lanes
+        val overlay = laneOverlayService?.overlay?.value ?: return emptyList()
+        val approachBearing = if (step.bearingBefore >= 0.0) step.bearingBefore else course
+        return overlay.lanesAt(step.location, approachBearing, step.maneuverKind).orEmpty()
+    }
+
+    private fun maybeAnnounceManeuverLocked(step: RouteStep, distanceMeters: Double) {
+        val action = mapManeuverAction(step) ?: return
+        val threshold = when {
+            distanceMeters <= AppConfig.MANEUVER_NOW_CALL_METERS -> "now"
+            distanceMeters <= AppConfig.MANEUVER_NEAR_CALL_METERS -> "near"
+            distanceMeters <= AppConfig.MANEUVER_FAR_CALL_METERS -> "far"
+            else -> return
+        }
+        val key = "${step.distanceAlongMeters.roundToInt()}_$threshold"
+        if (!announcedManeuverKeys.add(key)) return
+
+        val spokenMeters = if (threshold == "now") null else AlertPolicy.spokenDistanceMeters(distanceMeters)
+        val event = VoiceEvent.Maneuver(VoiceEvent.ManeuverCall(action = action, meters = spokenMeters))
+        val lang = activeVoiceLanguage()
+        val fallback = VoicePhraseFormatter.maneuverText(step.maneuverKind, step.roundaboutExit, spokenMeters, lang)
+        alertPlayer.speak(
+            event = event,
+            fallbackText = fallback,
+            language = lang,
+            urgent = false,
+            voicePackId = activeVoicePackId(lang),
+        )
+    }
+
+    // ==================== Поездные аккумуляторы, LimitAhead, JamAhead ====================
+
+    private fun updateTripAccumulatorsLocked(
+        coord: GeoPoint,
+        speedKmh: Double,
+        course: Double,
+        candidates: List<LocationGates.Candidate>,
+        enforcedLimit: Int?,
+        roadLimit: Int?,
+        limitAssumed: Boolean,
+        nowSec: Double,
+    ) {
+        var addedMeters = 0.0
+        val prevCoord = tripLastFixCoord
+        if (prevCoord != null) {
+            val step = GeoMath.fastDistance(prevCoord, coord)
+            val dt = max(0.1, nowSec - tripLastFixSec)
+            val impliedSpeedMps = step / dt
+            if (step <= AppConfig.TRIP_MAX_STEP_METERS && impliedSpeedMps <= AppConfig.TRIP_GAP_MAX_SPEED_MPS) {
+                addedMeters = step
+            }
+        }
+        tripLastFixCoord = coord
+        tripLastFixSec = nowSec
+        if (tripStartCoord == null) tripStartCoord = coord
+
+        // Учёт доли пути с превышением лимита
+        if (addedMeters > 0.0 && enforcedLimit != null && !limitAssumed) {
+            val over = speedKmh > enforcedLimit + FineSchedule.TOLERANCE_KMH
+            tripOverLimit = tripOverLimit + OverLimitTally(
+                knownMeters = addedMeters,
+                overMeters = if (over) addedMeters else 0.0,
+            )
+        }
+
+        // Запись прореженного трека ([lat, lon, speedKmh])
+        val trackDist = tripLastTrackCoord?.let { GeoMath.fastDistance(it, coord) } ?: Double.POSITIVE_INFINITY
+        if (trackDist >= TRACK_POINT_MIN_METERS || (nowSec - tripLastTrackSec) >= TRACK_POINT_MIN_SECONDS) {
+            tripTrackFlat.add(coord.lat)
+            tripTrackFlat.add(coord.lon)
+            tripTrackFlat.add(speedKmh)
+            tripLastTrackCoord = coord
+            tripLastTrackSec = nowSec
+        }
+
+        // Учёт пробок в поездке
+        if (speedKmh < TRIP_JAM_SPEED_KMH && !standstill.isStopped) {
+            if (activeJamStartSec == null) {
+                activeJamStartSec = nowSec
+                activeJamCoord = coord
+            }
+        } else if (speedKmh >= TRIP_JAM_EXIT_SPEED_KMH) {
+            closeActiveJamLocked(nowSec)
+        }
+
+        // PassTracker: фиксируем проезд speed-камер в зоне 80 м и скорость на отходе 60..200 м
+        val speedCameras = candidates
+            .filter { it.camera.kind.recordsPasses && it.distance <= AppConfig.PASS_RELEASE_HYSTERESIS_METERS * 2.0 }
+            .map { it.camera to it.distance }
+
+        val passResult = passTracker.update(
+            position = coord,
+            speedKmh = speedKmh,
+            course = course,
+            candidates = speedCameras,
+            currentLimitKmh = enforcedLimit,
+            currentRoadLimitKmh = roadLimit,
+            currentLimitAssumed = limitAssumed,
+            wasAlerted = { alertRecall.wasAlerted(it) },
+            nowSec = nowSec,
+            idFactory = { UUID.randomUUID().toString() },
+        )
+
+        if (passResult.recorded.isNotEmpty()) {
+            tripPassed.addAll(passResult.recorded)
+            for (p in passResult.recorded) {
+                alertRecall.notePassed(p.cameraId)
+            }
+        }
+        if (passResult.afterUpdates.isNotEmpty()) {
+            for ((passId, afterKmh) in passResult.afterUpdates) {
+                val idx = tripPassed.indexOfFirst { it.id == passId }
+                if (idx >= 0) {
+                    tripPassed[idx] = tripPassed[idx].copy(speedAfterKmh = afterKmh)
+                } else {
+                    scope.launch(Dispatchers.IO) {
+                        tripStore.updateAfterSpeed(passId, afterKmh)
+                    }
+                }
+            }
+        }
+
+        val curTrip = _tripState.value
+        _tripState.value = curTrip.copy(
+            distanceMeters = curTrip.distanceMeters + addedMeters,
+            maxSpeedKmh = max(curTrip.maxSpeedKmh, speedKmh),
+            passedCameras = tripPassed.toList(),
+            alertRecall = alertRecall.tally(),
+        )
+    }
+
+    private fun closeActiveJamLocked(nowSec: Double) {
+        val start = activeJamStartSec ?: return
+        val dur = nowSec - start
+        if (dur >= AppConfig.JAM_MIN_DELAY_SECONDS) {
+            tripJams.add(TripJam(startSec = start, seconds = dur, lat = activeJamCoord?.lat, lon = activeJamCoord?.lon))
+        }
+        activeJamStartSec = null
+        activeJamCoord = null
+    }
+
+    private fun checkLimitAheadLocked(
+        coord: GeoPoint,
+        course: Double,
+        currentLimit: Int?,
+        speedKmh: Double,
+        tolKmh: Double,
+        routeAlong: Double?,
+        nowSec: Double,
+    ): Pair<Int?, Int?> {
+        if ((nowSec - lastLimitCheckSec) < AppConfig.LIMIT_AHEAD_CHECK_SECONDS) {
+            return _alertState.value.limitAheadBadgeMeters to _alertState.value.limitAheadValue
+        }
+        lastLimitCheckSec = nowSec
+
+        val index = speedLimitService.limitIndex.value
+        if (index == null || currentLimit == null || course < 0.0 || speedKmh < AppConfig.LIMIT_AHEAD_MIN_SPEED_KMH) {
+            limitBadge.meters(null, Double.POSITIVE_INFINITY)
+            return null to null
+        }
+
+        val probes = ArrayList<LimitAhead.Probe>(8)
+        var d = AppConfig.LIMIT_AHEAD_STEP_METERS
+        while (d <= AppConfig.LIMIT_AHEAD_MAX_METERS) {
+            val (probePt, probeBrg) = if (activeRouteLine != null && routeAlong != null) {
+                activeRouteLine!!.pose(routeAlong + d)
+            } else {
+                GeoMath.destination(coord, course, d) to course
+            }
+            val lim = EnforcedLimit.applied(index.match(probePt, probeBrg))
+            probes.add(LimitAhead.Probe(along = d, limit = lim, coordinate = probePt))
+            d += AppConfig.LIMIT_AHEAD_STEP_METERS
+        }
+
+        val visual = LimitAhead.visual(currentLimit, probes)
+        val badgeDist = limitBadge.meters(visual, visual?.distance ?: Double.POSITIVE_INFINITY)
+
+        val voiceNotice = LimitAhead.notice(currentLimit, speedKmh, tolKmh, probes)
+        if (voiceNotice != null &&
+            !_tripState.value.isMutedThisTrip &&
+            !_tripState.value.isPassengerMode &&
+            limitAnnouncer.shouldAnnounce(voiceNotice, nowSec)
+        ) {
+            val spokenMeters = AlertPolicy.spokenDistanceMeters(voiceNotice.distance)
+            val lang = activeVoiceLanguage()
+            val text = if (lang == VoiceLanguage.UZ) {
+                "$spokenMeters metrdan keyin tezlik cheklovi ${voiceNotice.limit}"
+            } else {
+                "Ограничение ${voiceNotice.limit} через $spokenMeters метров"
+            }
+            alertPlayer.speak(
+                event = VoiceEvent.LimitAhead(voiceNotice.limit, spokenMeters),
+                fallbackText = text,
+                language = lang,
+                urgent = false,
+                voicePackId = activeVoicePackId(lang),
+            )
+        }
+        return badgeDist to (if (badgeDist != null) visual?.limit else null)
+    }
+
+    private fun checkJamAheadLocked(
+        coord: GeoPoint,
+        course: Double,
+        nowSec: Double,
+    ): JamAhead.Jam? {
+        if ((nowSec - lastJamCheckSec) < AppConfig.JAM_CHECK_INTERVAL_SECONDS) {
+            return _alertState.value.jamAhead
+        }
+        lastJamCheckSec = nowSec
+
+        val snap = trafficService.snapshot.value ?: return null
+        if (course < 0.0 || (nowSec - snap.generatedEpochSec) > AppConfig.TRAFFIC_STALE_SECONDS) return null
+
+        val jam = JamAhead.detect(snap, coord, course) ?: return null
+        if (!_tripState.value.isMutedThisTrip &&
+            !_tripState.value.isPassengerMode &&
+            jamAnnouncer.shouldAnnounce(jam, nowSec)
+        ) {
+            val meters = AlertPolicy.spokenDistanceMeters(jam.startsIn)
+            val delaySec = jam.delay.roundToInt()
+            val lang = activeVoiceLanguage()
+            val mins = max(1, (delaySec / 60))
+            val text = if (lang == VoiceLanguage.UZ) {
+                "Oldinda tirbandlik, taxminan $meters metr, plyus $mins daqiqa"
+            } else {
+                "Впереди пробка, около $meters метров, плюс $mins минут"
+            }
+            alertPlayer.speak(
+                event = VoiceEvent.Jam(meters, delaySec),
+                fallbackText = text,
+                language = lang,
+                urgent = false,
+                voicePackId = activeVoicePackId(lang),
+            )
+        }
+        return jam
+    }
+
+    // ==================== GPS-тиры, геозоны, голос, уведомления ====================
+
+    private fun updateAdaptiveGpsTierLocked(nearestDistMeters: Double, speedKmh: Double, nowSec: Double) {
+        val idleSeconds = if (lastMovementEpochSec > 0.0) max(0.0, nowSec - lastMovementEpochSec) else 0.0
+        val lowPower = thermalMonitor.state.value.isSavingBattery
+        val nextReq = if (_tripState.value.isActive) {
+            val tier = GpsTiers.tier(
+                GpsTiers.Situation(
+                    nearestTargetMeters = nearestDistMeters,
+                    speedKmh = speedKmh,
+                    idleSeconds = idleSeconds,
+                ),
+                lowPower = lowPower,
+            )
+            GpsTiers.request(tier = tier, watched = true)
+        } else {
+            val fgIdle = GpsTiers.foregroundIdle(
+                idleSeconds = idleSeconds,
+                hasPosition = lastKnownCoord != null,
+                nearestCameraMeters = nearestDistMeters,
+            )
+            GpsTiers.foreground(lowPower = lowPower, idle = fgIdle)
+        }
+
+        if (nextReq != currentGpsRequest) {
+            currentGpsRequest = nextReq
+            locationProvider.updateRequest(nextReq)
+        }
+    }
+
+    private fun maybeSyncGeofencesInBackgroundLocked(coord: GeoPoint, cameras: List<Camera>) {
+        val prev = lastGeofenceSyncCoord
+        if (prev != null && GeoMath.fastDistance(prev, coord) < AppConfig.RETILE_MIN_DISTANCE_METERS) return
+        lastGeofenceSyncCoord = coord
+        val snapshot = cameras.take(AppConfig.MAX_MONITORED_CAMERA_GEOFENCES)
+        scope.launch(Dispatchers.IO) {
+            geofenceManager.syncGeofences(coord, snapshot, AppConfig.ALERT_RADIUS_METERS)
+        }
+    }
+
+    private fun pushOngoingNotificationLocked() {
+        val tel = _telemetry.value
+        val alert = _alertState.value
+        val trip = _tripState.value
+        val route = _routeState.value
+        val etaStr = route.arrivalEpochSec?.takeIf { route.activeRoute != null && !route.hasArrived }?.let { epoch ->
+            Instant.ofEpochSecond(epoch.toLong()).atZone(ZoneId.systemDefault()).format(etaFormatter)
+        }
+        DrivingServiceBridge.updateNotificationState(
+            OngoingTripNotificationState(
+                speedKmh = tel.speedKmh.roundToInt(),
+                limitKmh = tel.currentLimitKmh,
+                nearestCameraTitle = alert.displayCamera?.type,
+                nearestCameraDistanceMeters = alert.distanceMeters.takeIf { it.isFinite() && it <= 2000.0 }?.roundToInt(),
+                etaText = etaStr,
+                isMuted = trip.isMutedThisTrip,
+                canUndoReport = trip.canUndoLastReport,
+                isLockScreenPrivate = settings.current.lockScreenPrivate,
+            ),
+        )
+    }
+
+    private fun routeCameraRemainingMeters(cam: Camera, proj: RouteProjection.Result?): Double? {
+        val line = activeRouteLine ?: return null
+        val cur = proj ?: return null
+        val camProj = RouteProjection.project(
+            point = cam.coordinate,
+            coords = line.coordinates,
+            mercator = line.points,
+            cumulative = line.cumulative,
+            hintSegment = cur.segmentIndex,
+            allowFullScan = true,
+        )
+        if (camProj.deviationMeters > AppConfig.CORRIDOR_CITY_METERS) return null
+        return camProj.along - cur.along
+    }
+
+    private fun shouldSpeakStandaloneOverspeed(
+        cameraAhead: Boolean,
+        cameraPlan: VoiceDirector.Plan,
+        nowSec: Double,
+    ): Boolean {
+        if (_tripState.value.isMutedThisTrip || _tripState.value.isPassengerMode) return false
+        if ((nowSec - lastOverspeedSpeechSec) < OVERSPEED_SPEECH_COOLDOWN_SEC) return false
+        return when (settings.current.overspeedVoice) {
+            OverspeedVoice.OFF -> false
+            OverspeedVoice.NEAR_CAMERAS -> cameraAhead && VoiceDirector.announcesOverspeedAlone(cameraAhead, cameraPlan)
+            OverspeedVoice.ALWAYS -> VoiceDirector.announcesOverspeedAlone(cameraAhead, cameraPlan)
+        }
+    }
+
+    private fun speakCameraAlert(
+        camera: Camera,
+        distanceMeters: Double,
+        relativeBearing: Double,
+        onRoute: Boolean,
+        speedKmh: Double,
+        limitKmh: Int?,
+        plan: VoiceDirector.Plan,
+    ) {
+        val kind = VoiceEvent.Kind.fromCameraType(camera.kind) ?: VoiceEvent.Kind.STATIONARY_CAMERA
+        val spokenDist = AlertPolicy.spokenDistanceMeters(distanceMeters)
+        val side = when (CameraDirection.classify(relativeBearing)) {
+            CameraDirection.LEFT, CameraDirection.BEHIND_LEFT -> VoiceEvent.Side.AHEAD_LEFT
+            CameraDirection.RIGHT, CameraDirection.BEHIND_RIGHT -> VoiceEvent.Side.AHEAD_RIGHT
+            CameraDirection.AHEAD -> VoiceEvent.Side.AHEAD
+        }
+        val form = when {
+            plan.isBrief -> VoiceEvent.CameraForm.Brief
+            onRoute -> VoiceEvent.CameraForm.OnRoute
+            else -> VoiceEvent.CameraForm.Full(side)
+        }
+        val tail = when {
+            plan.voice == VoiceDirector.Voice.URGENT && limitKmh != null && speedKmh > limitKmh + FineSchedule.TOLERANCE_KMH ->
+                VoiceEvent.CameraTail.SpeedAndLimit(speedKmh.roundToInt(), limitKmh)
+            plan.speaksLimit && limitKmh != null ->
+                VoiceEvent.CameraTail.Limit(limitKmh)
+            else -> VoiceEvent.CameraTail.None
+        }
+        val call = VoiceEvent.CameraCall(
+            kind = kind,
+            form = form,
+            meters = spokenDist,
+            fromDrivers = camera.mobileConfirmed != null,
+            tail = tail,
+        )
+        val lang = activeVoiceLanguage()
+        val fallback = VoicePhraseFormatter.cameraText(call, lang)
+        alertPlayer.speak(
+            event = VoiceEvent.Camera(call),
+            fallbackText = fallback,
+            language = lang,
+            urgent = plan.voice == VoiceDirector.Voice.URGENT,
+            voicePackId = activeVoicePackId(lang),
+        )
+    }
+
+    private fun speakPhrase(phrase: VoiceEvent.Phrase, urgent: Boolean) {
+        val lang = activeVoiceLanguage()
+        alertPlayer.speak(
+            event = VoiceEvent.PhraseEvent(phrase),
+            fallbackText = VoicePhraseFormatter.phraseText(phrase, lang),
+            language = lang,
+            urgent = urgent,
+            voicePackId = activeVoicePackId(lang),
+        )
+    }
+
+    private fun activeVoiceLanguage(): VoiceLanguage = when (settings.current.language) {
+        AppLanguage.RU -> VoiceLanguage.RU
+        AppLanguage.UZ -> VoiceLanguage.UZ
+        AppLanguage.SYSTEM -> if (Locale.getDefault().language.startsWith("uz", ignoreCase = true)) {
+            VoiceLanguage.UZ
+        } else {
+            VoiceLanguage.RU
+        }
+    }
+
+    private fun activeVoicePackId(language: VoiceLanguage): String =
+        VoicePackManager.defaultPackId(language, settings.current.voiceGender)
+
+    private fun mapVoiceMode(mode: VoiceMode): AlertPolicy.VoiceMode = when (mode) {
+        VoiceMode.OFF -> AlertPolicy.VoiceMode.OFF
+        VoiceMode.SMART -> AlertPolicy.VoiceMode.SMART
+        VoiceMode.ALWAYS -> AlertPolicy.VoiceMode.ALWAYS
+    }
+
+    private fun mapManeuverAction(step: RouteStep): VoiceEvent.Action? = when (step.maneuverKind) {
+        ManeuverKind.LEFT -> VoiceEvent.Action.TurnLeft
+        ManeuverKind.RIGHT -> VoiceEvent.Action.TurnRight
+        ManeuverKind.SLIGHT_LEFT -> VoiceEvent.Action.SlightLeft
+        ManeuverKind.SLIGHT_RIGHT -> VoiceEvent.Action.SlightRight
+        ManeuverKind.SHARP_LEFT -> VoiceEvent.Action.SharpLeft
+        ManeuverKind.SHARP_RIGHT -> VoiceEvent.Action.SharpRight
+        ManeuverKind.UTURN -> VoiceEvent.Action.Uturn
+        ManeuverKind.ARRIVE -> VoiceEvent.Action.Arrived
+        ManeuverKind.ROUNDABOUT -> VoiceEvent.Action.Roundabout((step.roundaboutExit ?: 1).coerceIn(1, 6))
+        ManeuverKind.STRAIGHT -> null
+    }
+
+    private fun filterCamerasBySettings(cameras: List<Camera>, filter: CameraFilter): List<Camera> = when (filter) {
+        CameraFilter.ALL -> cameras
+        CameraFilter.CAMERAS -> cameras.filter {
+            it.kind is CameraType.StationaryCamera || it.kind is CameraType.IntelligentRadar
+        }
+        CameraFilter.RADARS -> cameras.filter {
+            it.kind is CameraType.StationaryRadar ||
+                it.kind is CameraType.IntelligentRadar ||
+                it.kind is CameraType.MobileRadar ||
+                it.kind is CameraType.Tripod
+        }
+    }
+
+    private fun relativeBearing(from: GeoPoint, to: GeoPoint, course: Double): Double {
+        val brg = GeoMath.bearing(from, to)
+        return (((brg - course) % 360.0) + 360.0) % 360.0
+    }
+
+    private fun nowEpochSec(): Double = System.currentTimeMillis() / 1000.0
+
+    companion object {
+        private const val HOUSEKEEPING_TICK_MS = 1_000L
+        private const val AVG_SPEED_WINDOW = 20
+        private const val MIN_RECORDED_TRIP_METERS = 100.0
+        private const val MIN_RECORDED_TRIP_SECONDS = 30.0
+        private const val TRACK_POINT_MIN_METERS = 20.0
+        private const val TRACK_POINT_MIN_SECONDS = 5.0
+        private const val TRIP_JAM_SPEED_KMH = 12.0
+        private const val TRIP_JAM_EXIT_SPEED_KMH = 22.0
+        private const val MANEUVER_PASS_MARGIN_METERS = 12.0
+        private const val ARRIVAL_REMAINING_METERS = 40.0
+        private const val ARRIVAL_DIRECT_METERS = 45.0
+        private const val OVERSPEED_SPEECH_COOLDOWN_SEC = 30.0
+
+        private val etaFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.US)
+    }
+}
+
+/** Локализованный фолбэк-текст для TTS (RU и UZ) для всех событий `VoiceEvent`. */
+private object VoicePhraseFormatter {
+    fun cameraText(call: VoiceEvent.CameraCall, lang: VoiceLanguage): String {
+        val kind = kindTitle(call.kind, lang)
+        val base = when (lang) {
+            VoiceLanguage.RU -> when (val f = call.form) {
+                VoiceEvent.CameraForm.Group -> "Камеры впереди, ${call.meters} метров"
+                VoiceEvent.CameraForm.Brief -> "$kind, ${call.meters} метров"
+                VoiceEvent.CameraForm.OnRoute -> "По маршруту $kind через ${call.meters} метров"
+                is VoiceEvent.CameraForm.Full -> "$kind ${sideRu(f.side)}, ${call.meters} метров"
+            }
+            VoiceLanguage.UZ -> when (val f = call.form) {
+                VoiceEvent.CameraForm.Group -> "Oldinda kameralar, ${call.meters} metr"
+                VoiceEvent.CameraForm.Brief -> "$kind, ${call.meters} metr"
+                VoiceEvent.CameraForm.OnRoute -> "Yo‘nalishda ${call.meters} metrdan keyin $kind"
+                is VoiceEvent.CameraForm.Full -> "$kind ${sideUz(f.side)}, ${call.meters} metr"
+            }
+        }
+        val tail = when (val t = call.tail) {
+            VoiceEvent.CameraTail.None -> ""
+            is VoiceEvent.CameraTail.Limit -> if (lang == VoiceLanguage.UZ) ", bu yerda ${t.limit}" else ", здесь ${t.limit}"
+            is VoiceEvent.CameraTail.Speed -> if (lang == VoiceLanguage.UZ) ". Tezligingiz ${t.speed}" else ". Ваша скорость ${t.speed}"
+            is VoiceEvent.CameraTail.SpeedAndLimit -> if (lang == VoiceLanguage.UZ) {
+                ". Tezligingiz ${t.speed}, cheklov ${t.limit}"
+            } else {
+                ". Ваша скорость ${t.speed}, лимит ${t.limit}"
+            }
+        }
+        return base + tail
+    }
+
+    fun maneuverText(kind: ManeuverKind, exit: Int?, meters: Int?, lang: VoiceLanguage): String {
+        val cmd = when (lang) {
+            VoiceLanguage.RU -> when (kind) {
+                ManeuverKind.LEFT -> "поверните налево"
+                ManeuverKind.RIGHT -> "поверните направо"
+                ManeuverKind.SLIGHT_LEFT -> "плавно левее"
+                ManeuverKind.SLIGHT_RIGHT -> "плавно правее"
+                ManeuverKind.SHARP_LEFT -> "круто налево"
+                ManeuverKind.SHARP_RIGHT -> "круто направо"
+                ManeuverKind.UTURN -> "разворот"
+                ManeuverKind.ROUNDABOUT -> "на кольце ${exit ?: 1}-й съезд"
+                ManeuverKind.ARRIVE -> "вы прибыли"
+                ManeuverKind.STRAIGHT -> "прямо"
+            }
+            VoiceLanguage.UZ -> when (kind) {
+                ManeuverKind.LEFT -> "chapga buriling"
+                ManeuverKind.RIGHT -> "o‘ngga buriling"
+                ManeuverKind.SLIGHT_LEFT -> "biroz chaproqqa"
+                ManeuverKind.SLIGHT_RIGHT -> "biroz o‘ngroqqa"
+                ManeuverKind.SHARP_LEFT -> "keskin chapga"
+                ManeuverKind.SHARP_RIGHT -> "keskin o‘ngga"
+                ManeuverKind.UTURN -> "qayrilib oling"
+                ManeuverKind.ROUNDABOUT -> "aylanada ${exit ?: 1}-chiqish"
+                ManeuverKind.ARRIVE -> "manzilga yetdingiz"
+                ManeuverKind.STRAIGHT -> "to‘g‘riga"
+            }
+        }
+        if (meters == null) return cmd
+        return if (lang == VoiceLanguage.UZ) "$meters metrdan keyin $cmd" else "Через $meters метров — $cmd"
+    }
+
+    fun phraseText(phrase: VoiceEvent.Phrase, lang: VoiceLanguage): String = when (lang) {
+        VoiceLanguage.RU -> when (phrase) {
+            VoiceEvent.Phrase.OVERSPEED -> "Превышение скорости"
+            VoiceEvent.Phrase.REROUTED -> "Маршрут перестроен"
+            VoiceEvent.Phrase.ARRIVED -> "Вы прибыли"
+            VoiceEvent.Phrase.TRIP_STARTED -> "Поездка началась — слежу за камерами"
+            VoiceEvent.Phrase.TRIP_ENDED -> "Поездка завершена"
+            VoiceEvent.Phrase.ROUTE_FINISHED -> "Маршрут завершён"
+            VoiceEvent.Phrase.ROUTE_NO_POSITION -> "Не вижу точного положения"
+            VoiceEvent.Phrase.ROUTE_FAILED -> "Маршрут не построился"
+            VoiceEvent.Phrase.REPORT_ACCEPTED -> "Принято, спасибо"
+            VoiceEvent.Phrase.REPORT_CONFIRMED -> "Подтвердили, спасибо"
+            VoiceEvent.Phrase.REPORT_AMENDED -> "Тип уточнён"
+            VoiceEvent.Phrase.REPORT_REMOVED -> "Отметка убрана"
+            VoiceEvent.Phrase.REPORT_NO_POSITION -> "Ждём спутники"
+            VoiceEvent.Phrase.REPORT_QUEUED_OFFLINE -> "Нет связи, отправлю позже"
+            else -> "Внимание"
+        }
+        VoiceLanguage.UZ -> when (phrase) {
+            VoiceEvent.Phrase.OVERSPEED -> "Tezlik oshdi"
+            VoiceEvent.Phrase.REROUTED -> "Yo‘nalish qayta tuzildi"
+            VoiceEvent.Phrase.ARRIVED -> "Manzilga yetdingiz"
+            VoiceEvent.Phrase.TRIP_STARTED -> "Safar boshlandi, kameralarni kuzataman"
+            VoiceEvent.Phrase.TRIP_ENDED -> "Safar yakunlandi"
+            VoiceEvent.Phrase.ROUTE_FINISHED -> "Yo‘nalish yakunlandi"
+            VoiceEvent.Phrase.ROUTE_NO_POSITION -> "Joylashuv aniqlanmadi"
+            VoiceEvent.Phrase.ROUTE_FAILED -> "Yo‘nalish tuzilmadi"
+            VoiceEvent.Phrase.REPORT_ACCEPTED -> "Qabul qilindi, rahmat"
+            VoiceEvent.Phrase.REPORT_CONFIRMED -> "Tasdiqlandi, rahmat"
+            VoiceEvent.Phrase.REPORT_AMENDED -> "Turi aniqlashtirildi"
+            VoiceEvent.Phrase.REPORT_REMOVED -> "Belgi olib tashlandi"
+            VoiceEvent.Phrase.REPORT_NO_POSITION -> "Sun’iy yo‘ldosh kutilmoqda"
+            VoiceEvent.Phrase.REPORT_QUEUED_OFFLINE -> "Aloqa yo‘q, keyinroq yuboraman"
+            else -> "Diqqat"
+        }
+    }
+
+    private fun kindTitle(kind: VoiceEvent.Kind, lang: VoiceLanguage): String = when (lang) {
+        VoiceLanguage.RU -> when (kind) {
+            VoiceEvent.Kind.STATIONARY_CAMERA -> "Камера"
+            VoiceEvent.Kind.STATIONARY_RADAR -> "Радар"
+            VoiceEvent.Kind.INTELLIGENT_RADAR -> "Камера"
+            VoiceEvent.Kind.MOBILE_RADAR -> "Передвижной радар"
+            VoiceEvent.Kind.TRIPOD -> "Тренога"
+            VoiceEvent.Kind.DPS_POST -> "Пост ДПС"
+            VoiceEvent.Kind.ACCIDENT -> "ДТП"
+        }
+        VoiceLanguage.UZ -> when (kind) {
+            VoiceEvent.Kind.STATIONARY_CAMERA -> "Kamera"
+            VoiceEvent.Kind.STATIONARY_RADAR, VoiceEvent.Kind.INTELLIGENT_RADAR -> "Radar"
+            VoiceEvent.Kind.MOBILE_RADAR -> "Ko‘chma radar"
+            VoiceEvent.Kind.TRIPOD -> "Uchoyoq radar"
+            VoiceEvent.Kind.DPS_POST -> "YPX posti"
+            VoiceEvent.Kind.ACCIDENT -> "YTH"
+        }
+    }
+
+    private fun sideRu(side: VoiceEvent.Side): String = when (side) {
+        VoiceEvent.Side.AHEAD -> "впереди"
+        VoiceEvent.Side.AHEAD_LEFT -> "впереди слева"
+        VoiceEvent.Side.AHEAD_RIGHT -> "впереди справа"
+    }
+
+    private fun sideUz(side: VoiceEvent.Side): String = when (side) {
+        VoiceEvent.Side.AHEAD -> "oldinda"
+        VoiceEvent.Side.AHEAD_LEFT -> "oldinda chapda"
+        VoiceEvent.Side.AHEAD_RIGHT -> "oldinda o‘ngda"
+    }
+}

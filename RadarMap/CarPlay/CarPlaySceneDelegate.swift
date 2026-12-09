@@ -150,9 +150,10 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         // didDisconnect пришёл позже и вышел как устаревший, здесь снимается.
         env.route.choiceShownInCar = false
 
-        // День/ночь — ДО первого кадра: тема машины (датчик света) в «Авто»
-        // старше солнца, и первый кадр раньше всегда был тёмным.
-        model.carIsDark = scene.contentStyle == .dark
+        // День/ночь — ДО первого кадра, иначе он был бы тёмным.
+        let dark = CarThemeSource.dark(from: scene.contentStyle)
+        CarThemeSource.shared.connect(main: true, dark: dark)
+        model.carIsDark = dark
         model.refreshDaylight(appearance: env.settings.mapAppearance, sunDay: env.sunIsUp)
 
         // Сцена часто подключается в ФОНЕ: телефон с идущей поездкой
@@ -315,6 +316,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             return
         }
         Self.activeDelegate = nil
+        CarThemeSource.shared.disconnectMain()
         Self.choiceOffer.interrupted()
         env.route.choiceShownInCar = false
         if let connectedAt {
@@ -338,7 +340,9 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     func contentStyleDidChange(_ contentStyle: UIUserInterfaceStyle) {
         // Смена темы перезагружает стиль карты целиком: журнал покажет, как часто.
         Log.carplay.notice("тема машины: \(contentStyle == .dark ? "тёмная" : "светлая", privacy: .public)")
-        model.carIsDark = contentStyle == .dark
+        let dark = CarThemeSource.dark(from: contentStyle)
+        CarThemeSource.shared.signal(dark: dark, fromMain: true)
+        model.carIsDark = dark
         model.refreshDaylight(appearance: env.settings.mapAppearance, sunDay: env.sunIsUp)
     }
 

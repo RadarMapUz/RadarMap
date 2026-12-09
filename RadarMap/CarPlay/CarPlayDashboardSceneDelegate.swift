@@ -43,14 +43,18 @@ final class CarPlayDashboardSceneDelegate: UIResponder, CPTemplateApplicationDas
         // появлялась ни разу — на главном экране машины была чужая карта.
         Log.carplay.notice("CarPlay: приборная панель подключена")
         controller = dashboardController
-        model.carIsDark = window.traitCollection.userInterfaceStyle == .dark
+        let dark = CarThemeSource.dark(from: window.traitCollection.userInterfaceStyle)
+        CarThemeSource.shared.connect(main: false, dark: dark)
+        model.carIsDark = dark
         model.refreshDaylight(appearance: env.settings.mapAppearance, sunDay: env.sunIsUp)
         // Тема машины меняется на ходу (фары, тоннель). У панели нет
         // contentStyleDidChange, как у основной сцены, — слушаем трейт окна:
         // иначе в «Авто» панель, подключённая днём, оставалась белой всю ночь.
         window.registerForTraitChanges([UITraitUserInterfaceStyle.self]) { [weak self] (window: UIWindow, _: UITraitCollection) in
             guard let self else { return }
-            self.model.carIsDark = window.traitCollection.userInterfaceStyle == .dark
+            let dark = CarThemeSource.dark(from: window.traitCollection.userInterfaceStyle)
+            CarThemeSource.shared.signal(dark: dark, fromMain: false, onScreen: self.model.isOnScreen)
+            if self.model.isOnScreen { self.model.carIsDark = dark }
             self.model.refreshDaylight(appearance: self.env.settings.mapAppearance, sunDay: self.env.sunIsUp)
         }
         // Панель подключается и в ФОНЕ (журнал 11.10: BG-Active сразу при

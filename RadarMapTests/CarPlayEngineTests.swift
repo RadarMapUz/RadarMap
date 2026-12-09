@@ -28,6 +28,7 @@ final class CarPlayEngineTests: XCTestCase {
         model.setFollowingForTesting(following)
         model.zoomBias = 0
         model.carIsDark = nil
+        CarThemeSource.shared.reset()
         return model
     }
 
@@ -74,21 +75,23 @@ final class CarPlayEngineTests: XCTestCase {
         XCTAssertTrue(model.isFollowing, "пустой сдвиг не уводит карту в осмотр")
     }
 
-    func testCarThemeBeatsSunOnlyInAuto() {
+    func testCarThemeFollowsSunUntilItFlipsInAuto() {
         let model = model()
-        // Полдень в Ташкенте: солнце сказало бы «день».
-        model.carIsDark = true
-        model.refreshDaylight(appearance: .auto, sunDay: true)
-        XCTAssertFalse(model.isDaylight, "в «Авто» фары машины старше таблицы восходов")
-        model.refreshDaylight(appearance: .light, sunDay: false)
-        XCTAssertTrue(model.isDaylight, "ручной выбор старше машины")
-        model.carIsDark = false
-        model.refreshDaylight(appearance: .dark, sunDay: true)
-        XCTAssertFalse(model.isDaylight)
-        // Машина молчит — солнце из общего источника.
-        model.carIsDark = nil
+        let source = CarThemeSource.shared
+        // Полдень: начальное «тёмное» от машины солнце не перебивает.
+        source.connect(main: true, dark: true)
         model.refreshDaylight(appearance: .auto, sunDay: true)
         XCTAssertTrue(model.isDaylight)
+        source.signal(dark: false, fromMain: true)
+        model.refreshDaylight(appearance: .auto, sunDay: true)
+        XCTAssertTrue(model.isDaylight)
+        source.signal(dark: true, fromMain: true)
+        model.refreshDaylight(appearance: .auto, sunDay: true)
+        XCTAssertFalse(model.isDaylight, "переключение посреди подключения — следуем машине")
+        model.refreshDaylight(appearance: .light, sunDay: false)
+        XCTAssertTrue(model.isDaylight, "ручной выбор старше машины")
+        model.refreshDaylight(appearance: .dark, sunDay: true)
+        XCTAssertFalse(model.isDaylight)
     }
 
     #if canImport(MapLibre)

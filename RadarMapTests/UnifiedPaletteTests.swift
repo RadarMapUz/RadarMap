@@ -124,6 +124,16 @@ final class UnifiedPaletteTests: XCTestCase {
         }
     }
 
+    /// Плитки значков ночью тоже не неон (кроме камеры: это dangerFill,
+    /// общий с кнопкой опасного действия).
+    func testTileTonesAreNotNeonAtNight() {
+        for tone in IconTone.allCases where tone != .camera {
+            for value in [tone.fillPair.dark, tone.inkPair.dark] {
+                XCTAssertLessThanOrEqual(oklchChroma(value), 0.18, "\(tone) ночью — неон (#\(String(value, radix: 16)))")
+            }
+        }
+    }
+
     /// Подписи «Итогов» — текст (≥ 4,5:1 на карточке и фоне), столбики —
     /// графика (≥ 3:1 на карточке), в обеих темах.
     func testStatsColoursAreReadable() {

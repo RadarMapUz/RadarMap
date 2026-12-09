@@ -51,33 +51,51 @@ struct GlassCard<Content: View>: View {
     }
 }
 
-/// Знак-иконка: цветной SF Symbol на нейтральном круге (`Theme.quietFill`;
-/// до 31D круг был пастелью того же цвета). Один язык иконок во всём
-/// приложении: глаз находит строку по цвету и форме раньше, чем прочтёт
-/// подпись. Круг — потому что так Итоги, подсказки и разделы и были
-/// нарисованы, только каждый раз руками и с разной заливкой. Цвет — по
-/// СМЫСЛУ (`Theme.Icon`), а не по вкусу экрана: время всегда одного цвета,
-/// деньги — другого.
+/// Знак-иконка строки. С 09.12 — плитка тона по смыслу (`IconTone`): белый
+/// глиф на заливке, тон берётся из явного `tone`, иначе из цвета смысла
+/// (`Theme.Icon`, состояния), иначе из символа. Глиф типа камеры — диск
+/// цвета типа, как маркер на карте. `textTertiary` — неприменимое: тихий круг.
 struct IconBadge: View {
     let symbol: String
-    var tint: Color = Theme.accent
+    var tint: Color = Theme.textSecondary
     var size: CGFloat = 36
+    var tone: IconTone? = nil
+    /// `.glyph` — прежний облик (цветной глиф на тихом круге) для вопроса
+    /// на карте в поездке (`RoadPromptCard`): панель поездки здесь не меняем.
+    var style: Style = .tile
+
+    enum Style { case tile, glyph }
 
     var body: some View {
-        Group {
-            // Символ типа камеры — глифом камеры (29.C): «камеры» в Итогах и
-            // строках тем же значком, что на карте.
-            if let camera = CameraGlyph(symbol: symbol) {
-                CameraGlyphView(glyph: camera, ink: tint, side: size * 0.56)
-            } else {
-                Image(systemName: symbol)
-                    .font(.system(size: size * 0.44, weight: .semibold))
-                    .foregroundStyle(tint)
-            }
+        if style == .glyph {
+            Image(systemName: symbol)
+                .font(.system(size: size * 0.44, weight: .semibold))
+                .foregroundStyle(tint)
+                .frame(width: size, height: size)
+                .background(Theme.quietFill, in: Circle())
+                .accessibilityHidden(true)
+        } else {
+            badge
         }
-        .frame(width: size, height: size)
-        .background(Theme.quietFill, in: Circle())
-        .accessibilityHidden(true)
+    }
+
+    @ViewBuilder private var badge: some View {
+        switch IconTone.look(symbol: symbol, tint: tint, tone: tone) {
+        case .tile(let tone):
+            IconTile(symbol: symbol, tone: tone, size: size)
+        case .camera(let glyph):
+            CameraGlyphView(glyph: glyph, ink: Theme.onAccentFill, side: size * 0.56)
+                .frame(width: size, height: size)
+                .background(Color(uiColor: Theme.rgb(CameraEmblem.fill(glyph, alert: false))), in: Circle())
+                .accessibilityHidden(true)
+        case .quiet:
+            Image(systemName: symbol)
+                .font(.system(size: size * 0.44, weight: .semibold))
+                .foregroundStyle(Theme.textTertiary)
+                .frame(width: size, height: size)
+                .background(Theme.quietFill, in: Circle())
+                .accessibilityHidden(true)
+        }
     }
 }
 

@@ -152,7 +152,7 @@ struct RoadPromptCard<Trailing: View>: View {
         case .coin(let camera, let fill, let ink):
             CameraCoinView(glyph: camera, fill: fill, ink: ink, side: side)
         case .symbol(let name, let tint):
-            IconBadge(symbol: name, tint: tint, size: side)
+            IconBadge(symbol: name, tint: tint, size: side, style: .glyph)
         case .filled(let name, let fill, let ink):
             Image(systemName: name)
                 .font(.dense(19, .bold))

@@ -362,14 +362,33 @@ struct DesignCatalogPage: View {
                     MapChip(title: "Батарея садится")
                 }
             }
-            CatalogItem("IconBadge", when: "Знак строки: цвет по смыслу (Theme.Icon), круг quietFill.") {
-                HStack(spacing: 12) {
-                    IconBadge(symbol: "house.fill", tint: Theme.Icon.home)
-                    IconBadge(symbol: "briefcase.fill", tint: Theme.Icon.work)
-                    IconBadge(symbol: "clock", tint: Theme.accent)
-                    IconBadge(symbol: Icon.fines, tint: Theme.warning)
+            CatalogItem("IconBadge / IconTile", when: "Знак строки: белый глиф в плитке тона по смыслу (IconTone); тип камеры — диск цвета типа; неприменимое — тихий круг.") {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) {
+                        ForEach(IconTone.allCases, id: \.self) { tone in
+                            IconTile(symbol: Self.catalogSymbol(tone), tone: tone)
+                        }
+                    }
+                    HStack(spacing: 8) {
+                        IconBadge(symbol: "camera.fill", size: RowMetrics.badge)
+                        IconBadge(symbol: "shield.lefthalf.filled", size: RowMetrics.badge, tone: .camera)
+                        IconBadge(symbol: "house.fill", tint: Theme.textTertiary, size: RowMetrics.badge)
+                        ChoiceChip(title: "Метан", systemImage: "flame.fill", tone: .map, isSelected: false) {}
+                    }
                 }
             }
+        }
+    }
+
+    private static func catalogSymbol(_ tone: IconTone) -> String {
+        switch tone {
+        case .route: return "house.fill"
+        case .map: return Icon.layers
+        case .trip: return "car.fill"
+        case .money: return "briefcase.fill"
+        case .sound: return "speaker.wave.2.fill"
+        case .system: return "gearshape.fill"
+        case .camera: return Icon.ownCamera
         }
     }
 

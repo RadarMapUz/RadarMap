@@ -11,7 +11,7 @@
 //      неточная координата, пост ДПС, курс неизвестен, поперёк, против
 //      односторонней проезжей части, огрызок дороги перед камерой;
 //    • источник не переписывается на шевелении значка;
-//    • видна только у камеры в тревоге (09.12, две кромки вместо ленты);
+//    • видна с первой тревоги, пока камера — цель (09.12, две кромки вместо ленты);
 //    • цвет кромок читается на полотне любого класса в обеих темах и не
 //      путается ни с линией маршрута, ни с пробкой на ней;
 //    • ТОЛЬКО картинка: конвейер оповещений зону не читает.
@@ -203,14 +203,38 @@ final class CameraZoneTests: XCTestCase {
 
     // MARK: - Только при тревоге
 
-    func testZoneShowsOnlyForTheAlertCamera() throws {
+    func testZoneWaitsForTheFirstAlert() throws {
         let band = try XCTUnwrap(Zone.band(camera: camera(7, dir: 90), heading: 90))
-        XCTAssertEqual(Zone.shown(band, alertCameraID: 7), band)
-        XCTAssertNil(Zone.shown(band, alertCameraID: nil), "до тревоги — ничего")
-        XCTAssertNil(Zone.shown(band, alertCameraID: 8), "тревога по другой камере — не эта зона")
-        XCTAssertNil(Zone.shown(nil, alertCameraID: 7))
-        // Тревога кончилась — источник очищается.
-        XCTAssertTrue(Zone.needsRewrite(Zone.shown(band, alertCameraID: 7), Zone.shown(band, alertCameraID: nil)))
+        var latch = Zone.Latch()
+        XCTAssertNil(latch.update(Zone.Shot(target: 7, band: band), alertCameraID: nil), "до тревоги — ничего")
+        XCTAssertNil(latch.update(Zone.Shot(target: 7, band: band), alertCameraID: 8),
+                     "тревога по другой камере — не эта зона")
+        XCTAssertEqual(latch.update(Zone.Shot(target: 7, band: band), alertCameraID: 7), band)
+    }
+
+    /// В пробке тревога гаснет (ниже скорости направленных гейтов), а курс
+    /// стоя неизвестен — зона не мигает, пока камера остаётся целью.
+    func testZoneHoldsWhileTheCameraStaysTheTarget() throws {
+        let band = try XCTUnwrap(Zone.band(camera: camera(7, dir: 90), heading: 90))
+        var latch = Zone.Latch()
+        _ = latch.update(Zone.Shot(target: 7, band: band), alertCameraID: 7)
+        XCTAssertEqual(latch.update(Zone.Shot(target: 7, band: band), alertCameraID: nil), band, "тревога погасла")
+        XCTAssertEqual(latch.update(Zone.Shot(target: 7, band: nil), alertCameraID: nil), band, "курс пропал на тике")
+        let moved = try XCTUnwrap(Zone.band(camera: camera(7, dir: 90), heading: 90,
+                                            anchor: GeoMath.destination(from: origin, bearing: 180, distanceMeters: 8)))
+        XCTAssertEqual(latch.update(Zone.Shot(target: 7, band: moved), alertCameraID: nil), moved, "свежая лента берётся")
+    }
+
+    func testZoneGoesWhenTheCameraIsPassedOrReplaced() throws {
+        let band = try XCTUnwrap(Zone.band(camera: camera(7, dir: 90), heading: 90))
+        let next = try XCTUnwrap(Zone.band(camera: camera(8, dir: 90), heading: 90))
+        var latch = Zone.Latch()
+        _ = latch.update(Zone.Shot(target: 7, band: band), alertCameraID: 7)
+        XCTAssertNil(latch.update(Zone.Shot(target: 8, band: next), alertCameraID: nil), "цель сменилась — ждём тревоги по новой")
+        XCTAssertNil(latch.update(Zone.Shot(target: 7, band: band), alertCameraID: nil), "назад к прежней — снова без тревоги")
+        _ = latch.update(Zone.Shot(target: 7, band: band), alertCameraID: 7)
+        XCTAssertNil(latch.update(.none, alertCameraID: nil), "камера пройдена — цели нет")
+        XCTAssertTrue(Zone.needsRewrite(band, nil), "источник очищается")
     }
 
     // MARK: - Согласованность

@@ -66,9 +66,9 @@ struct EngineMapView: UIViewRepresentable {
     /// Камеры не на своей координате — на линии маршрута или на оси нашей
     /// дороги (CameraOnLine, 27.B). Только картинка; подпись — там же.
     var cameraPoints: [Int: CameraOnLine.Point] = [:]
-    /// Зона камеры на асфальте (CameraZone, 28.B): участок её проезжей части
-    /// перед ней у камеры, к которой едем. nil — не рисуем. Только картинка.
-    var cameraZone: CameraZone.Band?
+    /// Зона камеры на асфальте (CameraZone, 28.B): цель и участок её проезжей
+    /// части перед ней; видна с первой тревоги (CameraZone.Latch). Только картинка.
+    var cameraZone: CameraZone.Shot = .none
     /// Участок треноги на асфальте (TripodZone, 83): штриховка своей проезжей
     /// части у ближайшей треноги или зоны «часто ставят». Только картинка.
     var tripodZone: TripodZone.Band?
@@ -369,6 +369,9 @@ struct EngineMapView: UIViewRepresentable {
         private let laneFocusLayers = EngineLaneFocus()
         /// Зона камеры на асфальте (28.B).
         private let cameraZone = EngineCameraZone()
+        private var zoneLatch = CameraZone.Latch()
+        /// Зона, показанная на последнем применении (её обходит выноска манёвра).
+        private var shownZone: CameraZone.Band?
         /// Участок треноги на асфальте (83).
         private let tripodZone = EngineTripodZone()
         /// Стрелка манёвра на линии и выноска у точки манёвра (29.G).
@@ -1548,9 +1551,9 @@ struct EngineMapView: UIViewRepresentable {
             laneFocusLayers.update(model, routeDaylight: routeDaylight, in: view)
             // Зоны не уже каймы линии маршрута — в машине она толще (EngineCarScale).
             let routeScale = model.carScale?.route ?? 1
-            // Кромки зоны — только у камеры в тревоге (CameraZone.shown).
-            cameraZone.update(CameraZone.shown(model.cameraZone, alertCameraID: model.alertCameraID),
-                              daylight: model.daylight, routeScale: routeScale, in: view)
+            // Кромки зоны — с первой тревоги, пока камера — цель (CameraZone.Latch).
+            shownZone = zoneLatch.update(model.cameraZone, alertCameraID: model.alertCameraID)
+            cameraZone.update(shownZone, daylight: model.daylight, routeScale: routeScale, in: view)
             tripodZone.update(model.tripodZone, daylight: model.daylight, hot: model.performance != .full,
                               routeScale: routeScale, in: view)
             mapDetail.update(EngineMapDetail.Content(
@@ -1601,8 +1604,7 @@ struct EngineMapView: UIViewRepresentable {
                             <= AppConfig.maneuverCalloutCameraNearMeters else { continue }
                     avoid.append(point)
                 }
-                avoid += CameraZone.shown(model.cameraZone, alertCameraID: model.alertCameraID)?
-                    .points.map(\.coordinate) ?? []
+                avoid += shownZone?.points.map(\.coordinate) ?? []
                 // Подъезд к повороту — стоп-линия и стрелки полос на асфальте
                 // (28.C): выноска их не закрывает, а встаёт сбоку.
                 for back in AppConfig.maneuverCalloutApproachMeters {

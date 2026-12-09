@@ -19,7 +19,8 @@ import MapKit
 
 extension AppEnvironment {
 
-    func cameraZone(line: CameraOnLine.Display) -> CameraZone.Band? {
+    /// Цель и лента зоны; показывает ли её карта, решает CameraZone.Latch.
+    func cameraZone(line: CameraOnLine.Display) -> CameraZone.Shot {
         let routeActive = route.isActive
         let routeCameras = route.camerasOnRoute
         let nearest = location.displayNearestCamera
@@ -27,7 +28,7 @@ extension AppEnvironment {
             route: routeCameras.map { (id: $0.id, along: $0.distanceAlong) },
             spots: route.cameraSpotsOnRoute,
             progress: routeActive ? route.progressAlong : nil,
-            nearest: nearest?.id) else { return nil }
+            nearest: nearest?.id) else { return .none }
         let camera: Camera
         let heading: Double
         if routeActive {
@@ -35,16 +36,17 @@ extension AppEnvironment {
                   let polyline = route.polyline,
                   let routeHeading = CameraZoneHeadings.shared.heading(
                       polyline: polyline, cameraID: id, along: routeCamera.distanceAlong,
-                      points: { route.selected?.points ?? [] }) else { return nil }
+                      points: { route.selected?.points ?? [] }) else { return CameraZone.Shot(target: id, band: nil) }
             camera = routeCamera.camera
             heading = routeHeading
         } else {
-            guard let nearest else { return nil }
+            guard let nearest else { return CameraZone.Shot(target: id, band: nil) }
             camera = nearest
             // Курс дороги под машиной, без прижима — курс значка.
             heading = location.displayRoadBearing ?? location.displayCourse
         }
-        return CameraZone.band(camera: camera, heading: heading, anchor: line.points[id]?.coordinate)
+        return CameraZone.Shot(target: id,
+                               band: CameraZone.band(camera: camera, heading: heading, anchor: line.points[id]?.coordinate))
     }
 }
 

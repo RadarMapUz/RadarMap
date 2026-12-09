@@ -5,8 +5,8 @@
 //  Зона камеры на асфальте (28.B, 23.10): у камеры, к которой едем, —
 //  участок её собственной проезжей части перед ней, где будут мерить
 //  скорость. С 09.12 — две тонкие красные кромки по краям участка, а не
-//  лента на всю дорогу (красная лента читалась пробкой), и только пока по
-//  этой камере идёт тревога (`shown`).
+//  лента на всю дорогу (красная лента читалась пробкой), и только с первой
+//  тревоги по этой камере, пока она остаётся целью (`Latch`).
 //
 //  Какая камера. На маршруте — первая впереди на линии из тех, что рисуются
 //  «на пути» (CameraOnLine: встречный близнец не наш); без маршрута — та же
@@ -222,11 +222,34 @@ nonisolated enum CameraZone {
 
     // MARK: - Когда показывать
 
-    /// Зона видна только у камеры в тревоге (тот же факт, что крупный значок
-    /// с ореолом): до тревоги и у «своей» камеры без тревоги — ничего.
-    static func shown(_ band: Band?, alertCameraID: Int?) -> Band? {
-        guard let band, let alertCameraID, band.cameraID == alertCameraID else { return nil }
-        return band
+    /// Что карта знает о зоне на этом применении: цель (камера, к которой
+    /// едем; nil — нет или пройдена) и лента, если доказательство есть.
+    struct Shot: Equatable, Sendable {
+        var target: Int?
+        var band: Band?
+
+        static let none = Shot(target: nil, band: nil)
+    }
+
+    /// Зона видна с первой тревоги по камере и держится, пока камера остаётся
+    /// целью (не пройдена, не сменилась): в пробке `isApproachingCamera`
+    /// гаснет ниже скорости направленных гейтов, и зона мигала бы. Пропавшее
+    /// на тике доказательство (курс стоя неизвестен) показанную ленту не
+    /// снимает. До тревоги — ничего.
+    struct Latch: Equatable, Sendable {
+        private(set) var camera: Int?
+        private(set) var band: Band?
+
+        mutating func update(_ shot: Shot, alertCameraID: Int?) -> Band? {
+            if shot.target == nil || shot.target != camera {
+                camera = nil
+                band = nil
+            }
+            if let alertCameraID, alertCameraID == shot.target { camera = alertCameraID }
+            guard let camera else { return nil }
+            if let fresh = shot.band, fresh.cameraID == camera { band = fresh }
+            return band
+        }
     }
 
     // MARK: - Когда переписывать источник

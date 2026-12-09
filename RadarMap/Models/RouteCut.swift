@@ -271,7 +271,7 @@ nonisolated enum RouteCut {
         }
         var body: [(Double, Double, Colour)] = []
         var cursor = from
-        for piece in traffic.sorted(by: { $0.from < $1.from }) where piece.to > from && piece.from < to {
+        for piece in RouteTraffic.live(traffic).sorted(by: { $0.from < $1.from }) where piece.to > from && piece.from < to {
             let lo = max(piece.from, cursor)
             if lo > cursor { body.append((cursor, lo, colours.body)) }
             let hi = min(piece.to, to)

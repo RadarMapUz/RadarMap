@@ -308,7 +308,23 @@ nonisolated enum EngineMapStyle {
     /// той же машине линия — главный предмет кадра. Вблизи (z17–19) — 11–16:
     /// около полосы (у Яндекса линия — в полосу шириной), но уже проезжей части.
     static func routeWidth(extra: Double) -> [Any] {
-        ["interpolate", ["linear"], ["zoom"], 11, 6 + extra, 15, 7 + extra, 17, 11 + extra, 19, 16 + extra, 20, 19 + extra]
+        var out: [Any] = ["interpolate", ["linear"], ["zoom"]]
+        for (zoom, body) in routeBodyStops { out += [zoom, body + extra] }
+        return out
+    }
+
+    /// Ступени ширины тела линии: (масштаб, точки).
+    static let routeBodyStops: [(Double, Double)] = [(11, 6), (15, 7), (17, 11), (19, 16), (20, 19)]
+
+    /// Ширина тела на масштабе — как движок интерполирует `routeWidth`
+    /// (линейно, за краями — крайняя ступень).
+    static func routeBodyWidth(zoom: Double) -> Double {
+        let stops = routeBodyStops
+        guard zoom > stops[0].0 else { return stops[0].1 }
+        for (a, b) in zip(stops, stops.dropFirst()) where zoom <= b.0 {
+            return a.1 + (b.1 - a.1) * (zoom - a.0) / (b.0 - a.0)
+        }
+        return stops[stops.count - 1].1
     }
 
     /// Свечение линии: насколько шире тела (точек, на обе стороны вместе) и

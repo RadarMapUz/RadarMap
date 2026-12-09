@@ -2,8 +2,9 @@
 //  MapZoneOrder.swift
 //  RadarMap
 //
-//  Где в стопке слоёв лежат зоны на асфальте — зона камеры
-//  (EngineCameraZone) и участок треноги (EngineTripodZone), план 29.11, 4.4.
+//  Где в стопке слоёв лежат зоны на асфальте — участок треноги
+//  (EngineTripodZone), план 29.11, 4.4, и кромки зоны камеры
+//  (EngineCameraZone, `cameraEdgeAnchor`, 09.12).
 //
 //  До этапа 4 зона лежала над всей разметкой, под самой линией маршрута:
 //  красная полупрозрачная полоса красила «зебру» в розовый, а ленту
@@ -41,5 +42,17 @@ nonisolated enum MapZoneOrder {
             return layerIDs[lowest]
         }
         return old.map { layerIDs[$0] }
+    }
+
+    /// Кромки зоны камеры (09.12) — над лентой «Вождения 3D» и свечением
+    /// линии, сразу под каймой маршрута: тонкая кромка под лентой не видна,
+    /// под свечением — фиолетовая. Кромки лежат вне свечения и линию не
+    /// закрывают. Каймы нет (стиль без маршрута) — над лентой, иначе прежний якорь.
+    static func cameraEdgeAnchor(in layerIDs: [String], ribbon: [String] = []) -> String? {
+        if layerIDs.contains("route-case") { return "route-case" }
+        if let top = layerIDs.lastIndex(where: Set(ribbon).contains), top + 1 < layerIDs.count {
+            return layerIDs[top + 1]
+        }
+        return anchor(in: layerIDs, ribbon: ribbon)
     }
 }

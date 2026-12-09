@@ -66,8 +66,8 @@ nonisolated enum EngineMapPresentation {
         let index = reuse?.0 ?? RouteIndex(coordinates)
         let line = reuse?.1 ?? RouteCut.Line(coordinates)
         let arrows = reuse?.2 ?? RouteCut.arrows(line)
-        let pieces = RouteTraffic.linePieces(along: coordinates, live: traffic, usual: nil,
-                                             cumulative: line.cumulative).pieces
+        let pieces = RouteTraffic.live(RouteTraffic.linePieces(along: coordinates, live: traffic, usual: nil,
+                                                               cumulative: line.cumulative).pieces)
         return CutFrame(index: index, line: line, arrows: arrows, traffic: pieces)
     }
 

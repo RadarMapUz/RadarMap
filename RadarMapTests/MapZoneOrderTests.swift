@@ -60,6 +60,24 @@ final class MapZoneOrderTests: XCTestCase {
                        "radar-zebra")
     }
 
+    /// Кромки зоны камеры (09.12) — над лентой и свечением, под каймой маршрута.
+    func testCameraEdgesSitOverTheRibbonAndTheGlow() {
+        let ids = ["radar-roads", "drive-ribbon-body", "radar-zebra", "traffic", "route-traveled",
+                   "route-glow", "route-near-glow", "route-case", "route"]
+        XCTAssertEqual(MapZoneOrder.cameraEdgeAnchor(in: ids, ribbon: ["drive-ribbon-body"]), "route-case")
+        XCTAssertEqual(MapZoneOrder.cameraEdgeAnchor(in: ["radar-roads", "drive-ribbon-body", "radar-zebra"],
+                                                     ribbon: ["drive-ribbon-body"]), "radar-zebra")
+        XCTAssertEqual(MapZoneOrder.cameraEdgeAnchor(in: ["water", "road", "traffic"]), "traffic")
+    }
+
+    func testCameraEdgesInTheBundledStyleAreUnderTheCasing() throws {
+        for name in ["map_style_light", "map_style_dark"] {
+            let ids = try bundledLayerIDs(name)
+            guard ids.contains("route-case") else { continue }
+            XCTAssertEqual(MapZoneOrder.cameraEdgeAnchor(in: ids), "route-case", name)
+        }
+    }
+
     /// Стиль без нашей разметки (шаблон выпуска) — прежнее место под линией.
     func testWithoutOurPaintTheOldAnchorStays() {
         XCTAssertEqual(MapZoneOrder.anchor(in: ["water", "road", "traffic", "route-case"]), "traffic")

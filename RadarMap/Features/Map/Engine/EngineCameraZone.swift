@@ -4,20 +4,16 @@
 //
 //  Зона камеры на асфальте (28.B): две тонкие красные кромки по краям
 //  участка (09.12; до того — сплошная лента, читалась пробкой) в своём
-//  источнике и одном слое движка: два отрезка с признаком стороны `s` = ±1,
-//  смещение каждого — середина участка ± половина его ширины. Что и когда
-//  рисовать решает CameraZone (чистая логика, только при тревоге — `shown`);
+//  источнике и одном слое движка: два отрезка с признаком стороны `s` = ±1;
+//  толщина и смещение — CameraZoneEdges (край участка, но не ближе к оси
+//  линии маршрута, чем край её свечения). Что и когда рисовать решает
+//  CameraZone (чистая логика: с первой тревоги, пока камера — цель, `Latch`);
 //  здесь — только слой и запись источника.
 //
-//  Слой — сразу над полотном дороги, ПОД всей краской на асфальте и под
-//  лентой и линией маршрута (MapZoneOrder, план 29.11, 4.4): «зебра» и
-//  разметка лежат поверх и остаются белыми, цвет маршрута в зоне тот же,
-//  что вне её. До 29.11 зона лежала над разметкой — «зебра» краснела, лента
-//  «Вождения 3D» становилась фиолетовой. Маршрут остаётся главным
-//  предметом карты — кромки идут по обе стороны его линии. Расстояние между
-//  ними — в МЕТРАХ проезжей части (растёт с масштабом, как сама дорога) и не
-//  уже каймы линии маршрута (в машине — каймы её толщины) плюс зазор, чтобы
-//  на z15–16 кромки не легли под линию.
+//  Слой — над лентой «Вождения 3D» и свечением линии, сразу под каймой
+//  маршрута (MapZoneOrder.cameraEdgeAnchor): под лентой кромок не было видно,
+//  под свечением красный уходил в фиолетовый. Кромки лежат вне свечения,
+//  поэтому линию маршрута не трогают.
 //
 //  Источник пишется только при смене камеры/стороны/заметном сдвиге
 //  (CameraZone.needsRewrite), цвет — на смене темы: на тике ничего.
@@ -57,8 +53,8 @@ final class EngineCameraZone {
               let source = style.source(withIdentifier: Self.sourceID) as? MLNShapeSource else { return }
         if widthScale != routeScale {
             widthScale = routeScale
-            layer.lineWidth = NSExpression(mglJSONObject: Self.edgeWidthExpression(routeScale: routeScale))
-            layer.lineOffset = NSExpression(mglJSONObject: Self.offsetExpression(routeScale: routeScale))
+            layer.lineWidth = NSExpression(mglJSONObject: CameraZoneEdges.widthExpression(routeScale: routeScale))
+            layer.lineOffset = NSExpression(mglJSONObject: CameraZoneEdges.offsetExpression(routeScale: routeScale))
         }
         if paintedDaylight != daylight {
             paintedDaylight = daylight
@@ -95,48 +91,15 @@ final class EngineCameraZone {
         // Плоский торец: кромка кончается под значком.
         layer.lineCap = NSExpression(forConstantValue: "butt")
         layer.lineJoin = NSExpression(forConstantValue: "round")
-        layer.lineWidth = NSExpression(mglJSONObject: Self.edgeWidthExpression(routeScale: 1))
-        layer.lineOffset = NSExpression(mglJSONObject: Self.offsetExpression(routeScale: 1))
-        // Под краской на асфальте, лентой и линией маршрута (MapZoneOrder).
-        if let id = MapZoneOrder.anchor(in: style.layers.map(\.identifier), ribbon: EngineDriveRibbon.layerIDs),
+        layer.lineWidth = NSExpression(mglJSONObject: CameraZoneEdges.widthExpression(routeScale: 1))
+        layer.lineOffset = NSExpression(mglJSONObject: CameraZoneEdges.offsetExpression(routeScale: 1))
+        // Над лентой и свечением, под каймой маршрута (MapZoneOrder).
+        if let id = MapZoneOrder.cameraEdgeAnchor(in: style.layers.map(\.identifier), ribbon: EngineDriveRibbon.layerIDs),
            let anchor = style.layer(withIdentifier: id) {
             style.insertLayer(layer, below: anchor)
         } else {
             style.addLayer(layer)
         }
-    }
-
-    /// Масштабы ступеней ширины: между ними — экспонента по основанию 2
-    /// (метры на экране удваиваются с каждым уровнем).
-    private static let zooms: [Double] = [15, 16, 17, 18, 19, 20, 22]
-
-    /// Не уже каймы линии маршрута плюс по 3 точки с каждой стороны
-    /// (EngineMapStyle.routeWidth(extra: 3): 10 на z15, 14 на z17, 19 на z19).
-    private static func floor(zoom: Double, routeScale: Double) -> Double {
-        let stops: [(Double, Double)] = [(15, 10), (17, 14), (19, 19), (20, 22)]
-        guard zoom > stops[0].0 else { return stops[0].1 * routeScale + 6 }
-        for (a, b) in zip(stops, stops.dropFirst()) where zoom <= b.0 {
-            return (a.1 + (b.1 - a.1) * (zoom - a.0) / (b.0 - a.0)) * routeScale + 6
-        }
-        return stops[stops.count - 1].1 * routeScale + 6
-    }
-
-    /// Толщина кромки, точки.
-    private static func edgeWidthExpression(routeScale: Double) -> [Any] {
-        let points = AppConfig.cameraZoneEdgePoints
-        return ["interpolate", ["linear"], ["zoom"],
-                15, points.z15 * routeScale, 17, points.z17 * routeScale, 20, points.z20 * routeScale]
-    }
-
-    /// Смещение кромки от линии участка: середина (`o`) ± половина ширины
-    /// между кромками (`w`, не уже каймы линии маршрута с зазором).
-    private static func offsetExpression(routeScale: Double) -> [Any] {
-        var out: [Any] = ["interpolate", ["exponential", 2], ["zoom"]]
-        for zoom in zooms {
-            let span: [Any] = ["max", ["*", ["get", "w"], pow(2, zoom)], floor(zoom: zoom, routeScale: routeScale)]
-            out += [zoom, ["+", ["*", ["get", "o"], pow(2, zoom)], ["*", ["get", "s"], 0.5, span]]]
-        }
-        return out
     }
 }
 #endif

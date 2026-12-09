@@ -2429,6 +2429,8 @@ nonisolated enum AppConfig {
     /// в машине умножается на толщину линии маршрута (CarMapStyle.Scale.route).
     /// Тонко: кромка отмечает край участка и не спорит с пробкой на линии.
     nonisolated static let cameraZoneEdgePoints: (z15: Double, z17: Double, z20: Double) = (1.5, 2.5, 4)
+    /// Зазор между краем свечения линии маршрута и кромкой, точки.
+    nonisolated static let cameraZoneEdgeGapPoints: Double = 2
 
     // MARK: - Участок треноги на асфальте (TripodZone, 83)
 

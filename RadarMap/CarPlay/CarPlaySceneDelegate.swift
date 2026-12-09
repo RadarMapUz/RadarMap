@@ -18,6 +18,7 @@
 //
 
 import CarPlay
+import CoreLocation
 import SwiftUI
 import os
 
@@ -146,6 +147,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         _ = HitchWatch.drain()
         HitchWatch.setCounting(true)
         connectedAt = Date()
+        seatedAt = nil
         // Новая сцена выбора ещё не показала: флаг старой сцены, чей
         // didDisconnect пришёл позже и вышел как устаревший, здесь снимается.
         env.route.choiceShownInCar = false
@@ -476,6 +478,9 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         set { Self.destinationOfferedAt = newValue ? Date() : nil }
     }
     var offerTask: Task<Void, Never>?
+    /// Где сели: первая точка после подключения. Догадка смотрит от неё, а
+    /// не от точки, где машина уже на ходу (DestinationGuess.origin).
+    var seatedAt: CLLocationCoordinate2D?
 
     // MARK: - Выбор маршрута после остановки
 

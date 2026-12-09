@@ -378,34 +378,49 @@ extension CarPlaySceneDelegate {
         // «Сели и поехали» — первые минуты подключения (`connectedAt`). Через
         // ту же паузу на точный фикс, что и при подключении: догадка смотрит,
         // где мы стоим, и у дома не предложит «Домой» (ревью 10.9).
-        if rootShown, !offeredDestination, let connectedAt,
-           Date().timeIntervalSince(connectedAt) < AppConfig.carPlayDestinationOfferWindow {
-            offerDestinationSoon()
-        }
+        if rootShown, destinationOfferPending { offerDestinationSoon() }
+    }
+
+    /// «Куда едем?» ещё ждёт показа в этом подключении.
+    var destinationOfferPending: Bool {
+        CarPlayInfo.destinationOfferPending(offered: offeredDestination, connectedAt: connectedAt, now: Date())
     }
 
     /// Сев в машину, водитель чаще всего едет туда же, куда всегда: утром из
     /// дома — на работу, вечером — домой (DestinationGuess — та же догадка,
     /// что строка на телефоне). Одно касание вместо «Куда → Работа».
-    /// Пауза — на первый точный фикс: догадка смотрит, где мы стоим.
+    /// Пауза — на первый точный фикс: догадка смотрит, где мы стоим. Дальше
+    /// попытка повторяется, пока окно не вышло: фикса ещё нет, экран занят
+    /// «Куда» или камерой — баннер встанет, когда станет можно (09.12).
     func offerDestinationSoon() {
-        guard !offeredDestination else { return }
+        guard destinationOfferPending else { return }
         // «Сейчас ~44 мин» в баннере — свежий, а не тот, что строка на
         // телефоне посчитала утром (телефон в кармане, строки нет).
         env.refreshDepartureEstimates()
         offerTask?.cancel()
         offerTask = Task { @MainActor [weak self] in
             await Task.pause(seconds: AppConfig.carPlayDestinationOfferDelay)
-            guard let self, !Task.isCancelled else { return }
-            self.offerDestinationIfUseful()
+            while !Task.isCancelled, self?.tryOfferDestination() == true {
+                await Task.pause(seconds: AppConfig.carPlayDestinationOfferRetrySeconds)
+            }
         }
     }
 
+    /// Попытка показа; true — ещё ждём (не показан, окно не вышло).
+    func tryOfferDestination() -> Bool {
+        // «Где сели» — первая известная точка подключения, до любых других условий.
+        if seatedAt == nil { seatedAt = env.location.coarseCoordinate }
+        offerDestinationIfUseful()
+        return destinationOfferPending
+    }
+
+    /// Скорость не мешает (09.12): баннер — одно касание без клавиатуры, а
+    /// «Поехали» на ходу ведёт рекомендованным вариантом без списка. Раньше
+    /// он ждал < 10 км/ч, и тронувшийся сразу водитель его не видел.
     func offerDestinationIfUseful() {
         guard !offeredDestination, Self.activeDelegate === self, model.isOnScreen,
-              shownTemplate == nil, !model.isPreviewing, !env.route.isActive,
-              env.location.speedKmh < AppConfig.carPlayPreviewMaxKmh,
-              let guess = env.destinationGuess(now: Date()) else { return }
+              shownTemplate == nil, !model.isPreviewing, !env.route.isActive else { return }
+        guard let guess = env.destinationGuess(now: Date(), seatedAt: seatedAt) else { return }
         let place = SavedPlace(title: guess.placeTitle ?? guess.kind.title,
                                lat: guess.coordinate.latitude, lon: guess.coordinate.longitude)
         let alert = CPNavigationAlert(
@@ -426,7 +441,7 @@ extension CarPlaySceneDelegate {
             },
             duration: AppConfig.carPlayDestinationOfferSeconds)
         // Единственный показ тратится, только когда баннер принят: занятый
-        // экран (камера, вопрос) оставляет попытку на возврат к карте.
+        // экран (камера, вопрос) оставляет попытку следующему шагу окна.
         guard banners?.show(alert, kind: .suggestion) == true else { return }
         offeredDestination = true
         Log.carplay.notice("«куда едем?»: предлагаю \(guess.kind.rawValue, privacy: .public)")

@@ -58,4 +58,27 @@ final class CarPlayInfoTests: XCTestCase {
         XCTAssertTrue(CarPlayInfo.stillSpent(at: t0, now: t0.addingTimeInterval(600), window: 1200,
                                              tripSavedAt: t0.addingTimeInterval(-300)))
     }
+
+    // MARK: - «Куда едем?» (09.12)
+
+    /// Не показан — ждёт всё окно, а не одну попытку через 4 с.
+    func testDestinationOfferWaitsThroughTheWindow() {
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        XCTAssertTrue(CarPlayInfo.destinationOfferPending(offered: false, connectedAt: t0,
+                                                          now: t0.addingTimeInterval(4), window: 300))
+        XCTAssertTrue(CarPlayInfo.destinationOfferPending(offered: false, connectedAt: t0,
+                                                          now: t0.addingTimeInterval(200), window: 300))
+        XCTAssertFalse(CarPlayInfo.destinationOfferPending(offered: false, connectedAt: t0,
+                                                           now: t0.addingTimeInterval(301), window: 300))
+    }
+
+    func testDestinationOfferStopsOnceShownOrDisconnected() {
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        XCTAssertFalse(CarPlayInfo.destinationOfferPending(offered: true, connectedAt: t0,
+                                                           now: t0.addingTimeInterval(10), window: 300))
+        XCTAssertFalse(CarPlayInfo.destinationOfferPending(offered: false, connectedAt: nil,
+                                                           now: t0, window: 300))
+        XCTAssertFalse(CarPlayInfo.destinationOfferPending(offered: false, connectedAt: t0,
+                                                           now: t0.addingTimeInterval(-5), window: 300))
+    }
 }

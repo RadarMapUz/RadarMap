@@ -298,31 +298,6 @@ final class CarPlayTileTests: XCTestCase {
         XCTAssertEqual(narrow.widestGaugeWidth, CarPlaySurface.TileGauge.full.width)
     }
 
-    /// 3.6: значок погоды в доке машины — низший приоритет: уходит первым,
-    /// прибытие и круг скорости ради него не сжимаются и на машину он не ложится.
-    func testDockWeatherGoesFirst() {
-        for window in stride(from: 300.0, through: 1920, by: 20) {
-            let trailing = 68.0
-            let dock = CarPlaySurface.carDock(windowWidth: window, hudLeading: 14, dockTrailing: trailing)
-            let carRight = window / 2 + CursorStyle.largestWidth / 2 + AppConfig.carPlayMeSideGapPoints
-            for second in [nil, dock.secondUsed(arrival: true, ghost: false), dock.secondUsed(arrival: false, ghost: true)] {
-                guard dock.fitsWeather(second: second) else { continue }
-                let left = window - trailing - AppConfig.carPlaySpeedBadgeWidth - (second.map { $0 + 10 } ?? 0)
-                    - AppConfig.carPlayDockWeatherWidth
-                XCTAssertGreaterThanOrEqual(left, carRight - 1e-9, "\(window), вторая \(String(describing: second))")
-                XCTAssertEqual(dock.speed, .full)
-            }
-        }
-        // 800 с прибытием: места нет — уходит погода, прибытие остаётся; без маршрута — есть.
-        let car = CarPlaySurface.carDock(windowWidth: 800, hudLeading: 14, dockTrailing: 68)
-        XCTAssertNotNil(car.arrival)
-        XCTAssertFalse(car.fitsWeather(second: car.secondUsed(arrival: true, ghost: false)))
-        XCTAssertTrue(car.fitsWeather(second: nil))
-        let wide = CarPlaySurface.carDock(windowWidth: 1280, hudLeading: 14, dockTrailing: 68)
-        XCTAssertTrue(wide.fitsWeather(second: wide.secondUsed(arrival: true, ghost: false)))
-        XCTAssertFalse(CarPlaySurface.carDock(windowWidth: 380, hudLeading: 14, dockTrailing: 68).fitsWeather(second: nil))
-    }
-
     /// 09.12: поездка без маршрута — подпись широкого прибора; постройка и
     /// призрак старше, при маршруте подписи поездки нет (Р2).
     func testTileTripLineWithoutARoute() {
@@ -385,29 +360,6 @@ final class CarPlayTileTests: XCTestCase {
                 break
             }
         }
-    }
-
-    /// Капсула поездки — та же ступень, что прибытие, и честно: её текст
-    /// обрезается по ступени, поэтому погода, пущенная по этой оценке, не
-    /// столкнёт док на машину даже с длинной узбекской подписью.
-    func testDockTripCapsuleTakesTheArrivalStep() {
-        let car = CarPlaySurface.carDock(windowWidth: 800, hudLeading: 14, dockTrailing: 68)
-        XCTAssertEqual(car.arrival, .compact)
-        XCTAssertEqual(car.secondUsed(arrival: false, ghost: false, trip: true),
-                       CarPlaySurface.tripTextWidth(.compact) + 28, "сжатая: текст и поля капсулы")
-        XCTAssertFalse(car.fitsWeather(second: car.secondUsed(arrival: false, ghost: false, trip: true)))
-        let wide = CarPlaySurface.carDock(windowWidth: 1280, hudLeading: 14, dockTrailing: 68)
-        XCTAssertEqual(wide.arrival, .full)
-        XCTAssertEqual(wide.secondUsed(arrival: false, ghost: false, trip: true),
-                       CarPlaySurface.tripTextWidth(.full) + 28 + 50, "целиком: текст, значок с зазором и поля")
-        // Капсула по оценке не заходит в полосу «я» ни на одном окне.
-        for window in stride(from: 300.0, through: 1920, by: 10) {
-            let dock = CarPlaySurface.carDock(windowWidth: window, hudLeading: 14, dockTrailing: 68)
-            guard let used = dock.secondUsed(arrival: false, ghost: false, trip: true) else { continue }
-            XCTAssertLessThanOrEqual(used, dock.secondWidth ?? 0, "\(window)")
-        }
-        XCTAssertNil(CarPlaySurface.carDock(windowWidth: 380, hudLeading: 14, dockTrailing: 68)
-            .secondUsed(arrival: false, ghost: false, trip: true), "узко — капсулы нет")
     }
 
     /// Р2: при ведении в приборе нет времени в пути — подпись только без маршрута и при месте.

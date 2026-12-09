@@ -39,7 +39,8 @@ extension LocationService {
             // принятых фиксах — seedContext их не трогает.
             if reason != .jump, fix.horizontalAccuracy > 0, positionIsOld {
                 seedContext(from: CLLocationCoordinate2D(latitude: fix.lat,
-                                                         longitude: fix.lon))
+                                                         longitude: fix.lon),
+                            accuracy: fix.horizontalAccuracy)
             }
             // Замок стоянки. Тир 3 просит у системы точность 100 м, а фильтр
             // пропускает не хуже 65 м. Тир пересматривается только на ПРИНЯТОМ
@@ -92,12 +93,19 @@ extension LocationService {
         }
     }
 
+    /// Погрешность для ореола точности у значка «я», м; -1 — ореола нет.
+    func accuracyHaloMeters(allowed: Bool) -> Double {
+        AccuracyHalo.meters(allowed: allowed, fixAccuracy: horizontalAccuracy, isCoarse: isPositionCoarse,
+                            coarseAccuracy: coarseAccuracyMeters, isStale: isSignalStale) ?? -1
+    }
+
     /// Окрестности по грубой точке: камеры вокруг и ближайшая для HUD.
     /// Ни алертов, ни трека, ни зачёта проездов — только контекст на экране.
     /// Флаг `isPositionCoarse` обязателен: расстояние на панели после этого не
     /// живое, и выдавать его за живое было бы обманом.
-    func seedContext(from coordinate: CLLocationCoordinate2D) {
+    func seedContext(from coordinate: CLLocationCoordinate2D, accuracy: Double = -1) {
         currentCoordinate = coordinate
+        coarseAccuracyMeters = accuracy
         isPositionCoarse = true
         retileIfNeeded(around: coordinate)
         recomputeNearest(from: coordinate)

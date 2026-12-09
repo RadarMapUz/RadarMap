@@ -68,14 +68,6 @@ nonisolated enum CarMapStyle: String, CaseIterable, Sendable {
         return self == .a ? AppConfig.carPlayRouteGlow.day : 0
     }
 
-    /// Кольцо компаса у машины: у A — без букв (10 pt на экране машины не
-    /// читались, но вертелись в центре внимания), у B — нет кольца.
-    func compass(daylight: Bool) -> CompassRing.Look? {
-        guard self == .a else { return nil }
-        return CompassRing.Look(letters: false,
-                                poolAlpha: daylight ? Double(AppConfig.compassPoolAlpha) : AppConfig.carPlayPoolAlphaNight)
-    }
-
     /// Подпись «400 м» у камеры: днём на тёмном асфальте A — светлая с
     /// ореолом асфальта (белая наклейка на тёмной дороге резала глаз).
     /// nil — как в стиле.

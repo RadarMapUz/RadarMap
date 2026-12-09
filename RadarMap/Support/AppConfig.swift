@@ -2850,9 +2850,6 @@ nonisolated enum AppConfig {
     /// камеры) — от такого места; сжатая (без значка и камер) — от второго.
     static let carPlayDockEtaWidth: Double = 250
     static let carPlayDockEtaCompactWidth: Double = 170
-    /// Значок явления погоды в доке машины (3.6): круг 40 и зазор 10.
-    static let carPlayDockWeatherWidth: Double = 50
-    static let carPlayDockWeatherSide: CGFloat = 40
     /// Знак смены лимита у машины (LimitAheadBadge: капсула 30 pt, текст «200 м»,
     /// знак 26, поля 6) — ширина с запасом: плашка улицы его не закрывает.
     static let carPlayLimitBadgeWidth: Double = 96
@@ -4370,10 +4367,17 @@ nonisolated enum AppConfig {
     /// машины с тенью (до 44 pt в длину) — кольцо обводит её, а не режет.
     static let compassRadiusPoints: CGFloat = 34
     static let compassLetterSize: CGFloat = 10
-    /// Метка севера на кольце без букв (машина, 40J), pt.
-    static let compassNorthMarkPoints: CGFloat = 6
-    /// Тёмная кромка метки севера: видна и на светлой земле, и на асфальте.
-    static let compassNorthMarkRim: (white: CGFloat, alpha: CGFloat, width: CGFloat) = (0.1, 0.5, 1)
+
+    /// Ореол точности GPS у значка «я»: показывать при погрешности хуже порога, м.
+    static let accuracyHaloThresholdMeters: Double = 25
+    /// Потолок радиуса по погрешности на земле, м, и по экрану, pt (ореол не закрывает карту);
+    /// минимум — чтобы круг был виден из-под значка.
+    static let accuracyHaloMaxMeters: Double = 150
+    static let accuracyHaloMaxPoints: CGFloat = 90
+    static let accuracyHaloMinPoints: CGFloat = 24
+    /// Прозрачность заливки и кромки ореола (цвет — синий маршрута).
+    static let accuracyHaloFillAlpha: CGFloat = 0.14
+    static let accuracyHaloStrokeAlpha: CGFloat = 0.32
 
     // MARK: - Нужное сейчас на карте (MapDetailPolicy, 29.H)
 
@@ -4497,8 +4501,6 @@ nonisolated enum AppConfig {
     /// Свечение линии маршрута в машине: днём на тёмном асфальте A, ночью —
     /// N1 «без засветки» (0,55 слепило прожектором).
     static let carPlayRouteGlow: (day: Double, night: Double) = (0.35, 0.30)
-    /// Пятно под машиной ночью (N1).
-    static let carPlayPoolAlphaNight: Double = 0.15
     /// Подпись «400 м» у камеры днём на тёмном асфальте: светлый текст на
     /// ореоле цвета проспекта поездки (make_style drive_primary).
     static let carPlayCameraLabelDay: (text: UInt32, halo: UInt32) = (0xF2F4F7, 0x3F4859)

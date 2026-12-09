@@ -167,10 +167,8 @@ struct EngineMapView: UIViewRepresentable {
     /// картинки в живом стиле, а не перезагрузка стиля: перезагрузка
     /// сбрасывает слои, маршрут и камеры ради значка в сорок пунктов.
     var cursorStyle: CursorStyle = .arrow
-    /// Кольцо компаса N/E/S/W вокруг машины (29.B) — в поездке.
+    /// Кольцо компаса N/E/S/W вокруг машины (29.B) — только телефон в поездке; в машине кольца нет.
     var compass: Bool = false
-    /// Облик кольца: с буквами (телефон) или с меткой севера (машина, 40J).
-    var compassLook: CompassRing.Look = .phone
     /// Смена лимита на снижение впереди — знак «200 м · 40» у машины (29.B,
     /// LimitAhead.visual); nil — знака нет. Расстояние карта считает сама.
     var limitAhead: LimitAhead.Notice?
@@ -243,6 +241,9 @@ struct EngineMapView: UIViewRepresentable {
     /// «где машина сейчас» (MarkerPredictor), а не по фиксу, — иначе значок
     /// всегда на фикс позади. nil или фикс другой точки — без предсказания.
     var markerMotion: MarkerPredictor.Fix?
+    /// Ореол точности у значка «я», м (AccuracyHalo.meters); < 0 — без ореола.
+    /// Решение — в модели: телефон и полный экран машины, не плитка и не приборка.
+    var accuracyHaloMeters: Double = -1
     /// Плашка улицы (29.F): имя ленты под значком «я» в поездке, только на
     /// смене. nil — карта не спрашивает вовсе (выбор места, плитка).
     var onStreetName: ((String?) -> Void)?
@@ -2273,7 +2274,7 @@ struct EngineMapView: UIViewRepresentable {
             // до смены лимита идёт, пока стрелка стоит на месте экрана.
             carDecor.layout(at: point, coordinate: coordinate, mapDirection: view.direction,
                             pitchDegrees: pitch, compass: current?.compass ?? false,
-                            look: current?.compassLook ?? .phone,
+                            accuracyMeters: fedFix?.accuracyMeters ?? -1,
                             limit: current?.limitAhead, visible: current?.showsPosition ?? true, in: view)
             maneuverCallout.layout(cursor: point, visible: current?.showsPosition ?? true, in: view)
             if let shown = shownPosition,
@@ -2335,13 +2336,14 @@ struct EngineMapView: UIViewRepresentable {
         /// точки; иначе (выбор места, грубая точка, нет поездки) — точка без
         /// скорости: значок туда доедет поправкой, но вперёд не уедет.
         static func markerFix(_ model: EngineMapView) -> MarkerPredictor.Fix {
-            if let motion = model.markerMotion,
+            if var motion = model.markerMotion,
                motion.coordinate.latitude == model.coordinate.latitude,
                motion.coordinate.longitude == model.coordinate.longitude {
+                motion.accuracyMeters = model.accuracyHaloMeters
                 return motion
             }
             return MarkerPredictor.Fix(coordinate: model.coordinate, courseDegrees: model.courseDegrees,
-                                       speedMps: 0, time: 0)
+                                       speedMps: 0, time: 0, accuracyMeters: model.accuracyHaloMeters)
         }
 
         /// Кадр значка: оценка на сейчас; по линии маршрута — и её курс.

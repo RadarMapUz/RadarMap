@@ -211,6 +211,7 @@ struct EngineBaseLayer: View {
                         onGesture: { map.noteMapTouch() },
                         showsPosition: known != nil,
                         markerMotion: env.location.markerMotion,
+                        accuracyHaloMeters: env.location.accuracyHaloMeters(allowed: true),
                         // Плашка улицы (29.F): пишет только на смене имени.
                         onStreetName: { map.streetName = $0 },
                         // «Вождение 3D» (43) — только в поездке.

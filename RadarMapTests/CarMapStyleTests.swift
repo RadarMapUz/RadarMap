@@ -93,12 +93,6 @@ final class CarMapStyleTests: XCTestCase {
             XCTAssertLessThan(style.glowOpacity(daylight: false), RouteColors.glowOpacity.night)
         }
         XCTAssertEqual(CarMapStyle.b.glowOpacity(daylight: true), 0, "B днём — без свечения")
-        let night = CarMapStyle.a.compass(daylight: false)
-        XCTAssertNotNil(night)
-        XCTAssertLessThan(night?.poolAlpha ?? 1, Double(AppConfig.compassPoolAlpha))
-        XCTAssertEqual(night?.letters, false, "в машине кольцо без букв")
-        XCTAssertNil(CarMapStyle.b.compass(daylight: true), "B — без кольца")
-        XCTAssertEqual(CompassRing.Look.phone.letters, true, "телефон — с буквами, как был")
     }
 
     func testScalesAreLargerOnTheCarThanOnTheTile() throws {
@@ -181,9 +175,8 @@ final class CarMapStyleTests: XCTestCase {
         XCTAssertNil(CarMapStyle.b.cameraLabel(daylight: true, active: true), "B днём — светлая карта")
     }
 
-    func testNorthMarkIsBlueNotRed() {
-        // Метка севера на кольце видна и на тёмном асфальте, и на светлой
-        // земле (с тёмной кромкой), и это не красный камеры.
+    func testNorthLetterIsBlueNotRed() {
+        // Буква N на кольце компаса телефона видна на тёмном асфальте и это не красный камеры.
         let north = CompassRing.northRGB
         XCTAssertGreaterThanOrEqual(Self.contrast(north, 0x3F4859), 3)
         XCTAssertGreaterThanOrEqual(Self.contrast(north, 0x3D424C), 3)

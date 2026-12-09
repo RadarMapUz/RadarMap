@@ -60,6 +60,8 @@ nonisolated enum Icon {
     /// в машине. Не динамик: динамиком нарисована шкала голоса рядом, и два
     /// одинаковых динамика в одной карточке читались как один выключатель.
     static let alertSignal = "bell.fill"
+    /// Тот же сигнал, но без голоса и без звука не слышно камеру совсем — перечёркнут.
+    static let alertSignalOff = "bell.slash.fill"
     /// Вибрация у камеры — системный значок «вибро».
     static let vibration = "iphone.radiowaves.left.and.right"
 

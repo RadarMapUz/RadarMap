@@ -448,7 +448,8 @@ extension LocationService {
                     coordinate: shown, courseDegrees: displayCourse,
                     speedMps: standstill.isStopped ? 0 : (speed >= 0 ? speed : speedKmh / 3.6),
                     time: lastFixTime.timeIntervalSinceReferenceDate,
-                    path: standstill.isStopped ? [] : markerPath)
+                    path: standstill.isStopped ? [] : markerPath,
+                    accuracyMeters: horizontalAccuracy)
             }
             tuneAdaptiveAccuracy()
             // Умный режим: детектор города/трассы (дёшево — пара сравнений).

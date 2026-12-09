@@ -152,14 +152,6 @@ struct CarPlayOverlay: View {
                     .driveFrameProbe("капсула", surface: CarPlaySurface.car.healthTag)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-            // Явление погоды рядом с лимитом (3.6) — первым уходит при нехватке места.
-            if let hazard = env.weatherToday.liveHazard,
-               layout.fitsWeather(second: layout.secondUsed(arrival: items.contains(.arrival),
-                                                            ghost: items.contains(.ghost),
-                                                            trip: items.contains(.trip))) {
-                CarWeatherBadge(window: hazard)
-                    .transition(.opacity)
-            }
             // Узкое окно: круг скорости меньше или никак — на значок он не ложится.
             if layout.speed != .hidden {
                 CarSpeedBadge()
@@ -386,22 +378,6 @@ private struct CarSpeedBadge: View {
 
     /// Цвет скорости: обычный в рамках лимита, красный при превышении.
     private var speedColor: Color { isOver ? Theme.danger : Theme.textPrimary }
-}
-
-/// Значок явления погоды в доке машины (3.6): тон — как у чипа телефона
-/// (холод голубой, остальное янтарь), без температуры. Центр — на уровне
-/// центра круга скорости.
-private struct CarWeatherBadge: View {
-    let window: WeatherToday.Window
-
-    var body: some View {
-        let side = AppConfig.carPlayDockWeatherSide
-        WeatherGlyph(symbol: WeatherToday.symbol(window.hazard), tint: WeatherGlyph.tint(window.hazard), size: side)
-            .carPanel(Circle())
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(window.title(now: Date())))
-            .padding(.bottom, (78 - side) / 2)
-    }
 }
 
 /// Расстояние до манёвра в карточке манёвра.

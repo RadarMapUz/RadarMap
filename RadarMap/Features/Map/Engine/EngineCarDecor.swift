@@ -12,9 +12,8 @@
 //  стоят прямо. Знак перерисовывается картинкой только на смене цифр.
 //
 //  Буквы N/E/S/W — международные отметки сторон света, как у эталона
-//  владельца (Amap), а не слова интерфейса; поэтому без перевода. В машине
-//  (40J, CarMapStyle) букв нет: 10 pt на её экране не читались, но вертелись
-//  в центре внимания, — север там синяя метка на кольце.
+//  владельца (Amap), а не слова интерфейса; поэтому без перевода.
+//  Кольцо — только телефон: в корневом окне CarPlay рисуется одна карта.
 //
 
 #if canImport(MapLibre)
@@ -27,6 +26,7 @@ import UIKit
 final class EngineCarDecor {
 
     private var ring: CompassRingView?
+    private var halo: AccuracyHaloView?
     private var badge: UIImageView?
     private var badgeTracker = LimitAhead.Badge()
     /// Что на знаке сейчас: лимит и метры.
@@ -35,36 +35,58 @@ final class EngineCarDecor {
 
     /// Расставить у машины. `point` — экранная точка значка «я».
     func layout(at point: CGPoint, coordinate: CLLocationCoordinate2D, mapDirection: Double,
-                pitchDegrees: Double, compass: Bool, look: CompassRing.Look = .phone,
+                pitchDegrees: Double, compass: Bool, accuracyMeters: Double,
                 limit: LimitAhead.Notice?, visible: Bool, in view: MLNMapView) {
+        layoutHalo(at: point, accuracyMeters: accuracyMeters, pitchDegrees: pitchDegrees,
+                   latitude: coordinate.latitude, visible: visible, in: view)
         layoutRing(at: point, mapDirection: mapDirection, pitchDegrees: pitchDegrees,
-                   shown: compass && visible, look: look, in: view)
+                   shown: compass && visible, in: view)
         layoutBadge(at: point, coordinate: coordinate, limit: visible ? limit : nil, in: view)
+    }
+
+    // MARK: - Ореол точности
+
+    /// Ореол — вид над картой, как стрелка: двигается вместе с ней, без записи в источники.
+    private func layoutHalo(at point: CGPoint, accuracyMeters: Double, pitchDegrees: Double,
+                            latitude: Double, visible: Bool, in view: MLNMapView) {
+        let radius = visible
+            ? AccuracyHalo.radiusPoints(accuracyMeters: accuracyMeters,
+                                        metersPerPoint: view.metersPerPoint(atLatitude: latitude))
+            : nil
+        guard let radius else {
+            if halo?.isHidden == false { halo?.isHidden = true }
+            return
+        }
+        let halo = self.halo ?? makeHalo(in: view)
+        if halo.isHidden { halo.isHidden = false }
+        halo.update(center: point, radius: radius, pitchDegrees: pitchDegrees)
+    }
+
+    private func makeHalo(in view: MLNMapView) -> AccuracyHaloView {
+        let halo = AccuracyHaloView()
+        halo.layer.zPosition = AppConfig.engineCursorZPosition - 30
+        view.addSubview(halo)
+        self.halo = halo
+        return halo
     }
 
     // MARK: - Компас
 
     private func layoutRing(at point: CGPoint, mapDirection: Double, pitchDegrees: Double,
-                            shown: Bool, look: CompassRing.Look, in view: MLNMapView) {
+                            shown: Bool, in view: MLNMapView) {
         // Видимость — только на смене: сеттер isHidden у UIView не бесплатен
         // (обход маскирующих видов), а зовётся это на каждом кадре камеры.
         guard shown else {
             if ring?.isHidden == false { ring?.isHidden = true }
             return
         }
-        // Облик кольца у карты не меняется (телефон или машина) — смена
-        // облика означает новое кольцо, а не перестройку на кадре.
-        if let ring, ring.look != look {
-            ring.removeFromSuperview()
-            self.ring = nil
-        }
-        let ring = self.ring ?? makeRing(look: look, in: view)
+        let ring = self.ring ?? makeRing(in: view)
         if ring.isHidden { ring.isHidden = false }
         ring.update(center: point, mapDirection: mapDirection, pitchDegrees: pitchDegrees)
     }
 
-    private func makeRing(look: CompassRing.Look, in view: MLNMapView) -> CompassRingView {
-        let ring = CompassRingView(look: look)
+    private func makeRing(in view: MLNMapView) -> CompassRingView {
+        let ring = CompassRingView()
         // Под значком «я» (engineCursorZPosition), над картой.
         ring.layer.zPosition = AppConfig.engineCursorZPosition - 20
         view.addSubview(ring)
@@ -153,6 +175,41 @@ struct LimitAheadBadge: View {
     }
 }
 
+/// Круг погрешности GPS на земле: заливка цвета маршрута с низкой прозрачностью,
+/// без анимации. Перерисовывается только на сдвиге точки, радиуса или наклона.
+final class AccuracyHaloView: UIView {
+
+    private let disc = CAShapeLayer()
+    private var shown: (center: CGPoint, radius: CGFloat, pitch: Double)?
+
+    init() {
+        super.init(frame: .zero)
+        isUserInteractionEnabled = false
+        isAccessibilityElement = false
+        let tint = Theme.rgb(RouteColors.body.night)
+        disc.fillColor = tint.withAlphaComponent(AppConfig.accuracyHaloFillAlpha).cgColor
+        disc.strokeColor = tint.withAlphaComponent(AppConfig.accuracyHaloStrokeAlpha).cgColor
+        disc.lineWidth = 1
+        layer.addSublayer(disc)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    func update(center: CGPoint, radius: CGFloat, pitchDegrees: Double) {
+        if let shown, abs(shown.center.x - center.x) < 0.25, abs(shown.center.y - center.y) < 0.25,
+           abs(shown.radius - radius) < 0.5, abs(shown.pitch - pitchDegrees) < 0.5 { return }
+        shown = (center, radius, pitchDegrees)
+        // Круг на земле под наклоном карты — эллипс, сплющенный на cos(наклона).
+        let squash = CGFloat(cos(min(max(0, pitchDegrees), 89) * .pi / 180))
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.position = center
+        disc.path = UIBezierPath(ovalIn: CGRect(x: -radius, y: -radius * squash,
+                                                width: radius * 2, height: radius * 2 * squash)).cgPath
+        CATransaction.commit()
+    }
+}
+
 /// Кольцо компаса: эллипс и четыре буквы. Перерисовывается только на
 /// заметной смене наклона, поворота или точки.
 final class CompassRingView: UIView {
@@ -165,13 +222,9 @@ final class CompassRingView: UIView {
     /// только со сменой наклона.
     private let pool = CAGradientLayer()
     private var labels: [UILabel] = []
-    /// Метка севера на кольце вместо букв (машина, 40J).
-    private let northMark = CAShapeLayer()
     private var shown: (center: CGPoint, direction: Double, pitch: Double)?
-    let look: CompassRing.Look
 
-    init(look: CompassRing.Look) {
-        self.look = look
+    init() {
         super.init(frame: .zero)
         isUserInteractionEnabled = false
         isAccessibilityElement = false
@@ -187,7 +240,7 @@ final class CompassRingView: UIView {
         pool.startPoint = CGPoint(x: 0.5, y: 0.5)
         pool.endPoint = CGPoint(x: 1, y: 1)
         let tint = Theme.rgb(RouteColors.body.night)
-        let poolAlpha = CGFloat(look.poolAlpha)
+        let poolAlpha = AppConfig.compassPoolAlpha
         pool.colors = [tint.withAlphaComponent(poolAlpha).cgColor,
                        tint.withAlphaComponent(poolAlpha * 0.45).cgColor,
                        tint.withAlphaComponent(0).cgColor]
@@ -195,16 +248,7 @@ final class CompassRingView: UIView {
         layer.addSublayer(pool)
         layer.addSublayer(outline)
         layer.addSublayer(ellipse)
-        if !look.letters {
-            let side = AppConfig.compassNorthMarkPoints
-            northMark.path = UIBezierPath(ovalIn: CGRect(x: -side / 2, y: -side / 2, width: side, height: side)).cgPath
-            northMark.fillColor = Theme.rgb(CompassRing.northRGB).cgColor
-            let rim = AppConfig.compassNorthMarkRim
-            northMark.strokeColor = UIColor(white: rim.white, alpha: rim.alpha).cgColor
-            northMark.lineWidth = rim.width
-            layer.addSublayer(northMark)
-        }
-        for mark in CompassRing.marks where look.letters {
+        for mark in CompassRing.marks {
             let label = UILabel()
             label.text = mark.letter
             label.font = .systemFont(ofSize: AppConfig.compassLetterSize, weight: .heavy)
@@ -260,9 +304,6 @@ final class CompassRingView: UIView {
         // и то же место.
         for index in labels.indices where index < geometry.letters.count {
             labels[index].layer.position = geometry.letters[index]
-        }
-        if !look.letters, let north = geometry.letters.first {
-            northMark.position = north
         }
         CATransaction.commit()
     }

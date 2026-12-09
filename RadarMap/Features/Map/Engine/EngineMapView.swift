@@ -167,10 +167,8 @@ struct EngineMapView: UIViewRepresentable {
     /// картинки в живом стиле, а не перезагрузка стиля: перезагрузка
     /// сбрасывает слои, маршрут и камеры ради значка в сорок пунктов.
     var cursorStyle: CursorStyle = .arrow
-    /// Кольцо компаса N/E/S/W вокруг машины (29.B) — в поездке.
+    /// Кольцо компаса N/E/S/W вокруг машины (29.B) — только телефон в поездке; в машине кольца нет.
     var compass: Bool = false
-    /// Облик кольца: с буквами (телефон) или с меткой севера (машина, 40J).
-    var compassLook: CompassRing.Look = .phone
     /// Смена лимита на снижение впереди — знак «200 м · 40» у машины (29.B,
     /// LimitAhead.visual); nil — знака нет. Расстояние карта считает сама.
     var limitAhead: LimitAhead.Notice?
@@ -2273,7 +2271,7 @@ struct EngineMapView: UIViewRepresentable {
             // до смены лимита идёт, пока стрелка стоит на месте экрана.
             carDecor.layout(at: point, coordinate: coordinate, mapDirection: view.direction,
                             pitchDegrees: pitch, compass: current?.compass ?? false,
-                            look: current?.compassLook ?? .phone,
+                            accuracyMeters: current?.markerMotion?.accuracyMeters ?? -1,
                             limit: current?.limitAhead, visible: current?.showsPosition ?? true, in: view)
             maneuverCallout.layout(cursor: point, visible: current?.showsPosition ?? true, in: view)
             if let shown = shownPosition,

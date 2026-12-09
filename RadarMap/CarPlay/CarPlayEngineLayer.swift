@@ -103,8 +103,7 @@ struct CarPlayEngineLayer: View {
             windowWidth: width, hudLeading: Double(safe.leading) + 14,
             dockTrailing: Double(max(safe.trailing + 14, model.mapButtonInsets.trailing + 8)),
             cursorWidth: cursor.screenWidth,
-            secondShown: dockItems.count > 1,
-            weatherShown: env.weatherToday.liveHazard != nil)
+            secondShown: dockItems.count > 1)
         // Верх окна машины — бар с кнопками, низ под «я» — плашка улицы, справа — кнопки карты и док.
         // Приборка: края окна кластера закрывают стрелки приборов машины —
         // это его safe area; камера впереди держится внутри неё.
@@ -263,8 +262,6 @@ struct CarPlayEngineLayer: View {
             cursorStyle: env.settings.cursorStyle,
             // Компас вокруг машины и знак смены лимита (29.B) — на карте
             // машины; плитка и приборка малы, там они закрыли бы дорогу.
-            compass: surface == .car && carStyle?.compass(daylight: model.isDaylight) != nil,
-            compassLook: carStyle?.compass(daylight: model.isDaylight) ?? .phone,
             limitAhead: surface == .car ? env.speedLimits.limitAheadCue : nil,
             // Выбор маршрута: линия целиком, слева — место под карточку
             // вариантов, справа — под кнопки карты.

@@ -382,8 +382,8 @@ extension CarPlaySceneDelegate {
     /// Звук в машине (10.1): значок — нынешний выбор, нажатие — короткий
     /// список. Раньше кнопка только глушила всё разом; водителю с пассажиром
     /// нужна середина — «при превышении» или «без голоса».
-    /// HUD по-прежнему пишет «Без звука» (CarPlayStatusChips) — в баре звук
-    /// стоит рядом с «Поездкой», и промах слепого тапа заметен.
+    /// Тишина видна по перечёркнутому динамику на самой кнопке; плашки на карте нет
+    /// (правило Apple: в окне карты нет похожего на кнопку).
     func soundButton(_ sound: CarPlaySoundChoice) -> CPBarButton {
         barButton(symbol: sound.symbol, title: sound.shortTitle) { [weak self] _ in
             self?.presentSoundSheet()

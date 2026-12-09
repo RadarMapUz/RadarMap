@@ -57,6 +57,8 @@ nonisolated struct MarkerPredictor {
         /// Линия маршрута вперёд от точки (первая точка — сама точка или
         /// рядом); пусто — маршрута нет, едем по курсу.
         var path: [CLLocationCoordinate2D] = []
+        /// Погрешность фикса, м; < 0 — неизвестна (ореол точности не рисуется).
+        var accuracyMeters: Double = -1
 
         /// Линия не сравнивается: у одного фикса она одна.
         static func == (lhs: Self, rhs: Self) -> Bool {

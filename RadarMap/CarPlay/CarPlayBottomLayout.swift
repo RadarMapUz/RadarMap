@@ -202,14 +202,6 @@ extension CarPlaySurface {
         /// Место правее машины до кнопок карты, точки.
         var room: Double = 0
 
-        /// Влезает ли значок явления погоды (план 03.12, 3.6) — низший приоритет
-        /// дока: только в остаток после круга скорости и второй капсулы шириной `second`.
-        func fitsWeather(second: Double?) -> Bool {
-            guard speed == .full else { return false }
-            let used = AppConfig.carPlaySpeedBadgeWidth + (second.map { $0 + 10 } ?? 0)
-            return room - used >= AppConfig.carPlayDockWeatherWidth
-        }
-
         /// Сколько займёт вторая капсула: прибытие и поездка — по своей
         /// ступени (те же ширины; подпись поездки обрезается по
         /// `tripTextWidth`), призрак — всё место.

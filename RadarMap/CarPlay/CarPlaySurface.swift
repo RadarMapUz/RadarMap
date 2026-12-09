@@ -123,14 +123,11 @@ nonisolated enum CarPlaySurface: Equatable, Sendable {
     /// по той же раскладке, что HUD; вторая капсула — только когда она есть.
     static func carCorners(windowWidth: Double, hudLeading: Double, dockTrailing: Double,
                            cursorWidth: Double = CursorStyle.largestWidth,
-                           secondShown: Bool, weatherShown: Bool = false) -> (dock: Double, street: Double) {
+                           secondShown: Bool) -> (dock: Double, street: Double) {
         let layout = carDock(windowWidth: windowWidth, hudLeading: hudLeading, dockTrailing: dockTrailing,
                              cursorWidth: cursorWidth)
         var dock = dockTrailing + AppConfig.carPlaySpeedBadgeWidth * layout.speed.scale
         if secondShown, let second = layout.secondWidth { dock += 10 + second }
-        if weatherShown, layout.fitsWeather(second: secondShown ? layout.secondWidth : nil) {
-            dock += AppConfig.carPlayDockWeatherWidth
-        }
         return (dock, layout.streetWidth.map { hudLeading + $0 } ?? 0)
     }
 

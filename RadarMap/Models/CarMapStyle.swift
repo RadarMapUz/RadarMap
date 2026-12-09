@@ -83,7 +83,7 @@ nonisolated enum CarMapStyle: String, CaseIterable, Sendable {
         var small: Double
         var route: Double
         /// Значки камер, их пометки, точка обзора и ореол тревоги
-        /// (CameraMarkerLook.iconScale: с нижним пределом глифа и точки).
+        /// (CameraMarkerLook.iconScale: с нижним пределом глифа).
         var markers: Double
         /// Подпись «400 м» у тревожной камеры; nil — не показывается.
         var cameraLabel: CameraLabel?

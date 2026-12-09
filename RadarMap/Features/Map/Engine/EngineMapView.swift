@@ -860,9 +860,9 @@ struct EngineMapView: UIViewRepresentable {
                 for (name, image) in Self.iconCache { style.setImage(image, forName: name) }
                 return
             }
-            // Вариант C «Точка» (владелец, 13.11; CameraMarkerLook): камера вне
-            // пути — точка, на пути — графитовая булавка, тревога — красная;
-            // тренога и передвижной радар — янтарный ромб. Цвет запекается в
+            // «Яркие камеры» (владелец, 09.12; CameraMarkerLook): камера из базы
+            // — диск и булавка цвета типа, тревога — красная булавка; тренога и
+            // передвижной радар — графитовый ромб. Цвет запекается в
             // пиксели: движок не применяет к картинке стиля template-режим
             // UIKit. Ореол тревоги — слои camera-halo / camera-halo-pin.
             for glyph in Self.markerGlyphs {
@@ -2419,7 +2419,7 @@ struct EngineMapView: UIViewRepresentable {
                                        / (512 * max(1, spanMeters)))))
         }
 
-        /// Свойства точки камеры для слоёв стиля — облик варианта C «Точка»
+        /// Свойства точки камеры для слоёв стиля — облик «Яркие камеры»
         /// (CameraMarkerLook): уровень, значок, якорь, пометка и её место, цвет точки.
         /// - Parameter markers: множитель значков экрана (CarMapStyle.Scale.markers):
         ///   в `iconScale` — множитель этого облика с нижним пределом (CameraMarkerLook.iconScale),
@@ -2434,14 +2434,12 @@ struct EngineMapView: UIViewRepresentable {
             // Свежесть (82): приглушена и неподтверждённая, и та, о которой сказали «Уже нет».
             let faded = camera.mobileFresh.map(TripodFreshness.isFaded) ?? camera.isUnconfirmedMobile
             let ghost = CameraMarkerLook.isGhost(unconfirmed: faded, own: own.contains(camera.id))
-            var out: [String: Any] = ["id": camera.id, "alert": tier == .alert, "tier": tier.rawValue,
+            return ["id": camera.id, "alert": tier == .alert, "tier": tier.rawValue,
                     "sort": CameraMarkerLook.sortKey(tier, figure: figure),
-                    "color": CameraMarkerLook.dotColor(glyph: glyph, tier: tier, daylight: daylight, own: isFamiliar),
-                    "icon": CameraMarkerLook.icon(glyph: glyph, tier: tier, daylight: daylight,
-                                                  own: isFamiliar, ghost: ghost),
+                    "color": CameraMarkerLook.dotColor(glyph: glyph, tier: tier, daylight: daylight),
+                    "icon": CameraMarkerLook.icon(glyph: glyph, tier: tier, daylight: daylight, ghost: ghost),
                     "anchor": CameraMarkerLook.anchor(figure, tier: tier),
-                    "badge": CameraMarkerLook.badge(figure: figure, tier: tier,
-                                                    unconfirmed: ghost && camera.isUnconfirmedMobile,
+                    "badge": CameraMarkerLook.badge(unconfirmed: ghost && camera.isUnconfirmedMobile,
                                                     familiar: isFamiliar),
                     "place": CameraMarkerLook.badgePlace(figure, tier: tier),
                     "iconScale": CameraMarkerLook.iconScale(figure, tier: tier, markers: markers),
@@ -2451,14 +2449,6 @@ struct EngineMapView: UIViewRepresentable {
                     "fresh": camera.mobileFresh.map(TripodFreshness.mapLabel)
                         ?? (new.contains(camera.id) ? String(localized: "новая") : ""),
                     "unconfirmed": ghost]
-            // Вблизи спокойная — диск с глифом (CameraMarkerZoom: телефон и машина),
-            // кант обзорной точки — по теме, как у растра.
-            out["rim"] = CameraMarkerLook.hex(daylight ? 0xFFFFFF : CameraMarkerLook.calmNightInkRGB)
-            if let near = CameraMarkerLook.nearIcon(glyph: glyph, tier: tier, daylight: daylight, own: isFamiliar) {
-                out["near"] = near
-                out["nearScale"] = CameraMarkerLook.nearIconScale(markers: markers)
-            }
-            return out
         }
 
         static func cameraFeatures(_ cameras: [Camera], alert: Int?, path: Set<Int> = [],

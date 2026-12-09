@@ -2,10 +2,9 @@
 //  CameraMarkerArt.swift
 //  RadarMap
 //
-//  Рисование значка камеры на карте — вариант C «Точка» (владелец, 13.11,
-//  задача 90; облик и правила — CameraMarkerLook). CoreGraphics в системе
-//  координат UIKit (y вниз), как у CameraCoin: точка, булавка, ромб,
-//  треугольник. Растр для движка — CameraIconArt.marker.
+//  Рисование значка камеры на карте (облик и правила — CameraMarkerLook).
+//  CoreGraphics в системе координат UIKit (y вниз), как у CameraCoin: диск,
+//  булавка, ромб, треугольник. Растр для движка — CameraIconArt.marker.
 //
 
 import CoreGraphics
@@ -21,7 +20,7 @@ nonisolated enum CameraMarkerArt {
     static func rimWidth(_ look: Raster) -> CGFloat {
         if let points = look.rimPoints { return CGFloat(points) }
         switch look.shape {
-        case .dot, .disc: return CGFloat(CameraMarkerLook.discRimPoints)
+        case .disc:     return CGFloat(CameraMarkerLook.discRimPoints)
         case .pin:      return max(2, look.side * 0.08)
         case .diamond:  return max(1.6, look.side * 0.06)
         case .triangle: return max(2, look.side * 0.08)
@@ -36,7 +35,7 @@ nonisolated enum CameraMarkerArt {
         let side = CGFloat(look.side), rim = rimWidth(look)
         let size: CGSize
         switch look.shape {
-        case .dot, .disc:
+        case .disc:
             size = CGSize(width: side + 2 * shadowPad, height: side + 2 * shadowPad)
         case .pin:
             let width = side + 2 * (rim + shadowPad)
@@ -56,7 +55,7 @@ nonisolated enum CameraMarkerArt {
         let size = canvas(look)
         let side = CGFloat(look.side), rim = rimWidth(look)
         switch look.shape {
-        case .dot, .disc:
+        case .disc:
             let disc = CGRect(x: (size.width - side) / 2, y: (size.height - side) / 2, width: side, height: side)
             cg.saveGState()
             cg.setShadow(offset: CGSize(width: 0, height: 1), blur: 2, color: CGColor(gray: 0, alpha: 0.3))
@@ -65,11 +64,9 @@ nonisolated enum CameraMarkerArt {
             cg.restoreGState()
             cg.setFillColor(color(look.fill))
             cg.fillEllipse(in: disc.insetBy(dx: rim, dy: rim))
-            if look.shape == .disc {
-                let s = side * 0.6
-                glyph.draw(in: cg, rect: CGRect(x: disc.midX - s / 2, y: disc.midY - s / 2, width: s, height: s),
-                           ink: color(look.ink))
-            }
+            let s = side * 0.6
+            glyph.draw(in: cg, rect: CGRect(x: disc.midX - s / 2, y: disc.midY - s / 2, width: s, height: s),
+                       ink: color(look.ink))
         case .pin:
             // Голова — по центру, остриё (с кантом) — ровно на нижнем крае.
             let head = CGRect(x: (size.width - side) / 2,

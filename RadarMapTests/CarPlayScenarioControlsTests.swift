@@ -280,7 +280,9 @@ final class CarPlayScenarioControlsTests: XCTestCase {
         XCTAssertTrue(foreign.distanceLabel)
         XCTAssertEqual(foreign.mapAlertID, 501)
         let own = CarPlayCameraCue.decide(cameraID: 501, approaching: true, familiar: true)
-        XCTAssertEqual(own, .none)
+        XCTAssertFalse(own.banner)
+        XCTAssertFalse(own.distanceLabel)
+        XCTAssertEqual(own.mapAlertID, 501, "значок тревоги на карте — как у всех (09.12)")
         XCTAssertEqual(CarPlayCameraCue.decide(cameraID: 501, approaching: false, familiar: false), .none,
                        "стоя у камеры — не подъезд")
     }

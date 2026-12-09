@@ -681,21 +681,17 @@ nonisolated enum EngineMapStyle {
             "filter": ["all", alertOn, pinned],
             "paint": pinHalo,
         ])
-        // Точка мелкого масштаба — тот же язык, что значок (вариант C,
-        // CameraMarkerLook.dotColor): графит у камер, янтарь у отметок
-        // водителей, красный только у тревоги и ДТП; спокойная мельче.
-        // Цвет приходит свойством точки.
-        // Спокойная камера на виде района — без кольца и полупрозрачная
-        // (25.D, аудит 21.10): с кольцом 1,8 она весила, как камера на пути.
-        // К шву она дорастает до растра-точки с её кантом (CameraMarkerZoom.dot):
-        // раньше круг ⌀12,7 сменялся точкой 11 pt — «щелчок» при приближении.
+        // Точка мелкого масштаба — тот же язык, что значок (CameraMarkerLook.dotColor):
+        // камера из базы в цвете типа, отметка водителей — графит, тревога —
+        // красный; непрозрачная, с белым кантом, спокойная мельче. Цвет приходит
+        // свойством точки. К шву она дорастает до диска-растра с его кантом
+        // (CameraMarkerZoom.dot) — без «щелчка» при приближении.
         out.append([
             "id": "camera-dot", "type": "circle", "source": "cameras",
             "maxzoom": cameraIconMinZoom,
             "paint": ["circle-radius": CameraMarkerZoom.dotRadius(),
-                      // Без цвета у точки — графит спокойной камеры, не красный:
-                      // красный значит «тревога» (90, вариант C).
-                      "circle-color": ["coalesce", ["get", "color"], CameraMarkerLook.neutralDay],
+                      "circle-color": ["coalesce", ["get", "color"],
+                                       CameraMarkerLook.hex(CameraGlyph.camera.fillRGB)],
                       "circle-opacity": CameraMarkerZoom.dotOpacity(),
                       "circle-stroke-width": CameraMarkerZoom.dotStroke(),
                       "circle-stroke-color": CameraMarkerZoom.dotStrokeColor],
@@ -709,16 +705,14 @@ nonisolated enum EngineMapStyle {
         // (icon-ignore-placement=false) — светофоры, подписи и заведения его
         // обходят, а не ложатся поверх («задевает иконки камеры», владелец).
         // Сама камера по-прежнему рисуется всегда (icon-allow-overlap).
-        // Вблизи (CameraMarkerZoom): с phoneCalmGlyphMinZoom спокойная и своя
-        // камера — диск с глифом (свойство near), с cameraGrowFromZoom все
-        // значки растут одним множителем. Машина ставит свой порог диска и
-        // без роста (EngineCarScale) — правило то же.
-        let glyphFrom = CameraMarkerZoom.glyphMinZoom(markers: 1)
+        // С шва камера из базы — диск с глифом (CameraMarkerZoom), с
+        // cameraGrowFromZoom все значки растут одним множителем; машина — без
+        // роста (EngineCarScale).
         out.append([
             "id": "camera-icons", "type": "symbol", "source": "cameras",
             "minzoom": cameraIconMinZoom,
-            "layout": ["icon-image": CameraMarkerZoom.iconImage(glyphFrom: glyphFrom),
-                       "icon-size": CameraMarkerZoom.iconSize(glyphFrom: glyphFrom),
+            "layout": ["icon-image": ["get", "icon"],
+                       "icon-size": CameraMarkerZoom.iconSize(),
                        "icon-allow-overlap": true, "icon-ignore-placement": false,
                        // Булавка — остриём на точке камеры (CameraMarkerLook.anchor).
                        "icon-anchor": ["coalesce", ["get", "anchor"], "center"],

@@ -2,24 +2,22 @@
 //  CameraMarkerLook.swift
 //  RadarMap
 //
-//  Облик камеры на карте — вариант C «Точка» (владелец, 13.11, задача 90).
+//  Облик камеры на карте — вариант D «Яркие камеры» (владелец, 09.12: «Серыми
+//  делаю треноги, а все камеры из базы — яркими»). До 09.12 спокойная камера
+//  была графитовой точкой, и на снимках CarPlay камеры выглядели неактивными.
+//    * камеры из базы (камера, радар, интеллектуальная, пост, «прочее») — всегда
+//      в цвете своего типа: ниже шва — цветная точка, с шва — диск 20 pt с
+//      глифом, на пути — булавка 28, тревога — булавка 36 с ореолом;
+//    * тренога и передвижной радар (отметки водителей) — графитовый ромб:
+//      днём тёмный, ночью светлый, с белым кантом; неподтверждённые — пунктир
+//      и «?»; в тревоге — красный ромб, опасность впереди не бывает серой;
+//    * ДТП — красный треугольник;
+//    * своя камера — тот же яркий облик и галочка рядом, в тревоге тоже.
+//  Иерархия — размером: тревога > на пути > спокойная.
 //
-//  Владелец о прежнем облике: «один красный, все радары одинаковые, только
-//  треногу по-другому нужно отмечать». До 13.11 у всех камер, треноги и
-//  передвижного радара был один значок «Монета», а камера на пути краснела —
-//  маршрут по проспекту становился красной цепочкой. Теперь:
-//    * стационарные (камера, радар, интеллектуальная) — один облик:
-//      вне пути — точка 11 pt без глифа (вблизи — диск с глифом, CameraMarkerZoom), на
-//      пути — булавка с глифом камеры (ночью светлая), тревога — красная с ореолом;
-//    * тренога и передвижной радар — янтарный ромб в полный размер всегда:
-//      точка возникла только что, и правила у неё другие (`isSudden`);
-//    * пост ДПС — та же точка и булавка цвета поста, ДТП — красный треугольник;
-//    * своя камера вне пути — зелёная точка, на пути — галочка поверх.
-//  Красный — только у тревоги (и у ДТП).
-//
-//  Ни одна камера не пропадает: точка видна на любом полотне в обе темы
-//  (заливка или кант ≥ 3:1, тест), значок рисуется поверх подписей.
-//  Понижение — по пути и расстоянию, никогда по направлению.
+//  Ни одна камера не пропадает: значок виден на любом полотне в обе темы
+//  (заливка или кант ≥ 3:1, тест), рисуется поверх подписей. Понижение — по
+//  пути и расстоянию, никогда по направлению.
 //
 //  Булавка стоит остриём на точке камеры (`anchor` = bottom): ореол
 //  тревоги и пометки сдвинуты к её голове.
@@ -37,7 +35,7 @@ nonisolated enum CameraMarkerLook {
 
     /// Форма значка на карте.
     enum Figure: String, Equatable, Sendable {
-        /// Точка вне пути, булавка на пути и в тревоге.
+        /// Камера из базы: диск вне пути, булавка на пути и в тревоге.
         case pin
         /// Тренога и передвижной радар.
         case diamond
@@ -55,40 +53,45 @@ nonisolated enum CameraMarkerLook {
 
     // MARK: - Цвета
 
-    /// Графит спокойной камеры — днём тёмный на светлой карте, ночью светлый
-    /// на тёмной. Кант — наоборот.
-    static let neutralDayRGB: UInt32 = CameraEmblem.graphiteDay
-    static let neutralNightRGB: UInt32 = CameraEmblem.graphiteBare
-    static let neutralDay = hex(neutralDayRGB)
-    static let neutralNight = hex(neutralNightRGB)
-    /// Кант точки ночью: белый кант на тёмной карте горел бы ярче тревоги.
-    static let calmNightInkRGB: UInt32 = WidgetPalette.alertSurface
-    /// Булавка камеры на пути ночью — светлая с белым кантом и тёмным глифом
-    /// (план 03.12, 5.4): тёмный графит #2B323B на ночной карте пропадал.
-    static let pathNightRGB: UInt32 = 0xE3E7ED
+    static let whiteRGB: UInt32 = 0xFFFFFF
     /// Тревога — красный камеры.
     static let alertRGB: UInt32 = CameraEmblem.alertRGB
-    /// Своя камера вне пути: днём — заливка «нормы», ночью — её светлая пара.
-    static let ownDayRGB: UInt32 = WidgetPalette.successFill.light
-    static let ownNightRGB: UInt32 = WidgetPalette.success.dark
-    /// Кант ромба днём — тёмный (янтарь на светлой карте без него тонет),
-    /// снаружи ещё белая кромка.
+    /// Тёмный глиф на светлой ночной заливке.
+    static let nightInkRGB: UInt32 = WidgetPalette.alertSurface
+    /// Пост и «прочее» ночью: их графит на ночной карте пропадал.
+    static let pinNightGraphiteRGB: UInt32 = 0x8A96A3
+    /// Отметка водителей — графит: днём тёмный, ночью светлый.
+    static let liveDayRGB: UInt32 = CameraEmblem.graphiteDay
+    static let liveNightRGB: UInt32 = CameraEmblem.graphiteBare
+    /// Пунктир неподтверждённой днём — тёмный: белый на светлой карте не виден.
     static let liveRimDayRGB: UInt32 = 0x1C1C1E
+
+    /// Заливка камеры из базы: цвет типа; пост и «прочее» ночью светлее.
+    static func pinFill(_ glyph: CameraGlyph, daylight: Bool) -> UInt32 {
+        daylight || glyph == .camera ? glyph.fillRGB : pinNightGraphiteRGB
+    }
+
+    static func pinInk(_ glyph: CameraGlyph, daylight: Bool) -> UInt32 {
+        daylight || glyph == .camera ? whiteRGB : nightInkRGB
+    }
+
+    static func liveFill(daylight: Bool) -> UInt32 { daylight ? liveDayRGB : liveNightRGB }
+    static func liveInk(daylight: Bool) -> UInt32 { daylight ? whiteRGB : nightInkRGB }
 
     // MARK: - Растры
 
     /// Облик значка: рисует CameraIconArt.marker (CameraMarkerArt).
     struct Raster: Equatable, Sendable {
-        /// `disc` — точка с глифом (спокойная камера в машине вблизи).
-        enum Shape: Equatable, Sendable { case dot, disc, pin, diamond, triangle }
+        /// `disc` — диск с глифом (камера вне пути).
+        enum Shape: Equatable, Sendable { case disc, pin, diamond, triangle }
         let suffix: String
         let shape: Shape
-        /// Сторона (pt): диаметр точки, головы булавки, ромба, треугольника.
+        /// Сторона (pt): диаметр диска, головы булавки, ромба, треугольника.
         let side: Double
         let fill: UInt32
         let ink: UInt32
         let rim: UInt32
-        /// Внешняя белая кромка (ромб днём).
+        /// Внешняя кромка поверх канта.
         var outer: UInt32?
         /// Пунктирный кант — неподтверждённая отметка водителей.
         var dashed = false
@@ -98,11 +101,10 @@ nonisolated enum CameraMarkerLook {
         var rimPoints: Double?
     }
 
-    static let dotSide: Double = 11
-    /// Кант точки и диска, pt (CameraMarkerArt).
+    /// Кант диска, pt (CameraMarkerArt).
     static let discRimPoints: Double = 1.6
-    /// Диск спокойной камеры с глифом вблизи — по нижнему пределу глифа.
-    static let calmGlyphSide: Double = AppConfig.carMarkerGlyphMinPoints
+    /// Диск камеры вне пути — по нижнему пределу глифа.
+    static let discSide: Double = AppConfig.carMarkerGlyphMinPoints
     static let pinSide: Double = 28
     static let pinAlertSide: Double = 36
     static let diamondSide: Double = 30
@@ -119,10 +121,10 @@ nonisolated enum CameraMarkerLook {
 
     // MARK: - Размер по экрану (Р7, план 29.11)
 
-    /// Сторона растра облика (pt): точка вне пути, голова булавки, ромб, треугольник.
+    /// Сторона растра облика (pt): диск вне пути, голова булавки, ромб, треугольник.
     static func side(_ figure: Figure, tier: Tier) -> Double {
         switch (figure, tier) {
-        case (.pin, .calm):      return dotSide
+        case (.pin, .calm):      return discSide
         case (.pin, .path):      return pinSide
         case (.pin, .alert):     return pinAlertSide
         case (.diamond, .alert): return diamondAlertSide
@@ -134,10 +136,9 @@ nonisolated enum CameraMarkerLook {
     }
 
     /// Множитель значка на экране с множителем `markers` (CarMapStyle.Scale):
-    /// мельче телефона, но значок с глифом не мельче carMarkerGlyphMinPoints,
-    /// точка — не мельче carMarkerDotMinPoints, и крупнее телефона предел
-    /// значок не делает. Порядок «тревога > на пути > спокойная» сохраняется
-    /// (CameraMarkerLookTests).
+    /// мельче телефона, но значок с глифом не мельче carMarkerGlyphMinPoints, и
+    /// крупнее телефона предел значок не делает. Порядок «тревога > на пути >
+    /// спокойная» сохраняется (CameraMarkerLookTests).
     static func iconScale(_ figure: Figure, tier: Tier, markers: Double) -> Double {
         guard markers < 1 else { return markers }
         return min(1, max(markers, minSide(figure, tier: tier, markers: markers) / side(figure, tier: tier)))
@@ -145,13 +146,12 @@ nonisolated enum CameraMarkerLook {
 
     /// Нижний предел стороны значка в машине, pt. Булавка на пути — ещё и на
     /// carMarkerTierGapPoints крупнее диска спокойной камеры: на плитке оба
-    /// упирались в предел глифа и почти сливались (20,16 против 20).
+    /// упирались бы в предел глифа и сливались.
     static func minSide(_ figure: Figure, tier: Tier, markers: Double) -> Double {
         switch (figure, tier) {
-        case (.pin, .calm): return AppConfig.carMarkerDotMinPoints
         case (.pin, .path):
             return max(AppConfig.carMarkerGlyphMinPoints,
-                       calmGlyphSide * nearIconScale(markers: markers) + AppConfig.carMarkerTierGapPoints)
+                       shownSide(.pin, tier: .calm, markers: markers) + AppConfig.carMarkerTierGapPoints)
         default: return AppConfig.carMarkerGlyphMinPoints
         }
     }
@@ -173,50 +173,35 @@ nonisolated enum CameraMarkerLook {
 
     /// Все облики значка глифа на карте (имя картинки = основа + suffix).
     static func rasters(_ glyph: CameraGlyph) -> [Raster] {
-        let white: UInt32 = 0xFFFFFF
         switch figure(glyph) {
         case .pin:
-            let calmDay = glyph == .camera ? neutralDayRGB : glyph.fillRGB
-            let calmNight = glyph == .camera ? neutralNightRGB : 0x8A96A3
-            let pathDay = glyph == .camera ? neutralDayRGB : glyph.fillRGB
-            let pathNight = glyph == .camera ? pathNightRGB : glyph.fillRGB
-            let pathNightInk = glyph == .camera ? calmNightInkRGB : white
-            return [
-                Raster(suffix: "-calm-d", shape: .dot, side: dotSide, fill: calmDay, ink: white, rim: white),
-                Raster(suffix: "-calm-n", shape: .dot, side: dotSide, fill: calmNight, ink: calmNightInkRGB,
-                       rim: calmNightInkRGB),
-                Raster(suffix: "-own-d", shape: .dot, side: dotSide, fill: ownDayRGB, ink: white, rim: white),
-                Raster(suffix: "-own-n", shape: .dot, side: dotSide, fill: ownNightRGB, ink: calmNightInkRGB,
-                       rim: calmNightInkRGB),
-                Raster(suffix: "-d", shape: .pin, side: pinSide, fill: pathDay, ink: white, rim: white),
-                Raster(suffix: "-calm-g-d", shape: .disc, side: calmGlyphSide, fill: calmDay, ink: white, rim: white),
-                Raster(suffix: "-calm-g-n", shape: .disc, side: calmGlyphSide, fill: calmNight, ink: calmNightInkRGB,
-                       rim: calmNightInkRGB),
-                Raster(suffix: "-own-g-d", shape: .disc, side: calmGlyphSide, fill: ownDayRGB, ink: white, rim: white),
-                Raster(suffix: "-own-g-n", shape: .disc, side: calmGlyphSide, fill: ownNightRGB, ink: calmNightInkRGB,
-                       rim: calmNightInkRGB),
-                Raster(suffix: "-n", shape: .pin, side: pinSide, fill: pathNight, ink: pathNightInk, rim: white),
-                Raster(suffix: "-alert", shape: .pin, side: pinAlertSide, fill: alertRGB, ink: white, rim: white),
-            ]
+            let theme: [(String, Bool)] = [("-d", true), ("-n", false)]
+            return theme.map { suffix, daylight in
+                Raster(suffix: "-calm" + suffix, shape: .disc, side: discSide, fill: pinFill(glyph, daylight: daylight),
+                       ink: pinInk(glyph, daylight: daylight), rim: whiteRGB)
+            } + theme.map { suffix, daylight in
+                Raster(suffix: suffix, shape: .pin, side: pinSide, fill: pinFill(glyph, daylight: daylight),
+                       ink: pinInk(glyph, daylight: daylight), rim: whiteRGB)
+            } + [Raster(suffix: "-alert", shape: .pin, side: pinAlertSide, fill: alertRGB, ink: whiteRGB, rim: whiteRGB)]
         case .diamond:
-            let fill = glyph.fillRGB, ink = glyph.inkRGB
+            let day = liveFill(daylight: true), night = liveFill(daylight: false)
+            let dayInk = liveInk(daylight: true), nightInk = liveInk(daylight: false)
             return [
-                Raster(suffix: "-d", shape: .diamond, side: diamondSide, fill: fill, ink: ink, rim: liveRimDayRGB,
-                       outer: white),
-                Raster(suffix: "-n", shape: .diamond, side: diamondSide, fill: fill, ink: ink, rim: white),
-                Raster(suffix: "-ghost-d", shape: .diamond, side: diamondSide, fill: fill, ink: ink,
+                Raster(suffix: "-d", shape: .diamond, side: diamondSide, fill: day, ink: dayInk, rim: whiteRGB),
+                Raster(suffix: "-n", shape: .diamond, side: diamondSide, fill: night, ink: nightInk, rim: whiteRGB),
+                Raster(suffix: "-ghost-d", shape: .diamond, side: diamondSide, fill: day, ink: dayInk,
                        rim: liveRimDayRGB, dashed: true),
-                Raster(suffix: "-ghost-n", shape: .diamond, side: diamondSide, fill: fill, ink: ink,
-                       rim: white, dashed: true),
-                Raster(suffix: "-alert", shape: .diamond, side: diamondAlertSide, fill: alertRGB, ink: white,
-                       rim: white),
+                Raster(suffix: "-ghost-n", shape: .diamond, side: diamondSide, fill: night, ink: nightInk,
+                       rim: whiteRGB, dashed: true),
+                Raster(suffix: "-alert", shape: .diamond, side: diamondAlertSide, fill: alertRGB, ink: whiteRGB,
+                       rim: whiteRGB),
             ]
         case .triangle:
             let fill = glyph.fillRGB, ink = glyph.inkRGB
             return [
-                Raster(suffix: "-calm", shape: .triangle, side: triangleCalmSide, fill: fill, ink: ink, rim: white),
-                Raster(suffix: "", shape: .triangle, side: triangleSide, fill: fill, ink: ink, rim: white),
-                Raster(suffix: "-alert", shape: .triangle, side: triangleAlertSide, fill: fill, ink: ink, rim: white),
+                Raster(suffix: "-calm", shape: .triangle, side: triangleCalmSide, fill: fill, ink: ink, rim: whiteRGB),
+                Raster(suffix: "", shape: .triangle, side: triangleSide, fill: fill, ink: ink, rim: whiteRGB),
+                Raster(suffix: "-alert", shape: .triangle, side: triangleAlertSide, fill: fill, ink: ink, rim: whiteRGB),
             ]
         }
     }
@@ -224,9 +209,8 @@ nonisolated enum CameraMarkerLook {
     // MARK: - Место треноги (план 03.12, этап 4)
 
     /// «Здесь часто ставят треногу»: пустой серый ромб с глифом треноги. Ромб —
-    /// тренога, диск — камера; янтарный — стоит сейчас, серый — ставят часто.
-    /// Пустой (заливка цвета панели) — чтобы не спорить ни с графитовой точкой
-    /// спокойной камеры, ни с янтарём живой треноги.
+    /// тренога, диск — камера; залитый графитом — стоит сейчас, пустой — ставят
+    /// часто (заливка цвета панели против графита живой треноги).
     static let placeSide: Double = 24
     static let placeDotSide: Double = 11
     /// Серый канта и глифа днём — ≥ 3:1 к любому полотну дневной карты.
@@ -288,18 +272,16 @@ nonisolated enum CameraMarkerLook {
     }
 
     /// Имя картинки в стиле: основа + облик из `rasters`.
-    /// - Parameters:
-    ///   - own: своя камера (CameraFamiliarity) — у точки вне пути она зелёная.
-    ///   - ghost: неподтверждённая отметка водителей — пунктир у ромба.
-    static func icon(glyph: CameraGlyph, tier: Tier, daylight: Bool, own: Bool = false, ghost: Bool = false) -> String {
-        imageBase(glyph) + suffix(figure(glyph), tier: tier, daylight: daylight, own: own, ghost: ghost)
+    /// - Parameter ghost: неподтверждённая отметка водителей — пунктир у ромба.
+    static func icon(glyph: CameraGlyph, tier: Tier, daylight: Bool, ghost: Bool = false) -> String {
+        imageBase(glyph) + suffix(figure(glyph), tier: tier, daylight: daylight, ghost: ghost)
     }
 
-    static func suffix(_ figure: Figure, tier: Tier, daylight: Bool, own: Bool, ghost: Bool) -> String {
+    static func suffix(_ figure: Figure, tier: Tier, daylight: Bool, ghost: Bool) -> String {
         let theme = daylight ? "-d" : "-n"
         switch (figure, tier) {
         case (_, .alert):         return "-alert"
-        case (.pin, .calm):       return (own ? "-own" : "-calm") + theme
+        case (.pin, .calm):       return "-calm" + theme
         case (.pin, .path):       return theme
         case (.diamond, _):       return (ghost ? "-ghost" : "") + theme
         case (.triangle, .calm):  return "-calm"
@@ -307,19 +289,7 @@ nonisolated enum CameraMarkerLook {
         }
     }
 
-    /// Облик спокойной камеры вблизи (CameraMarkerZoom.glyphMinZoom — телефон и
-    /// машина): диск с глифом вместо точки; nil — облик тот же, что `icon`.
-    static func nearIcon(glyph: CameraGlyph, tier: Tier, daylight: Bool, own: Bool = false) -> String? {
-        guard figure(glyph) == .pin, tier == .calm else { return nil }
-        return imageBase(glyph) + (own ? "-own-g" : "-calm-g") + (daylight ? "-d" : "-n")
-    }
-
-    /// Множитель диска с глифом: не мельче предела глифа, не крупнее телефона.
-    static func nearIconScale(markers: Double) -> Double {
-        min(1, max(markers, AppConfig.carMarkerGlyphMinPoints / calmGlyphSide))
-    }
-
-    /// Якорь значка: булавка стоит остриём на точке камеры, остальное — центром.
+    /// Якорь значка: булавка стоит остриём на точке камеры, диск и остальное — центром.
     static func anchor(_ figure: Figure, tier: Tier) -> String {
         figure == .pin && tier != .calm ? "bottom" : "center"
     }
@@ -332,12 +302,12 @@ nonisolated enum CameraMarkerLook {
         unconfirmed && !own
     }
 
-    /// Пометка поверх значка или пусто. У точки вне пути пометок нет: «?» и
-    /// галочка 16 pt закрыли бы точку 11 pt; своя точка зелёная сама.
-    static func badge(figure: Figure = .pin, tier: Tier, unconfirmed: Bool, familiar: Bool) -> String {
-        if figure == .pin, tier == .calm { return "" }
+    /// Пометка поверх значка или пусто: «?» у неподтверждённой отметки
+    /// водителей, галочка у своей камеры — и в тревоге (09.12): значок тревоги
+    /// яркий, как у всех, а галочка говорит, почему голос молчит.
+    static func badge(unconfirmed: Bool, familiar: Bool) -> String {
         if unconfirmed { return ghostBadge }
-        if familiar, tier != .alert { return ownBadge }
+        if familiar { return ownBadge }
         return ""
     }
 
@@ -345,6 +315,7 @@ nonisolated enum CameraMarkerLook {
     static func badgeOffset(_ figure: Figure, tier: Tier) -> (x: Double, y: Double) {
         switch figure {
         case .pin:
+            if tier == .calm { return (discSide * 0.5, -discSide * 0.5) }
             let side = tier == .alert ? pinAlertSide : pinSide
             return (side * 0.42, -(pinHeadLift(side: side) + side * 0.42))
         case .diamond:
@@ -367,20 +338,14 @@ nonisolated enum CameraMarkerLook {
         }
     }
 
-    /// Цвет точки мелкого масштаба — тот же язык, что значок: красный только
-    /// у тревоги и ДТП, янтарь у отметок водителей, графит у остальных.
-    static func dotColor(glyph: CameraGlyph, tier: Tier, daylight: Bool, own: Bool = false) -> String {
+    /// Цвет точки мелкого масштаба — тот же язык, что значок: камера из базы
+    /// в цвете типа, отметка водителей — графит, тревога — красный.
+    static func dotColor(glyph: CameraGlyph, tier: Tier, daylight: Bool) -> String {
         if tier == .alert { return hex(alertRGB) }
         switch figure(glyph) {
-        case .diamond, .triangle:
-            return hex(glyph.fillRGB)
-        case .pin:
-            if tier == .calm, own { return hex(daylight ? ownDayRGB : ownNightRGB) }
-            if glyph == .camera {
-                if tier == .calm { return daylight ? neutralDay : neutralNight }
-                return hex(daylight ? neutralDayRGB : pathNightRGB)
-            }
-            return hex(glyph.fillRGB)
+        case .pin:      return hex(pinFill(glyph, daylight: daylight))
+        case .diamond:  return hex(liveFill(daylight: daylight))
+        case .triangle: return hex(glyph.fillRGB)
         }
     }
 

@@ -99,8 +99,8 @@ enum CameraIconArt {
         }
     }
 
-    /// Облик значка на карте (CameraMarkerLook.rasters, вариант C): точка,
-    /// булавка, ромб или треугольник с тенью — холст CameraMarkerArt.canvas.
+    /// Облик значка на карте (CameraMarkerLook.rasters): диск, булавка, ромб
+    /// или треугольник с тенью — холст CameraMarkerArt.canvas.
     nonisolated static func marker(_ glyph: CameraGlyph, look: CameraMarkerLook.Raster,
                                    scale: CGFloat = 0) -> UIImage {
         let format = UIGraphicsImageRendererFormat.preferred()

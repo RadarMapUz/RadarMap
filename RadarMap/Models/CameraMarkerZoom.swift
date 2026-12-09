@@ -2,18 +2,15 @@
 //  CameraMarkerZoom.swift
 //  RadarMap
 //
-//  Камера при приближении — одно правило для телефона и машины (план 09.12,
-//  «красиво при приближении», шаг 1):
-//    * ниже шва `seamZoom` — обзорная точка (camera-dot); к шву спокойная
-//      дорастает ровно до растра-точки с её кантом — круг ⌀12,7 больше не
-//      сменялся точкой 11 pt («щелчок» при приближении);
-//    * с `glyphMinZoom` (телефон 16, машина 15) спокойная и своя камера —
-//      диск с глифом вместо точки (свойства near/nearScale точки);
+//  Камера при приближении — одно правило для телефона и машины (план 09.12):
+//    * ниже шва `seamZoom` — обзорная точка (camera-dot) в цвете значка; к шву
+//      она дорастает ровно до растра с его кантом — без «щелчка»;
+//    * с шва камера из базы — диск с глифом (09.12, «все камеры яркие»: до
+//      этого спокойная до z16 на телефоне и z15 в машине была точкой без
+//      глифа, и камера в центре перекрёстка не читалась камерой);
 //    * на телефоне с cameraGrowFromZoom все значки растут до ×cameraGrowScale
 //      одним множителем: тревога остаётся крупнее и сверху (sort-key не
 //      меняется). В машине роста нет: её ореол — константа (EngineCarScale).
-//      В машине рампа размера точки начинается со шва, и обзорная точка к шву
-//      равна растру — переход без скачка на всех экранах.
 //  Только выражения стиля: источник камер на зум не пересобирается.
 //
 //  Чистая логика; CameraMarkerZoomTests.
@@ -34,17 +31,8 @@ nonisolated enum CameraMarkerZoom {
     static let growTo = AppConfig.cameraGrowToZoom
     static let growScale = AppConfig.cameraGrowScale
 
-    /// С какого зума спокойная камера — диск с глифом. `markers` < 1 — экран машины.
-    static func glyphMinZoom(markers: Double) -> Double {
-        markers < 1 ? AppConfig.carCalmGlyphMinZoom : AppConfig.phoneCalmGlyphMinZoom
-    }
-
     /// Растут ли значки вблизи: только телефон.
     static func grows(markers: Double) -> Bool { markers >= 1 }
-
-    /// Откуда множитель точки идёт к множителю диска: не раньше шва — ниже
-    /// шва точку рисует camera-dot, и её размер на шве равен растру.
-    static func scaleRampFrom(glyphFrom: Double) -> Double { max(seamZoom, glyphFrom - 1) }
 
     // MARK: - Обзорная точка
 
@@ -54,29 +42,23 @@ nonisolated enum CameraMarkerZoom {
         let opacity: Double
     }
 
-    /// Круг на `dotFromZoom` (`atSeam` = false) и на шве. Телефон: спокойная
-    /// на виде района мельче, без канта и полупрозрачная (25.D), к шву — растр
-    /// точки (`dotSide` вместе с кантом, непрозрачная). Машина (5.4): радиус
-    /// множителем с пределом, кант по теме, непрозрачная всегда; спокойная к
-    /// шву — ровно растр точки на её множителе (`Look.shownSide`).
+    /// Круг на `dotFromZoom` (`atSeam` = false) и на шве. Непрозрачный всегда
+    /// и с белым кантом: камера из базы яркая и на виде района. Спокойная к шву
+    /// — ровно диск-растр на множителе экрана (`Look.shownSide`); на пути и в
+    /// тревоге — крупнее спокойной и на шве.
     static func dot(calm: Bool, alert: Bool, atSeam: Bool, markers: Double = 1) -> Dot {
-        let radius: Double
-        let stroke: Double
-        var opacity = 1.0
+        let car = markers < 1
+        let disc = Look.shownSide(.pin, tier: .calm, markers: markers)
         if calm {
-            radius = atSeam ? Look.dotSide / 2 - Look.discRimPoints : 3
-            stroke = atSeam ? Look.discRimPoints : 0
-            if !atSeam { opacity = 0.6 }
-        } else {
-            radius = atSeam ? 9 : 4
-            stroke = alert ? 3 : 1.8
+            let stroke = car ? AppConfig.carCalmDotStrokePoints : (atSeam ? Look.discRimPoints : 1)
+            let radius = atSeam ? disc / 2 - stroke : 3 * min(1, markers)
+            return Dot(radius: max(radius, car ? AppConfig.carMarkerDotRadiusMinPoints : 0), stroke: stroke, opacity: 1)
         }
-        guard markers < 1 else { return Dot(radius: radius, stroke: stroke, opacity: opacity) }
-        let carStroke = calm ? AppConfig.carCalmDotStrokePoints : stroke
-        let carRadius = calm && atSeam
-            ? Look.shownSide(.pin, tier: .calm, markers: markers) / 2 - carStroke
-            : radius * markers
-        return Dot(radius: max(carRadius, AppConfig.carMarkerDotRadiusMinPoints), stroke: carStroke, opacity: 1)
+        let stroke: Double = alert ? 3 : 1.8
+        var radius = (atSeam ? 9 : 4) * min(1, markers)
+        if car { radius = max(radius, AppConfig.carMarkerDotRadiusMinPoints) }
+        if atSeam { radius = max(radius, disc / 2 + (alert ? 2 : 0) - stroke) }
+        return Dot(radius: radius, stroke: stroke, opacity: 1)
     }
 
     /// Неподтверждённая отметка водителей — призраком на любом зуме.
@@ -101,30 +83,22 @@ nonisolated enum CameraMarkerZoom {
     static func dotRadius(markers: Double = 1) -> [Any] { dotRamp(\.radius, markers: markers) }
     static func dotStroke(markers: Double = 1) -> [Any] { dotRamp(\.stroke, markers: markers) }
     static func dotOpacity(markers: Double = 1) -> [Any] { dotRamp(\.opacity, markers: markers, ghostOverride: true) }
-    /// Кант спокойной — по теме (свойство `rim`: белый днём, тёмный ночью), как у растра.
-    static let dotStrokeColor: [Any] = ["case", calm, ["coalesce", ["get", "rim"], "#FFFFFF"], "#FFFFFF"]
+    /// Кант обзорной точки — белый, как у растров.
+    static let dotStrokeColor = "#FFFFFF"
 
     // MARK: - Значок
 
-    static func iconImage(glyphFrom: Double) -> [Any] {
-        ["step", ["zoom"], ["get", "icon"], glyphFrom, ["coalesce", ["get", "near"], ["get", "icon"]]]
-    }
-
     private static let baseScale: [Any] = ["coalesce", ["get", "iconScale"], 1]
-    private static let nearScale: [Any] = ["coalesce", ["get", "nearScale"], baseScale]
 
-    /// Множитель значка: свой у точки (`iconScale`), с `glyphFrom` — у диска
-    /// (`nearScale`; на целом зуме, как icon-image), вблизи — рост (`grows`).
-    /// Стопы по возрастанию: `glyphFrom` < `growFrom` (тест).
-    static func iconSize(glyphFrom: Double, grows: Bool = true) -> [Any] {
-        var out: [Any] = ["interpolate", ["linear"], ["zoom"],
-                          scaleRampFrom(glyphFrom: glyphFrom), baseScale, glyphFrom, nearScale]
-        if grows { out += [growFrom, nearScale, growTo, ["*", nearScale, growScale]] }
+    /// Множитель значка: свой у облика (`iconScale`), вблизи — рост (`grows`).
+    static func iconSize(grows: Bool = true) -> [Any] {
+        var out: [Any] = ["interpolate", ["linear"], ["zoom"], seamZoom, baseScale, growFrom, baseScale]
+        if grows { out += [growTo, ["*", baseScale, growScale]] }
         return out
     }
 
     /// Пометка — множителем своего значка: icon-offset движок домножает на
-    /// icon-size, и пометка остаётся на голове. У диска пометок нет.
+    /// icon-size, и пометка остаётся на голове.
     static func badgeSize(grows: Bool = true) -> [Any] { grows ? grown(baseScale) : baseScale }
 
     /// Сдвиг подписи под значком (em), растущий вместе со значком.
@@ -151,7 +125,7 @@ nonisolated enum CameraMarkerZoom {
 
     /// Сторона камеры на экране на зуме `zoom`, pt, — то, что нарисуют слои:
     /// диаметр обзорной точки с кантом ниже шва, сторона растра на множитель
-    /// выше. Ступень диска — на целом зуме, как у icon-image GeoJSON.
+    /// выше.
     static func shownSide(_ figure: Look.Figure, tier: Look.Tier, markers: Double, zoom: Double) -> Double {
         if zoom < seamZoom {
             let isCalm = tier == .calm, isAlert = tier == .alert
@@ -159,15 +133,10 @@ nonisolated enum CameraMarkerZoom {
             let near = dot(calm: isCalm, alert: isAlert, atSeam: true, markers: markers)
             return 2 * lerp([(dotFromZoom, far.radius + far.stroke), (seamZoom, near.radius + near.stroke)], at: zoom)
         }
-        let glyphFrom = glyphMinZoom(markers: markers)
-        let hasDisc = figure == .pin && tier == .calm
         let base = Look.iconScale(figure, tier: tier, markers: markers)
-        let disc = hasDisc ? Look.nearIconScale(markers: markers) : base
-        var stops: [(zoom: Double, value: Double)] = [(scaleRampFrom(glyphFrom: glyphFrom), base), (glyphFrom, disc)]
-        if grows(markers: markers) { stops += [(growFrom, disc), (growTo, disc * growScale)] }
-        let scale = lerp(stops, at: zoom)
-        let side = hasDisc && zoom.rounded(.down) >= glyphFrom ? Look.calmGlyphSide : Look.side(figure, tier: tier)
-        return side * scale
+        var stops: [(zoom: Double, value: Double)] = [(seamZoom, base), (growFrom, base)]
+        if grows(markers: markers) { stops.append((growTo, base * growScale)) }
+        return Look.side(figure, tier: tier) * lerp(stops, at: zoom)
     }
 
     /// Линейная интерполяция по стопам, за краями — значение крайнего (как у движка).

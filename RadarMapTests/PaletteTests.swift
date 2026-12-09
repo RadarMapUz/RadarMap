@@ -856,16 +856,42 @@ extension PaletteTests {
          ("машина: асфальт", 0x3D424C), ("машина: магистраль", 0x504B43), ("3D асфальт", 0x3F4754)]
     }
 
-    /// План 03.12, 5.4: камера на пути ночью — светлая булавка (≥ 3:1 к любому
-    /// ночному полотну), тёмный глиф на ней ≥ 4,5:1; кант белый.
+    /// Камера на пути ночью — красная булавка с белым кантом: кант ≥ 3:1 к
+    /// любому ночному полотну, белый глиф на красном ≥ 4,5:1.
     func testPathPinStandsOutAtNight() throws {
         let pin = try XCTUnwrap(CameraMarkerLook.rasters(.camera).first { $0.suffix == "-n" })
+        XCTAssertEqual(pin.fill, CameraGlyph.camera.fillRGB, "камера из базы — в цвете типа и ночью")
+        XCTAssertEqual(pin.rim, 0xFFFFFF)
         for (name, ground) in nightGrounds {
-            XCTAssertGreaterThanOrEqual(contrast(rgb(pin.fill), rgb(ground)), 3, "булавка на «\(name)»")
+            XCTAssertGreaterThanOrEqual(max(contrast(rgb(pin.fill), rgb(ground)), contrast(rgb(pin.rim), rgb(ground))),
+                                        3, "булавка на «\(name)»")
         }
         XCTAssertGreaterThanOrEqual(contrast(rgb(pin.ink), rgb(pin.fill)), 4.5, "глиф на булавке")
-        XCTAssertEqual(pin.rim, 0xFFFFFF)
-        XCTAssertNotEqual(pin.fill, 0x2B323B, "тёмная булавка на тёмной карте пропадала")
+    }
+
+    /// «Яркие камеры» (09.12): заливки значков на карте — камера, пост,
+    /// «прочее», графит треноги днём и ночью — различимы между собой (в том
+    /// числе при дейтеранопии; пост и «прочее» отличает ещё глиф, тренога —
+    /// форма), и ни одна не читается синим интерфейса или маршрута.
+    func testMapMarkerFillsAreDistinctAndNotTheRouteBlue() {
+        typealias Look = CameraMarkerLook
+        for daylight in [true, false] {
+            let theme = daylight ? "день" : "ночь"
+            let camera = rgb(Look.pinFill(.camera, daylight: daylight))
+            let post = rgb(Look.pinFill(.post, daylight: daylight))
+            let live = rgb(Look.liveFill(daylight: daylight))
+            XCTAssertGreaterThanOrEqual(deltaE(camera, live), 25, "камера ≈ тренога \(theme)")
+            XCTAssertGreaterThanOrEqual(deltaEDeutan(camera, live), 25, "камера ≈ тренога при дейтеранопии \(theme)")
+            XCTAssertGreaterThanOrEqual(deltaEDeutan(camera, post), 25, "камера ≈ пост при дейтеранопии \(theme)")
+            let fills = [Look.pinFill(.camera, daylight: daylight), Look.pinFill(.post, daylight: daylight),
+                         Look.pinFill(.other, daylight: daylight), Look.liveFill(daylight: daylight), Look.alertRGB]
+            for fill in fills {
+                for route in [0x0B62D0, 0x709DFF] as [UInt32] {
+                    XCTAssertGreaterThanOrEqual(deltaE(rgb(fill), rgb(route)), 25,
+                                                "\(Look.hex(fill)) ≈ синий \(Look.hex(route))")
+                }
+            }
+        }
     }
 
     /// Светофор (владелец, 09.12): тёмная капсула с красным и зелёным огнём.

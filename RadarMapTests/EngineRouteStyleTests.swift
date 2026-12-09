@@ -136,19 +136,26 @@ struct EngineRouteStyleTests {
         #expect(text.contains("\"route-traffic\""))
     }
 
-    @Test("Спокойная камера на виде района — без кольца и тише, но видна; на пути — как была")
-    func calmDotIsQuietButVisible() throws {
+    @Test("Камера из базы на виде района — яркая: непрозрачная, с кантом, на пути крупнее")
+    func overviewDotIsBright() throws {
         let dot = try #require(layer("camera-dot", layers(daylight: false)))
         let paint = try #require(dot["paint"] as? [String: Any])
-        // ["case", unconfirmed, 0.55, calm, 0.6, 1]
-        let opacity = try #require(paint["circle-opacity"] as? [Any])
-        let calmOpacity = try #require(opacity[4] as? Double)
-        #expect(calmOpacity > 0.3 && calmOpacity < 0.8, "спокойная — тише, но не пропадает")
-        #expect(opacity.last as? Int == 1 || opacity.last as? Double == 1, "камера на пути — непрозрачна")
-        let stroke = try #require(paint["circle-stroke-width"] as? [Any])
-        #expect(stroke[2] as? Int == 3 || stroke[2] as? Double == 3, "тревога — прежнее кольцо")
-        #expect((stroke[4] as? Double ?? (stroke[4] as? Int).map(Double.init)) == 0, "спокойная — без кольца")
-        #expect((stroke.last as? Double) == 1.8, "на пути — прежнее кольцо")
+        func json(_ value: Any) -> String {
+            let data = try? JSONSerialization.data(withJSONObject: ["v": value], options: [.sortedKeys])
+            return data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+        }
+        #expect(json(paint["circle-opacity"] as Any) == json(CameraMarkerZoom.dotOpacity()))
+        #expect(json(paint["circle-stroke-width"] as Any) == json(CameraMarkerZoom.dotStroke()))
+        #expect(paint["circle-stroke-color"] as? String == "#FFFFFF")
+        for atSeam in [false, true] {
+            let calm = CameraMarkerZoom.dot(calm: true, alert: false, atSeam: atSeam)
+            let path = CameraMarkerZoom.dot(calm: false, alert: false, atSeam: atSeam)
+            let alert = CameraMarkerZoom.dot(calm: false, alert: true, atSeam: atSeam)
+            #expect(calm.opacity == 1 && path.opacity == 1 && alert.opacity == 1, "не полупрозрачная")
+            #expect(calm.stroke > 0, "кант держит цветную точку на тёмном асфальте")
+            #expect(path.radius + path.stroke > calm.radius + calm.stroke, "на пути крупнее")
+            #expect(alert.stroke == 3, "тревога — прежнее кольцо")
+        }
     }
 
     // MARK: - Спокойные пробки в 3D (70: зелёные и оранжевые ленты со стрелками поверх разметки)

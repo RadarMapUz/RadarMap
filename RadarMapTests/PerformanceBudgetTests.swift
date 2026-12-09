@@ -960,7 +960,7 @@ final class PerformanceBudgetTests: XCTestCase {
             guard let window else { continue }
             let paint = RouteCut.paint(window: window, cut: cut, drawEnd: window.end, traffic: traffic,
                                        maneuver: (along + 50)...(along + 120), colours: colours)
-            for layer in [paint.casing, paint.body, paint.maneuver, paint.core] {
+            for layer in [paint.casing, paint.body, paint.maneuver] {
                 stops += RouteCut.gradient(layer).count
             }
             _ = RouteCut.arrowThreshold(arrows, cut: cut, minRank: 2)

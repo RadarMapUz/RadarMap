@@ -131,20 +131,16 @@ final class CarMapStyleTests: XCTestCase {
         XCTAssertTrue(CarMapStyle.showsCameraLabel(on: .cluster))
     }
 
-    /// Р4: светлая кайма линии в машине — светлее тела и отделяет его в обе
-    /// темы; окно у машины (RouteCut) красит ту же кайму.
-    func testLightRouteCasing() {
+    /// 09.12: в машине и на плитке — та же линия, что на телефоне: тёмная
+    /// кайма (светлая Р4 убрана), тело тем же набором; на тёмном асфальте A
+    /// тело само держит ≥ 3:1 (PaletteTests.testRouteStandsOutOnTheCarAsphalt).
+    func testCarRouteIsThePhoneRoute() {
         for daylight in [true, false] {
-            let casing = CarMapStyle.routeCasing(daylight: daylight)
+            let casing = daylight ? RouteColors.casing.day : RouteColors.casing.night
             let body = daylight ? RouteColors.body.day : RouteColors.body.night
-            XCTAssertGreaterThan(Self.luminance(casing), Self.luminance(body), "\(daylight)")
-            XCTAssertGreaterThanOrEqual(Self.contrast(casing, body), 2, "\(daylight)")
-            XCTAssertGreaterThan(Self.deltaE(casing, 0xD93025), 40, "кайма не красная")
-            let window = RouteCut.Colours(daylight: daylight, lightCasing: true).casing
-            XCTAssertEqual(window, RouteCut.Colour(hex: casing))
-            XCTAssertEqual(RouteCut.Colours(daylight: daylight).casing,
-                           RouteCut.Colour(hex: daylight ? RouteColors.casing.day : RouteColors.casing.night),
-                           "телефон — прежняя кайма")
+            XCTAssertEqual(RouteCut.Colours(daylight: daylight).casing, RouteCut.Colour(hex: casing))
+            XCTAssertLessThan(Self.luminance(casing), Self.luminance(body), "кайма темнее тела \(daylight)")
+            XCTAssertGreaterThan(Self.deltaE(body, 0xD93025), 40, "тело не красное")
         }
     }
 

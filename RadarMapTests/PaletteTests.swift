@@ -416,6 +416,53 @@ extension PaletteTests {
         }
     }
 
+    /// Асфальт машины, стиль A (map_car_light / map_car_dark, z15+): днём
+    /// тёмный асфальт у магистрали, проспекта и улицы, двор светлый; ночью — графит;
+    /// плюс магистраль поездки телефона #4B4F5A. Линия там — ночным набором
+    /// и днём (CarMapStyle.routeDaylight, DriveAsphalt.routeDaylight).
+    private var carAsphaltDark: [UInt32] { [0x4B4F5A, 0x3F4859, 0x434C5E, 0x504B43, 0x2C3139, 0x373C45, 0x3A3F48, 0x3D424C] }
+    private var carAsphaltLight: [UInt32] { [0xFAFBFC, 0xFFFFFF, 0x636975, 0x6B717D, 0x464B55] }
+
+    /// 09.12: на тёмном асфальте машины тело линии держит ≥ 3:1 само — тёмная
+    /// кайма там не помогает; на светлом дворе и светлом графите линию держит
+    /// кайма. Пробки на линии (живые «медленно» и «стоим») там же читаются
+    /// ≥ 3:1 к асфальту или к кайме, внутри которой лежат.
+    func testRouteStandsOutOnTheCarAsphalt() {
+        XCTAssertFalse(CarMapStyle.a.routeDaylight(daylight: true, active: true))
+        style = .dark
+        for hex in carAsphaltDark {
+            let road = Color(uiColor: Theme.rgb(hex))
+            XCTAssertGreaterThanOrEqual(contrast(Theme.route, road), 3, "тело на #\(String(hex, radix: 16))")
+            for (name, line) in [("медленно", Theme.routeSlow), ("стоим", Theme.routeJam)] {
+                let best = max(contrast(line, road), contrast(line, Theme.routeCasing))
+                XCTAssertGreaterThanOrEqual(best, 3, "\(name) на #\(String(hex, radix: 16))")
+            }
+        }
+        for hex in carAsphaltLight {
+            let road = Color(uiColor: Theme.rgb(hex))
+            let best = max(contrast(Theme.route, road), contrast(Theme.routeCasing, road))
+            XCTAssertGreaterThanOrEqual(best, 3, "линия на #\(String(hex, radix: 16))")
+        }
+    }
+
+    /// «Стоим» на линии маршрута — не красный камеры и не её кромки зоны, и
+    /// при дейтеранопии тоже: красная лента зоны читалась пробкой (09.12).
+    func testRouteJamIsNotTheCameraRed() {
+        inBothThemes { theme in
+            let zone = Color(uiColor: Theme.rgb(CameraZone.Colors.pick(daylight: theme == "днём").hex))
+            for (name, red) in [("камера", Theme.Types.camera), ("кромка зоны", zone)] {
+                XCTAssertGreaterThanOrEqual(deltaE(Theme.routeJam, red), 25, "стоим ≈ \(name) \(theme)")
+                XCTAssertGreaterThanOrEqual(deltaEDeutan(Theme.routeJam, red), 25,
+                                            "стоим ≈ \(name), дейтеранопия \(theme)")
+            }
+            XCTAssertGreaterThanOrEqual(deltaE(Theme.routeSlow, Theme.route), 40, "медленно ≠ маршрут \(theme)")
+            XCTAssertGreaterThanOrEqual(deltaEDeutan(Theme.routeJam, Theme.route), 25,
+                                        "стоим ≠ маршрут, дейтеранопия \(theme)")
+            XCTAssertGreaterThanOrEqual(deltaEDeutan(Theme.routeSlow, Theme.route), 25,
+                                        "медленно ≠ маршрут, дейтеранопия \(theme)")
+        }
+    }
+
     /// Другой вариант маршрута при выборе (27.D): бледнее выбранного, но на
     /// полотне любого класса читается (≥ 3:1 телом или каймой), отличим от
     /// выбранного и при дейтеранопии и не похож ни на пробку, ни на пройденное.
@@ -461,14 +508,6 @@ extension PaletteTests {
         let arrow = Color(uiColor: Theme.rgb(RouteColors.arrow))
         inBothThemes { theme in
             XCTAssertGreaterThanOrEqual(contrast(arrow, Theme.routeCasing), 4.5, "стрелка на своей кайме \(theme)")
-        }
-    }
-
-    /// Светлая середина — не белая полоса: доля белого умеренная в обеих темах.
-    func testRouteCoreIsAHighlightNotAStripe() {
-        for alpha in [RouteColors.coreAlpha.day, RouteColors.coreAlpha.night] {
-            XCTAssertGreaterThan(alpha, 0.15)
-            XCTAssertLessThan(alpha, 0.5)
         }
     }
 

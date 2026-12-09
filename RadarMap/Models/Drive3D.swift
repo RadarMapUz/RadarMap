@@ -203,9 +203,8 @@ nonisolated enum Drive3D {
     /// полос, светофоры, заправки по пути остаются. Автомобильный тоннель —
     /// тоже (владелец, 14.11): это дорога, по которой ведёт маршрут.
     static let traveledLayer = "route-traveled"
-    /// Блик середины и тёмный отрезок манёвра на линии: в 3D линия одного
-    /// цвета — как лента, белая жила и две полосы тона читались трубкой.
-    static let lineAccentLayers = ["route-core", "route-near-core", "route-maneuver", "route-near-maneuver"]
+    /// Тёмный отрезок манёвра на линии: в 3D линия одного цвета — как лента.
+    static let lineAccentLayers = ["route-maneuver", "route-near-maneuver"]
     static let hiddenLayers: [String] = [
         traveledLayer,
     ] + lineAccentLayers + [
@@ -214,21 +213,6 @@ nonisolated enum Drive3D {
         "trees", "radar-tree-shadow", "radar-tree", "radar-tree-light", "radar-tree-3d",
         "radar-barrier-3d",
     ]
-
-    /// Блик середины линии: в машине маршрут — линия, а не лента (Р4), и
-    /// блик возвращается — линия «как у Яндекса» с объёмом, а не плоская
-    /// полоса. Тёмный отрезок манёвра остаётся скрытым и там.
-    static let lineCoreLayers = ["route-core", "route-near-core"]
-
-    /// Что гасит «тихий мир» на этой карте: с лентой — всё из hiddenLayers,
-    /// без ленты (экран машины и плитка) — без блика линии.
-    static func hiddenLayers(ribbon: Bool) -> [String] {
-        ribbon ? hiddenLayers : hiddenLayers.filter { !lineCoreLayers.contains($0) }
-    }
-
-    static func hiddenLayers(surface: Surface) -> [String] {
-        hiddenLayers(ribbon: ribbon(surface: surface))
-    }
 
     // MARK: - Линия за лентой и манёвр (70)
 

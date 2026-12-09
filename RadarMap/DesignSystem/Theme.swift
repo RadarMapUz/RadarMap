@@ -173,18 +173,14 @@ enum Theme {
     /// Линия маршрута — одна на движке (телефон и машина) и на картинках
     /// «Итогов». Числа — в `RouteColors`: стиль движка — JSON и берёт их
     /// строкой оттуда же, второго списка цветов нет.
-    /// Ночью с 21.10 чуть светлее (#5B9BFF → #66A3FF): на графите магистрали
-    /// линия держала 2,8:1 — ниже 3:1, которые нужны линии на дороге.
+    /// Ночью (и на тёмном асфальте машины днём) с 09.12 — #709DFF: синее
+    /// прежнего голубого #66A3FF, ≥ 3:1 к тёмному асфальту машины и ночи.
     nonisolated static let route = adaptive(RouteColors.body.day, RouteColors.body.night)
     /// Кайма линии: тёмно-синяя днём (с 21.10; белая сливалась со светло-
     /// серым полотном — 1,4–2,1:1) и тёмно-синяя ночью.
     static let routeCasing = adaptive(RouteColors.casing.day, RouteColors.casing.night)
     /// Пройденная часть маршрута — бледнее: она уже не решение, а память.
     static let routeTraveled = adaptive(RouteColors.traveled.day, RouteColors.traveled.night)
-    /// Светлая середина линии — белым поверх тела (и поверх цвета пробки).
-    static let routeCore = adaptive(0xFFFFFF, 0xFFFFFF,
-                                    lightAlpha: RouteColors.coreAlpha.day,
-                                    darkAlpha: RouteColors.coreAlpha.night)
     /// Пробка и «медленно» на линии маршрута (те же, что слой пробок).
     static let routeSlow = adaptive(RouteColors.slow.day, RouteColors.slow.night)
     static let routeJam = adaptive(RouteColors.jam.day, RouteColors.jam.night)
@@ -810,9 +806,12 @@ nonisolated enum RouteColors {
     /// Днём с 27.10 (31D) — тот же азурный, что `Theme.accent` (#0B62D0):
     /// прежний #2A6FF0 стоял рядом со своим синим интерфейса вторым, чуть
     /// другим синим. Кайма темнее (#0A3F8F), чтобы тело и кайма различались
-    /// (ΔE 21; с прежней каймой было бы 8). Ночной не тронут — он и так в том
-    /// же тоне, что ночной accent.
-    static let body: Pair = (0x0B62D0, 0x66A3FF)
+    /// (ΔE 21; с прежней каймой было бы 8).
+    /// Ночной с 09.12 — #709DFF (владелец не принял голубой #66A3FF с белой
+    /// жилой и белой каймой в машине): синее и насыщеннее, ≥ 3:1 к тёмному
+    /// асфальту машины (стиль A днём и ночью) и ночи телефона; кайма тёмная
+    /// везде — и в машине.
+    static let body: Pair = (0x0B62D0, 0x709DFF)
     static let casing: Pair = (0x0A3F8F, 0x0E1A33)
     /// Пройденное (28.D): серо-синее, бледнее линии впереди, но читается на
     /// полотне любого класса. Ночной 0x4A5568 сливался с графитом улиц
@@ -824,8 +823,6 @@ nonisolated enum RouteColors {
     /// Свечение под линией (29.F): днём на светлой земле — лёгкий ореол,
     /// ночью и на тёмном асфальте поездки — заметнее (линия «светится»).
     static let glowOpacity: (day: Double, night: Double) = (0.28, 0.55)
-    /// Светлая середина: белый с этой непрозрачностью поверх тела.
-    static let coreAlpha: (day: Double, night: Double) = (0.38, 0.32)
     /// Стрелки направления вдоль линии: белая заливка с каймой линии.
     static let arrow: UInt32 = 0xFFFFFF
     /// Пробки: свободно / медленно / пробка — из выбранной палитры пробок
@@ -833,17 +830,12 @@ nonisolated enum RouteColors {
     static var free: Pair { TrafficPalette.active.free }
     static var slow: Pair { TrafficPalette.active.slow }
     static var jam: Pair { TrafficPalette.active.jam }
-    /// «Обычно в этот час» на линии (6.3) — тот же бледный цвет, что у
-    /// «обычно» на улицах.
-    static var usualSlow: Pair { TrafficPalette.usual(slow) }
-    static var usualJam: Pair { TrafficPalette.usual(jam) }
 
-    /// Цвет куска пробок на линии по признакам `level` (2/3) и `usual` (1 —
-    /// «обычно»). «Свободно» здесь нет: свободно и «нет данных» — линия синяя.
+    /// Цвет куска пробок на линии по `level`: 3 — стоим, иначе медленно. На
+    /// линии только живые данные (09.12): «обычно в этот час» бурело на
+    /// синем и читалось пробкой — его место на улицах обзора, не на маршруте.
     static func trafficLine(daylight: Bool) -> [Any] {
-        ["case", ["==", ["get", "usual"], 1],
-         ["match", ["get", "level"], 3, pick(usualJam, daylight: daylight), pick(usualSlow, daylight: daylight)],
-         ["match", ["get", "level"], 3, pick(jam, daylight: daylight), pick(slow, daylight: daylight)]]
+        ["match", ["get", "level"], 3, pick(jam, daylight: daylight), pick(slow, daylight: daylight)]
     }
     /// Другие варианты маршрута при выборе (27.D): тот же синий род, но
     /// бледнее и без насыщенности — выбранный остаётся главным предметом
@@ -858,11 +850,6 @@ nonisolated enum RouteColors {
 
     /// «#rrggbb» — язык стиля движка.
     static func hex(_ value: UInt32) -> String { String(format: "#%06x", value & 0xFFFFFF) }
-
-    /// «rgba(255,255,255,a)» — светлая середина для стиля движка.
-    static func core(daylight: Bool) -> String {
-        "rgba(255,255,255,\(daylight ? coreAlpha.day : coreAlpha.night))"
-    }
 }
 
 /// Заливки значков, которые приложение рисует для карты движка (UIKit,

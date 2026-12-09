@@ -2425,6 +2425,12 @@ nonisolated enum AppConfig {
     /// С этого масштаба лента видна: на обзоре участок в 80 м — точка под
     /// значком, а в ведении по городу масштаб 17–18.
     nonisolated static let cameraZoneMinZoom = 15.0
+    /// Толщина каждой из двух кромок зоны, точки, по масштабу (z15, z17, z20);
+    /// в машине умножается на толщину линии маршрута (CarMapStyle.Scale.route).
+    /// Тонко: кромка отмечает край участка и не спорит с пробкой на линии.
+    nonisolated static let cameraZoneEdgePoints: (z15: Double, z17: Double, z20: Double) = (1.5, 2.5, 4)
+    /// Зазор между краем свечения линии маршрута и кромкой, точки.
+    nonisolated static let cameraZoneEdgeGapPoints: Double = 2
 
     // MARK: - Участок треноги на асфальте (TripodZone, 83)
 
@@ -4578,9 +4584,6 @@ nonisolated enum AppConfig {
     /// число уже в приборе.
     static let carPlayCameraLabelSize: Double = 13
     static let carPlayCameraLabelHalo: Double = 1.6
-    /// Светлая кайма линии маршрута в машине (Р4, «как у Яндекса»): тёмная
-    /// кайма телефона на тёмном асфальте машины сливалась с дорогой.
-    static let carPlayRouteCasing: (day: UInt32, night: UInt32) = (0xFFFFFF, 0xE3EAF4)
 
     // MARK: - Вождение 3D: лента маршрута во всю сторону (LanePath, 43)
 

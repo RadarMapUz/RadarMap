@@ -120,9 +120,4 @@ nonisolated enum CarMapStyle: String, CaseIterable, Sendable {
     static func showsCameraLabel(on surface: CarPlaySurface) -> Bool {
         scale(for: surface).map { $0.cameraLabel != nil } ?? true
     }
-
-    /// Светлая кайма линии маршрута (Р4) — на экране машины и плитке.
-    static func routeCasing(daylight: Bool) -> UInt32 {
-        daylight ? AppConfig.carPlayRouteCasing.day : AppConfig.carPlayRouteCasing.night
-    }
 }

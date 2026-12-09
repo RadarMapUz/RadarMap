@@ -66,9 +66,9 @@ struct EngineMapView: UIViewRepresentable {
     /// Камеры не на своей координате — на линии маршрута или на оси нашей
     /// дороги (CameraOnLine, 27.B). Только картинка; подпись — там же.
     var cameraPoints: [Int: CameraOnLine.Point] = [:]
-    /// Зона камеры на асфальте (CameraZone, 28.B): участок её проезжей части
-    /// перед ней у камеры, к которой едем. nil — не рисуем. Только картинка.
-    var cameraZone: CameraZone.Band?
+    /// Зона камеры на асфальте (CameraZone, 28.B): цель и участок её проезжей
+    /// части перед ней; видна с первой тревоги (CameraZone.Latch). Только картинка.
+    var cameraZone: CameraZone.Shot = .none
     /// Участок треноги на асфальте (TripodZone, 83): штриховка своей проезжей
     /// части у ближайшей треноги или зоны «часто ставят». Только картинка.
     var tripodZone: TripodZone.Band?
@@ -156,9 +156,6 @@ struct EngineMapView: UIViewRepresentable {
     /// Тот же набор пробок с сеткой поиска — для цвета САМОЙ линии маршрута
     /// (RouteTraffic, 25.D). nil — линия одного цвета (Theme.route).
     var trafficSnapshot: TrafficSnapshot?
-    /// «Обычно в этот час» с сеткой поиска — бледный цвет линии там, где
-    /// живых данных нет (RouteTraffic, 6.3). Его смена входит в `trafficRevision`.
-    var trafficUsual: TrafficSnapshot? = nil
     /// Язык подписей новой карты («ru» / «uz»). Меняется только с языком
     /// приложения, а тот применяется после перезапуска — перезагрузка стиля
     /// ради него не нужна.
@@ -373,6 +370,9 @@ struct EngineMapView: UIViewRepresentable {
         private let laneFocusLayers = EngineLaneFocus()
         /// Зона камеры на асфальте (28.B).
         private let cameraZone = EngineCameraZone()
+        private var zoneLatch = CameraZone.Latch()
+        /// Зона, показанная на последнем применении (её обходит выноска манёвра).
+        private var shownZone: CameraZone.Band?
         /// Участок треноги на асфальте (83).
         private let tripodZone = EngineTripodZone()
         /// Стрелка манёвра на линии и выноска у точки манёвра (29.G).
@@ -1552,7 +1552,9 @@ struct EngineMapView: UIViewRepresentable {
             laneFocusLayers.update(model, routeDaylight: routeDaylight, in: view)
             // Зоны не уже каймы линии маршрута — в машине она толще (EngineCarScale).
             let routeScale = model.carScale?.route ?? 1
-            cameraZone.update(model.cameraZone, daylight: model.daylight, routeScale: routeScale, in: view)
+            // Кромки зоны — с первой тревоги, пока камера — цель (CameraZone.Latch).
+            shownZone = zoneLatch.update(model.cameraZone, alertCameraID: model.alertCameraID)
+            cameraZone.update(shownZone, daylight: model.daylight, routeScale: routeScale, in: view)
             tripodZone.update(model.tripodZone, daylight: model.daylight, hot: model.performance != .full,
                               routeScale: routeScale, in: view)
             mapDetail.update(EngineMapDetail.Content(
@@ -1603,7 +1605,7 @@ struct EngineMapView: UIViewRepresentable {
                             <= AppConfig.maneuverCalloutCameraNearMeters else { continue }
                     avoid.append(point)
                 }
-                avoid += model.cameraZone?.points.map(\.coordinate) ?? []
+                avoid += shownZone?.points.map(\.coordinate) ?? []
                 // Подъезд к повороту — стоп-линия и стрелки полос на асфальте
                 // (28.C): выноска их не закрывает, а встаёт сбоку.
                 for back in AppConfig.maneuverCalloutApproachMeters {
@@ -1733,8 +1735,7 @@ struct EngineMapView: UIViewRepresentable {
             // одностороннего — только стоя (MapDetailLayers.carHidden).
             if model.carStyle != nil { wanted.formUnion(MapDetailLayers.carHidden(model.detail)) }
             // «Вождение 3D» (43): тихий мир — без украшений на ходу и стоя.
-            // Без ленты (экран машины, плитка — Р4) блик линии остаётся.
-            if drive3DActive(model) { wanted.formUnion(Drive3D.hiddenLayers(ribbon: model.drive3DRibbon)) }
+            if drive3DActive(model) { wanted.formUnion(Drive3D.hiddenLayers) }
             // Машина (Р5): плоская зелень — и в «тихом мире» 3D, и на ходу.
             if model.carStyle != nil { wanted.subtract(MapDetailLayers.carShown(model.detail)) }
             if flat { wanted.formUnion(Self.flatHiddenLayers) }

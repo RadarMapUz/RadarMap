@@ -280,9 +280,9 @@ nonisolated enum EngineMapStyle {
     static let routeNearSource = "route-near"
     /// Стрелки направления — точками с местом на линии (RouteCut.arrows).
     static let routeArrowsSource = "route-arrows"
-    /// Слои окна у машины: кайма, тело, манёвр, середина — режутся одинаково.
+    /// Слои окна у машины: свечение, кайма, тело, манёвр — режутся одинаково.
     static let routeNearLayers = (glow: "route-near-glow", casing: "route-near-case", body: "route-near",
-                                  maneuver: "route-near-maneuver", core: "route-near-core")
+                                  maneuver: "route-near-maneuver")
 
     /// Ширина линии в пикселях по НАСТОЯЩЕЙ ширине дороги из тайла.
     ///
@@ -307,19 +307,30 @@ nonisolated enum EngineMapStyle {
     /// 2,5–3 на z11–14 в машине на отъезде линию почти теряли, а у Яндекса в
     /// той же машине линия — главный предмет кадра. Вблизи (z17–19) — 11–16:
     /// около полосы (у Яндекса линия — в полосу шириной), но уже проезжей части.
-    static func routeWidth(extra: Double, share: Double = 1) -> [Any] {
-        ["interpolate", ["linear"], ["zoom"],
-         11, 6 * share + extra, 15, 7 * share + extra, 17, 11 * share + extra,
-         19, 16 * share + extra, 20, 19 * share + extra]
+    static func routeWidth(extra: Double) -> [Any] {
+        var out: [Any] = ["interpolate", ["linear"], ["zoom"]]
+        for (zoom, body) in routeBodyStops { out += [zoom, body + extra] }
+        return out
+    }
+
+    /// Ступени ширины тела линии: (масштаб, точки).
+    static let routeBodyStops: [(Double, Double)] = [(11, 6), (15, 7), (17, 11), (19, 16), (20, 19)]
+
+    /// Ширина тела на масштабе — как движок интерполирует `routeWidth`
+    /// (линейно, за краями — крайняя ступень).
+    static func routeBodyWidth(zoom: Double) -> Double {
+        let stops = routeBodyStops
+        guard zoom > stops[0].0 else { return stops[0].1 }
+        for (a, b) in zip(stops, stops.dropFirst()) where zoom <= b.0 {
+            return a.1 + (b.1 - a.1) * (zoom - a.0) / (b.0 - a.0)
+        }
+        return stops[stops.count - 1].1
     }
 
     /// Свечение линии: насколько шире тела (точек, на обе стороны вместе) и
     /// размытие края, точек (29.F).
     static let routeGlowExtra: Double = 16
     static let routeGlowBlur: Double = 9
-    /// Светлая середина — размытой жилой, а не резкой белой полосой поверх
-    /// тела: блик объёма, а не «пластиковая трубка» (29.F).
-    static let routeCoreBlur: [Any] = ["interpolate", ["linear"], ["zoom"], 11, 1.2, 17, 2.4, 20, 4]
 
     /// Стрелка направления вдоль линии маршрута (EngineMapView.routeArrowIcon):
     /// белый шеврон с каймой линии — своей у каждой темы.
@@ -457,7 +468,8 @@ nonisolated enum EngineMapStyle {
     }
 
     /// Маршрут (25.D, «линия красивее», 21.10): пройденное бледнее, кайма,
-    /// тело, пробки НА линии, манёвр, светлая середина и стрелки направления.
+    /// тело, пробки НА линии, манёвр и стрелки направления. Тело сплошное, без
+    /// белой середины (09.12: размытая жила делала синий голубым).
     /// Цвета — числа `RouteColors` (те же, что у `Theme.route…`), строкой:
     /// стиль движка — JSON. Общие для обоих стилей — в новом
     /// (EngineModernStyle) ложатся над основой и под подписями; дома в
@@ -529,8 +541,8 @@ nonisolated enum EngineMapStyle {
         // В окне пробки — частью краски тела (те же уровни, та же мера места).
         out.append(nearLayer(near.body, width: routeWidth(extra: 0)))
         // Пробка на нашей стороне — цветом самой линии (RouteTraffic: место и
-        // направление, как у времени в пути). Свободно и «нет данных» — линия
-        // синяя; «обычно в этот час» — бледнее (6.3).
+        // направление, как у времени в пути). Только живые: свободно, «нет
+        // данных» и «обычно в этот час» — линия синяя (09.12).
         out.append([
             "id": "route-traffic", "type": "line", "source": "route-traffic",
             "layout": round,
@@ -543,21 +555,6 @@ nonisolated enum EngineMapStyle {
             "paint": ["line-color": colour(RouteColors.maneuver), "line-width": routeWidth(extra: 1)],
         ])
         out.append(nearLayer(near.maneuver, width: routeWidth(extra: 1)))
-        // Светлая середина — белым поверх любого цвета линии (синего, янтаря,
-        // красного): объём ленты, а не второй цвет.
-        out.append([
-            "id": "route-core", "type": "line", "source": "route",
-            "layout": round,
-            "paint": ["line-color": RouteColors.core(daylight: daylight),
-                      "line-width": routeWidth(extra: 0, share: 0.34),
-                      "line-blur": Self.routeCoreBlur],
-        ])
-        var nearCore = nearLayer(near.core, width: routeWidth(extra: 0, share: 0.34))
-        if var paint = nearCore["paint"] as? [String: Any] {
-            paint["line-blur"] = Self.routeCoreBlur
-            nearCore["paint"] = paint
-        }
-        out.append(nearCore)
         // Стрелки направления — точками с местом на линии (RouteCut.arrows):
         // фильтр прячет всё позади среза, порог переходит, когда срез
         // проходит стрелку, — она в этот момент под значком. Ранг редеет на

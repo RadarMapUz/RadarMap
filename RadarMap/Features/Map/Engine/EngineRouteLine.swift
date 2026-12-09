@@ -97,7 +97,6 @@ final class EngineRouteLine {
     /// пробки, манёвр).
     private var lastPose: (coordinate: CLLocationCoordinate2D, course: Double, speed: Double)?
     private var colours = RouteCut.Colours(daylight: true)
-    private var lightCasing = false
     private var daylight: Bool?
     /// Окно, по которому режет краска (его данные уже показаны движком).
     private var window: RouteCut.Window?
@@ -132,7 +131,7 @@ final class EngineRouteLine {
     private var paintedCut = -Double.infinity
     private var painted = RouteCut.Paint.clear
     private var layers: (glow: MLNLineStyleLayer, casing: MLNLineStyleLayer, body: MLNLineStyleLayer,
-                         maneuver: MLNLineStyleLayer, core: MLNLineStyleLayer)?
+                         maneuver: MLNLineStyleLayer)?
     private var arrowLayer: MLNSymbolStyleLayer?
     private var arrowThreshold: Double?
 
@@ -232,12 +231,9 @@ final class EngineRouteLine {
     /// - Parameter routeDaylight: тема линии — в поездке ночная и днём (29.B,
     ///   DriveAsphalt.routeDaylight): светлое тело на тёмном асфальте поездки.
     func update(_ model: EngineMapView, routeDaylight: Bool, in view: MLNMapView) {
-        // Экран машины и плитка — светлая кайма (Р4, план 29.11).
-        let lightCasing = model.carStyle != nil
-        if daylight != routeDaylight || self.lightCasing != lightCasing {
+        if daylight != routeDaylight {
             daylight = routeDaylight
-            self.lightCasing = lightCasing
-            colours = RouteCut.Colours(daylight: routeDaylight, lightCasing: lightCasing)
+            colours = RouteCut.Colours(daylight: routeDaylight)
         }
         tag = model.healthTag ?? "телефон"
         let fixMoved = fixAlong != model.routeProgress
@@ -285,14 +281,14 @@ final class EngineRouteLine {
                 // пока новая не посчитана, — без кадров вовсе без маршрута.
                 replacing = true
                 RouteLineLog.note(tag, line == nil ? "новая линия — подготовка" : "замена линии — прежняя стоит")
-                prepare(model.route, snapshot: model.trafficSnapshot, usual: model.trafficUsual, reuse: nil,
+                prepare(model.route, snapshot: model.trafficSnapshot, reuse: nil,
                         revision: model.trafficRevision, in: view)
                 return
             }
         }
         guard !replacing else { return }
         if model.trafficRevision != trafficRevision, let index, let line {
-            prepare(model.route, snapshot: model.trafficSnapshot, usual: model.trafficUsual,
+            prepare(model.route, snapshot: model.trafficSnapshot,
                     reuse: (index, line, arrows),
                     revision: model.trafficRevision, in: view)
         }
@@ -321,7 +317,7 @@ final class EngineRouteLine {
 
     /// Индекс, линия среза, стрелки и пробки — вне главного потока.
     /// - Parameter revision: ревизия пробок, по которой считаем.
-    private func prepare(_ route: [CLLocationCoordinate2D], snapshot: TrafficSnapshot?, usual: TrafficSnapshot?,
+    private func prepare(_ route: [CLLocationCoordinate2D], snapshot: TrafficSnapshot?,
                          reuse: (EngineMapPresentation.RouteIndex, RouteCut.Line, [RouteCut.Arrow])?,
                          revision: Int, in view: MLNMapView) {
         cancel()
@@ -330,7 +326,7 @@ final class EngineRouteLine {
         let token = generation
         let target = routeObject
         task = Task { [weak self, weak view] in
-            let frame = await EngineMapPresentation.prepareCut(route, reuse: reuse, traffic: snapshot, usual: usual)
+            let frame = await EngineMapPresentation.prepareCut(route, reuse: reuse, traffic: snapshot)
             guard !Task.isCancelled, let self, let view, self.generation == token else { return }
             self.task = nil
             self.reusePending = false
@@ -492,24 +488,22 @@ final class EngineRouteLine {
             layers.body.lineGradient = body
         }
         if let maneuver = expression(paint.maneuver, old.maneuver) { layers.maneuver.lineGradient = maneuver }
-        if let core = expression(paint.core, old.core) { layers.core.lineGradient = core }
     }
 
     private func nearLayers(in view: MLNMapView)
         -> (glow: MLNLineStyleLayer, casing: MLNLineStyleLayer, body: MLNLineStyleLayer,
-            maneuver: MLNLineStyleLayer, core: MLNLineStyleLayer)? {
+            maneuver: MLNLineStyleLayer)? {
         if let layers { return layers }
         guard let style = view.style else { return nil }
         let ids = EngineMapStyle.routeNearLayers
         guard let glow = style.layer(withIdentifier: ids.glow) as? MLNLineStyleLayer,
               let casing = style.layer(withIdentifier: ids.casing) as? MLNLineStyleLayer,
               let body = style.layer(withIdentifier: ids.body) as? MLNLineStyleLayer,
-              let maneuver = style.layer(withIdentifier: ids.maneuver) as? MLNLineStyleLayer,
-              let core = style.layer(withIdentifier: ids.core) as? MLNLineStyleLayer else { return nil }
+              let maneuver = style.layer(withIdentifier: ids.maneuver) as? MLNLineStyleLayer else { return nil }
         // В стиле слои окна пусты (прозрачны): то, что считаем
         // нарисованным, должно совпадать с ними.
         painted = .clear
-        layers = (glow, casing, body, maneuver, core)
+        layers = (glow, casing, body, maneuver)
         return layers
     }
 
@@ -564,7 +558,7 @@ final class EngineRouteLine {
             var coordinates = index.slice(from: max(piece.from, start), to: piece.to)
             guard coordinates.count >= 2 else { return nil }
             let line = MLNPolylineFeature(coordinates: &coordinates, count: UInt(coordinates.count))
-            line.attributes = ["level": piece.level, "usual": piece.usual ? 1 : 0]
+            line.attributes = ["level": piece.level]
             return line
         }
         setShape(lines.isEmpty ? nil : MLNShapeCollectionFeature(shapes: lines), source: "route-traffic", in: view)

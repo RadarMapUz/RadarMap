@@ -11,8 +11,9 @@
 //      неточная координата, пост ДПС, курс неизвестен, поперёк, против
 //      односторонней проезжей части, огрызок дороги перед камерой;
 //    • источник не переписывается на шевелении значка;
-//    • цвет читается на полотне любого класса в обеих темах и не путается
-//      с линией маршрута;
+//    • видна с первой тревоги, пока камера — цель (09.12, две кромки вместо ленты);
+//    • цвет кромок читается на полотне любого класса в обеих темах и не
+//      путается ни с линией маршрута, ни с пробкой на ней;
 //    • ТОЛЬКО картинка: конвейер оповещений зону не читает.
 //
 
@@ -200,6 +201,42 @@ final class CameraZoneTests: XCTestCase {
         XCTAssertFalse(Zone.needsRewrite(nil, nil))
     }
 
+    // MARK: - Только при тревоге
+
+    func testZoneWaitsForTheFirstAlert() throws {
+        let band = try XCTUnwrap(Zone.band(camera: camera(7, dir: 90), heading: 90))
+        var latch = Zone.Latch()
+        XCTAssertNil(latch.update(Zone.Shot(target: 7, band: band), alertCameraID: nil), "до тревоги — ничего")
+        XCTAssertNil(latch.update(Zone.Shot(target: 7, band: band), alertCameraID: 8),
+                     "тревога по другой камере — не эта зона")
+        XCTAssertEqual(latch.update(Zone.Shot(target: 7, band: band), alertCameraID: 7), band)
+    }
+
+    /// В пробке тревога гаснет (ниже скорости направленных гейтов), а курс
+    /// стоя неизвестен — зона не мигает, пока камера остаётся целью.
+    func testZoneHoldsWhileTheCameraStaysTheTarget() throws {
+        let band = try XCTUnwrap(Zone.band(camera: camera(7, dir: 90), heading: 90))
+        var latch = Zone.Latch()
+        _ = latch.update(Zone.Shot(target: 7, band: band), alertCameraID: 7)
+        XCTAssertEqual(latch.update(Zone.Shot(target: 7, band: band), alertCameraID: nil), band, "тревога погасла")
+        XCTAssertEqual(latch.update(Zone.Shot(target: 7, band: nil), alertCameraID: nil), band, "курс пропал на тике")
+        let moved = try XCTUnwrap(Zone.band(camera: camera(7, dir: 90), heading: 90,
+                                            anchor: GeoMath.destination(from: origin, bearing: 180, distanceMeters: 8)))
+        XCTAssertEqual(latch.update(Zone.Shot(target: 7, band: moved), alertCameraID: nil), moved, "свежая лента берётся")
+    }
+
+    func testZoneGoesWhenTheCameraIsPassedOrReplaced() throws {
+        let band = try XCTUnwrap(Zone.band(camera: camera(7, dir: 90), heading: 90))
+        let next = try XCTUnwrap(Zone.band(camera: camera(8, dir: 90), heading: 90))
+        var latch = Zone.Latch()
+        _ = latch.update(Zone.Shot(target: 7, band: band), alertCameraID: 7)
+        XCTAssertNil(latch.update(Zone.Shot(target: 8, band: next), alertCameraID: nil), "цель сменилась — ждём тревоги по новой")
+        XCTAssertNil(latch.update(Zone.Shot(target: 7, band: band), alertCameraID: nil), "назад к прежней — снова без тревоги")
+        _ = latch.update(Zone.Shot(target: 7, band: band), alertCameraID: 7)
+        XCTAssertNil(latch.update(.none, alertCameraID: nil), "камера пройдена — цели нет")
+        XCTAssertTrue(Zone.needsRewrite(band, nil), "источник очищается")
+    }
+
     // MARK: - Согласованность
 
     @MainActor
@@ -251,23 +288,35 @@ final class CameraZoneTests: XCTestCase {
     private let asphaltNight: [UInt32] = [0x5F6B86, 0x647090, 0x46526B, 0x36435F, 0x0F1420,   // 27.C
                                           0x30343C, 0x5A606C, 0x16181C]                       // 28.A
 
+    /// Асфальт машины, стиль A (днём тёмный) — кромка читается и там.
+    private let asphaltCar: [UInt32] = [0x3F4859, 0x434C5E, 0x504B43, 0x2C3139, 0x3D424C]
+
     func testZoneIsVisibleOnEveryAsphaltInBothThemes() {
-        for (zone, roads, theme) in [(Zone.Colors.day, asphaltDay, "днём"), (Zone.Colors.night, asphaltNight, "ночью")] {
+        for (zone, roads, theme) in [(Zone.Colors.day, asphaltDay, "днём"),
+                                     (Zone.Colors.night, asphaltNight + asphaltCar, "ночью")] {
             for road in roads {
-                XCTAssertGreaterThanOrEqual(deltaE(over(zone, road), rgb(road)), 12,
-                                            "лента на полотне #\(String(road, radix: 16)) \(theme)")
+                XCTAssertGreaterThanOrEqual(deltaE(over(zone, road), rgb(road)), 30,
+                                            "кромка на полотне #\(String(road, radix: 16)) \(theme)")
             }
-            // Полупрозрачная: разметка под ней видна, это подсветка, а не заливка.
-            XCTAssertGreaterThan(zone.alpha, 0.2)
-            XCTAssertLessThanOrEqual(zone.alpha, 0.45)
+            // Кромка тонкая — почти непрозрачная, иначе её не видно.
+            XCTAssertGreaterThanOrEqual(zone.alpha, 0.8)
         }
     }
 
-    func testZoneIsNotTheRouteColour() {
-        for (zone, route, theme) in [(Zone.Colors.day, RouteColors.body.day, "днём"),
-                                     (Zone.Colors.night, RouteColors.body.night, "ночью")] {
-            XCTAssertGreaterThanOrEqual(deltaE(rgb(zone.hex), rgb(route)), 40, "лента ≠ маршрут \(theme)")
+    func testZoneIsNotTheRouteNorItsTraffic() {
+        for (zone, daylight, theme) in [(Zone.Colors.day, true, "днём"), (Zone.Colors.night, false, "ночью")] {
+            func pick(_ pair: RouteColors.Pair) -> (Double, Double, Double) { rgb(daylight ? pair.day : pair.night) }
+            XCTAssertGreaterThanOrEqual(deltaE(rgb(zone.hex), pick(RouteColors.body)), 40, "кромка ≠ маршрут \(theme)")
+            XCTAssertGreaterThanOrEqual(deltaE(rgb(zone.hex), pick(RouteColors.jam)), 25, "кромка ≠ «стоим» \(theme)")
         }
+    }
+
+    func testEdgesAreThin() {
+        let edge = AppConfig.cameraZoneEdgePoints
+        XCTAssertLessThanOrEqual(edge.z15, edge.z17)
+        XCTAssertLessThanOrEqual(edge.z17, edge.z20)
+        // Тоньше каймы линии маршрута (3 точки на обе стороны) на z17 — отметка края, не лента.
+        XCTAssertLessThanOrEqual(edge.z17, 3)
     }
 
     // MARK: - Только картинка

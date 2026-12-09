@@ -48,6 +48,11 @@ nonisolated enum TripodZone {
 
         static func pick(daylight: Bool) -> Strength { daylight ? light : dark }
 
+        /// Сила слоя выражением стиля по теме полотна; `of` — выражение силы темы.
+        static func json(_ surface: DriveAsphalt.SurfaceTheme, _ of: (Strength) -> Any) -> Any {
+            DriveAsphalt.byZoom(surface) { of(pick(daylight: $0)) }
+        }
+
         static func == (a: Strength, b: Strength) -> Bool {
             a.hatch == b.hatch && a.calm == b.calm && a.flat == b.flat
         }

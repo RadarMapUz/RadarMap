@@ -1577,11 +1577,13 @@ struct EngineMapView: UIViewRepresentable {
             let routeScale = model.carScale?.route ?? 1
             // Кромки зоны — с первой тревоги, пока камера — цель (CameraZone.Latch).
             shownZone = zoneLatch.update(model.cameraZone, alertCameraID: model.alertCameraID)
-            // Кромки лежат на асфальте — тема асфальта, как у линии: днём на
-            // тёмном асфальте машины дневной красный давал 1,9:1.
-            cameraZone.update(shownZone, daylight: routeDaylight, routeScale: routeScale, in: view)
-            // Зона треноги тоже лежит на асфальте — его тема, как у кромок камеры.
-            tripodZone.update(model.tripodZone, daylight: routeDaylight, hot: model.performance != .full,
+            // Кромки и зона треноги лежат на асфальте — его тема, как у линии:
+            // днём на тёмном асфальте машины дневной красный давал 1,9:1; у
+            // поездки телефона днём — по масштабу (до z15,5 полотно ещё светлое).
+            let surface = DriveAsphalt.surfaceTheme(daylight: model.daylight, active: asphalt,
+                                                    drive3D: threeD, car: model.carStyle)
+            cameraZone.update(shownZone, surface: surface, routeScale: routeScale, in: view)
+            tripodZone.update(model.tripodZone, surface: surface, hot: model.performance != .full,
                               routeScale: routeScale, in: view)
             mapDetail.update(EngineMapDetail.Content(
                 marks: model.detailMarks,

@@ -186,4 +186,35 @@ nonisolated enum DriveAsphalt {
         return car?.routeDaylight(daylight: daylight, active: active)
             ?? routeDaylight(daylight: daylight, active: active)
     }
+
+    /// Тема полотна по масштабу — для тонких слоёв на асфальте (кромки зоны
+    /// камеры, зона треноги). Асфальт поездки телефона днём темнеет плавно
+    /// (z15→16), и до середины перехода под слоем ещё светлое полотно.
+    enum SurfaceTheme: Equatable, Sendable {
+        case fixed(daylight: Bool)
+        /// Дневная тема ниже `zoom`, ночная — с него.
+        case darkFrom(zoom: Double)
+
+        func daylight(atZoom zoom: Double) -> Bool {
+            switch self {
+            case .fixed(let daylight): return daylight
+            case .darkFrom(let from): return zoom < from
+            }
+        }
+    }
+
+    static func surfaceTheme(daylight: Bool, active: Bool, drive3D: Bool, car: CarMapStyle?) -> SurfaceTheme {
+        let theme = routeDaylight(daylight: daylight, active: active, drive3D: drive3D, car: car)
+        if daylight, !theme, car == nil, !drive3D { return .darkFrom(zoom: AppConfig.driveAsphaltDarkFromZoom) }
+        return .fixed(daylight: theme)
+    }
+
+    /// Свойство слоя по теме полотна: постоянное или ступень по масштабу
+    /// (JSON для NSExpression(mglJSONObject:)); `value` — его выражение темы.
+    static func byZoom(_ surface: SurfaceTheme, _ value: (Bool) -> Any) -> Any {
+        switch surface {
+        case .fixed(let daylight): return value(daylight)
+        case .darkFrom(let zoom): return ["step", ["zoom"], value(true), zoom, value(false)]
+        }
+    }
 }

@@ -32,7 +32,7 @@ final class EngineCameraZone {
 
     private var installed = false
     private var written: CameraZone.Band?
-    private var paintedDaylight: Bool?
+    private var paintedSurface: DriveAsphalt.SurfaceTheme?
     /// Толщина линии маршрута, под которую посчитана ширина (nil — не ставилась).
     private var widthScale: Double?
 
@@ -40,13 +40,14 @@ final class EngineCameraZone {
     func styleLoaded() {
         installed = false
         written = nil
-        paintedDaylight = nil
+        paintedSurface = nil
         widthScale = nil
     }
 
     /// - Parameter routeScale: толщина линии маршрута на этом экране
     ///   (CarMapStyle.Scale.route): зона не уже её каймы.
-    func update(_ band: CameraZone.Band?, daylight: Bool, routeScale: Double = 1, in view: MLNMapView) {
+    func update(_ band: CameraZone.Band?, surface: DriveAsphalt.SurfaceTheme, routeScale: Double = 1,
+                in view: MLNMapView) {
         guard let style = view.style else { return }
         if !installed { install(in: style) }
         guard let layer = style.layer(withIdentifier: Self.layerID) as? MLNLineStyleLayer,
@@ -56,11 +57,17 @@ final class EngineCameraZone {
             layer.lineWidth = NSExpression(mglJSONObject: CameraZoneEdges.widthExpression(routeScale: routeScale))
             layer.lineOffset = NSExpression(mglJSONObject: CameraZoneEdges.offsetExpression(routeScale: routeScale))
         }
-        if paintedDaylight != daylight {
-            paintedDaylight = daylight
-            let colour = CameraZone.Colors.pick(daylight: daylight)
-            layer.lineColor = NSExpression(forConstantValue: Theme.rgb(colour.hex))
-            layer.lineOpacity = NSExpression(forConstantValue: colour.alpha)
+        if paintedSurface != surface {
+            paintedSurface = surface
+            switch surface {
+            case .fixed(let daylight):
+                let colour = CameraZone.Colors.pick(daylight: daylight)
+                layer.lineColor = NSExpression(forConstantValue: Theme.rgb(colour.hex))
+                layer.lineOpacity = NSExpression(forConstantValue: colour.alpha)
+            case .darkFrom:
+                layer.lineColor = NSExpression(mglJSONObject: CameraZone.Colors.colorJSON(surface))
+                layer.lineOpacity = NSExpression(mglJSONObject: CameraZone.Colors.opacityJSON(surface))
+            }
         }
         guard CameraZone.needsRewrite(written, band) else { return }
         written = band

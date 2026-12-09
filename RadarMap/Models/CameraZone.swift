@@ -284,6 +284,16 @@ nonisolated enum CameraZone {
         static let night: (hex: UInt32, alpha: Double) = (0xFF5A4E, 0.9)
 
         static func pick(daylight: Bool) -> (hex: UInt32, alpha: Double) { daylight ? day : night }
+
+        /// Цвет кромки выражением стиля по теме полотна (ступень по масштабу
+        /// у поездки телефона днём). Цвет строкой — только внутри выражения.
+        static func colorJSON(_ surface: DriveAsphalt.SurfaceTheme) -> Any {
+            DriveAsphalt.byZoom(surface) { String(format: "#%06x", pick(daylight: $0).hex) }
+        }
+
+        static func opacityJSON(_ surface: DriveAsphalt.SurfaceTheme) -> Any {
+            DriveAsphalt.byZoom(surface) { pick(daylight: $0).alpha }
+        }
     }
 
     // MARK: - Ширина на экране

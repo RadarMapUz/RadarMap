@@ -55,7 +55,7 @@ final class EngineTripodZone {
     private var installed = false
     private var wrote = false
     private var written: TripodZone.Band?
-    private var paintedDaylight: Bool?
+    private var paintedSurface: DriveAsphalt.SurfaceTheme?
     /// Толщина линии маршрута, под которую посчитаны ширины (nil — не ставились).
     private var widthScale: Double?
 
@@ -63,14 +63,15 @@ final class EngineTripodZone {
         installed = false
         wrote = false
         written = nil
-        paintedDaylight = nil
+        paintedSurface = nil
         widthScale = nil
     }
 
     /// - Parameter routeScale: толщина линии маршрута на этом экране
     ///   (CarMapStyle.Scale.route): штрих не уже её каймы, красная кайма
     ///   участка — её толщины.
-    func update(_ band: TripodZone.Band?, daylight: Bool, hot: Bool, routeScale: Double = 1, in view: MLNMapView) {
+    func update(_ band: TripodZone.Band?, surface: DriveAsphalt.SurfaceTheme, hot: Bool, routeScale: Double = 1,
+                in view: MLNMapView) {
         guard let style = view.style else { return }
         if !installed { install(in: style, hot: hot) }
         guard let source = style.source(withIdentifier: Self.sourceID) as? MLNShapeSource,
@@ -84,9 +85,9 @@ final class EngineTripodZone {
             (style.layer(withIdentifier: Self.caseLayerID) as? MLNLineStyleLayer)?.lineWidth =
                 NSExpression(mglJSONObject: MapScale.scaled(EngineMapStyle.routeWidth(extra: 3), by: routeScale))
         }
-        if paintedDaylight != daylight {
-            paintedDaylight = daylight
-            paint(style, daylight: daylight)
+        if paintedSurface != surface {
+            paintedSurface = surface
+            paint(style, surface: surface)
         }
         guard !wrote || written != band else { return }
         wrote = true
@@ -211,21 +212,21 @@ final class EngineTripodZone {
     }
 
     /// Сила по ступени и теме, умноженная на ступень мягкого конца.
-    private func paint(_ style: MLNStyle, daylight: Bool) {
-        func opacity(confirmed: Double, unconfirmed: Double) -> NSExpression {
-            NSExpression(mglJSONObject: ["*", ["get", "a"],
-                                         ["match", ["get", "g"],
-                                          TripodZone.Grade.unconfirmed.rawValue, unconfirmed, confirmed]])
+    private func paint(_ style: MLNStyle, surface: DriveAsphalt.SurfaceTheme) {
+        func graded(_ pair: (confirmed: Double, unconfirmed: Double)) -> Any {
+            ["*", ["get", "a"], ["match", ["get", "g"], TripodZone.Grade.unconfirmed.rawValue, pair.unconfirmed, pair.confirmed]]
         }
-        let strength = TripodZone.Strength.pick(daylight: daylight)
+        func opacity(_ of: (TripodZone.Strength) -> Any) -> NSExpression {
+            NSExpression(mglJSONObject: TripodZone.Strength.json(surface, of))
+        }
         (style.layer(withIdentifier: Self.hatchLayerID) as? MLNLineStyleLayer)?.lineOpacity =
-            opacity(confirmed: strength.hatch.confirmed, unconfirmed: strength.hatch.unconfirmed)
+            opacity { graded($0.hatch) }
         (style.layer(withIdentifier: Self.calmLayerID) as? MLNLineStyleLayer)?.lineOpacity =
-            NSExpression(mglJSONObject: ["*", ["get", "a"], strength.calm])
+            opacity { ["*", ["get", "a"], $0.calm] }
         (style.layer(withIdentifier: Self.flatLayerID) as? MLNLineStyleLayer)?.lineOpacity =
-            opacity(confirmed: strength.flat.confirmed, unconfirmed: strength.flat.unconfirmed)
+            opacity { graded($0.flat) }
         (style.layer(withIdentifier: Self.caseLayerID) as? MLNLineStyleLayer)?.lineOpacity =
-            opacity(confirmed: 1, unconfirmed: 0.55)
+            NSExpression(mglJSONObject: graded((confirmed: 1, unconfirmed: 0.55)))
     }
 
     /// Масштабы ступеней ширины: между ними — экспонента по основанию 2.

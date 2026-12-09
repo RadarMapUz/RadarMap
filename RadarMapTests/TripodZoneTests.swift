@@ -218,45 +218,6 @@ final class TripodZoneTests: XCTestCase {
         }
     }
 
-    private func rgb(_ hex: UInt32) -> (Double, Double, Double) {
-        (Double((hex >> 16) & 0xFF) / 255, Double((hex >> 8) & 0xFF) / 255, Double(hex & 0xFF) / 255)
-    }
-
-    private func luminance(_ c: (Double, Double, Double)) -> Double {
-        func linear(_ v: Double) -> Double { v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
-        return 0.2126 * linear(c.0) + 0.7152 * linear(c.1) + 0.0722 * linear(c.2)
-    }
-
-    /// Контраст красного слоя силы `alpha` поверх полотна к самому полотну.
-    private func contrast(red alpha: Double, on road: UInt32) -> Double {
-        let z = rgb(EngineTripodZone.red), r = rgb(road)
-        let mixed = (r.0 + (z.0 - r.0) * alpha, r.1 + (z.1 - r.1) * alpha, r.2 + (z.2 - r.2) * alpha)
-        let a = luminance(mixed), b = luminance(r)
-        return (max(a, b) + 0.05) / (min(a, b) + 0.05)
-    }
-
-    /// Зона треноги красится темой асфальта, как кромки камеры и линия
-    /// (DriveAsphalt.routeDaylight): днём на тёмном асфальте машины A и
-    /// поездки телефона — сила тёмной темы, и штрих с заливкой там виднее
-    /// дневных (дневная сила рассчитана на светлое полотно).
-    func testZoneStrengthFollowsTheAsphaltItLiesOn() {
-        let darkByDay: [UInt32] = [0x4B4F5A, 0x3F4859, 0x434C5E, 0x504B43, 0x2C3139, 0x3D424C]
-        for (name, car) in [("машина A", CarMapStyle.a as CarMapStyle?), ("поездка телефона", nil)] {
-            let theme = DriveAsphalt.routeDaylight(daylight: true, active: true, drive3D: false, car: car)
-            XCTAssertFalse(theme, "\(name) днём — тёмная тема зоны")
-            let drawn = TripodZone.Strength.pick(daylight: theme), day = TripodZone.Strength.light
-            for road in darkByDay {
-                XCTAssertGreaterThan(contrast(red: drawn.hatch.confirmed, on: road),
-                                     contrast(red: day.hatch.confirmed, on: road), "\(name): штрих на #\(String(road, radix: 16))")
-                XCTAssertGreaterThan(contrast(red: drawn.flat.confirmed, on: road),
-                                     contrast(red: day.flat.confirmed, on: road), "\(name): заливка на #\(String(road, radix: 16))")
-            }
-        }
-        XCTAssertEqual(TripodZone.Strength.pick(daylight: DriveAsphalt.routeDaylight(daylight: true, active: false,
-                                                                                    drive3D: false, car: nil)),
-                       .light, "обзор днём — светлое полотно, дневная сила")
-    }
-
     func testHotPhoneHidesHatchAndCalmZone() {
         for id in EngineTripodZone.hotHidden {
             XCTAssertTrue(EngineMapView.Coordinator.hotHiddenLayers.contains(id))

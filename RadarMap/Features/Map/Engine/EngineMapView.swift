@@ -156,9 +156,6 @@ struct EngineMapView: UIViewRepresentable {
     /// Тот же набор пробок с сеткой поиска — для цвета САМОЙ линии маршрута
     /// (RouteTraffic, 25.D). nil — линия одного цвета (Theme.route).
     var trafficSnapshot: TrafficSnapshot?
-    /// «Обычно в этот час» с сеткой поиска — бледный цвет линии там, где
-    /// живых данных нет (RouteTraffic, 6.3). Его смена входит в `trafficRevision`.
-    var trafficUsual: TrafficSnapshot? = nil
     /// Язык подписей новой карты («ru» / «uz»). Меняется только с языком
     /// приложения, а тот применяется после перезапуска — перезагрузка стиля
     /// ради него не нужна.
@@ -1551,7 +1548,9 @@ struct EngineMapView: UIViewRepresentable {
             laneFocusLayers.update(model, routeDaylight: routeDaylight, in: view)
             // Зоны не уже каймы линии маршрута — в машине она толще (EngineCarScale).
             let routeScale = model.carScale?.route ?? 1
-            cameraZone.update(model.cameraZone, daylight: model.daylight, routeScale: routeScale, in: view)
+            // Кромки зоны — только у камеры в тревоге (CameraZone.shown).
+            cameraZone.update(CameraZone.shown(model.cameraZone, alertCameraID: model.alertCameraID),
+                              daylight: model.daylight, routeScale: routeScale, in: view)
             tripodZone.update(model.tripodZone, daylight: model.daylight, hot: model.performance != .full,
                               routeScale: routeScale, in: view)
             mapDetail.update(EngineMapDetail.Content(
@@ -1602,7 +1601,8 @@ struct EngineMapView: UIViewRepresentable {
                             <= AppConfig.maneuverCalloutCameraNearMeters else { continue }
                     avoid.append(point)
                 }
-                avoid += model.cameraZone?.points.map(\.coordinate) ?? []
+                avoid += CameraZone.shown(model.cameraZone, alertCameraID: model.alertCameraID)?
+                    .points.map(\.coordinate) ?? []
                 // Подъезд к повороту — стоп-линия и стрелки полос на асфальте
                 // (28.C): выноска их не закрывает, а встаёт сбоку.
                 for back in AppConfig.maneuverCalloutApproachMeters {
@@ -1732,8 +1732,7 @@ struct EngineMapView: UIViewRepresentable {
             // одностороннего — только стоя (MapDetailLayers.carHidden).
             if model.carStyle != nil { wanted.formUnion(MapDetailLayers.carHidden(model.detail)) }
             // «Вождение 3D» (43): тихий мир — без украшений на ходу и стоя.
-            // Без ленты (экран машины, плитка — Р4) блик линии остаётся.
-            if drive3DActive(model) { wanted.formUnion(Drive3D.hiddenLayers(ribbon: model.drive3DRibbon)) }
+            if drive3DActive(model) { wanted.formUnion(Drive3D.hiddenLayers) }
             // Машина (Р5): плоская зелень — и в «тихом мире» 3D, и на ходу.
             if model.carStyle != nil { wanted.subtract(MapDetailLayers.carShown(model.detail)) }
             if flat { wanted.formUnion(Self.flatHiddenLayers) }

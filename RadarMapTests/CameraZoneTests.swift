@@ -11,8 +11,9 @@
 //      неточная координата, пост ДПС, курс неизвестен, поперёк, против
 //      односторонней проезжей части, огрызок дороги перед камерой;
 //    • источник не переписывается на шевелении значка;
-//    • цвет читается на полотне любого класса в обеих темах и не путается
-//      с линией маршрута;
+//    • видна только у камеры в тревоге (09.12, две кромки вместо ленты);
+//    • цвет кромок читается на полотне любого класса в обеих темах и не
+//      путается ни с линией маршрута, ни с пробкой на ней;
 //    • ТОЛЬКО картинка: конвейер оповещений зону не читает.
 //
 
@@ -200,6 +201,18 @@ final class CameraZoneTests: XCTestCase {
         XCTAssertFalse(Zone.needsRewrite(nil, nil))
     }
 
+    // MARK: - Только при тревоге
+
+    func testZoneShowsOnlyForTheAlertCamera() throws {
+        let band = try XCTUnwrap(Zone.band(camera: camera(7, dir: 90), heading: 90))
+        XCTAssertEqual(Zone.shown(band, alertCameraID: 7), band)
+        XCTAssertNil(Zone.shown(band, alertCameraID: nil), "до тревоги — ничего")
+        XCTAssertNil(Zone.shown(band, alertCameraID: 8), "тревога по другой камере — не эта зона")
+        XCTAssertNil(Zone.shown(nil, alertCameraID: 7))
+        // Тревога кончилась — источник очищается.
+        XCTAssertTrue(Zone.needsRewrite(Zone.shown(band, alertCameraID: 7), Zone.shown(band, alertCameraID: nil)))
+    }
+
     // MARK: - Согласованность
 
     @MainActor
@@ -251,23 +264,35 @@ final class CameraZoneTests: XCTestCase {
     private let asphaltNight: [UInt32] = [0x5F6B86, 0x647090, 0x46526B, 0x36435F, 0x0F1420,   // 27.C
                                           0x30343C, 0x5A606C, 0x16181C]                       // 28.A
 
+    /// Асфальт машины, стиль A (днём тёмный) — кромка читается и там.
+    private let asphaltCar: [UInt32] = [0x3F4859, 0x434C5E, 0x504B43, 0x2C3139, 0x3D424C]
+
     func testZoneIsVisibleOnEveryAsphaltInBothThemes() {
-        for (zone, roads, theme) in [(Zone.Colors.day, asphaltDay, "днём"), (Zone.Colors.night, asphaltNight, "ночью")] {
+        for (zone, roads, theme) in [(Zone.Colors.day, asphaltDay, "днём"),
+                                     (Zone.Colors.night, asphaltNight + asphaltCar, "ночью")] {
             for road in roads {
-                XCTAssertGreaterThanOrEqual(deltaE(over(zone, road), rgb(road)), 12,
-                                            "лента на полотне #\(String(road, radix: 16)) \(theme)")
+                XCTAssertGreaterThanOrEqual(deltaE(over(zone, road), rgb(road)), 30,
+                                            "кромка на полотне #\(String(road, radix: 16)) \(theme)")
             }
-            // Полупрозрачная: разметка под ней видна, это подсветка, а не заливка.
-            XCTAssertGreaterThan(zone.alpha, 0.2)
-            XCTAssertLessThanOrEqual(zone.alpha, 0.45)
+            // Кромка тонкая — почти непрозрачная, иначе её не видно.
+            XCTAssertGreaterThanOrEqual(zone.alpha, 0.8)
         }
     }
 
-    func testZoneIsNotTheRouteColour() {
-        for (zone, route, theme) in [(Zone.Colors.day, RouteColors.body.day, "днём"),
-                                     (Zone.Colors.night, RouteColors.body.night, "ночью")] {
-            XCTAssertGreaterThanOrEqual(deltaE(rgb(zone.hex), rgb(route)), 40, "лента ≠ маршрут \(theme)")
+    func testZoneIsNotTheRouteNorItsTraffic() {
+        for (zone, daylight, theme) in [(Zone.Colors.day, true, "днём"), (Zone.Colors.night, false, "ночью")] {
+            func pick(_ pair: RouteColors.Pair) -> (Double, Double, Double) { rgb(daylight ? pair.day : pair.night) }
+            XCTAssertGreaterThanOrEqual(deltaE(rgb(zone.hex), pick(RouteColors.body)), 40, "кромка ≠ маршрут \(theme)")
+            XCTAssertGreaterThanOrEqual(deltaE(rgb(zone.hex), pick(RouteColors.jam)), 25, "кромка ≠ «стоим» \(theme)")
         }
+    }
+
+    func testEdgesAreThin() {
+        let edge = AppConfig.cameraZoneEdgePoints
+        XCTAssertLessThanOrEqual(edge.z15, edge.z17)
+        XCTAssertLessThanOrEqual(edge.z17, edge.z20)
+        // Тоньше каймы линии маршрута (3 точки на обе стороны) на z17 — отметка края, не лента.
+        XCTAssertLessThanOrEqual(edge.z17, 3)
     }
 
     // MARK: - Только картинка

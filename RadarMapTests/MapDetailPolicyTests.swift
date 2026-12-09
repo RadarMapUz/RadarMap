@@ -250,7 +250,7 @@ final class MapDetailPolicyTests: XCTestCase {
 
     func testCamerasRouteAndRoadEventsAreNeverManaged() {
         let untouchable = ["camera-halo", "camera-dot", "camera-icons", "camera-badges", "camera-label",
-                           "route", "route-case", "route-core", "route-traveled", "route-maneuver",
+                           "route", "route-case", "route-traveled", "route-maneuver",
                            "route-arrows", "route-traffic", "traffic", "road-events", "marks",
                            "radar-camera-zone", "user-location", "traffic-signals",
                            EngineModernStyleIDs.trafficLight]
@@ -464,7 +464,7 @@ final class MapDetailPolicyTests: XCTestCase {
         let d = P.decide(car(standing: true))
         let touched = MapDetailLayers.shown(d).union(MapDetailLayers.carHidden(d)).union(MapDetailLayers.carShown(d))
         for id in ["camera-icons", "camera-dot", "camera-halo", "camera-badges", "camera-label",
-                   "route", "route-case", "route-core", "route-traffic", "route-arrows", "radar-camera-zone"] {
+                   "route", "route-case", "route-traffic", "route-arrows", "radar-camera-zone"] {
             XCTAssertFalse(touched.contains(id), id)
             XCTAssertFalse(MapDetailLayers.managed.contains(id), id)
         }

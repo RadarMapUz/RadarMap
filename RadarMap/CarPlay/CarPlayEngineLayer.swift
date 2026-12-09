@@ -255,10 +255,8 @@ struct CarPlayEngineLayer: View {
             inCar: true,
             trafficLines: env.traffic.isShown ? env.traffic.lines : [],
             trafficLinesRevision: env.traffic.linesRevision * 2 + (env.traffic.isShown ? 1 : 0),
-            trafficRevision: (env.traffic.revision &* 4_096 &+ env.traffic.usualRevision) &* 2
-                &+ (env.traffic.isShown ? 1 : 0),
+            trafficRevision: env.traffic.revision &* 2 &+ (env.traffic.isShown ? 1 : 0),
             trafficSnapshot: env.traffic.isShown ? env.traffic.snapshot : nil,
-            trafficUsual: env.traffic.isShown ? env.traffic.usualSnapshot : nil,
             labelLanguage: env.settings.appLanguage.mapCode,
             cursorStyle: env.settings.cursorStyle,
             // Компас вокруг машины и знак смены лимита (29.B) — на карте

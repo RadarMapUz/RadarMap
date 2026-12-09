@@ -186,9 +186,8 @@ final class EngineDriveRibbon {
 
     /// Слои линии маршрута, которые лента сменяет с 15-го зума.
     private static let routeLines = ["route-case", "route", "route-traffic", "route-maneuver",
-                                     "route-core", EngineMapStyle.routeNearLayers.casing,
-                                     EngineMapStyle.routeNearLayers.body, EngineMapStyle.routeNearLayers.maneuver,
-                                     EngineMapStyle.routeNearLayers.core]
+                                     EngineMapStyle.routeNearLayers.casing,
+                                     EngineMapStyle.routeNearLayers.body, EngineMapStyle.routeNearLayers.maneuver]
     private static let routeArrows = "route-arrows"
     /// Ленты наших дорог для проб (make_style: radar-roads…).
     private static let roadLayers: Set<String> = ["radar-roads", "radar-roads-stub", "radar-bridge"]
@@ -648,7 +647,6 @@ final class EngineDriveRibbon {
                                          chunk: chunk, chunkUntil: chunkUntil) {
                 let shape = polygon(piece.ring, kind: "traffic", piece: piece, version: entry.version)
                 shape.attributes["level"] = jam.level
-                shape.attributes["usual"] = jam.usual ? 1 : 0
                 shapes.append(shape)
             }
         }
@@ -800,7 +798,7 @@ final class EngineDriveRibbon {
         }
         // Хвост — сразу над настилом мостов: неизвестная эстакада впереди не
         // прячет маршрут; торец без скругления — стык с концом ленты не виден.
-        let anchor = style.layer(withIdentifier: "radar-markings-solid-bridge") ?? style.layer(withIdentifier: "route-core")
+        let anchor = style.layer(withIdentifier: "radar-markings-solid-bridge") ?? style.layer(withIdentifier: Self.routeArrows)
         for id in [Self.tailLayers.casing, Self.tailLayers.body] where style.layer(withIdentifier: id) == nil {
             let layer = MLNLineStyleLayer(identifier: id, source: tailSource)
             layer.lineJoin = NSExpression(forConstantValue: "round")

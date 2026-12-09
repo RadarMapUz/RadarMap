@@ -2,19 +2,22 @@
 //  EngineCameraZone.swift
 //  RadarMap
 //
-//  Зона камеры на асфальте (28.B): одна лента в своём источнике и своём слое
-//  движка. Что и когда рисовать решает CameraZone (чистая логика); здесь —
-//  только слой и запись источника.
+//  Зона камеры на асфальте (28.B): две тонкие красные кромки по краям
+//  участка (09.12; до того — сплошная лента, читалась пробкой) в своём
+//  источнике и одном слое движка: два отрезка с признаком стороны `s` = ±1,
+//  смещение каждого — середина участка ± половина его ширины. Что и когда
+//  рисовать решает CameraZone (чистая логика, только при тревоге — `shown`);
+//  здесь — только слой и запись источника.
 //
 //  Слой — сразу над полотном дороги, ПОД всей краской на асфальте и под
 //  лентой и линией маршрута (MapZoneOrder, план 29.11, 4.4): «зебра» и
 //  разметка лежат поверх и остаются белыми, цвет маршрута в зоне тот же,
 //  что вне её. До 29.11 зона лежала над разметкой — «зебра» краснела, лента
 //  «Вождения 3D» становилась фиолетовой. Маршрут остаётся главным
-//  предметом карты — лента шире его линии и видна краями по обе стороны;
-//  без маршрута она лежит на дороге целиком. Ширина — в МЕТРАХ проезжей
-//  части (растёт с масштабом, как сама дорога) и не уже каймы линии
-//  маршрута (в машине — каймы её толщины), чтобы на z15–16 её не съела линия.
+//  предметом карты — кромки идут по обе стороны его линии. Расстояние между
+//  ними — в МЕТРАХ проезжей части (растёт с масштабом, как сама дорога) и не
+//  уже каймы линии маршрута (в машине — каймы её толщины) плюс зазор, чтобы
+//  на z15–16 кромки не легли под линию.
 //
 //  Источник пишется только при смене камеры/стороны/заметном сдвиге
 //  (CameraZone.needsRewrite), цвет — на смене темы: на тике ничего.
@@ -54,7 +57,8 @@ final class EngineCameraZone {
               let source = style.source(withIdentifier: Self.sourceID) as? MLNShapeSource else { return }
         if widthScale != routeScale {
             widthScale = routeScale
-            layer.lineWidth = NSExpression(mglJSONObject: Self.widthExpression(routeScale: routeScale))
+            layer.lineWidth = NSExpression(mglJSONObject: Self.edgeWidthExpression(routeScale: routeScale))
+            layer.lineOffset = NSExpression(mglJSONObject: Self.offsetExpression(routeScale: routeScale))
         }
         if paintedDaylight != daylight {
             paintedDaylight = daylight
@@ -64,16 +68,20 @@ final class EngineCameraZone {
         }
         guard CameraZone.needsRewrite(written, band) else { return }
         written = band
-        source.shape = band.map(Self.feature)
+        source.shape = band.map(Self.edges)
     }
 
-    private static func feature(_ band: CameraZone.Band) -> MLNPolylineFeature {
-        var coordinates = band.points.map(\.coordinate)
-        let feature = MLNPolylineFeature(coordinates: &coordinates, count: UInt(coordinates.count))
+    /// Две кромки — один и тот же отрезок с разной стороной.
+    private static func edges(_ band: CameraZone.Band) -> MLNShapeCollectionFeature {
         // Метры → точки экрана на масштабе 0 у этой широты; слой домножает на 2^z.
         let perPoint = CameraZone.metersPerPointAtZoomZero(latitude: band.latitude)
-        feature.attributes = ["w": band.widthMeters / perPoint, "o": band.offsetMeters / perPoint]
-        return feature
+        let lines = [-1, 1].map { side -> MLNPolylineFeature in
+            var coordinates = band.points.map(\.coordinate)
+            let feature = MLNPolylineFeature(coordinates: &coordinates, count: UInt(coordinates.count))
+            feature.attributes = ["w": band.widthMeters / perPoint, "o": band.offsetMeters / perPoint, "s": side]
+            return feature
+        }
+        return MLNShapeCollectionFeature(shapes: lines)
     }
 
     private func install(in style: MLNStyle) {
@@ -84,11 +92,11 @@ final class EngineCameraZone {
         guard style.layer(withIdentifier: Self.layerID) == nil else { return }
         let layer = MLNLineStyleLayer(identifier: Self.layerID, source: source)
         layer.minimumZoomLevel = Float(AppConfig.cameraZoneMinZoom)
-        // Плоский торец: лента кончается под значком, а не на полширины дальше.
+        // Плоский торец: кромка кончается под значком.
         layer.lineCap = NSExpression(forConstantValue: "butt")
         layer.lineJoin = NSExpression(forConstantValue: "round")
-        layer.lineWidth = NSExpression(mglJSONObject: Self.widthExpression(routeScale: 1))
-        layer.lineOffset = NSExpression(mglJSONObject: Self.offsetExpression())
+        layer.lineWidth = NSExpression(mglJSONObject: Self.edgeWidthExpression(routeScale: 1))
+        layer.lineOffset = NSExpression(mglJSONObject: Self.offsetExpression(routeScale: 1))
         // Под краской на асфальте, лентой и линией маршрута (MapZoneOrder).
         if let id = MapZoneOrder.anchor(in: style.layers.map(\.identifier), ribbon: EngineDriveRibbon.layerIDs),
            let anchor = style.layer(withIdentifier: id) {
@@ -113,17 +121,21 @@ final class EngineCameraZone {
         return stops[stops.count - 1].1 * routeScale + 6
     }
 
-    private static func widthExpression(routeScale: Double) -> [Any] {
-        var out: [Any] = ["interpolate", ["exponential", 2], ["zoom"]]
-        for zoom in zooms {
-            out += [zoom, ["max", ["*", ["get", "w"], pow(2, zoom)], floor(zoom: zoom, routeScale: routeScale)]]
-        }
-        return out
+    /// Толщина кромки, точки.
+    private static func edgeWidthExpression(routeScale: Double) -> [Any] {
+        let points = AppConfig.cameraZoneEdgePoints
+        return ["interpolate", ["linear"], ["zoom"],
+                15, points.z15 * routeScale, 17, points.z17 * routeScale, 20, points.z20 * routeScale]
     }
 
-    private static func offsetExpression() -> [Any] {
+    /// Смещение кромки от линии участка: середина (`o`) ± половина ширины
+    /// между кромками (`w`, не уже каймы линии маршрута с зазором).
+    private static func offsetExpression(routeScale: Double) -> [Any] {
         var out: [Any] = ["interpolate", ["exponential", 2], ["zoom"]]
-        for zoom in zooms { out += [zoom, ["*", ["get", "o"], pow(2, zoom)]] }
+        for zoom in zooms {
+            let span: [Any] = ["max", ["*", ["get", "w"], pow(2, zoom)], floor(zoom: zoom, routeScale: routeScale)]
+            out += [zoom, ["+", ["*", ["get", "o"], pow(2, zoom)], ["*", ["get", "s"], 0.5, span]]]
+        }
         return out
     }
 }

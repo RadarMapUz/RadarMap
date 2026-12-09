@@ -2,8 +2,9 @@
 //  EngineRouteStyleTests.swift
 //  RadarMapTests
 //
-//  Линия маршрута «богаче» (25.D, 21.10): кайма, тело, пробки на линии,
-//  светлая середина, стрелки направления, пройденное бледнее — в обоих
+//  Линия маршрута «богаче» (25.D, 21.10): кайма, сплошное тело без белой
+//  середины (09.12), живые пробки на линии, стрелки направления, пройденное
+//  бледнее — в обоих
 //  стилях, в обеих темах; не тоньше 6 точек ни на каком масштабе (в машине
 //  на отъезде линия терялась); камеры остаются поверх. И спокойные камеры на
 //  виде района — тише, но не исчезают.
@@ -18,8 +19,7 @@ import Testing
 struct EngineRouteStyleTests {
 
     private let order = ["traffic-case", "traffic", "traffic-arrows", "route-traveled", "route-glow", "route-near-glow", "route-case", "route-near-case", "route", "route-near",
-                         "route-traffic", "route-maneuver", "route-near-maneuver", "route-core",
-                         "route-near-core", "route-arrows"]
+                         "route-traffic", "route-maneuver", "route-near-maneuver", "route-arrows"]
 
     private func layers(daylight: Bool) -> [[String: Any]] {
         let text = EngineMapStyle.json(daylight: daylight, base: URL(string: "https://radarmap.uz/radarmap")!)
@@ -63,10 +63,8 @@ struct EngineRouteStyleTests {
         }
         let body = stops((layer("route", all)?["paint"] as? [String: Any])?["line-width"])
         let rim = stops((layer("route-case", all)?["paint"] as? [String: Any])?["line-width"])
-        let core = stops((layer("route-core", all)?["paint"] as? [String: Any])?["line-width"])
-        for ((_, b), ((_, r), (_, c))) in zip(body, zip(rim, core)) {
+        for ((_, b), (_, r)) in zip(body, rim) {
             #expect(r > b, "кайма шире тела")
-            #expect(c < b * 0.5 && c > 0, "середина — узкая жила внутри тела")
         }
     }
 
@@ -77,17 +75,22 @@ struct EngineRouteStyleTests {
         #expect(colour("route") == RouteColors.pick(RouteColors.body, daylight: daylight))
         #expect(colour("route-case") == RouteColors.pick(RouteColors.casing, daylight: daylight))
         #expect(colour("route-traveled") == RouteColors.pick(RouteColors.traveled, daylight: daylight))
-        #expect(colour("route-core") == RouteColors.core(daylight: daylight))
         // На линии — только «медленно» и «стоим»: свободно оставляет её синей.
         let traffic = (layer("route-traffic", all)?["paint"] as? [String: Any])?["line-color"] as? [Any]
         let text = String(describing: traffic ?? [])
         #expect(text.contains(RouteColors.pick(RouteColors.jam, daylight: daylight)))
         #expect(text.contains(RouteColors.pick(RouteColors.slow, daylight: daylight)))
         #expect(!text.contains(RouteColors.pick(RouteColors.free, daylight: daylight)))
-        // «Обычно в этот час» (6.3) — бледнее, своим цветом, и тоже не «свободно».
-        #expect(text.contains(RouteColors.pick(RouteColors.usualJam, daylight: daylight)))
-        #expect(text.contains(RouteColors.pick(RouteColors.usualSlow, daylight: daylight)))
-        #expect(!text.contains(RouteColors.pick(TrafficPalette.usual(RouteColors.free), daylight: daylight)))
+        // «Обычно в этот час» на линию не идёт (09.12): ни признака, ни бледных цветов.
+        #expect(!text.contains("usual"))
+        #expect(!text.contains(RouteColors.pick(TrafficPalette.usual(RouteColors.jam), daylight: daylight)))
+        #expect(!text.contains(RouteColors.pick(TrafficPalette.usual(RouteColors.slow), daylight: daylight)))
+    }
+
+    @Test("Белой середины у линии нет — ни у остатка, ни у окна", arguments: [true, false])
+    func noWhiteCore(daylight: Bool) {
+        let ids = layers(daylight: daylight).compactMap { $0["id"] as? String }
+        #expect(!ids.contains { $0.hasPrefix("route") && $0.hasSuffix("core") }, "\(ids.filter { $0.hasSuffix("core") })")
     }
 
     @Test("Стрелки — точками на линии, вне раскладки; позади среза скрыты фильтром")
@@ -116,7 +119,7 @@ struct EngineRouteStyleTests {
         let all = layers(daylight: daylight)
         let ids = EngineMapStyle.routeNearLayers
         for (id, pair) in [(ids.glow, "route-glow"), (ids.casing, "route-case"), (ids.body, "route"),
-                           (ids.maneuver, "route-maneuver"), (ids.core, "route-core")] {
+                           (ids.maneuver, "route-maneuver")] {
             let paint = try #require(layer(id, all)?["paint"] as? [String: Any])
             #expect(layer(id, all)?["source"] as? String == EngineMapStyle.routeNearSource)
             #expect(String(describing: paint["line-gradient"] ?? "").contains("line-progress"))

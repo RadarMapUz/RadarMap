@@ -4385,6 +4385,16 @@ nonisolated enum AppConfig {
     static let accuracyHaloFillAlpha: CGFloat = 0.14
     static let accuracyHaloStrokeAlpha: CGFloat = 0.32
 
+    /// Кольцо превышения вокруг значка «я»: радиус в размерах значка (по длинной стороне),
+    /// толщина и подложка, pt; появление после и погасание после, с; плавность, с.
+    static let speedRingRadiusScale: CGFloat = 1.6
+    static let speedRingLineWidth: CGFloat = 2.5
+    static let speedRingCasingWidth: CGFloat = 4.5
+    static let speedRingCasingAlpha: CGFloat = 0.55
+    static let speedRingAppearSeconds: TimeInterval = 2
+    static let speedRingClearSeconds: TimeInterval = 2
+    static let speedRingFadeSeconds: TimeInterval = 0.25
+
     // MARK: - Нужное сейчас на карте (MapDetailPolicy, 29.H)
 
     /// Подъезд к цели: вход — осталось столько метров… В Ташкенте парковку

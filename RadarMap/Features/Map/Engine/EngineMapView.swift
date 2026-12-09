@@ -241,6 +241,9 @@ struct EngineMapView: UIViewRepresentable {
     /// Ореол точности у значка «я», м (AccuracyHalo.meters); < 0 — без ореола.
     /// Решение — в модели: телефон и полный экран машины, не плитка и не приборка.
     var accuracyHaloMeters: Double = -1
+    /// Водитель превышает лимит — кольцо вокруг значка «я» (SpeedRingGate держит выдержку).
+    /// Телефон в поездке и полный экран машины; плитка и приборка — всегда false.
+    var speedRingOver = false
     /// Плашка улицы (29.F): имя ленты под значком «я» в поездке, только на
     /// смене. nil — карта не спрашивает вовсе (выбор места, плитка).
     var onStreetName: ((String?) -> Void)?
@@ -2276,6 +2279,9 @@ struct EngineMapView: UIViewRepresentable {
             carDecor.layout(at: point, coordinate: coordinate, mapDirection: view.direction,
                             pitchDegrees: pitch, compass: current?.compass ?? false,
                             accuracyMeters: fedFix?.accuracyMeters ?? -1,
+                            speedOver: current?.speedRingOver ?? false,
+                            cursorSize: (current?.cursorStyle ?? lastCursor ?? .arrow).frameSize,
+                            cameraPitch: view.camera.pitch,
                             limit: current?.limitAhead, visible: current?.showsPosition ?? true, in: view)
             maneuverCallout.layout(cursor: point, visible: current?.showsPosition ?? true, in: view)
             if let shown = shownPosition,

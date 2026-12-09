@@ -27,6 +27,12 @@ final class EngineCarDecor {
 
     private var ring: CompassRingView?
     private var halo: AccuracyHaloView?
+    private var speedRing: SpeedRingView?
+    private var speedGate = SpeedRingGate()
+    private var speedRecheck: Task<Void, Never>?
+    /// Последняя раскладка кольца — чтобы перепроверить выдержку без кадра камеры.
+    private var speedRingLast: (point: CGPoint, over: Bool, cursorSize: CGSize, pitch: Double,
+                                visible: Bool, view: MLNMapView)?
     private var badge: UIImageView?
     private var badgeTracker = LimitAhead.Badge()
     /// Что на знаке сейчас: лимит и метры.
@@ -36,8 +42,11 @@ final class EngineCarDecor {
     /// Расставить у машины. `point` — экранная точка значка «я».
     func layout(at point: CGPoint, coordinate: CLLocationCoordinate2D, mapDirection: Double,
                 pitchDegrees: Double, compass: Bool, accuracyMeters: Double,
+                speedOver: Bool, cursorSize: CGSize, cameraPitch: Double,
                 limit: LimitAhead.Notice?, visible: Bool, in view: MLNMapView) {
         layoutHalo(at: point, coordinate: coordinate, accuracyMeters: accuracyMeters, visible: visible, in: view)
+        layoutSpeedRing(at: point, over: speedOver, cursorSize: cursorSize, pitch: cameraPitch,
+                        visible: visible, in: view)
         layoutRing(at: point, mapDirection: mapDirection, pitchDegrees: pitchDegrees,
                    shown: compass && visible, in: view)
         layoutBadge(at: point, coordinate: coordinate, limit: visible ? limit : nil, in: view)
@@ -76,6 +85,45 @@ final class EngineCarDecor {
         view.addSubview(halo)
         self.halo = halo
         return halo
+    }
+
+    // MARK: - Кольцо превышения
+
+    /// Красное кольцо на земле вокруг значка: круг радиуса R, увиденный под фактическим
+    /// наклоном камеры, — эллипс R × R·cos(наклон). Поверх ореола точности, под значком.
+    private func layoutSpeedRing(at point: CGPoint, over: Bool, cursorSize: CGSize, pitch: Double,
+                                 visible: Bool, in view: MLNMapView) {
+        speedRingLast = (point, over, cursorSize, pitch, visible, view)
+        let on = speedGate.update(over: over && visible, now: CACurrentMediaTime())
+        scheduleSpeedRecheck()
+        guard on || speedRing != nil else { return }
+        let ring = speedRing ?? makeSpeedRing(in: view)
+        if on {
+            let radius = SpeedRingGate.radius(cursorSize: cursorSize)
+            ring.update(center: point, radius: radius, pitchDegrees: pitch)
+        }
+        ring.setShown(on)
+    }
+
+    /// Выдержка идёт по времени, а кадров у неподвижной карты нет: будим раскладку сами.
+    private func scheduleSpeedRecheck() {
+        speedRecheck?.cancel()
+        speedRecheck = nil
+        guard let wait = speedGate.secondsToChange(now: CACurrentMediaTime()) else { return }
+        speedRecheck = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(wait + 0.02))
+            guard !Task.isCancelled, let self, let last = self.speedRingLast else { return }
+            self.layoutSpeedRing(at: last.point, over: last.over, cursorSize: last.cursorSize,
+                                 pitch: last.pitch, visible: last.visible, in: last.view)
+        }
+    }
+
+    private func makeSpeedRing(in view: MLNMapView) -> SpeedRingView {
+        let ring = SpeedRingView()
+        ring.layer.zPosition = AppConfig.engineCursorZPosition - 25
+        view.addSubview(ring)
+        speedRing = ring
+        return ring
     }
 
     // MARK: - Компас
@@ -226,6 +274,66 @@ final class AccuracyHaloView: UIView {
         unit.apply(CGAffineTransform(a: east.dx, b: east.dy, c: north.dx, d: north.dy, tx: 0, ty: 0))
         disc.path = unit.cgPath
         CATransaction.commit()
+    }
+}
+
+/// Кольцо превышения: тонкая красная линия на подложке, чтобы читалась и на светлой
+/// земле, и на тёмном асфальте. Без пульса; только плавное появление и погасание.
+/// Сдвиг — позиция слоя, путь — при смене радиуса или наклона.
+final class SpeedRingView: UIView {
+
+    private let casing = CAShapeLayer()
+    private let line = CAShapeLayer()
+    private var shownCenter: CGPoint?
+    private var shownShape: (radius: CGFloat, pitch: Double)?
+    private var target = false
+
+    init() {
+        super.init(frame: .zero)
+        isUserInteractionEnabled = false
+        isAccessibilityElement = false
+        isHidden = true
+        alpha = 0
+        for shape in [casing, line] { shape.fillColor = UIColor.clear.cgColor }
+        casing.strokeColor = UIColor.white.withAlphaComponent(AppConfig.speedRingCasingAlpha).cgColor
+        casing.lineWidth = AppConfig.speedRingCasingWidth
+        line.strokeColor = Theme.rgb(CameraGlyph.camera.fillRGB).cgColor
+        line.lineWidth = AppConfig.speedRingLineWidth
+        layer.addSublayer(casing)
+        layer.addSublayer(line)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    func update(center: CGPoint, radius: CGFloat, pitchDegrees: Double) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        if let shown = shownCenter, abs(shown.x - center.x) < 0.25, abs(shown.y - center.y) < 0.25 {
+            // позиция та же
+        } else {
+            shownCenter = center
+            layer.position = center
+        }
+        if let shape = shownShape, abs(shape.radius - radius) < 0.25, abs(shape.pitch - pitchDegrees) < 0.5 { return }
+        shownShape = (radius, pitchDegrees)
+        let squash = CGFloat(cos(min(max(0, pitchDegrees), 89) * .pi / 180))
+        let rect = CGRect(x: -radius, y: -radius * squash, width: radius * 2, height: radius * squash * 2)
+        let path = UIBezierPath(ovalIn: rect).cgPath
+        casing.path = path
+        line.path = path
+    }
+
+    func setShown(_ on: Bool) {
+        guard on != target else { return }
+        target = on
+        if on { isHidden = false }
+        UIView.animate(withDuration: AppConfig.speedRingFadeSeconds, delay: 0,
+                       options: [.beginFromCurrentState, .allowUserInteraction]) {
+            self.alpha = on ? 1 : 0
+        } completion: { [weak self] _ in
+            if let self, !self.target { self.isHidden = true }
+        }
     }
 }
 

@@ -423,7 +423,7 @@ def icon_ops(icon, style, theme, size_pt, glyphs, carriers, palette):
                     halo_ops.append({"k": "stroke", "d": d, "rgba": rgba(halo), "w": 2 * HALO_PT})
     meta = {"name": name, "family": family, "glyph": glyph_name, "carrier": carrier_name, "style": style,
             "theme": theme, "size_pt": size_pt, "factor": factor, "anchor": anchor, "sym": glyphs[glyph_name].get("sym", False),
-            "alert": "alert" in flags, "ghost": ghost, "noglyph": noglyph, "bare": bare,
+            "alert": "alert" in flags, "red": "red" in flags, "ghost": ghost, "noglyph": noglyph, "bare": bare,
             "rim_pt": max(RIM_PT[theme] if style == "b" else 0, ROLE_RIM_PT if (ghost or "rim" in role) else 0) if not bare else 0,
             "halo": halo if bare else None,
             "gate": [palette["map"][theme][k] for k in palette["gate"][family]],

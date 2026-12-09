@@ -1,5 +1,5 @@
 {
-  "about": "Цвета набора. Камеры (09.12, «серые — треноги, остальные — яркими»): cam_dot, cam_calm и cam_path — красный камеры #D93025 с белым глифом в обе темы, как CameraMarkerLook.pinFill; cam_calm_kind — фиолетовый поста ДПС #7A2FB0; тренога (tripod_live, tripod_ghost) — графит: днём #3D4652 с белым глифом, ночью #AEB6C2 с тёмным, как ромб на карте. Правило: днём — тёмная заливка и белый глиф; ночью то, что стоит на дороге (камеры, тренога, дорога, маршрут), — светлая заливка и тёмный глиф (на асфальте #40454f средний тон теряется), а места во дворах — средний тон с белым глифом (тише камер). Тревогу отличают размер, ореол и внешнее кольцо. bare — цвет глифа в стиле без плашки, точки места и подписи места. culture — культура, учёба, вера, парки и спорт (сливовый: фиолетовый занят покупками, синий — знаком, зелёный — своей камерой); other — службы и неизвестные классы (графит). Места стоят и у дороги: ночью 3:1 к асфальту даёт полупрозрачный кант.",
+  "about": "Цвета набора. Камеры (09.12, «серые — треноги, остальные — яркими»): cam_dot, cam_calm и cam_path — красный камеры #D93025 с белым глифом и белым кантом в обе темы, как CameraMarkerLook.pinFill; cam_calm_kind — фиолетовый поста ДПС #7A2FB0, cam_other — бирюзовый «прочего» #007C80, cam_accident — красный ДТП #C62828; тренога (tripod_live, tripod_ghost) — графит: днём #3D4652 с белым глифом, ночью #AEB6C2 с тёмным, как ромб на карте. Правило: днём — тёмная заливка и белый глиф; ночью то, что стоит на дороге (камеры, тренога, дорога, маршрут), — светлая заливка и тёмный глиф (на асфальте #40454f средний тон теряется), а места во дворах — средний тон с белым глифом (тише камер). Тревогу отличают размер, ореол и внешнее кольцо. bare — цвет глифа в стиле без плашки, точки места и подписи места. culture — культура, учёба, вера, парки и спорт (сливовый: фиолетовый занят покупками, синий — знаком, зелёный — своей камерой); other — службы и неизвестные классы (графит). Места стоят и у дороги: ночью 3:1 к асфальту даёт полупрозрачный кант.",
   "ink": {"light": "#FFFFFF", "dark": "#14181D"},
   "map": {
     "day": {"land": "#f2f3f5", "building": "#e4e6ea", "park": "#cdeac0", "water": "#a9d5f7",
@@ -19,14 +19,18 @@
     "weather": ["land", "building", "park", "water"]
   },
   "roles": {
-    "cam_dot":        {"day": {"fill": "#D93025", "ink": "#FFFFFF", "bare": "#C62B21"},
-                       "night": {"fill": "#D93025", "ink": "#FFFFFF", "bare": "#FF6B5F"}},
-    "cam_calm":       {"day": {"fill": "#D93025", "ink": "#FFFFFF", "bare": "#C62B21"},
-                       "night": {"fill": "#D93025", "ink": "#FFFFFF", "bare": "#FF6B5F"}},
-    "cam_calm_kind":  {"day": {"fill": "#7A2FB0", "ink": "#FFFFFF", "bare": "#7A2FB0"},
-                       "night": {"fill": "#7A2FB0", "ink": "#FFFFFF", "bare": "#A06CE0"}},
-    "cam_path":       {"day": {"fill": "#D93025", "ink": "#FFFFFF", "bare": "#C62B21"},
-                       "night": {"fill": "#D93025", "ink": "#FFFFFF", "bare": "#FF6B5F"}},
+    "cam_dot":        {"day": {"fill": "#D93025", "ink": "#FFFFFF", "bare": "#C62B21", "rim": "#FFFFFF"},
+                       "night": {"fill": "#D93025", "ink": "#FFFFFF", "bare": "#FF6B5F", "rim": "#FFFFFF"}},
+    "cam_calm":       {"day": {"fill": "#D93025", "ink": "#FFFFFF", "bare": "#C62B21", "rim": "#FFFFFF"},
+                       "night": {"fill": "#D93025", "ink": "#FFFFFF", "bare": "#FF6B5F", "rim": "#FFFFFF"}},
+    "cam_calm_kind":  {"day": {"fill": "#7A2FB0", "ink": "#FFFFFF", "bare": "#7A2FB0", "rim": "#FFFFFF"},
+                       "night": {"fill": "#7A2FB0", "ink": "#FFFFFF", "bare": "#A06CE0", "rim": "#FFFFFF"}},
+    "cam_path":       {"day": {"fill": "#D93025", "ink": "#FFFFFF", "bare": "#C62B21", "rim": "#FFFFFF"},
+                       "night": {"fill": "#D93025", "ink": "#FFFFFF", "bare": "#FF6B5F", "rim": "#FFFFFF"}},
+    "cam_accident":   {"day": {"fill": "#C62828", "ink": "#FFFFFF", "bare": "#C62828", "rim": "#FFFFFF"},
+                       "night": {"fill": "#C62828", "ink": "#FFFFFF", "bare": "#FF7A70", "rim": "#FFFFFF"}},
+    "cam_other":      {"day": {"fill": "#007C80", "ink": "#FFFFFF", "bare": "#007C80", "rim": "#FFFFFF"},
+                       "night": {"fill": "#007C80", "ink": "#FFFFFF", "bare": "#007C80", "rim": "#FFFFFF"}},
     "cam_alert":      {"day": {"fill": "#D93025", "ink": "#FFFFFF", "bare": "#C62B21"},
                        "night": {"fill": "#FF6B5F", "ink": "#14181D", "bare": "#FF6B5F"}},
     "tripod_live":    {"day": {"fill": "#3D4652", "ink": "#FFFFFF", "bare": "#3D4652", "rim": "#FFFFFF"},

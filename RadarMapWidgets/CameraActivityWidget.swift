@@ -199,11 +199,12 @@ private struct IslandIcon: View {
         }
     }
 
-    /// Далеко — свой светлый тон значка (графит на чёрном не виден), ближе —
-    /// янтарь, у камеры — красный.
+    /// Цвет здесь — уровень: далеко — нейтральный светлый тон (у поста и
+    /// «прочего» — цвет типа, у треноги — светлый графит), ближе — янтарь, у
+    /// камеры — красный (CameraEmblem.islandInk).
     private func ink(_ glyph: CameraGlyph) -> Color {
         switch AlertLadder.tone(level: state.alertLevel) {
-        case .neutral: return SW.fixed(CameraEmblem.bareInk(glyph, alert: false))
+        case .neutral: return SW.fixed(CameraEmblem.islandInk(glyph))
         case .near, .atCamera: return WTheme.level(state.alertLevel)
         }
     }

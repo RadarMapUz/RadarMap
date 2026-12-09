@@ -96,6 +96,12 @@ nonisolated enum WidgetPalette {
         CameraEmblem.fill(CameraGlyph(symbol: symbol) ?? .other, alert: false)
     }
 
+    /// Глиф без основы на чёрном (угловая компликация часов): цвет типа или
+    /// его светлая пара, ≥ 3:1 (CameraEmblem.bareInk).
+    static func cameraBare(symbol: String?) -> UInt32 {
+        CameraEmblem.bareInk(CameraGlyph(symbol: symbol) ?? .other, alert: false)
+    }
+
     /// Значок на заливке типа — белый.
     static func cameraGlyph(symbol: String?) -> UInt32 {
         CameraEmblem.ink(CameraGlyph(symbol: symbol) ?? .other, alert: false)

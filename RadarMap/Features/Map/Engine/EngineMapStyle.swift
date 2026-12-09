@@ -715,15 +715,17 @@ nonisolated enum EngineMapStyle {
         badgeOffset.append(["literal", [9.0, -9.0]])
         // Пометки: «?» у отметки водителей, галочка у своей камеры. Отдельным
         // слоем — иначе каждая пометка удваивала бы набор картинок, — и вне
-        // раскладки: пометка ничего не вытесняет. Пометки камер вне пути — под
-        // значками (CameraMarkerLook.badgeLayer): галочка своей камеры не
-        // ложится на булавку тревоги соседней; на пути и в тревоге — поверх.
+        // раскладки: пометка ничего не вытесняет. Галочка своей камеры вне пути
+        // — под значками (CameraMarkerLook.badgeLayer): она не ложится на
+        // булавку тревоги соседней; «?» и все пометки на пути и в тревоге —
+        // поверх: слух о треноге не прячется под её же ромб.
+        let lowered: [Any] = ["all", ["==", ["get", "tier"], CameraMarkerLook.Tier.calm.rawValue],
+                              ["==", ["coalesce", ["get", "badge"], ""], CameraMarkerLook.ownBadge]]
         func badges(_ id: String, calm: Bool) -> [String: Any] {
-            let tier: [Any] = [calm ? "==" : "!=", ["get", "tier"], CameraMarkerLook.Tier.calm.rawValue]
-            return [
+            [
                 "id": id, "type": "symbol", "source": "cameras",
                 "minzoom": cameraIconMinZoom,
-                "filter": ["all", ["!=", ["coalesce", ["get", "badge"], ""], ""], tier],
+                "filter": calm ? lowered : ["all", ["!=", ["coalesce", ["get", "badge"], ""], ""], ["!", lowered]],
                 "layout": ["icon-image": ["get", "badge"],
                            "icon-size": CameraMarkerZoom.badgeSize(),
                            "icon-allow-overlap": true, "icon-ignore-placement": true,

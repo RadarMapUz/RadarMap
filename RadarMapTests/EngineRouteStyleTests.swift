@@ -158,7 +158,7 @@ struct EngineRouteStyleTests {
         }
     }
 
-    @Test("Пометки камер вне пути — под значками: галочка своей не ложится на булавку тревоги соседней")
+    @Test("Под значками — только галочка своей камеры вне пути; «?» и прочие пометки — поверх")
     func calmBadgesLieUnderTheIcons() throws {
         let all = layers(daylight: true)
         let ids = all.compactMap { $0["id"] as? String }
@@ -168,8 +168,9 @@ struct EngineRouteStyleTests {
         #expect(calm < icons && icons < top)
         #expect(Set(CameraMarkerLook.badgeLayers) == [ids[calm], ids[top]])
         let lower = "\(all[calm]["filter"] ?? "")", upper = "\(all[top]["filter"] ?? "")"
-        #expect(lower.contains("calm") && lower.contains("=="), "нижний слой — только ярус calm: \(lower)")
-        #expect(upper.contains("calm") && upper.components(separatedBy: "!=").count == 3, "верхний — все, кроме calm: \(upper)")
+        #expect(lower.contains("calm") && lower.contains(CameraMarkerLook.ownBadge), "нижний — галочка вне пути: \(lower)")
+        #expect(!lower.contains(CameraMarkerLook.ghostBadge), "«?» не уходит под ромб: \(lower)")
+        #expect(upper.contains(CameraMarkerLook.ownBadge) && upper.contains("!"), "верхний — всё, кроме нижнего: \(upper)")
     }
 
     @Test("Ореол тревоги и плотность призрака — из CameraMarkerLook")

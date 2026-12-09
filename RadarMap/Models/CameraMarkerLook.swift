@@ -222,8 +222,6 @@ nonisolated enum CameraMarkerLook {
     static let placeDayRGB: UInt32 = 0x5F6874
     /// Ночью светлее — ≥ 3:1 к ночной магистрали.
     static let placeNightRGB: UInt32 = 0xC3CAD3
-    static let placeFillDayRGB: UInt32 = 0xFFFFFF
-    static let placeFillNightRGB: UInt32 = 0x22262D
     /// Контур места тоньше канта живой треноги (pt). Прозрачности у места нет:
     /// контур 1,4 pt и так тих, а при α < 1 он терял 3:1 к полотну.
     static let placeRimPoints: Double = 1.4
@@ -231,13 +229,13 @@ nonisolated enum CameraMarkerLook {
     /// Облики места: значок и точка, день и ночь (имя = основа + suffix).
     static var placeRasters: [Raster] {
         [
-            Raster(suffix: "-d", shape: .diamond, side: placeSide, fill: placeFillDayRGB, ink: placeDayRGB,
+            Raster(suffix: "-d", shape: .diamond, side: placeSide, fill: placeDayRGB, ink: placeDayRGB,
                    rim: placeDayRGB, rimPoints: placeRimPoints, hollow: true),
-            Raster(suffix: "-n", shape: .diamond, side: placeSide, fill: placeFillNightRGB, ink: placeNightRGB,
+            Raster(suffix: "-n", shape: .diamond, side: placeSide, fill: placeNightRGB, ink: placeNightRGB,
                    rim: placeNightRGB, rimPoints: placeRimPoints, hollow: true),
-            Raster(suffix: "-dot-d", shape: .diamond, side: placeDotSide, fill: placeFillDayRGB, ink: placeDayRGB,
+            Raster(suffix: "-dot-d", shape: .diamond, side: placeDotSide, fill: placeDayRGB, ink: placeDayRGB,
                    rim: placeDayRGB, plain: true, rimPoints: placeRimPoints, hollow: true),
-            Raster(suffix: "-dot-n", shape: .diamond, side: placeDotSide, fill: placeFillNightRGB, ink: placeNightRGB,
+            Raster(suffix: "-dot-n", shape: .diamond, side: placeDotSide, fill: placeNightRGB, ink: placeNightRGB,
                    rim: placeNightRGB, plain: true, rimPoints: placeRimPoints, hollow: true),
         ]
     }
@@ -250,8 +248,10 @@ nonisolated enum CameraMarkerLook {
     static let ghostBadge = "radar-badge-ghost"
     static let ownBadge = "radar-badge-own"
 
-    /// Слой пометок яруса: у камер вне пути — под значками (галочка своей не
-    /// ложится на булавку тревоги соседней), у остальных — поверх.
+    /// Слой пометок: нижний (под значками) — только галочка своей камеры вне
+    /// пути, чтобы не ложиться на булавку тревоги соседней; верхний — всё
+    /// остальное, в том числе «?» треноги вне пути (под своим ромбом она
+    /// терялась).
     static func badgeLayer(tier: Tier) -> String { tier == .calm ? "camera-badges-calm" : "camera-badges" }
     static var badgeLayers: [String] { [badgeLayer(tier: .calm), badgeLayer(tier: .path)] }
 

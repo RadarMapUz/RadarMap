@@ -372,7 +372,8 @@ struct EngineCameraMarkersTests {
 
     @Test("Слои камер не гасятся ни на горячем телефоне, ни на ходу")
     @MainActor func cameraLayersNeverHidden() {
-        let cameraLayers = ["camera-halo", "camera-halo-pin", "camera-dot", "camera-icons", "camera-badges"]
+        let cameraLayers = ["camera-halo", "camera-halo-pin", "camera-dot", "camera-icons", "camera-badges",
+                            "camera-badges-calm"]
         let hidden = Set(EngineMapView.Coordinator.hotHiddenLayers).union(MapDetailLayers.managed)
         for id in cameraLayers {
             #expect(!hidden.contains(id), "\(id) в списке гасимых")

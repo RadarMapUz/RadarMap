@@ -360,7 +360,7 @@ final class WatchComplicationTests: XCTestCase {
     func testOnlyACameraIsRed() {
         XCTAssertEqual(WidgetPalette.cameraFill(symbol: CameraType.stationaryCamera.symbolName),
                        CameraGlyph.camera.fillRGB)
-        XCTAssertEqual(WidgetPalette.cameraFill(symbol: CameraType.tripod.symbolName), CameraEmblem.graphiteDay)
+        XCTAssertEqual(WidgetPalette.cameraFill(symbol: CameraType.tripod.symbolName), CameraGlyph.tripod.fillRGB)
         let red = WidgetPalette.cameraFill(symbol: CameraType.stationaryCamera.symbolName)
         XCTAssertNotEqual(WidgetPalette.accentFill.dark, red)
         XCTAssertNotEqual(WidgetPalette.successFill.dark, red)

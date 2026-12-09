@@ -346,6 +346,8 @@ nonisolated enum IconPaths {
         "cam_calm": (Colours(fill: 0xD93025, ink: 0xFFFFFF, bare: 0xC62B21), Colours(fill: 0xD93025, ink: 0xFFFFFF, bare: 0xFF6B5F)),
         "cam_calm_kind": (Colours(fill: 0x7A2FB0, ink: 0xFFFFFF, bare: 0x7A2FB0), Colours(fill: 0x7A2FB0, ink: 0xFFFFFF, bare: 0xA06CE0)),
         "cam_path": (Colours(fill: 0xD93025, ink: 0xFFFFFF, bare: 0xC62B21), Colours(fill: 0xD93025, ink: 0xFFFFFF, bare: 0xFF6B5F)),
+        "cam_accident": (Colours(fill: 0xC62828, ink: 0xFFFFFF, bare: 0xC62828), Colours(fill: 0xC62828, ink: 0xFFFFFF, bare: 0xFF7A70)),
+        "cam_other": (Colours(fill: 0x007C80, ink: 0xFFFFFF, bare: 0x007C80), Colours(fill: 0x007C80, ink: 0xFFFFFF, bare: 0x007C80)),
         "cam_alert": (Colours(fill: 0xD93025, ink: 0xFFFFFF, bare: 0xC62B21), Colours(fill: 0xFF6B5F, ink: 0x14181D, bare: 0xFF6B5F)),
         "tripod_live": (Colours(fill: 0x3D4652, ink: 0xFFFFFF, bare: 0x3D4652), Colours(fill: 0xAEB6C2, ink: 0x14181D, bare: 0xAEB6C2)),
         "tripod_hotspot": (Colours(fill: 0x79828D, ink: 0x14181D, bare: 0x556070), Colours(fill: 0x8A96A3, ink: 0x14181D, bare: 0xAEB6C2)),

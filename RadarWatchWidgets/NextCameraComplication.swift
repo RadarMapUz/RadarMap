@@ -119,6 +119,14 @@ private enum Face {
         }
     }
 
+    /// Глиф без основы на чёрном (угловая компликация): ≥ 3:1 для любого типа.
+    var bare: Color {
+        switch self {
+        case .camera(let camera): return Look.color(WidgetPalette.cameraBare(symbol: camera.symbol))
+        default: return fill
+        }
+    }
+
     var glyph: Color {
         switch self {
         case .camera(let camera): return Look.color(WidgetPalette.cameraGlyph(symbol: camera.symbol))
@@ -205,7 +213,7 @@ struct NextCameraView: View {
     }
 
     private var corner: some View {
-        symbol(size: 20, color: face.fill)
+        symbol(size: 20, color: face.bare)
             .widgetAccentable()
             .opacity(entry.isStale ? 0.45 : 1)
             .widgetLabel {

@@ -46,7 +46,8 @@ final class CameraEmblemTests: XCTestCase {
                 for (name, surface) in light {
                     XCTAssertGreaterThanOrEqual(contrast(fill, surface), 3, "\(kind.symbolName) тревога \(alert) на «\(name)»")
                 }
-                XCTAssertEqual(rim(fill, light: false), 0xFFFFFF, "\(kind.symbolName): на тёмном — белый кант")
+                XCTAssertEqual(CameraCoin.defaultRim.components?.prefix(3).map { $0 } ?? [], [1, 1, 1],
+                               "\(kind.symbolName): кант белый")
                 for (name, surface) in dark {
                     XCTAssertGreaterThanOrEqual(contrast(0xFFFFFF, surface), 3, "кант на «\(name)»")
                 }
@@ -60,14 +61,14 @@ final class CameraEmblemTests: XCTestCase {
         for kind in kinds {
             let calm = CameraEmblem.fill(kind.glyph, alert: false)
             if kind.glyph.isLiveMark {
-                XCTAssertEqual(calm, CameraEmblem.graphiteDay, kind.symbolName)
+                XCTAssertEqual(calm, CameraGlyph.tripod.fillRGB, kind.symbolName)
                 XCTAssertEqual(calm, MapIconColors.live)
             } else {
                 XCTAssertEqual(calm, kind.glyph.fillRGB, kind.symbolName)
                 if CameraMarkerLook.figure(kind.glyph) == .pin {
                     XCTAssertEqual(calm, CameraMarkerLook.pinFill(kind.glyph), "\(kind.symbolName): как на карте")
                 }
-                XCTAssertGreaterThanOrEqual(distance(calm, CameraEmblem.graphiteDay), 80, "\(kind.symbolName) ≈ графит")
+                XCTAssertGreaterThanOrEqual(distance(calm, CameraGlyph.tripod.fillRGB), 80, "\(kind.symbolName) ≈ графит")
             }
             XCTAssertEqual(CameraEmblem.ink(kind.glyph, alert: false), 0xFFFFFF)
             XCTAssertEqual(CameraEmblem.fill(kind.glyph, alert: true),
@@ -140,28 +141,50 @@ final class CameraEmblemTests: XCTestCase {
         XCTAssertEqual(CameraCoin.overflow(.camera, side: side), 0)
     }
 
-    /// Светлая заливка на светлой панели получает тёмный кант (иначе край
-    /// теряется); заливки значков камер — тёмные, у них кант белый везде.
-    func testLightFillGetsADarkRimOnALightSurface() {
-        XCTAssertEqual(rim(0xFFB020, light: true), CameraCoin.darkRimRGB)
-        XCTAssertEqual(CameraCoin.darkRimRGB, CameraMarkerLook.liveRimDayRGB)
-        XCTAssertGreaterThanOrEqual(contrast(CameraCoin.darkRimRGB, 0xFFFFFF), 3)
+    /// Остров Dynamic Island: вдали цвет — единственный носитель уровня
+    /// (ближе — янтарь, у камеры — красный), поэтому камера и ДТП вдали — не
+    /// красные, а нейтральный светлый тон; пост и «прочее» — цвет типа,
+    /// тренога — светлый графит. Всё ≥ 3:1 на чёрном.
+    func testIslandFarInkIsNeutralForRedTypes() {
         for kind in kinds {
-            for alert in [false, true] {
-                let fill = CameraEmblem.fill(kind.glyph, alert: alert)
-                XCTAssertEqual(rim(fill, light: true), 0xFFFFFF, String(format: "%06X", fill))
+            let ink = CameraEmblem.islandInk(kind.glyph)
+            XCTAssertGreaterThanOrEqual(contrast(ink, 0x000000), 3, kind.symbolName)
+            if kind.glyph == .camera || kind.glyph == .accident {
+                for level in [WidgetPalette.danger.dark, WidgetPalette.dangerFill.dark, WidgetPalette.warning.dark,
+                              CameraGlyph.camera.fillRGB] {
+                    XCTAssertGreaterThanOrEqual(distance(ink, level), 80, "\(kind.symbolName) вдали ≈ цвет уровня")
+                }
+            } else {
+                XCTAssertEqual(ink, CameraEmblem.bareInk(kind.glyph, alert: false), kind.symbolName)
             }
         }
     }
 
-    private func rim(_ rgb: UInt32, light: Bool) -> UInt32 {
-        let colour = Color(uiColor: Theme.rgb(rgb)).resolve(in: EnvironmentValues())
-        let cg = CameraCoin.rim(fillLuminance: CameraCoin.luminance(colour), lightSurface: light)
-        let c = cg.converted(to: CGColorSpace(name: CGColorSpace.sRGB)!, intent: .defaultIntent, options: nil)?
-            .components ?? []
-        return c.count >= 3 ? UInt32((c[0] * 255).rounded()) << 16 | UInt32((c[1] * 255).rounded()) << 8
-            | UInt32((c[2] * 255).rounded()) : 0
+    /// Угловая компликация часов рисует голый глиф на чёрном: ≥ 3:1 у
+    /// каждого типа (графит треноги и фиолетовый поста там не видны сами).
+    func testWatchCornerGlyphIsVisibleOnBlack() {
+        for kind in kinds {
+            XCTAssertGreaterThanOrEqual(contrast(WidgetPalette.cameraBare(symbol: kind.symbolName), 0x000000), 3,
+                                        kind.symbolName)
+        }
+        XCTAssertLessThan(contrast(CameraGlyph.tripod.fillRGB, 0x000000), 3, "поэтому и нужна светлая пара")
     }
+
+    /// Окно тревоги тёмное: отметка водителей в нём — в облике тревоги
+    /// (ApproachAlertView, alert: true), как на карте и в баннере CarPlay;
+    /// графит треноги на графите окна не виден.
+    func testDriverMarkOnTheAlertWindowUsesTheAlertLook() throws {
+        let surface = WidgetPalette.alertSurface
+        for kind in [CameraType.tripod, .mobileRadar] {
+            XCTAssertGreaterThanOrEqual(contrast(CameraEmblem.fill(kind.glyph, alert: true), surface), 3, kind.symbolName)
+            XCTAssertLessThan(contrast(CameraEmblem.fill(kind.glyph, alert: false), surface), 3, kind.symbolName)
+        }
+        let source = try String(contentsOfFile: Self.repo + "/RadarMap/Features/Map/ApproachAlertView.swift", encoding: .utf8)
+        XCTAssertTrue(source.contains("CameraIcon(kind: camera.kind, side: side, dashedRim: true, alert: true)"),
+                      "неподтверждённая отметка в окне тревоги — облик тревоги")
+    }
+
+    private static let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().path
 
     // MARK: - Помощники
 

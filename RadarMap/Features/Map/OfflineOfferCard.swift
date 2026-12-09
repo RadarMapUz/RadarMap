@@ -109,12 +109,7 @@ struct OfflineOfferCard: View {
 
     /// Знак карточки — украшение: что предлагают, говорит заголовок.
     private var icon: some View {
-        Image(systemName: "arrow.down.circle.fill")
-            .font(.dense(19, .bold))
-            .foregroundStyle(Theme.accent)
-            .frame(width: 36, height: 36)
-            .background(Theme.quietFill, in: Circle())
-            .accessibilityHidden(true)
+        IconTile(symbol: "arrow.down.circle.fill", tone: .map, size: 36)
     }
 
     /// Заголовок и «Ташкент · 20 МБ». В строке — по одной строке каждому

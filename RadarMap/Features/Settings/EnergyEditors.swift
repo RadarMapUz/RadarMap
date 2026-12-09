@@ -29,7 +29,7 @@ struct EnergyChoiceCard: View {
         let shape = RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous)
         Button(action: action) {
             HStack(spacing: RowMetrics.gap) {
-                IconBadge(symbol: symbol, tint: selected ? Theme.accent : Theme.textSecondary, size: RowMetrics.badge)
+                IconBadge(symbol: symbol, size: RowMetrics.badge)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
                         .font(.rounded(15, .semibold))

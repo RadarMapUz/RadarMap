@@ -251,12 +251,7 @@ struct TripEndCard: View {
     private func rewardRow(_ line: TripReward.Line) -> some View {
         let face = rewardFace(line)
         return HStack(spacing: 12) {
-            Image(systemName: face.symbol)
-                .font(.dense(15, .bold))
-                .foregroundStyle(face.tint)
-                .frame(width: 30, height: 30)
-                .background(Theme.quietFill, in: Circle())
-                .accessibilityHidden(true)
+            IconBadge(symbol: face.symbol, tint: face.tint, size: RowMetrics.badge)
             Text(verbatim: face.text)
                 .font(.dense(15, .semibold))
                 .foregroundStyle(face.textTint)
@@ -338,11 +333,7 @@ struct TripEndCard: View {
             confirmsMerge = true
         } label: {
             HStack(spacing: 12) {
-                Image(systemName: "arrow.triangle.merge")
-                    .font(.dense(15, .bold))
-                    .foregroundStyle(Theme.accent)
-                    .frame(width: 30, height: 30)
-                    .background(Theme.quietFill, in: Circle())
+                IconBadge(symbol: "arrow.triangle.merge", size: RowMetrics.badge, tone: .trip)
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Похоже, это продолжение прошлой")
                         .font(.dense(15, .semibold))

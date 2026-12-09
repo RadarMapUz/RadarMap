@@ -115,7 +115,7 @@ struct OnboardingPermissionStep: View {
             VStack(spacing: 10) {
                 ForEach(summary) { row in
                     HStack(spacing: 12) {
-                        IconBadge(symbol: row.icon, tint: Theme.accent, size: RowMetrics.badge)
+                        IconBadge(symbol: row.icon, size: RowMetrics.badge)
                         Text(row.title)
                             .font(.rounded(15, .semibold))
                             .foregroundStyle(Theme.textPrimary)

@@ -183,6 +183,8 @@ private struct HandoffCamera: View {
         } else if let camera = env.location.displayNearestCamera,
                   let distance = env.location.displayDistanceToNearest,
                   distance <= AppConfig.carPlayNearestCameraMeters {
+            // Отметка погасла по времени без нового фикса — значок перекрасится.
+            let _ = env.cameras.liveLookRevision
             RowContent(symbol: camera.kind.symbolName,
                        tone: .camera,
                        cameraActive: camera.isActiveLiveMark(now: Date()),

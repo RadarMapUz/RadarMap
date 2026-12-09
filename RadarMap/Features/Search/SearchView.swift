@@ -207,7 +207,8 @@ struct SearchView: View {
         if !env.settings.recentPlaces.isEmpty {
             Section {
                 ForEach(env.settings.recentPlaces, id: \.title) { place in
-                    PlaceRow(symbol: "clock.arrow.circlepath", title: place.title,
+                    let look = env.settings.recentLook(place)
+                    PlaceRow(symbol: look.symbol, tone: look.tone, title: place.title,
                              caption: model.distance(to: place.coordinate).map { Formatting.distance($0) }) {
                         show(place.coordinate, place.title)
                     } trailing: {
@@ -274,7 +275,7 @@ struct SearchView: View {
         let rows = model.rows
         if let kind = model.own.category, !isPicking, !model.query.isEmpty {
             Section {
-                PlaceActionRow(symbol: kind.symbol, tint: Theme.textSecondary,
+                PlaceActionRow(symbol: kind.symbol, tint: Theme.textSecondary, tone: kind.tone,
                                title: String(format: String(localized: "%@ рядом"), kind.title),
                                chevron: true) { openCategory(kind) }
             }
@@ -290,7 +291,7 @@ struct SearchView: View {
                                                          point: address.point))
                     case .venue(let venue):
                         if assigning == nil {
-                            resultRow(symbol: venue.kind.symbol, title: venue.title, point: venue.point,
+                            resultRow(symbol: venue.kind.symbol, tone: venue.kind.tone, title: venue.title, point: venue.point,
                                       caption: model.caption(id: venue.id, kind: venue.kind, point: venue.point))
                         }
                     case .apple(let item):
@@ -318,9 +319,9 @@ struct SearchView: View {
         }
     }
 
-    private func resultRow(symbol: String, title: String, point: CLLocationCoordinate2D,
+    private func resultRow(symbol: String, tone: IconTone? = nil, title: String, point: CLLocationCoordinate2D,
                            caption: String?) -> some View {
-        PlaceRow(symbol: symbol, title: title, caption: caption?.isEmpty == true ? nil : caption) {
+        PlaceRow(symbol: symbol, tone: tone, title: title, caption: caption?.isEmpty == true ? nil : caption) {
             if let slot = assigning {
                 assign(slot, point: point, known: title)
             } else if favoritePick {
@@ -447,7 +448,7 @@ struct PlaceSlotCard: View {
         let learned = place == nil && env.settings.destinationSuggestions
             ? env.learnedPlaces.first { $0.kind.rawValue == slot.rawValue } : nil
         if let target = place?.coordinate ?? learned?.coordinate {
-            PlaceSlotTile(title: slot.name, lines: lines(place: place),
+            PlaceSlotTile(title: slot.name, symbol: slot.symbol, tone: slot.tone, lines: lines(place: place),
                           routeLabel: slot.routeLabel,
                           onOpen: { onShow(target, slot.name) },
                           onRoute: onRoute.map { route in { route(target, slot.name) } }) {
@@ -457,7 +458,8 @@ struct PlaceSlotCard: View {
                               onDelete: { delete(place) })
             }
         } else {
-            PlaceSlotTile(title: slot.name, isEmpty: true, onOpen: { onChange(slot) }) {
+            PlaceSlotTile(title: slot.name, symbol: slot.symbol, tone: slot.tone, isEmpty: true,
+                          onOpen: { onChange(slot) }) {
                 EmptyView()
             }
         }

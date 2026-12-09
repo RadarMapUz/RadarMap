@@ -44,6 +44,15 @@ extension PlaceSlot {
     }
 }
 
+extension AppSettings {
+    /// Значок недавней цели по типу места (RecentPlaceLook).
+    func recentLook(_ place: SavedPlace) -> RecentPlaceLook {
+        RecentPlaceLook.classify(title: place.title, lat: place.lat, lon: place.lon,
+                                 home: self.place(for: .home).map { ($0.lat, $0.lon) },
+                                 work: self.place(for: .work).map { ($0.lat, $0.lon) })
+    }
+}
+
 /// Стрелка «Маршрут сюда»: значок 24, мишень 44 — на ходу палец промахивается
 /// мимо значка.
 struct RouteArrowButton: View {
@@ -67,6 +76,7 @@ struct RouteArrowButton: View {
 struct PlaceRow<Extra: View, Trailing: View>: View {
     let symbol: String
     var tint: Color = Theme.textSecondary
+    var tone: IconTone? = nil
     let title: String
     var caption: String? = nil
     let action: () -> Void
@@ -78,7 +88,7 @@ struct PlaceRow<Extra: View, Trailing: View>: View {
         HStack(spacing: 8) {
             Button(action: action) {
                 VStack(alignment: .leading, spacing: 2) {
-                    RowContent(symbol: symbol, tint: tint, title: title, caption: caption)
+                    RowContent(symbol: symbol, tint: tint, tone: tone, title: title, caption: caption)
                     extra.padding(.leading, RowMetrics.badge + RowMetrics.gap)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -93,9 +103,9 @@ struct PlaceRow<Extra: View, Trailing: View>: View {
 }
 
 extension PlaceRow where Extra == EmptyView {
-    init(symbol: String, tint: Color = Theme.textSecondary, title: String, caption: String? = nil,
-         action: @escaping () -> Void, @ViewBuilder trailing: () -> Trailing) {
-        self.init(symbol: symbol, tint: tint, title: title, caption: caption, action: action,
+    init(symbol: String, tint: Color = Theme.textSecondary, tone: IconTone? = nil, title: String,
+         caption: String? = nil, action: @escaping () -> Void, @ViewBuilder trailing: () -> Trailing) {
+        self.init(symbol: symbol, tint: tint, tone: tone, title: title, caption: caption, action: action,
                   extra: { EmptyView() }, trailing: trailing)
     }
 }
@@ -105,6 +115,7 @@ extension PlaceRow where Extra == EmptyView {
 struct PlaceActionRow: View {
     let symbol: String
     var tint: Color = Theme.accent
+    var tone: IconTone? = nil
     let title: String
     var caption: String? = nil
     var chevron = false
@@ -112,7 +123,7 @@ struct PlaceActionRow: View {
 
     var body: some View {
         Button(action: action) {
-            RowContent(symbol: symbol, tint: tint, title: title, caption: caption, chevron: chevron)
+            RowContent(symbol: symbol, tint: tint, tone: tone, title: title, caption: caption, chevron: chevron)
                 .frame(minHeight: Theme.controlSize)
                 .contentShape(Rectangle())
         }
@@ -125,6 +136,9 @@ struct PlaceActionRow: View {
 /// карте (у пустой — назначить), стрелка — маршрут, «…» — меню места.
 struct PlaceSlotTile<Menu: View>: View {
     let title: String
+    /// Значок места в плитке тона (Дом — синий, Работа — янтарь); у пустого — тихий.
+    var symbol: String? = nil
+    var tone: IconTone = .system
     /// Подписи: «обычно 39 мин», «по вашим поездкам» или адрес.
     var lines: [String] = []
     /// Пустое место: подпись «задать» цветом действия.
@@ -139,13 +153,19 @@ struct PlaceSlotTile<Menu: View>: View {
         let shape = RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous)
         Button(action: onOpen) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.rounded(19, .semibold))
-                    .foregroundStyle(Theme.textPrimary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                    .frame(minHeight: Theme.controlSize, alignment: .leading)
-                    .padding(.trailing, Menu.self == EmptyView.self ? 0 : Theme.controlSize - 8)
+                HStack(spacing: 8) {
+                    if let symbol {
+                        IconBadge(symbol: symbol, tint: isEmpty ? Theme.textTertiary : Theme.textSecondary,
+                                  size: RowMetrics.badge, tone: isEmpty ? nil : tone)
+                    }
+                    Text(title)
+                        .font(.rounded(19, .semibold))
+                        .foregroundStyle(Theme.textPrimary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
+                .frame(minHeight: Theme.controlSize, alignment: .leading)
+                .padding(.trailing, Menu.self == EmptyView.self ? 0 : Theme.controlSize - 8)
                 if isEmpty {
                     Text("задать")
                         .font(.rounded(15, .semibold))
@@ -161,7 +181,7 @@ struct PlaceSlotTile<Menu: View>: View {
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.leading, 14)
+            .padding(.leading, symbol == nil ? 14 : 12)
             .padding(.trailing, 4)
             .padding(.bottom, 12)
             .frame(maxWidth: .infinity, minHeight: 104, alignment: .topLeading)
@@ -228,7 +248,7 @@ struct PlaceSlotMenu: View {
 }
 
 /// Ряд видов мест «Рядом»: все десять прокручиваются, первыми — топливо своей
-/// машины (`VenueChips`).
+/// машины (`VenueChips`); значок вида — в плитке своего тона.
 struct VenueKindChips: View {
     let kinds: [Venue.Kind]
     let selected: Venue.Kind?
@@ -239,7 +259,7 @@ struct VenueKindChips: View {
             HStack(spacing: 8) {
                 ForEach(kinds, id: \.self) { kind in
                     ChoiceChip(title: LocalizedStringKey(kind.title), systemImage: kind.symbol,
-                               isSelected: selected == kind) { pick(kind) }
+                               tone: kind.tone, isSelected: selected == kind) { pick(kind) }
                 }
             }
             .padding(.horizontal, 16)

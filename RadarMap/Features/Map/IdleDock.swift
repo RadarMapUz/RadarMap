@@ -121,8 +121,8 @@ struct IdleDockContent: View {
             HStack(spacing: 8) {
                 ForEach(chips) { chip in chipButton(chip) }
                 Spacer(minLength: 0)
-                circleButton(Icon.myPlaces, tint: Theme.textPrimary, label: "Мои места", action: onMyPlaces)
-                circleButton("chart.bar.fill", tint: Theme.textPrimary, label: "Итоги", action: onStats)
+                circleButton(Icon.myPlaces, tint: IconTone.money.ink, label: "Мои места", action: onMyPlaces)
+                circleButton("chart.bar.fill", tint: IconTone.trip.ink, label: "Итоги", action: onStats)
             }
             // Ручной старт: без нажатия поездки не будет — второй кнопкой
             // дока, не жёлтой (1в); где поездка начнётся сама, кнопки нет.
@@ -171,14 +171,14 @@ struct IdleDockContent: View {
         if chip.isHere {
             // Уже здесь — словами и в полную яркость, без касания: бледный
             // «Домой» читался как «не работает» (снимок 08.12).
-            chipFace(symbol: "checkmark", title: Self.hereTitle(chip.kind))
+            chipFace(symbol: "checkmark", tone: Self.tone(chip.kind), title: Self.hereTitle(chip.kind))
                 .accessibilityElement(children: .combine)
         } else {
             let title = [chip.kind.suggestionTitle,
                          chip.minutes.map { Formatting.unbreakable(Formatting.duration(Double($0) * 60)) }]
                 .compactMap { $0 }.joined(separator: " · ")
             Button { onChip(chip) } label: {
-                chipFace(symbol: chip.kind.symbol, title: title)
+                chipFace(symbol: chip.kind.symbol, tone: Self.tone(chip.kind), title: title)
                     .contentShape(Capsule())
             }
             .buttonStyle(PressableStyle())
@@ -194,10 +194,16 @@ struct IdleDockContent: View {
         kind == .home ? String(localized: "Вы дома") : String(localized: "Вы на работе")
     }
 
-    private func chipFace(symbol: String, title: String) -> some View {
+    /// Цвет значка чипа — тон места (Дом синий, Работа янтарь), подпись — текстом.
+    static func tone(_ kind: FrequentPlaces.Kind) -> IconTone {
+        kind == .home ? PlaceSlot.home.tone : PlaceSlot.work.tone
+    }
+
+    private func chipFace(symbol: String, tone: IconTone, title: String) -> some View {
         HStack(spacing: 6) {
             Image(systemName: symbol)
                 .font(.dense(12, .bold))
+                .foregroundStyle(tone.ink)
                 .accessibilityHidden(true)
             Text(verbatim: title)
                 .font(.dense(15, .semibold))

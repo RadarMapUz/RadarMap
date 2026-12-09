@@ -84,12 +84,8 @@ struct TripMenuPanel: View {
         let face = Self.face(tile.action, stopKind: stopKind, alongSymbol: alongSymbol)
         return Button { pick(tile.action) } label: {
             HStack(spacing: RowMetrics.gap) {
-                Image(systemName: face.symbol)
-                    .font(.dense(15, .semibold))
-                    .foregroundStyle(Theme.textSecondary)
-                    .frame(width: RowMetrics.badge, height: RowMetrics.badge)
-                    .background(Theme.quietFill, in: Circle())
-                    .accessibilityHidden(true)
+                IconBadge(symbol: face.symbol, size: RowMetrics.badge,
+                          tone: Self.tone(tile.action, stopKind: stopKind))
                 VStack(alignment: .leading, spacing: 0) {
                     face.title
                         .font(.dense(15, .semibold))
@@ -131,6 +127,20 @@ struct TripMenuPanel: View {
         switch hint {
         case .needsRoute:  return Text("Нужен маршрут")
         case .unavailable: return Text("Сейчас недоступно")
+        }
+    }
+
+    /// Тон плитки по смыслу действия (IconTone): камеры красные, поездка и
+    /// «Итоги» зелёные, места синие, слои — карта, «Мои места» — избранное.
+    static func tone(_ action: TripMenuSlots.Action, stopKind: Venue.Kind) -> IconTone {
+        switch action {
+        case .layers:                       return .map
+        case .startTrip, .stats:            return .trip
+        case .search, .shareArrival, .shareChoice, .goingHome: return .route
+        case .myPlaces:                     return .money
+        case .alongRoute, .nearbyStops:     return stopKind.tone
+        case .routeCameras, .nearbyCameras, .addCamera: return .camera
+        case .back, .stopSharing, .settings: return .system
         }
     }
 

@@ -126,7 +126,8 @@ struct MyPlacesSheet: View {
         if !env.settings.recentPlaces.isEmpty {
             Section {
                 ForEach(env.settings.recentPlaces, id: \.title) { place in
-                    placeRow(symbol: "clock.arrow.circlepath", tint: Theme.textSecondary, place: place)
+                    let look = env.settings.recentLook(place)
+                    placeRow(symbol: look.symbol, tone: look.tone, place: place)
                 }
                 .onDelete { offsets in
                     env.settings.recentPlaces.remove(atOffsets: offsets)
@@ -144,7 +145,7 @@ struct MyPlacesSheet: View {
     @ViewBuilder private var favoritesSection: some View {
         if env.settings.favoritePlaces.isEmpty {
             Section {
-                EmptyState(symbol: Icon.myPlaces, tint: Theme.accent,
+                EmptyState(symbol: Icon.myPlaces, tone: .money,
                            title: String(localized: "Избранного пока нет"),
                            message: String(localized: "Дача, спортзал, родители — маршрут в одно касание"),
                            actionTitle: "Добавить место", action: { searchingFavorite = true }, card: false)
@@ -157,7 +158,7 @@ struct MyPlacesSheet: View {
                 // По позиции, не по имени: два места с одним именем в разных
                 // концах страны давали одинаковый id (ревью 19.10).
                 ForEach(Array(env.settings.favoritePlaces.enumerated()), id: \.offset) { _, place in
-                    placeRow(symbol: Icon.myPlaces, tint: Theme.accent, place: place)
+                    placeRow(symbol: Icon.myPlaces, tone: .money, place: place)
                 }
                 .onDelete { offsets in
                     env.settings.favoritePlaces.remove(atOffsets: offsets)
@@ -172,12 +173,12 @@ struct MyPlacesSheet: View {
         }
     }
 
-    private func placeRow(symbol: String, tint: Color, place: SavedPlace) -> some View {
+    private func placeRow(symbol: String, tone: IconTone, place: SavedPlace) -> some View {
         let title = PlaceName.shown(place.title)
         let distance = here.map {
             Formatting.distance(GeoMath.fastDistance($0.latitude, $0.longitude, place.lat, place.lon))
         }
-        return PlaceRow(symbol: symbol, tint: tint, title: title, caption: distance) {
+        return PlaceRow(symbol: symbol, tone: tone, title: title, caption: distance) {
             show(place.coordinate, title)
         } trailing: {
             if let onRoute {

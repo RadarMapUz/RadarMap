@@ -217,16 +217,39 @@ final class TripScreenLayoutTests: XCTestCase {
 
     /// Сели в машину, поездка началась сама — поиск и «Домой» в одно касание.
     func testTripWithoutRouteParkedOffersWhereTo() {
-        XCTAssertTrue(TripScreenLayout.showsTripDestinations(mode: .driving, parked: true, promptShown: false))
+        XCTAssertTrue(TripScreenLayout.showsTripDestinations(mode: .driving, standing: true, promptShown: false))
     }
 
     /// На ходу панель не растёт (поиск — в «…»), с маршрутом цель уже есть,
     /// вне поездки — свой док, вопрос на ходу занимает панель целиком.
     func testWhereToStaysOutOfTheWayOtherwise() {
-        XCTAssertFalse(TripScreenLayout.showsTripDestinations(mode: .driving, parked: false, promptShown: false))
-        XCTAssertFalse(TripScreenLayout.showsTripDestinations(mode: .navigating, parked: true, promptShown: false))
-        XCTAssertFalse(TripScreenLayout.showsTripDestinations(mode: .idle, parked: true, promptShown: false))
-        XCTAssertFalse(TripScreenLayout.showsTripDestinations(mode: .driving, parked: true, promptShown: true))
+        XCTAssertFalse(TripScreenLayout.showsTripDestinations(mode: .driving, standing: false, promptShown: false))
+        XCTAssertFalse(TripScreenLayout.showsTripDestinations(mode: .navigating, standing: true, promptShown: false))
+        XCTAssertFalse(TripScreenLayout.showsTripDestinations(mode: .idle, standing: true, promptShown: false))
+        XCTAssertFalse(TripScreenLayout.showsTripDestinations(mode: .driving, standing: true, promptShown: true))
+    }
+
+    /// Строка — по «стоим» кадра (DriveCamera.Parking), а не по гистерезису
+    /// третьего ряда «…» (15/20 км/ч): кадр строку не вычитает, пока
+    /// заморожен, и на 6–20 км/ч камера в кадре уходила под неё.
+    func testWhereToFollowsTheFrameStandingNotTheMenuRow() {
+        var parking = DriveCamera.Parking()
+        let t0 = Date(timeIntervalSince1970: 1_000_000)
+        func row() -> Bool { TripScreenLayout.showsTripDestinations(mode: .driving, standing: parking.parked,
+                                                                    promptShown: false) }
+        // 14 км/ч: третий ряд «…» уже есть (ниже 15), строки ещё нет.
+        parking.update(speedKmh: 14, course: 90, at: t0)
+        XCTAssertTrue(TripMenuSlots.parked(speedKmh: 14, wasParked: false))
+        XCTAssertFalse(row(), "14 км/ч — кадр ещё ведёт, строки нет")
+        // Встали: строка — когда замер кадр, не раньше.
+        parking.update(speedKmh: 0, course: -1, at: t0.addingTimeInterval(1))
+        XCTAssertFalse(row(), "кадр ещё не замер")
+        parking.update(speedKmh: 0, course: -1, at: t0.addingTimeInterval(1 + AppConfig.driveParkEnterSeconds))
+        XCTAssertTrue(row())
+        // Тронулись до 12: кадр поехал — строка ушла, хотя ряд «…» ещё стоя.
+        parking.update(speedKmh: AppConfig.driveParkExitFastKmh, course: 90, at: t0.addingTimeInterval(5))
+        XCTAssertTrue(TripMenuSlots.parked(speedKmh: AppConfig.driveParkExitFastKmh, wasParked: true))
+        XCTAssertFalse(row())
     }
 
     /// Строка на экране — плитка поиска в «…» становится «Настройками», и

@@ -423,9 +423,9 @@ struct MapScreen: View {
         // каждом фиксе (LocationService.onAcceptedFix) — не вью: вью без
         // экрана не живёт, а onChange(locationTick) прямо здесь делал бы весь
         // body зависимым от тика.
-        .onChange(of: env.location.isTripActive) { _, active in
+        .onChange(of: env.location.isTripActive) { was, active in
             send(.tripStateChanged)
-            if !active { map.resetZoomBias() }
+            if DriveCamera.phoneBiasResets(wasTrip: was, isTrip: active) { map.resetZoomBias() }
             // Карта сама встаёт «по ходу движения» на старте и возвращается на
             // север после — но только если человек не выбирал ориентацию сам.
             // Раньше выбор терялся дважды за поездку, молча и поверх нажатой

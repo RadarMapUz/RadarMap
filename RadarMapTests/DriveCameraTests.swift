@@ -973,6 +973,15 @@ final class DriveCameraTests: XCTestCase {
         XCTAssertFalse(DriveCamera.biasResets(wasTrip: true, isTrip: false), "конец — не начало: поправку не трогаем")
     }
 
+    /// Телефон: «−» обзора города не переносится в кадр поездки, «−»
+    /// поездки — в обзор после неё.
+    func testPhoneBiasResetsOnTripStartAndEnd() {
+        XCTAssertTrue(DriveCamera.phoneBiasResets(wasTrip: false, isTrip: true), "старт: поправка обзора не в поездку")
+        XCTAssertTrue(DriveCamera.phoneBiasResets(wasTrip: true, isTrip: false), "конец: поправка поездки не в обзор")
+        XCTAssertFalse(DriveCamera.phoneBiasResets(wasTrip: true, isTrip: true))
+        XCTAssertFalse(DriveCamera.phoneBiasResets(wasTrip: false, isTrip: false))
+    }
+
     func testZoomStepsWithinTheLimit() {
         XCTAssertEqual(DriveCamera.steppedBias(-2, zoomIn: true, limit: 3), -1)
         XCTAssertEqual(DriveCamera.steppedBias(-3, zoomIn: false, limit: 3), -3)

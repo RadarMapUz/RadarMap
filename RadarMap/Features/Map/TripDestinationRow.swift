@@ -136,12 +136,15 @@ struct TripDestinationRowContent: View {
     }
 }
 
-/// «Стоим ли» — одно на экран: строка «Куда едем?» и третий ряд «…».
-/// Читает скорость и пишет `map.tripParked` только на смене (гистерезис
-/// TripMenuSlots.parked); конец поездки и уход с экрана — с чистого листа.
+/// «Стоим ли» — одно место на экран: третий ряд «…» (гистерезис
+/// TripMenuSlots.parked) и строка «Куда едем?» (правило кадра
+/// DriveCamera.Parking — то же, что замораживает кадр поездки). Пишет
+/// `map.tripParked`/`map.tripStanding` только на смене; конец поездки и уход
+/// с экрана — с чистого листа.
 struct TripParkedDriver: View {
     @Environment(AppEnvironment.self) private var env
     let map: MapState
+    @State private var parking = DriveCamera.Parking()
 
     var body: some View {
         let speed = env.location.speedKmh
@@ -149,11 +152,14 @@ struct TripParkedDriver: View {
             .allowsHitTesting(false)
             .accessibilityHidden(true)
             .onChange(of: speed, initial: true) { _, now in update(now) }
+            // Стоя скорость не меняется, а «стоим» кадра ждёт секунду — фиксы
+            // идут и стоя.
+            .onChange(of: env.location.locationTick) { update(env.location.speedKmh) }
             .onChange(of: env.location.isTripActive) { _, active in
-                if !active { map.tripParked = nil }
+                if !active { clear() }
                 update(env.location.speedKmh)
             }
-            .onDisappear { map.tripParked = nil }
+            .onDisappear { clear() }
     }
 
     private func update(_ speed: Double) {
@@ -161,6 +167,16 @@ struct TripParkedDriver: View {
                                         wasParked: map.tripParked
                                             ?? TripScreenLayout.tripMenuShowsParkedItems(speedKmh: speed))
         if next != map.tripParked { map.tripParked = next }
+        guard env.location.isTripActive else { return }
+        // Поворот здесь не нужен — только «стоим».
+        parking.update(speedKmh: speed, course: -1, at: Date())
+        if parking.parked != map.tripStanding { map.tripStanding = parking.parked }
+    }
+
+    private func clear() {
+        map.tripParked = nil
+        map.tripStanding = nil
+        parking = DriveCamera.Parking()
     }
 }
 

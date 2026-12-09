@@ -152,8 +152,10 @@ nonisolated enum TripScreenLayout {
     /// стоим — только сели, светофор, пробка. На ходу поиск — плиткой «…»:
     /// клавиатура за рулём — дело стоянки, как в машине (CarPlaySearchEntry),
     /// и панель на ходу не растёт. Вопрос на ходу занимает панель целиком.
-    static func showsTripDestinations(mode: MapMode, parked: Bool, promptShown: Bool) -> Bool {
-        mode == .driving && parked && !promptShown
+    /// `standing` — «стоим» кадра (DriveCamera.Parking): строку кадр не
+    /// вычитает, пока заморожен, и на ходу она закрыла бы камеру в кадре.
+    static func showsTripDestinations(mode: MapMode, standing: Bool, promptShown: Bool) -> Bool {
+        mode == .driving && standing && !promptShown
     }
 
     /// Колонка кнопок справа. Под прибытием прячется: карточка — последний

@@ -52,6 +52,16 @@ final class TripMenuSlotsTests: XCTestCase {
         XCTAssertEqual(Slots.tiles(Slots.Situation(hasRoute: true))[1].action, .search)
     }
 
+    /// Третий ряд «…» уже есть (ниже 15 км/ч), а строки «Куда едем?» ещё
+    /// нет — она ждёт «стоим» кадра: поиск и «Мои места» остаются плитками,
+    /// «Итоги» — в третьем ряду.
+    func testParkedMenuWithoutTheRowKeepsSearchAndPlaces() {
+        let tiles = Slots.tiles(Slots.Situation(parked: true, searchOnScreen: false, placesOnScreen: false))
+        XCTAssertEqual(tiles[1].action, .search)
+        XCTAssertEqual(tiles[2].action, .myPlaces)
+        XCTAssertEqual(tiles.suffix(3).map(\.action), [.stats, .addCamera, .settings])
+    }
+
     /// Без маршрута «По пути» — заправки рядом, «Камеры впереди» — ближайшие.
     func testRouteDependentActions() {
         let route = Slots.tiles(Slots.Situation(hasRoute: true))

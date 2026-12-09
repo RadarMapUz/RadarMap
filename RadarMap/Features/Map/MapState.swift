@@ -65,10 +65,15 @@ final class MapState {
     /// этап 45). Пишет только RoadPromptDriver; читают панель поездки и
     /// карточка вне поездки — не тело MapScreen.
     var roadPrompt: RoadPromptShown?
-    /// Стоим в поездке (гистерезис TripMenuSlots.parked) — строка «Куда едем?»
-    /// в панели поездки и третий ряд «…». Пишет только TripParkedDriver; nil — ещё
-    /// не знаем (вне экрана, после конца поездки).
+    /// Стоим в поездке (гистерезис TripMenuSlots.parked) — третий ряд «…».
+    /// Пишет только TripParkedDriver; nil — ещё не знаем (вне экрана, после
+    /// конца поездки).
     var tripParked: Bool?
+    /// Стоим по правилу кадра (DriveCamera.Parking: кадр заморожен) — строка
+    /// «Куда едем?». Кадр её не вычитает, поэтому видна она только пока кадр
+    /// стоит: на 6–20 км/ч удерживаемая камера уходила под строку. Пишет
+    /// только TripParkedDriver.
+    var tripStanding: Bool?
     /// Высота строки «Куда едем?» с зазором, 0 — строки нет: нижняя кромка
     /// кадра поездки её не учитывает (MapScreen.applyBottomEdge).
     var tripRowExtra: CGFloat = 0
@@ -150,7 +155,7 @@ final class MapState {
     private(set) var zoomCommand = 0
     private(set) var lastZoomDelta: Double = 0
 
-    /// Поправка «+ / −» живёт до конца поездки (как в машине, DriveCamera.biasResets).
+    /// Поправка «+ / −» живёт от старта до конца поездки (DriveCamera.phoneBiasResets).
     func resetZoomBias() {
         zoomBias = 0
     }

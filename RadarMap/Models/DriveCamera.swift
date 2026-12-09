@@ -242,6 +242,13 @@ nonisolated enum DriveCamera {
         isTrip && !wasTrip
     }
 
+    /// Телефон: «+ / −» обзора города и «+ / −» поездки — разные поправки.
+    /// Снимается и на старте (иначе «−» из обзора уводил кадр поездки с z17
+    /// на z15), и на конце поездки.
+    static func phoneBiasResets(wasTrip: Bool, isTrip: Bool) -> Bool {
+        wasTrip != isTrip
+    }
+
     // MARK: - Камера в кадре
 
     /// Дальше этого «держать в кадре» не действует.

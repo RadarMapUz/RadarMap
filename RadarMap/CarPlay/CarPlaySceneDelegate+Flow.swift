@@ -283,6 +283,13 @@ extension CarPlaySceneDelegate {
             confirmBannerID = nil
         }
         if alert === choiceOfferAlert { choiceOfferAlert = nil }
+        if alert === destinationAlert {
+            // Вытеснен камерой или так и не встал — показ не потрачен.
+            destinationAlert = nil
+            offeredDestination = false
+            Log.carplay.notice("«куда едем?»: вытеснен — вернётся")
+            offerDestinationSoon()
+        }
         buildBanner.forget(alert)
         roadWeatherBanner.forget(alert)
         weatherTodayBanner.forget(alert)
@@ -408,19 +415,27 @@ extension CarPlaySceneDelegate {
 
     /// Попытка показа; true — ещё ждём (не показан, окно не вышло).
     func tryOfferDestination() -> Bool {
-        // «Где сели» — первая известная точка подключения, до любых других условий.
-        if seatedAt == nil { seatedAt = env.location.coarseCoordinate }
-        offerDestinationIfUseful()
+        // «Где сели» — первый точный фикс после подключения; без него не гадаем.
+        let location = env.location
+        if seatedAt == nil,
+           DestinationGuess.seatFixUsable(isCoarse: location.isPositionCoarse,
+                                          lastAcceptedAt: location.lastAcceptedAt, connectedAt: connectedAt) {
+            seatedAt = location.currentCoordinate
+        }
+        if seatedAt != nil { offerDestinationIfUseful() }
         return destinationOfferPending
     }
 
-    /// Скорость не мешает (09.12): баннер — одно касание без клавиатуры, а
-    /// «Поехали» на ходу ведёт рекомендованным вариантом без списка. Раньше
-    /// он ждал < 10 км/ч, и тронувшийся сразу водитель его не видел.
+    /// На ходу — до `carPlayDestinationOfferMaxKmh` (09.12): баннер — одно
+    /// касание без клавиатуры, а «Поехали» на ходу ведёт рекомендованным
+    /// вариантом без списка. Раньше он ждал < 10 км/ч, и тронувшийся сразу
+    /// водитель его не видел.
     func offerDestinationIfUseful() {
-        guard !offeredDestination, Self.activeDelegate === self, model.isOnScreen,
-              shownTemplate == nil, !model.isPreviewing, !env.route.isActive else { return }
-        guard let guess = env.destinationGuess(now: Date(), seatedAt: seatedAt) else { return }
+        guard !offeredDestination, destinationAlert == nil, Self.activeDelegate === self, model.isOnScreen,
+              shownTemplate == nil, !model.isPreviewing, !env.route.isActive,
+              env.location.speedKmh < AppConfig.carPlayDestinationOfferMaxKmh else { return }
+        guard let guess = env.destinationGuess(now: Date(), seatedAt: seatedAt,
+                                               connectedAt: connectedAt) else { return }
         let place = SavedPlace(title: guess.placeTitle ?? guess.kind.title,
                                lat: guess.coordinate.latitude, lon: guess.coordinate.longitude)
         let alert = CPNavigationAlert(
@@ -443,7 +458,10 @@ extension CarPlaySceneDelegate {
         // Единственный показ тратится, только когда баннер принят: занятый
         // экран (камера, вопрос) оставляет попытку следующему шагу окна.
         guard banners?.show(alert, kind: .suggestion) == true else { return }
+        // Потрачен до ответа или срока; вытеснен камерой — вернётся
+        // (forgetBanner снимает отметку).
         offeredDestination = true
+        destinationAlert = alert
         Log.carplay.notice("«куда едем?»: предлагаю \(guess.kind.rawValue, privacy: .public)")
     }
 

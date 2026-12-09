@@ -1496,7 +1496,8 @@ final class AppEnvironment {
 
     /// «Куда едем?» сейчас — одна догадка для телефона и машины
     /// (DestinationGuess); nil — нечего предложить или подсказки выключены.
-    func destinationGuess(now: Date, seatedAt: CLLocationCoordinate2D? = nil) -> DestinationGuess? {
+    func destinationGuess(now: Date, seatedAt: CLLocationCoordinate2D? = nil,
+                          connectedAt: Date? = nil) -> DestinationGuess? {
         // В смене «Домой/На работу» — не та подсказка (12б.9).
         guard settings.destinationSuggestions, !settings.workDriverMode else { return nil }
         let here = location.coarseCoordinate
@@ -1512,9 +1513,13 @@ final class AppEnvironment {
             },
             // Грубая точка: «у места» — 250 м, а точная будила док каждым фиксом.
             // Гадаем от «где сели» (DestinationGuess.origin), «у места» — от нынешней.
-            from: DestinationGuess.origin(isTripActive: location.isTripActive,
-                                          tripStart: trip.startCoordinate, seatedAt: seatedAt,
-                                          current: here),
+            from: DestinationGuess.origin(.init(isTripActive: location.isTripActive,
+                                                tripStart: trip.startCoordinate,
+                                                tripStartedAt: trip.startedAt,
+                                                lastStop: trip.stops.last?.coordinate,
+                                                previousEnd: trip.history.first?.endCoordinate,
+                                                seatedAt: seatedAt, connectedAt: connectedAt,
+                                                current: here)),
             now: now)
         return guess?.isReached(from: here) == true ? nil : guess
     }

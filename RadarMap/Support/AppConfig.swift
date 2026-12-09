@@ -782,6 +782,9 @@ nonisolated enum AppConfig {
     /// предлагать это место. Шире кластера: подсказка «Домой», когда ты во
     /// дворе дома, — худшая из возможных.
     nonisolated static let placeAtRadiusMeters: CLLocationDistance = 250
+    /// «Куда едем?» в поездке гадает от конца прошлой поездки, если старт
+    /// не дальше этого от него: автостарт ловит движение уже в квартале от дома.
+    nonisolated static let destinationPreviousEndRadiusMeters: CLLocationDistance = 1000
 
     /// Сколько РАЗНЫХ дней должны подтвердить место. Шесть заездов за одну
     /// субботу — это один день, а не привычка.
@@ -2616,6 +2619,9 @@ nonisolated enum AppConfig {
     static let carPlayDestinationOfferWindow: TimeInterval = 300
     /// Шаг повторной попытки внутри окна.
     static let carPlayDestinationOfferRetrySeconds: TimeInterval = 5
+    /// Баннер «Куда едем?» на ходу — только медленнее этого (выезд со двора,
+    /// светофор), а не на проспекте.
+    static let carPlayDestinationOfferMaxKmh: Double = 30
     static let carPlayDestinationOfferSeconds: TimeInterval = 12
 
     // MARK: - Выбор маршрута после остановки (CarPlayRouteChoiceOffer, 51)

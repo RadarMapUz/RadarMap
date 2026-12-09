@@ -232,10 +232,12 @@ final class TripScreenLayoutTests: XCTestCase {
     /// Строка на экране — плитка поиска в «…» становится «Настройками», и
     /// второй «Настройки» в нижнем ряду нет: одно действие — одно место.
     func testMenuDoesNotRepeatTheSearchRow() {
-        let tiles = TripMenuSlots.tiles(.init(parked: true, searchOnScreen: true))
+        let tiles = TripMenuSlots.tiles(.init(parked: true, searchOnScreen: true, placesOnScreen: true))
         XCTAssertFalse(tiles.contains { $0.action == .search })
+        XCTAssertFalse(tiles.contains { $0.action == .myPlaces }, "«Мои места» уже в строке")
         XCTAssertEqual(tiles.filter { $0.action == .settings }.count, 1)
-        XCTAssertTrue(tiles.contains { $0.action == .myPlaces })
+        XCTAssertEqual(tiles.filter { $0.action == .stats }.count, 1, "«Итоги» встали на её место, второй нет")
+        XCTAssertEqual(tiles[2].action, .stats, "строки ниже не съезжают")
         // На ходу строки нет — поиск в «…» на своём месте.
         XCTAssertTrue(TripMenuSlots.tiles(.init()).contains { $0.action == .search })
     }

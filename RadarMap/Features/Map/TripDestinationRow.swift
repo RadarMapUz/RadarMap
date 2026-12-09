@@ -35,6 +35,8 @@ struct TripDestinationRow: View {
                 actions.onRoute(guess.coordinate, guess.placeTitle ?? guess.kind.title)
             },
             onMyPlaces: actions.onMyPlaces)
+            // «Сейчас ~44 мин» — свежий на момент показа, а не утренний.
+            .task { env.refreshDepartureEstimates() }
     }
 
     /// Догадка в поездке без маршрута — та же, что у дока и машины, но от
@@ -133,9 +135,9 @@ struct TripDestinationRowContent: View {
     }
 }
 
-/// «Стоим ли» для строки «Куда едем?»: читает скорость и пишет
-/// `map.tripParked` только на смене — тот же гистерезис, что у плиток «…»
-/// (TripMenuSlots.parked).
+/// «Стоим ли» — одно на экран: строка «Куда едем?» и третий ряд «…».
+/// Читает скорость и пишет `map.tripParked` только на смене (гистерезис
+/// TripMenuSlots.parked); конец поездки и уход с экрана — с чистого листа.
 struct TripParkedDriver: View {
     @Environment(AppEnvironment.self) private var env
     let map: MapState
@@ -145,12 +147,19 @@ struct TripParkedDriver: View {
         Color.clear
             .allowsHitTesting(false)
             .accessibilityHidden(true)
-            .onChange(of: speed, initial: true) { _, now in
-                let next = TripMenuSlots.parked(speedKmh: now,
-                                                wasParked: map.tripParked
-                                                    ?? TripScreenLayout.tripMenuShowsParkedItems(speedKmh: now))
-                if next != map.tripParked { map.tripParked = next }
+            .onChange(of: speed, initial: true) { _, now in update(now) }
+            .onChange(of: env.location.isTripActive) { _, active in
+                if !active { map.tripParked = nil }
+                update(env.location.speedKmh)
             }
+            .onDisappear { map.tripParked = nil }
+    }
+
+    private func update(_ speed: Double) {
+        let next = TripMenuSlots.parked(speedKmh: speed,
+                                        wasParked: map.tripParked
+                                            ?? TripScreenLayout.tripMenuShowsParkedItems(speedKmh: speed))
+        if next != map.tripParked { map.tripParked = next }
     }
 }
 

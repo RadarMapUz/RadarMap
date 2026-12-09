@@ -148,6 +148,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         HitchWatch.setCounting(true)
         connectedAt = Date()
         seatedAt = nil
+        destinationAlert = nil
         // Новая сцена выбора ещё не показала: флаг старой сцены, чей
         // didDisconnect пришёл позже и вышел как устаревший, здесь снимается.
         env.route.choiceShownInCar = false
@@ -481,6 +482,8 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     /// Где сели: первая точка после подключения. Догадка смотрит от неё, а
     /// не от точки, где машина уже на ходу (DestinationGuess.origin).
     var seatedAt: CLLocationCoordinate2D?
+    /// Баннер «Куда едем?» на экране: снятый системой — вернётся.
+    var destinationAlert: CPNavigationAlert?
 
     // MARK: - Выбор маршрута после остановки
 

@@ -226,11 +226,11 @@ extension MapScreen {
                                         onRoute: { coordinate, name in buildRoute(to: coordinate, name: name) },
                                         onMyPlaces: { showMyPlaces = true })
                 )
-                // Скорость читает пустая вью сбоку (правило 13): строка
-                // «Куда едем?» ждёт только смены «стоим / едем».
-                .background { TripParkedDriver(map: map) }
             }
         }
+        // «Стоим ли» — одно на экран (строка «Куда едем?» и плитки «…»):
+        // скорость читает пустая вью сбоку (правило 13).
+        .background { TripParkedDriver(map: map) }
         // Коридор длинного маршрута считается, пока экран на виду: новая
         // линия или Wi-Fi вместо сотовой — пересчёт (RouteCorridorService).
         .task(id: corridorPrepareKey) { await env.corridor.prepare(route: env.route) }
@@ -249,6 +249,15 @@ extension MapScreen {
                                                               tripEnd: tripEndRecord != nil,
                                                               driving: bottomHint == .driving))
         }
+    }
+
+    /// Нижняя кромка для кадра поездки и колонки — без строки «Куда едем?»:
+    /// она появляется на каждом светофоре, и стрелка с колонкой прыгали бы
+    /// вместе с ней.
+    func applyBottomEdge() {
+        bottomPanelEdge = bottomStackTop - 8 + map.tripRowExtra
+        applySketchInsets()
+        updateColumnSlots()
     }
 
     /// Карточки вне очереди, видимые рядом с вопросом на экране (26б).
@@ -309,11 +318,11 @@ extension MapScreen {
                     // Рамка стопки — плитки «Ещё» встают над ней (этап 45).
                     .anchorPreference(key: MapPopoverAnchors.self, value: .bounds) { [.tripMenu: $0] }
                     .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: {
-                        bottomPanelEdge = $0 - 8
-                        applySketchInsets()
-                        updateColumnSlots()
+                        bottomStackTop = $0
+                        applyBottomEdge()
                     }
             }
+            .onChange(of: map.tripRowExtra) { applyBottomEdge() }
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 8)

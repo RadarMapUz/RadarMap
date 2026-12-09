@@ -110,8 +110,11 @@ extension MapScreen {
             // плитки встают там же, где «Отметить» и панель поездки.
             // Не выше зазора до верхней стопки: девять строк на SE над
             // панелью маршрута уходили под статус-бар — дальше прокрутка.
+            let tripRow = tripDestinationsOnScreen
             TripMenuHost(searchOnScreen: (mode.showsActionBar && !map.corridorCardShown && !env.route.isActive)
-                            || tripDestinationsOnScreen,
+                            || tripRow,
+                         placesOnScreen: tripRow,
+                         parked: map.tripParked,
                          maxHeight: max(Theme.controlSize * 3, rect.minY - gap - (topEdge + gap)),
                          onPick: performMenu, onClose: { send(.dismissed(.tripMenu)) })
                 .frame(width: rect.width)
@@ -121,8 +124,9 @@ extension MapScreen {
         }
     }
 
-    /// Строка «Куда едем?» в панели поездки на экране — плитка поиска в «…»
-    /// уступает место «Настройкам», как в покое (одно действие — одно место).
+    /// Строка «Куда едем?» в панели поездки на экране — плитки поиска и «Мои
+    /// места» в «…» уступают место «Настройкам» и «Итогам» (одно действие —
+    /// одно место).
     /// Читается только при открытом меню.
     var tripDestinationsOnScreen: Bool {
         !map.isAddingCamera && TripScreenLayout.showsTripBar(mode: mode, arrivalShown: arrivalShown)

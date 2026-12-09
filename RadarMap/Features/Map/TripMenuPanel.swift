@@ -166,21 +166,20 @@ struct TripMenuHost: View {
     @Environment(AppEnvironment.self) private var env
     /// Док с полем поиска сейчас на экране (простой без маршрута).
     var searchOnScreen = false
+    /// Строка «Куда едем?» с «Мои места» в панели поездки на экране.
+    var placesOnScreen = false
+    /// Третий ряд — с гистерезисом (TripMenuSlots.parked), один на экран:
+    /// пишет TripParkedDriver; nil — ещё не решено.
+    var parked: Bool?
     var maxHeight: CGFloat = .infinity
     let onPick: (TripMenuSlots.Action) -> Void
     let onClose: () -> Void
-
-    /// Третий ряд — с гистерезисом (TripMenuSlots.parked); nil — ещё не решено.
-    @State private var parked: Bool?
 
     var body: some View {
         TripMenuPanel(tiles: tiles, maxHeight: maxHeight,
                       stopKind: env.settings.vehicleEnergy.stops.first ?? .fuel,
                       alongSymbol: AlongRouteText.symbol(env.settings.vehicleEnergy),
                       onPick: onPick, onClose: onClose)
-            // Скорость читает пустая вью сбоку: иначе каждый фикс перемерял
-            // бы `ViewThatFits` панели, пока меню открыто.
-            .background { TripMenuParkedDriver(parked: $parked) }
     }
 
     private var tiles: [TripMenuSlots.Tile] {
@@ -197,25 +196,8 @@ struct TripMenuHost: View {
                                                          headingHome: env.family.isHeadingHome, now: Date()),
             parked: parked ?? TripScreenLayout.tripMenuShowsParkedItems(speedKmh: location.speedKmh),
             searchOnScreen: searchOnScreen,
+            placesOnScreen: placesOnScreen,
             canStartTrip: !location.isTripActive))
-    }
-}
-
-/// «Стоим ли» для меню: читает скорость и пишет `parked` только на смене.
-private struct TripMenuParkedDriver: View {
-    @Environment(AppEnvironment.self) private var env
-    @Binding var parked: Bool?
-
-    var body: some View {
-        let speed = env.location.speedKmh
-        Color.clear
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-            .onChange(of: speed, initial: true) { _, now in
-                let next = TripMenuSlots.parked(speedKmh: now,
-                                                wasParked: parked ?? TripScreenLayout.tripMenuShowsParkedItems(speedKmh: now))
-                if next != parked { parked = next }
-            }
     }
 }
 

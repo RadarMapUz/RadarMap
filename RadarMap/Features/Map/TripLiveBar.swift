@@ -41,6 +41,11 @@ struct TripLiveBar: View {
                     // по ним бьют вслепую, панель растёт вверх.
                     if let destinations, showsDestinations {
                         TripDestinationRow(actions: destinations)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                                let extra = height + 8
+                                if abs(map.tripRowExtra - extra) > 0.5 { map.tripRowExtra = extra }
+                            }
+                            .onDisappear { map.tripRowExtra = 0 }
                             .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
                     tripRow

@@ -1,0 +1,59 @@
+#!/bin/bash
+# Единственный вход ключа офисного Pi на VPS. В /root/.ssh/authorized_keys:
+#   restrict,from="10.20.0.2",command="/usr/local/bin/radarmap-pi-gate" ssh-ed25519 … malinka-gate
+# Ставится по server/pi/README.md. Команда приходит в SSH_ORIGINAL_COMMAND и сверяется
+# с белым списком целиком; аргументы — только по шаблонам ниже.
+# Инициатор всегда Pi: VPS сам на Pi не ходит.
+set -euo pipefail
+set -f
+
+BASE="${RADARMAP_BASE:-/opt/radarmap}"
+TOOL="${RADARMAP_PI_TOOL:-$BASE/pi/code/server/pi/pi_vps.py}"
+PY="${RADARMAP_PYTHON:-python3}"
+
+# Слова команды без раскрытия масок (set -f выше).
+# shellcheck disable=SC2086
+set -- ${SSH_ORIGINAL_COMMAND:-}
+CMD="${1:-}"
+
+deny() { echo "denied: ${SSH_ORIGINAL_COMMAND:-}" >&2; exit 1; }
+tool() { exec "$PY" -I "$TOOL" "$@"; }
+
+case "$CMD" in
+  db-snapshot)
+    # Ночной бэкап баз на Pi (radarmap-db-backup). Не зависит от pi_vps.py:
+    # сломанная выкладка кода сборок не должна оставить базы без копии.
+    [ $# -eq 1 ] || deny
+    T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+    "$PY" -I - "$T" <<'PY'
+import sqlite3, sys, glob, os
+t = sys.argv[1]
+for src in sorted(glob.glob('/opt/radarmap/api/*.db')):
+    s = sqlite3.connect(f'file:{src}?mode=ro', uri=True); d = sqlite3.connect(os.path.join(t, os.path.basename(src)))
+    s.backup(d); d.close(); s.close()
+PY
+    tar -C "$T" -czf - . ;;
+  get-pbf)
+    [ $# -eq 1 ] || deny
+    cat "$BASE/osrm/uzbekistan-latest.osm.pbf" ;;
+  speedtest-down) [ $# -eq 1 ] || deny; head -c 30000000 /dev/zero ;;
+  speedtest-up) [ $# -eq 1 ] || deny; S=$(date +%s.%N); B=$(wc -c); E=$(date +%s.%N); echo "$B $S $E" ;;
+
+  # --- сборки на Pi (server/pi/README.md). Всё, кроме put-candidate, — чтение.
+  info|status|get-code|get-roads-pbf|get-edits|get-route-patches)
+    [ $# -eq 1 ] || deny
+    tool "$CMD" ;;
+  osrm-manifest|get-osrm-live)
+    [ $# -eq 2 ] || deny
+    case "$2" in mld|ch) ;; *) deny ;; esac
+    tool "$CMD" "$2" ;;
+  put-candidate)
+    # put-candidate ИМЯ SHA256 БАЙТ, архив — на stdin. Пишется только в ящик
+    # $BASE/pi/inbox; подменяет кандидата уже сам VPS (pi_vps.py accept).
+    [ $# -eq 4 ] || deny
+    [[ "$2" =~ ^(roads|osrm-mld|osrm-ch)-[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9]{4})?\.tgz$ ]] || deny
+    [[ "$3" =~ ^[0-9a-f]{64}$ ]] || deny
+    [[ "$4" =~ ^[0-9]{1,11}$ ]] || deny
+    tool "$CMD" "$2" "$3" "$4" ;;
+  *) deny ;;
+esac

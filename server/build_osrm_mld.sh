@@ -71,7 +71,12 @@
 set -euo pipefail
 
 IMAGE="${RADARMAP_OSRM_IMAGE:-ghcr.io/project-osrm/osrm-backend@sha256:a7091038e39a73659767f34ef2d389909b42ea80b09bd2bdca482dce2991cbad}"
-PLATFORM="linux/amd64"
+PLATFORM="${RADARMAP_OSRM_PLATFORM:-linux/amd64}"
+# Мак (md5, stat -f, shasum) и Linux на Pi (md5sum, wc -c, sha256sum).
+md5q() { if command -v md5 >/dev/null; then md5 -q "$1"; else md5sum "$1" | cut -d' ' -f1; fi; }
+# Pi в закрытом месте: доля ядер контейнеру (pi_build.py ставит --cpus=1.5).
+read -r -a DOCKER_LIMITS <<< "${RADARMAP_OSRM_DOCKER_ARGS:-}"
+sha256() { if command -v sha256sum >/dev/null; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
 WORK="${RADARMAP_OSRM_WORK:-$HOME/RadarMapBuild/osrm}"
 # Ташкент с кольцевой и ближними пригородами (lon_min,lat_min,lon_max,lat_max).
 CITY_BBOX="69.05,41.15,69.55,41.48"
@@ -118,7 +123,7 @@ osrm() {
         echo "+ docker run --rm --platform $PLATFORM -v $OUT:/data ${MOUNT[*]+${MOUNT[*]} }$IMAGE $step $*"
         return
     fi
-    docker run --rm --platform "$PLATFORM" -v "$OUT:/data" ${MOUNT[@]+"${MOUNT[@]}"} "$IMAGE" "$step" "$@" 2>&1 | tee "$OUT/$step.log"
+    docker run --rm --platform "$PLATFORM" ${DOCKER_LIMITS[@]+"${DOCKER_LIMITS[@]}"} -v "$OUT:/data" ${MOUNT[@]+"${MOUNT[@]}"} "$IMAGE" "$step" "$@" 2>&1 | tee "$OUT/$step.log"
 }
 
 [ "$DRY" = 1 ] || command -v docker >/dev/null || { echo "нет docker: запустите Docker Desktop" >&2; exit 1; }
@@ -128,9 +133,9 @@ if [ "$FETCH" = 1 ]; then
     run curl -sSfL -o "$PBF.new" "$GEOFABRIK"
     run curl -sSfL -o "$PBF.md5" "$GEOFABRIK.md5"
     if [ "$DRY" = 0 ]; then
-        [ "$(md5 -q "$PBF.new")" = "$(cut -d' ' -f1 "$PBF.md5")" ] || { echo "md5 не сошёлся" >&2; exit 1; }
+        [ "$(md5q "$PBF.new")" = "$(cut -d' ' -f1 "$PBF.md5")" ] || { echo "md5 не сошёлся" >&2; exit 1; }
         # Защита от битой выгрузки — как в update_osrm.sh.
-        [ "$(stat -f%z "$PBF.new")" -ge 50000000 ] || { echo "выгрузка подозрительно мала" >&2; exit 1; }
+        [ "$(wc -c < "$PBF.new" | tr -d " ")" -ge 50000000 ] || { echo "выгрузка подозрительно мала" >&2; exit 1; }
     fi
     run mv "$PBF.new" "$PBF"
 fi
@@ -163,9 +168,9 @@ if [ "$DRY" = 0 ]; then
     echo "→ размеры набора:"
     ls -l "$OUT"/*.osrm* | awk '{printf "  %-48s %6.1f МБ\n", $NF, $5 / 1048576}'
     # Манифест: что за граф и чем собран — VPS сверит sha перед подменой.
-    ( cd "$OUT" && { echo "image $IMAGE"; echo "pbf $(md5 -q "$PBF")"; echo "built $(date -u +%FT%TZ)";
-                     echo "algorithm $KIND"; echo "profile ${PROFILE:-/opt/car.lua} $( [ -n "$PROFILE" ] && shasum -a 256 "$PROFILE_ABS" | cut -d' ' -f1)";
-                     shasum -a 256 "$NAME".osrm*; } > manifest.txt )
+    ( cd "$OUT" && { echo "image $IMAGE"; echo "pbf $(md5q "$PBF")"; echo "built $(date -u +%FT%TZ)";
+                     echo "algorithm $KIND"; echo "profile ${PROFILE:-/opt/car.lua} $( [ -n "$PROFILE" ] && sha256 "$PROFILE_ABS" | cut -d' ' -f1)";
+                     sha256 "$NAME".osrm*; } > manifest.txt )
 fi
 
 if [ -n "$SPEEDS" ]; then
@@ -178,12 +183,12 @@ if [ -n "$SPEEDS" ]; then
     if [ "$DRY" = 1 ]; then
         echo "+ docker run --rm --platform $PLATFORM -v $TRIAL:/data $IMAGE osrm-customize --segment-speed-file /data/speeds.csv /data/$NAME.osrm"
     else
-        ( cd "$TRIAL" && shasum -a 256 "$NAME".osrm* > before.sha )
+        ( cd "$TRIAL" && sha256 "$NAME".osrm* > before.sha )
         docker run --rm --platform "$PLATFORM" -v "$TRIAL:/data" "$IMAGE" \
             osrm-customize -t "$THREADS" --segment-speed-file /data/speeds.csv "/data/$NAME.osrm" 2>&1 \
             | tee "$TRIAL/customize-speeds.log" | grep -E "RAM|speed|Updated|segment" || true
         echo "→ customize с пробками переписал:"
-        ( cd "$TRIAL" && shasum -a 256 -c before.sha 2>/dev/null | grep -v ': OK$' || echo "  ничего" )
+        ( cd "$TRIAL" && sha256 -c before.sha 2>/dev/null | grep -v ': OK$' || echo "  ничего" )
     fi
 fi
 echo "✓ Набор $KIND: $OUT (на VPS не выкладывался)"

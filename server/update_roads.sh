@@ -36,7 +36,7 @@ cd "$WORK"
 # она находит саму себя и отвечает «уже работает» даже на мёртвой машине.
 # Замок ядра не ошибается и снимается сам, когда процесс умирает, — в том
 # числе когда его убивает OOM.
-exec 9>/var/lock/radarmap-roads.lock
+exec 9>"${RADARMAP_LOCK:-/var/lock/radarmap-roads.lock}"
 if ! flock -n 9; then
     echo "=== $(date -Is) прогон уже идёт, второй не запускаем ==="
     exit 0
@@ -231,7 +231,14 @@ done
 # Нет панели — нет правок, и это не ошибка: сборка обязана работать на машине,
 # где панели никогда не было. Пустой файл в этом случае и пишем.
 EDITS="$WORK/edits.json"
-if python3 "$ADMIN" --export-edits > "$EDITS.new" 2>/dev/null; then
+# Сборка на Pi (server/pi): правки уже выгружены с VPS только чтением и лежат
+# файлом. Битый или пустой файл — стоп, а не сборка без правок.
+if [ -n "${RADARMAP_EDITS:-}" ]; then
+    python3 -c 'import json,sys; assert isinstance(json.load(open(sys.argv[1]))["items"], list)' "$RADARMAP_EDITS" \
+        || { echo "СТОП: файл правок $RADARMAP_EDITS не читается"; exit 1; }
+    [ "$RADARMAP_EDITS" = "$EDITS" ] || cp "$RADARMAP_EDITS" "$EDITS"
+    echo "    правок панели (файлом): $(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["items"]))' "$EDITS")"
+elif python3 "$ADMIN" --export-edits > "$EDITS.new" 2>/dev/null; then
     mv "$EDITS.new" "$EDITS"
     echo "    правок панели: $(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["items"]))' "$EDITS")"
 else

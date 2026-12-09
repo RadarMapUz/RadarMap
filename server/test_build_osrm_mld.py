@@ -18,6 +18,7 @@ def dry(*args):
     work = tempfile.mkdtemp()
     env = dict(os.environ)
     env.pop("RADARMAP_OSRM_IMAGE", None)
+    env.pop("RADARMAP_OSRM_PLATFORM", None)
     done = subprocess.run(["bash", SCRIPT, "--dry-run", "--work", work, *args],
                           capture_output=True, text=True, env=env, timeout=30)
     return done.returncode, done.stdout, done.stderr, work

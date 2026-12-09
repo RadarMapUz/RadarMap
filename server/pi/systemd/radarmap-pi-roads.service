@@ -1,0 +1,23 @@
+[Unit]
+Description=RadarMap: дороги и тайлы на Pi → кандидат на VPS
+Wants=network-online.target
+After=network-online.target wg-quick@wgrl.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+# 75 — временное (туннель, VPS занят): повтор через полчаса; 1 — сборка/аудит не прошли, ждём следующего срока.
+Restart=on-failure
+RestartPreventExitStatus=1
+RestartSec=30min
+ExecStart=/usr/local/sbin/radarmap-pi-build roads
+# Все 4 ядра, но низший приоритет и частота 1.8 ГГц; выше 75 °C
+# pi_build.py сам ставит сборку на паузу до 65 °C: температура важнее скорости.
+CPUQuota=400%
+Nice=19
+IOSchedulingClass=idle
+# Офисный VPN и Kuma живут рядом: сверх этого сборка уходит в подкачку на NVMe,
+# а не вытесняет их (сборка страны держит до ~14 ГБ, у Pi 8).
+MemoryHigh=5500M
+MemoryMax=6500M
+TimeoutStartSec=30h

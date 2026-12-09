@@ -92,8 +92,7 @@ final class CarPlayMapModel {
     /// Раньше HUD брал тему окна машины, а подложка — солнце, и первый кадр
     /// всегда был тёмным. Ставит делегат сцены ещё до первого кадра.
     var isDaylight = false
-    /// Тема машины (датчик света, фары): в «Авто» учитывается, только если
-    /// сменилась посреди подключения (CarDaylight), иначе правит солнце.
+    /// Тема машины для баннеров и стрелок; решение о теме экрана — CarThemeSource.
     /// Наблюдаемая: баннеры поверх чужого приложения и плитка приборки
     /// рисуются в теме МАШИНЫ, и при ручной теме приложения (isDaylight не
     /// меняется) стрелки иначе оставались в цвете прежней темы машины.
@@ -251,21 +250,13 @@ final class CarPlayMapModel {
     /// Камера, по которой эта карта уже вернулась к машине (CarPlayBrowse.cameraReturn).
     @ObservationIgnored private var cameraReturnedFor: Int?
 
-    /// Решение о теме и память о сигнале машины (CarDaylight): новое
-    /// подключение начинает с чистого состояния.
-    @ObservationIgnored private var daylightState = CarDaylight()
     @ObservationIgnored private var lastDaylightReason: String?
-
-    func resetDaylight() {
-        daylightState = CarDaylight()
-        lastDaylightReason = nil
-    }
 
     /// Пересчитать день/ночь. Ручной выбор старше всего; в «Авто» — солнце
     /// (`sunDay` = AppEnvironment.sunIsUp: один расчёт на телефон и машину), а
     /// сигнал машины — только после её переключения посреди подключения.
     func refreshDaylight(appearance: MapAppearance, sunDay: Bool) {
-        let decision = daylightState.decide(appearance: appearance, sunDay: sunDay, carDark: carIsDark)
+        let decision = CarThemeSource.shared.decide(appearance: appearance, sunDay: sunDay)
         let key = "\(decision.day):\(decision.reason)"
         if key != lastDaylightReason {
             lastDaylightReason = key

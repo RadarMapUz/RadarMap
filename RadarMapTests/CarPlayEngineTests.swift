@@ -28,6 +28,7 @@ final class CarPlayEngineTests: XCTestCase {
         model.setFollowingForTesting(following)
         model.zoomBias = 0
         model.carIsDark = nil
+        CarThemeSource.shared.reset()
         return model
     }
 
@@ -76,26 +77,21 @@ final class CarPlayEngineTests: XCTestCase {
 
     func testCarThemeFollowsSunUntilItFlipsInAuto() {
         let model = model()
+        let source = CarThemeSource.shared
         // Полдень: начальное «тёмное» от машины солнце не перебивает.
-        model.carIsDark = true
+        source.connect(main: true, dark: true)
         model.refreshDaylight(appearance: .auto, sunDay: true)
         XCTAssertTrue(model.isDaylight)
-        // Тоннель: машина переключилась на светлую и обратно.
-        model.carIsDark = false
+        source.signal(dark: false, fromMain: true)
         model.refreshDaylight(appearance: .auto, sunDay: true)
         XCTAssertTrue(model.isDaylight)
-        model.carIsDark = true
+        source.signal(dark: true, fromMain: true)
         model.refreshDaylight(appearance: .auto, sunDay: true)
         XCTAssertFalse(model.isDaylight, "переключение посреди подключения — следуем машине")
         model.refreshDaylight(appearance: .light, sunDay: false)
         XCTAssertTrue(model.isDaylight, "ручной выбор старше машины")
-        model.carIsDark = false
         model.refreshDaylight(appearance: .dark, sunDay: true)
         XCTAssertFalse(model.isDaylight)
-        // Машина молчит — солнце из общего источника.
-        model.carIsDark = nil
-        model.refreshDaylight(appearance: .auto, sunDay: true)
-        XCTAssertTrue(model.isDaylight)
     }
 
     #if canImport(MapLibre)

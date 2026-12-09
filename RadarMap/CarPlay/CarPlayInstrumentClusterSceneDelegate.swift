@@ -92,7 +92,9 @@ final class CarPlayInstrumentClusterSceneDelegate: UIResponder,
         instrumentClusterController.delegate = self
         state.speedLimit = .init(instrumentClusterController.speedLimitSetting)
         state.compass = .init(instrumentClusterController.compassSetting)
-        model.carIsDark = scene.contentStyle == .dark
+        let dark = CarThemeSource.dark(from: scene.contentStyle)
+        CarThemeSource.shared.connect(main: false, dark: dark)
+        model.carIsDark = dark
         model.refreshDaylight(appearance: env.settings.mapAppearance, sunDay: env.sunIsUp)
         // Сцена подключается и в фоне (как плитка, журнал 11.10): на экране
         // она только в foreground-состояниях, «пока не сказали иначе» — нет.
@@ -118,7 +120,9 @@ final class CarPlayInstrumentClusterSceneDelegate: UIResponder,
     }
 
     func contentStyleDidChange(_ contentStyle: UIUserInterfaceStyle) {
-        model.carIsDark = contentStyle == .dark
+        let dark = CarThemeSource.dark(from: contentStyle)
+        CarThemeSource.shared.signal(dark: dark, fromMain: false, onScreen: model.isOnScreen)
+        if model.isOnScreen { model.carIsDark = dark }
         model.refreshDaylight(appearance: env.settings.mapAppearance, sunDay: env.sunIsUp)
     }
 

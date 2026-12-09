@@ -3200,5 +3200,88 @@ class HardeningTest(unittest.TestCase):
         self.assertIn(" ? ", api.slow_request_line("DELETE\r\nX", "/api/road", 1))
 
 
+class AndroidAndSearchTest(ServerTestBase):
+    def test_stat_accepts_android_platform_and_android_auto_counters(self):
+        status, body = _call(self.port, "POST", "/api/stat", {
+            "device": "android-dev-1",
+            "day": "2026-12-09",
+            "app": "1.1.0",
+            "os": "android-15",
+            "platform": "android",
+            "model": "Pixel 9",
+            "location_auth": "always",
+            "onboarded": True,
+            "trips": 3,
+            "km": 42.5,
+            "alerts": 7,
+            "passes": 12,
+            "reports": 1,
+            "screens": {"map": 10},
+            "androidAuto": {"sessions": 2, "alerts": 5},
+        })
+        self.assertEqual(status, 200)
+        self.assertEqual(body, {"ok": True})
+        conn = sqlite3.connect(api.DB_PATH)
+        row = conn.execute(
+            "SELECT ios, quality FROM usage_stats WHERE device = ?", ("android-dev-1",),
+        ).fetchone()
+        conn.close()
+        self.assertIsNotNone(row)
+        self.assertEqual(row[0], "android-15")
+        quality = json.loads(row[1])
+        self.assertEqual(quality["platform"], "android")
+        self.assertEqual(quality["androidAuto"], {"sessions": 2, "alerts": 5})
+
+    def test_search_endpoint_folds_cyrillic_latin_and_sorts_by_distance(self):
+        tmp_dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp_dir, True)
+        saved_dir = api.SEARCH_ROADS_DIR
+        api.SEARCH_ROADS_DIR = tmp_dir
+        self.addCleanup(setattr, api, "SEARCH_ROADS_DIR", saved_dir)
+        with api._search_cache_lock:
+            api._search_cache.clear()
+
+        # Пустой каталог -> 200 [] без падений
+        status, body = _call(self.port, "GET", "/api/search?q=chorsu")
+        self.assertEqual(status, 200)
+        self.assertEqual(body, {"results": []})
+
+        # Короткий запрос -> 400
+        status_short, _ = _call(self.port, "GET", "/api/search?q=a")
+        self.assertEqual(status_short, 400)
+
+        # Наполняем road2_search_country.json и клетку Ташкента (41.31, 69.25 -> 82_138)
+        country_payload = {
+            "version": 1,
+            "venues": [
+                [15, "Самарканд", int(66.9597 * 100000), int(39.6542 * 100000), ["Samarqand"], []],
+                [14, "Базар Чорсу", int(69.2345 * 100000), int(41.3266 * 100000), ["Chorsu bozori"], []],
+            ],
+        }
+        cell_payload = {
+            "version": 1,
+            "venues": [
+                [13, "Метро Чорсу", int(69.2377 * 100000), int(41.3263 * 100000), ["Chorsu"], []],
+            ],
+        }
+        with open(os.path.join(tmp_dir, "road2_search_country.json"), "w", encoding="utf-8") as f:
+            json.dump(country_payload, f, ensure_ascii=False)
+        with open(os.path.join(tmp_dir, "road2_82_138_v.json"), "w", encoding="utf-8") as f:
+            json.dump(cell_payload, f, ensure_ascii=False)
+
+        status2, res2 = _call(
+            self.port, "GET", "/api/search?q=Chorsu&lat=41.3264&lon=69.2375&limit=5",
+        )
+        self.assertEqual(status2, 200)
+        titles = [r["title"] for r in res2["results"]]
+        self.assertEqual(titles[0], "Метро Чорсу")
+        self.assertIn("Базар Чорсу", titles)
+        self.assertLess(res2["results"][0]["dist_m"], 200)
+
+        status3, res3 = _call(self.port, "GET", "/api/search?q=samarqand")
+        self.assertEqual(status3, 200)
+        self.assertEqual(res3["results"][0]["title"], "Самарканд")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

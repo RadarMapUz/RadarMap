@@ -24,6 +24,9 @@ REPO = os.path.dirname(os.path.dirname(HERE))
 SHEET = os.path.join(REPO, "docs", "icons", "sheet_styles_2026-12-04.png")
 # Копия контуров в приложении: EnginePlaceIcons рисует по ним значки мест и дороги стилем Б.
 APP_PATHS = os.path.join(REPO, "RadarMap", "DesignSystem", "IconPaths.swift")
+ANDROID_PATHS = os.path.join(
+    REPO, "android", "core", "designsystem", "src", "main", "kotlin", "uz", "radarmap", "designsystem", "IconPaths.kt"
+)
 # Семейства, что приложение рисует из набора (камеры и тренога — свои растры CameraMarkerArt).
 APP_FAMILIES = ("places", "road", "route")
 
@@ -574,6 +577,166 @@ def swift_file(glyphs, carriers, palette=None, icons=()):
     return "\n".join(lines)
 
 
+def kotlin_file(glyphs, carriers, palette=None, icons=()):
+    lines = [
+        "// Сгенерировано tools/icons/build.py из tools/icons/masters — руками не править.",
+        "// Контуры на сетке 24 (носители — в своих единицах): только M/L/C/Z, абсолютные.",
+        "package uz.radarmap.designsystem",
+        "",
+        "import android.graphics.Path",
+        "import android.graphics.RectF",
+        "",
+        "object IconPaths {",
+        "    enum class Role { STROKE, FILL }",
+        "",
+        "    data class Part(",
+        "        val role: Role,",
+        "        /** Толщина линии в единицах сетки (у заливки — 0.0). */",
+        "        val width: Double,",
+        "        val evenOdd: Boolean,",
+        "        /** Только в стиле без плашки (контур носителя становится глифом). */",
+        "        val bareOnly: Boolean,",
+        "        val d: String,",
+        "    )",
+        "",
+        "    data class Carrier(",
+        "        val width: Double,",
+        "        val height: Double,",
+        "        /** Квадрат глифа: x, y, сторона. */",
+        "        val glyphX: Double,",
+        "        val glyphY: Double,",
+        "        val glyphSize: Double,",
+        "        val anchorBottom: Boolean,",
+        "        val d: String,",
+        "    )",
+        "",
+        "    val glyphs: Map<String, List<Part>> = mapOf(",
+    ]
+    for name in sorted(glyphs):
+        lines.append(f'        "{name}" to listOf(')
+        for part in glyph_parts(glyphs, name):
+            width = float(part["width"]) if part["role"] == "stroke" else 0.0
+            role_kt = "Role.STROKE" if part["role"] == "stroke" else "Role.FILL"
+            lines.append(
+                f'            Part(role = {role_kt}, width = {width}, evenOdd = {str(part["evenodd"]).lower()}, '
+                f'bareOnly = {str(part["only"] == "bare").lower()}, d = "{d_string(part["segs"])}"),'
+            )
+        lines.append("        ),")
+    lines += ["    )", "", "    val carriers: Map<String, Carrier> = mapOf("]
+    for name in sorted(carriers):
+        c = carriers[name]
+        if c["shape"] is None:
+            continue
+        gx, gy, gs = c["glyph"]
+        lines.append(
+            f'        "{name}" to Carrier(width = {float(c["w"])}, height = {float(c["h"])}, '
+            f'glyphX = {float(gx)}, glyphY = {float(gy)}, glyphSize = {float(gs)}, '
+            f'anchorBottom = {str(c["anchor"] == "bottom").lower()}, d = "{d_string(segs_of(c["shape"], IDENTITY))}"),'
+        )
+    lines += ["    )", ""]
+    if palette is not None:
+        def argb(value):
+            return "0xFF" + value.lstrip("#").upper() + ".toInt()"
+
+        lines += [
+            "    data class Colours(",
+            "        val fill: Int,",
+            "        val ink: Int,",
+            "        /** Глиф без плашки, точка места и подпись места. */",
+            "        val bare: Int,",
+            "    )",
+            "",
+            "    data class ThemeColours(val day: Colours, val night: Colours)",
+            "",
+            "    /** Цветовые роли набора по теме (masters/palette.json). */",
+            "    val roles: Map<String, ThemeColours> = mapOf(",
+        ]
+        for name, role in palette["roles"].items():
+            if not all("fill" in role[th] and "ink" in role[th] for th in THEMES):
+                continue
+            day, night = role["day"], role["night"]
+            lines.append(
+                f'        "{name}" to ThemeColours('
+                f'day = Colours(fill = {argb(day["fill"])}, ink = {argb(day["ink"])}, bare = {argb(day["bare"])}), '
+                f'night = Colours(fill = {argb(night["fill"])}, ink = {argb(night["ink"])}, bare = {argb(night["bare"])})),'
+            )
+        lines += [
+            "    )",
+            "",
+            "    data class Icon(",
+            "        val carrier: String,",
+            "        val glyph: String,",
+            "        val role: String,",
+            "        /** Доля номинального размера. */",
+            "        val factor: Double,",
+            "    )",
+            "",
+            "    /** Значки, что приложение рисует из набора (masters/icons.json). */",
+            "    val icons: Map<String, Icon> = mapOf(",
+        ]
+        for name, family, carrier, glyph, role, factor, _flags in icons:
+            if family in APP_FAMILIES:
+                lines.append(
+                    f'        "{name}" to Icon(carrier = "{carrier}", glyph = "{glyph}", role = "{role}", factor = {float(factor)}),'
+                )
+        _sx, sy_day, blur_day, col_day = SHADOW["day"]
+        _sx, sy_night, blur_night, col_night = SHADOW["night"]
+        lines += [
+            "    )",
+            "",
+            "    /** Стиль Б: кант и мягкая тень под формой (dp). */",
+            "    object Plate {",
+            f"        const val RIM_WIDTH_DAY = {float(RIM_PT['day'])}",
+            f"        const val RIM_WIDTH_NIGHT = {float(RIM_PT['night'])}",
+            f"        const val RIM_ALPHA_DAY = {float(RIM_COLOUR['day'][1])}",
+            f"        const val RIM_ALPHA_NIGHT = {float(RIM_COLOUR['night'][1])}",
+            f"        const val SHADOW_OFFSET_DAY = {float(sy_day)}",
+            f"        const val SHADOW_OFFSET_NIGHT = {float(sy_night)}",
+            f"        const val SHADOW_BLUR_DAY = {float(blur_day)}",
+            f"        const val SHADOW_BLUR_NIGHT = {float(blur_night)}",
+            f"        const val SHADOW_ALPHA_DAY = {float(col_day[3])}",
+            f"        const val SHADOW_ALPHA_NIGHT = {float(col_night[3])}",
+            "        /** Поле под тень вокруг формы. */",
+            f"        const val PAD = {float(PLATE_PAD)}",
+            f"        const val MIN_LINE = {float(MIN_LINE_PT)}",
+            "    }",
+            "",
+        ]
+    lines += [
+        "    /** Путь из строки d (M/L/C/Z) в прямоугольнике rect при сетке grid. */",
+        "    fun path(d: String, rect: RectF, grid: Double = 24.0): Path {",
+        "        val path = Path()",
+        "        val k = rect.width() / grid.toFloat()",
+        "        val nums = ArrayList<Float>(6)",
+        "        var cmd = ' '",
+        "        fun x(i: Int) = rect.left + nums[i] * k",
+        "        fun y(i: Int) = rect.top + nums[i + 1] * k",
+        "        fun flush() {",
+        "            when (cmd) {",
+        "                'M' -> path.moveTo(x(0), y(0))",
+        "                'L' -> path.lineTo(x(0), y(0))",
+        "                'C' -> path.cubicTo(x(0), y(0), x(2), y(2), x(4), y(4))",
+        "                'Z' -> path.close()",
+        "            }",
+        "            nums.clear()",
+        "        }",
+        "        for (token in d.split(' ')) {",
+        "            if (token.length == 1 && token[0] in \"MLCZ\") {",
+        "                if (cmd != ' ') flush()",
+        "                cmd = token[0]",
+        "            } else {",
+        "                token.toFloatOrNull()?.let { nums.add(it) }",
+        "            }",
+        "        }",
+        "        if (cmd != ' ') flush()",
+        "        return path",
+        "    }",
+        "}",
+        "",
+    ]
+    return "\n".join(lines)
+
+
 def svg_preview(glyphs, name):
     body = []
     for part in glyph_parts(glyphs, name):
@@ -610,6 +773,8 @@ def build_all():
     for target in (os.path.join(OUT, "IconPaths.swift"), APP_PATHS):
         with open(target, "w", encoding="utf-8") as handle:
             handle.write(paths)
+    if os.path.isdir(os.path.join(REPO, "android")):
+        write_kotlin(glyphs, carriers, palette, icons)
     os.makedirs(os.path.join(OUT, "svg"), exist_ok=True)
     for name in glyphs:
         with open(os.path.join(OUT, "svg", f"{name}.svg"), "w") as handle:
@@ -617,10 +782,22 @@ def build_all():
     return glyphs, carriers, palette, icons, len(jobs)
 
 
+def write_kotlin(glyphs, carriers, palette, icons):
+    os.makedirs(os.path.dirname(ANDROID_PATHS), exist_ok=True)
+    with open(ANDROID_PATHS, "w", encoding="utf-8") as handle:
+        handle.write(kotlin_file(glyphs, carriers, palette, icons))
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--sheet", action="store_true", help="собрать лист сравнения стилей в docs/icons")
+    parser.add_argument("--kotlin-only", action="store_true", help="только сгенерировать IconPaths.kt для Android")
     args = parser.parse_args()
+    if args.kotlin_only:
+        glyphs, _families, carriers, palette, icons = load_masters()
+        write_kotlin(glyphs, carriers, palette, icons)
+        print(f"IconPaths.kt: глифов {len(glyphs)}, носителей {len(carriers)}, значков {len(icons)} → {ANDROID_PATHS}")
+        return
     glyphs, carriers, palette, icons, count = build_all()
     print(f"значков: {len(icons)}, PNG: {count}, глифов: {len(glyphs)} → {OUT}")
     if args.sheet:

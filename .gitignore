@@ -28,3 +28,13 @@ server/snap/
 
 # Выход генератора значков (tools/icons/build.py): пересобирается за секунды
 tools/icons/out/
+
+# Android / Gradle
+android/local.properties
+android/.gradle/
+android/.kotlin/
+android/.idea/
+android/**/build/
+*.iml
+*.jks
+*.keystore

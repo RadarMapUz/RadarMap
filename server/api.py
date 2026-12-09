@@ -92,6 +92,7 @@ import sqlite3
 import sys
 import threading
 import time
+import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import family_notify
@@ -412,6 +413,7 @@ MAX_ID = 2**31               # верхняя граница id: больше �
 # щедрые: за одним адресом оператора живут десятки честных водителей.
 IP_DAILY_CAPS = {"report": 30, "vote": 100, "camera_report": 60,
                  "feedback": 30, "metrics": 60, "stat": 60, "cng": 40,
+                 "search": 600,
                  # /api/mine: телефон спрашивает раз в полчаса, пока открыт; за
                  # CGNAT — десятки телефонов на адрес.
                  "mine": 2000}
@@ -1831,7 +1833,130 @@ def eta_icon_png(size=180):
 LOGGED_PATHS = {"/api/health", "/api/mobile", "/api/road", "/api/cng", "/api/report",
                 "/api/report/cancel", "/api/vote", "/api/camera_report", "/api/feedback",
                 "/api/metrics", "/api/stat", "/api/traffic", "/api/eta", "/api/mine",
-                "/api/eta/icon.png"}
+                "/api/eta/icon.png", "/api/search"}
+
+
+# --- Онлайн-допоиск по справочникам страны и клеток (ADR-3, для Android/веба) ---
+SEARCH_ROADS_DIR = os.environ.get("RADARMAP_ROADS_DIR", "/opt/radarmap/sync/roads")
+SEARCH_SCALE = 100_000.0
+_search_cache = {}
+_search_cache_lock = threading.Lock()
+_CYR_TO_LAT = {
+    "а": "a", "б": "b", "в": "v", "г": "g", "д": "d", "е": "e", "ё": "e",
+    "ж": "j", "з": "z", "и": "i", "й": "y", "к": "k", "л": "l", "м": "m",
+    "н": "n", "о": "o", "п": "p", "р": "r", "с": "s", "т": "t", "у": "u",
+    "ф": "f", "х": "x", "ц": "ts", "ч": "ch", "ш": "sh", "щ": "sh", "ъ": "",
+    "ы": "i", "ь": "", "э": "e", "ю": "yu", "я": "ya", "ў": "o", "қ": "q",
+    "ғ": "g", "ҳ": "h",
+}
+
+
+def _fold_search(text):
+    out = []
+    for ch in (text or "").lower():
+        if ch in ("'", "’", "`", "ʻ", "ʼ"):
+            continue
+        mapped = _CYR_TO_LAT.get(ch)
+        if mapped is not None:
+            out.append(mapped)
+        elif ch.isalnum() or ch == " ":
+            out.append(ch)
+        else:
+            out.append(" ")
+    return " ".join("".join(out).split())
+
+
+def _load_venue_book(path):
+    try:
+        st = os.stat(path)
+    except OSError:
+        return []
+    key = (path, st.st_mtime_ns, st.st_size)
+    with _search_cache_lock:
+        cached = _search_cache.get(path)
+        if cached and cached[0] == key:
+            return cached[1]
+    try:
+        with open(path, "rb") as f:
+            raw = json.loads(f.read().decode("utf-8"))
+    except (OSError, ValueError, UnicodeDecodeError):
+        return []
+    items = []
+    for row in raw.get("venues") or ():
+        if not isinstance(row, list) or len(row) < 4:
+            continue
+        try:
+            kind = int(row[0])
+            name = str(row[1]).strip()
+            lon = float(row[2]) / SEARCH_SCALE
+            lat = float(row[3]) / SEARCH_SCALE
+        except (TypeError, ValueError):
+            continue
+        if not name:
+            continue
+        alts = [str(a) for a in row[4]] if len(row) > 4 and isinstance(row[4], list) else []
+        olds = [str(o) for o in row[5]] if len(row) > 5 and isinstance(row[5], list) else []
+        terms = [_fold_search(name)] + [_fold_search(x) for x in alts + olds]
+        terms = [t for t in terms if t]
+        if terms:
+            items.append((name, kind, lat, lon, terms))
+    with _search_cache_lock:
+        if len(_search_cache) > 16:
+            _search_cache.clear()
+        _search_cache[path] = (key, items)
+    return items
+
+
+def _search_files_for(lat, lon):
+    paths = [os.path.join(SEARCH_ROADS_DIR, "road2_search_country.json")]
+    if lat is not None and lon is not None and UZ_LAT[0] <= lat <= UZ_LAT[1] and UZ_LON[0] <= lon <= UZ_LON[1]:
+        cell = f"{int(math.floor(lat * 2))}_{int(math.floor(lon * 2))}"
+        paths.append(os.path.join(SEARCH_ROADS_DIR, f"road2_{cell}_v.json"))
+    return paths
+
+
+def search_directory_query(query, lat=None, lon=None, limit=10):
+    folded_q = _fold_search(query)
+    if len(folded_q) < 2:
+        return []
+    seen = set()
+    scored = []
+    for path in _search_files_for(lat, lon):
+        for name, kind, vlat, vlon, terms in _load_venue_book(path):
+            best = 0
+            for idx, term in enumerate(terms):
+                if term == folded_q:
+                    rank = 4 if idx == 0 else 3
+                elif term.startswith(folded_q):
+                    rank = 3 if idx == 0 else 2
+                elif f" {folded_q}" in term:
+                    rank = 2
+                elif folded_q in term:
+                    rank = 1
+                else:
+                    rank = 0
+                if rank > best:
+                    best = rank
+            if best == 0:
+                continue
+            dedup = (name.lower(), round(vlat, 4), round(vlon, 4))
+            if dedup in seen:
+                continue
+            seen.add(dedup)
+            dist = None
+            if lat is not None and lon is not None:
+                dlat = (vlat - lat) * 111_320.0
+                dlon = (vlon - lon) * 111_320.0 * math.cos(math.radians(lat))
+                dist = int(round(math.hypot(dlat, dlon)))
+            scored.append((-best, dist if dist is not None else 10**9, name, kind, vlat, vlon, dist))
+    scored.sort(key=lambda r: (r[0], r[1], r[2]))
+    out = []
+    for _, _, name, kind, vlat, vlon, dist in scored[:limit]:
+        item = {"title": name, "kind": kind, "lat": round(vlat, 6), "lon": round(vlon, 6)}
+        if dist is not None:
+            item["dist_m"] = dist
+        out.append(item)
+    return out
 
 
 def log_path(raw):
@@ -1987,7 +2112,34 @@ class Handler(BaseHTTPRequestHandler):
             finally:
                 conn.close()
             return self._json_cached(body, '"%s"' % hashlib.sha1(body).hexdigest()[:32])
+        if path == "/api/search":
+            return self._search()
         self._json(404, {"error": "not found"})
+
+    def _search(self):
+        """Лёгкий онлайн-допоиск мест по справочникам страны/клетки (ADR-3)."""
+        qs = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query, keep_blank_values=False)
+        q = (qs.get("q") or [""])[0].strip()[:80]
+        if len(q) < 2:
+            return self._json(400, {"error": "query too short"})
+        if ip_quota_exceeded("search", self._ip(), IP_DAILY_CAPS["search"]):
+            return self._json(429, {"error": "too many"})
+        lat = lon = None
+        try:
+            if "lat" in qs and "lon" in qs:
+                la = float(qs["lat"][0])
+                lo = float(qs["lon"][0])
+                if UZ_LAT[0] <= la <= UZ_LAT[1] and UZ_LON[0] <= lo <= UZ_LON[1]:
+                    lat, lon = la, lo
+        except ValueError:
+            pass
+        try:
+            limit = max(1, min(15, int((qs.get("limit") or ["10"])[0])))
+        except ValueError:
+            limit = 10
+        results = search_directory_query(q, lat=lat, lon=lon, limit=limit)
+        body = json.dumps({"results": results}, ensure_ascii=False).encode("utf-8")
+        return self._json_cached(body, '"%s"' % hashlib.sha1(body).hexdigest()[:32])
 
     def _reports_list(self, road):
         """Список живых отметок: /api/mobile — камеры и посты, /api/road —
@@ -2215,7 +2367,8 @@ class Handler(BaseHTTPRequestHandler):
             device = as_str(data["device"])[:64]
             day = as_str(data["day"])[:10]
             app = as_str(data.get("app"), default="")[:16]
-            ios = as_str(data.get("ios"), default="")[:16]
+            ios = as_str(data.get("ios") or data.get("os"), default="")[:16]
+            platform = as_str(data.get("platform"), default="").lower()[:16]
             model = as_str(data.get("model"), default="")[:32]
             auth = as_str(data.get("location_auth"), default="")[:16]
             onboarded = 1 if data.get("onboarded") else 0
@@ -2245,8 +2398,10 @@ class Handler(BaseHTTPRequestHandler):
         # значение проходит через clamp_int, то есть перестаёт быть чем угодно,
         # кроме счётчика.
         quality = {}
+        if platform in ("ios", "android"):
+            quality["platform"] = platform
         for field in ("limitSource", "maneuvers", "tripsDropped", "alertRecall",
-                      "memoryWarnings", "voiced", "carPlay"):
+                      "memoryWarnings", "voiced", "carPlay", "androidAuto"):
             value = data.get(field)
             if not isinstance(value, dict):
                 continue

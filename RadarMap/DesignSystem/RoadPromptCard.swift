@@ -24,8 +24,8 @@ import SwiftUI
 /// Что показать в карточке вопроса.
 struct RoadPromptModel {
     enum Glyph {
-        /// Монета типа камеры — тот же значок, что на карте.
-        case coin(CameraGlyph, fill: Color, ink: Color)
+        /// Монета типа камеры — тот же значок, что на карте; `rim` nil — белый кант.
+        case coin(CameraGlyph, fill: Color, ink: Color, rim: Color? = nil)
         /// Символ на тихой подложке, цвет — по смыслу.
         case symbol(String, tint: Color)
         /// Символ на своей заливке (событие дороги, свой тип отметки).
@@ -149,8 +149,8 @@ struct RoadPromptCard<Trailing: View>: View {
     @ViewBuilder private var glyphFace: some View {
         let side: CGFloat = 40
         switch model.glyph {
-        case .coin(let camera, let fill, let ink):
-            CameraCoinView(glyph: camera, fill: fill, ink: ink, side: side)
+        case .coin(let camera, let fill, let ink, let rim):
+            CameraCoinView(glyph: camera, fill: fill, ink: ink, rim: rim, side: side)
         case .symbol(let name, let tint):
             IconBadge(symbol: name, tint: tint, size: side)
         case .filled(let name, let fill, let ink):

@@ -94,8 +94,10 @@ final class TripodFreshnessTests: XCTestCase {
         XCTAssertTrue(TripodFreshness.isActive(fresh, now: now), "неподтверждённая свежая — цветная (с пунктиром)")
         let confirmed = info(created: 30, confirmed: 2, trust: 2)
         XCTAssertFalse(TripodFreshness.isUnconfirmed(confirmed))
-        XCTAssertFalse(TripodFreshness.isUnconfirmed(info(created: 30, confirmed: 2, trust: 1, doubted: 1)),
-                       "«Уже нет» гасит, но доверие не отнимает")
+        // Сервер после «Уже нет» опускает trust на ступень (1 → 0), флаг оставляет.
+        let doubted = info(created: 30, confirmed: 2, trust: 0, doubted: 1)
+        XCTAssertFalse(TripodFreshness.isUnconfirmed(doubted), "«Уже нет» гасит, но доверие не отнимает")
+        XCTAssertFalse(TripodFreshness.isActive(doubted, now: now), "графит без пунктира")
     }
 
     /// Старый сервер (без времени и доверия) — прежнее правило: активна подтверждённая.

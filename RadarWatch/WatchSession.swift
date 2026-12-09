@@ -135,7 +135,7 @@ final class WatchSession: NSObject {
         if over != isOverspeeding { isOverspeeding = over }
         let level = context["level"] as? Int ?? 0
         complication.update(isTripActive: active, symbol: symbol, title: title,
-                            distanceMeters: distance, cameraID: context["cid"] as? Int,
+                            distanceMeters: distance, cameraID: context["cid"] as? Int, live: live,
                             sentAt: sentAt)
         guard !pushed else {
             if level != alertLevel { alertLevel = level }

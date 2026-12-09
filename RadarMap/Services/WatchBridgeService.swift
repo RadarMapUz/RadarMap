@@ -106,7 +106,7 @@ final class WatchBridgeService: NSObject {
         func isUrgent(comparedTo old: Payload?) -> Bool {
             guard let old else { return true }
             return level != old.level || title != old.title || symbol != old.symbol
-                || cameraID != old.cameraID
+                || cameraID != old.cameraID || live != old.live
                 || limit != old.limit || active != old.active
                 || (over && !old.over) || (speed != nil && old.speed == nil)
         }

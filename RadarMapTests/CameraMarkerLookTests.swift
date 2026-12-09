@@ -179,6 +179,8 @@ final class CameraMarkerLookTests: XCTestCase {
                 for active in [true, false] {
                     let ghost = try raster(ghost: true, active: active)
                     XCTAssertTrue(ghost.dashed, "неподтверждённая — пунктир, свежая или нет")
+                    XCTAssertEqual(ghost.rim, Look.liveRimDayRGB, "пунктир двухцветный: тёмные штрихи…")
+                    XCTAssertEqual(ghost.rimAlt, 0xFFFFFF, "…чередуются с белыми — виден на светлой карте и на асфальте")
                     XCTAssertEqual(ghost.fill, Look.liveFill(daylight: daylight, active: active),
                                    "пунктир не меняет цвет свежести")
                 }
@@ -223,8 +225,10 @@ final class CameraMarkerLookTests: XCTestCase {
         let confirmed = tripod(TripodFreshness.Info(created: created, lastConfirmed: later.addingTimeInterval(-60),
                                                     trust: 1, confirmed: true))
         XCTAssertEqual(look(confirmed, at: later), "radar-camera-tripod-on-d", "«Стоит» от другого — снова цветная")
+        // Сервер после «Уже нет» сам опускает trust на ступень (1 → 0), а флаг
+        // подтверждения оставляет: доверие — по флагу, пунктира нет.
         let doubted = tripod(TripodFreshness.Info(created: created, lastConfirmed: later.addingTimeInterval(-60),
-                                                  trust: 1, doubted: 1, confirmed: true))
+                                                  trust: 0, doubted: 1, confirmed: true))
         XCTAssertEqual(look(doubted, at: later), "radar-camera-tripod-d", "«Уже нет» — графит, без пунктира")
     }
 
@@ -396,13 +400,13 @@ final class CameraMarkerLookTests: XCTestCase {
         for glyph in [CameraGlyph.camera, .post, .other, .tripod, .mobileRadar] {
             for (daylight, name, ground) in grounds {
                 for tier in [Look.Tier.calm, .path] {
-                    // Графитовый призрак днём (до 09.12) на тёмном асфальте машины —
-                    // известный пробел, не этого облика: пунктир там тёмный ради светлой карты.
-                    for (ghost, active) in [(false, false), (false, true), (true, true)] {
+                    for (ghost, active) in [(false, false), (false, true), (true, false), (true, true)] {
                         let suffix = Look.suffix(Look.figure(glyph), tier: tier, daylight: daylight, ghost: ghost,
                                                  active: active)
                         let look = try XCTUnwrap(Look.rasters(glyph).first { $0.suffix == suffix })
-                        let best = max(contrast(look.fill, ground), contrast(look.rim, ground))
+                        // Двухцветный пунктир: виден тот штрих, что контрастнее.
+                        let best = max(contrast(look.fill, ground), contrast(look.rim, ground),
+                                       contrast(look.rimAlt ?? look.rim, ground))
                         XCTAssertGreaterThanOrEqual(best, 3, "\(glyph)\(suffix) на «\(name)»")
                     }
                 }

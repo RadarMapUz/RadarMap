@@ -43,7 +43,7 @@ final class WatchBridgeTests: XCTestCase {
         XCTAssertEqual(live(true).context(sentAt: sentAt)["live"] as? Bool, true)
         XCTAssertNil(live(false).context(sentAt: sentAt)["live"], "погасшая — ключа нет, часы рисуют графит")
         XCTAssertFalse(live(true, title: nil).live, "камеры нет — нет и свежести")
-        XCTAssertNotEqual(live(true), live(false), "погасание уходит на часы")
+        XCTAssertTrue(live(false).isUrgent(comparedTo: live(true)), "погасание уходит на часы сразу")
     }
 
     func testMeaningChangesAreUrgent() {

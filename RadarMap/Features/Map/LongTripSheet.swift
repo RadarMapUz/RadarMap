@@ -148,7 +148,7 @@ struct LongTripSheet: View {
         } label: {
             HStack(spacing: RowMetrics.gap) {
                 CameraIcon(kind: checkpoint.lead.kind, side: RowMetrics.badge,
-                           dashedRim: checkpoint.lead.isUnconfirmedMobile,
+                           dashedRim: checkpoint.lead.isUnconfirmedLiveMark,
                            active: checkpoint.lead.isActiveLiveMark(now: Date()))
                 RowContent(title: place.isEmpty ? kind : place, caption: from + " · " + kind)
             }

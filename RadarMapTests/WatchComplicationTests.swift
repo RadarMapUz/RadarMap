@@ -33,6 +33,20 @@ final class WatchComplicationTests: XCTestCase {
 
     // MARK: - Состояние
 
+    /// Свежая отметка — янтарный диск; погасла — циферблат перерисовывается в графит.
+    func testFadingLiveMarkRedrawsTheFace() {
+        let symbol = CameraType.tripod.symbolName
+        let fresh = WatchComplication.state(isTripActive: true, symbol: symbol, title: nil, distanceMeters: 400,
+                                            cameraID: 900_001, live: true)
+        let faded = WatchComplication.state(isTripActive: true, symbol: symbol, title: nil, distanceMeters: 400,
+                                            cameraID: 900_001)
+        XCTAssertEqual(fresh.camera?.live, true)
+        XCTAssertNil(faded.camera?.live)
+        XCTAssertTrue(WatchComplication.needsRedraw(from: fresh, to: faded))
+        XCTAssertEqual(WidgetPalette.cameraFill(symbol: symbol, active: true), CameraEmblem.liveActiveRGB)
+        XCTAssertEqual(WidgetPalette.cameraFill(symbol: symbol), CameraGlyph.tripod.fillRGB)
+    }
+
     func testDistanceIsAnUpperBound() {
         XCTAssertEqual(WatchComplication.bound(forMeters: 0), 300)
         XCTAssertEqual(WatchComplication.bound(forMeters: 300), 300)

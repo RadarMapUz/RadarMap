@@ -146,11 +146,10 @@ nonisolated enum TripodFreshness {
     }
 
     /// Неподтверждённая — никто независимый не подтверждал: пунктир и «?».
-    /// Это доверие, а не свежесть: от времени не зависит.
-    static func isUnconfirmed(_ info: Info) -> Bool {
-        guard let trust = info.trust else { return !info.confirmed }
-        return trust == 0
-    }
+    /// Это доверие, а не свежесть: от времени не зависит. По флагу сервера, не
+    /// по `trust`: сервер сам опускает trust на ступень после «Уже нет», и
+    /// подтверждённая отметка получила бы пунктир.
+    static func isUnconfirmed(_ info: Info) -> Bool { !info.confirmed }
 
     private static var staleSeconds: TimeInterval { TimeInterval(AppConfig.tripodStaleMinutes) * 60 }
 

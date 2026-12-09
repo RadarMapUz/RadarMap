@@ -451,6 +451,12 @@ final class MobileCameraService {
     /// что-то действительно погасло.
     @ObservationIgnored private var fadeTask: Task<Void, Never>?
 
+    /// Отметка погасла — плашке и часам перерисоваться стоя, без фикса.
+    @ObservationIgnored var onLiveMarksFaded: (() -> Void)? {
+        didSet { Wiring.assertSingleAssignment(previous: oldValue, current: onLiveMarksFaded,
+                                               "MobileCameraService.onLiveMarksFaded") }
+    }
+
     private func scheduleFade(now: Date = Date()) {
         fadeTask?.cancel()
         fadeTask = nil
@@ -460,6 +466,7 @@ final class MobileCameraService {
             try? await Task.sleep(for: .seconds(max(0, next.timeIntervalSince(Date())) + 0.5))
             guard !Task.isCancelled, let self else { return }
             self.store?.liveMarksFaded()
+            self.onLiveMarksFaded?()
             self.scheduleFade()
         }
     }

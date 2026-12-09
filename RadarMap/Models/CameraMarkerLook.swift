@@ -88,8 +88,10 @@ nonisolated enum CameraMarkerLook {
     static func liveRim(daylight: Bool, active: Bool) -> UInt32 {
         active && daylight ? liveRimDayRGB : whiteRGB
     }
-    /// Пунктир неподтверждённой: днём тёмный, ночью белый.
-    static func liveDashRim(daylight: Bool) -> UInt32 { daylight ? liveRimDayRGB : whiteRGB }
+    /// Пунктир неподтверждённой — двухцветный, тёмный с белым, в обе темы:
+    /// одноцветный тёмный терялся на тёмном асфальте поездки днём (телефон и
+    /// машина, стиль A), белый — на светлой карте.
+    static let liveDashRGB: (UInt32, UInt32) = (liveRimDayRGB, whiteRGB)
 
     // MARK: - Растры
 
@@ -106,6 +108,9 @@ nonisolated enum CameraMarkerLook {
         let rim: UInt32
         /// Пунктирный кант — неподтверждённая отметка водителей.
         var dashed = false
+        /// Второй цвет пунктира: штрихи `rim` чередуются со штрихами этого
+        /// цвета, и пунктир виден и на светлой карте, и на тёмном асфальте.
+        var rimAlt: UInt32?
         /// Без глифа — точка-ромб места треноги на обзоре.
         var plain = false
         /// Своя толщина канта (pt); nil — по форме.
@@ -214,8 +219,8 @@ nonisolated enum CameraMarkerLook {
                                shape: .diamond, side: diamondSide,
                                fill: liveFill(daylight: daylight, active: active),
                                ink: liveInk(daylight: daylight, active: active),
-                               rim: ghost ? liveDashRim(daylight: daylight) : liveRim(daylight: daylight, active: active),
-                               dashed: ghost)
+                               rim: ghost ? liveDashRGB.0 : liveRim(daylight: daylight, active: active),
+                               dashed: ghost, rimAlt: ghost ? liveDashRGB.1 : nil)
                     }
                 }
             }

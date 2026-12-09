@@ -342,14 +342,16 @@ nonisolated enum IconPaths {
 
     /// Цветовые роли набора по теме (masters/palette.json).
     static let roles: [String: (day: Colours, night: Colours)] = [
-        "cam_dot": (Colours(fill: 0x6B7480, ink: 0xFFFFFF, bare: 0x4A5260), Colours(fill: 0xAEB6C2, ink: 0x14181D, bare: 0xAEB6C2)),
-        "cam_calm": (Colours(fill: 0x6B7480, ink: 0xFFFFFF, bare: 0x4A5260), Colours(fill: 0xAEB6C2, ink: 0x14181D, bare: 0xAEB6C2)),
-        "cam_calm_kind": (Colours(fill: 0x6B7480, ink: 0xFFFFFF, bare: 0x4A5260), Colours(fill: 0x8A96A3, ink: 0x14181D, bare: 0xAEB6C2)),
-        "cam_path": (Colours(fill: 0x3D4652, ink: 0xFFFFFF, bare: 0x2E3440), Colours(fill: 0xC3CAD4, ink: 0x14181D, bare: 0xD5DAE1)),
+        "cam_dot": (Colours(fill: 0xD93025, ink: 0xFFFFFF, bare: 0xC62B21), Colours(fill: 0xD93025, ink: 0xFFFFFF, bare: 0xFF6B5F)),
+        "cam_calm": (Colours(fill: 0xD93025, ink: 0xFFFFFF, bare: 0xC62B21), Colours(fill: 0xD93025, ink: 0xFFFFFF, bare: 0xFF6B5F)),
+        "cam_calm_kind": (Colours(fill: 0x7A2FB0, ink: 0xFFFFFF, bare: 0x7A2FB0), Colours(fill: 0x7A2FB0, ink: 0xFFFFFF, bare: 0xA06CE0)),
+        "cam_path": (Colours(fill: 0xD93025, ink: 0xFFFFFF, bare: 0xC62B21), Colours(fill: 0xD93025, ink: 0xFFFFFF, bare: 0xFF6B5F)),
+        "cam_accident": (Colours(fill: 0xC62828, ink: 0xFFFFFF, bare: 0xC62828), Colours(fill: 0xC62828, ink: 0xFFFFFF, bare: 0xFF7A70)),
+        "cam_other": (Colours(fill: 0x007C80, ink: 0xFFFFFF, bare: 0x007C80), Colours(fill: 0x007C80, ink: 0xFFFFFF, bare: 0x007C80)),
         "cam_alert": (Colours(fill: 0xD93025, ink: 0xFFFFFF, bare: 0xC62B21), Colours(fill: 0xFF6B5F, ink: 0x14181D, bare: 0xFF6B5F)),
-        "tripod_live": (Colours(fill: 0xFFB020, ink: 0x14181D, bare: 0x8A5A00), Colours(fill: 0xFFB020, ink: 0x14181D, bare: 0xFFB020)),
+        "tripod_live": (Colours(fill: 0x3D4652, ink: 0xFFFFFF, bare: 0x3D4652), Colours(fill: 0xAEB6C2, ink: 0x14181D, bare: 0xAEB6C2)),
         "tripod_hotspot": (Colours(fill: 0x79828D, ink: 0x14181D, bare: 0x556070), Colours(fill: 0x8A96A3, ink: 0x14181D, bare: 0xAEB6C2)),
-        "tripod_ghost": (Colours(fill: 0xFFF6E0, ink: 0x8A5A00, bare: 0x8A5A00), Colours(fill: 0x2A2F37, ink: 0xFFB020, bare: 0xFFB020)),
+        "tripod_ghost": (Colours(fill: 0x3D4652, ink: 0xFFFFFF, bare: 0x3D4652), Colours(fill: 0xAEB6C2, ink: 0x14181D, bare: 0xAEB6C2)),
         "road": (Colours(fill: 0x3B4047, ink: 0xFFFFFF, bare: 0x3B4047), Colours(fill: 0xC3CAD4, ink: 0x14181D, bare: 0xC3CAD4)),
         "road_event": (Colours(fill: 0x9A5800, ink: 0xFFFFFF, bare: 0x8A4F00), Colours(fill: 0xD9822B, ink: 0x14181D, bare: 0xF0A24F)),
         "route": (Colours(fill: 0x0B62D0, ink: 0xFFFFFF, bare: 0x0B5BC2), Colours(fill: 0x5FA2FF, ink: 0x14181D, bare: 0x7AB0FF)),

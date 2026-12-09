@@ -351,7 +351,7 @@ struct ApproachAlertView: View {
     @ViewBuilder
     private func typeIcon(side: CGFloat) -> some View {
         if isDriverMark {
-            CameraIcon(kind: camera.kind, side: side, dashedRim: true)
+            CameraIcon(kind: camera.kind, side: side, dashedRim: true, alert: true)
         } else {
             CameraGlyphView(glyph: camera.kind.glyph, ink: camera.kind.alertGlyphTint, side: side * 0.5)
                 .frame(width: side, height: side)

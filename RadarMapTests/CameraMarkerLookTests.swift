@@ -2,10 +2,10 @@
 //  CameraMarkerLookTests.swift
 //  RadarMapTests
 //
-//  Вариант C «Точка» (владелец, 13.11): все стационарные — один облик
-//  (точка вне пути, булавка на пути, красная булавка в тревоге), тренога и
-//  передвижной радар — другой ФОРМОЙ, красный — только у тревоги, ни одна
-//  камера не пропадает, тревога сверху, пометки не спорят с тревогой.
+//  «Яркие камеры» (владелец, 09.12): камеры из базы — всегда в цвете типа
+//  (диск вне пути, булавка на пути, красная булавка в тревоге), тренога и
+//  передвижной радар — графитовый ромб, в тревоге красный; иерархия —
+//  размером, ни одна камера не пропадает, тревога сверху.
 //
 
 import XCTest
@@ -77,33 +77,83 @@ final class CameraMarkerLookTests: XCTestCase {
     }
 
     /// Тренога — всегда в полный размер: она возникла только что, её надо
-    /// видеть и не на пути. Спокойная камера — точка.
+    /// видеть и не на пути. Камера вне пути — диск с глифом, не точка (09.12:
+    /// камера в центре перекрёстка читалась точкой).
     func testTripodNeverShrinksToADot() throws {
         for tier in [Look.Tier.calm, .path] {
-            let suffix = Look.suffix(.diamond, tier: tier, daylight: true, own: false, ghost: false)
+            let suffix = Look.suffix(.diamond, tier: tier, daylight: true, ghost: false)
             let raster = try XCTUnwrap(Look.rasters(.tripod).first { $0.suffix == suffix })
             XCTAssertEqual(raster.shape, .diamond)
             XCTAssertGreaterThanOrEqual(raster.side, Look.pinSide)
         }
-        let calm = try XCTUnwrap(Look.rasters(.camera).first { $0.suffix == "-calm-d" })
-        XCTAssertEqual(calm.shape, .dot)
+        for glyph in [CameraGlyph.camera, .post, .other] {
+            for daylight in [true, false] {
+                let suffix = Look.suffix(.pin, tier: .calm, daylight: daylight, ghost: false)
+                let calm = try XCTUnwrap(Look.rasters(glyph).first { $0.suffix == suffix })
+                XCTAssertEqual(calm.shape, .disc, "\(glyph)\(suffix)")
+                XCTAssertFalse(calm.plain)
+            }
+        }
     }
 
-    /// Красный — только у тревоги (и ДТП — оно само опасность). Камера на
-    /// пути больше не краснеет: маршрут не превращается в красную цепочку.
-    func testRedOnlyAtAlert() {
-        for glyph in [CameraGlyph.camera, .post, .other, .tripod, .mobileRadar] {
+    /// Владелец, 09.12: «все камеры из базы — яркими». Камера, радар,
+    /// интеллектуальная, пост и «прочее» в каждом облике — в цвете своего
+    /// типа (днём и ночью), без графитовых «спокойных» точек; тревога — красная.
+    func testDatabaseCamerasAreAlwaysInTheirTypeColour() {
+        for glyph in [CameraGlyph.camera, .post, .other] {
             for raster in Look.rasters(glyph) where raster.suffix != "-alert" {
-                XCTAssertNotEqual(raster.fill, Look.alertRGB, "\(glyph)\(raster.suffix) красный не в тревоге")
+                let daylight = raster.suffix.hasSuffix("-d")
+                XCTAssertEqual(raster.fill, Look.pinFill(glyph), "\(glyph)\(raster.suffix)")
+                XCTAssertNotEqual(raster.fill, Look.liveDayRGB, "\(glyph)\(raster.suffix): графит — только у треноги")
+                XCTAssertNotEqual(raster.fill, Look.liveNightRGB, "\(glyph)\(raster.suffix): графит — только у треноги")
             }
-            let alert = Look.rasters(glyph).first { $0.suffix == "-alert" }
-            XCTAssertEqual(alert?.fill, Look.alertRGB, "\(glyph): тревога — красная")
             for daylight in [true, false] {
-                XCTAssertNotEqual(Look.dotColor(glyph: glyph, tier: .path, daylight: daylight), Look.hex(Look.alertRGB))
-                XCTAssertNotEqual(Look.dotColor(glyph: glyph, tier: .calm, daylight: daylight), Look.hex(Look.alertRGB))
+                for tier in [Look.Tier.calm, .path] {
+                    XCTAssertEqual(Look.dotColor(glyph: glyph, tier: tier, daylight: daylight),
+                                   Look.hex(Look.pinFill(glyph)))
+                }
+            }
+        }
+        // Камера — красная всегда; пост и «прочее» — свои яркие цвета, а не графит треноги.
+        XCTAssertEqual(Look.pinFill(.camera), CameraGlyph.camera.fillRGB)
+        for glyph in [CameraGlyph.post, .other] {
+            let r = (Look.pinFill(glyph) >> 16) & 0xFF, g = (Look.pinFill(glyph) >> 8) & 0xFF, b = Look.pinFill(glyph) & 0xFF
+            XCTAssertGreaterThanOrEqual(max(r, g, b) - min(r, g, b), 0x60, "\(glyph): яркий цвет, не графит треноги")
+            XCTAssertGreaterThanOrEqual(contrast(Look.pinFill(glyph), 0xFFFFFF), 4.5, "\(glyph): белый глиф")
+        }
+        for glyph in CameraGlyph.allCases {
+            let alert = Look.rasters(glyph).first { $0.suffix == "-alert" }
+            XCTAssertEqual(alert?.fill, glyph == .accident ? glyph.fillRGB : Look.alertRGB, "\(glyph): тревога — красная")
+            for daylight in [true, false] {
                 XCTAssertEqual(Look.dotColor(glyph: glyph, tier: .alert, daylight: daylight), Look.hex(Look.alertRGB))
             }
         }
+    }
+
+    /// Тренога и передвижной радар — графит (днём тёмный, ночью светлый, с
+    /// белым кантом); в тревоге — красный ромб: опасность впереди не серая.
+    func testLiveMarksAreGraphiteUntilTheAlert() {
+        for glyph in [CameraGlyph.tripod, .mobileRadar] {
+            for daylight in [true, false] {
+                let theme = daylight ? "-d" : "-n"
+                for suffix in [theme, "-ghost" + theme] {
+                    let raster = Look.rasters(glyph).first { $0.suffix == suffix }
+                    XCTAssertEqual(raster?.fill, Look.liveFill(daylight: daylight), "\(glyph)\(suffix)")
+                    XCTAssertEqual(raster?.shape, .diamond)
+                }
+                XCTAssertEqual(Look.rasters(glyph).first { $0.suffix == theme }?.rim, 0xFFFFFF, "кант белый")
+                XCTAssertTrue(Look.rasters(glyph).first { $0.suffix == "-ghost" + theme }?.dashed ?? false,
+                              "неподтверждённая — пунктир")
+                XCTAssertEqual(Look.dotColor(glyph: glyph, tier: .calm, daylight: daylight),
+                               Look.hex(Look.liveFill(daylight: daylight)))
+            }
+            XCTAssertEqual(Look.rasters(glyph).first { $0.suffix == "-alert" }?.fill, Look.alertRGB)
+        }
+        for rgb in [Look.liveDayRGB, Look.liveNightRGB] {
+            let r = (rgb >> 16) & 0xFF, g = (rgb >> 8) & 0xFF, b = rgb & 0xFF
+            XCTAssertLessThanOrEqual(max(r, g, b) - min(r, g, b), 0x20, "графит без оттенка")
+        }
+        XCTAssertGreaterThanOrEqual(contrast(Look.liveDayRGB, Look.liveNightRGB), 3, "день тёмный, ночь светлая")
     }
 
     // MARK: - Имена и растры
@@ -116,12 +166,10 @@ final class CameraMarkerLookTests: XCTestCase {
             XCTAssertEqual(suffixes.count, Look.rasters(glyph).count, "\(glyph): облики не повторяются")
             for tier in [Look.Tier.calm, .path, .alert] {
                 for daylight in [true, false] {
-                    for own in [true, false] {
-                        for ghost in [true, false] {
-                            let name = Look.icon(glyph: glyph, tier: tier, daylight: daylight, own: own, ghost: ghost)
-                            let suffix = String(name.dropFirst(Look.imageBase(glyph).count))
-                            XCTAssertTrue(suffixes.contains(suffix), name)
-                        }
+                    for ghost in [true, false] {
+                        let name = Look.icon(glyph: glyph, tier: tier, daylight: daylight, ghost: ghost)
+                        let suffix = String(name.dropFirst(Look.imageBase(glyph).count))
+                        XCTAssertTrue(suffixes.contains(suffix), name)
                     }
                 }
             }
@@ -130,26 +178,26 @@ final class CameraMarkerLookTests: XCTestCase {
 
     func testDayAndNightDiffer() {
         XCTAssertNotEqual(Look.icon(glyph: .camera, tier: .calm, daylight: true),
-                          Look.icon(glyph: .camera, tier: .calm, daylight: false), "графит дня и ночи разный")
+                          Look.icon(glyph: .camera, tier: .calm, daylight: false), "растры дня и ночи свои")
         XCTAssertNotEqual(Look.icon(glyph: .camera, tier: .path, daylight: true),
                           Look.icon(glyph: .camera, tier: .path, daylight: false))
         XCTAssertEqual(Look.icon(glyph: .camera, tier: .alert, daylight: true), "radar-camera-camera-alert")
     }
 
-    /// Булавка стоит остриём на точке камеры; точка, ромб и треугольник — центром.
+    /// Булавка стоит остриём на точке камеры; диск, ромб и треугольник — центром.
     func testPinStandsOnItsTip() {
         XCTAssertEqual(Look.anchor(.pin, tier: .path), "bottom")
         XCTAssertEqual(Look.anchor(.pin, tier: .alert), "bottom")
-        XCTAssertEqual(Look.anchor(.pin, tier: .calm), "center", "точка — центром")
+        XCTAssertEqual(Look.anchor(.pin, tier: .calm), "center", "диск — центром")
         XCTAssertEqual(Look.anchor(.diamond, tier: .alert), "center")
         XCTAssertEqual(Look.anchor(.triangle, tier: .path), "center")
         XCTAssertGreaterThan(Look.pinHeadLift(side: Look.pinAlertSide), Look.pinAlertSide / 2)
     }
 
-    /// Тревога крупнее «на пути», та — крупнее точки.
+    /// Тревога крупнее «на пути», та — крупнее диска.
     func testSizesRankByTier() {
         XCTAssertGreaterThan(Look.pinAlertSide, Look.pinSide)
-        XCTAssertGreaterThan(Look.pinSide, Look.dotSide)
+        XCTAssertGreaterThan(Look.pinSide, Look.discSide)
         XCTAssertGreaterThan(Look.diamondAlertSide, Look.diamondSide)
         XCTAssertGreaterThan(Look.triangleAlertSide, Look.triangleSide)
     }
@@ -180,19 +228,18 @@ final class CameraMarkerLookTests: XCTestCase {
         XCTAssertEqual(Look.shownSide(.pin, tier: .alert, markers: AppConfig.carPlayMarkerScale), 30.6, accuracy: 0.1)
         XCTAssertEqual(Look.halo(.pin, markers: AppConfig.carPlayDashboardMarkerScale).radius, 18.7, accuracy: 0.1)
         XCTAssertEqual(Look.shownSide(.pin, tier: .calm, markers: AppConfig.carPlayDashboardMarkerScale),
-                       AppConfig.carMarkerDotMinPoints, accuracy: 1e-9, "точка — по нижнему пределу")
+                       AppConfig.carMarkerGlyphMinPoints, accuracy: 1e-9, "диск — по нижнему пределу глифа")
     }
 
-    /// Нижние пределы: глиф читается, точка не исчезает; мельче телефона —
+    /// Нижние пределы: глиф читается на каждом облике; мельче телефона —
     /// да, крупнее — никогда.
     func testFloorsHoldOnEveryScreen() {
         for screen in screens {
             for figure in figures {
                 for tier in [Look.Tier.calm, .path, .alert] {
                     let side = Look.shownSide(figure, tier: tier, markers: screen.markers)
-                    let dot = figure == .pin && tier == .calm
-                    let floor = dot ? AppConfig.carMarkerDotMinPoints : AppConfig.carMarkerGlyphMinPoints
-                    XCTAssertGreaterThanOrEqual(side, floor - 1e-9, "\(screen.name) \(figure) \(tier)")
+                    XCTAssertGreaterThanOrEqual(side, AppConfig.carMarkerGlyphMinPoints - 1e-9,
+                                                "\(screen.name) \(figure) \(tier)")
                     XCTAssertLessThanOrEqual(side, Look.side(figure, tier: tier) + 1e-9, "\(screen.name) \(figure) \(tier)")
                     XCTAssertLessThanOrEqual(Look.iconScale(figure, tier: tier, markers: screen.markers), 1)
                 }
@@ -201,7 +248,7 @@ final class CameraMarkerLookTests: XCTestCase {
     }
 
     /// Ярусы на любом экране: тревога крупнее «на пути», та — не мельче
-    /// спокойной (у булавки — строго крупнее точки).
+    /// спокойной (у булавки — строго крупнее диска).
     func testTiersKeepTheirOrderOnEveryScreen() {
         for screen in screens {
             for figure in figures {
@@ -219,24 +266,24 @@ final class CameraMarkerLookTests: XCTestCase {
     // MARK: - Пометки
 
     func testBadges() {
-        XCTAssertEqual(Look.badge(figure: .diamond, tier: .calm, unconfirmed: true, familiar: false), Look.ghostBadge)
-        XCTAssertEqual(Look.badge(figure: .diamond, tier: .alert, unconfirmed: true, familiar: false), Look.ghostBadge,
+        XCTAssertEqual(Look.badge(unconfirmed: true, familiar: false), Look.ghostBadge,
                        "слух остаётся слухом и в тревоге")
-        XCTAssertEqual(Look.badge(figure: .pin, tier: .path, unconfirmed: false, familiar: true), Look.ownBadge)
-        XCTAssertEqual(Look.badge(figure: .pin, tier: .alert, unconfirmed: false, familiar: true), "",
-                       "идёт предупреждение — «своя» лишняя")
-        XCTAssertEqual(Look.badge(figure: .pin, tier: .calm, unconfirmed: false, familiar: true), "",
-                       "своя точка вне пути — зелёная сама, пометка 16 pt закрыла бы её")
-        XCTAssertEqual(Look.badge(figure: .pin, tier: .calm, unconfirmed: false, familiar: false), "")
+        XCTAssertEqual(Look.badge(unconfirmed: false, familiar: true), Look.ownBadge,
+                       "своя — галочка на любом уровне, и в тревоге (09.12)")
+        XCTAssertEqual(Look.badge(unconfirmed: false, familiar: false), "")
     }
 
-    /// Своя камера вне пути видна без пометки: точка зелёная.
-    func testOwnCalmDotIsGreen() throws {
-        let day = try XCTUnwrap(Look.rasters(.camera).first { $0.suffix == "-own-d" })
-        let night = try XCTUnwrap(Look.rasters(.camera).first { $0.suffix == "-own-n" })
-        XCTAssertEqual(day.fill, Look.ownDayRGB)
-        XCTAssertEqual(night.fill, Look.ownNightRGB)
-        XCTAssertEqual(Look.icon(glyph: .camera, tier: .calm, daylight: true, own: true), "radar-camera-camera-own-d")
+    /// Своя камера — тот же яркий значок, что у всех: её видно галочкой, а не
+    /// другим цветом (до 09.12 своя в 19 м была графитовой, а док — красным).
+    func testOwnCameraIsBrightWithACheckBeside() {
+        XCTAssertEqual(Look.icon(glyph: .camera, tier: .calm, daylight: true), "radar-camera-camera-calm-d")
+        XCTAssertFalse(Look.rasters(.camera).contains { $0.suffix.contains("own") }, "отдельного «своего» облика нет")
+        let tier = Look.tier(id: 5, alert: CarPlayCameraCue.decide(cameraID: 5, approaching: true, familiar: true).mapAlertID,
+                             path: [5])
+        XCTAssertEqual(tier, .alert, "своя в тревоге — значок тревоги, как у всех")
+        XCTAssertEqual(Look.badge(unconfirmed: false, familiar: true), Look.ownBadge)
+        let calm = Look.badgeOffset(.pin, tier: .calm)
+        XCTAssertGreaterThanOrEqual(calm.x, Look.discSide / 2 - 1e-9, "галочка рядом с диском, а не на нём")
     }
 
     /// Пометка у правого верха головы булавки, а не у острия: для каждого
@@ -254,10 +301,11 @@ final class CameraMarkerLookTests: XCTestCase {
 
     // MARK: - Видимость
 
-    /// «Камера не исчезает»: точка вне пути видна на любом полотне карты в
-    /// обе темы — заливка или кант ≥ 3:1 к фону (порог нетекстового
-    /// элемента WCAG). Полотна — из server/omt/make_style.py.
-    func testCalmDotIsVisibleOnEveryGround() throws {
+    /// «Камера не исчезает»: каждый облик камеры и треноги виден на любом
+    /// полотне карты в обе темы — заливка или кант ≥ 3:1 к фону (порог
+    /// нетекстового элемента WCAG). Полотна — из server/omt/make_style.py,
+    /// плюс тёмный асфальт машины днём (стиль A).
+    func testEveryMarkIsVisibleOnEveryGround() throws {
         let grounds: [(daylight: Bool, name: String, rgb: UInt32)] = [
             (true, "земля", 0xF2F3F5), (true, "дорога", 0xFFFFFF), (true, "магистраль", 0xFFE2A8),
             (true, "парк", 0xCDEAC0), (true, "вода", 0xA9D5F7), (true, "дом", 0xE4E6EA),
@@ -267,13 +315,15 @@ final class CameraMarkerLookTests: XCTestCase {
             // «Вождение 3D» (план 29.11): тёплая земля, дома и парк; ночь.
             (true, "3D земля", 0xEFEDE8), (true, "3D дом", 0xE6E0D7), (true, "3D парк", 0xCCE3BC),
             (false, "3D земля", 0x0F1215), (false, "3D дом", 0x1A1D23), (false, "3D асфальт", 0x3F4754),
+            (true, "машина: асфальт днём", 0x3F4859), (true, "машина: асфальт 2", 0x434C5E),
+            (true, "машина: магистраль", 0x504B43),
         ]
-        for glyph in [CameraGlyph.camera, .post, .other] {
+        for glyph in [CameraGlyph.camera, .post, .other, .tripod, .mobileRadar] {
             for (daylight, name, ground) in grounds {
-                for own in [false, true] {
-                    let suffix = Look.suffix(.pin, tier: .calm, daylight: daylight, own: own, ghost: false)
-                    let dot = try XCTUnwrap(Look.rasters(glyph).first { $0.suffix == suffix })
-                    let best = max(contrast(dot.fill, ground), contrast(dot.rim, ground))
+                for tier in [Look.Tier.calm, .path] {
+                    let suffix = Look.suffix(Look.figure(glyph), tier: tier, daylight: daylight, ghost: false)
+                    let look = try XCTUnwrap(Look.rasters(glyph).first { $0.suffix == suffix })
+                    let best = max(contrast(look.fill, ground), contrast(look.rim, ground))
                     XCTAssertGreaterThanOrEqual(best, 3, "\(glyph)\(suffix) на «\(name)»")
                 }
             }
@@ -284,82 +334,103 @@ final class CameraMarkerLookTests: XCTestCase {
     /// тёмный на янтаре.
     func testGlyphIsReadableOnEveryFigure() {
         for glyph in CameraGlyph.allCases {
-            for raster in Look.rasters(glyph) where raster.shape != .dot {
+            for raster in Look.rasters(glyph) {
                 XCTAssertGreaterThanOrEqual(contrast(raster.fill, raster.ink), 4.5, "\(glyph)\(raster.suffix)")
             }
         }
     }
 
-    // MARK: - Спокойная камера в машине вблизи (план 03.12, 5.4)
+    // MARK: - Диск камеры вне пути в машине
 
-    /// С z15 в машине спокойная камера — диск с глифом: имя есть среди
-    /// растров, глиф читается, диск не мельче предела глифа и не крупнее
-    /// булавки «на пути» — ярусы не сливаются.
-    func testCalmCameraInTheCarCarriesItsGlyph() throws {
-        for glyph in [CameraGlyph.camera, .post, .other] {
-            for daylight in [true, false] {
-                for own in [false, true] {
-                    let name = try XCTUnwrap(Look.nearIcon(glyph: glyph, tier: .calm, daylight: daylight, own: own))
-                    let suffix = String(name.dropFirst(Look.imageBase(glyph).count))
-                    let disc = try XCTUnwrap(Look.rasters(glyph).first { $0.suffix == suffix }, name)
-                    XCTAssertEqual(disc.shape, .disc, name)
-                    XCTAssertGreaterThanOrEqual(contrast(disc.fill, disc.ink), 4.5, name)
-                }
-            }
-            XCTAssertNil(Look.nearIcon(glyph: glyph, tier: .path, daylight: true))
-            XCTAssertNil(Look.nearIcon(glyph: glyph, tier: .alert, daylight: false))
-        }
-        XCTAssertNil(Look.nearIcon(glyph: .tripod, tier: .calm, daylight: true), "ромб и так с глифом")
+    /// В машине диск камеры не мельче предела глифа и мельче булавки «на
+    /// пути» — ярусы не сливаются.
+    func testCalmDiscInTheCarKeepsItsGlyph() {
         for markers in [AppConfig.carPlayMarkerScale, AppConfig.carPlayDashboardMarkerScale] {
-            let side = Look.calmGlyphSide * Look.nearIconScale(markers: markers)
+            let side = Look.shownSide(.pin, tier: .calm, markers: markers)
             XCTAssertGreaterThanOrEqual(side, AppConfig.carMarkerGlyphMinPoints - 1e-9)
-            XCTAssertLessThanOrEqual(side, Look.shownSide(.pin, tier: .path, markers: markers) + 1e-9)
+            XCTAssertLessThan(side, Look.shownSide(.pin, tier: .path, markers: markers))
         }
-        XCTAssertGreaterThanOrEqual(AppConfig.carCalmGlyphMinZoom, EngineMapStyle.cameraIconMinZoom)
     }
 
     // MARK: - Место треноги (план 03.12, этап 4)
 
-    /// Серый ромб места отличим от спокойной камеры ФОРМОЙ (ромб против точки)
-    /// и заливкой (пустой против графитовой), от живой треноги — цветом:
-    /// серый без оттенка против янтаря, и светлотой — при дейтеранопии.
+    /// Место треноги отличимо от камеры ФОРМОЙ (ромб против диска), от живой
+    /// треноги и её призрака — заливкой: место — только тонкий контур (внутри
+    /// видно полотно), живая и призрак залиты графитом; призрак полупрозрачен
+    /// не меньше чем на ghostOpacity, и его заливка поверх полотна отличается
+    /// от пустого места на любом полотне (ревью 09.12: ночью призрак α 0,55
+    /// почти сливался с местом).
     func testPlaceDiamondDiffersFromCalmCameraAndLiveTripod() throws {
+        XCTAssertGreaterThanOrEqual(Look.ghostOpacity, 0.8)
+        XCTAssertEqual(CameraMarkerZoom.ghostOpacity, Look.ghostOpacity)
         for daylight in [true, false] {
             let theme = daylight ? "-d" : "-n"
             let place = try XCTUnwrap(Look.placeRasters.first { $0.suffix == theme })
             let dot = try XCTUnwrap(Look.placeRasters.first { $0.suffix == "-dot" + theme })
             let calm = try XCTUnwrap(Look.rasters(.camera).first { $0.suffix == "-calm" + theme })
             let live = try XCTUnwrap(Look.rasters(.tripod).first { $0.suffix == theme })
+            let ghost = try XCTUnwrap(Look.rasters(.tripod).first { $0.suffix == "-ghost" + theme })
             XCTAssertEqual(place.shape, .diamond)
             XCTAssertEqual(dot.shape, .diamond, "и на обзоре ромб, не точка")
             XCTAssertNotEqual(place.shape, calm.shape)
-            XCTAssertGreaterThanOrEqual(contrast(place.fill, calm.fill), 3, "пустой против графита \(theme)")
-            for rgb in [place.fill, place.rim, place.ink] {
+            XCTAssertTrue(place.hollow && dot.hollow, "место — только контур")
+            XCTAssertFalse(live.hollow || ghost.hollow, "живая и призрак — залиты")
+            XCTAssertLessThan(try XCTUnwrap(place.rimPoints), Double(CameraMarkerArt.rimWidth(live)), "контур тоньше канта")
+            for rgb in [place.rim, place.ink] {
                 XCTAssertLessThanOrEqual(chroma(rgb), 0x18, "серый без оттенка \(theme)")
             }
-            XCTAssertGreaterThan(chroma(live.fill), 0x80, "живая — янтарь")
-            XCTAssertGreaterThanOrEqual(contrast(place.fill, live.fill), 1.5, "светлота при дейтеранопии \(theme)")
+            for ground in grounds where ground.daylight == daylight {
+                let filled = mix(ghost.fill, over: ground.rgb, alpha: Look.ghostOpacity)
+                XCTAssertGreaterThanOrEqual(contrast(filled, ground.rgb), 2,
+                                            "призрак ≈ пустое место на «\(ground.name)» \(theme)")
+            }
             XCTAssertNotEqual(Look.placeIcon(daylight: daylight), Look.icon(glyph: .tripod, tier: .calm, daylight: daylight))
         }
     }
 
-    /// Кант ромба места ≥ 3:1 к любому полотну своей темы, глиф на заливке ≥ 4,5:1.
+    private let grounds: [(daylight: Bool, name: String, rgb: UInt32)] = [
+        (true, "земля", 0xF2F3F5), (true, "дорога", 0xFFFFFF), (true, "магистраль", 0xFFE2A8),
+        (true, "парк", 0xCDEAC0), (true, "вода", 0xA9D5F7), (true, "дом", 0xE4E6EA),
+        (true, "3D земля", 0xEFEDE8), (true, "3D дом", 0xE6E0D7), (true, "3D парк", 0xCCE3BC),
+        (false, "земля", 0x16181C), (false, "дорога", 0x40454F), (false, "магистраль", 0x626874),
+        (false, "парк", 0x16271E), (false, "вода", 0x172A40), (false, "дом", 0x24272E),
+        (false, "машина", 0x0F1215), (false, "3D дом", 0x1A1D23), (false, "3D асфальт", 0x3F4754),
+    ]
+
+    private func mix(_ top: UInt32, over bottom: UInt32, alpha: Double) -> UInt32 {
+        [16, 8, 0].reduce(UInt32(0)) { out, shift in
+            let a = Double((top >> UInt32(shift)) & 0xFF), b = Double((bottom >> UInt32(shift)) & 0xFF)
+            return out | UInt32((a * alpha + b * (1 - alpha)).rounded()) << UInt32(shift)
+        }
+    }
+
+    /// Тревога отличается от камеры на пути не только размером (обе красные):
+    /// ещё толстым белым кольцом и заметным ореолом — минимум два признака.
+    func testAlertDiffersFromPathByMoreThanSize() throws {
+        for glyph in CameraGlyph.allCases {
+            let figure = Look.figure(glyph)
+            let pathSuffix = Look.suffix(figure, tier: .path, daylight: true, ghost: false)
+            let path = try XCTUnwrap(Look.rasters(glyph).first { $0.suffix == pathSuffix })
+            let alert = try XCTUnwrap(Look.rasters(glyph).first { $0.suffix == "-alert" })
+            var signs = 0
+            if alert.side > path.side { signs += 1 }
+            if CameraMarkerArt.rimWidth(alert) >= CameraMarkerArt.rimWidth(path) * 1.5 { signs += 1 }
+            if Look.haloOpacity >= 0.25 { signs += 1 }
+            XCTAssertGreaterThanOrEqual(signs, 3, "\(glyph): размер, кольцо и ореол")
+            XCTAssertEqual(alert.rim, 0xFFFFFF, "\(glyph): кольцо белое")
+        }
+    }
+
+    /// Контур и глиф места ≥ 3:1 к любому полотну своей темы.
     func testPlaceDiamondIsVisibleOnEveryGround() throws {
-        let grounds: [(daylight: Bool, name: String, rgb: UInt32)] = [
-            (true, "земля", 0xF2F3F5), (true, "дорога", 0xFFFFFF), (true, "магистраль", 0xFFE2A8),
-            (true, "парк", 0xCDEAC0), (true, "вода", 0xA9D5F7), (true, "дом", 0xE4E6EA),
-            (true, "3D земля", 0xEFEDE8), (true, "3D дом", 0xE6E0D7), (true, "3D парк", 0xCCE3BC),
-            (false, "земля", 0x16181C), (false, "дорога", 0x40454F), (false, "магистраль", 0x626874),
-            (false, "парк", 0x16271E), (false, "вода", 0x172A40), (false, "дом", 0x24272E),
-            (false, "машина", 0x0F1215), (false, "3D дом", 0x1A1D23), (false, "3D асфальт", 0x3F4754),
-        ]
+        // Место — контур без заливки: и кант, и глиф лежат прямо на полотне.
         for raster in Look.placeRasters {
             let daylight = raster.suffix.hasSuffix("-d")
             for (day, name, ground) in grounds where day == daylight {
                 XCTAssertGreaterThanOrEqual(contrast(raster.rim, ground), 3, "\(raster.suffix) на «\(name)»")
-            }
-            if !raster.plain {
-                XCTAssertGreaterThanOrEqual(contrast(raster.fill, raster.ink), 4.5, raster.suffix)
+                if !raster.plain {
+                    XCTAssertGreaterThanOrEqual(contrast(raster.ink, ground), 3, "глиф \(raster.suffix) на «\(name)»")
+                }
             }
         }
     }

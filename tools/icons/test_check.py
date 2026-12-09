@@ -62,6 +62,8 @@ class CheckTest(unittest.TestCase):
         plate(self.path("red.png"), (217, 48, 37, 255), (255, 255, 255, 255))
         self.assertTrue(any("красный" in e for e in self.errors(entry("red.png"))))
         self.assertFalse(any("красный" in e for e in self.errors(entry("red.png", alert=True))))
+        self.assertFalse(any("красный" in e for e in self.errors(entry("red.png", red=True))),
+                         "камера из базы — красный цвет типа (09.12)")
 
     def test_stop_sign_brick_red_counts_as_red(self):
         plate(self.path("stop.png"), (163, 59, 56, 255), (255, 255, 255, 255))

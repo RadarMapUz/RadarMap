@@ -136,19 +136,51 @@ struct EngineRouteStyleTests {
         #expect(text.contains("\"route-traffic\""))
     }
 
-    @Test("Спокойная камера на виде района — без кольца и тише, но видна; на пути — как была")
-    func calmDotIsQuietButVisible() throws {
+    @Test("Камера из базы на виде района — яркая: непрозрачная, с кантом, на пути крупнее")
+    func overviewDotIsBright() throws {
         let dot = try #require(layer("camera-dot", layers(daylight: false)))
         let paint = try #require(dot["paint"] as? [String: Any])
-        // ["case", unconfirmed, 0.55, calm, 0.6, 1]
-        let opacity = try #require(paint["circle-opacity"] as? [Any])
-        let calmOpacity = try #require(opacity[4] as? Double)
-        #expect(calmOpacity > 0.3 && calmOpacity < 0.8, "спокойная — тише, но не пропадает")
-        #expect(opacity.last as? Int == 1 || opacity.last as? Double == 1, "камера на пути — непрозрачна")
-        let stroke = try #require(paint["circle-stroke-width"] as? [Any])
-        #expect(stroke[2] as? Int == 3 || stroke[2] as? Double == 3, "тревога — прежнее кольцо")
-        #expect((stroke[4] as? Double ?? (stroke[4] as? Int).map(Double.init)) == 0, "спокойная — без кольца")
-        #expect((stroke.last as? Double) == 1.8, "на пути — прежнее кольцо")
+        func json(_ value: Any) -> String {
+            let data = try? JSONSerialization.data(withJSONObject: ["v": value], options: [.sortedKeys])
+            return data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+        }
+        #expect(json(paint["circle-opacity"] as Any) == json(CameraMarkerZoom.dotOpacity()))
+        #expect(json(paint["circle-stroke-width"] as Any) == json(CameraMarkerZoom.dotStroke()))
+        #expect(paint["circle-stroke-color"] as? String == "#FFFFFF")
+        for atSeam in [false, true] {
+            let calm = CameraMarkerZoom.dot(calm: true, alert: false, atSeam: atSeam)
+            let path = CameraMarkerZoom.dot(calm: false, alert: false, atSeam: atSeam)
+            let alert = CameraMarkerZoom.dot(calm: false, alert: true, atSeam: atSeam)
+            #expect(calm.opacity == 1 && path.opacity == 1 && alert.opacity == 1, "не полупрозрачная")
+            #expect(calm.stroke > 0, "кант держит цветную точку на тёмном асфальте")
+            #expect(path.radius + path.stroke > calm.radius + calm.stroke, "на пути крупнее")
+            #expect(alert.stroke == 3, "тревога — прежнее кольцо")
+        }
+    }
+
+    @Test("Под значками — только галочка своей камеры вне пути; «?» и прочие пометки — поверх")
+    func calmBadgesLieUnderTheIcons() throws {
+        let all = layers(daylight: true)
+        let ids = all.compactMap { $0["id"] as? String }
+        let calm = try #require(ids.firstIndex(of: CameraMarkerLook.badgeLayer(tier: .calm)))
+        let icons = try #require(ids.firstIndex(of: "camera-icons"))
+        let top = try #require(ids.firstIndex(of: CameraMarkerLook.badgeLayer(tier: .path)))
+        #expect(calm < icons && icons < top)
+        #expect(Set(CameraMarkerLook.badgeLayers) == [ids[calm], ids[top]])
+        let lower = "\(all[calm]["filter"] ?? "")", upper = "\(all[top]["filter"] ?? "")"
+        #expect(lower.contains("calm") && lower.contains(CameraMarkerLook.ownBadge), "нижний — галочка вне пути: \(lower)")
+        #expect(!lower.contains(CameraMarkerLook.ghostBadge), "«?» не уходит под ромб: \(lower)")
+        #expect(upper.contains(CameraMarkerLook.ownBadge) && upper.contains("!"), "верхний — всё, кроме нижнего: \(upper)")
+    }
+
+    @Test("Ореол тревоги и плотность призрака — из CameraMarkerLook")
+    func haloAndGhostOpacityComeFromTheLook() throws {
+        let all = layers(daylight: true)
+        let halo = try #require(layer("camera-halo-pin", all)?["paint"] as? [String: Any])
+        #expect(halo["circle-opacity"] as? Double == CameraMarkerLook.haloOpacity)
+        let icons = try #require(layer("camera-icons", all)?["paint"] as? [String: Any])
+        let opacity = try #require(icons["icon-opacity"] as? [Any])
+        #expect(opacity[2] as? Double == CameraMarkerLook.ghostOpacity)
     }
 
     // MARK: - Спокойные пробки в 3D (70: зелёные и оранжевые ленты со стрелками поверх разметки)

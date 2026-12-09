@@ -96,7 +96,7 @@ final class CameraGlyphTests: XCTestCase {
         for kind in kinds {
             XCTAssertEqual(kind.markerRGB, kind.glyph.fillRGB)
             XCTAssertEqual(EngineMapStyle.typeHex(kind), String(format: "#%06X", kind.glyph.fillRGB))
-            let calm = CameraEmblem.fill(kind.glyph, alert: false, dark: false)
+            let calm = CameraEmblem.fill(kind.glyph, alert: false)
             XCTAssertEqual(WidgetPalette.cameraFill(symbol: kind.symbolName), calm)
             XCTAssertEqual(WidgetPalette.cameraGlyph(symbol: kind.symbolName), CameraEmblem.ink(kind.glyph, alert: false))
             XCTAssertEqual(hex(kind.tint), calm, "\(kind.symbolName): Theme разошёлся с CameraEmblem")

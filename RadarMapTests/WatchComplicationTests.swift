@@ -354,12 +354,13 @@ final class WatchComplicationTests: XCTestCase {
         }
     }
 
-    /// Красный на циферблате — не у спокойной камеры (с 93 красный значит
-    /// тревогу): «нет поездки» синий, «камер рядом нет» зелёный, камера —
-    /// графит, неизвестная точка — свой графит, не красный и не синий.
+    /// Камера на циферблате — в цвете своего типа (09.12, «Да, везде»):
+    /// камера красная, тренога графит; «нет поездки» синий, «камер рядом
+    /// нет» зелёный, неизвестная точка — бирюзовая, не красная и не синяя.
     func testOnlyACameraIsRed() {
-        XCTAssertNotEqual(WidgetPalette.cameraFill(symbol: CameraType.stationaryCamera.symbolName),
-                          CameraEmblem.alertRGB)
+        XCTAssertEqual(WidgetPalette.cameraFill(symbol: CameraType.stationaryCamera.symbolName),
+                       CameraGlyph.camera.fillRGB)
+        XCTAssertEqual(WidgetPalette.cameraFill(symbol: CameraType.tripod.symbolName), CameraGlyph.tripod.fillRGB)
         let red = WidgetPalette.cameraFill(symbol: CameraType.stationaryCamera.symbolName)
         XCTAssertNotEqual(WidgetPalette.accentFill.dark, red)
         XCTAssertNotEqual(WidgetPalette.successFill.dark, red)

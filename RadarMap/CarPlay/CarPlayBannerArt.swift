@@ -75,7 +75,7 @@ enum CarPlayBannerArt {
         // Значок «Монета» (29.C) — тот же, что на карте и телефоне.
         guard let cg = UIGraphicsGetCurrentContext() else { return }
         CameraCoin.draw(type.glyph, in: cg, disc: circle,
-                        fill: Theme.rgb(CameraEmblem.fill(type.glyph, alert: true, dark: false)).cgColor,
+                        fill: Theme.rgb(CameraEmblem.fill(type.glyph, alert: true)).cgColor,
                         ink: Theme.rgb(CameraEmblem.ink(type.glyph, alert: true)).cgColor,
                         rim: UIColor.white.cgColor, shadow: false)
     }
@@ -110,7 +110,7 @@ enum CarPlayBannerArt {
             // Пустой полосы не бывает: баннер есть — камера уже в радиусе.
             let filled = CGRect(x: track.minX, y: track.minY,
                                 width: max(barHeight, track.width * share), height: barHeight)
-            Theme.rgb(CameraEmblem.fill(type.glyph, alert: true, dark: false)).setFill()
+            Theme.rgb(CameraEmblem.fill(type.glyph, alert: true)).setFill()
             UIBezierPath(roundedRect: filled, cornerRadius: barHeight / 2).fill()
         }
     }

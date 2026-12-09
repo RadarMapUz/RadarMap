@@ -22,15 +22,14 @@ final class CarPlayCameraCueTests: XCTestCase {
         XCTAssertTrue(cue.distanceLabel)
     }
 
-    /// Своя камера: голоса о ней нет — и баннера нет; на карте она не
-    /// тревожная (иначе пропала бы галочка), и цифры у неё нет.
-    func testFamiliarCameraIsOnlyAnIconWithACheck() {
-        XCTAssertEqual(CarPlayCameraCue.decide(cameraID: 42, approaching: true, familiar: true), .none)
-        let look = CameraMarkerLook.tier(id: 42, alert: CarPlayCameraCue.decide(cameraID: 42, approaching: true,
-                                                                                familiar: true).mapAlertID,
-                                         path: [42])
-        XCTAssertEqual(CameraMarkerLook.badge(tier: look, unconfirmed: false, familiar: true),
-                       CameraMarkerLook.ownBadge)
+    /// Своя камера: голоса о ней нет — и баннера и цифры нет; на карте —
+    /// значок тревоги, как у всех, и галочка рядом (09.12: в 19 м она была
+    /// графитовой, а в доке — красной).
+    func testFamiliarCameraIsAnAlertIconWithACheck() {
+        let cue = CarPlayCameraCue.decide(cameraID: 42, approaching: true, familiar: true)
+        XCTAssertEqual(cue, CarPlayCameraCue.Cue(banner: false, mapAlertID: 42, distanceLabel: false))
+        XCTAssertEqual(CameraMarkerLook.tier(id: 42, alert: cue.mapAlertID, path: [42]), .alert)
+        XCTAssertEqual(CameraMarkerLook.badge(unconfirmed: false, familiar: true), CameraMarkerLook.ownBadge)
     }
 
     func testNoAlertNoCue() {

@@ -7,7 +7,8 @@
   * глиф к плашке ≥ 4,5:1 (у стиля без плашки «плашка» — ореол цвета земли);
   * плашка к карте ≥ 3:1 на тех цветах, где семейство живёт (masters/palette.json → gate):
     засчитывается лучшее из заливки и канта — кант для того и нужен;
-  * ни один значок не красный (тон 0–15° или 345–360°, насыщенность ≥ 0,45), кроме тревоги;
+  * ни один значок не красный (тон 0–15° или 345–360°, насыщенность ≥ 0,45), кроме тревоги и
+    значков, чей цвет типа красный (флаг red: камера и ДТП — правило карты 09.12);
   * симметрия альфы по вертикальной оси, где мастер помечен sym;
   * в машине значок с глифом не меньше 20 pt.
 Выход 1 при любом нарушении.
@@ -126,8 +127,8 @@ def check_entry(entry, root, scale):
             if best < PLATE_MIN:
                 notes.append(f"{name} {best:.1f}")
     reds = sum(1 for p in found["solid"] if is_red(p))
-    if not entry["alert"] and reds > RED_SHARE * max(len(found["solid"]), 1):
-        errors.append(f"красный не у тревоги ({100 * reds / len(found['solid']):.0f}% пикселей)")
+    if not (entry["alert"] or entry.get("red")) and reds > RED_SHARE * max(len(found["solid"]), 1):
+        errors.append(f"красный не у тревоги и не у камеры ({100 * reds / len(found['solid']):.0f}% пикселей)")
     if entry["sym"]:
         alpha = found["alpha"]
         mirror = alpha.transpose(Image.FLIP_LEFT_RIGHT)

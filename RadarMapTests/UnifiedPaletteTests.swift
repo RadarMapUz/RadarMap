@@ -84,7 +84,6 @@ final class UnifiedPaletteTests: XCTestCase {
         XCTAssertEqual(MapIconColors.warning, hex(Theme.warning, .light))
         XCTAssertEqual(MapIconColors.success, hex(Theme.successFill, .light))
         XCTAssertEqual(MapIconColors.ink, hex(Theme.textPrimary, .light))
-        XCTAssertEqual(MapIconColors.ghost, hex(Theme.Types.post, .light))
     }
 
     // MARK: - Один источник
@@ -97,7 +96,7 @@ final class UnifiedPaletteTests: XCTestCase {
         XCTAssertEqual(Drive3D.day.fill, hex(Theme.route, .light), "лента 3D днём — маршрут")
         XCTAssertEqual(Drive3D.night.fill, hex(Theme.accentFill, .dark), "лента 3D ночью — accentFill")
         XCTAssertEqual(CameraZone.Colors.day.hex, hex(Theme.Types.camera, .light), "зона камеры — красный камеры")
-        XCTAssertEqual(CameraMarkerLook.calmNightInkRGB, hex(Theme.alertSurface, .dark))
+        XCTAssertEqual(CameraMarkerLook.nightInkRGB, hex(Theme.alertSurface, .dark))
     }
 
     // MARK: - Гармония

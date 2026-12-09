@@ -102,7 +102,7 @@ final class PaletteTests: XCTestCase {
     }
 
     /// Заливки значков (29.C2): камера — одна на все типы камер; пост и ДТП;
-    /// с 90 (вариант C) — янтарь треноги и передвижного радара на карте.
+    /// графит треноги и передвижного радара (09.12).
     private var types: [(String, Color)] {
         [("camera", Theme.Types.camera), ("post", Theme.Types.post), ("accident", Theme.Types.accident),
          ("live", Theme.Types.live)]
@@ -844,15 +844,19 @@ extension PaletteTests {
         }
     }
 
-    /// Тёмный глиф на янтаре читается (≥ 4,5:1); янтарь — не жёлтый главной
-    /// кнопки: жёлтый в интерфейсе один — одно действие на экране.
-    func testLiveMarkIsReadableAndNotTheActionYellow() {
+    /// Отметка водителей — графит (09.12, «серые — треноги»): белый глиф
+    /// читается (≥ 4,5:1), цвет без оттенка и далеко от красного камеры.
+    func testLiveMarkIsGraphiteAndReadable() {
         let ink = Color(uiColor: Theme.rgb(MapIconColors.liveInk))
         inBothThemes { theme in
-            XCTAssertGreaterThanOrEqual(contrast(ink, Theme.Types.live), 4.5, "глиф на янтаре \(theme)")
-            XCTAssertGreaterThanOrEqual(deltaE(Theme.Types.live, Theme.action), 15, "янтарь ≈ кнопка \(theme)")
-            XCTAssertGreaterThanOrEqual(deltaE(Theme.Types.live, Theme.Types.camera), 25, "янтарь ≈ камера \(theme)")
+            XCTAssertGreaterThanOrEqual(contrast(ink, Theme.Types.live), 4.5, "глиф на графите \(theme)")
+            XCTAssertGreaterThanOrEqual(deltaE(Theme.Types.live, Theme.Types.camera), 25, "графит ≈ камера \(theme)")
+            XCTAssertGreaterThanOrEqual(deltaE(Theme.Types.live, Theme.Types.post), 25, "графит ≈ пост \(theme)")
+            XCTAssertGreaterThanOrEqual(deltaE(Theme.Types.live, Theme.Types.other), 25, "графит ≈ «прочее» \(theme)")
         }
+        let rgb = MapIconColors.live
+        let r = (rgb >> 16) & 0xFF, g = (rgb >> 8) & 0xFF, b = rgb & 0xFF
+        XCTAssertLessThanOrEqual(max(r, g, b) - min(r, g, b), 0x20, "графит без оттенка")
         XCTAssertEqual(MapIconColors.live, CameraGlyph.tripod.fillRGB)
         XCTAssertEqual(MapIconColors.live, CameraGlyph.mobileRadar.fillRGB)
     }
@@ -863,16 +867,63 @@ extension PaletteTests {
          ("машина: асфальт", 0x3D424C), ("машина: магистраль", 0x504B43), ("3D асфальт", 0x3F4754)]
     }
 
-    /// План 03.12, 5.4: камера на пути ночью — светлая булавка (≥ 3:1 к любому
-    /// ночному полотну), тёмный глиф на ней ≥ 4,5:1; кант белый.
+    /// Камера на пути ночью — красная булавка с белым кантом: кант ≥ 3:1 к
+    /// любому ночному полотну, белый глиф на красном ≥ 4,5:1.
     func testPathPinStandsOutAtNight() throws {
         let pin = try XCTUnwrap(CameraMarkerLook.rasters(.camera).first { $0.suffix == "-n" })
+        XCTAssertEqual(pin.fill, CameraGlyph.camera.fillRGB, "камера из базы — в цвете типа и ночью")
+        XCTAssertEqual(pin.rim, 0xFFFFFF)
         for (name, ground) in nightGrounds {
-            XCTAssertGreaterThanOrEqual(contrast(rgb(pin.fill), rgb(ground)), 3, "булавка на «\(name)»")
+            XCTAssertGreaterThanOrEqual(max(contrast(rgb(pin.fill), rgb(ground)), contrast(rgb(pin.rim), rgb(ground))),
+                                        3, "булавка на «\(name)»")
         }
         XCTAssertGreaterThanOrEqual(contrast(rgb(pin.ink), rgb(pin.fill)), 4.5, "глиф на булавке")
-        XCTAssertEqual(pin.rim, 0xFFFFFF)
-        XCTAssertNotEqual(pin.fill, 0x2B323B, "тёмная булавка на тёмной карте пропадала")
+    }
+
+    /// «Яркие камеры» (09.12): «серые — треноги, остальные — яркими». Заливки
+    /// значков на карте — камера, пост, «прочее», графит треноги днём и ночью —
+    /// различимы между собой (в том числе при дейтеранопии), и ни одна не
+    /// читается синим интерфейса и маршрута, цветом пробок или зелёным «своей».
+    func testMapMarkerFillsAreDistinctAndNotTheRouteBlue() {
+        typealias Look = CameraMarkerLook
+        let base: [(String, UInt32)] = [("камера", Look.pinFill(.camera)), ("пост", Look.pinFill(.post)),
+                                        ("прочее", Look.pinFill(.other))]
+        for (i, a) in base.enumerated() {
+            for b in base.dropFirst(i + 1) {
+                XCTAssertGreaterThanOrEqual(deltaE(rgb(a.1), rgb(b.1)), 25, "\(a.0) ≈ \(b.0)")
+                XCTAssertGreaterThanOrEqual(deltaEDeutan(rgb(a.1), rgb(b.1)), 25, "\(a.0) ≈ \(b.0) при дейтеранопии")
+            }
+            XCTAssertGreaterThanOrEqual(contrast(rgb(0xFFFFFF), rgb(a.1)), 4.5, "белый глиф на «\(a.0)»")
+        }
+        // Чужие цвета: синий интерфейса и маршрута, пробки, зелёный «нормы» и своей галочки, ДТП.
+        let foreign: [(String, UInt32)] = [
+            ("маршрут днём", 0x0B62D0), ("маршрут ночью", 0x709DFF), ("accentFill ночью", WidgetPalette.accentFill.dark),
+            ("пробка медленно", 0xFCBE62), ("медленно ночью", 0xBB731E), ("стоим", 0xD86691), ("стоим ночью", 0x993357),
+            ("норма", WidgetPalette.success.light), ("норма ночью", WidgetPalette.success.dark),
+            ("галочка", WidgetPalette.successFill.light), ("ДТП", CameraGlyph.accident.fillRGB),
+        ]
+        for (name, fill) in base where name != "камера" {
+            for (other, colour) in foreign {
+                XCTAssertGreaterThanOrEqual(deltaE(rgb(fill), rgb(colour)), 25, "\(name) ≈ \(other)")
+            }
+            XCTAssertGreaterThanOrEqual(deltaEDeutan(rgb(fill), rgb(CameraGlyph.camera.fillRGB)), 25,
+                                        "\(name) ≈ камера при дейтеранопии")
+        }
+        for daylight in [true, false] {
+            let theme = daylight ? "день" : "ночь"
+            let live = Look.liveFill(daylight: daylight)
+            for (name, fill) in base {
+                XCTAssertGreaterThanOrEqual(deltaE(rgb(fill), rgb(live)), 25, "\(name) ≈ тренога \(theme)")
+            }
+            XCTAssertGreaterThanOrEqual(deltaEDeutan(rgb(Look.pinFill(.camera)), rgb(live)), 25,
+                                        "камера ≈ тренога при дейтеранопии \(theme)")
+            for fill in base.map(\.1) + [live, Look.alertRGB] {
+                for route in [0x0B62D0, 0x709DFF] as [UInt32] {
+                    XCTAssertGreaterThanOrEqual(deltaE(rgb(fill), rgb(route)), 25,
+                                                "\(Look.hex(fill)) ≈ синий \(Look.hex(route))")
+                }
+            }
+        }
     }
 
     /// Светофор (владелец, 09.12): тёмная капсула с красным и зелёным огнём.

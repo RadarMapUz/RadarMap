@@ -26,13 +26,14 @@ ROUTE = {"light": {"body": "#0b62d0", "casing": "#0a3f8f",
 # пробка, стоят.
 TRAFFIC = {"light": {"free": "#7bac89", "slow": "#bb731e", "jam": "#993357", "stand": "#562353"},
            "dark": {"free": "#8ed3a0", "slow": "#fcbe62", "jam": "#d86691", "stand": "#b06aad"}}
-# Заливки значков на карте (Theme.Types): с 29.C2 у всех камер один красный,
-# свои — у поста ДПС и ДТП.
-CAMERA_TYPES = {"camera": "#d93025", "post": "#46525e", "accident": "#c62828"}
+# Заливки значков на карте (Theme.Types): у всех камер один красный, свои —
+# у поста ДПС (фиолетовый), «прочего» (бирюзовый) и ДТП (09.12: «серые —
+# треноги, остальные — яркими»).
+CAMERA_TYPES = {"camera": "#d93025", "post": "#7a2fb0", "accident": "#c62828", "other": "#007c80"}
 CAMERA_RING = "#ffffff"
-# Спокойная камера (вариант B «Спокойная карта»): заливка и кольцо по теме.
-CALM = {"light": {"fill": "#3d4652", "ring": "#ffffff"},
-        "dark": {"fill": "#aeb6c2", "ring": "#14181d"}}
+# Камера вне пути («Яркие камеры», 09.12): цвет камеры и белый кант в обеих темах.
+CALM = {"light": {"fill": "#d93025", "ring": "#ffffff"},
+        "dark": {"fill": "#d93025", "ring": "#ffffff"}}
 
 # Пороги — правила 27.C (см. docs/plan_2026-10-22.md) и PaletteTests.
 TEXT_MIN = 4.5          # подписи улиц и мест — текст (WCAG AA)
@@ -146,6 +147,17 @@ def _camera_visible(fill, surface):
         (by_light or delta_e(fill, surface, True) >= CAMERA_DEUTAN_MIN)
 
 
+def _calm_hidden(calm, surfaces):
+    """Сколько поверхностей, где камеру вне пути не видно: ни кант, ни заливка
+    не дают 3:1 по яркости, и заливка не отличается цветом (с 09.12 она яркая
+    — красный на сером асфальте 3D виден цветом, а не яркостью)."""
+    def visible(s):
+        if max(contrast(calm["fill"], s), contrast(calm["ring"], s)) >= GRAPHIC_MIN:
+            return True
+        return delta_e(calm["fill"], s) >= CAMERA_DE_MIN and delta_e(calm["fill"], s, True) >= CAMERA_DEUTAN_MIN
+    return float(sum(not visible(s) for s in surfaces))
+
+
 def measure(theme, p=None):
     """Числа палитры: {имя: значение} и список нарушенных правил."""
     p = p or make_style.PALETTES[theme]
@@ -207,6 +219,7 @@ def measure(theme, p=None):
                                                             for c in CAMERA_TYPES.values() for s in surfaces)),
         "спокойная камера / поверхности (мин)": min(max(contrast(calm["fill"], s), contrast(calm["ring"], s))
                                                    for s in surfaces),
+        "спокойная камера не видна (поверхностей)": _calm_hidden(calm, surfaces),
         "ΔE пробки / асфальт (мин)": min(delta_e(c, a) for c in traffic.values() for a in asphalt),
         "ΔE «медленно» / жёлтая кромка": min(delta_e(traffic["slow"], k) for k in kerbs),
         "контраст дорога / фон": contrast(p["road"], p["bg"]),
@@ -261,7 +274,7 @@ def measure(theme, p=None):
     need(min(m["ΔE другой вариант / выбранный"], m["ΔE другой вариант / выбранный, дейтеранопия"])
          >= ALT_ROUTE_DE_MIN, "другой вариант похож на выбранный")
     need(m["камера не видна (пар тип × поверхность)"] == 0, "маркер камеры сливается с поверхностью")
-    need(m["спокойная камера / поверхности (мин)"] >= GRAPHIC_MIN, "спокойная камера < 3:1")
+    need(m["спокойная камера не видна (поверхностей)"] == 0, "спокойная камера < 3:1")
     need(m["ΔE пробки / асфальт (мин)"] >= TRAFFIC_DE_MIN, "пробка сливается с асфальтом")
     need(m["ΔE «медленно» / жёлтая кромка"] >= SLOW_KERB_DE_MIN, "«медленно» похоже на кромку")
     need(all(luminance(p["paint"]) > luminance(p[k]) for k in MARKED_KEYS + ("zebra_base",)),
@@ -335,6 +348,7 @@ def measure_drive(theme, p=None):
                                                                   for c in CAMERA_TYPES.values() for a in drive)),
         "поездка: спокойная камера / асфальт (мин)": min(max(contrast(calm["fill"], a), contrast(calm["ring"], a))
                                                        for a in drive),
+        "поездка: спокойная камера не видна (асфальтов)": _calm_hidden(calm, drive),
         "поездка: ΔE пробки / асфальт (мин)": min(delta_e(c, a) for c in traffic.values() for a in drive),
         "поездка: ΔE «медленно» / жёлтая кромка": delta_e(traffic["slow"], d["kerb_trunk"]),
         # Дома по назначению в поездке (30.A) — спокойнее, но камера на них
@@ -359,7 +373,7 @@ def measure_drive(theme, p=None):
          "поездка: разметка на асфальте < 1,4:1")
     need(m["поездка: линия маршрута / асфальт и земля (мин)"] >= GRAPHIC_MIN, "поездка: линия маршрута < 3:1")
     need(m["поездка: камера не видна (пар тип × асфальт)"] == 0, "поездка: маркер камеры сливается с асфальтом")
-    need(m["поездка: спокойная камера / асфальт (мин)"] >= GRAPHIC_MIN, "поездка: спокойная камера < 3:1")
+    need(m["поездка: спокойная камера не видна (асфальтов)"] == 0, "поездка: спокойная камера < 3:1")
     need(m["поездка: ΔE пробки / асфальт (мин)"] >= TRAFFIC_DE_MIN, "поездка: пробка сливается с асфальтом")
     need(m["поездка: ΔE «медленно» / жёлтая кромка"] >= SLOW_KERB_DE_MIN, "поездка: «медленно» похоже на кромку")
     need(m["поездка: камера не видна на доме (пар)"] == 0, "поездка: камера сливается с домом")
@@ -444,10 +458,11 @@ def measure_car(theme, variant="A"):
         "машина: ΔE пробки / асфальт, дейтеранопия (мин)": min(delta_e(t, a, True)
                                                                for t in traffic.values() for a in asphalt),
         "машина: ΔE «медленно» / кромка магистрали": delta_e(traffic["slow"], c["kerb_trunk"]),
-        # Спокойный графитовый значок (CameraMarkerLook) на тёмном асфальте
-        # машины днём сливается заливкой (ΔE ≈ 2 к #3f4859): его несёт кант.
+        # Значок вне пути (CameraMarkerLook) на тёмном асфальте машины днём
+        # держит белый кант.
         "машина: спокойная камера / асфальт (мин)": min(
             max(contrast(CALM[theme]["fill"], a), contrast(CALM[theme]["ring"], a)) for a in asphalt + [c["minor"]]),
+        "машина: спокойная камера не видна (асфальтов)": _calm_hidden(CALM[theme], asphalt + [c["minor"]]),
         "машина: камера не видна (пар тип × поверхность)": float(sum(
             not _camera_visible(t, s) for t in CAMERA_TYPES.values() for s in asphalt + ground)),
         "машина: разметка / асфальт (мин)": min(contrast(c["paint"], a) for a in asphalt),
@@ -476,7 +491,7 @@ def measure_car(theme, variant="A"):
          "машина: пробка сливается с асфальтом при дейтеранопии")
     need(m["машина: ΔE «медленно» / кромка магистрали"] >= SLOW_KERB_DE_MIN, "машина: «медленно» похоже на кромку")
     need(m["машина: камера не видна (пар тип × поверхность)"] == 0, "машина: камера сливается с поверхностью")
-    need(m["машина: спокойная камера / асфальт (мин)"] >= GRAPHIC_MIN, "машина: спокойная камера < 3:1")
+    need(m["машина: спокойная камера не видна (асфальтов)"] == 0, "машина: спокойная камера < 3:1")
     need(all(luminance(c["paint"]) > luminance(a) for a in asphalt), "машина: разметка темнее асфальта")
     need(m["машина: разметка / асфальт (мин)"] >= PAINT_MIN, "машина: разметка на асфальте < 1,4:1")
     need(m["машина: ΔE новый цвет / красная камера (мин)"] >= USE_CAMERA_DE_MIN, "машина: новый цвет похож на камеру")
@@ -618,6 +633,7 @@ def measure_drive3d(theme, p=None, ribbon=None):
             not _camera_visible(c, s) for c in CAMERA_TYPES.values() for s in every + ground + [fill])),
         "3D: спокойная камера / асфальт (мин)": min(
             max(contrast(CALM[theme]["fill"], a), contrast(CALM[theme]["ring"], a)) for a in every),
+        "3D: спокойная камера не видна (асфальтов)": _calm_hidden(CALM[theme], every),
         "3D: ΔE пробки / асфальт (мин)": min(delta_e(t, a) for t in traffic.values() for a in asphalt),
         "3D: ΔE пробки / асфальт, дейтеранопия (мин)": min(delta_e(t, a, True)
                                                            for t in traffic.values() for a in asphalt),
@@ -649,7 +665,7 @@ def measure_drive3d(theme, p=None, ribbon=None):
     need(m["3D: асфальт / земля (мин)"] >= 1.6, "3D: асфальт сливается с землёй")
     need(m["3D: линия маршрута / земля"] >= GRAPHIC_MIN, "3D: линия маршрута на земле < 3:1")
     need(m["3D: камера не видна (пар тип × поверхность)"] == 0, "3D: камера сливается с поверхностью")
-    need(m["3D: спокойная камера / асфальт (мин)"] >= GRAPHIC_MIN, "3D: спокойная камера < 3:1")
+    need(m["3D: спокойная камера не видна (асфальтов)"] == 0, "3D: спокойная камера < 3:1")
     need(m["3D: ΔE пробки / асфальт (мин)"] >= TRAFFIC_DE_MIN, "3D: пробка сливается с асфальтом")
     need(m["3D: ΔE пробки / асфальт, дейтеранопия (мин)"] >= CAMERA_DEUTAN_MIN,
          "3D: пробка сливается с асфальтом при дейтеранопии")

@@ -3,7 +3,8 @@
 //  RadarMap
 //
 //  Значок камеры в приложении — стиль A «Монета» (29.C): глиф и основа из
-//  Shared/CameraGlyph, цвета — по правилам варианта C (CameraEmblem, 93).
+//  Shared/CameraGlyph, цвета — CameraEmblem (цвет типа, графит у треноги,
+//  красный в тревоге; 09.12).
 //  Любое место, где показывается тип камеры (HUD, оповещение, карточка,
 //  списки, онбординг, CarPlay, растры движка), берёт значок отсюда — до 29.C
 //  каждый экран рисовал свой круг с SF Symbol, и рядом стояли значки разного
@@ -16,8 +17,8 @@ import UIKit
 extension CameraType {
     /// Значок типа: стационарные камеры — один (29.C2, владелец 26.10: «все
     /// камеры — одна иконка»); тренога и передвижной радар — свои глифы на
-    /// янтарном ромбе (90 на карте, 93 везде: «только треногу по-другому
-    /// нужно отмечать»). Тип остаётся словом.
+    /// графитовом ромбе («только треногу по-другому нужно отмечать»; 09.12:
+    /// «серые — треноги»). Тип остаётся словом.
     nonisolated var glyph: CameraGlyph {
         switch self {
         case .stationaryCamera, .stationaryRadar, .intelligentRadar:
@@ -99,8 +100,8 @@ enum CameraIconArt {
         }
     }
 
-    /// Облик значка на карте (CameraMarkerLook.rasters, вариант C): точка,
-    /// булавка, ромб или треугольник с тенью — холст CameraMarkerArt.canvas.
+    /// Облик значка на карте (CameraMarkerLook.rasters): диск, булавка, ромб
+    /// или треугольник с тенью — холст CameraMarkerArt.canvas.
     nonisolated static func marker(_ glyph: CameraGlyph, look: CameraMarkerLook.Raster,
                                    scale: CGFloat = 0) -> UIImage {
         let format = UIGraphicsImageRendererFormat.preferred()

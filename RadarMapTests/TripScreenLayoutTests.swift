@@ -241,4 +241,25 @@ final class TripScreenLayoutTests: XCTestCase {
         // На ходу строки нет — поиск в «…» на своём месте.
         XCTAssertTrue(TripMenuSlots.tiles(.init()).contains { $0.action == .search })
     }
+
+    /// SE, поездка без маршрута, карту повернули рукой: строка «Куда едем?»
+    /// на экране — компас уходит, а не ложится на ★ строки; строки нет — встаёт.
+    func testTripRowTakesTheColumnRoomOnSE() {
+        let compass: [(TripScreenLayout.ColumnExtra, Int)] = [(.compass, 1)]
+        // Верх под HUD и чипом камеры, низ — над панелью поездки (SE, 667 pt).
+        let top: CGFloat = 230, bottom: CGFloat = 470, row: CGFloat = 52
+        let withoutRow = TripScreenLayout.columnRoom(top: top, bottom: bottom, tripRow: 0)
+        let withRow = TripScreenLayout.columnRoom(top: top, bottom: bottom, tripRow: row)
+        XCTAssertEqual(withoutRow, 240)
+        XCTAssertEqual(withRow, 188)
+        XCTAssertEqual(TripScreenLayout.columnExtras(slots: TripScreenLayout.columnSlots(room: withoutRow),
+                                                     fixed: 3, candidates: compass), [.compass])
+        XCTAssertTrue(TripScreenLayout.columnExtras(slots: TripScreenLayout.columnSlots(room: withRow),
+                                                    fixed: 3, candidates: compass).isEmpty)
+    }
+
+    func testColumnRoomUnmeasuredUntilBothEdges() {
+        XCTAssertNil(TripScreenLayout.columnRoom(top: 0, bottom: 470, tripRow: 52))
+        XCTAssertNil(TripScreenLayout.columnRoom(top: 230, bottom: 0, tripRow: 0))
+    }
 }

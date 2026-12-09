@@ -824,12 +824,19 @@ def cmd_status(args):
 
 def cameras_report(r):
     """Ответ кнопки «радары»: честно, что сделано на VPS и что осталось на маке."""
-    live, cand = r.get("live") or {}, r.get("candidate") or {}
-    lines = [(r.get("log") or ["—"])[-1][20:].strip() or "реестр прочитан"]
-    lines.append(f"Боевая база: v{live.get('version')}, {live.get('count')} камер ({live.get('updatedAt')})")
+    live, cand, diff = r.get("live") or {}, r.get("candidate") or {}, r.get("diff") or {}
+    head = (r.get("log") or ["—"])[-1][20:].strip() or "реестр прочитан"
+    lines = [("✓ " if r.get("code") == 0 else "✗ отказ: ") + head]
+    since = diff.get("since_last")
+    if since:
+        lines.append(f"С прошлой выгрузки: +{since['added']}, −{since['removed']}, без изменений {since['same']}")
+    vs = diff.get("vs_live")
+    if vs:
+        lines.append(f"Против боевой базы v{live.get('version')} ({vs['live']} камер, ≈150 м): "
+                     f"в реестре новых {vs['new_in_registry']}, пропало из реестра {vs['gone_from_registry']}")
     if cand:
-        lines.append(f"Кандидат из реестра: {cand['count']} записей ({cand['mtime'][:16]})")
-    lines.append("Осталось на маке (подпись только там): append_registry.py по кандидату → "
+        lines.append(f"Кандидат: {cand['count']} записей ({cand['mtime'][:16]}), www/cameras_candidate.json")
+    lines.append("Публикация — на маке (подпись только там): append_registry.py по кандидату → "
                  "проверка → bump AppConfig.bundledDBVersion → deploy_db.sh <версия>")
     return lines
 

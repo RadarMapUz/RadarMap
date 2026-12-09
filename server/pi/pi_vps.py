@@ -443,11 +443,57 @@ def cmd_get_osrm_live(kind):
     return gz.wait()
 
 
+def load_points(path):
+    try:
+        with open(path) as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return None
+    return [c for c in data if isinstance(c, dict) and "lat" in c and "lon" in c] if isinstance(data, list) else None
+
+
+def point_key(c):
+    return round(c["lat"], 4), round(c["lon"], 4), c.get("type")
+
+
+def far_from(points, others, meters=150):
+    """Сколько точек points дальше meters от любой из others (сетка 0,01°)."""
+    import math
+    grid = {}
+    for o in others:
+        grid.setdefault((int(o["lat"] * 100), int(o["lon"] * 100)), []).append(o)
+    far = 0
+    for p in points:
+        gy, gx = int(p["lat"] * 100), int(p["lon"] * 100)
+        kx = math.cos(math.radians(p["lat"]))
+        near = any(((o["lat"] - p["lat"]) * 111_320) ** 2 + ((o["lon"] - p["lon"]) * 111_320 * kx) ** 2 <= meters ** 2
+                   for dy in (-1, 0, 1) for dx in (-1, 0, 1) for o in grid.get((gy + dy, gx + dx), ()))
+        far += not near
+    return far
+
+
+def cameras_diff(prev, cand, live):
+    """Сводка кнопки «радары»: против прошлой выгрузки — по точке и типу;
+    против боевой базы — примерно, по расстоянию 150 м (реестр переписывает
+    адреса и сдвигает точки, точное сопоставление — append_registry.py на маке)."""
+    out = {"candidate": len(cand)}
+    if prev is not None:
+        a, b = {point_key(c) for c in prev}, {point_key(c) for c in cand}
+        out["since_last"] = {"added": len(b - a), "removed": len(a - b), "same": len(a & b)}
+    if live is not None:
+        out["vs_live"] = {"live": len(live), "new_in_registry": far_from(cand, live),
+                          "gone_from_registry": far_from(live, cand)}
+    return out
+
+
 def cmd_cameras_check():
     """Кнопка «радары»: update_cameras.py, как его зовёт недельный крон (пишет
-    только www/cameras_candidate.json и свой журнал), и сводка «боевая против
-    кандидата». Подпись и выкладка базы — только на маке владельца."""
+    только www/cameras_candidate.json и свой журнал), и сводка: что изменилось
+    с прошлой выгрузки и чем реестр расходится с боевой базой. Подпись и
+    выкладка базы — только на маке владельца."""
     os.nice(10)
+    cand_path = os.path.join(WEBROOT, "cameras_candidate.json")
+    prev = load_points(cand_path)
     r = subprocess.run([sys.executable, os.path.join(API, "update_cameras.py")], capture_output=True, text=True,
                        timeout=900)
     out = {"code": r.returncode, "log": (r.stdout + r.stderr).strip().splitlines()[-3:]}
@@ -457,11 +503,11 @@ def cmd_cameras_check():
         out["live"] = {"version": v.get("version"), "count": v.get("count"), "updatedAt": v.get("updatedAt")}
     except (OSError, ValueError):
         out["live"] = None
-    cand = os.path.join(WEBROOT, "cameras_candidate.json")
-    if os.path.exists(cand):
-        with open(cand) as f:
-            out["candidate"] = {"count": len(json.load(f)), "mtime": datetime.datetime.fromtimestamp(
-                os.path.getmtime(cand)).astimezone().isoformat(timespec="minutes")}
+    cand = load_points(cand_path)
+    if cand is not None:
+        out["diff"] = cameras_diff(prev, cand, load_points(os.path.join(WEBROOT, "cameras.json")))
+        out["candidate"] = {"count": len(cand), "mtime": datetime.datetime.fromtimestamp(
+            os.path.getmtime(cand_path)).astimezone().isoformat(timespec="minutes")}
     print(json.dumps(out, ensure_ascii=False))
     return r.returncode
 

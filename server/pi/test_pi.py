@@ -615,6 +615,15 @@ class ThermalTest(unittest.TestCase):
         self.assertEqual(len(calls), 1)
 
 
+class CamerasDiffTest(unittest.TestCase):
+    def test_since_last_counts_by_point_and_type(self):
+        import pi_vps
+        prev = [{"lat": 41.0, "lon": 69.0, "type": "a"}, {"lat": 41.1, "lon": 69.1, "type": "a"}]
+        cand = [{"lat": 41.0, "lon": 69.0, "type": "a"}, {"lat": 41.1, "lon": 69.1, "type": "b"},
+                {"lat": 41.2, "lon": 69.2, "type": "a"}]
+        self.assertEqual(pi_vps.cameras_diff(prev, cand, None)["since_last"], {"added": 2, "removed": 1, "same": 1})
+
+
 class BotActionsTest(Base):
     """Кнопки бота на Pi: файлы действий и честные ответы."""
 
@@ -634,17 +643,22 @@ class BotActionsTest(Base):
     def test_cameras_check_runs_registry_and_reports_both_bases(self):
         api = os.path.join(self.vps, "api")
         write(os.path.join(api, "update_cameras.py"),
-              "import json\nopen(%r,'w').write(json.dumps([1,2,3]))\n"
+              "import json\nopen(%r,'w').write(json.dumps([{'lat':41.3,'lon':69.2001,'type':'a'},"
+              "{'lat':40.0,'lon':70.0,'type':'a'},{'lat':40.1,'lon':70.0,'type':'b'}]))\n"
               "print('2026-12-09 15:00:00 CANDIDATE UPDATED: 3 cameras')\n"
               % os.path.join(self.vps, "www", "cameras_candidate.json"))
         write(os.path.join(self.vps, "www", "version.json"), json.dumps({"version": 14, "count": 3745}))
+        write(os.path.join(self.vps, "www", "cameras.json"), json.dumps(
+            [{"lat": 41.3, "lon": 69.2, "type": "a"}, {"lat": 41.5, "lon": 69.5, "type": "a"}]))
         r = self.gate("cameras-check")
         self.assertEqual(r.returncode, 0, r.stderr)
         out = json.loads(r.stdout)
         self.assertEqual((out["live"]["version"], out["candidate"]["count"]), (14, 3))
+        self.assertEqual(out["diff"]["vs_live"], {"live": 2, "new_in_registry": 2, "gone_from_registry": 1})
         import pi_build
         text = "\n".join(pi_build.cameras_report(out))
         self.assertIn("CANDIDATE UPDATED", text)
+        self.assertIn("в реестре новых 2, пропало из реестра 1", text)
         self.assertIn("на маке", text)
         self.assertIn("deploy_db.sh", text)
 

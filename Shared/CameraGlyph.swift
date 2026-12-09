@@ -10,7 +10,8 @@
 //
 //  Один источник на все поверхности (карта, HUD, оповещение, списки,
 //  CarPlay, Live Activity, часы). Стационарные камеры (камера, радар,
-//  интеллектуальная) — один глиф камеры (29.C2); тренога и передвижной радар
+//  интеллектуальная) — один глиф камеры (29.C2; с 09.12 — пиктограмма знака
+//  «Фотовидеофиксация»); тренога и передвижной радар
 //  — свои глифы на графитовом РОМБЕ (владелец 14.11: «только треногу
 //  по-другому нужно отмечать»; 09.12: «серые — треноги»); пост ДПС, ДТП и
 //  «прочее» — свои глифы на круге.
@@ -106,28 +107,55 @@ nonisolated enum CameraGlyph: String, CaseIterable, Sendable {
         return path
     }
 
-    /// Глиф на сетке 24×24.
-    var parts: [Part] {
+    /// Глиф на сетке 24×24 при линии стиля.
+    var parts: [Part] { parts(lineWidth: Self.lineWidth) }
+
+    // Камера: корпус, видоискатель, объектив со зрачком, вспышка (сетка 24).
+    static let cameraBody = CGRect(x: 2.4, y: 7.4, width: 19.2, height: 13.2)
+    static let cameraCorner: CGFloat = 2.4
+    /// Просвет между кольцом объектива и рамкой корпуса, между зрачком и
+    /// кольцом и внутри видоискателя — в единицах сетки при любой линии.
+    static let cameraGap: CGFloat = 1.0
+    static let cameraViewfinderGap: CGFloat = 0.9
+    static let cameraPupil: CGFloat = 1.2
+    /// Зрачок мельче этого не рисуется: кольцо остаётся пустым.
+    static let cameraPupilMin: CGFloat = 0.6
+    static let cameraFlash = CGPoint(x: 18, y: 11)
+    static let cameraFlashRadius: CGFloat = 0.95
+
+    /// Глиф на сетке 24×24 при линии `lineWidth` (единицы сетки). Камера
+    /// подстраивает объектив и видоискатель под толщину: на мелком значке
+    /// линия до 3 единиц, и без этого кольцо въезжало в рамку корпуса, а
+    /// просвет видоискателя закрывался. Остальные глифы от линии не зависят.
+    func parts(lineWidth w: CGFloat) -> [Part] {
         switch self {
         case .camera:
-            // Камера наблюдения: корпус с козырьком, наклонён к дороге, на
-            // кронштейне. Объектив уже корпуса — иначе читается рупором. Один
-            // значок на все типы камер: на 24 pt он читается «камерой» (как
-            // и «до камеры» в HUD), а волны «радара» — это кнопка «Радар!»,
-            // то есть «отметить», а не «здесь стоит».
-            var tilt = CGAffineTransform(translationX: 11, y: 10).rotated(by: 14 * .pi / 180)
-                .translatedBy(x: -11, y: -10)
-            let body = CGMutablePath()
-            body.addRoundedRect(in: CGRect(x: 3, y: 7, width: 12.5, height: 6.5), cornerWidth: 1.8, cornerHeight: 1.8)
-            body.addRoundedRect(in: CGRect(x: 15.5, y: 8.1, width: 4.6, height: 4.3), cornerWidth: 1.2, cornerHeight: 1.2)
-            let visor = Self.lines([CGPoint(x: 2.6, y: 4.6), CGPoint(x: 19.6, y: 4.6)])
-            let mount = CGMutablePath()
-            mount.move(to: CGPoint(x: 7.5, y: 14.2)); mount.addLine(to: CGPoint(x: 7.5, y: 19))
-            mount.move(to: CGPoint(x: 4, y: 19.6)); mount.addLine(to: CGPoint(x: 11, y: 19.6))
-            return [Part(role: .stroke, path: body.copy(using: &tilt) ?? body),
-                    Part(role: .stroke, path: visor.copy(using: &tilt) ?? visor),
-                    Part(role: .stroke, path: mount),
-                    Part(role: .fill, path: Self.circle(6.4, 10.25, 1.2).copy(using: &tilt) ?? Self.circle(6.4, 10.25, 1.2))]
+            // Пиктограмма знака «Фотовидеофиксация» (6.21 / 8.23 — её водитель
+            // знает с дороги; выбор владельца 09.12, вариант А). Один значок
+            // на все стационарные типы — камеру, радар и интеллектуальную.
+            let body = Self.cameraBody
+            let gap = Self.cameraGap
+            let lens = body.height / 2 - w - gap
+            let pupil = min(Self.cameraPupil, lens - w / 2 - gap)
+            let top = body.minY - w - Self.cameraViewfinderGap
+            let corner: CGFloat = 1.4
+            let viewfinder = CGMutablePath()
+            viewfinder.move(to: CGPoint(x: 8.2, y: body.minY))
+            viewfinder.addLine(to: CGPoint(x: 8.2, y: top + corner))
+            viewfinder.addQuadCurve(to: CGPoint(x: 8.2 + corner, y: top), control: CGPoint(x: 8.2, y: top))
+            viewfinder.addLine(to: CGPoint(x: 14.8 - corner, y: top))
+            viewfinder.addQuadCurve(to: CGPoint(x: 14.8, y: top + corner), control: CGPoint(x: 14.8, y: top))
+            viewfinder.addLine(to: CGPoint(x: 14.8, y: body.minY))
+            var out = [Part(role: .stroke, path: CGPath(roundedRect: body, cornerWidth: Self.cameraCorner,
+                                                        cornerHeight: Self.cameraCorner, transform: nil)),
+                       Part(role: .stroke, path: viewfinder),
+                       Part(role: .stroke, path: Self.circle(body.midX, body.midY, lens))]
+            if pupil >= Self.cameraPupilMin {
+                out.append(Part(role: .fill, path: Self.circle(body.midX, body.midY, pupil)))
+            }
+            out.append(Part(role: .fill, path: Self.circle(Self.cameraFlash.x, Self.cameraFlash.y,
+                                                          Self.cameraFlashRadius)))
+            return out
         case .post:
             // Пост ДПС: щит со звездой.
             let shield = CGMutablePath()
@@ -183,15 +211,17 @@ nonisolated enum CameraGlyph: String, CaseIterable, Sendable {
     /// foregroundStyle (значок «камеры» внутри строки текста).
     func outline(in rect: CGRect) -> CGPath {
         let width = Self.gridLineWidth(side: rect.width)
-        let out = CGMutablePath()
-        for part in parts {
-            switch part.role {
-            case .stroke:
-                out.addPath(part.path.copy(strokingWithWidth: width, lineCap: .round, lineJoin: .round, miterLimit: 10))
-            case .fill:
-                out.addPath(part.path)
-            }
+        // Объединение, а не addPath: у обведённых частей разный обход, и в
+        // перекрытиях (ножки видоискателя на кромке корпуса) nonzero давал
+        // прозрачные зарубки.
+        var merged: CGPath?
+        for part in parts(lineWidth: width) {
+            let piece = part.role == .stroke
+                ? part.path.copy(strokingWithWidth: width, lineCap: .round, lineJoin: .round, miterLimit: 10)
+                : part.path
+            merged = merged.map { $0.union(piece) } ?? piece
         }
+        let out = merged ?? CGMutablePath()
         var transform = CGAffineTransform(translationX: rect.minX, y: rect.minY)
             .scaledBy(x: rect.width / Self.grid, y: rect.height / Self.grid)
         return out.copy(using: &transform) ?? out
@@ -209,7 +239,7 @@ nonisolated enum CameraGlyph: String, CaseIterable, Sendable {
         cg.setFillColor(ink)
         cg.setLineCap(.round)
         cg.setLineJoin(.round)
-        for part in parts {
+        for part in parts(lineWidth: width) {
             cg.addPath(part.path)
             switch part.role {
             case .stroke:

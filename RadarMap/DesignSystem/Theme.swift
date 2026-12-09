@@ -852,19 +852,23 @@ nonisolated enum MapIconColors {
     /// Графит предметов карты: светофор, заправка, места, «газа нет». Совпадает
     /// со спрайтом выпуска (server/omt/make_arrows.py), поэтому своё число.
     static let graphite: UInt32 = 0x3B4047
-    /// Корпус светофора — тёмный графит в обе темы (владелец, 09.12: тёмная
-    /// капсула с двумя крупными огнями читается издалека).
+    /// Корпус светофора — тёмный графит в обе темы (владелец, 09.12: тёмный
+    /// корпус с крупными огнями читается издалека).
     static let signalBody: UInt32 = CameraEmblem.graphiteNight
-    /// Огни — светлые пары «опасно» и «норма»: ≥ 3:1 к корпусу, красный — на
-    /// ΔE ≥ 25 от красного камеры.
+    /// Огни — светлые пары «опасно», «внимание» и «норма»: ≥ 3:1 к корпусу,
+    /// красный — на ΔE ≥ 25 от красного камеры.
     static let signalStop: UInt32 = WidgetPalette.danger.dark
+    static let signalCaution: UInt32 = WidgetPalette.warning.dark
     static let signalGo: UInt32 = WidgetPalette.success.dark
+    /// Козырёк над огнём — чуть светлее корпуса: деталь, не четвёртый огонь.
+    static let signalVisor: UInt32 = 0x4A535F
     /// Светлая кромка ночью отделяет тёмный корпус от тёмной карты.
     static let signalNightRim: UInt32 = 0xE3E7ED
 
-    /// Светофор по теме: корпус и огни одни, кромка днём белая, ночью светлая.
-    static func signal(daylight: Bool) -> (body: UInt32, rim: UInt32, stop: UInt32, go: UInt32) {
-        (signalBody, daylight ? 0xFFFFFF : signalNightRim, signalStop, signalGo)
+    /// Светофор по теме: корпус, огни и козырьки одни, кромка днём белая, ночью светлая.
+    static func signal(daylight: Bool)
+        -> (body: UInt32, rim: UInt32, visor: UInt32, stop: UInt32, caution: UInt32, go: UInt32) {
+        (signalBody, daylight ? 0xFFFFFF : signalNightRim, signalVisor, signalStop, signalCaution, signalGo)
     }
     /// «STOP» — приглушённый красный знака, на ΔE 32 от красного камеры:
     /// дорожный знак на карте не должен читаться камерой.

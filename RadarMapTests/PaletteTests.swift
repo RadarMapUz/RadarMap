@@ -926,15 +926,25 @@ extension PaletteTests {
         }
     }
 
-    /// Светофор (владелец, 09.12): тёмная капсула с красным и зелёным огнём.
-    /// Огни ≥ 3:1 к корпусу в обе темы; днём корпус ≥ 3:1 к светлой карте,
+    /// Светофор (владелец, 09.12): тёмный корпус с красным, жёлтым и зелёным
+    /// огнями. Огни ≥ 3:1 к корпусу в обе темы и различимы между собой;
+    /// козырёк — деталь корпуса, не огонь; днём корпус ≥ 3:1 к светлой карте,
     /// ночью его отделяет светлая кромка (≥ 3:1 к любому ночному полотну).
     func testTrafficLightIsVisibleInBothThemes() {
         let night = MapIconColors.signal(daylight: false), day = MapIconColors.signal(daylight: true)
         for look in [day, night] {
-            XCTAssertGreaterThanOrEqual(contrast(rgb(look.stop), rgb(look.body)), 3, "красный огонь")
-            XCTAssertGreaterThanOrEqual(contrast(rgb(look.go), rgb(look.body)), 3, "зелёный огонь")
-            XCTAssertGreaterThanOrEqual(deltaE(rgb(look.stop), rgb(look.go)), 25, "огни различимы")
+            let lamps = [("красный", look.stop), ("жёлтый", look.caution), ("зелёный", look.go)]
+            for (name, lamp) in lamps {
+                XCTAssertGreaterThanOrEqual(contrast(rgb(lamp), rgb(look.body)), 3, "\(name) огонь")
+                XCTAssertGreaterThanOrEqual(contrast(rgb(lamp), rgb(look.visor)), 3, "\(name) огонь у козырька")
+            }
+            for i in lamps.indices {
+                for j in lamps.indices where j > i {
+                    XCTAssertGreaterThanOrEqual(deltaE(rgb(lamps[i].1), rgb(lamps[j].1)), 25,
+                                                "\(lamps[i].0) и \(lamps[j].0) различимы")
+                }
+            }
+            XCTAssertLessThan(contrast(rgb(look.visor), rgb(look.body)), 2, "козырёк читается огнём")
         }
         for (name, ground) in nightGrounds {
             XCTAssertGreaterThanOrEqual(max(contrast(rgb(night.body), rgb(ground)), contrast(rgb(night.rim), rgb(ground))),

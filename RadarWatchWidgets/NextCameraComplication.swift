@@ -115,21 +115,24 @@ private enum Face {
         switch self {
         case .noTrip: return Look.accent
         case .clear: return Look.success
-        case .camera(let camera): return Look.color(WidgetPalette.cameraFill(symbol: camera.symbol))
+        case .camera(let camera):
+            return Look.color(WidgetPalette.cameraFill(symbol: camera.symbol, active: camera.live == true))
         }
     }
 
     /// Глиф без основы на чёрном (угловая компликация): ≥ 3:1 для любого типа.
     var bare: Color {
         switch self {
-        case .camera(let camera): return Look.color(WidgetPalette.cameraBare(symbol: camera.symbol))
+        case .camera(let camera):
+            return Look.color(WidgetPalette.cameraBare(symbol: camera.symbol, active: camera.live == true))
         default: return fill
         }
     }
 
     var glyph: Color {
         switch self {
-        case .camera(let camera): return Look.color(WidgetPalette.cameraGlyph(symbol: camera.symbol))
+        case .camera(let camera):
+            return Look.color(WidgetPalette.cameraGlyph(symbol: camera.symbol, active: camera.live == true))
         default: return .white
         }
     }

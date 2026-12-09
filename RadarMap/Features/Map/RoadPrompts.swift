@@ -435,8 +435,10 @@ enum RoadPromptContent {
                 thanks()
             }
             let fresh = mobile.freshness(for: camera.id)
+            let active = mobile.reports.first { $0.id == camera.id }?.isActiveLiveMark(now: .now) ?? false
+            let emblem = CameraEmblemColors(camera.kind.glyph, alert: false, active: active)
             return RoadPromptModel(
-                glyph: .coin(camera.kind.glyph, fill: camera.kind.tint, ink: camera.kind.glyphTint),
+                glyph: .coin(camera.kind.glyph, fill: emblem.fill, ink: emblem.ink, rim: emblem.rim),
                 question: question.title,
                 detail: fresh.flatMap { TripodFreshness.card($0, now: Date()) },
                 silence: silentNothing,

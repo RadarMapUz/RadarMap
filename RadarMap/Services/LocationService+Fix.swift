@@ -241,7 +241,8 @@ extension LocationService {
                             // Устойчивое: мгновенный флаг щёлкает от шума
                             // GPS у самого лимита и будил бы радио часов
                             // раз в секунду (ревью 9.3).
-                            isOverspeeding: speedLimits?.isOverspeedingSustained ?? false)
+                            isOverspeeding: speedLimits?.isOverspeedingSustained ?? false,
+                            cameraLive: displayNearestCamera?.isActiveLiveMark(now: Date()) ?? false)
     }
 
     func freezeDisplayIfStopped(shownBefore: CLLocationCoordinate2D?, courseBefore: CLLocationDirection) {

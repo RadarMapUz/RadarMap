@@ -83,7 +83,8 @@ nonisolated enum CameraMarkerArt {
             if look.hollow {
                 outline(shape, rim: look.rim, rimWidth: rim, in: cg)
             } else if look.dashed {
-                dashed(shape, fill: look.fill, rim: look.rim, rimWidth: max(1.8, side * 0.07), side: side, in: cg)
+                dashed(shape, fill: look.fill, rim: look.rim, alt: look.rimAlt, rimWidth: max(1.8, side * 0.07),
+                       side: side, in: cg)
             } else {
                 filled(shape, fill: look.fill, rim: look.rim, rimWidth: rim, in: cg)
             }
@@ -133,12 +134,20 @@ nonisolated enum CameraMarkerArt {
         cg.strokePath()
     }
 
-    /// Неподтверждённая отметка: пунктир канта.
-    private static func dashed(_ shape: CGPath, fill: UInt32, rim: UInt32, rimWidth: CGFloat,
+    /// Неподтверждённая отметка: пунктир канта; `alt` — цвет промежутков
+    /// (двухцветный пунктир), nil — промежутки пустые.
+    private static func dashed(_ shape: CGPath, fill: UInt32, rim: UInt32, alt: UInt32?, rimWidth: CGFloat,
                                side: CGFloat, in cg: CGContext) {
         cg.addPath(shape)
         cg.setFillColor(color(fill))
         cg.fillPath()
+        if let alt {
+            cg.addPath(shape)
+            cg.setStrokeColor(color(alt))
+            cg.setLineWidth(rimWidth)
+            cg.setLineJoin(.round)
+            cg.strokePath()
+        }
         cg.saveGState()
         cg.addPath(shape)
         cg.setStrokeColor(color(rim))

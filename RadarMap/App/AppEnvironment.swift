@@ -969,6 +969,12 @@ final class AppEnvironment {
         // краудсорса: она отвечает на вопрос «работает ли мой тап вообще».
         // Расписание опроса смотрит на скорость и на нагрев: чаще на трассе,
         // где чужая отметка устаревает за минуту, реже на стоянке и на жаре.
+        // Отметка погасла по времени — янтарь плашки и часов в графит сразу,
+        // а не со следующим фиксом (стоя фиксов может не быть минутами).
+        mobile.onLiveMarksFaded = { [weak location] in
+            location?.refreshLiveActivity()
+            location?.pushWatch()
+        }
         mobile.onMyReportConfirmed = { [weak notifications] report in
             let kind = ReportKind(rawValue: report.kind)?.title
                 ?? String(localized: "отметка")

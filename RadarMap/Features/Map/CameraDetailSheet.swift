@@ -101,7 +101,8 @@ struct CameraDetailSheet: View {
 
     private var summary: some View {
         HStack(alignment: .top, spacing: 12) {
-            CameraIcon(kind: camera.kind, side: 44, dashedRim: camera.isUnconfirmedMobile)
+            CameraIcon(kind: camera.kind, side: 44, dashedRim: camera.isUnconfirmedLiveMark,
+                       active: camera.isActiveLiveMark(now: Date()))
             VStack(alignment: .leading, spacing: 4) {
                 Text(isMobile ? camera.kind.displayName : camera.displayTitle)
                     .font(.rounded(19, .semibold))

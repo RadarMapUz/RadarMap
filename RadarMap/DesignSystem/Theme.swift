@@ -342,8 +342,10 @@ enum Theme {
         static let accident    = Color(uiColor: rgb(CameraGlyph.accident.fillRGB))
         /// Неизвестный тип — бирюзовый, белый глиф 5:1.
         static let other       = Color(uiColor: rgb(CameraGlyph.other.fillRGB))
-        /// Тренога и передвижной радар — графитовый ромб с белым глифом.
+        /// Тренога и передвижной радар, погасшая отметка — графитовый ромб с белым глифом.
         static let live        = Color(uiColor: rgb(CameraGlyph.tripod.fillRGB))
+        /// Свежая отметка водителей — янтарный ромб с тёмным глифом (CameraEmblem).
+        static let liveActive  = Color(uiColor: rgb(CameraEmblem.liveActiveRGB))
         /// Кольцо маркера.
         static let ring        = Color.white
     }

@@ -106,15 +106,26 @@ struct SpeedHUDView: View {
     /// быть «далёкой» в одном месте экрана и «тревожной» в другом.
     /// `alerting` — NearestCameraReadout.isAlerting: тревожный облик только
     /// у камеры, которая звучит; в радиусе без тревоги — облик типа.
-    static func proximityGlyph(_ distance: Double, _ camera: Camera, radius: Double, alerting: Bool) -> Color {
+    /// Свежая отметка водителей на подходе — янтарь (CameraEmblem, `now` — момент кадра).
+    static func proximityGlyph(_ distance: Double, _ camera: Camera, radius: Double, alerting: Bool,
+                               now: Date = Date()) -> Color {
         if alerting { return camera.kind.alertGlyphTint }
-        return distance <= radius * 3 ? camera.kind.glyphTint : Theme.background
+        guard distance <= radius * 3 else { return Theme.background }
+        return CameraEmblemColors(camera.kind.glyph, alert: false, active: camera.isActiveLiveMark(now: now)).ink
     }
 
-    static func proximityTint(_ distance: Double, _ camera: Camera, radius: Double, alerting: Bool) -> Color {
+    static func proximityTint(_ distance: Double, _ camera: Camera, radius: Double, alerting: Bool,
+                              now: Date = Date()) -> Color {
         if alerting { return camera.kind.alertTint }
-        if distance <= radius * 3 { return camera.kind.tint }
-        return Theme.textTertiary
+        guard distance <= radius * 3 else { return Theme.textTertiary }
+        return CameraEmblemColors(camera.kind.glyph, alert: false, active: camera.isActiveLiveMark(now: now)).fill
+    }
+
+    /// Кант: тёмный у янтаря свежей отметки на подходе, иначе белый (nil).
+    static func proximityRim(_ distance: Double, _ camera: Camera, radius: Double, alerting: Bool,
+                             now: Date = Date()) -> Color? {
+        guard !alerting, distance <= radius * 3, camera.isActiveLiveMark(now: now) else { return nil }
+        return CameraEmblemColors(camera.kind.glyph, alert: false, active: true).rim
     }
 
     /// Подпись под расстоянием. Когда позиция грубая (кэш при запуске, слабый

@@ -135,6 +135,13 @@ final class CameraStore: CameraRepository {
     /// Растёт только при смене чужих отметок (см. setMobileCameras).
     @ObservationIgnored private(set) var mobileRevision = 0
 
+    /// Растёт, когда отметка водителей погасла по времени (TripodFreshness):
+    /// карта перекрашивает её из янтаря в графит без ответа сервера. Данные
+    /// те же — ни кэши, ни `revision` (окно ближайших, геозоны) не трогаем.
+    private(set) var liveLookRevision = 0
+
+    func liveMarksFaded() { liveLookRevision &+= 1 }
+
     nonisolated static let firstCustomID = 1_000_001
 
     /// Версия активной базы (встроенная = bundledDBVersion; после OTA — версия с сервера).

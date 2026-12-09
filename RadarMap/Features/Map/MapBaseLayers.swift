@@ -116,6 +116,7 @@ struct EngineBaseLayer: View {
                         houses: env.settings.mapHouses,
                         cameras: [],
                         cameraRevision: env.cameras.revision,
+                        liveLookRevision: env.cameras.liveLookRevision,
                         limitRevision: env.speedLimits.indexRevision * 2 + (env.settings.speedLimitsEnabled ? 1 : 0),
                         cameraProvider: { env.cameras.cameras(in: $0, limit: $1) },
                         // Лимит — только у скорости, не под каждой камерой

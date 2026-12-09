@@ -32,6 +32,20 @@ final class WatchBridgeTests: XCTestCase {
         XCTAssertNil(payload(level: 2, active: false).speed, "вне поездки — нет")
     }
 
+    /// Свежая отметка водителей — ключ «live» (янтарный ромб на часах); без камеры его нет.
+    func testFreshLiveMarkGoesAsLive() {
+        func live(_ flag: Bool, title: String? = "Тренога") -> WatchBridgeService.Payload {
+            WatchBridgeService.payload(isTripActive: true, speedKmh: 40, cameraTitle: title,
+                                       cameraSymbol: "light.beacon.max.fill", cameraID: 900_001,
+                                       distanceMeters: 500, alertLevel: 0, limitKmh: nil,
+                                       isOverspeeding: false, cameraLive: flag)
+        }
+        XCTAssertEqual(live(true).context(sentAt: sentAt)["live"] as? Bool, true)
+        XCTAssertNil(live(false).context(sentAt: sentAt)["live"], "погасшая — ключа нет, часы рисуют графит")
+        XCTAssertFalse(live(true, title: nil).live, "камеры нет — нет и свежести")
+        XCTAssertTrue(live(false).isUrgent(comparedTo: live(true)), "погасание уходит на часы сразу")
+    }
+
     func testMeaningChangesAreUrgent() {
         let old = payload()
         XCTAssertTrue(payload(limit: 40).isUrgent(comparedTo: old), "сменился знак")

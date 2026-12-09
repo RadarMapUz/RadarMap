@@ -56,10 +56,17 @@ struct NearestCameraReadout: View {
         let alerting = Self.isAlerting(distance: distance, radius: radius,
                                        positionCoarse: location.isPositionCoarse,
                                        approaching: location.isApproachingCamera)
+        // Отметка погасла стоя, без фикса, — значок перекрашивается и тогда.
+        _ = env.cameras.liveLookRevision
+        let now = Date()
         return HStack(spacing: 8) {
             CameraCoinView(glyph: camera.kind.glyph,
-                           fill: SpeedHUDView.proximityTint(distance, camera, radius: radius, alerting: alerting),
-                           ink: SpeedHUDView.proximityGlyph(distance, camera, radius: radius, alerting: alerting),
+                           fill: SpeedHUDView.proximityTint(distance, camera, radius: radius, alerting: alerting,
+                                                            now: now),
+                           ink: SpeedHUDView.proximityGlyph(distance, camera, radius: radius, alerting: alerting,
+                                                            now: now),
+                           rim: SpeedHUDView.proximityRim(distance, camera, radius: radius, alerting: alerting,
+                                                          now: now),
                            side: 30, shadow: false)
             Text(Formatting.distance(distance))
                 .font(.denseNumeral(19, .bold))

@@ -229,6 +229,8 @@ private struct CarPlayDashboardGauge: View {
     }
 
     @ViewBuilder private var cameraCell: some View {
+        // Отметка погасла стоя, без фикса, — значок перекрашивается и тогда.
+        let _ = env.cameras.liveLookRevision
         let camera = env.location.displayNearestCamera
         let distance = camera == nil ? nil : env.location.displayDistanceToNearest
         switch CarPlayCameraCue.gaugeCamera(signalStale: env.location.isSignalStale, distance: distance,
@@ -241,7 +243,8 @@ private struct CarPlayDashboardGauge: View {
         case .distance:
             if let camera, let distance {
                 HStack(spacing: 4) {
-                    CameraIcon(kind: camera.kind, side: 24, alert: env.location.isApproachingCamera)
+                    CameraIcon(kind: camera.kind, side: 24, alert: env.location.isApproachingCamera,
+                               active: camera.isActiveLiveMark(now: Date()))
                     Text(Formatting.distance(distance))
                         .font(.dense(15, .bold).monospacedDigit())
                         .foregroundStyle(env.location.isApproachingCamera ? Theme.danger : Theme.textPrimary)

@@ -44,6 +44,9 @@ nonisolated struct WatchComplicationState: Codable, Equatable, Sendable {
         /// тогда узнаём камеру по адресу и значку. В снимке до 14.5 поля нет —
         /// декодируется в nil.
         var id: Int?
+        /// Свежая отметка водителей — янтарный диск; nil — нет или погасла
+        /// (в старом снимке поля нет).
+        var live: Bool? = nil
     }
 
     var isTripActive: Bool
@@ -101,7 +104,8 @@ nonisolated enum WatchComplication {
 
     /// Состояние из того, что прислал телефон (ключи applicationContext).
     static func state(isTripActive: Bool, symbol: String?, title: String?,
-                      distanceMeters: Int?, cameraID: Int? = nil) -> WatchComplicationState {
+                      distanceMeters: Int?, cameraID: Int? = nil,
+                      live: Bool = false) -> WatchComplicationState {
         guard isTripActive else { return .noTrip }
         guard let distanceMeters, distanceMeters >= 0 else {
             return WatchComplicationState(isTripActive: true, camera: nil)
@@ -109,7 +113,7 @@ nonisolated enum WatchComplication {
         let camera = WatchComplicationState.Camera(symbol: symbol ?? "camera.fill",
                                                    title: title,
                                                    within: bound(forMeters: distanceMeters),
-                                                   id: cameraID)
+                                                   id: cameraID, live: live ? true : nil)
         return WatchComplicationState(isTripActive: true, camera: camera)
     }
 
@@ -133,7 +137,7 @@ nonisolated enum WatchComplication {
             return false
         case let (old?, new?):
             return isAnotherCamera(old, new) || old.within != new.within
-                || old.title != new.title || old.symbol != new.symbol
+                || old.title != new.title || old.symbol != new.symbol || old.live != new.live
         default:
             return true
         }

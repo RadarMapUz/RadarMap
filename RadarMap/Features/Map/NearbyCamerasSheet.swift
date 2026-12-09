@@ -80,7 +80,7 @@ struct NearbyCamerasSheet: View {
             dismiss()
         } label: {
             HStack(spacing: RowMetrics.gap) {
-                CameraIcon(kind: camera.kind, side: RowMetrics.badge)
+                CameraIcon(kind: camera.kind, side: RowMetrics.badge, active: camera.isActiveLiveMark(now: Date()))
                 RowContent(title: camera.displayTitle, caption: caption,
                            value: env.location.currentCoordinate.map { Formatting.distance(camera.distance(from: $0)) })
             }

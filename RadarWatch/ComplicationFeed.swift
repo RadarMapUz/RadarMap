@@ -48,10 +48,10 @@ final class ComplicationFeed {
     ///   - sentAt: когда телефон отправил состояние; снимок датируется им,
     ///     а не приёмом (`WatchComplication.snapshotDate`).
     func update(isTripActive: Bool, symbol: String?, title: String?, distanceMeters: Int?,
-                cameraID: Int? = nil, sentAt: Date? = nil, now: Date = Date()) {
+                cameraID: Int? = nil, live: Bool = false, sentAt: Date? = nil, now: Date = Date()) {
         let state = WatchComplication.state(isTripActive: isTripActive, symbol: symbol,
                                             title: title, distanceMeters: distanceMeters,
-                                            cameraID: cameraID)
+                                            cameraID: cameraID, live: live)
         let reason = WatchComplication.reloadReason(for: state, ledger: ledger, now: now)
         // Снимок — на каждой смене, даже без перезагрузки: система сама
         // перечитывает таймлайн (смена циферблата, пробуждение), и пусть

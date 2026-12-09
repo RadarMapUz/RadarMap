@@ -4,8 +4,9 @@
 //
 //  «Яркие камеры» (владелец, 09.12): камеры из базы — всегда в цвете типа
 //  (диск вне пути, булавка на пути, красная булавка в тревоге), тренога и
-//  передвижной радар — графитовый ромб, в тревоге красный; иерархия —
-//  размером, ни одна камера не пропадает, тревога сверху.
+//  передвижной радар — ромб: янтарный свежей отметки, графитовый погасшей,
+//  в тревоге красный; иерархия — размером, ни одна камера не пропадает,
+//  тревога сверху.
 //
 
 import XCTest
@@ -156,6 +157,81 @@ final class CameraMarkerLookTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(contrast(Look.liveDayRGB, Look.liveNightRGB), 3, "день тёмный, ночь светлая")
     }
 
+    /// Владелец, 09.12: «если кто-то указал — активная, цветная; потом
+    /// становится серой, гаснет, но остаётся». Свежая — янтарный ромб с
+    /// тёмным глифом (кант днём тёмный, ночью белый), погасшая — графит;
+    /// неподтверждённая — пунктир в обоих состояниях (доверие ≠ свежесть);
+    /// тревога — красная при любой свежести.
+    func testFreshMarkIsAmberAndFadesToGraphite() throws {
+        for glyph in [CameraGlyph.tripod, .mobileRadar] {
+            for daylight in [true, false] {
+                func raster(ghost: Bool, active: Bool) throws -> Look.Raster {
+                    let suffix = Look.suffix(.diamond, tier: .calm, daylight: daylight, ghost: ghost, active: active)
+                    return try XCTUnwrap(Look.rasters(glyph).first { $0.suffix == suffix }, suffix)
+                }
+                let on = try raster(ghost: false, active: true)
+                XCTAssertEqual(on.fill, Look.liveActiveRGB, "свежая — янтарь")
+                XCTAssertEqual(on.ink, Look.liveActiveInkRGB, "тёмный глиф")
+                XCTAssertEqual(on.rim, daylight ? Look.liveRimDayRGB : 0xFFFFFF)
+                XCTAssertFalse(on.dashed)
+                let off = try raster(ghost: false, active: false)
+                XCTAssertEqual(off.fill, Look.liveFill(daylight: daylight), "погасшая — графит")
+                for active in [true, false] {
+                    let ghost = try raster(ghost: true, active: active)
+                    XCTAssertTrue(ghost.dashed, "неподтверждённая — пунктир, свежая или нет")
+                    XCTAssertEqual(ghost.rim, Look.liveRimDayRGB, "пунктир двухцветный: тёмные штрихи…")
+                    XCTAssertEqual(ghost.rimAlt, 0xFFFFFF, "…чередуются с белыми — виден на светлой карте и на асфальте")
+                    XCTAssertEqual(ghost.fill, Look.liveFill(daylight: daylight, active: active),
+                                   "пунктир не меняет цвет свежести")
+                }
+                XCTAssertEqual(Look.dotColor(glyph: glyph, tier: .calm, daylight: daylight, active: true),
+                               Look.hex(Look.liveActiveRGB))
+                XCTAssertEqual(Look.icon(glyph: glyph, tier: .alert, daylight: daylight, active: true),
+                               Look.icon(glyph: glyph, tier: .alert, daylight: daylight), "тревога — красная всегда")
+                XCTAssertEqual(Look.dotColor(glyph: glyph, tier: .alert, daylight: daylight, active: true),
+                               Look.hex(Look.alertRGB))
+            }
+        }
+        for glyph in [CameraGlyph.camera, .post, .other, .accident] {
+            XCTAssertEqual(Look.icon(glyph: glyph, tier: .calm, daylight: true, active: true),
+                           Look.icon(glyph: glyph, tier: .calm, daylight: true), "свежесть — только у отметок водителей")
+        }
+        XCTAssertEqual(Look.liveActiveRGB, CameraEmblem.liveActiveRGB, "на карте и вне карты — один янтарь")
+    }
+
+    /// Сценарий одной треноги: сообщили → через tripodStaleMinutes погасла →
+    /// «Стоит» от другого водителя — снова янтарь → «Уже нет» — графит.
+    /// Неподтверждённая свежая — янтарь с пунктиром и «?».
+    func testOneTripodThroughItsLife() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let stale = TimeInterval(AppConfig.tripodStaleMinutes) * 60
+        func tripod(_ fresh: TripodFreshness.Info) -> Camera {
+            Camera(id: 900_001, region: "", city: "", location: "", lat: 41.3, lon: 69.2,
+                   type: CameraType.tripod.sourceString, violations: [], needsReview: nil,
+                   mobileConfirmed: fresh.confirmed, mobileFresh: fresh)
+        }
+        func look(_ camera: Camera, at moment: Date) -> String {
+            let ghost = Look.isGhost(unconfirmed: camera.isUnconfirmedLiveMark, own: false)
+            return Look.icon(glyph: .tripod, tier: .calm, daylight: true, ghost: ghost,
+                             active: camera.isActiveLiveMark(now: moment))
+        }
+        let created = now.addingTimeInterval(-60)
+        let reported = tripod(TripodFreshness.Info(created: created, trust: 0, confirmed: false))
+        XCTAssertEqual(look(reported, at: now), "radar-camera-tripod-on-ghost-d", "сообщили — янтарь, пунктир, «?»")
+        XCTAssertEqual(Look.badge(unconfirmed: reported.isUnconfirmedLiveMark, familiar: false), Look.ghostBadge)
+        XCTAssertEqual(look(reported, at: created.addingTimeInterval(stale)), "radar-camera-tripod-ghost-d",
+                       "через tripodStaleMinutes без «Стоит» — графит, но остаётся")
+        let later = created.addingTimeInterval(stale + 600)
+        let confirmed = tripod(TripodFreshness.Info(created: created, lastConfirmed: later.addingTimeInterval(-60),
+                                                    trust: 1, confirmed: true))
+        XCTAssertEqual(look(confirmed, at: later), "radar-camera-tripod-on-d", "«Стоит» от другого — снова цветная")
+        // Сервер после «Уже нет» сам опускает trust на ступень (1 → 0), а флаг
+        // подтверждения оставляет: доверие — по флагу, пунктира нет.
+        let doubted = tripod(TripodFreshness.Info(created: created, lastConfirmed: later.addingTimeInterval(-60),
+                                                  trust: 0, doubted: 1, confirmed: true))
+        XCTAssertEqual(look(doubted, at: later), "radar-camera-tripod-d", "«Уже нет» — графит, без пунктира")
+    }
+
     // MARK: - Имена и растры
 
     /// Каждое имя, которое называет `icon`, есть среди растров движка — иначе
@@ -167,9 +243,12 @@ final class CameraMarkerLookTests: XCTestCase {
             for tier in [Look.Tier.calm, .path, .alert] {
                 for daylight in [true, false] {
                     for ghost in [true, false] {
-                        let name = Look.icon(glyph: glyph, tier: tier, daylight: daylight, ghost: ghost)
-                        let suffix = String(name.dropFirst(Look.imageBase(glyph).count))
-                        XCTAssertTrue(suffixes.contains(suffix), name)
+                        for active in [true, false] {
+                            let name = Look.icon(glyph: glyph, tier: tier, daylight: daylight, ghost: ghost,
+                                                 active: active)
+                            let suffix = String(name.dropFirst(Look.imageBase(glyph).count))
+                            XCTAssertTrue(suffixes.contains(suffix), name)
+                        }
                     }
                 }
             }
@@ -321,10 +400,15 @@ final class CameraMarkerLookTests: XCTestCase {
         for glyph in [CameraGlyph.camera, .post, .other, .tripod, .mobileRadar] {
             for (daylight, name, ground) in grounds {
                 for tier in [Look.Tier.calm, .path] {
-                    let suffix = Look.suffix(Look.figure(glyph), tier: tier, daylight: daylight, ghost: false)
-                    let look = try XCTUnwrap(Look.rasters(glyph).first { $0.suffix == suffix })
-                    let best = max(contrast(look.fill, ground), contrast(look.rim, ground))
-                    XCTAssertGreaterThanOrEqual(best, 3, "\(glyph)\(suffix) на «\(name)»")
+                    for (ghost, active) in [(false, false), (false, true), (true, false), (true, true)] {
+                        let suffix = Look.suffix(Look.figure(glyph), tier: tier, daylight: daylight, ghost: ghost,
+                                                 active: active)
+                        let look = try XCTUnwrap(Look.rasters(glyph).first { $0.suffix == suffix })
+                        // Двухцветный пунктир: виден тот штрих, что контрастнее.
+                        let best = max(contrast(look.fill, ground), contrast(look.rim, ground),
+                                       contrast(look.rimAlt ?? look.rim, ground))
+                        XCTAssertGreaterThanOrEqual(best, 3, "\(glyph)\(suffix) на «\(name)»")
+                    }
                 }
             }
         }

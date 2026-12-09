@@ -90,21 +90,22 @@ nonisolated enum WidgetPalette {
     /// Цвет значка камеры вне тревоги (CameraEmblem) по SF Symbol, который
     /// телефон шлёт часам (CameraType.symbolName): компликация часов красит
     /// диск камеры тем же цветом, что значок в приложении (CameraType.tint;
-    /// тест сверяет). Камера из базы — цвет типа, тренога и радар — графит;
-    /// неизвестный тип — бирюзовый «прочего», не синий интерфейса.
-    static func cameraFill(symbol: String?) -> UInt32 {
-        CameraEmblem.fill(CameraGlyph(symbol: symbol) ?? .other, alert: false)
+    /// тест сверяет). Камера из базы — цвет типа, тренога и радар — янтарь
+    /// свежей отметки (`active`) и графит погасшей; неизвестный тип —
+    /// бирюзовый «прочего», не синий интерфейса.
+    static func cameraFill(symbol: String?, active: Bool = false) -> UInt32 {
+        CameraEmblem.fill(CameraGlyph(symbol: symbol) ?? .other, alert: false, active: active)
     }
 
     /// Глиф без основы на чёрном (угловая компликация часов): цвет типа или
     /// его светлая пара, ≥ 3:1 (CameraEmblem.bareInk).
-    static func cameraBare(symbol: String?) -> UInt32 {
-        CameraEmblem.bareInk(CameraGlyph(symbol: symbol) ?? .other, alert: false)
+    static func cameraBare(symbol: String?, active: Bool = false) -> UInt32 {
+        CameraEmblem.bareInk(CameraGlyph(symbol: symbol) ?? .other, alert: false, active: active)
     }
 
-    /// Значок на заливке типа — белый.
-    static func cameraGlyph(symbol: String?) -> UInt32 {
-        CameraEmblem.ink(CameraGlyph(symbol: symbol) ?? .other, alert: false)
+    /// Значок на заливке типа — белый, на янтаре свежей отметки — тёмный.
+    static func cameraGlyph(symbol: String?, active: Bool = false) -> UInt32 {
+        CameraEmblem.ink(CameraGlyph(symbol: symbol) ?? .other, alert: false, active: active)
     }
 
     /// Цвет из числа — для виджетов и часов, где нет Theme.

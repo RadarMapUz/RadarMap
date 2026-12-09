@@ -102,10 +102,10 @@ final class PaletteTests: XCTestCase {
     }
 
     /// Заливки значков (29.C2): камера — одна на все типы камер; пост и ДТП;
-    /// графит треноги и передвижного радара (09.12).
+    /// графит погасшей треноги и передвижного радара (09.12) и янтарь свежей.
     private var types: [(String, Color)] {
         [("camera", Theme.Types.camera), ("post", Theme.Types.post), ("accident", Theme.Types.accident),
-         ("live", Theme.Types.live)]
+         ("live", Theme.Types.live), ("liveActive", Theme.Types.liveActive)]
     }
 
     /// Тип камеры → его заливка и глиф на ней (как рисует маркер). С 29.C —
@@ -909,8 +909,27 @@ extension PaletteTests {
             XCTAssertGreaterThanOrEqual(deltaEDeutan(rgb(fill), rgb(CameraGlyph.camera.fillRGB)), 25,
                                         "\(name) ≈ камера при дейтеранопии")
         }
+        // Свежая отметка водителей — янтарь (09.12): не «медленно» пробок (обе
+        // темы), не тип камеры из базы и не красный камеры при дейтеранопии.
+        let amber = Look.liveActiveRGB
+        for (name, fill) in base {
+            XCTAssertGreaterThanOrEqual(deltaE(rgb(fill), rgb(amber)), 25, "\(name) ≈ свежая тренога")
+        }
+        for (other, colour) in foreign {
+            XCTAssertGreaterThanOrEqual(deltaE(rgb(amber), rgb(colour)), 25, "свежая тренога ≈ \(other)")
+        }
+        XCTAssertGreaterThanOrEqual(deltaEDeutan(rgb(amber), rgb(CameraGlyph.camera.fillRGB)), 25,
+                                    "свежая тренога ≈ камера при дейтеранопии")
+        for slow in [0xFCBE62, 0xBB731E] as [UInt32] {
+            XCTAssertGreaterThanOrEqual(deltaEDeutan(rgb(amber), rgb(slow)), 15, "свежая тренога ≈ «медленно» при дейтеранопии")
+        }
+        for route in [0x0B62D0, 0x709DFF] as [UInt32] {
+            XCTAssertGreaterThanOrEqual(deltaE(rgb(amber), rgb(route)), 25, "свежая тренога ≈ синий")
+        }
         for daylight in [true, false] {
             let theme = daylight ? "день" : "ночь"
+            XCTAssertGreaterThanOrEqual(deltaE(rgb(amber), rgb(Look.liveFill(daylight: daylight))), 25,
+                                        "свежая ≈ погасшая \(theme)")
             let live = Look.liveFill(daylight: daylight)
             for (name, fill) in base {
                 XCTAssertGreaterThanOrEqual(deltaE(rgb(fill), rgb(live)), 25, "\(name) ≈ тренога \(theme)")

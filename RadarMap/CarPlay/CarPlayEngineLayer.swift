@@ -181,6 +181,7 @@ struct CarPlayEngineLayer: View {
             houses: surface.houses(setting: env.settings.mapHouses, drive3D: drive3D != nil),
             cameras: [],
             cameraRevision: env.cameras.revision,
+            liveLookRevision: env.cameras.liveLookRevision,
             limitRevision: env.speedLimits.indexRevision * 2 + (env.settings.speedLimitsEnabled ? 1 : 0),
             cameraProvider: { env.cameras.cameras(in: $0, limit: $1) },
             // Лимит под значком камеры не рисуется: он один — у скорости

@@ -187,6 +187,8 @@ final class MobileCameraService {
         reportCourses = [:]
         expiryTask?.cancel()
         expiryTask = nil
+        fadeTask?.cancel()
+        fadeTask = nil
         passTracks = [:]
         pendingConfirm = nil
         pendingConfirmAt = nil
@@ -330,6 +332,7 @@ final class MobileCameraService {
             // живёт в списке дороги, и по одному списку камер оно числилось
             // бы пропавшим сразу после постановки.
             scheduleExpiry()
+        scheduleFade()
             await refreshRoadEvents(skew: skew)
             for confirmed in reconcileMine(live: liveConfirmations()) {
                 onMyReportConfirmed?(confirmed)
@@ -412,6 +415,7 @@ final class MobileCameraService {
         store?.setMobileCameras(reports)
         refreshOwnFresh()
         scheduleExpiry()
+        scheduleFade()
         Log.network.notice("отметки водителей: сняты по сроку без сервера — \(gone.count, privacy: .public)")
         return true
     }
@@ -437,6 +441,33 @@ final class MobileCameraService {
             try? await Task.sleep(for: .seconds(max(0, next.timeIntervalSince(Date())) + 0.5))
             guard !Task.isCancelled, let self else { return }
             self.pruneExpired(now: Date())
+        }
+    }
+
+    /// Перекраска по свежести (владелец 09.12): отметка гаснет из янтаря в
+    /// графит через tripodStaleMinutes без «Стоит» — без нового ответа сервера.
+    /// Один таймер на ближайший момент погасания, как у срока: без живых
+    /// отметок таймера нет вовсе, и карта пересобирается, только когда
+    /// что-то действительно погасло.
+    @ObservationIgnored private var fadeTask: Task<Void, Never>?
+
+    /// Отметка погасла — плашке и часам перерисоваться стоя, без фикса.
+    @ObservationIgnored var onLiveMarksFaded: (() -> Void)? {
+        didSet { Wiring.assertSingleAssignment(previous: oldValue, current: onLiveMarksFaded,
+                                               "MobileCameraService.onLiveMarksFaded") }
+    }
+
+    private func scheduleFade(now: Date = Date()) {
+        fadeTask?.cancel()
+        fadeTask = nil
+        guard let next = TripodFreshness.nextFade(reports.compactMap(\.mobileFresh), now: now) else { return }
+        fadeTask = Task { [weak self] in
+            // Ошибка sleep — только отмена задачи: таймер переставлен новым списком.
+            try? await Task.sleep(for: .seconds(max(0, next.timeIntervalSince(Date())) + 0.5))
+            guard !Task.isCancelled, let self else { return }
+            self.store?.liveMarksFaded()
+            self.onLiveMarksFaded?()
+            self.scheduleFade()
         }
     }
 

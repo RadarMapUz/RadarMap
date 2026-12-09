@@ -7,6 +7,7 @@
 //  Постоянно «тёмный» сигнал солнце не перебивает.
 //
 
+import Observation
 import UIKit
 
 nonisolated struct CarDaylight: Equatable {
@@ -52,12 +53,18 @@ nonisolated struct CarDaylight: Equatable {
 /// Одно решение о теме на всё подключение CarPlay: основной экран, плитка и
 /// приборка читают его отсюда и не расходятся. Сигнал машины — `contentStyle`
 /// основной сцены; трейт плитки/приборки — только пока основная не подключена.
+@Observable
 final class CarThemeSource {
     static let shared = CarThemeSource()
 
-    private var state = CarDaylight()
-    private var mainConnected = false
-    private(set) var carDark: Bool?
+    @ObservationIgnored private var state = CarDaylight()
+    @ObservationIgnored private var mainConnected = false
+    @ObservationIgnored private(set) var carDark: Bool?
+    @ObservationIgnored private var lastDecision: CarDaylight.Decision?
+    /// Растёт, когда решение сменилось. Плитка и приборка пересчитывают тему
+    /// по нему: их трейт мог прийти раньше сигнала основной сцены, и они
+    /// оставались на старом решении до следующего солнца.
+    private(set) var revision = 0
 
     /// `.unspecified` — сигнала нет, а не «светлая».
     nonisolated static func dark(from style: UIUserInterfaceStyle) -> Bool? {
@@ -88,12 +95,18 @@ final class CarThemeSource {
     }
 
     func decide(appearance: MapAppearance, sunDay: Bool) -> CarDaylight.Decision {
-        state.decide(appearance: appearance, sunDay: sunDay, carDark: carDark)
+        let decision = state.decide(appearance: appearance, sunDay: sunDay, carDark: carDark)
+        if decision != lastDecision {
+            lastDecision = decision
+            revision &+= 1
+        }
+        return decision
     }
 
     func reset() {
         state = CarDaylight()
         mainConnected = false
         carDark = nil
+        lastDecision = nil
     }
 }

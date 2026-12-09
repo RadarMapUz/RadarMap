@@ -76,6 +76,10 @@ struct CarPlayDashboardView: View {
         .onChange(of: env.settings.mapAppearance) { _, appearance in
             model.refreshDaylight(appearance: appearance, sunDay: env.sunIsUp)
         }
+        // Основная сцена сменила решение (фары, тоннель) — плитка следом.
+        .onChange(of: CarThemeSource.shared.revision) {
+            model.refreshDaylight(appearance: env.settings.mapAppearance, sunDay: env.sunIsUp)
+        }
     }
 }
 

@@ -241,6 +241,9 @@ struct EngineMapView: UIViewRepresentable {
     /// Ореол точности у значка «я», м (AccuracyHalo.meters); < 0 — без ореола.
     /// Решение — в модели: телефон и полный экран машины, не плитка и не приборка.
     var accuracyHaloMeters: Double = -1
+    /// Водитель превышает лимит — кольцо вокруг значка «я» (SpeedRingGate держит выдержку).
+    /// Телефон в поездке и полный экран машины; плитка, приборка и устаревший сигнал — nil.
+    var speedRingOver: Bool?
     /// Плашка улицы (29.F): имя ленты под значком «я» в поездке, только на
     /// смене. nil — карта не спрашивает вовсе (выбор места, плитка).
     var onStreetName: ((String?) -> Void)?
@@ -332,6 +335,7 @@ struct EngineMapView: UIViewRepresentable {
         coordinator.routeLine.cancel()
         coordinator.driveRibbon.release()
         coordinator.stopMarkerLink()
+        coordinator.carDecor.cancelSpeedRecheck()
         view.delegate = nil
         (view as? EngineNativeMapView)?.onLayout = nil
     }
@@ -383,7 +387,7 @@ struct EngineMapView: UIViewRepresentable {
         /// Лента маршрута «Вождения 3D» (43).
         fileprivate let driveRibbon = EngineDriveRibbon()
         /// Кольцо компаса и знак лимита у машины (29.B).
-        private let carDecor = EngineCarDecor()
+        fileprivate let carDecor = EngineCarDecor()
         /// Значки «нужного сейчас» и цель в режиме прибытия (29.H).
         private let mapDetail = EngineMapDetail()
         /// Дымка у горизонта наклонной карты и имя улицы под значком (29.F).
@@ -2276,6 +2280,9 @@ struct EngineMapView: UIViewRepresentable {
             carDecor.layout(at: point, coordinate: coordinate, mapDirection: view.direction,
                             pitchDegrees: pitch, compass: current?.compass ?? false,
                             accuracyMeters: fedFix?.accuracyMeters ?? -1,
+                            speedOver: current?.speedRingOver,
+                            cursorSize: (current?.cursorStyle ?? lastCursor ?? .arrow).frameSize,
+                            cameraPitch: view.camera.pitch,
                             limit: current?.limitAhead, visible: current?.showsPosition ?? true, in: view)
             maneuverCallout.layout(cursor: point, visible: current?.showsPosition ?? true, in: view)
             if let shown = shownPosition,

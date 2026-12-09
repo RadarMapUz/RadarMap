@@ -168,6 +168,13 @@ final class PaletteTests: XCTestCase {
         }
     }
 
+    /// Кольцо превышения у значка «я» — линия `danger` на фоне темы (не текст: порог 3:1).
+    func testSpeedRingLineReadable() {
+        inBothThemes { theme in
+            XCTAssertGreaterThanOrEqual(contrast(Theme.danger, Theme.background), 3, "кольцо превышения \(theme)")
+        }
+    }
+
     /// Превышение на приборе скорости — красная заливка панели с белой
     /// цифрой: отличается от обычной панели светлотой (≥ 3:1), а не только
     /// оттенком, — признак читается и при протанопии.

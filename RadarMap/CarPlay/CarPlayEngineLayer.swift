@@ -290,6 +290,7 @@ struct CarPlayEngineLayer: View {
             // Значок и камера — по оценке «где машина сейчас» (MarkerPredictor).
             markerMotion: env.location.markerMotion,
             accuracyHaloMeters: env.location.accuracyHaloMeters(allowed: surface == .car),
+            speedRingOver: env.location.speedRingOver(allowed: surface == .car),
             // Плашка улицы и крупные подписи (29.F) — на карте машины и на
             // плитке, где улице есть место левее машины (tileLayout);
             // узкой плитке и приборке она закрыла бы дорогу.

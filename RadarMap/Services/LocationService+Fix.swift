@@ -99,6 +99,12 @@ extension LocationService {
                             coarseAccuracy: coarseAccuracyMeters, isStale: isSignalStale) ?? -1
     }
 
+    /// «Превышаем сейчас» для кольца у значка «я»: тот же вердикт и та же линия
+    /// (лимит + допуск, у камеры жёстче), что у голоса; выдержку даёт SpeedRingGate.
+    func speedRingOver(allowed: Bool) -> Bool? {
+        SpeedRingGate.verdict(allowed: allowed, stale: isSignalStale, over: speedLimits?.isOverspeeding == true)
+    }
+
     /// Окрестности по грубой точке: камеры вокруг и ближайшая для HUD.
     /// Ни алертов, ни трека, ни зачёта проездов — только контекст на экране.
     /// Флаг `isPositionCoarse` обязателен: расстояние на панели после этого не

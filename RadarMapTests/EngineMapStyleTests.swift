@@ -271,7 +271,7 @@ struct EngineMapStyleTests {
         #expect(own?["icon-image"] as? String == EngineModernStyle.trafficLightImage)
         #expect(own?["icon-allow-overlap"] as? Bool == false)
         #expect(own?["icon-ignore-placement"] as? Bool == false)
-        // 14×26 pt на z16 и плавный рост к z18 (владелец, 09.12).
+        // 16×30 pt на z16 и плавный рост к z18 (владелец, 09.12).
         let size = own?["icon-size"] as? [Any]
         #expect(size?.first as? String == "interpolate")
         #expect(size?[3] as? Double == AppConfig.signalGrowFromZoom && size?[4] as? Double == 1.0)

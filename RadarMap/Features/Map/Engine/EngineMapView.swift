@@ -810,31 +810,42 @@ struct EngineMapView: UIViewRepresentable {
             return UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { _ in }
         }
 
-        /// Значок светофора: графитовая капсула с тонкой светлой кромкой и двумя
-        /// крупными огнями — красный сверху, зелёный снизу (владелец, 09.12: три
-        /// мелкие точки 7×14 pt на z16 почти не читались). Без свечения и
-        /// градиентов; та же форма — в server/omt/make_arrows.py.
-        static let trafficLightSize = CGSize(width: 14, height: 26)
-        static let trafficLightRim: CGFloat = 1.2
+        /// Значок светофора — «Светофор 1 · корпус без стойки» (выбор владельца
+        /// 09.12): скруглённый графитовый корпус с кантом, три огня — красный,
+        /// жёлтый, зелёный — с козырьками. Без свечения и градиентов; тот же
+        /// рисунок — в server/omt/make_arrows.py (traffic_light).
+        static let trafficLightSize = CGSize(width: 16, height: 30)
+        /// Корпус (кант по его контуру, половина канта — снаружи) и радиус скругления.
+        static let trafficLightHousing = CGRect(x: 2, y: 1.2, width: 12, height: 27.6)
+        static let trafficLightCorner: CGFloat = 4
+        static let trafficLightRim: CGFloat = 1.4
         /// Центры огней (pt от верхнего левого угла) и их диаметр.
-        static let trafficLightStopCenter = CGPoint(x: 7, y: 7.5)
-        static let trafficLightGoCenter = CGPoint(x: 7, y: 18.5)
-        static let trafficLightLamp: CGFloat = 8
+        static let trafficLightStopCenter = CGPoint(x: 8, y: 6.9)
+        static let trafficLightCautionCenter = CGPoint(x: 8, y: 15)
+        static let trafficLightGoCenter = CGPoint(x: 8, y: 23.1)
+        static let trafficLightLamp: CGFloat = 6
+        /// Козырёк — дуга над огнём (200°…340°, отсчёт по часовой от «вправо»).
+        static let trafficLightVisorGap: CGFloat = 1.05
+        static let trafficLightVisorWidth: CGFloat = 1.3
 
         static func trafficLightIcon(daylight: Bool = true) -> UIImage {
             let look = MapIconColors.signal(daylight: daylight)
-            let size = trafficLightSize, inset = trafficLightRim / 2
-            return UIGraphicsImageRenderer(size: size).image { _ in
-                let shell = UIBezierPath(roundedRect: CGRect(x: inset, y: inset, width: size.width - 2 * inset,
-                                                             height: size.height - 2 * inset),
-                                         cornerRadius: size.width / 2 - inset)
+            return UIGraphicsImageRenderer(size: trafficLightSize).image { _ in
+                let housing = UIBezierPath(roundedRect: trafficLightHousing, cornerRadius: trafficLightCorner)
                 Theme.rgb(look.body).setFill()
-                shell.fill()
-                Theme.rgb(look.rim).withAlphaComponent(0.9).setStroke()
-                shell.lineWidth = trafficLightRim
-                shell.stroke()
+                housing.fill()
+                Theme.rgb(look.rim).setStroke()
+                housing.lineWidth = trafficLightRim
+                housing.stroke()
                 let r = trafficLightLamp / 2
-                for (center, colour) in [(trafficLightStopCenter, look.stop), (trafficLightGoCenter, look.go)] {
+                for (center, colour) in [(trafficLightStopCenter, look.stop), (trafficLightCautionCenter, look.caution),
+                                         (trafficLightGoCenter, look.go)] {
+                    let visor = UIBezierPath(arcCenter: center, radius: r + trafficLightVisorGap,
+                                             startAngle: 200 * .pi / 180, endAngle: 340 * .pi / 180, clockwise: true)
+                    visor.lineWidth = trafficLightVisorWidth
+                    visor.lineCapStyle = .round
+                    Theme.rgb(look.visor).setStroke()
+                    visor.stroke()
                     Theme.rgb(colour).setFill()
                     UIBezierPath(ovalIn: CGRect(x: center.x - r, y: center.y - r, width: 2 * r, height: 2 * r)).fill()
                 }
@@ -881,12 +892,12 @@ struct EngineMapView: UIViewRepresentable {
                 style.setImage(CameraIconArt.marker(.tripod, look: look),
                                forName: CameraMarkerLook.placeImageBase + look.suffix)
             }
-            // Светофор — графитовая капсула с двумя крупными огнями (владелец,
-            // 09.12; trafficLightIcon). Этим же
-            // значком рисует светофоры и новая карта: её слой получает своё имя
-            // при сборке стиля (EngineModernStyle.ownTrafficLight) — спрайт
-            // выпуска, пришедший позже, его не перебьёт. make_arrows.py рисует
-            // ту же форму для спрайта; прежний стиль берёт «radar-signal».
+            // Светофор — корпус с тремя огнями и козырьками (владелец, 09.12;
+            // trafficLightIcon). Этим же значком рисует светофоры и новая
+            // карта: её слой получает своё имя при сборке стиля
+            // (EngineModernStyle.ownTrafficLight) — спрайт выпуска, пришедший
+            // позже, его не перебьёт. make_arrows.py рисует тот же рисунок для
+            // спрайта; прежний стиль берёт «radar-signal».
             let signal = Self.trafficLightIcon()
             style.setImage(signal, forName: "radar-signal")
             style.setImage(signal, forName: EngineModernStyle.trafficLightImage)

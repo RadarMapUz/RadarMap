@@ -53,27 +53,32 @@ final class EnginePlaceIconsTests: XCTestCase {
         }
     }
 
-    /// Светофор (владелец, 09.12): капсула 14×26 pt, красный огонь сверху,
-    /// зелёный снизу, между ними корпус — по пикселям, в обе темы.
+    /// Светофор (владелец, 09.12, «корпус без стойки»): 16×30 pt, сверху вниз
+    /// красный, жёлтый и зелёный огни, над каждым козырёк, вокруг корпус — по
+    /// пикселям, в обе темы.
     @MainActor
     func testTrafficLightLampsAreInPlace() throws {
         typealias Coordinator = EngineMapView.Coordinator
+        XCTAssertEqual(Coordinator.trafficLightSize, CGSize(width: 16, height: 30))
         for daylight in [true, false] {
             let image = Coordinator.trafficLightIcon(daylight: daylight)
             XCTAssertEqual(image.size, Coordinator.trafficLightSize)
             let look = MapIconColors.signal(daylight: daylight)
-            let middle = CGPoint(x: Coordinator.trafficLightSize.width / 2,
-                                 y: (Coordinator.trafficLightStopCenter.y + Coordinator.trafficLightGoCenter.y) / 2)
-            for (point, rgb, name) in [(Coordinator.trafficLightStopCenter, look.stop, "красный"),
+            let stop = Coordinator.trafficLightStopCenter
+            let visor = CGPoint(x: stop.x, y: stop.y - Coordinator.trafficLightLamp / 2 - Coordinator.trafficLightVisorGap)
+            let body = CGPoint(x: Coordinator.trafficLightHousing.minX + 1.5, y: Coordinator.trafficLightCautionCenter.y)
+            for (point, rgb, name) in [(stop, look.stop, "красный"),
+                                       (Coordinator.trafficLightCautionCenter, look.caution, "жёлтый"),
                                        (Coordinator.trafficLightGoCenter, look.go, "зелёный"),
-                                       (middle, look.body, "корпус")] {
+                                       (visor, look.visor, "козырёк"),
+                                       (body, look.body, "корпус")] {
                 let pixel = try XCTUnwrap(Self.pixel(image, at: point))
                 XCTAssertEqual(pixel.a, 255, "\(name): прозрачно")
                 for (got, want) in [(pixel.r, rgb >> 16 & 0xFF), (pixel.g, rgb >> 8 & 0xFF), (pixel.b, rgb & 0xFF)] {
                     XCTAssertLessThanOrEqual(abs(Int(got) - Int(want)), 6, "\(name) день=\(daylight)")
                 }
             }
-            XCTAssertEqual(try XCTUnwrap(Self.pixel(image, at: CGPoint(x: 0.3, y: 0.3))).a, 0, "угол капсулы пуст")
+            XCTAssertEqual(try XCTUnwrap(Self.pixel(image, at: CGPoint(x: 0.3, y: 0.3))).a, 0, "угол корпуса пуст")
         }
     }
 

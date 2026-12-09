@@ -20,7 +20,7 @@ struct EnergyTypePicker: View {
         let current = env.settings.vehicleEnergy
         VStack(spacing: 10) {
             ForEach(VehicleEnergy.allCases) { energy in
-                EnergyChoiceCard(symbol: EnergyText.symbol(energy), title: energy.title,
+                EnergyChoiceCard(symbol: EnergyText.symbol(energy), tone: energy.tone, title: energy.title,
                                  subtitle: EnergyText.subtitle(energy),
                                  selected: energy == current && !env.settings.needsHybridQuestion) {
                     env.settings.chooseVehicle(energy)

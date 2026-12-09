@@ -19,8 +19,9 @@ struct TripMenuPanel: View {
     var maxHeight: CGFloat = .infinity
     /// Свой вид топлива для «… рядом» без маршрута (АЗС, Метан, Зарядка).
     var stopKind: Venue.Kind = .fuel
-    /// Символ «По пути» по виду машины (заправка или зарядка).
+    /// Символ «По пути» по виду машины (заправка или зарядка) и его тон.
     var alongSymbol = "fuelpump.fill"
+    var alongTone: IconTone = Venue.Kind.fuel.tone
     let onPick: (TripMenuSlots.Action) -> Void
     let onClose: () -> Void
 
@@ -84,12 +85,8 @@ struct TripMenuPanel: View {
         let face = Self.face(tile.action, stopKind: stopKind, alongSymbol: alongSymbol)
         return Button { pick(tile.action) } label: {
             HStack(spacing: RowMetrics.gap) {
-                Image(systemName: face.symbol)
-                    .font(.dense(15, .semibold))
-                    .foregroundStyle(Theme.textSecondary)
-                    .frame(width: RowMetrics.badge, height: RowMetrics.badge)
-                    .background(Theme.quietFill, in: Circle())
-                    .accessibilityHidden(true)
+                IconBadge(symbol: face.symbol, size: RowMetrics.badge,
+                          tone: Self.tone(tile.action, stopKind: stopKind, alongTone: alongTone))
                 VStack(alignment: .leading, spacing: 0) {
                     face.title
                         .font(.dense(15, .semibold))
@@ -131,6 +128,22 @@ struct TripMenuPanel: View {
         switch hint {
         case .needsRoute:  return Text("Нужен маршрут")
         case .unavailable: return Text("Сейчас недоступно")
+        }
+    }
+
+    /// Тон плитки по смыслу действия (IconTone): камеры красные, поездка и
+    /// «Итоги» зелёные, места синие, слои — карта, «Мои места» — избранное.
+    static func tone(_ action: TripMenuSlots.Action, stopKind: Venue.Kind,
+                     alongTone: IconTone = Venue.Kind.fuel.tone) -> IconTone {
+        switch action {
+        case .layers:                       return .map
+        case .startTrip, .stats:            return .trip
+        case .search, .shareArrival, .shareChoice, .goingHome: return .route
+        case .myPlaces:                     return .money
+        case .alongRoute:                   return alongTone
+        case .nearbyStops:                  return stopKind.tone
+        case .routeCameras, .nearbyCameras, .addCamera: return .camera
+        case .back, .stopSharing, .settings: return .system
         }
     }
 
@@ -177,6 +190,7 @@ struct TripMenuHost: View {
         TripMenuPanel(tiles: tiles, maxHeight: maxHeight,
                       stopKind: env.settings.vehicleEnergy.stops.first ?? .fuel,
                       alongSymbol: AlongRouteText.symbol(env.settings.vehicleEnergy),
+                      alongTone: AlongRouteText.tone(env.settings.vehicleEnergy),
                       onPick: onPick, onClose: onClose)
             // Скорость читает пустая вью сбоку: иначе каждый фикс перемерял
             // бы `ViewThatFits` панели, пока меню открыто.

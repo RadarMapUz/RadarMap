@@ -30,7 +30,7 @@ struct SearchCategoryList: View {
                     .listRowBackground(Color.clear)
             } else if model.categoryResults.isEmpty {
                 Section {
-                    EmptyState(symbol: kind.symbol,
+                    EmptyState(symbol: kind.symbol, tone: kind.tone,
                                title: String(format: String(localized: "%@ рядом не нашлось"), kind.title),
                                message: model.canSearchFurther ? nil
                                    : String(localized: "Без сети ищем только в своей карте"),
@@ -84,7 +84,7 @@ struct SearchCategoryList: View {
                        way]
             .compactMap { $0 }
             .joined(separator: " · ")
-        return PlaceRow(symbol: venue.kind.symbol, title: venue.title,
+        return PlaceRow(symbol: venue.kind.symbol, tone: venue.kind.tone, title: venue.title,
                         caption: caption.isEmpty ? nil : caption) {
             onShow(venue.point, venue.title)
         } trailing: {

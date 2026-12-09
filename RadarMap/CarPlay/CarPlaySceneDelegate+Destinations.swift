@@ -22,6 +22,30 @@ extension CarPlaySceneDelegate {
         return config.applying(UIImage.SymbolConfiguration(traitCollection: traits))
     }
 
+    /// Картинка строки списка — плитка тона, как на телефоне (IconTone): белый
+    /// глиф на заливке. Дневная заливка в обеих темах машины: белый на ней
+    /// ≥ 4,5:1, и она видна и на светлом, и на чёрном списке.
+    func listTile(_ symbol: String, tone: IconTone) -> UIImage {
+        let side = min(CPListItem.maximumImageSize.width, CPListItem.maximumImageSize.height, 40).rounded(.down)
+        let format = UIGraphicsImageRendererFormat.preferred()
+        format.opaque = false
+        if let scale = interfaceController?.carTraitCollection.displayScale, scale > 0 { format.scale = scale }
+        let glyph = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: side * 0.46,
+                                                                                               weight: .semibold))?
+            .withTintColor(UIColor.white, renderingMode: .alwaysOriginal)
+        let image = UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format).image { _ in
+            let rect = CGRect(x: 0, y: 0, width: side, height: side)
+            Theme.rgb(tone.fillPair.light).setFill()
+            UIBezierPath(roundedRect: rect, cornerRadius: Theme.cornerTile(side)).fill()
+            if let glyph {
+                let size = glyph.size
+                glyph.draw(in: CGRect(x: (side - size.width) / 2, y: (side - size.height) / 2,
+                                      width: size.width, height: size.height))
+            }
+        }
+        return image.withRenderingMode(.alwaysOriginal)
+    }
+
     // MARK: - Ограничения на ходу
 
     /// Машина тронулась или остановилась: клавиатура пропала или вернулась.
@@ -197,17 +221,18 @@ extension CarPlaySceneDelegate {
         let items: [CPListItem] = rows.map { row in
             switch row {
             case .typeAddress:
-                return movingItem(String(localized: "Ввести адрес"), symbol: "keyboard") { [weak self] in
+                return movingItem(String(localized: "Ввести адрес"), symbol: "keyboard", tone: .route) { [weak self] in
                     self?.presentSearch()
                 }
             case .voice:
                 let hint = String(localized: "Скажите Siri: «Найди адрес в RadarMap»")
-                return movingItem(String(localized: "Сказать адрес"), detail: hint, symbol: "mic.fill") { [weak self] in
+                return movingItem(String(localized: "Сказать адрес"), detail: hint, symbol: "mic.fill",
+                                  tone: .sound) { [weak self] in
                     self?.env.alerts.speak(hint)
                 }
             case .category(let index):
                 let kind = categories[index]
-                return movingItem(kind.title, symbol: kind.symbol) { [weak self] in
+                return movingItem(kind.title, symbol: kind.symbol, tone: kind.tone) { [weak self] in
                     self?.presentNearest(kind)
                 }
             }
@@ -217,9 +242,9 @@ extension CarPlaySceneDelegate {
         return CPListSection(items: items, header: header, sectionIndexTitle: nil)
     }
 
-    private func movingItem(_ text: String, detail: String? = nil, symbol: String,
+    private func movingItem(_ text: String, detail: String? = nil, symbol: String, tone: IconTone,
                             action: @escaping () -> Void) -> CPListItem {
-        let item = CPListItem(text: text, detailText: detail, image: gridImage(symbol))
+        let item = CPListItem(text: text, detailText: detail, image: listTile(symbol, tone: tone))
         item.handler = { _, completion in
             action()
             completion()

@@ -2,7 +2,7 @@
 //  ListRows.swift
 //  RadarMap
 //
-//  Одна строка на всё приложение (план 08.12, п. 1.5): значок в плашке ·
+//  Одна строка на всё приложение (план 08.12, п. 1.5): значок в плитке тона (IconTone) ·
 //  заголовок · подпись · значение · шеврон. Бывшая строка «Итогов», вынесена
 //  в систему; `ItogiRows.swift` держит только псевдонимы.
 //
@@ -36,6 +36,8 @@ enum RowValueKind {
 struct RowContent: View {
     var symbol: String? = nil
     var tint: Color = Theme.textSecondary
+    /// Тон плитки, если смысл не выводится из символа и цвета (IconTone).
+    var tone: IconTone? = nil
     let title: String
     var titleWeight: Font.Weight = .semibold
     var caption: String? = nil
@@ -49,7 +51,7 @@ struct RowContent: View {
     var body: some View {
         HStack(spacing: RowMetrics.gap) {
             if let symbol {
-                IconBadge(symbol: symbol, tint: tint, size: RowMetrics.badge)
+                IconBadge(symbol: symbol, tint: tint, size: RowMetrics.badge, tone: tone)
             }
             if valueKind == .choice, let value {
                 // Выбор не сжимает заголовок в столбик по букве: не влез рядом
@@ -133,6 +135,7 @@ struct ListRowItem: Identifiable {
     let id: String
     let symbol: String
     var tint: Color = Theme.textSecondary
+    var tone: IconTone? = nil
     let title: String
     var caption: String? = nil
     var value: String? = nil
@@ -182,7 +185,7 @@ struct ListRow: View {
     }
 
     private func content(chevron: Bool) -> some View {
-        RowContent(symbol: item.symbol, tint: item.tint, title: item.title,
+        RowContent(symbol: item.symbol, tint: item.tint, tone: item.tone, title: item.title,
                    caption: item.caption, value: item.value,
                    valueTint: item.valueTint, chevron: chevron, expanded: item.expanded)
             .padding(.horizontal, RowMetrics.horizontal)
@@ -212,6 +215,7 @@ struct GroupTitle: View {
 struct CardHeader<Accessory: View>: View {
     var symbol: String? = nil
     var tint: Color = Theme.textSecondary
+    var tone: IconTone? = nil
     let title: String
     var caption: String? = nil
     @ViewBuilder var accessory: Accessory
@@ -219,7 +223,7 @@ struct CardHeader<Accessory: View>: View {
     var body: some View {
         HStack(spacing: RowMetrics.gap) {
             if let symbol {
-                IconBadge(symbol: symbol, tint: tint, size: RowMetrics.badge)
+                IconBadge(symbol: symbol, tint: tint, size: RowMetrics.badge, tone: tone)
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
@@ -241,8 +245,9 @@ struct CardHeader<Accessory: View>: View {
 }
 
 extension CardHeader where Accessory == EmptyView {
-    init(symbol: String? = nil, tint: Color = Theme.textSecondary, title: String, caption: String? = nil) {
-        self.init(symbol: symbol, tint: tint, title: title, caption: caption) { EmptyView() }
+    init(symbol: String? = nil, tint: Color = Theme.textSecondary, tone: IconTone? = nil, title: String,
+         caption: String? = nil) {
+        self.init(symbol: symbol, tint: tint, tone: tone, title: title, caption: caption) { EmptyView() }
     }
 }
 
@@ -251,6 +256,7 @@ extension CardHeader where Accessory == EmptyView {
 struct EmptyState: View {
     let symbol: String
     var tint: Color = Theme.textSecondary
+    var tone: IconTone? = nil
     let title: String
     var message: String? = nil
     var actionTitle: LocalizedStringKey? = nil
@@ -259,7 +265,7 @@ struct EmptyState: View {
 
     var body: some View {
         let stack = VStack(spacing: 10) {
-            IconBadge(symbol: symbol, tint: tint, size: 44)
+            IconBadge(symbol: symbol, tint: tint, size: 44, tone: tone)
             Text(title)
                 .font(.rounded(15, .semibold))
                 .foregroundStyle(Theme.textPrimary)

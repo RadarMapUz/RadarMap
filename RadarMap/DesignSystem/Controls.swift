@@ -102,10 +102,15 @@ struct ChoiceChip: View {
 
     let title: LocalizedStringKey
     var systemImage: String? = nil
+    /// Значок в мини-плитке тона (виды мест «Рядом»); nil — глиф цветом текста.
+    var tone: IconTone? = nil
     var style: Style = .chip
     let isSelected: Bool
     let action: () -> Void
     @Environment(\.typeDensity) private var density
+
+    /// Мини-плитка в капсуле 36: поля по 7 сверху и снизу.
+    static let chipTile: CGFloat = 22
 
     var body: some View {
         let ink = isSelected ? Theme.onAccentFill : Theme.textPrimary
@@ -113,13 +118,18 @@ struct ChoiceChip: View {
         Button(action: action) {
             switch style {
             case .chip:
-                HStack(spacing: 6) {
-                    if let systemImage { Image(systemName: systemImage) }
+                HStack(spacing: tone == nil ? 6 : 8) {
+                    if let systemImage, let tone {
+                        IconTile(symbol: systemImage, tone: tone, size: Self.chipTile, rim: isSelected)
+                    } else if let systemImage {
+                        Image(systemName: systemImage)
+                    }
                     Text(title)
                 }
                 .font(.rounded(15, .semibold, density: density))
                 .foregroundStyle(ink)
-                .padding(.horizontal, 14)
+                .padding(.leading, tone == nil ? 14 : 7)
+                .padding(.trailing, 14)
                 .frame(minHeight: 36)
                 .background(fill, in: Capsule())
                 .frame(minHeight: Theme.controlSize)

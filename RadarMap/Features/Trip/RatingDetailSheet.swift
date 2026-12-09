@@ -146,7 +146,8 @@ struct RatingDetailSheet: View {
                 RatingRing(rating: rating)
                     .frame(width: 92, height: 92)
             } else {
-                IconBadge(symbol: Icon.ratingPending, tint: Theme.textSecondary, size: 92)
+                // Рейтинга ещё нет — тихий круг: зелёная плитка в «Итогах» читалась бы хорошим баллом.
+                IconBadge(symbol: Icon.ratingPending, tint: Theme.textTertiary, size: 92)
             }
             VStack(alignment: .leading, spacing: 4) {
                 Text(period.rangeTitle(containing: anchor))

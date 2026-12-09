@@ -322,6 +322,14 @@ enum SettingsItem {
     }
 
     var tint: Color { self == .alerts ? Theme.Icon.camera : Theme.textSecondary }
+
+    /// Тон плитки там, где символ значит другое (документ — не штраф, печать — не достижение).
+    var tone: IconTone? {
+        switch self {
+        case .openData, .licenses, .version, .about: return .system
+        default: return nil
+        }
+    }
 }
 
 struct SettingsRow: View {
@@ -339,7 +347,8 @@ struct SettingsRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            RowContent(symbol: item.symbol, tint: attention ? Theme.warning : item.tint, title: item.title,
+            RowContent(symbol: item.symbol, tint: attention ? Theme.warning : item.tint,
+                       tone: attention ? .money : item.tone, title: item.title,
                        value: value, valueKind: .choice, valueTint: attention ? Theme.warning : nil)
             if let accessory {
                 Image(systemName: accessory)
@@ -497,8 +506,8 @@ struct SettingsChoiceRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: RowMetrics.gap) {
-                RowContent(symbol: symbol, tint: selected ? Theme.accent : Theme.textSecondary,
-                           title: title, titleWeight: .regular, caption: caption)
+                // Выбор — галочкой, тон плитки — по смыслу варианта, не по выбору.
+                RowContent(symbol: symbol, title: title, titleWeight: .regular, caption: caption)
                 Image(systemName: "checkmark")
                     .font(.rounded(15, .semibold))
                     .foregroundStyle(Theme.accent)

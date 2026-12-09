@@ -52,10 +52,7 @@ struct FinesExplainer: View {
             infoCard(title: String(localized: "Откуда сумма")) {
                 ForEach(sources.prefix(AppConfig.fineSourcesVisibleRows)) { source in
                     HStack(spacing: 10) {
-                        SymbolIcon(Icon.cameras, size: 15, weight: .bold)
-                            .foregroundStyle(Theme.danger)
-                            .frame(width: 28, height: 28)
-                            .background(Theme.quietFill, in: Circle())
+                        IconBadge(symbol: Icon.cameras, size: RowMetrics.badge)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(source.location)
                                 .font(.rounded(15, .semibold))

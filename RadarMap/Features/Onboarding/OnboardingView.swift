@@ -304,7 +304,7 @@ struct OnboardingView: View {
                 VStack(spacing: 10) {
                     row(0, "iphone.radiowaves.left.and.right", "Покажет камеру и дрогнет заранее")
                     row(1, "speaker.wave.2.fill", "Голосом — при превышении и о внезапном радаре")
-                    row(2, "moon.fill", "С погашенным экраном — если дать геопозицию «Всегда»")
+                    row(2, "moon.fill", "С погашенным экраном — если дать геопозицию «Всегда»", tone: .trip)
                 }
                 .padding(.horizontal, 24)
                 Spacer(minLength: 8)
@@ -313,9 +313,9 @@ struct OnboardingView: View {
     }
 
     /// Строки входят по очереди: взгляд идёт сверху вниз вслед за ними.
-    private func row(_ index: Int, _ icon: String, _ text: LocalizedStringKey) -> some View {
+    private func row(_ index: Int, _ icon: String, _ text: LocalizedStringKey, tone: IconTone? = nil) -> some View {
         HStack(spacing: 12) {
-            IconBadge(symbol: icon, tint: Theme.accent, size: RowMetrics.badge)
+            IconBadge(symbol: icon, size: RowMetrics.badge, tone: tone)
             Text(text)
                 .font(.rounded(15))
                 .foregroundStyle(Theme.textPrimary)

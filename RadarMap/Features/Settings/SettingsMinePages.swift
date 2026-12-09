@@ -71,7 +71,8 @@ struct PlacesSettingsPage: View {
     private func placeRow(_ slot: PlaceSlot) -> some View {
         let place = env.settings.place(for: slot)
         return HStack(spacing: RowMetrics.gap) {
-            RowContent(symbol: slot.symbol, tint: place == nil ? Theme.textSecondary : Theme.accent,
+            RowContent(symbol: slot.symbol, tint: place == nil ? Theme.textTertiary : Theme.textSecondary,
+                       tone: place == nil ? nil : slot.tone,
                        title: place.map { PlaceName.shown($0.title) } ?? slot.notSetTitle, titleWeight: .regular)
             PlaceAssignMenu(onSearch: { assignSlot = slot }, onMap: { pickSlot = slot },
                             onCurrent: PlaceTitle.currentAssigner(slot, env: env)) {

@@ -686,12 +686,15 @@ final class CarPlayTileTests: XCTestCase {
         for s in keepScreens.prefix(3) {
             for kmh in [10.0, 20, 30, 40, 50, 60] {
                 let window = min(Cam.maneuverWindowMax, max(Cam.maneuverWindowMin, kmh / 3.6 * Cam.maneuverLeadSeconds))
-                XCTAssertGreaterThanOrEqual(window, 80)
-                for turn in [0.0, 40, 80] {
+                for turn in stride(from: 40.0, to: window, by: 10) {
                     for forward in stride(from: 40.0, through: 480, by: 10) {
+                        let before = keepFrame(s, kmh: kmh, forward: forward, turn: turn, margin: false)
                         let after = keepFrame(s, kmh: kmh, forward: forward, turn: turn)
-                        XCTAssertGreaterThanOrEqual(after.zoom + 1e-9, Cam.laneZoom,
-                                                    "\(s.name), \(kmh) км/ч, поворот \(turn), камера \(forward)")
+                        let name = "\(s.name), \(kmh) км/ч, поворот \(turn), камера \(forward)"
+                        XCTAssertGreaterThanOrEqual(after.zoom + 1e-9, min(before.zoom, Cam.laneZoom), name)
+                        if turn <= Cam.maneuverCloseMeters {
+                            XCTAssertGreaterThanOrEqual(after.zoom + 1e-9, Cam.laneZoom, name)
+                        }
                     }
                 }
             }

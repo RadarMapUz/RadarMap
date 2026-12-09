@@ -39,7 +39,11 @@ extension CarPlaySceneDelegate {
                 Log.carplay.notice("поправка зума снята: началась поездка")
                 model.zoomBias = 0
             }
-            if lastNavigation.trip != tripActive { endConfirmAskedAt = nil }
+            if lastNavigation.trip != tripActive {
+                endConfirmAskedAt = nil
+                // Новая поездка или её конец — кадр с чистого листа (ступень, удержания).
+                model.cameraDirector.reset()
+            }
             let navigationChanged = lastNavigation.trip != tripActive || lastNavigation.route != routeActive
             lastNavigation = (tripActive, routeActive)
             if navigationChanged, destinationsGrid != nil {

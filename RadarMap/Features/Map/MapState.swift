@@ -143,6 +143,11 @@ final class MapState {
     private(set) var zoomCommand = 0
     private(set) var lastZoomDelta: Double = 0
 
+    /// Поправка «+ / −» живёт до конца поездки (как в машине, DriveCamera.biasResets).
+    func resetZoomBias() {
+        zoomBias = 0
+    }
+
     func zoomStep(_ delta: Double) {
         zoomBias = min(3, max(-3, zoomBias + delta))
         lastZoomDelta = delta

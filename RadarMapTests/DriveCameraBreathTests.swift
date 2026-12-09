@@ -41,8 +41,12 @@ final class DriveCameraBreathTests: XCTestCase {
 
     func testZoomDirectionChangesAreRare() {
         // Направление меняют только события: камера проехана, развилка пройдена.
+        // Разворот ползком: ниже 10 км/ч «ближайшей» становится камера соседней
+        // улицы — это другая камера, и удержание прежней снимается (ревью
+        // 09.12), поэтому там промежуток короче.
         eachRun { trip, screen, m in
-            XCTAssertGreaterThanOrEqual(m.shortestReversalGap, 8, "\(trip.name), \(screen.name): \(m.reversals) смен")
+            let limit = trip.name.hasPrefix("разворот") ? 4.0 : 8.0
+            XCTAssertGreaterThanOrEqual(m.shortestReversalGap, limit, "\(trip.name), \(screen.name): \(m.reversals) смен")
         }
     }
 

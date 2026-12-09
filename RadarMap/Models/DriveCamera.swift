@@ -14,7 +14,7 @@
 //    в движении и стоя; горячий телефон и приборка — сверху;
 //  • зум — три ступени по скорости (город, быстрая, магистраль), смена — по
 //    выдержке и не чаще раза в 8 с (`TierTracker`), а не на каждом тике;
-//  • стоянка (`Parking`) замораживает кадр целиком;
+//  • стоянка (`Parking`) замораживает масштаб и место машины;
 //  • манёвр только приближает и держит приближение до выхода из поворота;
 //  • камера в кадре — только впереди; ради неё кадр отъезжает не больше чем
 //    на ступень и держит это, пока камеру не проехали.
@@ -272,24 +272,30 @@ nonisolated enum DriveCamera {
 
     /// Разбор кадра без памяти: из чего он складывается.
     struct Plan: Equatable, Sendable {
-        /// Масштаб ступени.
+        /// Масштаб ступени (без наклона — мельче, см. `plan`).
         var base: Double
-        /// Масштаб ради удерживаемых точек (≤ base, ≥ keepFloor); nil — держать нечего.
+        /// Мельче этого ради камеры кадр не уходит — ступень дальше `base`.
+        var floor: Double
+        /// Масштаб ради камеры впереди (≤ base, ≥ floor); nil — держать нечего.
         var keepZoom: Double?
+        /// Масштаб ради точек прибытия (цель, парковки; ≤ base, ≥ floor).
+        var arrivalZoom: Double?
         /// Масштаб подъезда к развилке; nil — не в окне.
         var approachZoom: Double?
-        /// У самой развилки (`maneuverCloseMeters`): стрелки полос старше камеры.
+        /// У самой развилки (`maneuverCloseMeters`).
         var atTurn = false
         var pitch: Double
         var share: Double
 
-        /// Кадр без удержаний. В окне подъезда камера впереди держит кадр,
-        /// пока развилка не вплотную, — иначе кадр отъехал бы ради камеры и
-        /// через секунды снова приблизился к развилке; у развилки — полосы.
+        /// Кадр без памяти. В окне подъезда поворот главнее камеры — камера
+        /// кадр не отодвигает; точки прибытия держатся, пока поворот не
+        /// вплотную. Вне окна — камера и точки прибытия, из потолков меньший.
         var zoom: Double {
-            guard let approachZoom else { return keepZoom ?? base }
-            if let keepZoom, !atTurn { return keepZoom }
-            return max(keepZoom ?? base, approachZoom)
+            if let approachZoom {
+                let turn = max(base, approachZoom)
+                return atTurn ? turn : min(turn, arrivalZoom ?? .infinity)
+            }
+            return min(keepZoom ?? base, arrivalZoom ?? base)
         }
     }
 
@@ -299,7 +305,8 @@ nonisolated enum DriveCamera {
     ///   - maneuverDistance: метров по маршруту до следующего манёвра, nil — нет.
     ///   - viewHeight: высота вида карты, точки.
     ///   - carY: где машина по высоте вида (0 — верх, 1 — низ) при данной доле.
-    ///   - keep: ближайшая камера; `alsoKeep` — цель и парковки у неё (29.H).
+    ///   - keep: ближайшая камера (только впереди, в конусе); `alsoKeep` —
+    ///     цель и парковки у неё (29.H), без конуса.
     ///   - clear: незакрытая часть экрана: «видно» — до нижней кромки
     ///     верхней панели, до верхней кромки нижней и до кнопок сбоку.
     static func plan(tier: Tier? = nil, speedKmh: Double, maneuverDistance: Double?,
@@ -310,28 +317,47 @@ nonisolated enum DriveCamera {
                      carY: (Double) -> Double) -> Plan {
         let tier = tier ?? .plain(speedKmh: speedKmh)
         let pitch = pitchAllowed ? min(max(0, maxPitch), AppConfig.driveFollowPitchDegrees) : 0
-        let base = zoom(tier, screen: screen)
-        let keeps = ([keep].compactMap { $0 } + alsoKeep).filter {
+        let cameras = [keep].compactMap { $0 }.filter {
             $0.distance.isFinite && $0.distance <= keepAheadMaxMeters && !isPassed($0)
         }
+        // Точки прибытия (29.H) — без конуса: цель и парковки бывают и сбоку.
+        let arrivals = alsoKeep.filter { $0.distance.isFinite && $0.distance <= keepAheadMaxMeters }
         // Машина внизу (экран машины и плитка, 29.11): без курса точка рядом
         // держится в любую сторону, а позади машины места нет — машина выше,
         // пока курса нет; появился курс — плавно вниз (Smoother).
         var share = screen == .car ? AppConfig.carPlayMeShare : phoneCarShare
-        if screen == .car, keeps.contains(where: \.anyDirection) {
+        if screen == .car, (cameras + arrivals).contains(where: \.anyDirection) {
             share = min(share, AppConfig.carPlayNoCourseMeShare)
         }
         let y = carY(share)
 
-        // Камера: кадр отъезжает, только если на ступень дальше она уже
-        // видна, — отъезд, который её не покажет, только мельчит карту.
-        let floor = keepFloor(tier, screen: screen)
-        var keepZoom: Double?
-        for point in keeps {
-            let cap = maxZoom(keeping: point, pitchDegrees: pitch, viewHeight: viewHeight, carY: y,
-                              latitude: latitude, clear: clear)
-            guard cap >= floor - 1e-9 else { continue }
-            keepZoom = min(keepZoom ?? base, base, max(floor, cap))
+        // Ниже угла ведения (горячий телефон, «3D» выключено, приборка) тот
+        // же масштаб видит вдвое меньше дороги — ступень отъезжает до того же
+        // обзора впереди, что при угле ведения на этом экране.
+        var base = zoom(tier, screen: screen)
+        var floor = keepFloor(tier, screen: screen)
+        if pitch < AppConfig.driveFollowPitchDegrees - 1e-9 {
+            let wanted = visibleAhead(zoom: base, pitchDegrees: AppConfig.driveFollowPitchDegrees,
+                                      viewHeight: viewHeight, carY: y, latitude: latitude, clearTop: clear.top)
+            let flat = zoomShowing(wanted, pitchDegrees: pitch, viewHeight: viewHeight, carY: y,
+                                   latitude: latitude, clearTop: clear.top)
+            if flat < base {
+                floor += flat - base
+                base = flat
+            }
+        }
+
+        // Камера и точки прибытия: кадр отъезжает, только если на ступень
+        // дальше точка уже видна, — отъезд, который её не покажет, только мельчит.
+        func fit(_ points: [Keep]) -> Double? {
+            var result: Double?
+            for point in points {
+                let cap = maxZoom(keeping: point, pitchDegrees: pitch, viewHeight: viewHeight, carY: y,
+                                  latitude: latitude, clear: clear)
+                guard cap >= floor - 1e-9 else { continue }
+                result = min(result ?? base, base, max(floor, cap))
+            }
+            return result
         }
 
         // Развилка в окне подъезда: обзор до неё с запасом, к ней — стрелки
@@ -345,8 +371,8 @@ nonisolated enum DriveCamera {
             approachZoom = min(max(base, maneuverMinZoom), showing)
             atTurn = d <= maneuverCloseMeters
         }
-        return Plan(base: base, keepZoom: keepZoom, approachZoom: approachZoom, atTurn: atTurn,
-                    pitch: pitch, share: share)
+        return Plan(base: base, floor: floor, keepZoom: fit(cameras), arrivalZoom: fit(arrivals),
+                    approachZoom: approachZoom, atTurn: atTurn, pitch: pitch, share: share)
     }
 
     /// Целевой кадр без памяти (ступень по скорости, без удержаний) — для
@@ -528,8 +554,8 @@ nonisolated enum DriveCamera {
 
     // MARK: - Стоянка
 
-    /// «Стоим» для кадра (85, «при остановке болтается»; с 09.12 кадр стоя
-    /// заморожен целиком — `Director`): встали — `driveParkEnterSeconds` не
+    /// «Стоим» для кадра (85, «при остановке болтается»; с 09.12 стоя
+    /// заморожены масштаб и место машины — `Director`): встали — `driveParkEnterSeconds` не
     /// быстрее `driveParkEnterKmh`; тронулись — `driveParkExitSeconds` не
     /// медленнее `driveParkExitKmh` или один фикс с `driveParkExitFastKmh`.
     /// Поворот карты стоя — последний курс до остановки.
@@ -582,16 +608,18 @@ nonisolated enum DriveCamera {
 
     /// Кадр поездки с памятью — одна на карту (телефон, экран машины, плитка).
     /// Порядок решений на тике:
-    /// 1. стоим (`Parking`) — кадр как был: ни ступень, ни развилка, ни
-    ///    камера его не трогают; горячий телефон — только наклон к нулю;
+    /// 1. стоим (`Parking`) — масштаб и место машины как были: ни ступень,
+    ///    ни развилка, ни камера их не трогают; наклон — по правилу (горячий
+    ///    телефон — к нулю, остыл или нажали «3D» — обратно);
     /// 2. ступень по скорости (`TierTracker`);
     /// 3. камера впереди — отъезд не больше ступени, и самый дальний за её
-    ///    подъезд держится, пока её не проехали (ни шаг расстояния, ни шум
-    ///    позиции не качают кадр обратно);
+    ///    подъезд держится, пока её не проехали (`updateHold`); точки
+    ///    прибытия — потолок без удержания;
     /// 4. развилка — с входа в окно подъезда масштаб только растёт (не мельче
-    ///    показанного; камера впереди держит его, пока развилка не вплотную)
-    ///    и держится до выхода из поворота (расстояние выросло — это уже
-    ///    следующий); удержание камеры после него начинается заново;
+    ///    показанного; камера, взятая до окна, держит его, пока развилка не
+    ///    вплотную, новая — не отодвигает) и держится до выхода из поворота
+    ///    (расстояние выросло над наименьшим за подъезд); удержание камеры
+    ///    после него начинается заново;
     /// 5. сглаживание (`Smoother`).
     struct Director: Sendable {
         private(set) var parking = Parking()
@@ -599,11 +627,22 @@ nonisolated enum DriveCamera {
         private var smoother = Smoother()
         /// Кадр стоянки.
         private var frozen: Frame?
-        /// Подъезд к развилке: последнее расстояние и самый крупный масштаб.
+        /// Подъезд к развилке: наименьшее расстояние за подъезд и самый крупный масштаб.
         private var approach: (distance: Double, zoom: Double)?
-        /// Отъезд ради камеры: чья точка, её расстояние вперёд, самый мелкий
-        /// масштаб и когда её видели.
-        private var hold: (id: Int?, forward: Double, zoom: Double, at: Date)?
+        /// Отъезд ради камеры.
+        private var hold: Hold?
+
+        private struct Hold: Sendable {
+            var id: Int?
+            /// Наименьшее расстояние вперёд за подъезд к ней, м.
+            var forward: Double
+            /// Самый мелкий масштаб за подъезд.
+            var zoom: Double
+            /// Когда камера последний раз держала кадр.
+            var seen: Date
+            /// Прошлый тик — для счисления пути.
+            var tick: Date
+        }
 
         var parked: Bool { parking.parked }
         var tier: Tier? { tiers.tier }
@@ -622,13 +661,15 @@ nonisolated enum DriveCamera {
                            viewHeight: Double, latitude: Double, clear: Clear = Clear(),
                            carY: (Double) -> Double, at now: Date) -> (target: Frame, frame: Frame) {
             let tier = tiers.update(speedKmh: speedKmh, at: now)
+            let pitch = pitchAllowed ? min(max(0, maxPitch), AppConfig.driveFollowPitchDegrees) : 0
             if parking.parked, let still = frozen ?? smoother.frame {
                 if frozen == nil {
                     frozen = still
                     smoother.settle()
                 }
-                var target = still
-                if !pitchAllowed { target.pitchDegrees = 0 }
+                // Стоя заморожены масштаб и место машины; наклон — по правилу:
+                // нажали «3D» или телефон остыл — вернётся и стоя.
+                let target = Frame(zoom: still.zoom, pitchDegrees: pitch, carShare: still.carShare)
                 return (target, smoother.step(toward: target, at: now))
             }
             if frozen != nil {
@@ -647,43 +688,53 @@ nonisolated enum DriveCamera {
             let p = plan(tier: tier, speedKmh: speedKmh, maneuverDistance: d, framesManeuver: framing,
                          pitchAllowed: pitchAllowed, maxPitch: maxPitch, screen: screen, keep: keep,
                          alsoKeep: alsoKeep, viewHeight: viewHeight, latitude: latitude, clear: clear, carY: carY)
-            var zoom = p.base
-            var held = p
-            if let k = p.keepZoom {
-                let id = keep?.id, forward = keep?.forward ?? 0
-                if let h = hold, h.id == id, forward <= h.forward + AppConfig.driveKeepSwitchMeters {
-                    // Ступень сменилась вниз — удержание не дальше ступени от новой.
-                    hold = (id, forward, max(min(h.zoom, k), keepFloor(tier, screen: screen)), now)
-                } else {
-                    hold = (id, forward, k, now)
+            updateHold(p, keep: keep, framing: framing, speedKmh: speedKmh, at: now)
+            let camera = hold.map { min(max($0.zoom, p.floor), p.base) }
+            var zoom: Double
+            if let a = p.approachZoom, let d {
+                // Поворот главнее камеры: камера, взятая до окна, держит кадр,
+                // пока поворот не вплотную, новая — не отодвигает. С входа в
+                // окно — только крупнее и не мельче показанного.
+                var wanted = max(p.base, a)
+                if !p.atTurn {
+                    if let camera { wanted = camera }
+                    if let arrival = p.arrivalZoom { wanted = min(wanted, arrival) }
                 }
-                zoom = hold?.zoom ?? k
-                held.keepZoom = zoom
-            } else if var h = hold {
-                // Камеры в кадре нет (ниже 10 км/ч «ближайшей» становится
-                // камера соседней улицы, её не держим), а удерживаемую ещё не
-                // проехали — по пройденному пути: иначе кадр приближался бы и
-                // отъезжал на каждом пороге скорости (замер 21.10).
-                let dt = min(AppConfig.driveKeepCoastStepSeconds, max(0, now.timeIntervalSince(h.at)))
-                h.forward -= max(0, speedKmh) / 3.6 * dt
-                h.at = now
-                if h.forward > 0 {
-                    hold = h
-                    zoom = max(h.zoom, keepFloor(tier, screen: screen))
-                    held.keepZoom = min(zoom, p.base)
-                    zoom = held.keepZoom ?? zoom
-                } else {
-                    hold = nil
-                }
-            }
-            if held.approachZoom != nil, let d {
-                // С входа в окно — только крупнее и не мельче показанного:
-                // кадр мог ещё отъезжать ради камеры.
-                zoom = max(approach?.zoom ?? smoother.frame?.zoom ?? -.infinity, held.zoom)
-                approach = (d, zoom)
+                zoom = max(approach?.zoom ?? smoother.frame?.zoom ?? -.infinity, wanted)
+                approach = (min(approach?.distance ?? d, d), zoom)
+            } else {
+                zoom = min(camera ?? p.base, p.arrivalZoom ?? p.base)
             }
             let target = Frame(zoom: zoom, pitchDegrees: p.pitch, carShare: p.share)
             return (target, smoother.step(toward: target, at: now))
+        }
+
+        /// Удержание отъезда ради камеры: самый мелкий масштаб за её подъезд,
+        /// пока её не проехали. В окне подъезда новое не начинается. Выпала
+        /// из конуса шумом (та же камера) — путь до неё досчитывается по
+        /// скорости не дольше `driveKeepCoastSeconds`; другая камера или
+        /// свернули — снимается.
+        private mutating func updateHold(_ p: Plan, keep: Keep?, framing: Bool, speedKmh: Double, at now: Date) {
+            let id = keep?.id, forward = keep?.forward ?? 0
+            if let k = p.keepZoom {
+                if var h = hold, h.id == id, forward <= h.forward + AppConfig.driveKeepSwitchMeters {
+                    if !framing { h.zoom = min(h.zoom, k) }
+                    h.zoom = max(h.zoom, p.floor)
+                    h.forward = min(h.forward, forward)
+                    h.seen = now
+                    h.tick = now
+                    hold = h
+                } else {
+                    hold = framing ? nil : Hold(id: id, forward: forward, zoom: k, seen: now, tick: now)
+                }
+            } else if var h = hold, keep != nil, h.id == id,
+                      now.timeIntervalSince(h.seen) <= AppConfig.driveKeepCoastSeconds {
+                h.forward -= max(0, speedKmh) / 3.6 * max(0, now.timeIntervalSince(h.tick))
+                h.tick = now
+                hold = h.forward > 0 ? h : nil
+            } else {
+                hold = nil
+            }
         }
 
         mutating func reset() {

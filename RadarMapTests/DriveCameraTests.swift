@@ -103,6 +103,29 @@ final class DriveCameraTests: XCTestCase {
         XCTAssertEqual(pitches.last, 0, "нагрелся стоя — наклон к нулю")
     }
 
+    func testPitchComesBackWhileParked() {
+        // Ревью 09.12: наклон стоя брался из замороженного кадра — нажал «3D»
+        // на светофоре или телефон остыл, и карта плоская до старта.
+        var d = Cam.Director()
+        var zooms: [Double] = [], pitches: [Double] = []
+        for i in 0...60 {
+            let now = t0 + Double(i)
+            let kmh = i < 10 ? 40.0 : 0
+            _ = d.observe(speedKmh: kmh, course: 90, at: now)
+            // Горячий с самого начала, остыл стоя на 25-й секунде.
+            let f = d.step(speedKmh: kmh, maneuverDistance: nil, pitchAllowed: i >= 25, screen: .car,
+                           viewHeight: 471, latitude: tashkent, carY: { _ in 0.85 }, at: now).frame
+            if i >= 12 { zooms.append(f.zoom); pitches.append(f.pitchDegrees) }
+        }
+        XCTAssertTrue(d.parked)
+        XCTAssertEqual(Set(zooms).count, 1, "масштаб стоя не трогается")
+        XCTAssertEqual(pitches.first, 0)
+        XCTAssertEqual(pitches.last, follow, "остыл стоя — наклон вернулся")
+        for (a, b) in zip(pitches, pitches.dropFirst()) {
+            XCTAssertGreaterThanOrEqual(b, a, "плавно, без рывка назад")
+        }
+    }
+
     // MARK: - Ступени зума
 
     func testTiersByPlainSpeed() {
@@ -328,9 +351,10 @@ final class DriveCameraTests: XCTestCase {
     }
 
     func testTurnAndRoadAheadAreInFrameOnAllThreeSurfacesAtTheOnePitch() {
-        // 55° (решение владельца 09.12): на телефоне, экране машины и плитке
-        // поворот в окне подъезда виден под панелями на всём подъезде, и
-        // впереди без поворота — не меньше 12 с пути на быстрой и магистрали.
+        // 55° (решение владельца 09.12) и 0° (горячий телефон, «3D» выключено):
+        // на телефоне, экране машины и плитке поворот в окне подъезда виден под
+        // панелями на всём подъезде, и впереди без поворота — не меньше 12 с
+        // пути на быстрой и магистрали.
         let tileY: (Double, Double) -> (Double) -> Double = { w, h in
             { CarPlaySurface.tileMeY(width: w, height: h, safeLeading: 0, safeTrailing: 0, safeBottom: 0,
                                      cursor: .pickup, share: $0) }
@@ -349,11 +373,12 @@ final class DriveCameraTests: XCTestCase {
              CarPlaySurface.dashboardClear(width: 480, height: 400), tileY(480, 400)),
         ]
         for (name, screen, height, maxPitch, clear, carY) in surfaces {
+            for pitched in [true, false] {
             for kmh in stride(from: 10.0, through: 130, by: 10) {
                 func seen(_ d: Double?) -> Double {
-                    let f = Cam.target(speedKmh: kmh, maneuverDistance: d, pitchAllowed: true, maxPitch: maxPitch,
+                    let f = Cam.target(speedKmh: kmh, maneuverDistance: d, pitchAllowed: pitched, maxPitch: maxPitch,
                                        screen: screen, viewHeight: height, latitude: tashkent, clear: clear, carY: carY)
-                    XCTAssertEqual(f.pitchDegrees, follow, name)
+                    XCTAssertEqual(f.pitchDegrees, pitched ? follow : 0, name)
                     return Cam.visibleAhead(zoom: f.zoom, pitchDegrees: f.pitchDegrees, viewHeight: height,
                                             carY: carY(f.carShare), latitude: tashkent, clearTop: clear.top)
                 }
@@ -361,8 +386,28 @@ final class DriveCameraTests: XCTestCase {
                     XCTAssertGreaterThanOrEqual(seen(d), d, "\(name), \(kmh) км/ч, поворот в \(Int(d)) м")
                 }
                 if kmh > AppConfig.driveTierFastKmh {
-                    XCTAssertGreaterThanOrEqual(seen(nil), kmh / 3.6 * 12, "\(name), \(kmh) км/ч: обзор")
+                    XCTAssertGreaterThanOrEqual(seen(nil), kmh / 3.6 * 12, "\(name), \(kmh) км/ч, \(pitched): обзор")
                 }
+            }
+            }
+        }
+    }
+
+    func testFlatShowsAsMuchRoadAsTheOnePitch() {
+        // Ревью 09.12: на 0° та же ступень видела вдвое меньше дороги.
+        for (screen, height, carY, top) in [(Cam.Screen.phone, 760.0, 0.72, 0.17), (.car, 471, 0.87, 0.11),
+                                            (.car, 300, 0.7, 0.0)] {
+            for kmh in [30.0, 65, 100] {
+                func frame(_ pitched: Bool) -> Cam.Frame {
+                    Cam.target(speedKmh: kmh, maneuverDistance: nil, pitchAllowed: pitched, screen: screen,
+                               viewHeight: height, latitude: tashkent, clear: Cam.Clear(top: top), carY: { _ in carY })
+                }
+                func ahead(_ f: Cam.Frame) -> Double {
+                    Cam.visibleAhead(zoom: f.zoom, pitchDegrees: f.pitchDegrees, viewHeight: height, carY: carY,
+                                     latitude: tashkent, clearTop: top)
+                }
+                XCTAssertEqual(ahead(frame(false)), ahead(frame(true)), accuracy: 1, "\(screen) \(height), \(kmh)")
+                XCTAssertLessThan(frame(false).zoom, frame(true).zoom)
             }
         }
     }
@@ -527,6 +572,76 @@ final class DriveCameraTests: XCTestCase {
             for side in [Cam.Keep(forward: d, right: 0), Cam.Keep(forward: -d, right: 0),
                          Cam.Keep(forward: 0, right: d), Cam.Keep(forward: 0, right: -d)] {
                 XCTAssertTrue(isVisible(side, in: f), "\(d) м, в сторону \(side)")
+            }
+        }
+    }
+
+    func testHoldIsDroppedWhenTheCameraChangesOrWeTurnAway() {
+        let car = DriveCameraSim.car()
+        func run(_ keepAt: (Int, Double) -> Cam.Keep?) -> [Double] {
+            var d = Cam.Director()
+            var along = 0.0
+            return (0...80).map { i in
+                let now = t0 + Double(i) * 0.5
+                _ = d.observe(speedKmh: 40, course: 0, at: now)
+                let f = d.step(speedKmh: 40, maneuverDistance: nil, pitchAllowed: true, screen: .car,
+                               keep: keepAt(i, along), viewHeight: car.height, latitude: tashkent, clear: car.clear,
+                               carY: car.carY, at: now).target.zoom
+                along += 40 / 3.6 * 0.5
+                return f
+            }
+        }
+        let base = Cam.zoom(.city, screen: .car)
+        // Камера в 500 м впереди с 0 до 10 с; потом свернули — та же камера сбоку.
+        let turned = run { i, along in
+            i < 20 ? Cam.Keep(forward: 500 - along, right: 0, id: 1) : Cam.Keep(forward: 60, right: 300, id: 1)
+        }
+        XCTAssertLessThan(turned[19], base, "отъехали ради камеры")
+        XCTAssertEqual(turned.last ?? 0, base, "свернули — удержание снято")
+        XCTAssertLessThan(turned[21], base, "шум конуса — секунда-другая держится")
+        // Ближайшей стала другая камера — удержание снято сразу.
+        let other = run { i, along in
+            i < 20 ? Cam.Keep(forward: 500 - along, right: 0, id: 1) : Cam.Keep(forward: 50, right: 200, id: 2)
+        }
+        XCTAssertEqual(other[20], base)
+    }
+
+    func testArrivalPointsAreKeptWithoutTheCone() {
+        // Цель и парковки бывают сбоку — для них конуса нет (ревью 09.12).
+        let clear = CarPlaySurface.carClear(width: 940, height: 471, safeTop: 50, safeBottom: 0, side: 60)
+        func frame(keep: Cam.Keep? = nil, also: [Cam.Keep] = []) -> Cam.Frame {
+            Cam.target(speedKmh: 20, maneuverDistance: nil, pitchAllowed: true, screen: .car, keep: keep,
+                       alsoKeep: also, viewHeight: 471, latitude: tashkent, clear: clear,
+                       carY: { CarPlaySurface.carMeY(height: 471, safeTop: 50, safeBottom: 0, share: $0) })
+        }
+        let beside = (stride(from: 100.0, through: 300, by: 10)).map { Cam.Keep(forward: 20, right: $0) }
+        XCTAssertTrue(beside.contains { frame(also: [$0]).zoom < frame().zoom }, "точка прибытия сбоку держится")
+        for point in beside {
+            XCTAssertEqual(frame(keep: point), frame(), "камера сбоку — нет")
+            XCTAssertGreaterThanOrEqual(frame(also: [point]).zoom, Cam.keepFloor(.city, screen: .car) - 1e-9)
+        }
+    }
+
+    func testCameraAppearingInTheApproachWindowDoesNotPushTheFrameOut() {
+        for screen in [DriveCameraSim.car(), DriveCameraSim.phone] {
+            var d = Cam.Director()
+            var along = 0.0
+            var zooms: [Double] = []
+            for i in 0...60 {
+                let now = t0 + Double(i) * 0.5
+                _ = d.observe(speedKmh: 40, course: 0, at: now)
+                // Поворот в 160 м (уже в окне), камера появляется в 300 м за ним.
+                let keep: Cam.Keep? = i >= 6 ? Cam.Keep(forward: 460 - along, right: 0, id: 4) : nil
+                // Шум расстояния до поворота +20 м — не «проехали».
+                let jitter = i % 4 == 0 ? 20.0 : 0
+                zooms.append(d.step(speedKmh: 40, maneuverDistance: max(0, 160 - along) + jitter, pitchAllowed: true,
+                                    screen: screen.kind, keep: keep, viewHeight: screen.height, latitude: tashkent,
+                                    clear: screen.clear, carY: screen.carY, at: now).target.zoom)
+                along += 40 / 3.6 * 0.5
+                if along > 150 { break }
+            }
+            for (a, b) in zip(zooms, zooms.dropFirst()) {
+                XCTAssertGreaterThanOrEqual(b, a - 1e-9, screen.name)
             }
         }
     }

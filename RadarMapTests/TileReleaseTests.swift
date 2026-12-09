@@ -174,7 +174,8 @@ final class TileReleaseTests: XCTestCase {
     }
 
     /// План 03.12, 6.1: заслонки линии маршрута раскладываются раньше подписей
-    /// улиц (движок идёт с верхнего слоя), светофоры — раньше заслонок.
+    /// улиц (движок идёт с верхнего слоя), светофоры — после заслонок, но
+    /// раньше подписей (09.12: значок не ложится на маршрут).
     func testRouteGuardIsPlacedBeforeStreetLabels() throws {
         for daylight in [true, false] {
             let layers = try XCTUnwrap(try modernStyle(daylight: daylight)["layers"] as? [[String: Any]])
@@ -191,12 +192,14 @@ final class TileReleaseTests: XCTestCase {
                 XCTAssertEqual(layout["icon-allow-overlap"] as? Bool, true, "цепочка без разрывов")
                 XCTAssertNil((layer["paint"] as? [String: Any])?["icon-opacity"], "непрозрачность 0 не раскладывается")
             }
-            let guardTop = try XCTUnwrap(ids.firstIndex(of: EngineModernStyle.routeGuardLayers[1].id))
+            let guardBottom = try XCTUnwrap(ids.firstIndex(of: EngineModernStyle.routeGuardLayers[0].id))
             let route = try XCTUnwrap(ids.firstIndex(of: "route"))
             for signal in EngineModernStyle.signalLayers {
                 let at = try XCTUnwrap(ids.firstIndex(of: signal))
-                XCTAssertGreaterThan(at, guardTop, "\(signal) раньше заслонки")
-                XCTAssertGreaterThan(at, route, "\(signal) над линией маршрута")
+                // Владелец, 09.12: светофор не ложится на линию маршрута — уступает заслонкам.
+                XCTAssertLessThan(at, guardBottom, "\(signal) раскладывается после заслонок")
+                XCTAssertGreaterThan(at, streets, "\(signal) раньше подписей улиц")
+                XCTAssertGreaterThan(at, route, "\(signal) рисуется над линией маршрута")
             }
             let night = layers.first { $0["id"] as? String == "radar-signal-icon" }?["layout"] as? [String: Any]
             XCTAssertEqual(night?["icon-image"] as? String,

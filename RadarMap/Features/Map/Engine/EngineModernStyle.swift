@@ -263,7 +263,8 @@ nonisolated enum EngineModernStyle {
                                AppConfig.signalGrowFromZoom, 1.0,
                                AppConfig.signalGrowToZoom, AppConfig.signalGrowScale]
         // Значок должен занимать место в collision index: иначе соседние
-        // светофоры накладываются друг на друга на дальнем масштабе.
+        // светофоры накладываются друг на друга на дальнем масштабе. Он же
+        // уступает заслонкам маршрута (withRouteLabelGuard).
         layout["icon-allow-overlap"] = false
         layout["icon-ignore-placement"] = false
         own["layout"] = layout
@@ -302,8 +303,12 @@ nonisolated enum EngineModernStyle {
                            "icon-padding": 0]]
     }
 
-    /// Заслонки — сразу над последним слоем подписей улиц; светофоры — над
-    /// заслонками: раскладываются раньше и не прячутся под линией маршрута.
+    /// Заслонки — сразу над последним слоем подписей улиц; светофоры — между
+    /// подписями и заслонками (владелец, 09.12: «стоит поверх линии
+    /// маршрута»). Рисуются они над линией, а раскладываются после заслонок и
+    /// уступают им место: значок, легший бы на маршрут, не ставится. Точка
+    /// светофора в тайлах — середина стоп-линии подхода без направления, и
+    /// сдвинуть её к обочине может только сборка дорог.
     static func withRouteLabelGuard(_ layers: [[String: Any]]) -> [[String: Any]] {
         var out = layers
         let signals = out.filter { signalLayers.contains($0["id"] as? String ?? "") }
@@ -315,7 +320,7 @@ nonisolated enum EngineModernStyle {
         let routeTop = out.lastIndex { ($0["source"] as? String).map(liveSources.contains) ?? false }
         guard let after = streets ?? routeTop else { return layers }
         let guards = routeGuardLayers.map { routeLabelGuard(id: $0.id, source: $0.source) }
-        out.insert(contentsOf: guards + signals, at: after + 1)
+        out.insert(contentsOf: signals + guards, at: after + 1)
         return out
     }
 

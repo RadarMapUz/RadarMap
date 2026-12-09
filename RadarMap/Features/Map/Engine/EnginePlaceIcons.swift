@@ -61,7 +61,7 @@ enum EnginePlaceIcons {
         }
     }
 
-    /// Все картинки набора для темы: значки мест, точки групп, дорога.
+    /// Все картинки набора для темы: значки мест, дорога.
     static func images(daylight: Bool) -> [(name: String, image: UIImage)] {
         var out: [(name: String, image: UIImage)] = []
         for icon in PoiClassIcons.icons {
@@ -70,9 +70,6 @@ enum EnginePlaceIcons {
                 continue
             }
             out.append((PoiClassIcons.iconName(icon), image))
-        }
-        for group in PoiClassIcons.Group.allCases {
-            out.append((PoiClassIcons.dotName(group), PlaceIconArt.dot(group, daylight: daylight)))
         }
         for item in roadIcons {
             guard let image = PlaceIconArt.icon(item.icon, daylight: daylight) else {

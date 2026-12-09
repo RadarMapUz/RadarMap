@@ -48,13 +48,18 @@ final class PoiClassIconsTests: XCTestCase {
             let out = PoiClassIcons.withOwnIcons(poiLayer(id), daylight: false)
             XCTAssertEqual(out["id"] as? String, id, "id слоя прежний: на нём «Места» и ряды машины")
             let layout = try XCTUnwrap(out["layout"] as? [String: Any])
-            // icon-image: точка до b+1, значок с b+1 — ступень на целом зуме.
+            // icon-image: до b+1 пусто (точек нет), значок с b+1 — ступень на целом зуме.
             let image = try XCTUnwrap(layout["icon-image"] as? [Any], id)
             XCTAssertEqual(image.first as? String, "step")
             XCTAssertEqual(image[3] as? Double, Double(base + 1))
             XCTAssertEqual((image[3] as? Double).map { $0.rounded() == $0 }, true, "ступень icon-image — целый зум")
-            let dots = try XCTUnwrap(image[2] as? [Any]), icons = try XCTUnwrap(image[4] as? [Any])
-            XCTAssertEqual(output(of: dots, for: "restaurant") as? String, PoiClassIcons.dotName(.food))
+            let icons = try XCTUnwrap(image[4] as? [Any])
+            XCTAssertEqual(image[2] as? String, "", "\(id): ниже значка места нет — ни точки, ни значка")
+            if PoiClassIcons.labelsFromMinZoom.contains(id) {
+                XCTAssertNil(out["minzoom"], "\(id): подпись вокзалов с зума слоя")
+            } else {
+                XCTAssertEqual(out["minzoom"] as? Double, Double(base + 1), "\(id): слой ниже значка пуст")
+            }
             XCTAssertEqual(output(of: icons, for: "restaurant") as? String, PoiClassIcons.iconName("food"))
             // Плашка 18 pt на первой ступени, 22 pt со второй.
             let size = try XCTUnwrap(layout["icon-size"] as? [Any])
@@ -181,13 +186,12 @@ final class PoiClassIconsTests: XCTestCase {
     /// безымянные ворота и урны не становятся россыпью точек.
     func testUnknownClassHasNoImage() {
         XCTAssertEqual(PoiClassIcons.iconMatch.last as? String, "")
-        XCTAssertEqual(PoiClassIcons.dotMatch.last as? String, "")
         XCTAssertNil(PoiClassIcons.classIcons["gate"])
     }
 
     /// Метки ветвей match уникальны — иначе движок отвергнет весь слой.
     func testMatchLabelsAreUnique() {
-        for match in [PoiClassIcons.iconMatch, PoiClassIcons.dotMatch,
+        for match in [PoiClassIcons.iconMatch,
                       PoiClassIcons.labelMatch(daylight: true, fallback: "#000000")] {
             var labels: [String] = []
             var i = 2
@@ -244,7 +248,7 @@ final class PoiClassIconsTests: XCTestCase {
             XCTAssertFalse(name.hasSuffix("_11"), name)
             XCTAssertFalse(name.contains("camera"), "значок места не называется камерой")
         }
-        for name in strings(PoiClassIcons.iconMatch) + strings(PoiClassIcons.dotMatch) where name.hasPrefix("radar-") {
+        for name in strings(PoiClassIcons.iconMatch) where name.hasPrefix("radar-") {
             XCTAssertTrue(PoiClassIcons.imageNames.contains(name), "\(name) в стиле, но не рисуется")
         }
     }
@@ -305,9 +309,6 @@ final class PoiClassIconsTests: XCTestCase {
             XCTAssertGreaterThan(below.a, above.a, "тень не под формой (день=\(daylight))")
         }
         XCTAssertNil(PlaceIconArt.icon("camera-calm", daylight: true), "камеры набор приложению не рисует")
-        for group in PoiClassIcons.Group.allCases {
-            XCTAssertEqual(PlaceIconArt.dot(group, daylight: false).size.width, ceil(PlaceIconArt.dotDiameter + 2))
-        }
     }
 
     private func pixel(_ image: UIImage, at point: CGPoint) -> (r: UInt8, g: UInt8, b: UInt8, a: UInt8)? {

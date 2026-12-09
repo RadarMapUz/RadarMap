@@ -8,8 +8,8 @@
 //  «attraction_11» — фотоаппарат — на карте про камеры читался камерой.
 //
 //  Лестница по зуму от базового зума слоя b (ряд 1 — 14, ряд 2 — 15, ряд 3 — 16):
-//  до b+1 — точка цвета группы, с b+1 — значок в плашке 18 pt без подписи,
-//  с b+2 — 22 pt и подпись цветом группы. Ступени icon-image и text-field —
+//  до b+1 мест нет (точек на обзоре нет), с b+1 — значок в плашке 18 pt без
+//  подписи, с b+2 — 22 pt и подпись цветом группы. Ступени icon-image и text-field —
 //  на целых зумах: layout считается на целом зуме тайла.
 //
 //  Имена картинок — свои «radar-poi-*» (EnginePlaceIcons рисует их по теме):
@@ -35,8 +35,6 @@ nonisolated enum PoiClassIcons {
 
     /// Картинка значка из набора: «radar-poi-food».
     static func iconName(_ icon: String) -> String { prefix + icon }
-    /// Точка группы на дальнем зуме: «radar-poi-dot-food».
-    static func dotName(_ group: Group) -> String { prefix + "dot-" + group.rawValue }
 
     /// Класс OMT (poi.class; без своего класса OMT кладёт подкласс) → значок набора.
     /// Фотоаппарата и кинокамеры нет: достопримечательность — звезда, кино — попкорн.
@@ -124,10 +122,8 @@ nonisolated enum PoiClassIcons {
         Array(Set(classIcons.values).union(subclassIcons.values.flatMap(\.values)).union(["fuel", "parking"])).sorted()
     }
 
-    /// Все имена картинок мест в стиле: значки и точки групп.
-    static var imageNames: [String] {
-        icons.map(iconName) + Group.allCases.map(dotName)
-    }
+    /// Все имена картинок мест в стиле.
+    static var imageNames: [String] { icons.map(iconName) }
 
     // MARK: - Слои
 
@@ -180,8 +176,6 @@ nonisolated enum PoiClassIcons {
         }
         return match
     }
-    /// Точка по классу — цвета группы значка; неизвестный класс — без картинки.
-    static var dotMatch: [Any] { classMatch({ dotName(group(ofIcon: $0)) }, fallback: noImage) }
 
     /// Цвет подписи мест задаёт `withOwnIcons` по группе: правки стиля поверх
     /// (разницы машины и «Вождения 3D», EngineDriveAsphalt) его не перекрашивают,
@@ -217,7 +211,7 @@ nonisolated enum PoiClassIcons {
             let b = Double(base)
             // Поле тени входит в картинку — отступа сверх неё не нужно.
             layout["icon-padding"] = 0
-            layout["icon-image"] = ["step", ["zoom"], dotMatch, b + 1, iconMatch] as [Any]
+            layout["icon-image"] = ["step", ["zoom"], noImage, b + 1, iconMatch] as [Any]
             layout["icon-size"] = ["interpolate", ["linear"], ["zoom"], b + 1, smallShare, b + 2, 1.0] as [Any]
             if let name = layout["text-field"], !labelsFromMinZoom.contains(id) {
                 layout["text-field"] = ["step", ["zoom"], "", b + 2, name] as [Any]
@@ -230,6 +224,8 @@ nonisolated enum PoiClassIcons {
             layout["text-offset"] = [0, 1.05]
         }
         out["layout"] = layout
+        // Ниже значка слой пуст — его не считаем; подпись вокзалов идёт с зума слоя.
+        if ladder, !labelsFromMinZoom.contains(id) { out["minzoom"] = max((layer["minzoom"] as? NSNumber)?.doubleValue ?? 0, Double(base + 1)) }
         var paint = layer["paint"] as? [String: Any] ?? [:]
         let fallback = (paint["text-color"] as? [Any])?.last ?? paint["text-color"] ?? (daylight ? "#2d3036" : "#e6e9ee")
         paint["text-color"] = labelMatch(daylight: daylight, fallback: fallback)

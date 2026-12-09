@@ -34,10 +34,9 @@ extension CarPlaySceneDelegate {
             let following = model.isFollowing
             let panning = isPanning
             let previewing = model.isPreviewing
-            if DriveCamera.biasResets(wasTrip: lastNavigation.trip, isTrip: tripActive,
-                                      wasRoute: lastNavigation.route, isRoute: routeActive) {
+            if DriveCamera.biasResets(wasTrip: lastNavigation.trip, isTrip: tripActive) {
                 // Без чтения zoomBias: иначе каждое «+/−» перезапускало бы сверку кнопок.
-                Log.carplay.notice("поправка зума снята: началась поездка или маршрут")
+                Log.carplay.notice("поправка зума снята: началась поездка")
                 model.zoomBias = 0
             }
             if lastNavigation.trip != tripActive { endConfirmAskedAt = nil }

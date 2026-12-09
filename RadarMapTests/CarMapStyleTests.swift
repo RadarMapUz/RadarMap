@@ -155,10 +155,10 @@ final class CarMapStyleTests: XCTestCase {
     }
 
     func testDashboardTileIsLowAndHouseless() {
-        // 45° с 29.11: машина внизу, прибор правее неё — наклон плитку не закрывает.
-        XCTAssertLessThanOrEqual(CarPlaySurface.dashboard.maxPitch, 45)
+        // С 09.12 — тот же угол ведения, что на телефоне и экране машины (55°).
+        XCTAssertEqual(CarPlaySurface.dashboard.maxPitch, AppConfig.driveFollowPitchDegrees)
         XCTAssertFalse(CarPlaySurface.dashboard.houses(setting: true))
-        // «Вождение 3D» на плитке (48): 52° (29.11, было 45), низкие дома по тумблеру.
+        // «Вождение 3D» на плитке (48): тот же угол, низкие дома по тумблеру.
         XCTAssertEqual(CarPlaySurface.dashboard.maxPitch(drive3D: true), AppConfig.carPlayDashboard3DMaxPitch)
         XCTAssertLessThan(AppConfig.carPlayDashboard3DMaxPitch, AppConfig.engineMapPitchDegrees)
         XCTAssertTrue(CarPlaySurface.dashboard.houses(setting: true, drive3D: true))

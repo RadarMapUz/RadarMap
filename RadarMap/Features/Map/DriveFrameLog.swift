@@ -39,7 +39,7 @@ enum DriveFrameLog {
         }
     }
 
-    static func note(_ tag: String, stop: StopView.State, maneuver: Double?, keep: DriveCamera.Keep?,
+    static func note(_ tag: String, standing: Bool, maneuver: Double?, keep: DriveCamera.Keep?,
                      also: Int, target: DriveCamera.Frame, frame: DriveCamera.Frame, bias: Double,
                      shot: () -> DriveFrameLine.Shot? = { nil }) {
         guard enabled else { return }
@@ -47,7 +47,7 @@ enum DriveFrameLog {
         if let last = lastAt[tag], now.timeIntervalSince(last) < 2 { return }
         lastAt[tag] = now
         let line = DriveFrameLine(
-            surface: tag, standing: stop.standing, maneuver: maneuver,
+            surface: tag, standing: standing, maneuver: maneuver,
             keep: keep.map { DriveFrameLine.Keep(forward: $0.forward, right: $0.right, anyDirection: $0.anyDirection) },
             also: also, targetZoom: target.zoom, zoom: frame.zoom, bias: bias, shot: shot())
         log.notice("\(line.text, privacy: .public)")

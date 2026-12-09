@@ -131,8 +131,7 @@ nonisolated enum MapDetailPolicy {
         var surface: Surface
         /// Поездка идёт. Машина подключена — значит едем: для CarPlay true.
         var tripActive: Bool
-        /// Стоим — StopView.State.standing (гистерезис 29.D: те же пороги,
-        /// что у кадра остановки, — окрестность и кадр меняются одним моментом).
+        /// Стоим — StopView.Tracker (гистерезис 29.D).
         var standing: Bool
         /// Маршрут построен.
         var hasRoute: Bool

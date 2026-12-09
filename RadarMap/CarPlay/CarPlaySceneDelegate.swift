@@ -69,8 +69,8 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     /// Клавиатура сейчас недоступна (на ходу в большинстве машин). Поиск по
     /// адресу тогда — только на стоянке (Руководство CarPlay, стр. 25, 51).
     var keyboardLimited = false
-    /// Поездка и маршрут на прошлой сверке шаблона — по их началу снимаем
-    /// поправку «+ / −» (DriveCamera.biasResets).
+    /// Поездка и маршрут на прошлой сверке шаблона: по началу поездки
+    /// снимаем поправку «+ / −» (DriveCamera.biasResets).
     var lastNavigation: (trip: Bool, route: Bool) = (false, false)
     /// «■» на ходу, пока на экране камера: вопрос «Завершить?» ждёт её конца.
     var endConfirmAskedAt: Date?

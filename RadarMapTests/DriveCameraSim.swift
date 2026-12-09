@@ -6,8 +6,9 @@
 //  увеличивается»): кинематика по прямой дороге, камеры базы на ней и на
 //  соседних улицах, манёвры маршрута — и тот же выбор «ближайшей камеры», что
 //  у LocationService (стоя и медленнее 10 км/ч гейты выключены и ближайшей
-//  становится любая камера вокруг, на ходу — только наша впереди). На выходе —
-//  ряд цели и кадра по времени и мерки «дыхания».
+//  становится любая камера вокруг, на ходу — только наша впереди) — через
+//  DriveCamera.Director, как у карты. На выходе — ряд цели и кадра по времени
+//  и мерки «дыхания».
 //
 //  Файл без XCTest: тот же код собирается отдельно (swiftc) для замера до/после
 //  — см. docs/drive_camera_2026-10-21.md.
@@ -69,10 +70,11 @@ nonisolated enum DriveCameraSim {
         var keep: DriveCamera.Keep?
         var target: DriveCamera.Frame
         var frame: DriveCamera.Frame
+        var tier: DriveCamera.Tier
     }
 
     static let latitude = 41.31
-    static let maxPitch = 45.0
+    static let maxPitch = AppConfig.engineMapPitchDegrees
     /// Ниже — гейты направления выключены (AppConfig.directionalMinSpeedKmh).
     static let gatesMinKmh = 10.0
     /// Камера на маршруте позади ещё «ближайшая» (routePassedToleranceMeters).
@@ -167,10 +169,11 @@ nonisolated enum DriveCameraSim {
         return best?.point
     }
 
+    /// Тот же конвейер, что у карты: DriveCamera.Director (стоянка, ступень,
+    /// развилка, камера, сглаживание) на каждом шаге.
     static func run(_ trip: Trip, on screen: Screen, step: Double = 0.25,
-                    smoother initial: DriveCamera.Smoother = DriveCamera.Smoother(),
                     pitchAllowed: Bool = true) -> [Sample] {
-        var smoother = initial
+        var director = DriveCamera.Director()
         var samples: [Sample] = []
         var s = 0.0
         let t0 = Date(timeIntervalSince1970: 1_000_000)
@@ -180,16 +183,17 @@ nonisolated enum DriveCameraSim {
             let maneuver = trip.route ? trip.maneuvers.first(where: { $0 > s }).map { $0 - s } : nil
             // Своя камера остаётся «ближайшей» (HUD, голос), но в кадре не держится.
             let keep = nearest(trip, along: s, kmh: kmh).flatMap {
-                $0.familiar ? nil : DriveCamera.Keep(forward: $0.along - s, right: $0.lateral)
+                $0.familiar ? nil : DriveCamera.Keep(forward: $0.along - s, right: $0.lateral,
+                                                     id: Int($0.along * 10 + $0.lateral))
             }
-            let target = DriveCamera.target(speedKmh: kmh, maneuverDistance: maneuver,
-                                            pitchAllowed: pitchAllowed, maxPitch: maxPitch,
-                                            screen: screen.kind, keep: keep,
-                                            viewHeight: screen.height, latitude: latitude,
-                                            clear: screen.clear, carY: screen.carY)
-            let frame = smoother.step(toward: target, at: t0 + t)
+            _ = director.observe(speedKmh: kmh, course: 0, at: t0 + t)
+            let (target, frame) = director.step(speedKmh: kmh, maneuverDistance: maneuver,
+                                                pitchAllowed: pitchAllowed, maxPitch: maxPitch,
+                                                screen: screen.kind, keep: keep,
+                                                viewHeight: screen.height, latitude: latitude,
+                                                clear: screen.clear, carY: screen.carY, at: t0 + t)
             samples.append(Sample(t: t, kmh: kmh, along: s, maneuver: maneuver, keep: keep,
-                                  target: target, frame: frame))
+                                  target: target, frame: frame, tier: director.tier ?? .city))
             s += kmh / 3.6 * step
             t += step
         }

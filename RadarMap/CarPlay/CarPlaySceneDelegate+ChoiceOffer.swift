@@ -90,7 +90,7 @@ extension CarPlaySceneDelegate {
         }
     }
 
-    /// Стоим в пробке на своём пути (те же данные, что у вида на остановке).
+    /// Стоим в пробке на своём пути (StopView.jamEnd по сетке пробок).
     private func choiceOfferInJam() -> Bool {
         guard env.traffic.isShown, let snapshot = env.traffic.snapshot,
               let here = env.location.displayCoordinate ?? env.location.currentCoordinate,

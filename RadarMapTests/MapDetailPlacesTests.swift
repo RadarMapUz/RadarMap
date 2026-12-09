@@ -57,15 +57,17 @@ final class MapDetailPlacesTests: XCTestCase {
         XCTAssertNil(MapDetailPlaces.approach(routeEnd: nil, destination: destination))
     }
 
-    func testArrivalKeepZoomsOutToShowDestinationButNotPastCity() {
+    func testArrivalKeepZoomsOutToShowDestinationButNotPastOneTier() {
         func frame(_ also: [DriveCamera.Keep]) -> DriveCamera.Frame {
             DriveCamera.target(speedKmh: 30, maneuverDistance: nil, pitchAllowed: true, screen: .car,
                                alsoKeep: also, viewHeight: 382, latitude: 41.3, carY: { _ in 0.75 })
         }
         let free = frame([])
-        let held = frame([DriveCamera.Keep(forward: 420, right: 60)])
-        XCTAssertLessThan(held.zoom, free.zoom, "цель в 420 м — кадр отъезжает, чтобы её показать")
-        XCTAssertGreaterThanOrEqual(held.zoom, DriveCamera.keepMinZoom(speedKmh: 30) - 1e-9)
+        let held = frame([DriveCamera.Keep(forward: 350, right: 40)])
+        XCTAssertLessThan(held.zoom, free.zoom, "цель в 350 м — кадр отъезжает, чтобы её показать")
+        XCTAssertGreaterThanOrEqual(held.zoom, DriveCamera.keepFloor(.city, screen: .car) - 1e-9)
+        XCTAssertEqual(frame([DriveCamera.Keep(forward: 490, right: 0)]).zoom, free.zoom, accuracy: 1e-9,
+                       "не влезает и на ступень дальше — кадр не мельчит зря")
         let far = frame([DriveCamera.Keep(forward: 900, right: 0)])
         XCTAssertEqual(far.zoom, free.zoom, accuracy: 1e-9, "дальше 500 м цель кадр не тянет")
     }

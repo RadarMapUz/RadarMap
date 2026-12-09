@@ -129,13 +129,11 @@ final class MapState {
     /// Масштаб кнопками «+ / −» поверх автозума: шаг — вдвое, плюс — ближе.
     /// Автозум по скорости остаётся: кнопка сдвигает его, а не выключает.
     private(set) var zoomBias: Double = 0
-    /// Сглаживание камеры поездки (DriveCamera). Шаг делает вид карты на
-    /// своём пересчёте; состояние не наблюдаемое и перерисовку не вызывает.
-    @ObservationIgnored var cameraSmoother = DriveCamera.Smoother()
-    /// Кадр на стоянке (DriveCamera.Parking, 85): входы кадра стоя держатся.
-    @ObservationIgnored var cameraParking = DriveCamera.Parking()
-    /// Вид на остановке (StopView, 29.D): «стоим» с гистерезисом и развилка,
-    /// взятая в кадр стоя; пишет тело карты на тике, как `declutter`.
+    /// Кадр поездки (DriveCamera.Director): стоянка, ступень зума, развилка,
+    /// камера впереди, сглаживание. Шаг делает вид карты на своём пересчёте;
+    /// состояние не наблюдаемое и перерисовку не вызывает.
+    @ObservationIgnored var cameraDirector = DriveCamera.Director()
+    /// «Стоим» для деталей карты (StopView, 29.D); пишет тело карты на тике.
     @ObservationIgnored var stopView = StopView.Tracker()
     /// Прошлое решение «что показывать» было «подъезд к цели» — гистерезис
     /// MapDetailPolicy (29.H); пишет тело карты на тике, как `declutter`.

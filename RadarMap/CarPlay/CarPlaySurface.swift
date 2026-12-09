@@ -61,8 +61,8 @@ nonisolated enum CarPlaySurface: Equatable, Sendable {
     }
 
     /// Потолок наклона: плитка — `carPlayDashboard3DMaxPitch` во «Вождении 3D»
-    /// (48, почему 52° — там же), иначе `carPlayDashboardMaxPitch` (40J);
-    /// остальные — потолок движка.
+    /// (48), иначе `carPlayDashboardMaxPitch` (40J), оба с 09.12 — угол
+    /// ведения; остальные — потолок движка.
     func maxPitch(drive3D: Bool) -> Double {
         guard self == .dashboard else { return AppConfig.engineMapPitchDegrees }
         return drive3D ? AppConfig.carPlayDashboard3DMaxPitch : AppConfig.carPlayDashboardMaxPitch

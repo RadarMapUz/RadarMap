@@ -625,7 +625,7 @@ nonisolated enum EngineMapStyle {
                        "text-pitch-alignment": "viewport", "text-rotation-alignment": "viewport"],
             "paint": ["text-color": label, "text-halo-color": halo, "text-halo-width": 1.6],
         ])
-        // Место треноги (этап 4) — серый ромб из центра места: точка с z11,
+        // Место треноги (этап 4) — серый контур ромба из центра места: точка с z11,
         // значок с z13; как у камер, подпись улицы его не выталкивает. Слой не
         // скрывается ни в движении, ни на горячем телефоне.
         out.append([
@@ -664,7 +664,7 @@ nonisolated enum EngineMapStyle {
         // Ореол растёт вблизи вместе со значками (CameraMarkerZoom).
         let haloPaint: [String: Any] = ["circle-radius": CameraMarkerZoom.grown(CameraMarkerLook.haloRadius),
                                         "circle-color": RouteColors.hex(CameraMarkerLook.alertRGB),
-                                        "circle-opacity": 0.18,
+                                        "circle-opacity": CameraMarkerLook.haloOpacity,
                                         "circle-pitch-alignment": "viewport"]
         out.append([
             "id": "camera-halo", "type": "circle", "source": "cameras",
@@ -708,6 +708,31 @@ nonisolated enum EngineMapStyle {
         // С шва камера из базы — диск с глифом (CameraMarkerZoom), с
         // cameraGrowFromZoom все значки растут одним множителем; машина — без
         // роста (EngineCarScale).
+        var badgeOffset: [Any] = ["match", ["coalesce", ["get", "place"], ""]]
+        for place in CameraMarkerLook.badgePlaces {
+            badgeOffset += [place.key, ["literal", [place.offset.x, place.offset.y]]]
+        }
+        badgeOffset.append(["literal", [9.0, -9.0]])
+        // Пометки: «?» у отметки водителей, галочка у своей камеры. Отдельным
+        // слоем — иначе каждая пометка удваивала бы набор картинок, — и вне
+        // раскладки: пометка ничего не вытесняет. Пометки камер вне пути — под
+        // значками (CameraMarkerLook.badgeLayer): галочка своей камеры не
+        // ложится на булавку тревоги соседней; на пути и в тревоге — поверх.
+        func badges(_ id: String, calm: Bool) -> [String: Any] {
+            let tier: [Any] = [calm ? "==" : "!=", ["get", "tier"], CameraMarkerLook.Tier.calm.rawValue]
+            return [
+                "id": id, "type": "symbol", "source": "cameras",
+                "minzoom": cameraIconMinZoom,
+                "filter": ["all", ["!=", ["coalesce", ["get", "badge"], ""], ""], tier],
+                "layout": ["icon-image": ["get", "badge"],
+                           "icon-size": CameraMarkerZoom.badgeSize(),
+                           "icon-allow-overlap": true, "icon-ignore-placement": true,
+                           // Правый верх головы булавки или фигуры (CameraMarkerLook.badgeOffset).
+                           "icon-offset": badgeOffset,
+                           "symbol-sort-key": ["coalesce", ["get", "sort"], 0]],
+            ]
+        }
+        out.append(badges(CameraMarkerLook.badgeLayer(tier: .calm), calm: true))
         out.append([
             "id": "camera-icons", "type": "symbol", "source": "cameras",
             "minzoom": cameraIconMinZoom,
@@ -720,27 +745,9 @@ nonisolated enum EngineMapStyle {
                        // затем тренога, затем «на пути», внизу спокойные. До
                        // 12.10 ключ был 0 у тревоги — она пряталась под соседями.
                        "symbol-sort-key": ["coalesce", ["get", "sort"], 0]],
-            "paint": ["icon-opacity": ["case", ["get", "unconfirmed"], 0.55, 1]],
+            "paint": ["icon-opacity": ["case", ["get", "unconfirmed"], CameraMarkerLook.ghostOpacity, 1]],
         ])
-        var badgeOffset: [Any] = ["match", ["coalesce", ["get", "place"], ""]]
-        for place in CameraMarkerLook.badgePlaces {
-            badgeOffset += [place.key, ["literal", [place.offset.x, place.offset.y]]]
-        }
-        badgeOffset.append(["literal", [9.0, -9.0]])
-        // Пометки поверх значка: «?» у отметки водителей, галочка у своей
-        // камеры. Отдельным слоем — иначе каждая пометка удваивала бы набор
-        // картинок, — и вне раскладки: пометка ничего не вытесняет.
-        out.append([
-            "id": "camera-badges", "type": "symbol", "source": "cameras",
-            "minzoom": cameraIconMinZoom,
-            "filter": ["!=", ["coalesce", ["get", "badge"], ""], ""],
-            "layout": ["icon-image": ["get", "badge"],
-                       "icon-size": CameraMarkerZoom.badgeSize(),
-                       "icon-allow-overlap": true, "icon-ignore-placement": true,
-                       // Правый верх головы булавки или фигуры (CameraMarkerLook.badgeOffset).
-                       "icon-offset": badgeOffset,
-                       "symbol-sort-key": ["coalesce", ["get", "sort"], 0]],
-        ])
+        out.append(badges(CameraMarkerLook.badgeLayer(tier: .path), calm: false))
         // Свежесть отметки водителей (82): «✓ 14:05» — последнее «Стоит»,
         // «14:05?» — только сообщили. Вблизи, не у тревожной (там расстояние).
         out.append([

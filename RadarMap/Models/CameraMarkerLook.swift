@@ -85,14 +85,14 @@ nonisolated enum CameraMarkerLook {
         let fill: UInt32
         let ink: UInt32
         let rim: UInt32
-        /// Внешняя кромка поверх канта.
-        var outer: UInt32?
         /// Пунктирный кант — неподтверждённая отметка водителей.
         var dashed = false
         /// Без глифа — точка-ромб места треноги на обзоре.
         var plain = false
         /// Своя толщина канта (pt); nil — по форме.
         var rimPoints: Double?
+        /// Только контур, без заливки — место треноги.
+        var hollow = false
     }
 
     /// Кант диска, pt (CameraMarkerArt).
@@ -112,6 +112,15 @@ nonisolated enum CameraMarkerLook {
 
     /// Радиус ореола тревоги на телефоне, pt.
     static let haloRadius: Double = 26
+    /// Непрозрачность ореола тревоги: тревога отличается от камеры на пути не
+    /// только размером (обе красные) — ещё ореолом и толстым белым кольцом.
+    static let haloOpacity: Double = 0.3
+    /// Толстое белое кольцо тревоги — доля стороны (у пути кант ≈ 0,08).
+    static let alertRimShare: Double = 0.14
+    /// Непрозрачность неподтверждённой отметки водителей: пунктир и «?»
+    /// говорят «слух», а заливка остаётся плотной — призрак не путается с
+    /// пустым ромбом места треноги.
+    static let ghostOpacity: Double = 0.85
 
     // MARK: - Размер по экрану (Р7, план 29.11)
 
@@ -175,7 +184,8 @@ nonisolated enum CameraMarkerLook {
                        rim: whiteRGB)
             } + theme.map { suffix, _ in
                 Raster(suffix: suffix, shape: .pin, side: pinSide, fill: pinFill(glyph), ink: whiteRGB, rim: whiteRGB)
-            } + [Raster(suffix: "-alert", shape: .pin, side: pinAlertSide, fill: alertRGB, ink: whiteRGB, rim: whiteRGB)]
+            } + [Raster(suffix: "-alert", shape: .pin, side: pinAlertSide, fill: alertRGB, ink: whiteRGB, rim: whiteRGB,
+                        rimPoints: pinAlertSide * alertRimShare)]
         case .diamond:
             let day = liveFill(daylight: true), night = liveFill(daylight: false)
             let dayInk = liveInk(daylight: true), nightInk = liveInk(daylight: false)
@@ -187,23 +197,25 @@ nonisolated enum CameraMarkerLook {
                 Raster(suffix: "-ghost-n", shape: .diamond, side: diamondSide, fill: night, ink: nightInk,
                        rim: whiteRGB, dashed: true),
                 Raster(suffix: "-alert", shape: .diamond, side: diamondAlertSide, fill: alertRGB, ink: whiteRGB,
-                       rim: whiteRGB),
+                       rim: whiteRGB, rimPoints: diamondAlertSide * alertRimShare),
             ]
         case .triangle:
             let fill = glyph.fillRGB, ink = glyph.inkRGB
             return [
                 Raster(suffix: "-calm", shape: .triangle, side: triangleCalmSide, fill: fill, ink: ink, rim: whiteRGB),
                 Raster(suffix: "", shape: .triangle, side: triangleSide, fill: fill, ink: ink, rim: whiteRGB),
-                Raster(suffix: "-alert", shape: .triangle, side: triangleAlertSide, fill: fill, ink: ink, rim: whiteRGB),
+                Raster(suffix: "-alert", shape: .triangle, side: triangleAlertSide, fill: fill, ink: ink, rim: whiteRGB,
+                       rimPoints: triangleAlertSide * alertRimShare),
             ]
         }
     }
 
     // MARK: - Место треноги (план 03.12, этап 4)
 
-    /// «Здесь часто ставят треногу»: пустой серый ромб с глифом треноги. Ромб —
-    /// тренога, диск — камера; залитый графитом — стоит сейчас, пустой — ставят
-    /// часто (заливка цвета панели против графита живой треноги).
+    /// «Здесь часто ставят треногу»: только тонкий серый контур ромба с глифом,
+    /// без заливки. Ромб — тренога, диск —
+    /// камера; залитый графитом — стоит сейчас (призрак тоже залит, плотность
+    /// ghostOpacity), пустой контур — ставят часто.
     static let placeSide: Double = 24
     static let placeDotSide: Double = 11
     /// Серый канта и глифа днём — ≥ 3:1 к любому полотну дневной карты.
@@ -212,18 +224,21 @@ nonisolated enum CameraMarkerLook {
     static let placeNightRGB: UInt32 = 0xC3CAD3
     static let placeFillDayRGB: UInt32 = 0xFFFFFF
     static let placeFillNightRGB: UInt32 = 0x22262D
+    /// Контур места тоньше канта живой треноги (pt). Прозрачности у места нет:
+    /// контур 1,4 pt и так тих, а при α < 1 он терял 3:1 к полотну.
+    static let placeRimPoints: Double = 1.4
 
     /// Облики места: значок и точка, день и ночь (имя = основа + suffix).
     static var placeRasters: [Raster] {
         [
             Raster(suffix: "-d", shape: .diamond, side: placeSide, fill: placeFillDayRGB, ink: placeDayRGB,
-                   rim: placeDayRGB, rimPoints: 2),
+                   rim: placeDayRGB, rimPoints: placeRimPoints, hollow: true),
             Raster(suffix: "-n", shape: .diamond, side: placeSide, fill: placeFillNightRGB, ink: placeNightRGB,
-                   rim: placeNightRGB, rimPoints: 2),
+                   rim: placeNightRGB, rimPoints: placeRimPoints, hollow: true),
             Raster(suffix: "-dot-d", shape: .diamond, side: placeDotSide, fill: placeFillDayRGB, ink: placeDayRGB,
-                   rim: placeDayRGB, plain: true, rimPoints: 1.8),
+                   rim: placeDayRGB, plain: true, rimPoints: placeRimPoints, hollow: true),
             Raster(suffix: "-dot-n", shape: .diamond, side: placeDotSide, fill: placeFillNightRGB, ink: placeNightRGB,
-                   rim: placeNightRGB, plain: true, rimPoints: 1.8),
+                   rim: placeNightRGB, plain: true, rimPoints: placeRimPoints, hollow: true),
         ]
     }
 
@@ -234,6 +249,11 @@ nonisolated enum CameraMarkerLook {
 
     static let ghostBadge = "radar-badge-ghost"
     static let ownBadge = "radar-badge-own"
+
+    /// Слой пометок яруса: у камер вне пути — под значками (галочка своей не
+    /// ложится на булавку тревоги соседней), у остальных — поверх.
+    static func badgeLayer(tier: Tier) -> String { tier == .calm ? "camera-badges-calm" : "camera-badges" }
+    static var badgeLayers: [String] { [badgeLayer(tier: .calm), badgeLayer(tier: .path)] }
 
     /// Камеры на нашем пути. По маршруту — впереди по линии (проехавшие
     /// позади больше не наши); без маршрута или сверх него — ближайшая на
@@ -308,7 +328,7 @@ nonisolated enum CameraMarkerLook {
     static func badgeOffset(_ figure: Figure, tier: Tier) -> (x: Double, y: Double) {
         switch figure {
         case .pin:
-            if tier == .calm { return (discSide * 0.5, -discSide * 0.5) }
+            if tier == .calm { return (discSide * 0.55, -discSide * 0.55) }
             let side = tier == .alert ? pinAlertSide : pinSide
             return (side * 0.42, -(pinHeadLift(side: side) + side * 0.42))
         case .diamond:

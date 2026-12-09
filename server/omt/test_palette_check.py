@@ -348,35 +348,21 @@ class AppColoursInSync(unittest.TestCase):
             self.assertAlmostEqual(float(found.group(3)), ribbon["edge_opacity"], msg=name)
 
     def test_calm_markers(self):
-        # С 29.C («Монета») спокойные значки описаны в CameraMarkerLook:
-        # заливка и кант — именованные константы, растры ссылаются на них.
+        # «Яркие камеры» (09.12): диск камеры вне пути — заливка цвета типа
+        # (pinFill → CameraGlyph.fillRGB) и белый кант в обеих темах.
         look = _swift("RadarMap/Models/CameraMarkerLook.swift")
-
-        widget = _swift("Shared/WidgetPalette.swift")
-
-        def rgb(name):
-            # Константа — числом, ссылкой на WidgetPalette или локальной `let`.
-            found = re.search(rf"(?:static )?let {name}: UInt32 = (0x[0-9A-Fa-f]{{6}}|WidgetPalette\.(\w+))", look)
-            self.assertIsNotNone(found, name)
-            if found.group(2):
-                found = re.search(rf"static let {found.group(2)}: UInt32 = (0x[0-9A-Fa-f]{{6}})", widget)
-                self.assertIsNotNone(found, name)
-            return "#" + found.group(1)[2:].lower()
-
-        for suffix, theme, fill, rim in (("-calm-d", "light", "neutralDayRGB", None),
-                                         ("-calm-n", "dark", "neutralNightRGB", "calmNightInkRGB")):
-            raster = re.search(rf'Raster\(suffix: "{suffix}"[^)]*?fill: (\w+),[^)]*?rim: (\w+)\)', look)
-            self.assertIsNotNone(raster, suffix)
-            # С плана 90 заливка — локальная `calmDay`/`calmNight`: у камеры
-            # нейтральная, у прочих типов своя. Сверяется ветка камеры.
-            local = re.search(rf"let {raster.group(1)} = glyph == \.camera \? (\w+) :", look)
-            self.assertEqual(local.group(1) if local else raster.group(1), fill, suffix)
-            self.assertEqual(palette_check.CALM[theme]["fill"], rgb(fill), suffix)
-            ring = "#ffffff" if raster.group(2) == "0xFFFFFF" else rgb(raster.group(2))
-            if rim:
-                self.assertEqual(raster.group(2), rim, suffix)
-            self.assertEqual(palette_check.CALM[theme]["ring"], ring, suffix)
-
+        glyph = _swift("Shared/CameraGlyph.swift")
+        raster = re.search(r'Raster\(suffix: "-calm" \+ suffix,[^)]*?fill: (\w+)\(glyph\),[^)]*?rim: (\w+)\)', look)
+        self.assertIsNotNone(raster, "растр диска камеры вне пути")
+        self.assertEqual(raster.group(1), "pinFill")
+        self.assertIsNotNone(re.search(r"static func pinFill\(_ glyph: CameraGlyph\) -> UInt32 \{ glyph\.fillRGB \}", look))
+        camera = re.search(r"case \.camera:\s*return (0x[0-9A-Fa-f]{6})", glyph)
+        self.assertIsNotNone(camera)
+        rim = re.search(rf"static let {raster.group(2)}: UInt32 = (0x[0-9A-Fa-f]{{6}})", look)
+        self.assertIsNotNone(rim, raster.group(2))
+        for theme in ("light", "dark"):
+            self.assertEqual(palette_check.CALM[theme]["fill"], "#" + camera.group(1)[2:].lower(), theme)
+            self.assertEqual(palette_check.CALM[theme]["ring"], "#" + rim.group(1)[2:].lower(), theme)
 
 if __name__ == "__main__":
     unittest.main()

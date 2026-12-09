@@ -62,7 +62,7 @@ nonisolated enum CameraMarkerZoom {
     }
 
     /// Неподтверждённая отметка водителей — призраком на любом зуме.
-    static let ghostOpacity: Double = 0.55
+    static let ghostOpacity: Double = Look.ghostOpacity
 
     private static let calm: [Any] = ["==", ["get", "tier"], "calm"]
     private static let alert: [Any] = ["get", "alert"]

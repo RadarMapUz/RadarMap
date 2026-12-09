@@ -158,6 +158,30 @@ struct EngineRouteStyleTests {
         }
     }
 
+    @Test("Пометки камер вне пути — под значками: галочка своей не ложится на булавку тревоги соседней")
+    func calmBadgesLieUnderTheIcons() throws {
+        let all = layers(daylight: true)
+        let ids = all.compactMap { $0["id"] as? String }
+        let calm = try #require(ids.firstIndex(of: CameraMarkerLook.badgeLayer(tier: .calm)))
+        let icons = try #require(ids.firstIndex(of: "camera-icons"))
+        let top = try #require(ids.firstIndex(of: CameraMarkerLook.badgeLayer(tier: .path)))
+        #expect(calm < icons && icons < top)
+        #expect(Set(CameraMarkerLook.badgeLayers) == [ids[calm], ids[top]])
+        let lower = "\(all[calm]["filter"] ?? "")", upper = "\(all[top]["filter"] ?? "")"
+        #expect(lower.contains("calm") && lower.contains("=="), "нижний слой — только ярус calm: \(lower)")
+        #expect(upper.contains("calm") && upper.components(separatedBy: "!=").count == 3, "верхний — все, кроме calm: \(upper)")
+    }
+
+    @Test("Ореол тревоги и плотность призрака — из CameraMarkerLook")
+    func haloAndGhostOpacityComeFromTheLook() throws {
+        let all = layers(daylight: true)
+        let halo = try #require(layer("camera-halo-pin", all)?["paint"] as? [String: Any])
+        #expect(halo["circle-opacity"] as? Double == CameraMarkerLook.haloOpacity)
+        let icons = try #require(layer("camera-icons", all)?["paint"] as? [String: Any])
+        let opacity = try #require(icons["icon-opacity"] as? [Any])
+        #expect(opacity[2] as? Double == CameraMarkerLook.ghostOpacity)
+    }
+
     // MARK: - Спокойные пробки в 3D (70: зелёные и оранжевые ленты со стрелками поверх разметки)
 
     @Test("В 3D вблизи гаснут «обычно» и «свободно», заторы остаются", arguments: [true, false])

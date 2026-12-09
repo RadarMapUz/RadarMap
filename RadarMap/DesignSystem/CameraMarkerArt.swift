@@ -80,10 +80,12 @@ nonisolated enum CameraMarkerArt {
         case .diamond:
             let rect = CGRect(x: size.width / 2 - side / 2, y: size.height / 2 - side / 2, width: side, height: side)
             let shape = diamond(in: rect.insetBy(dx: -side * 0.1, dy: -side * 0.1), radius: side * 0.14)
-            if look.dashed {
+            if look.hollow {
+                outline(shape, rim: look.rim, rimWidth: rim, in: cg)
+            } else if look.dashed {
                 dashed(shape, fill: look.fill, rim: look.rim, rimWidth: max(1.8, side * 0.07), side: side, in: cg)
             } else {
-                filled(shape, fill: look.fill, rim: look.rim, rimWidth: rim, outer: look.outer, in: cg)
+                filled(shape, fill: look.fill, rim: look.rim, rimWidth: rim, in: cg)
             }
             if !look.plain {
                 let inner = rect.insetBy(dx: side * 0.14, dy: side * 0.14)
@@ -105,21 +107,14 @@ nonisolated enum CameraMarkerArt {
     }
 
     /// Заливка с кантом снаружи (как у «Монеты») и мягкой тенью под основой.
-    private static func filled(_ shape: CGPath, fill: UInt32, rim: UInt32, rimWidth: CGFloat,
-                               outer: UInt32? = nil, in cg: CGContext) {
+    private static func filled(_ shape: CGPath, fill: UInt32, rim: UInt32, rimWidth: CGFloat, in cg: CGContext) {
         cg.saveGState()
         cg.setShadow(offset: CGSize(width: 0, height: 1), blur: 3, color: CGColor(gray: 0, alpha: 0.3))
         cg.addPath(shape)
-        cg.setFillColor(color(outer ?? rim))
+        cg.setFillColor(color(rim))
         cg.fillPath()
         cg.restoreGState()
         cg.setLineJoin(.round)
-        if let outer {
-            cg.addPath(shape)
-            cg.setStrokeColor(color(outer))
-            cg.setLineWidth(rimWidth * 2 + 2)
-            cg.strokePath()
-        }
         cg.addPath(shape)
         cg.setStrokeColor(color(rim))
         cg.setLineWidth(rimWidth * 2)
@@ -127,6 +122,15 @@ nonisolated enum CameraMarkerArt {
         cg.addPath(shape)
         cg.setFillColor(color(fill))
         cg.fillPath()
+    }
+
+    /// Только контур, без заливки и тени (место треноги).
+    private static func outline(_ shape: CGPath, rim: UInt32, rimWidth: CGFloat, in cg: CGContext) {
+        cg.addPath(shape)
+        cg.setStrokeColor(color(rim))
+        cg.setLineWidth(rimWidth)
+        cg.setLineJoin(.round)
+        cg.strokePath()
     }
 
     /// Неподтверждённая отметка: пунктир канта.

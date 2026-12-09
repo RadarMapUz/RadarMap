@@ -354,45 +354,83 @@ final class CameraMarkerLookTests: XCTestCase {
 
     // MARK: - Место треноги (план 03.12, этап 4)
 
-    /// Серый ромб места отличим от камеры ФОРМОЙ (ромб против диска), от живой
-    /// треноги — заливкой: пустой (цвета панели) против залитого графитом, и
-    /// светлотой — это держится и при дейтеранопии.
+    /// Место треноги отличимо от камеры ФОРМОЙ (ромб против диска), от живой
+    /// треноги и её призрака — заливкой: место — только тонкий контур (внутри
+    /// видно полотно), живая и призрак залиты графитом; призрак полупрозрачен
+    /// не меньше чем на ghostOpacity, и его заливка поверх полотна отличается
+    /// от пустого места на любом полотне (ревью 09.12: ночью призрак α 0,55
+    /// почти сливался с местом).
     func testPlaceDiamondDiffersFromCalmCameraAndLiveTripod() throws {
+        XCTAssertGreaterThanOrEqual(Look.ghostOpacity, 0.8)
+        XCTAssertEqual(CameraMarkerZoom.ghostOpacity, Look.ghostOpacity)
         for daylight in [true, false] {
             let theme = daylight ? "-d" : "-n"
             let place = try XCTUnwrap(Look.placeRasters.first { $0.suffix == theme })
             let dot = try XCTUnwrap(Look.placeRasters.first { $0.suffix == "-dot" + theme })
             let calm = try XCTUnwrap(Look.rasters(.camera).first { $0.suffix == "-calm" + theme })
             let live = try XCTUnwrap(Look.rasters(.tripod).first { $0.suffix == theme })
+            let ghost = try XCTUnwrap(Look.rasters(.tripod).first { $0.suffix == "-ghost" + theme })
             XCTAssertEqual(place.shape, .diamond)
             XCTAssertEqual(dot.shape, .diamond, "и на обзоре ромб, не точка")
             XCTAssertNotEqual(place.shape, calm.shape)
-            for rgb in [place.fill, place.rim, place.ink] {
+            XCTAssertTrue(place.hollow && dot.hollow, "место — только контур")
+            XCTAssertFalse(live.hollow || ghost.hollow, "живая и призрак — залиты")
+            XCTAssertLessThan(try XCTUnwrap(place.rimPoints), Double(CameraMarkerArt.rimWidth(live)), "контур тоньше канта")
+            for rgb in [place.rim, place.ink] {
                 XCTAssertLessThanOrEqual(chroma(rgb), 0x18, "серый без оттенка \(theme)")
             }
-            XCTAssertFalse(live.dashed)
-            XCTAssertGreaterThanOrEqual(contrast(place.fill, live.fill), 3, "пустой против залитого \(theme)")
+            for ground in grounds where ground.daylight == daylight {
+                let filled = mix(ghost.fill, over: ground.rgb, alpha: Look.ghostOpacity)
+                XCTAssertGreaterThanOrEqual(contrast(filled, ground.rgb), 2,
+                                            "призрак ≈ пустое место на «\(ground.name)» \(theme)")
+            }
             XCTAssertNotEqual(Look.placeIcon(daylight: daylight), Look.icon(glyph: .tripod, tier: .calm, daylight: daylight))
         }
     }
 
-    /// Кант ромба места ≥ 3:1 к любому полотну своей темы, глиф на заливке ≥ 4,5:1.
+    private let grounds: [(daylight: Bool, name: String, rgb: UInt32)] = [
+        (true, "земля", 0xF2F3F5), (true, "дорога", 0xFFFFFF), (true, "магистраль", 0xFFE2A8),
+        (true, "парк", 0xCDEAC0), (true, "вода", 0xA9D5F7), (true, "дом", 0xE4E6EA),
+        (true, "3D земля", 0xEFEDE8), (true, "3D дом", 0xE6E0D7), (true, "3D парк", 0xCCE3BC),
+        (false, "земля", 0x16181C), (false, "дорога", 0x40454F), (false, "магистраль", 0x626874),
+        (false, "парк", 0x16271E), (false, "вода", 0x172A40), (false, "дом", 0x24272E),
+        (false, "машина", 0x0F1215), (false, "3D дом", 0x1A1D23), (false, "3D асфальт", 0x3F4754),
+    ]
+
+    private func mix(_ top: UInt32, over bottom: UInt32, alpha: Double) -> UInt32 {
+        [16, 8, 0].reduce(UInt32(0)) { out, shift in
+            let a = Double((top >> UInt32(shift)) & 0xFF), b = Double((bottom >> UInt32(shift)) & 0xFF)
+            return out | UInt32((a * alpha + b * (1 - alpha)).rounded()) << UInt32(shift)
+        }
+    }
+
+    /// Тревога отличается от камеры на пути не только размером (обе красные):
+    /// ещё толстым белым кольцом и заметным ореолом — минимум два признака.
+    func testAlertDiffersFromPathByMoreThanSize() throws {
+        for glyph in CameraGlyph.allCases {
+            let figure = Look.figure(glyph)
+            let pathSuffix = Look.suffix(figure, tier: .path, daylight: true, ghost: false)
+            let path = try XCTUnwrap(Look.rasters(glyph).first { $0.suffix == pathSuffix })
+            let alert = try XCTUnwrap(Look.rasters(glyph).first { $0.suffix == "-alert" })
+            var signs = 0
+            if alert.side > path.side { signs += 1 }
+            if CameraMarkerArt.rimWidth(alert) >= CameraMarkerArt.rimWidth(path) * 1.5 { signs += 1 }
+            if Look.haloOpacity >= 0.25 { signs += 1 }
+            XCTAssertGreaterThanOrEqual(signs, 3, "\(glyph): размер, кольцо и ореол")
+            XCTAssertEqual(alert.rim, 0xFFFFFF, "\(glyph): кольцо белое")
+        }
+    }
+
+    /// Контур и глиф места ≥ 3:1 к любому полотну своей темы.
     func testPlaceDiamondIsVisibleOnEveryGround() throws {
-        let grounds: [(daylight: Bool, name: String, rgb: UInt32)] = [
-            (true, "земля", 0xF2F3F5), (true, "дорога", 0xFFFFFF), (true, "магистраль", 0xFFE2A8),
-            (true, "парк", 0xCDEAC0), (true, "вода", 0xA9D5F7), (true, "дом", 0xE4E6EA),
-            (true, "3D земля", 0xEFEDE8), (true, "3D дом", 0xE6E0D7), (true, "3D парк", 0xCCE3BC),
-            (false, "земля", 0x16181C), (false, "дорога", 0x40454F), (false, "магистраль", 0x626874),
-            (false, "парк", 0x16271E), (false, "вода", 0x172A40), (false, "дом", 0x24272E),
-            (false, "машина", 0x0F1215), (false, "3D дом", 0x1A1D23), (false, "3D асфальт", 0x3F4754),
-        ]
+        // Место — контур без заливки: и кант, и глиф лежат прямо на полотне.
         for raster in Look.placeRasters {
             let daylight = raster.suffix.hasSuffix("-d")
             for (day, name, ground) in grounds where day == daylight {
                 XCTAssertGreaterThanOrEqual(contrast(raster.rim, ground), 3, "\(raster.suffix) на «\(name)»")
-            }
-            if !raster.plain {
-                XCTAssertGreaterThanOrEqual(contrast(raster.fill, raster.ink), 4.5, raster.suffix)
+                if !raster.plain {
+                    XCTAssertGreaterThanOrEqual(contrast(raster.ink, ground), 3, "глиф \(raster.suffix) на «\(name)»")
+                }
             }
         }
     }

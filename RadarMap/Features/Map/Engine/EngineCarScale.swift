@@ -90,8 +90,10 @@ enum EngineCarScale {
             let grows = CameraMarkerZoom.grows(markers: scale.markers)
             (style.layer(withIdentifier: "camera-icons") as? MLNSymbolStyleLayer)?.iconScale =
                 NSExpression(mglJSONObject: CameraMarkerZoom.iconSize(grows: grows))
-            (style.layer(withIdentifier: "camera-badges") as? MLNSymbolStyleLayer)?.iconScale =
-                NSExpression(mglJSONObject: CameraMarkerZoom.badgeSize(grows: grows))
+            for id in CameraMarkerLook.badgeLayers {
+                (style.layer(withIdentifier: id) as? MLNSymbolStyleLayer)?.iconScale =
+                    NSExpression(mglJSONObject: CameraMarkerZoom.badgeSize(grows: grows))
+            }
             // Обзорная точка — своим радиусом и кантом машины (CameraMarkerZoom.dot).
             if let dot = style.layer(withIdentifier: "camera-dot") as? MLNCircleStyleLayer {
                 dot.circleRadius = NSExpression(mglJSONObject: CameraMarkerZoom.dotRadius(markers: scale.markers))

@@ -10,6 +10,8 @@ Type=oneshot
 Restart=on-failure
 RestartPreventExitStatus=1
 RestartSec=30min
+# Журнал читает malinka-build-reporter (шаги «--- N/M: …» → Telegram).
+SyslogIdentifier=radarmap-pi-build
 ExecStart=/usr/local/sbin/radarmap-pi-build roads
 # Все 4 ядра, но низший приоритет и частота 1.8 ГГц; выше 75 °C
 # pi_build.py сам ставит сборку на паузу до 65 °C: температура важнее скорости.

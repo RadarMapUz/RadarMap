@@ -69,6 +69,11 @@ def log(*args):
     print(time.strftime("%Y-%m-%dT%H:%M:%S"), *args, flush=True)
 
 
+def step(n, total, what):
+    """Шаг в журнал строкой «--- N/M: …» — её узнаёт malinka-build-reporter."""
+    print(f"--- {n}/{total}: {what}", flush=True)
+
+
 def now_iso():
     return datetime.datetime.now().astimezone().isoformat(timespec="seconds")
 
@@ -506,6 +511,7 @@ def cmd_roads(args):
     with BuildLock():
         check_space()
         prune_logs()
+        step(0, 5, "выгрузка и правки с VPS")
         info = wait_not_busy(gate_json("info"))
         if "roads_pbf" not in info:
             raise Transient("на VPS нет work/uzbekistan.osm.pbf")
@@ -528,6 +534,7 @@ def cmd_roads(args):
             log(f"--no-upload: архив {archive} не отправлен")
             return 0
         st = load_state()[job]
+        step(5, 5, "сдача кандидата на VPS")
         code = upload(archive, st["archive_sha"], st["archive_bytes"])
         if code == 0:
             update_state(job, delivered_key=key, delivered=now_iso())
@@ -569,6 +576,7 @@ def build_roads(job, info, edits, key):
              "host": platform.node(), "arch": platform.machine(), "changed": report.get("changed")}
     with open(os.path.join(meta, "build.json"), "w") as f:
         json.dump(build, f, ensure_ascii=False, indent=1)
+    step(5, 5, "упаковка кандидата")
     wait_cool("упаковка")
     path, sha, size = pack(f"roads-{stamp}.tgz", [(work, "roads_tiles_candidate", "candidate"), (base, "meta", "meta")],
                            os.path.join(base, "out"))
@@ -646,6 +654,7 @@ def cmd_osrm(args):
     with BuildLock():
         check_space()
         prune_logs()
+        step(1, 5, "выгрузка и правки маршрута с VPS")
         info = wait_not_busy(gate_json("info"))
         code, raw = gate("get-route-patches", timeout=600)
         if code != 0:
@@ -665,6 +674,7 @@ def cmd_osrm(args):
         if args.no_upload:
             log(f"--no-upload: архивы {st['archives']} не отправлены")
             return 0
+        step(5, 5, "сдача кандидатов на VPS")
         rc = 0
         for path, sha, size in zip(st["archives"], st["archive_sha"], st["archive_bytes"]):
             rc = upload(path, sha, size) or rc
@@ -689,6 +699,7 @@ def build_osrm(job, info, patches, key, date):
                RADARMAP_OSRM_DOCKER_ARGS=DOCKER_LIMITS)
     script = os.path.join(OSRM_CODE, "graph_refresh.py")
     logs = os.path.join(base, "logs")
+    step(2, 5, f"сборка MLD и CH, {THREADS} потока")
     code, minutes, peak = run_logged([sys.executable, script, "build", "--date", date, "--pbf", pbf,
                                       "--panel-patches", panel, "--threads", str(THREADS)],
                                      os.path.join(logs, f"{date}-build.log"), env=env, docker=True)
@@ -696,7 +707,9 @@ def build_osrm(job, info, patches, key, date):
         update_state(job, failed=f"{now_iso()} build код {code}")
         kuma(job, False, f"сборка графа упала, код {code}")
         return False
+    step(3, 5, "эталон — копия боевого графа")
     baseline = {k: ensure_baseline(k) for k in ("mld", "ch")}
+    step(4, 5, "аудит против боевого")
     code, audit_min, _ = run_logged([sys.executable, script, "audit", "--date", date,
                                      "--old-mld", baseline["mld"], "--old-ch", baseline["ch"]],
                                     os.path.join(logs, f"{date}-audit.log"), env=env, docker=True)
@@ -711,6 +724,7 @@ def build_osrm(job, info, patches, key, date):
     with open(os.path.join(day, "build.json")) as f:
         build = json.load(f)
     archives, shas, sizes = [], [], []
+    step(5, 5, "упаковка прошедших аудит")
     for kind in ("mld", "ch"):
         verdict = audit[kind]
         if not verdict["pass"]:

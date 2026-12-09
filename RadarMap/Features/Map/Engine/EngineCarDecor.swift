@@ -30,9 +30,11 @@ final class EngineCarDecor {
     private var speedRing: SpeedRingView?
     private var speedGate = SpeedRingGate()
     private var speedRecheck: Task<Void, Never>?
+    /// Когда сработает проверка: пересоздаём задачу, только если срок сменился.
+    private var speedRecheckAt: CFTimeInterval?
     /// Последняя раскладка кольца — чтобы перепроверить выдержку без кадра камеры.
-    private var speedRingLast: (point: CGPoint, over: Bool, cursorSize: CGSize, pitch: Double,
-                                visible: Bool, view: MLNMapView)?
+    private var speedRingLast: (point: CGPoint, over: Bool?, cursorSize: CGSize, pitch: Double, visible: Bool)?
+    private weak var speedRingMap: MLNMapView?
     private var badge: UIImageView?
     private var badgeTracker = LimitAhead.Badge()
     /// Что на знаке сейчас: лимит и метры.
@@ -42,14 +44,14 @@ final class EngineCarDecor {
     /// Расставить у машины. `point` — экранная точка значка «я».
     func layout(at point: CGPoint, coordinate: CLLocationCoordinate2D, mapDirection: Double,
                 pitchDegrees: Double, compass: Bool, accuracyMeters: Double,
-                speedOver: Bool, cursorSize: CGSize, cameraPitch: Double,
+                speedOver: Bool?, cursorSize: CGSize, cameraPitch: Double,
                 limit: LimitAhead.Notice?, visible: Bool, in view: MLNMapView) {
         layoutHalo(at: point, coordinate: coordinate, accuracyMeters: accuracyMeters, visible: visible, in: view)
-        layoutSpeedRing(at: point, over: speedOver, cursorSize: cursorSize, pitch: cameraPitch,
-                        visible: visible, in: view)
+        let ringRadius = layoutSpeedRing(at: point, over: speedOver, cursorSize: cursorSize, pitch: cameraPitch,
+                                         visible: visible, in: view)
         layoutRing(at: point, mapDirection: mapDirection, pitchDegrees: pitchDegrees,
                    shown: compass && visible, in: view)
-        layoutBadge(at: point, coordinate: coordinate, limit: visible ? limit : nil, in: view)
+        layoutBadge(at: point, coordinate: coordinate, limit: visible ? limit : nil, ringRadius: ringRadius, in: view)
     }
 
     // MARK: - Ореол точности
@@ -91,31 +93,47 @@ final class EngineCarDecor {
 
     /// Красное кольцо на земле вокруг значка: круг радиуса R, увиденный под фактическим
     /// наклоном камеры, — эллипс R × R·cos(наклон). Поверх ореола точности, под значком.
-    private func layoutSpeedRing(at point: CGPoint, over: Bool, cursorSize: CGSize, pitch: Double,
-                                 visible: Bool, in view: MLNMapView) {
-        speedRingLast = (point, over, cursorSize, pitch, visible, view)
-        let on = speedGate.update(over: over && visible, now: CACurrentMediaTime())
+    /// Возвращает радиус показанного кольца, pt (0 — кольца нет): знак лимита уходит за него.
+    @discardableResult
+    private func layoutSpeedRing(at point: CGPoint, over: Bool?, cursorSize: CGSize, pitch: Double,
+                                 visible: Bool, in view: MLNMapView) -> CGFloat {
+        speedRingLast = (point, over, cursorSize, pitch, visible)
+        speedRingMap = view
+        let on = speedGate.update(over: over, visible: visible, now: CACurrentMediaTime())
         scheduleSpeedRecheck()
-        guard on || speedRing != nil else { return }
+        guard on || speedRing != nil else { return 0 }
         let ring = speedRing ?? makeSpeedRing(in: view)
-        if on {
-            let radius = SpeedRingGate.radius(cursorSize: cursorSize)
-            ring.update(center: point, radius: radius, pitchDegrees: pitch)
-        }
+        let radius = SpeedRingGate.radius(cursorSize: cursorSize)
+        if on { ring.update(center: point, radius: radius, pitchDegrees: pitch) }
         ring.setShown(on)
+        return on ? radius : 0
     }
 
     /// Выдержка идёт по времени, а кадров у неподвижной карты нет: будим раскладку сами.
     private func scheduleSpeedRecheck() {
+        guard let wait = speedGate.secondsToChange(now: CACurrentMediaTime()) else {
+            cancelSpeedRecheck()
+            return
+        }
+        let deadline = CACurrentMediaTime() + wait
+        if speedRecheck != nil, let at = speedRecheckAt, abs(at - deadline) < 0.05 { return }
         speedRecheck?.cancel()
-        speedRecheck = nil
-        guard let wait = speedGate.secondsToChange(now: CACurrentMediaTime()) else { return }
+        speedRecheckAt = deadline
         speedRecheck = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(wait + 0.02))
-            guard !Task.isCancelled, let self, let last = self.speedRingLast else { return }
+            guard !Task.isCancelled, let self else { return }
+            self.speedRecheck = nil
+            self.speedRecheckAt = nil
+            guard let last = self.speedRingLast, let view = self.speedRingMap else { return }
             self.layoutSpeedRing(at: last.point, over: last.over, cursorSize: last.cursorSize,
-                                 pitch: last.pitch, visible: last.visible, in: last.view)
+                                 pitch: last.pitch, visible: last.visible, in: view)
         }
+    }
+
+    func cancelSpeedRecheck() {
+        speedRecheck?.cancel()
+        speedRecheck = nil
+        speedRecheckAt = nil
     }
 
     private func makeSpeedRing(in view: MLNMapView) -> SpeedRingView {
@@ -153,7 +171,7 @@ final class EngineCarDecor {
     // MARK: - Знак лимита
 
     private func layoutBadge(at point: CGPoint, coordinate: CLLocationCoordinate2D,
-                             limit: LimitAhead.Notice?, in view: MLNMapView) {
+                             limit: LimitAhead.Notice?, ringRadius: CGFloat, in view: MLNMapView) {
         let distance = limit.map {
             GeoMath.fastDistance(coordinate.latitude, coordinate.longitude, $0.at.latitude, $0.at.longitude)
         } ?? .infinity
@@ -174,7 +192,8 @@ final class EngineCarDecor {
         }
         if badge.isHidden { badge.isHidden = false }
         let half = badge.bounds.width / 2
-        let x = max(half + 8, point.x - AppConfig.limitBadgeGapPoints - half)
+        let gap = max(AppConfig.limitBadgeGapPoints, ringRadius > 0 ? ringRadius + AppConfig.speedRingBadgeClearance : 0)
+        let x = max(half + 8, point.x - gap - half)
         let target = CGPoint(x: x, y: point.y)
         let now = badge.layer.position
         // Позиция — только при сдвиге от четверти точки, как у стрелки.
@@ -297,13 +316,19 @@ final class SpeedRingView: UIView {
         for shape in [casing, line] { shape.fillColor = UIColor.clear.cgColor }
         casing.strokeColor = UIColor.white.withAlphaComponent(AppConfig.speedRingCasingAlpha).cgColor
         casing.lineWidth = AppConfig.speedRingCasingWidth
-        line.strokeColor = Theme.rgb(CameraGlyph.camera.fillRGB).cgColor
+        applyColor()
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: SpeedRingView, _) in view.applyColor() }
         line.lineWidth = AppConfig.speedRingLineWidth
         layer.addSublayer(casing)
         layer.addSublayer(line)
     }
 
     required init?(coder: NSCoder) { nil }
+
+    /// Адаптивный danger (ночью светлее), решённый под тему вида: CGColor динамикой не следует.
+    fileprivate func applyColor() {
+        line.strokeColor = Theme.dangerUIColor.resolvedColor(with: traitCollection).cgColor
+    }
 
     func update(center: CGPoint, radius: CGFloat, pitchDegrees: Double) {
         CATransaction.begin()

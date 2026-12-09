@@ -4394,6 +4394,8 @@ nonisolated enum AppConfig {
     static let speedRingAppearSeconds: TimeInterval = 2
     static let speedRingClearSeconds: TimeInterval = 2
     static let speedRingFadeSeconds: TimeInterval = 0.25
+    /// Зазор между кольцом и знаком смены лимита, pt.
+    static let speedRingBadgeClearance: CGFloat = 6
 
     // MARK: - Нужное сейчас на карте (MapDetailPolicy, 29.H)
 

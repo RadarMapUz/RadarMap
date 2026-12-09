@@ -17,9 +17,15 @@ nonisolated struct SpeedRingGate: Equatable {
     /// С какого момента вердикт расходится с показываемым состоянием.
     private var differingSince: TimeInterval?
 
-    /// Вердикт тика и время (любые монотонные секунды); возвращает, показывать ли кольцо.
+    /// Решение «показывать сейчас». `over`: nil — поверхность не годится или сигнал
+    /// устарел (HUD показывает «—»): сразу гасим без выдержки; иначе вердикт по лимиту.
+    /// `visible` — значок «я» на экране; нет значка — нет кольца.
     @discardableResult
-    mutating func update(over: Bool, now: TimeInterval) -> Bool {
+    mutating func update(over: Bool?, visible: Bool, now: TimeInterval) -> Bool {
+        guard visible, let over else {
+            reset()
+            return false
+        }
         guard over != isOn else {
             differingSince = nil
             return isOn
@@ -32,6 +38,11 @@ nonisolated struct SpeedRingGate: Equatable {
             differingSince = nil
         }
         return isOn
+    }
+
+    /// Вердикт для кольца: nil — не годится поверхность или сигнал устарел.
+    static func verdict(allowed: Bool, stale: Bool, over: Bool) -> Bool? {
+        allowed && !stale ? over : nil
     }
 
     /// Через сколько секунд состояние сменится, если вердикт не изменится; nil — смены нет.

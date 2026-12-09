@@ -95,6 +95,8 @@ final class WatchBridgeService: NSObject {
         var cameraID: Int?
         var limit: Int?
         var over: Bool
+        /// Камера — свежая отметка водителей: янтарный ромб (старые часы ключ «live» не читают).
+        var live = false
 
         /// Повод отправить сразу, мимо интервала: то, что меняет смысл
         /// экрана, а не бегущую цифру. Превышение и появление скорости — по
@@ -121,13 +123,15 @@ final class WatchBridgeService: NSObject {
             if let symbol { context["sym"] = symbol }
             if let cameraID { context["cid"] = cameraID }
             if let limit { context["limit"] = limit }
+            if live { context["live"] = true }
             return context
         }
     }
 
     nonisolated static func payload(isTripActive: Bool, speedKmh: Double, cameraTitle: String?,
                                     cameraSymbol: String?, cameraID: Int?, distanceMeters: Double?,
-                                    alertLevel: Int, limitKmh: Int?, isOverspeeding: Bool) -> Payload {
+                                    alertLevel: Int, limitKmh: Int?, isOverspeeding: Bool,
+                                    cameraLive: Bool = false) -> Payload {
         let showsSpeed = isTripActive && (alertLevel > 0 || isOverspeeding)
         let speedStep = AppConfig.watchSpeedStepAlert
         let distStep = (distanceMeters ?? .infinity) > AppConfig.liveActivityNearMeters
@@ -140,19 +144,20 @@ final class WatchBridgeService: NSObject {
                        symbol: cameraTitle == nil ? nil : cameraSymbol,
                        cameraID: cameraTitle == nil ? nil : cameraID,
                        limit: limitKmh,
-                       over: isOverspeeding)
+                       over: isOverspeeding,
+                       live: cameraTitle != nil && cameraLive)
     }
 
     /// Обновить часы. Дёшево вызывать на каждом GPS-тике: без изменений — no-op.
     func update(isTripActive: Bool, speedKmh: Double, cameraTitle: String?, cameraSymbol: String?,
                 cameraID: Int?, distanceMeters: Double?, alertLevel: Int, limitKmh: Int?,
-                isOverspeeding: Bool) {
+                isOverspeeding: Bool, cameraLive: Bool = false) {
         guard watchReady else { return }
         let payload = Self.payload(isTripActive: isTripActive, speedKmh: speedKmh,
                                    cameraTitle: cameraTitle, cameraSymbol: cameraSymbol,
                                    cameraID: cameraID, distanceMeters: distanceMeters,
                                    alertLevel: alertLevel, limitKmh: limitKmh,
-                                   isOverspeeding: isOverspeeding)
+                                   isOverspeeding: isOverspeeding, cameraLive: cameraLive)
         let now = Date()
         // Смысл экрана поменялся — сразу; бегущие цифры — не чаще раза в
         // watchAlertInterval (скорость на часах) или watchCalmInterval.

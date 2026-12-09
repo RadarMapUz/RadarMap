@@ -58,7 +58,8 @@ extension LocationService {
             etaAlert: ghost?.alert,
             limitKmh: speedLimits?.currentLimit,
             alertLevel: alertLevel,
-            muted: settings.isMuted
+            muted: settings.isMuted,
+            liveActive: camera?.isActiveLiveMark(now: now) == true ? true : nil
         )
     }
 

@@ -32,8 +32,9 @@ extension CameraType {
     }
 }
 
-/// Значок камеры по правилам C: стационарная — графит, тренога и передвижной
-/// радар — янтарный ромб, пост и ДТП — свои; `alert` — красный значок тревоги.
+/// Значок камеры (CameraEmblem): камера из базы — цвет типа, тренога и
+/// передвижной радар — янтарный ромб свежей отметки (`active`) или графитовый
+/// погасшей; `alert` — красный значок тревоги.
 struct CameraIcon: View, Equatable {
     let kind: CameraType
     let side: CGFloat
@@ -43,12 +44,31 @@ struct CameraIcon: View, Equatable {
     var dashedRim = false
     /// Идёт оповещение об этой камере.
     var alert = false
+    /// Свежая отметка водителей (Camera.isActiveLiveMark) — янтарь.
+    var active = false
 
     var body: some View {
-        CameraCoinView(glyph: kind.glyph,
-                       fill: alert ? kind.alertTint : kind.tint,
-                       ink: alert ? kind.alertGlyphTint : kind.glyphTint,
-                       side: side, shadow: shadow, dashedRim: dashedRim)
+        if alert {
+            CameraCoinView(glyph: kind.glyph, fill: kind.alertTint, ink: kind.alertGlyphTint,
+                           side: side, shadow: shadow, dashedRim: dashedRim)
+        } else {
+            let emblem = CameraEmblemColors(kind.glyph, alert: false, active: active)
+            CameraCoinView(glyph: kind.glyph, fill: emblem.fill, ink: emblem.ink, rim: emblem.rim,
+                           side: side, shadow: shadow, dashedRim: dashedRim)
+        }
+    }
+}
+
+/// Цвета значка CameraEmblem для SwiftUI.
+struct CameraEmblemColors {
+    let fill: Color
+    let ink: Color
+    let rim: Color
+
+    init(_ glyph: CameraGlyph, alert: Bool, active: Bool) {
+        fill = Color(uiColor: Theme.rgb(CameraEmblem.fill(glyph, alert: alert, active: active)))
+        ink = Color(uiColor: Theme.rgb(CameraEmblem.ink(glyph, alert: alert, active: active)))
+        rim = Color(uiColor: Theme.rgb(CameraEmblem.rim(glyph, alert: alert, active: active)))
     }
 }
 

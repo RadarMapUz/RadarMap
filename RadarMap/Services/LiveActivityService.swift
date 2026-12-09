@@ -212,7 +212,7 @@ final class LiveActivityService {
                         from old: CameraActivityAttributes.ContentState?, now: Date) -> Bool {
         guard let old else { return true }
         if new.nearestTitle != old.nearestTitle || new.nearestSymbol != old.nearestSymbol
-            || new.distanceMeters != old.distanceMeters { return true }
+            || new.distanceMeters != old.distanceMeters || new.liveActive != old.liveActive { return true }
         // Прибытие (маршрут — 9.1, призрак — 8.8.3б) сменило минуту, появилось
         // или ушло, или сменилась тревожность. До 28.10 порог был 2 мин ради
         // бюджета плашки — и плашка спорила с панелью и машиной на минуту

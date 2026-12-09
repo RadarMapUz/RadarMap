@@ -20,7 +20,8 @@
 //    * основа — круг с белым кантом и мягкой тенью, у отметок водителей —
 //      ромб (`CameraCoin`);
 //    * цвет — `CameraEmblem` (09.12, «Да, везде»): камеры из базы в цвете
-//      своего типа, отметки водителей — графит, тревога — красный.
+//      своего типа, отметки водителей — янтарь свежей и графит погасшей,
+//      тревога — красный.
 //  Рисование — CoreGraphics, чтобы им же пользовались растры для движка и
 //  CarPlay, и Canvas SwiftUI.
 //
@@ -57,7 +58,7 @@ nonisolated enum CameraGlyph: String, CaseIterable, Sendable {
     /// «прочее» — бирюзовый (не синий интерфейса, не цвета пробок, не зелёный
     /// «нормы»); ДТП — постоянный красный опасности (ночной #FF7A70 с белым
     /// глифом не дотягивал до 4,5:1), отличается от камеры глифом. Отметка
-    /// водителей — графит (тот же, что ромб на дневной карте).
+    /// водителей — графит погасшей (свежая — янтарь, CameraEmblem.liveActiveRGB).
     var fillRGB: UInt32 {
         switch self {
         case .camera:   return 0xD93025
@@ -227,11 +228,16 @@ nonisolated enum CameraGlyph: String, CaseIterable, Sendable {
 
 /// Цвета значка вне карты — то же правило, что на карте (владелец 09.12,
 /// «Да, везде»): камера из базы — цвет своего типа, тренога и передвижной
-/// радар — графитовый ромб, в тревоге — красный камеры (у ДТП свой красный).
+/// радар — янтарный ромб, пока свежая (`active`, TripodFreshness.isActive), и
+/// графитовый, когда погасла; в тревоге — красный камеры (у ДТП свой красный).
 /// Одно правило на HUD, оповещение, баннер CarPlay, полосу хода маршрута,
-/// Live Activity, виджеты и часы. Заливка от подложки не зависит: белый кант
-/// отделяет значок и от светлой, и от тёмной панели.
+/// Live Activity, виджеты и часы. Заливка от подложки не зависит: кант
+/// отделяет значок и от светлой, и от тёмной панели (`rim`).
 nonisolated enum CameraEmblem {
+    /// Свежая отметка водителей — янтарь (#FFB020 до 09.12 был в ΔE 23 от
+    /// «медленно» пробок ночью, этот — в 29) с тёмным глифом, 8,3:1.
+    static let liveActiveRGB: UInt32 = 0xFFA000
+    static let liveActiveInk: UInt32 = 0x1C1C1E
     /// Тёмный графит предметов карты (корпус светофора).
     static let graphiteNight: UInt32 = 0x2B323B
     /// Глиф отметки водителей без основы на тёмном (остров, часы): светлый графит.
@@ -241,23 +247,32 @@ nonisolated enum CameraEmblem {
     /// Тревога — красный камеры.
     static let alertRGB: UInt32 = CameraGlyph.camera.fillRGB
 
-    /// Заливка значка.
-    static func fill(_ glyph: CameraGlyph, alert: Bool) -> UInt32 {
+    /// Заливка значка. `active` — свежая отметка водителей (у остальных не значит ничего).
+    static func fill(_ glyph: CameraGlyph, alert: Bool, active: Bool = false) -> UInt32 {
         if alert { return glyph == .accident ? glyph.fillRGB : alertRGB }
-        return glyph.fillRGB
+        return active && glyph.isLiveMark ? liveActiveRGB : glyph.fillRGB
     }
 
-    /// Глиф на заливке `fill(_:alert:)`.
-    static func ink(_ glyph: CameraGlyph, alert: Bool) -> UInt32 {
-        alert ? 0xFFFFFF : glyph.inkRGB
+    /// Глиф на заливке `fill(_:alert:active:)`.
+    static func ink(_ glyph: CameraGlyph, alert: Bool, active: Bool = false) -> UInt32 {
+        if alert { return 0xFFFFFF }
+        return active && glyph.isLiveMark ? liveActiveInk : glyph.inkRGB
+    }
+
+    /// Кант: белый, у янтаря — тёмный в тон глифа. Янтарь на белой панели
+    /// 2:1, белый кант его там не отделил бы; тёмный виден на светлой
+    /// подложке, а на тёмной значок держит сама заливка.
+    static func rim(_ glyph: CameraGlyph, alert: Bool, active: Bool = false) -> UInt32 {
+        !alert && active && glyph.isLiveMark ? liveActiveInk : 0xFFFFFF
     }
 
     /// Глиф без основы на чёрном (Dynamic Island) — цвет типа, где он виден
     /// (≥ 3:1), иначе его светлая пара: графит треноги и фиолетовый поста.
-    static func bareInk(_ glyph: CameraGlyph, alert: Bool) -> UInt32 {
+    /// Свежая отметка — янтарь (на чёрном 8:1).
+    static func bareInk(_ glyph: CameraGlyph, alert: Bool, active: Bool = false) -> UInt32 {
         if alert { return WidgetPalette.danger.dark }
         switch glyph {
-        case .tripod, .mobileRadar: return graphiteBare
+        case .tripod, .mobileRadar: return active ? liveActiveRGB : graphiteBare
         case .post:                 return postBare
         case .accident:             return WidgetPalette.danger.dark
         case .camera, .other:       return glyph.fillRGB
@@ -267,7 +282,8 @@ nonisolated enum CameraEmblem {
     /// Глиф в острове Dynamic Island вдали от камеры. Там цвет — единственный
     /// носитель уровня (ближе — янтарь, у камеры — красный), поэтому у камеры
     /// и ДТП вдали — нейтральный светлый тон, а не красный типа; цвет типа
-    /// остаётся посту и «прочему», графит — треноге.
+    /// остаётся посту и «прочему», графит — треноге, и свежей тоже: янтарь
+    /// свежей отметки читался бы уровнем «ближе».
     static func islandInk(_ glyph: CameraGlyph) -> UInt32 {
         glyph == .camera || glyph == .accident ? WidgetPalette.primary.dark : bareInk(glyph, alert: false)
     }

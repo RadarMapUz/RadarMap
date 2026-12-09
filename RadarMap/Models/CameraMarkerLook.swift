@@ -8,9 +8,13 @@
 //    * камеры из базы (камера, радар, интеллектуальная, пост, «прочее») — всегда
 //      в цвете своего типа: ниже шва — цветная точка, с шва — диск 20 pt с
 //      глифом, на пути — булавка 28, тревога — булавка 36 с ореолом;
-//    * тренога и передвижной радар (отметки водителей) — графитовый ромб:
-//      днём тёмный, ночью светлый, с белым кантом; неподтверждённые — пунктир
-//      и «?»; в тревоге — красный ромб, опасность впереди не бывает серой;
+//    * тренога и передвижной радар (отметки водителей) — ромб: свежая
+//      (TripodFreshness.isActive, владелец 09.12: «если кто-то указал —
+//      активная, цветная; потом становится серой, гаснет, но остаётся») —
+//      янтарный с тёмным глифом, погасшая — графитовый (днём тёмный, ночью
+//      светлый); неподтверждённая — ещё пунктир и «?» в обоих состояниях
+//      (это доверие, а не свежесть); в тревоге — красный ромб, опасность
+//      впереди не бывает серой;
 //    * ДТП — красный треугольник;
 //    * своя камера — тот же яркий облик и галочка рядом, в тревоге тоже.
 //  Иерархия — размером: тревога > на пути > спокойная.
@@ -63,14 +67,29 @@ nonisolated enum CameraMarkerLook {
     static let liveNightRGB: UInt32 = CameraEmblem.graphiteBare
     /// Пунктир неподтверждённой днём — тёмный: белый на светлой карте не виден.
     static let liveRimDayRGB: UInt32 = 0x1C1C1E
+    /// Свежая отметка водителей — янтарь с тёмным глифом (CameraEmblem). Кант
+    /// днём тёмный: янтарь на светлой карте 2:1, белый кант там не виден
+    /// (так же было у треноги до 09.12); ночью — белый.
+    static let liveActiveRGB: UInt32 = CameraEmblem.liveActiveRGB
+    static let liveActiveInkRGB: UInt32 = CameraEmblem.liveActiveInk
 
     /// Заливка камеры из базы — цвет типа (CameraGlyph.fillRGB: камера
     /// красная, пост фиолетовый, «прочее» бирюзовое), одна на обе темы: белый
     /// глиф, белый кант отделяет её от любого полотна.
     static func pinFill(_ glyph: CameraGlyph) -> UInt32 { glyph.fillRGB }
 
-    static func liveFill(daylight: Bool) -> UInt32 { daylight ? liveDayRGB : liveNightRGB }
-    static func liveInk(daylight: Bool) -> UInt32 { daylight ? whiteRGB : nightInkRGB }
+    static func liveFill(daylight: Bool, active: Bool = false) -> UInt32 {
+        active ? liveActiveRGB : daylight ? liveDayRGB : liveNightRGB
+    }
+    static func liveInk(daylight: Bool, active: Bool = false) -> UInt32 {
+        active ? liveActiveInkRGB : daylight ? whiteRGB : nightInkRGB
+    }
+    /// Сплошной кант ромба: белый, у свежей днём — тёмный.
+    static func liveRim(daylight: Bool, active: Bool) -> UInt32 {
+        active && daylight ? liveRimDayRGB : whiteRGB
+    }
+    /// Пунктир неподтверждённой: днём тёмный, ночью белый.
+    static func liveDashRim(daylight: Bool) -> UInt32 { daylight ? liveRimDayRGB : whiteRGB }
 
     // MARK: - Растры
 
@@ -187,18 +206,21 @@ nonisolated enum CameraMarkerLook {
             } + [Raster(suffix: "-alert", shape: .pin, side: pinAlertSide, fill: alertRGB, ink: whiteRGB, rim: whiteRGB,
                         rimPoints: pinAlertSide * alertRimShare)]
         case .diamond:
-            let day = liveFill(daylight: true), night = liveFill(daylight: false)
-            let dayInk = liveInk(daylight: true), nightInk = liveInk(daylight: false)
-            return [
-                Raster(suffix: "-d", shape: .diamond, side: diamondSide, fill: day, ink: dayInk, rim: whiteRGB),
-                Raster(suffix: "-n", shape: .diamond, side: diamondSide, fill: night, ink: nightInk, rim: whiteRGB),
-                Raster(suffix: "-ghost-d", shape: .diamond, side: diamondSide, fill: day, ink: dayInk,
-                       rim: liveRimDayRGB, dashed: true),
-                Raster(suffix: "-ghost-n", shape: .diamond, side: diamondSide, fill: night, ink: nightInk,
-                       rim: whiteRGB, dashed: true),
-                Raster(suffix: "-alert", shape: .diamond, side: diamondAlertSide, fill: alertRGB, ink: whiteRGB,
-                       rim: whiteRGB, rimPoints: diamondAlertSide * alertRimShare),
-            ]
+            // Погасшая и свежая × подтверждённая и нет × день и ночь, плюс тревога.
+            let looks = [false, true].flatMap { active in
+                [false, true].flatMap { ghost in
+                    [true, false].map { daylight in
+                        Raster(suffix: suffix(.diamond, tier: .calm, daylight: daylight, ghost: ghost, active: active),
+                               shape: .diamond, side: diamondSide,
+                               fill: liveFill(daylight: daylight, active: active),
+                               ink: liveInk(daylight: daylight, active: active),
+                               rim: ghost ? liveDashRim(daylight: daylight) : liveRim(daylight: daylight, active: active),
+                               dashed: ghost)
+                    }
+                }
+            }
+            return looks + [Raster(suffix: "-alert", shape: .diamond, side: diamondAlertSide, fill: alertRGB,
+                                   ink: whiteRGB, rim: whiteRGB, rimPoints: diamondAlertSide * alertRimShare)]
         case .triangle:
             let fill = glyph.fillRGB, ink = glyph.inkRGB
             return [
@@ -214,8 +236,8 @@ nonisolated enum CameraMarkerLook {
 
     /// «Здесь часто ставят треногу»: только тонкий серый контур ромба с глифом,
     /// без заливки. Ромб — тренога, диск —
-    /// камера; залитый графитом — стоит сейчас (призрак тоже залит, плотность
-    /// ghostOpacity), пустой контур — ставят часто.
+    /// камера; залитый (янтарь свежей, графит погасшей) — стоит сейчас
+    /// (призрак тоже залит, плотность ghostOpacity), пустой контур — ставят часто.
     static let placeSide: Double = 24
     static let placeDotSide: Double = 11
     /// Серый канта и глифа днём — ≥ 3:1 к любому полотну дневной карты.
@@ -285,18 +307,21 @@ nonisolated enum CameraMarkerLook {
     }
 
     /// Имя картинки в стиле: основа + облик из `rasters`.
-    /// - Parameter ghost: неподтверждённая отметка водителей — пунктир у ромба.
-    static func icon(glyph: CameraGlyph, tier: Tier, daylight: Bool, ghost: Bool = false) -> String {
-        imageBase(glyph) + suffix(figure(glyph), tier: tier, daylight: daylight, ghost: ghost)
+    /// - Parameters:
+    ///   - ghost: неподтверждённая отметка водителей — пунктир у ромба.
+    ///   - active: свежая отметка водителей — янтарный ромб (иначе графит).
+    static func icon(glyph: CameraGlyph, tier: Tier, daylight: Bool, ghost: Bool = false,
+                     active: Bool = false) -> String {
+        imageBase(glyph) + suffix(figure(glyph), tier: tier, daylight: daylight, ghost: ghost, active: active)
     }
 
-    static func suffix(_ figure: Figure, tier: Tier, daylight: Bool, ghost: Bool) -> String {
+    static func suffix(_ figure: Figure, tier: Tier, daylight: Bool, ghost: Bool, active: Bool = false) -> String {
         let theme = daylight ? "-d" : "-n"
         switch (figure, tier) {
         case (_, .alert):         return "-alert"
         case (.pin, .calm):       return "-calm" + theme
         case (.pin, .path):       return theme
-        case (.diamond, _):       return (ghost ? "-ghost" : "") + theme
+        case (.diamond, _):       return (active ? "-on" : "") + (ghost ? "-ghost" : "") + theme
         case (.triangle, .calm):  return "-calm"
         case (.triangle, .path):  return ""
         }
@@ -352,12 +377,13 @@ nonisolated enum CameraMarkerLook {
     }
 
     /// Цвет точки мелкого масштаба — тот же язык, что значок: камера из базы
-    /// в цвете типа, отметка водителей — графит, тревога — красный.
-    static func dotColor(glyph: CameraGlyph, tier: Tier, daylight: Bool) -> String {
+    /// в цвете типа, отметка водителей — янтарь свежей и графит погасшей,
+    /// тревога — красный.
+    static func dotColor(glyph: CameraGlyph, tier: Tier, daylight: Bool, active: Bool = false) -> String {
         if tier == .alert { return hex(alertRGB) }
         switch figure(glyph) {
         case .pin:      return hex(pinFill(glyph))
-        case .diamond:  return hex(liveFill(daylight: daylight))
+        case .diamond:  return hex(liveFill(daylight: daylight, active: active))
         case .triangle: return hex(glyph.fillRGB)
         }
     }

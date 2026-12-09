@@ -56,12 +56,15 @@ struct WatchHUDView: View {
         if let distance = session.distanceMeters {
             HStack(spacing: 8) {
                 // Значок «Монета» типа (29.C) — как на карте и в HUD телефона
-                // (CameraEmblem): цвет типа, графитовый ромб треноги и радара,
-                // у самой камеры — облик тревоги.
+                // (CameraEmblem): цвет типа, ромб треноги и радара — янтарный
+                // свежей отметки или графитовый погасшей, у самой камеры —
+                // облик тревоги.
                 let glyph = CameraGlyph(symbol: session.cameraSymbol) ?? .camera
                 let alert = AlertLadder.tone(level: session.alertLevel) == .atCamera
-                CameraCoinView(glyph: glyph, fill: color(CameraEmblem.fill(glyph, alert: alert)),
-                               ink: color(CameraEmblem.ink(glyph, alert: alert)), side: 30)
+                let live = session.cameraLive
+                CameraCoinView(glyph: glyph, fill: color(CameraEmblem.fill(glyph, alert: alert, active: live)),
+                               ink: color(CameraEmblem.ink(glyph, alert: alert, active: live)),
+                               rim: color(CameraEmblem.rim(glyph, alert: alert, active: live)), side: 30)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(distanceText(distance))
                         .font(.widgetNumeral(38))

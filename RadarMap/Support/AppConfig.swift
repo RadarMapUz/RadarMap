@@ -1631,7 +1631,8 @@ nonisolated enum AppConfig {
     /// только что» (как CONFIRM_FRESH_MAX сервера).
     nonisolated static let tripodJustConfirmedMinutes = 10
     /// Без подтверждения столько минут — «не подтверждали N мин»: половина
-    /// срока после «Стоит» (90 мин) прошла, доверие заметно ниже.
+    /// срока после «Стоит» (90 мин) прошла, доверие заметно ниже. В тот же
+    /// момент значок отметки гаснет из янтаря в графит (TripodFreshness.isActive).
     nonisolated static let tripodStaleMinutes = 40
     /// Подтверждённую недавнее этого не спрашиваем «ещё стоит?».
     nonisolated static let tripodAskSkipFreshSeconds: TimeInterval = 10 * 60

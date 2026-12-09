@@ -30,6 +30,8 @@ final class WatchSession: NSObject {
     private(set) var cameraTitle: String?
     /// SF Symbol типа камеры.
     private(set) var cameraSymbol: String?
+    /// Камера — свежая отметка водителей: янтарный ромб, иначе графит.
+    private(set) var cameraLive = false
     private(set) var distanceMeters: Int?
     /// Ограничение дороги, км/ч; nil — не знаем.
     private(set) var limitKmh: Int?
@@ -123,6 +125,8 @@ final class WatchSession: NSObject {
         if title != cameraTitle { cameraTitle = title }
         let symbol = context["sym"] as? String
         if symbol != cameraSymbol { cameraSymbol = symbol }
+        let live = context["live"] as? Bool ?? false
+        if live != cameraLive { cameraLive = live }
         let distance = context["dist"] as? Int
         if distance != distanceMeters { distanceMeters = distance }
         let limit = context["limit"] as? Int

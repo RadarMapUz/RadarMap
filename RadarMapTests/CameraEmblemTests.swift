@@ -5,7 +5,8 @@
 //  Значок камеры вне карты — то же правило, что на карте (владелец 09.12,
 //  «Да, везде»): HUD, экран оповещения, баннер CarPlay, полоса хода
 //  маршрута, Live Activity, виджеты и часы. Камеры из базы — в цвете своего
-//  типа, тренога и передвижной радар — графитовый ромб, тревога — красный;
+//  типа, тренога и передвижной радар — янтарный ромб свежей отметки и
+//  графитовый погасшей, тревога — красный;
 //  глиф читается на каждой заливке, значок виден на каждой подложке, а ромб
 //  отличается от круга силуэтом, а не оттенком.
 //
@@ -24,16 +25,20 @@ final class CameraEmblemTests: XCTestCase {
     func testGlyphIsReadableOnEveryFill() {
         for kind in kinds {
             for alert in [false, true] {
-                let fill = CameraEmblem.fill(kind.glyph, alert: alert)
-                let ink = CameraEmblem.ink(kind.glyph, alert: alert)
-                XCTAssertGreaterThanOrEqual(contrast(ink, fill), 4.5, "\(kind.symbolName) тревога \(alert)")
+                for active in [false, true] {
+                    let fill = CameraEmblem.fill(kind.glyph, alert: alert, active: active)
+                    let ink = CameraEmblem.ink(kind.glyph, alert: alert, active: active)
+                    XCTAssertGreaterThanOrEqual(contrast(ink, fill), 4.5,
+                                                "\(kind.symbolName) тревога \(alert) свежая \(active)")
+                }
             }
         }
     }
 
     /// Значок виден на каждой подложке, где он живёт: на светлой (HUD и
-    /// баннер CarPlay днём, панели) — заливкой ≥ 3:1, на тёмной (окно
-    /// тревоги, баннер CarPlay ночью, Live Activity, часы) — белым кантом.
+    /// баннер CarPlay днём, панели) — заливкой ≥ 3:1 (янтарь свежей отметки —
+    /// тёмным кантом), на тёмной (окно тревоги, баннер CarPlay ночью, Live
+    /// Activity, часы) — белым кантом или самой заливкой.
     func testCoinStandsOutOnEverySurface() {
         let light: [(String, UInt32)] = [("белая панель", 0xFFFFFF), ("фон дня", WidgetPalette.quiet.light),
                                          ("карточка дня", WidgetPalette.surface.light), ("баннер днём", 0xF2F2F7)]
@@ -42,15 +47,18 @@ final class CameraEmblemTests: XCTestCase {
                                         ("карточка ночи", WidgetPalette.surface.dark)]
         for kind in kinds {
             for alert in [false, true] {
-                let fill = CameraEmblem.fill(kind.glyph, alert: alert)
-                for (name, surface) in light {
-                    XCTAssertGreaterThanOrEqual(contrast(fill, surface), 3, "\(kind.symbolName) тревога \(alert) на «\(name)»")
+                for active in [false, true] {
+                    let fill = CameraEmblem.fill(kind.glyph, alert: alert, active: active)
+                    let rim = CameraEmblem.rim(kind.glyph, alert: alert, active: active)
+                    let look = "\(kind.symbolName) тревога \(alert) свежая \(active)"
+                    for (name, surface) in light + dark {
+                        XCTAssertGreaterThanOrEqual(max(contrast(fill, surface), contrast(rim, surface)), 3,
+                                                    "\(look) на «\(name)»")
+                    }
                 }
+                XCTAssertEqual(CameraEmblem.rim(kind.glyph, alert: alert), 0xFFFFFF, "\(kind.symbolName): кант белый")
                 XCTAssertEqual(CameraCoin.defaultRim.components?.prefix(3).map { $0 } ?? [], [1, 1, 1],
                                "\(kind.symbolName): кант белый")
-                for (name, surface) in dark {
-                    XCTAssertGreaterThanOrEqual(contrast(0xFFFFFF, surface), 3, "кант на «\(name)»")
-                }
             }
         }
     }
@@ -78,6 +86,34 @@ final class CameraEmblemTests: XCTestCase {
         for kind in [CameraType.stationaryCamera, .stationaryRadar, .intelligentRadar] {
             XCTAssertEqual(CameraEmblem.fill(kind.glyph, alert: false), CameraGlyph.camera.fillRGB, "один облик камер")
         }
+    }
+
+    /// Владелец, 09.12: «если кто-то указал — активная, цветная; потом
+    /// становится серой, гаснет, но остаётся» — и вне карты. Свежая отметка —
+    /// янтарь с тёмным глифом и тёмным кантом, погасшая — графит, тревога —
+    /// красная при любой свежести; у камер из базы свежести нет.
+    func testFreshLiveMarkIsAmberOutsideTheMap() {
+        for kind in kinds {
+            let active = CameraEmblem.fill(kind.glyph, alert: false, active: true)
+            if kind.glyph.isLiveMark {
+                XCTAssertEqual(active, CameraEmblem.liveActiveRGB, kind.symbolName)
+                XCTAssertEqual(CameraEmblem.ink(kind.glyph, alert: false, active: true), CameraEmblem.liveActiveInk)
+                XCTAssertEqual(CameraEmblem.rim(kind.glyph, alert: false, active: true), CameraEmblem.liveActiveInk)
+                XCTAssertEqual(CameraEmblem.fill(kind.glyph, alert: false), MapIconColors.live, "погасшая — графит")
+                XCTAssertGreaterThanOrEqual(distance(active, MapIconColors.live), 80, "янтарь ≈ графит")
+                XCTAssertEqual(CameraEmblem.bareInk(kind.glyph, alert: false, active: true), CameraEmblem.liveActiveRGB)
+            } else {
+                XCTAssertEqual(active, CameraEmblem.fill(kind.glyph, alert: false), "\(kind.symbolName): без свежести")
+                XCTAssertEqual(CameraEmblem.rim(kind.glyph, alert: false, active: true), 0xFFFFFF)
+            }
+            XCTAssertEqual(CameraEmblem.fill(kind.glyph, alert: true, active: true), CameraEmblem.fill(kind.glyph, alert: true),
+                           "\(kind.symbolName): тревога главнее свежести")
+            XCTAssertEqual(CameraEmblem.rim(kind.glyph, alert: true, active: true), 0xFFFFFF)
+            XCTAssertEqual(CameraEmblem.bareInk(kind.glyph, alert: true, active: true), WidgetPalette.danger.dark)
+        }
+        // Остров вдали: цвет там — уровень, и свежая тренога остаётся светлым графитом.
+        XCTAssertEqual(CameraEmblem.islandInk(.tripod), CameraEmblem.graphiteBare)
+        XCTAssertGreaterThanOrEqual(contrast(CameraEmblem.liveActiveRGB, 0x000000), 3, "янтарь на чёрном острове")
     }
 
     /// Theme в приложении — те же числа: `tint`, `glyphTint`, `alertTint`.

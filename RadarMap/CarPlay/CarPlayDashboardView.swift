@@ -241,7 +241,8 @@ private struct CarPlayDashboardGauge: View {
         case .distance:
             if let camera, let distance {
                 HStack(spacing: 4) {
-                    CameraIcon(kind: camera.kind, side: 24, alert: env.location.isApproachingCamera)
+                    CameraIcon(kind: camera.kind, side: 24, alert: env.location.isApproachingCamera,
+                               active: camera.isActiveLiveMark(now: Date()))
                     Text(Formatting.distance(distance))
                         .font(.dense(15, .bold).monospacedDigit())
                         .foregroundStyle(env.location.isApproachingCamera ? Theme.danger : Theme.textPrimary)

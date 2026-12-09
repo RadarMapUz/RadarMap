@@ -55,6 +55,9 @@ struct EngineMapView: UIViewRepresentable {
     /// Камеры окрестности; `alert` — та, о которой сейчас предупреждаем.
     var cameras: [Camera]
     var cameraRevision: Int = 0
+    /// Отметка водителей погасла по времени (CameraRepository.liveLookRevision):
+    /// перекрасить значки без нового ответа сервера.
+    var liveLookRevision: Int = 0
     var limitRevision: Int = 0
     /// Камеры области и бюджет выборки: при переполнении — ближайшие к
     /// центру области (CameraRepository.cameras(in:limit:)).
@@ -366,6 +369,11 @@ struct EngineMapView: UIViewRepresentable {
         private var lastFamiliarIDs: Set<Int> = []
         private var lastOwnReportIDs: Set<Int> = []
         private var lastNewIDs: Set<Int> = []
+        /// Ревизии, с которыми собран источник камер: отметка с тем же id, но
+        /// новым подтверждением или «Уже нет» равна прежней (Camera == по id),
+        /// и без них источник не пересобирался до смены тревоги или пути.
+        private var drawnCameraRevision = -1
+        private var drawnLiveLook = -1
         /// Тема, в которой собраны точки камер (графит спокойных — свой днём и ночью).
         private var camerasDaylight: Bool?
         /// Линия маршрута и срез пройденного под значком (27.A).
@@ -2134,8 +2142,11 @@ struct EngineMapView: UIViewRepresentable {
                     || model.pathCameraIDs != lastPathIDs || model.familiarCameraIDs != lastFamiliarIDs
                     || model.ownReportIDs != lastOwnReportIDs || model.newCameraIDs != lastNewIDs
                     || model.cameraPoints != lastCameraPoints
+                    || model.cameraRevision != drawnCameraRevision || model.liveLookRevision != drawnLiveLook
                     || model.daylight != camerasDaylight else { return }
             lastCameras = cachedCameras
+            drawnCameraRevision = model.cameraRevision
+            drawnLiveLook = model.liveLookRevision
             lastAlertID = model.alertCameraID
             lastLimits = cachedLimits
             lastPathIDs = model.pathCameraIDs
@@ -2144,6 +2155,7 @@ struct EngineMapView: UIViewRepresentable {
             lastOwnReportIDs = model.ownReportIDs
             lastNewIDs = model.newCameraIDs
             camerasDaylight = model.daylight
+            let now = Date()
             let points = cachedCameras.map { camera in
                 let point = MLNPointFeature()
                 // Камера на пути — на линии маршрута (27.B); остальные — где стоят.
@@ -2155,7 +2167,7 @@ struct EngineMapView: UIViewRepresentable {
                                                          new: model.newCameraIDs,
                                                          daylight: model.daylight,
                                                          limit: cachedLimits[camera.id],
-                                                         markers: model.carScale?.markers ?? 1)
+                                                         markers: model.carScale?.markers ?? 1, now: now)
                 return point
             }
             (view.style?.source(withIdentifier: "cameras") as? MLNShapeSource)?.shape = MLNShapeCollectionFeature(shapes: points)
@@ -2431,23 +2443,25 @@ struct EngineMapView: UIViewRepresentable {
         /// - Parameter markers: множитель значков экрана (CarMapStyle.Scale.markers):
         ///   в `iconScale` — множитель этого облика с нижним пределом (CameraMarkerLook.iconScale),
         ///   его читают `icon-size` значка и пометки (EngineCarScale).
+        /// - Parameter now: момент сборки — по нему отметка водителей свежая или погасшая.
         static func cameraAttributes(_ camera: Camera, alert: Int?, path: Set<Int>, familiar: Set<Int>,
                                      own: Set<Int> = [], new: Set<Int> = [], daylight: Bool, limit: Int?,
-                                     markers: Double = 1) -> [String: Any] {
+                                     markers: Double = 1, now: Date = Date()) -> [String: Any] {
             let tier = CameraMarkerLook.tier(id: camera.id, alert: alert, path: path)
             let glyph = camera.kind.glyph
             let figure = CameraMarkerLook.figure(glyph)
             let isFamiliar = familiar.contains(camera.id)
-            // Свежесть (82): приглушена и неподтверждённая, и та, о которой сказали «Уже нет».
-            let faded = camera.mobileFresh.map(TripodFreshness.isFaded) ?? camera.isUnconfirmedMobile
-            let ghost = CameraMarkerLook.isGhost(unconfirmed: faded, own: own.contains(camera.id))
+            // Две оси облика отметки водителей: свежесть — цвет (янтарь или
+            // графит), доверие — пунктир и «?». Не смешивать.
+            let active = camera.isActiveLiveMark(now: now)
+            let ghost = CameraMarkerLook.isGhost(unconfirmed: camera.isUnconfirmedLiveMark, own: own.contains(camera.id))
             return ["id": camera.id, "alert": tier == .alert, "tier": tier.rawValue,
                     "sort": CameraMarkerLook.sortKey(tier, figure: figure),
-                    "color": CameraMarkerLook.dotColor(glyph: glyph, tier: tier, daylight: daylight),
-                    "icon": CameraMarkerLook.icon(glyph: glyph, tier: tier, daylight: daylight, ghost: ghost),
+                    "color": CameraMarkerLook.dotColor(glyph: glyph, tier: tier, daylight: daylight, active: active),
+                    "icon": CameraMarkerLook.icon(glyph: glyph, tier: tier, daylight: daylight, ghost: ghost,
+                                                  active: active),
                     "anchor": CameraMarkerLook.anchor(figure, tier: tier),
-                    "badge": CameraMarkerLook.badge(unconfirmed: ghost && camera.isUnconfirmedMobile,
-                                                    familiar: isFamiliar),
+                    "badge": CameraMarkerLook.badge(unconfirmed: ghost, familiar: isFamiliar),
                     "place": CameraMarkerLook.badgePlace(figure, tier: tier),
                     "iconScale": CameraMarkerLook.iconScale(figure, tier: tier, markers: markers),
                     "limit": limit.map(String.init) ?? "",

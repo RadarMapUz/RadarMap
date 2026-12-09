@@ -63,14 +63,79 @@ final class TripodFreshnessTests: XCTestCase {
         XCTAssertEqual(TripodFreshness.voiceTail(doubted, now: now), .none,
                        "«подтвердили только что» после «Уже нет» — неправда")
         XCTAssertEqual(TripodFreshness.doubt(doubted), "Водитель сообщил, что уже нет")
-        XCTAssertTrue(TripodFreshness.isFaded(doubted))
+        XCTAssertFalse(TripodFreshness.isActive(doubted, now: now), "«Уже нет» гасит отметку")
     }
 
-    func testFadedFollowsTrust() {
-        XCTAssertTrue(TripodFreshness.isFaded(info(created: 5)))
-        XCTAssertFalse(TripodFreshness.isFaded(info(created: 30, confirmed: 2, trust: 2)))
-        XCTAssertTrue(TripodFreshness.isFaded(TripodFreshness.Info(trust: nil, confirmed: false)))
-        XCTAssertFalse(TripodFreshness.isFaded(TripodFreshness.Info(trust: nil, confirmed: true)))
+    // MARK: - Облик: свежесть и доверие (владелец 09.12)
+
+    /// «Если кто-то указал — активная, цветная; потом становится серой, гаснет».
+    func testActiveUntilStaleMinutesWithoutConfirmation() {
+        let stale = Double(AppConfig.tripodStaleMinutes)
+        XCTAssertTrue(TripodFreshness.isActive(info(created: 1), now: now), "только что сообщили — активная")
+        XCTAssertTrue(TripodFreshness.isActive(info(created: stale - 0.5), now: now))
+        XCTAssertFalse(TripodFreshness.isActive(info(created: stale), now: now), "через tripodStaleMinutes — погасла")
+        XCTAssertFalse(TripodFreshness.isActive(info(created: stale + 30), now: now))
+    }
+
+    func testIndependentConfirmationLightsItAgain() {
+        let stale = Double(AppConfig.tripodStaleMinutes)
+        XCTAssertTrue(TripodFreshness.isActive(info(created: stale + 30, confirmed: 2, trust: 1), now: now),
+                      "«Стоит» от другого водителя — снова цветная")
+        XCTAssertFalse(TripodFreshness.isActive(info(created: stale + 60, confirmed: stale + 1, trust: 1), now: now),
+                       "и опять гаснет через tripodStaleMinutes после последнего «Стоит»")
+        XCTAssertFalse(TripodFreshness.isActive(info(created: 30, confirmed: 2, trust: 1, doubted: 1), now: now),
+                       "«Уже нет» после «Стоит» — графит")
+    }
+
+    /// Доверие и свежесть — разные оси: неподтверждённая бывает свежей.
+    func testTrustIsNotFreshness() {
+        let fresh = info(created: 3)
+        XCTAssertTrue(TripodFreshness.isUnconfirmed(fresh))
+        XCTAssertTrue(TripodFreshness.isActive(fresh, now: now), "неподтверждённая свежая — цветная (с пунктиром)")
+        let confirmed = info(created: 30, confirmed: 2, trust: 2)
+        XCTAssertFalse(TripodFreshness.isUnconfirmed(confirmed))
+        XCTAssertFalse(TripodFreshness.isUnconfirmed(info(created: 30, confirmed: 2, trust: 1, doubted: 1)),
+                       "«Уже нет» гасит, но доверие не отнимает")
+    }
+
+    /// Старый сервер (без времени и доверия) — прежнее правило: активна подтверждённая.
+    func testOldServerFollowsConfirmed() {
+        XCTAssertFalse(TripodFreshness.isActive(TripodFreshness.Info(trust: nil, confirmed: false), now: now))
+        XCTAssertTrue(TripodFreshness.isActive(TripodFreshness.Info(trust: nil, confirmed: true), now: now))
+        XCTAssertFalse(TripodFreshness.isActive(info(created: 3, trust: nil), now: now),
+                       "старый сервер: не подтверждена — графит при любом возрасте")
+        XCTAssertTrue(TripodFreshness.isUnconfirmed(TripodFreshness.Info(trust: nil, confirmed: false)))
+        XCTAssertNil(TripodFreshness.fadesAt(TripodFreshness.Info(trust: nil, confirmed: true)), "по времени не гаснет")
+        XCTAssertNil(TripodFreshness.fadesAt(TripodFreshness.Info(trust: 1, confirmed: true)), "без времени — тоже")
+    }
+
+    /// Таймер перекраски карты — ровно на ближайшее погасание, без постоянного такта.
+    func testNextFadeIsTheEarliestUpcoming() {
+        let stale = Double(AppConfig.tripodStaleMinutes)
+        let soon = info(created: stale - 5)
+        let later = info(created: 50, confirmed: 10, trust: 1)
+        let gone = info(created: stale + 1)
+        let doubted = info(created: 5, confirmed: 1, trust: 1, doubted: 1)
+        XCTAssertEqual(TripodFreshness.nextFade([later, soon, gone, doubted], now: now),
+                       now.addingTimeInterval(5 * 60))
+        XCTAssertNil(TripodFreshness.nextFade([gone, doubted], now: now), "гаснуть нечему — таймера нет")
+        XCTAssertNil(TripodFreshness.nextFade([], now: now))
+    }
+
+    func testCameraLookFollowsItsMark() {
+        func mark(_ fresh: TripodFreshness.Info?, type: String = CameraType.tripod.sourceString, confirmed: Bool? = true) -> Camera {
+            Camera(id: 7, region: "", city: "", location: "", lat: 41.3, lon: 69.2, type: type, violations: [],
+                   needsReview: nil, mobileConfirmed: confirmed, mobileFresh: fresh)
+        }
+        let stale = Double(AppConfig.tripodStaleMinutes)
+        XCTAssertTrue(mark(info(created: 2)).isActiveLiveMark(now: now))
+        XCTAssertFalse(mark(info(created: stale + 1)).isActiveLiveMark(now: now))
+        XCTAssertTrue(mark(info(created: 2)).isUnconfirmedLiveMark)
+        XCTAssertTrue(mark(nil).isActiveLiveMark(now: now), "снимок с диска без свежести — по подтверждению")
+        XCTAssertFalse(mark(nil, confirmed: false).isActiveLiveMark(now: now))
+        XCTAssertFalse(mark(nil, confirmed: nil).isActiveLiveMark(now: now), "своя точка-тренога — не отметка")
+        XCTAssertFalse(mark(info(created: 2), type: CameraType.stationaryCamera.sourceString).isActiveLiveMark(now: now),
+                       "камера из базы янтарной не бывает")
     }
 
     func testMapLabelIsAClockThatDoesNotGoStale() {

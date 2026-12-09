@@ -89,7 +89,8 @@ struct RouteCamerasSheet: View {
             dismiss()
         } label: {
             HStack(spacing: RowMetrics.gap) {
-                CameraIcon(kind: item.camera.kind, side: RowMetrics.badge)
+                CameraIcon(kind: item.camera.kind, side: RowMetrics.badge,
+                           active: item.camera.isActiveLiveMark(now: Date()))
                 RowContent(title: item.camera.displayTitle, caption: item.camera.kind.displayName,
                            value: value.0)
             }

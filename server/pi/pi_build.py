@@ -59,8 +59,9 @@ LOCK_WAIT_S = 10 * 3600
 BUSY_WAIT_S = 3 * 3600          # VPS сам качает выгрузку (вс 04:17) — подождать
 UPLOAD_RETRY_S = 6 * 3600       # VPS сказал «нельзя сейчас» (75) — повторять столько
 UPLOAD_PAUSE_S = int(os.environ.get("RADARMAP_PI_UPLOAD_PAUSE", "1200"))
-KEEP_ARCHIVES = 4               # архивы кандидатов живут на Pi, не на VPS
-KEEP_PBF = 2
+KEEP_ARCHIVES = 2               # архивы кандидатов живут на Pi, не на VPS; Pi не копит
+KEEP_PBF = 1
+KEEP_REFRESH = 2                # сборки графа: сданная и прежняя (эталон после подмены)
 OSRM_FILES = ("graph_refresh.py", "car_radarmap.lua", "route_patches.py", "turn_audit.py",
               "route_audit.py", "audit_pairs.json", "patches/route_patches.json")
 
@@ -105,6 +106,30 @@ def check_space():
             prune(os.path.join(ROOT, "pbf", "uzbekistan-*.osm.pbf"), keep=1)
             prune_logs(keep=5)
     raise SystemExit(f"на Pi мало места: {free_gb:.1f} ГБ, inode {inodes} (нужно {MIN_FREE_GB:.0f} ГБ)")
+
+
+def cleanup_after_delivery(job):
+    """Сдано — промежуточное не нужно: выгрузки, экстракты, распакованный
+    кандидат (он в архиве), копии выгрузки в сборках графа."""
+    shutil.rmtree(os.path.join(ROOT, "pbf"), ignore_errors=True)
+    if job == "roads":
+        work = os.path.join(ROOT, "roads", "work")
+        for pattern in ("*.geojsonl", "*.osm.pbf", "*.json.new"):
+            for path in glob.glob(os.path.join(work, pattern)):
+                os.remove(path)
+        for d in ("roads_tiles_candidate", "roads_tiles_candidate.check"):
+            shutil.rmtree(os.path.join(work, d), ignore_errors=True)
+        shutil.rmtree(os.path.join(ROOT, "roads", "meta"), ignore_errors=True)
+        return
+    refresh = os.path.join(ROOT, "osrm", "refresh")
+    days = sorted(d for d in os.listdir(refresh) if re.match(r"^\d{4}-\d{2}-\d{2}$", d)) if os.path.isdir(refresh) else []
+    for d in days[:-KEEP_REFRESH]:
+        shutil.rmtree(os.path.join(refresh, d), ignore_errors=True)
+    for d in days[-KEEP_REFRESH:]:
+        for path in glob.glob(os.path.join(refresh, d, "*.osm.pbf")):
+            os.remove(path)
+        for sub in ("audit", "route_patches"):
+            shutil.rmtree(os.path.join(refresh, d, sub), ignore_errors=True)
 
 
 def prune_logs(keep=30):
@@ -538,6 +563,7 @@ def cmd_roads(args):
         code = upload(archive, st["archive_sha"], st["archive_bytes"])
         if code == 0:
             update_state(job, delivered_key=key, delivered=now_iso())
+            cleanup_after_delivery(job)
             kuma(job, True, f"сдано {os.path.basename(archive)}")
         else:
             kuma(job, False, f"не сдано (код {code})")
@@ -680,6 +706,7 @@ def cmd_osrm(args):
             rc = upload(path, sha, size) or rc
         if rc == 0:
             update_state(job, delivered_key=key, delivered=now_iso())
+            cleanup_after_delivery(job)
             kuma(job, True, "сдано " + ", ".join(os.path.basename(a) for a in st["archives"]))
         else:
             kuma(job, False, f"не сдано (код {rc})")

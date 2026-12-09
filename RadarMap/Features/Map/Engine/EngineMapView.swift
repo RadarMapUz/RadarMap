@@ -1562,9 +1562,8 @@ struct EngineMapView: UIViewRepresentable {
                 driveAsphalt.update(active: asphalt, daylight: model.daylight, car: model.carStyle,
                                     drive3D: threeD, in: style)
             }
-            let routeDaylight = threeD ? Drive3D.routeDaylight(daylight: model.daylight)
-                : model.carStyle?.routeDaylight(daylight: model.daylight, active: asphalt)
-                ?? DriveAsphalt.routeDaylight(daylight: model.daylight, active: asphalt)
+            let routeDaylight = DriveAsphalt.routeDaylight(daylight: model.daylight, active: asphalt,
+                                                           drive3D: threeD, car: model.carStyle)
             routeLine.update(model, routeDaylight: routeDaylight, in: view)
             // Щупать тайлы — только при слежении, с 15-го и на дорисованном
             // кадре (Drive3D.canCompute): обзор и осмотр не дают лент дорог.
@@ -1578,7 +1577,9 @@ struct EngineMapView: UIViewRepresentable {
             let routeScale = model.carScale?.route ?? 1
             // Кромки зоны — с первой тревоги, пока камера — цель (CameraZone.Latch).
             shownZone = zoneLatch.update(model.cameraZone, alertCameraID: model.alertCameraID)
-            cameraZone.update(shownZone, daylight: model.daylight, routeScale: routeScale, in: view)
+            // Кромки лежат на асфальте — тема асфальта, как у линии: днём на
+            // тёмном асфальте машины дневной красный давал 1,9:1.
+            cameraZone.update(shownZone, daylight: routeDaylight, routeScale: routeScale, in: view)
             tripodZone.update(model.tripodZone, daylight: model.daylight, hot: model.performance != .full,
                               routeScale: routeScale, in: view)
             mapDetail.update(EngineMapDetail.Content(

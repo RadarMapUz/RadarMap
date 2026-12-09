@@ -177,4 +177,13 @@ nonisolated enum DriveAsphalt {
     static func routeDaylight(daylight: Bool, active: Bool) -> Bool {
         daylight && !active
     }
+
+    /// Тема всего, что лежит на асфальте карты: линии маршрута, пробок на
+    /// ней, стрелок и кромок зоны камеры. «Вождение 3D» — своя лента, машина —
+    /// свой асфальт (A днём тёмный), телефон — асфальт поездки.
+    static func routeDaylight(daylight: Bool, active: Bool, drive3D: Bool, car: CarMapStyle?) -> Bool {
+        if drive3D { return Drive3D.routeDaylight(daylight: daylight) }
+        return car?.routeDaylight(daylight: daylight, active: active)
+            ?? routeDaylight(daylight: daylight, active: active)
+    }
 }

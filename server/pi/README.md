@@ -155,10 +155,11 @@ ssh radarmap-vps 'g() { SSH_ORIGINAL_COMMAND="$*" /usr/local/bin/radarmap-pi-gat
 ### Pi
 
 ```bash
-scp server/pi/radarmap-pi-build server/pi/systemd/* malinka-vpn:/tmp/
+scp server/pi/radarmap-pi-build server/pi/systemd/* server/pi/bot-actions/*.json malinka-vpn:/tmp/
 ssh malinka-vpn 'sudo apt-get install -y osmium-tool python3-pyosmium pigz &&
   sudo install -m 755 /tmp/radarmap-pi-build /usr/local/sbin/ &&
   sudo install -m 644 /tmp/radarmap-pi-*.service /tmp/radarmap-pi-*.timer /etc/systemd/system/ &&
+  sudo install -m 644 /tmp/5?-radarmap-*.json /etc/malinka/bot-actions.d/ &&
   sudo systemctl daemon-reload && sudo systemctl enable --now radarmap-pi-roads.timer radarmap-pi-osrm.timer'
 ```
 
@@ -177,6 +178,20 @@ sudo fallocate -l 16G /swapfile-radarmap && sudo chmod 600 /swapfile-radarmap &&
 ```bash
 ssh malinka-vpn 'sudo systemctl start radarmap-pi-roads.service; journalctl -fu radarmap-pi-roads'
 ```
+
+## Кнопки в Telegram-боте Pi
+
+`bot-actions/*.json` — действия для меню «⚙️ Действия» бота `malinka-bot`
+(формат описан в `/etc/malinka/bot-actions.d/README.txt`):
+
+| Кнопка | Что делает |
+|---|---|
+| 📡 Радары: свежий реестр | VPS качает реестр МВД (`update_cameras.py`, как недельный крон) и пишет только кандидата `www/cameras_candidate.json`; в ответе — боевая база против кандидата и что осталось на маке: `append_registry.py` → проверка → `deploy_db.sh <версия>`. Подпись базы только на маке, поэтому на Pi только подготовка |
+| ▶️ Собрать дороги сейчас | запускает `radarmap-pi-roads.service` с его ограничениями; ответ — итог и хвост журнала. Если выгрузка уже собрана и сдана — «уже сдано» |
+| ▶️ Собрать граф OSRM сейчас | так же, `radarmap-pi-osrm.service` |
+| 📊 RadarMap: статус | до 8 строк: что собрано и сдано, принял ли VPS, отказы, свежесть выгрузки, температура Pi |
+
+Установка на Pi: `sudo install -m 644 server/pi/bot-actions/*.json /etc/malinka/bot-actions.d/`.
 
 ## Где смотреть
 

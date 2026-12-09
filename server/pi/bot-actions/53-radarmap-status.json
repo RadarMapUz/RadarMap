@@ -1,0 +1,5 @@
+{
+  "id": "radarmap-status",
+  "title": "📊 RadarMap: статус",
+  "command": ["/usr/local/sbin/radarmap-pi-build", "status"]
+}

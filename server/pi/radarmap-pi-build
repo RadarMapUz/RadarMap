@@ -8,12 +8,23 @@ KEY="${RADARMAP_PI_KEY:-/root/.ssh/vps_gate}"
 VPS="${RADARMAP_PI_VPS:-root@10.20.0.1}"
 C="$ROOT/code"
 mkdir -p "$C"
+# Кнопки бота «собрать сейчас»: тот же юнит с его ограничениями (CPU, память,
+# температура), ответ — итог и хвост журнала этого запуска.
+if [ "${1:-}" = run ]; then
+    case "${2:-}" in roads|osrm) ;; *) echo "run roads|osrm" >&2; exit 2 ;; esac
+    since=$(date '+%Y-%m-%d %H:%M:%S')
+    systemctl start "radarmap-pi-$2.service"; rc=$?
+    journalctl -u "radarmap-pi-$2.service" --since "$since" -o cat --no-pager | grep -v '^$' | tail -8
+    exit $rc
+fi
 # Один запуск за раз на весь прогон: таймеры дорог и графа после выключения
 # света просыпаются вместе, и второй не должен менять код под первым.
-exec 9>"$ROOT/run.lock"
-if command -v flock >/dev/null; then flock 9; fi
+# Статус и радары не ждут сборку: замок только для roads/osrm.
+case "${1:-}" in
+    roads|osrm) exec 9>"$ROOT/run.lock"; if command -v flock >/dev/null; then flock 9; fi ;;
+esac
 # Часов на батарейке у Pi нет: до синхронизации время сборки было бы ложным.
-if [ -z "${RADARMAP_PI_GATE:-}" ] && command -v timedatectl >/dev/null; then
+if [ "${1:-}" != status ] && [ -z "${RADARMAP_PI_GATE:-}" ] && command -v timedatectl >/dev/null; then
     i=0
     until [ "$(timedatectl show -p NTPSynchronized --value)" = yes ]; do
         i=$((i + 1))

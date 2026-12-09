@@ -105,7 +105,7 @@ class GateTest(Base):
         self.echo = write(os.path.join(self.tmp, "echo.py"), "import sys; print('ARGS', *sys.argv[1:])\n")
 
     def test_allowed_commands_reach_the_tool_as_words(self):
-        for cmd, want in (("info", "ARGS info"), ("get-code", "ARGS get-code"),
+        for cmd, want in (("info", "ARGS info"), ("get-code", "ARGS get-code"), ("cameras-check", "ARGS cameras-check"),
                           ("osrm-manifest mld", "ARGS osrm-manifest mld"),
                           ("get-osrm-live ch", "ARGS get-osrm-live ch"),
                           ("put-candidate roads-2026-12-13T0515.tgz " + "a" * 64 + " 123",
@@ -613,6 +613,53 @@ class ThermalTest(unittest.TestCase):
             with mock.patch.object(pi_build.time, "sleep", lambda s: calls.append(s) or write(temp, "60000")):
                 pi_build.wait_cool("шаг")
         self.assertEqual(len(calls), 1)
+
+
+class BotActionsTest(Base):
+    """Кнопки бота на Pi: файлы действий и честные ответы."""
+
+    def test_action_files_follow_the_bot_format(self):
+        folder = os.path.join(HERE, "bot-actions")
+        ids = set()
+        for name in sorted(os.listdir(folder)):
+            with open(os.path.join(folder, name)) as f:
+                a = json.load(f)
+            self.assertRegex(a["id"], r"^[a-z0-9-]+$")
+            self.assertNotIn(a["id"], ids)
+            ids.add(a["id"])
+            self.assertEqual(a["command"][0], "/usr/local/sbin/radarmap-pi-build")
+            self.assertIn(a["command"][1], ("cameras", "run", "status"))
+        self.assertEqual(ids, {"radarmap-cameras", "radarmap-roads", "radarmap-osrm", "radarmap-status"})
+
+    def test_cameras_check_runs_registry_and_reports_both_bases(self):
+        api = os.path.join(self.vps, "api")
+        write(os.path.join(api, "update_cameras.py"),
+              "import json\nopen(%r,'w').write(json.dumps([1,2,3]))\n"
+              "print('2026-12-09 15:00:00 CANDIDATE UPDATED: 3 cameras')\n"
+              % os.path.join(self.vps, "www", "cameras_candidate.json"))
+        write(os.path.join(self.vps, "www", "version.json"), json.dumps({"version": 14, "count": 3745}))
+        r = self.gate("cameras-check")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        out = json.loads(r.stdout)
+        self.assertEqual((out["live"]["version"], out["candidate"]["count"]), (14, 3))
+        import pi_build
+        text = "\n".join(pi_build.cameras_report(out))
+        self.assertIn("CANDIDATE UPDATED", text)
+        self.assertIn("на маке", text)
+        self.assertIn("deploy_db.sh", text)
+
+    def test_short_status_fits_the_bot(self):
+        import pi_build
+        state = {"roads": {"delivered": "2026-12-13T08:00:00+05:00"}, "osrm": {"failed": "2026-12-07 аудит"}}
+        vps = {"status": {"roads": {"accepted": "2026-12-13T08:40:00+05:00"},
+                          "osrm-mld": {"rejected": "2026-12-08 osrm-mld-2026-12-07.tgz: проба"},
+                          "osrm-ch": {"waiting": "не ночь"}},
+               "roads_pbf": {"mtime": "2026-12-13T04:19:00+05:00"}, "inodes_free": 1200000}
+        lines = pi_build.short_status(state, vps, 61.2)
+        self.assertLessEqual(len(lines), 8)
+        text = "\n".join(lines)
+        for want in ("принят 2026-12-13T08:40", "отказ", "ждёт", "61 °C"):
+            self.assertIn(want, text)
 
 
 class PiPureTest(unittest.TestCase):

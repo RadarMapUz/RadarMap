@@ -43,6 +43,11 @@ PY
   info|status|get-code|get-roads-pbf|get-edits|get-route-patches)
     [ $# -eq 1 ] || deny
     tool "$CMD" ;;
+  cameras-check)
+    # Кнопка бота «радары»: реестр МВД → www/cameras_candidate.json, как недельный
+    # крон update_cameras.py. Живую базу не трогает: подпись только на маке.
+    [ $# -eq 1 ] || deny
+    tool "$CMD" ;;
   osrm-manifest|get-osrm-live)
     [ $# -eq 2 ] || deny
     case "$2" in mld|ch) ;; *) deny ;; esac

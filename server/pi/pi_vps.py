@@ -10,6 +10,7 @@ Pi сам ходит на VPS через шлюз radarmap-pi-gate, забира
     pi_vps.py info | status | get-code | get-roads-pbf | get-edits | get-route-patches
     pi_vps.py osrm-manifest mld|ch | get-osrm-live mld|ch
     pi_vps.py put-candidate ИМЯ SHA256 БАЙТ          архив на stdin
+    pi_vps.py cameras-check                          реестр МВД → кандидат базы (как недельный крон)
     pi_vps.py accept roads|osrm [--now]              крон; --now — без ночного окна
     pi_vps.py check                                  крон: пришёл ли кандидат дорог
 
@@ -440,6 +441,29 @@ def cmd_get_osrm_live(kind):
             tar.add(os.path.join(path, name), arcname=name, recursive=False)
     gz.stdin.close()
     return gz.wait()
+
+
+def cmd_cameras_check():
+    """Кнопка «радары»: update_cameras.py, как его зовёт недельный крон (пишет
+    только www/cameras_candidate.json и свой журнал), и сводка «боевая против
+    кандидата». Подпись и выкладка базы — только на маке владельца."""
+    os.nice(10)
+    r = subprocess.run([sys.executable, os.path.join(API, "update_cameras.py")], capture_output=True, text=True,
+                       timeout=900)
+    out = {"code": r.returncode, "log": (r.stdout + r.stderr).strip().splitlines()[-3:]}
+    try:
+        with open(os.path.join(WEBROOT, "version.json")) as f:
+            v = json.load(f)
+        out["live"] = {"version": v.get("version"), "count": v.get("count"), "updatedAt": v.get("updatedAt")}
+    except (OSError, ValueError):
+        out["live"] = None
+    cand = os.path.join(WEBROOT, "cameras_candidate.json")
+    if os.path.exists(cand):
+        with open(cand) as f:
+            out["candidate"] = {"count": len(json.load(f)), "mtime": datetime.datetime.fromtimestamp(
+                os.path.getmtime(cand)).astimezone().isoformat(timespec="minutes")}
+    print(json.dumps(out, ensure_ascii=False))
+    return r.returncode
 
 
 # ------------------------------------------------------------- приём архива
@@ -998,7 +1022,7 @@ def main(argv=None):
         return 1
     cmd = w[0]
     simple = {"info": cmd_info, "status": cmd_status, "get-code": cmd_get_code, "get-edits": cmd_get_edits,
-              "get-route-patches": cmd_get_route_patches, "check": cmd_check,
+              "get-route-patches": cmd_get_route_patches, "check": cmd_check, "cameras-check": cmd_cameras_check,
               "get-roads-pbf": lambda: stream_file(PBF)}
     if cmd in simple and len(w) == 1:
         return simple[cmd]()

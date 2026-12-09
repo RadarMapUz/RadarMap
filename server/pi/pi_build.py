@@ -7,7 +7,8 @@ radarmap-pi-gate, только чтением; обратно едет одно 
 
     pi_build.py roads [--force] [--no-upload]    дороги и тайлы (update_roads.sh с VPS)
     pi_build.py osrm  [--force] [--no-upload]    граф MLD и CH (graph_refresh.py build + audit)
-    pi_build.py status
+    pi_build.py status [--json]                  коротко: что собрано, сдано, принято VPS
+    pi_build.py cameras                          реестр радаров на VPS → кандидат; что осталось на маке
 
 Одна сборка за раз (замок build.lock, вторая ждёт). Уже собранное из той же
 выгрузки, правок и кода не пересобирается — повторный запуск после выключения
@@ -782,25 +783,79 @@ def build_osrm(job, info, patches, key, date):
 
 # ------------------------------------------------------------------- main
 
-def cmd_status(_args):
-    print(json.dumps(load_state(), ensure_ascii=False, indent=1))
-    code, out = gate("status", timeout=60)
-    if code == 0:
-        print("--- VPS:")
-        print(out.decode(errors="replace"))
+def short_status(state, vps, temp):
+    """≤ 8 строк для бота: по задаче — сдано/принято/отказ, плюс температура."""
+    lines = []
+    for job, kinds, title in (("roads", ("roads",), "Дороги"), ("osrm", ("osrm-mld", "osrm-ch"), "Граф")):
+        st = state.get(job) or {}
+        line = f"{title}: сдано {(st.get('delivered') or '—')[:16]}"
+        if st.get("failed"):
+            line += f", сбой {st['failed'][:40]}"
+        lines.append(line)
+        for kind in kinds:
+            v = (vps.get("status") or {}).get(kind) or {}
+            if v.get("rejected"):
+                lines.append(f"  VPS {kind}: отказ — {v['rejected'][:70]}")
+            elif v.get("accepted"):
+                extra = f", подменён {v['switched'][:16]}" if v.get("switched") else ""
+                lines.append(f"  VPS {kind}: принят {v['accepted'][:16]}{extra}")
+            elif v.get("waiting"):
+                lines.append(f"  VPS {kind}: ждёт — {v['waiting'][:60]}")
+    if vps.get("roads_pbf"):
+        lines.append(f"Выгрузка на VPS: {vps['roads_pbf']['mtime'][:16]}, inode {vps.get('inodes_free')}")
+    if temp is not None:
+        lines.append(f"Pi: {temp:.0f} °C")
+    return lines
+
+
+def cmd_status(args):
+    state = load_state()
+    try:
+        vps = gate_json("info")
+    except Transient as e:
+        vps = {}
+        print(f"VPS не ответил: {e.code}")
+    if args.json:
+        print(json.dumps({"pi": state, "vps": vps}, ensure_ascii=False, indent=1))
+        return 0
+    print("\n".join(short_status(state, vps, cpu_temp())))
     return 0
+
+
+def cameras_report(r):
+    """Ответ кнопки «радары»: честно, что сделано на VPS и что осталось на маке."""
+    live, cand = r.get("live") or {}, r.get("candidate") or {}
+    lines = [(r.get("log") or ["—"])[-1][20:].strip() or "реестр прочитан"]
+    lines.append(f"Боевая база: v{live.get('version')}, {live.get('count')} камер ({live.get('updatedAt')})")
+    if cand:
+        lines.append(f"Кандидат из реестра: {cand['count']} записей ({cand['mtime'][:16]})")
+    lines.append("Осталось на маке (подпись только там): append_registry.py по кандидату → "
+                 "проверка → bump AppConfig.bundledDBVersion → deploy_db.sh <версия>")
+    return lines
+
+
+def cmd_cameras(_args):
+    step(1, 2, "реестр МВД на VPS (update_cameras.py)")
+    code, out = gate("cameras-check", timeout=1200)
+    if code not in (0, 1) or not out:
+        raise Transient(f"VPS не ответил на cameras-check (код {code})")
+    r = json.loads(out)
+    step(2, 2, "сводка")
+    print("\n".join(cameras_report(r)))
+    return 0 if r.get("code") == 0 else 1
 
 
 def main(argv=None):
     import argparse
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    p.add_argument("job", choices=("roads", "osrm", "status"))
+    p.add_argument("job", choices=("roads", "osrm", "status", "cameras"))
+    p.add_argument("--json", action="store_true", help="status: всё состояние JSON")
     p.add_argument("--force", action="store_true", help="собрать заново, даже если уже сдано")
     p.add_argument("--no-upload", action="store_true", help="собрать и проверить, на VPS не отправлять")
     p.add_argument("--date", help="дата сборки графа (по умолчанию сегодня)")
     args = p.parse_args(argv)
     try:
-        return {"roads": cmd_roads, "osrm": cmd_osrm, "status": cmd_status}[args.job](args)
+        return {"roads": cmd_roads, "osrm": cmd_osrm, "status": cmd_status, "cameras": cmd_cameras}[args.job](args)
     except Transient as e:
         log(f"↻ {args.job}: {e.code} — systemd повторит")
         kuma(args.job, False, f"повтор: {e.code}")

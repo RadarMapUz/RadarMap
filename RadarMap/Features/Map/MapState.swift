@@ -69,8 +69,9 @@ final class MapState {
     /// Пишет только TripParkedDriver; nil — ещё не знаем (вне экрана, после
     /// конца поездки).
     var tripParked: Bool?
-    /// Кадр поездки заморожен (`cameraDirector.parked`) — единственный
-    /// источник «стоим» для строки «Куда едем?». Пишет тело карты
+    /// «Стоим» кадра поездки (`cameraDirector.standing`: кадр замер или
+    /// поездка началась стоя) — единственный источник для строки «Куда
+    /// едем?». Пишет тело карты
     /// (`noteFrameParked`) только на смене; nil — вне поездки.
     private(set) var frameParked: Bool?
     @ObservationIgnored private var frameParkedLatest: Bool?

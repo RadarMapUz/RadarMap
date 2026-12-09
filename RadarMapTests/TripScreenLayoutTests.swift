@@ -257,6 +257,9 @@ final class TripScreenLayoutTests: XCTestCase {
         XCTAssertEqual(history, Array(repeating: true, count: history.count), "в пробке строка не мигает")
         tick(AppConfig.speakSpeedThresholdKmh, 20)
         XCTAssertFalse(shown, "поехали — строка ушла")
+        // Кадр ещё стоит, а скорость уже 20+ — строка не появляется.
+        XCTAssertFalse(TripScreenLayout.whereToRow(wasShown: false, frameParked: true,
+                                                   speedKmh: AppConfig.speakSpeedThresholdKmh))
     }
 
     /// Старт поездки стоя или без фиксов (скорость 0): «стоим» сразу, строка
@@ -264,16 +267,17 @@ final class TripScreenLayoutTests: XCTestCase {
     func testTripStartWithoutFixesShowsWhereToAtOnce() {
         var director = DriveCamera.Director()
         _ = director.observe(speedKmh: 0, course: -1, at: Date(), standsAtStart: true)
-        XCTAssertTrue(director.parked)
-        XCTAssertTrue(TripScreenLayout.whereToRow(wasShown: false, frameParked: director.parked, speedKmh: 0))
+        XCTAssertTrue(director.standing)
+        XCTAssertFalse(director.parked, "кадр не морозится до фикса — первый может принести камеру")
+        XCTAssertTrue(TripScreenLayout.whereToRow(wasShown: false, frameParked: director.standing, speedKmh: 0))
         // На ходу старт — как раньше: кадр ведёт.
         var moving = DriveCamera.Director()
         _ = moving.observe(speedKmh: 40, course: 90, at: Date(), standsAtStart: true)
-        XCTAssertFalse(moving.parked)
+        XCTAssertFalse(moving.standing)
         // Без флага (машина) — прежнее правило: секунда медленнее порога.
         var car = DriveCamera.Director()
         _ = car.observe(speedKmh: 0, course: -1, at: Date())
-        XCTAssertFalse(car.parked)
+        XCTAssertFalse(car.standing)
     }
 
     /// Кадр вычитает строку, только пока она видна, а кадр уже не заморожен.

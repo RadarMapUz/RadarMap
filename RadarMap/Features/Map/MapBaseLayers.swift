@@ -303,11 +303,11 @@ struct EngineBaseLayer: View {
         // радар?» (владелец, 12.10); стоя курса нет, и камера бывает сбоку.
         // Поворот — тот, что у карты: север, курс или последний (движок).
         let now = Date()
-        // Старт поездки стоя (или без фиксов) — «стоим» сразу: строка
-        // «Куда едем?» не ждёт второго тика.
+        // Старт поездки стоя (или без фиксов) — «стоим» для строки сразу,
+        // кадр замирает по своему правилу (Director.standing).
         let course = map.cameraDirector.observe(speedKmh: env.location.speedKmh,
                                                 course: env.location.displayCourse, at: now, standsAtStart: true)
-        map.noteFrameParked(map.cameraDirector.parked)
+        map.noteFrameParked(map.cameraDirector.standing)
         let bearing: Double = map.orientation == .following ? 0
             : (course >= 0 ? course : map.displayedDirection)
         // Своя камера («без голоса») — не цель (снимок 63, 21.10).

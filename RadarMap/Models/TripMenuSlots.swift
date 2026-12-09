@@ -100,27 +100,24 @@ nonisolated enum TripMenuSlots {
         var canStartTrip = false
     }
 
-    /// Что меню взяло на момент открытия: третий ряд и строку «Куда едем?»
-    /// на экране. Пока меню открыто, плитки под пальцем не переставляются —
-    /// ни тронулись, ни встали.
+    /// Расстановка плиток на момент открытия меню: третий ряд и строка
+    /// «Куда едем?». Пока меню открыто, строка не переставляет плитки под
+    /// пальцем; док и маршрут — живые, а третий ряд гаснет, если поехали
+    /// быстрее `leave` (на ходу «Итоги» и «Настройки» не показываем).
     struct Opened: Equatable, Sendable {
         var parked: Bool
-        var searchOnScreen: Bool
-        var placesOnScreen: Bool
-
-        init(_ s: Situation) {
-            parked = s.parked
-            searchOnScreen = s.searchOnScreen
-            placesOnScreen = s.placesOnScreen
-        }
+        /// Строка «Куда едем?» была на экране.
+        var row: Bool
     }
 
-    static func situation(_ live: Situation, opened: Opened?) -> Situation {
+    /// `dockSearch` — поле поиска дока на экране сейчас (не от строки).
+    static func situation(_ live: Situation, dockSearch: Bool, opened: Opened?, speedKmh: Double,
+                          leave: Double = AppConfig.speakSpeedThresholdKmh) -> Situation {
         guard let opened else { return live }
         var s = live
-        s.parked = opened.parked
-        s.searchOnScreen = opened.searchOnScreen
-        s.placesOnScreen = opened.placesOnScreen
+        s.parked = opened.parked && speedKmh < leave
+        s.placesOnScreen = opened.row
+        s.searchOnScreen = dockSearch || opened.row
         return s
     }
 

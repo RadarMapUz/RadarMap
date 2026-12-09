@@ -574,18 +574,19 @@ nonisolated enum DriveCamera {
         private var slowSince: Date?
         private var fastSince: Date?
         private var observed = false
+        /// Старт поездки стоя или без фиксов: «стоим» для строки «Куда едем?»
+        /// сразу, а кадр не морозится — первый фикс ещё может принести
+        /// камеру сбоку. Снимается, когда кадр замер сам или тронулись.
+        private(set) var startedStanding = false
 
         /// `standsAtStart` — первый тик после сброса (старт поездки) медленнее
-        /// порога или без фиксов (скорость 0): стоим сразу, без второго тика.
+        /// порога или без фиксов (скорость 0): «стоим» сразу (`startedStanding`).
         mutating func update(speedKmh: Double, course: Double, at now: Date, standsAtStart: Bool = false) {
             let v = speedKmh.isFinite ? max(0, speedKmh) : 0
             let first = !observed
             observed = true
-            if first, standsAtStart, v <= AppConfig.driveParkEnterKmh {
-                parked = true
-                heldCourse = course.isFinite && course >= 0 ? course : -1
-                return
-            }
+            if first, standsAtStart, v <= AppConfig.driveParkEnterKmh { startedStanding = true }
+            if v > AppConfig.driveParkEnterKmh || parked { startedStanding = false }
             if parked {
                 if v >= AppConfig.driveParkExitFastKmh {
                     leave()
@@ -607,6 +608,7 @@ nonisolated enum DriveCamera {
             slowSince = since
             if now.timeIntervalSince(since) >= AppConfig.driveParkEnterSeconds {
                 parked = true
+                startedStanding = false
                 heldCourse = lastCourse
                 fastSince = nil
             }
@@ -648,6 +650,8 @@ nonisolated enum DriveCamera {
         private var approach: (distance: Double, zoom: Double)?
         /// Отъезд ради камеры.
         private var hold: Hold?
+        /// Камера, с которой кадр замер (nil — замер без камеры).
+        private var frozenKeep: Keep?
 
         private struct Hold: Sendable {
             var id: Int?
@@ -662,6 +666,8 @@ nonisolated enum DriveCamera {
         }
 
         var parked: Bool { parking.parked }
+        /// «Стоим» для строки «Куда едем?»: кадр замер или поездка началась стоя.
+        var standing: Bool { parking.parked || parking.startedStanding }
         var tier: Tier? { tiers.tier }
         var inApproach: Bool { approach != nil }
 
@@ -679,10 +685,23 @@ nonisolated enum DriveCamera {
                            carY: (Double) -> Double, at now: Date) -> (target: Frame, frame: Frame) {
             let tier = tiers.update(speedKmh: speedKmh, at: now)
             let pitch = pitchAllowed ? min(max(0, maxPitch), AppConfig.driveFollowPitchDegrees) : 0
-            if parking.parked, let still = frozen ?? smoother.frame {
+            if parking.parked, var still = frozen ?? smoother.frame {
                 if frozen == nil {
                     frozen = still
+                    frozenKeep = keep
                     smoother.settle()
+                } else if let keep, keep.id != frozenKeep?.id || frozenKeep == nil {
+                    // Камера пришла, когда кадр уже замер (старт без фикса,
+                    // первый фикс рядом с камерой): кадр отъезжает к ней раз —
+                    // стоя она не должна оставаться за краем.
+                    let p = plan(tier: tier, speedKmh: speedKmh, maneuverDistance: nil, framesManeuver: false,
+                                 pitchAllowed: pitchAllowed, maxPitch: maxPitch, screen: screen, keep: keep,
+                                 alsoKeep: alsoKeep, viewHeight: viewHeight, latitude: latitude, clear: clear,
+                                 carY: carY)
+                    if let k = p.keepZoom { still = Frame(zoom: min(still.zoom, k), pitchDegrees: still.pitchDegrees,
+                                                          carShare: p.share) }
+                    frozen = still
+                    frozenKeep = keep
                 }
                 // Стоя заморожены масштаб и место машины; наклон — по правилу:
                 // нажали «3D» или телефон остыл — вернётся и стоя.
@@ -692,6 +711,7 @@ nonisolated enum DriveCamera {
             if frozen != nil {
                 // Тронулись: от кадра стоянки — плавно, а не прыжком после паузы рендера.
                 frozen = nil
+                frozenKeep = nil
                 smoother.touch(at: now)
             }
             let d = maneuverDistance.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }

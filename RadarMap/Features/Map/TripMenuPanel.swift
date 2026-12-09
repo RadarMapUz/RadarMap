@@ -178,9 +178,9 @@ struct TripMenuPanel: View {
 struct TripMenuHost: View {
     @Environment(AppEnvironment.self) private var env
     /// Док с полем поиска сейчас на экране (простой без маршрута).
-    var searchOnScreen = false
-    /// Строка «Куда едем?» с «Мои места» в панели поездки на экране.
-    var placesOnScreen = false
+    var dockSearchOnScreen = false
+    /// Строка «Куда едем?» с полем и «Мои места» в панели поездки на экране.
+    var rowOnScreen = false
     /// Третий ряд — с гистерезисом (TripMenuSlots.parked), один на экран:
     /// пишет TripParkedDriver; nil — ещё не решено.
     var parked: Bool?
@@ -192,13 +192,15 @@ struct TripMenuHost: View {
 
     var body: some View {
         let live = situation
-        TripMenuPanel(tiles: TripMenuSlots.tiles(TripMenuSlots.situation(live, opened: opened)),
+        let shown = TripMenuSlots.situation(live, dockSearch: dockSearchOnScreen, opened: opened,
+                                            speedKmh: env.location.speedKmh)
+        TripMenuPanel(tiles: TripMenuSlots.tiles(shown),
                       maxHeight: maxHeight,
                       stopKind: env.settings.vehicleEnergy.stops.first ?? .fuel,
                       alongSymbol: AlongRouteText.symbol(env.settings.vehicleEnergy),
                       alongTone: AlongRouteText.tone(env.settings.vehicleEnergy),
                       onPick: onPick, onClose: onClose)
-            .onAppear { if opened == nil { opened = TripMenuSlots.Opened(live) } }
+            .onAppear { if opened == nil { opened = .init(parked: live.parked, row: rowOnScreen) } }
     }
 
     private var situation: TripMenuSlots.Situation {
@@ -214,8 +216,8 @@ struct TripMenuHost: View {
                                                          pausedThisTrip: env.family.pausedThisTrip,
                                                          headingHome: env.family.isHeadingHome, now: Date()),
             parked: parked ?? TripScreenLayout.tripMenuShowsParkedItems(speedKmh: location.speedKmh),
-            searchOnScreen: searchOnScreen,
-            placesOnScreen: placesOnScreen,
+            searchOnScreen: dockSearchOnScreen || rowOnScreen,
+            placesOnScreen: rowOnScreen,
             canStartTrip: !location.isTripActive)
     }
 }

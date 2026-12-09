@@ -162,7 +162,7 @@ nonisolated enum TripScreenLayout {
     /// 0→10→0 кадр трогается и встаёт, а строка не мигает.
     static func whereToRow(wasShown: Bool, frameParked: Bool, speedKmh: Double,
                            leave: Double = AppConfig.speakSpeedThresholdKmh) -> Bool {
-        wasShown ? speedKmh < leave : frameParked
+        speedKmh < leave && (wasShown || frameParked)
     }
 
     /// Нижняя кромка «держать в кадре» (DriveCamera.Clear.bottom, доля

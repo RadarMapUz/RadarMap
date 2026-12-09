@@ -69,7 +69,7 @@ struct TripLiveBar: View {
 
     /// Вопрос на ходу на месте строки поездки — строки «Куда едем?» нет.
     private var showsDestinations: Bool {
-        TripScreenLayout.showsTripDestinations(mode: mode, standing: map.tripStanding ?? false,
+        TripScreenLayout.showsTripDestinations(mode: mode, standing: map.whereToShown ?? false,
                                                promptShown: map.roadPrompt.map { Self.morphs($0.kind) } ?? false)
     }
 

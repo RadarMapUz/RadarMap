@@ -187,19 +187,24 @@ struct TripMenuHost: View {
     var maxHeight: CGFloat = .infinity
     let onPick: (TripMenuSlots.Action) -> Void
     let onClose: () -> Void
+    /// Ряд и строка на момент открытия (TripMenuSlots.Opened).
+    @State private var opened: TripMenuSlots.Opened?
 
     var body: some View {
-        TripMenuPanel(tiles: tiles, maxHeight: maxHeight,
+        let live = situation
+        TripMenuPanel(tiles: TripMenuSlots.tiles(TripMenuSlots.situation(live, opened: opened)),
+                      maxHeight: maxHeight,
                       stopKind: env.settings.vehicleEnergy.stops.first ?? .fuel,
                       alongSymbol: AlongRouteText.symbol(env.settings.vehicleEnergy),
                       alongTone: AlongRouteText.tone(env.settings.vehicleEnergy),
                       onPick: onPick, onClose: onClose)
+            .onAppear { if opened == nil { opened = TripMenuSlots.Opened(live) } }
     }
 
-    private var tiles: [TripMenuSlots.Tile] {
+    private var situation: TripMenuSlots.Situation {
         let sharing = env.etaShare.isSharing
         let location = env.location
-        return TripMenuSlots.tiles(.init(
+        return TripMenuSlots.Situation(
             hasRoute: env.route.isActive,
             isSharingArrival: sharing,
             canShareArrival: !sharing && env.etaShare.isAvailable,
@@ -211,7 +216,7 @@ struct TripMenuHost: View {
             parked: parked ?? TripScreenLayout.tripMenuShowsParkedItems(speedKmh: location.speedKmh),
             searchOnScreen: searchOnScreen,
             placesOnScreen: placesOnScreen,
-            canStartTrip: !location.isTripActive))
+            canStartTrip: !location.isTripActive)
     }
 }
 

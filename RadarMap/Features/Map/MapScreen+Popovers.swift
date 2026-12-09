@@ -131,7 +131,7 @@ extension MapScreen {
     var tripDestinationsOnScreen: Bool {
         !map.isAddingCamera && TripScreenLayout.showsTripBar(mode: mode, arrivalShown: arrivalShown)
             && TripScreenLayout.showsTripDestinations(
-                mode: mode, standing: map.tripStanding ?? false,
+                mode: mode, standing: map.whereToShown ?? false,
                 promptShown: map.roadPrompt.map { TripLiveBar.morphs($0.kind) } ?? false)
     }
 

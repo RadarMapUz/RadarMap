@@ -69,11 +69,18 @@ final class MapState {
     /// Пишет только TripParkedDriver; nil — ещё не знаем (вне экрана, после
     /// конца поездки).
     var tripParked: Bool?
-    /// Стоим по правилу кадра (DriveCamera.Parking: кадр заморожен) — строка
-    /// «Куда едем?». Кадр её не вычитает, поэтому видна она только пока кадр
-    /// стоит: на 6–20 км/ч удерживаемая камера уходила под строку. Пишет
-    /// только TripParkedDriver.
-    var tripStanding: Bool?
+    /// Кадр поездки заморожен (`cameraDirector.parked`) — единственный
+    /// источник «стоим» для строки «Куда едем?». Пишет тело карты
+    /// (`noteFrameParked`) только на смене; nil — вне поездки.
+    private(set) var frameParked: Bool?
+    @ObservationIgnored private var frameParkedLatest: Bool?
+    /// То же значение без наблюдения: тело карты сверяется с ним, а не с полем.
+    @ObservationIgnored private var frameParkedApplied: Bool?
+    @ObservationIgnored private var frameParkedScheduled = false
+    /// Строка «Куда едем?» на экране: появляется, когда кадр заморожен,
+    /// уходит по гистерезису (TripScreenLayout.whereToRow). Пишет только
+    /// TripParkedDriver.
+    var whereToShown: Bool?
     /// Высота строки «Куда едем?» с зазором, 0 — строки нет: нижняя кромка
     /// кадра поездки её не учитывает (MapScreen.applyBottomEdge).
     var tripRowExtra: CGFloat = 0
@@ -154,6 +161,20 @@ final class MapState {
     /// (тогда приближает сам вид, а не охват слежения).
     private(set) var zoomCommand = 0
     private(set) var lastZoomDelta: Double = 0
+
+    /// Тело карты отмечает «кадр стоит» на каждом своём проходе; поле меняется
+    /// после прохода и только на смене — тело не пишет наблюдаемое на ходу.
+    func noteFrameParked(_ parked: Bool?) {
+        frameParkedLatest = parked
+        guard parked != frameParkedApplied, !frameParkedScheduled else { return }
+        frameParkedScheduled = true
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            frameParkedScheduled = false
+            frameParkedApplied = frameParkedLatest
+            if frameParked != frameParkedLatest { frameParked = frameParkedLatest }
+        }
+    }
 
     /// Поправка «+ / −» живёт от старта до конца поездки (DriveCamera.phoneBiasResets).
     func resetZoomBias() {

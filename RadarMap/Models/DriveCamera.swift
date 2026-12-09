@@ -573,9 +573,19 @@ nonisolated enum DriveCamera {
         private var lastCourse: Double = -1
         private var slowSince: Date?
         private var fastSince: Date?
+        private var observed = false
 
-        mutating func update(speedKmh: Double, course: Double, at now: Date) {
+        /// `standsAtStart` — первый тик после сброса (старт поездки) медленнее
+        /// порога или без фиксов (скорость 0): стоим сразу, без второго тика.
+        mutating func update(speedKmh: Double, course: Double, at now: Date, standsAtStart: Bool = false) {
             let v = speedKmh.isFinite ? max(0, speedKmh) : 0
+            let first = !observed
+            observed = true
+            if first, standsAtStart, v <= AppConfig.driveParkEnterKmh {
+                parked = true
+                heldCourse = course.isFinite && course >= 0 ? course : -1
+                return
+            }
             if parked {
                 if v >= AppConfig.driveParkExitFastKmh {
                     leave()
@@ -656,8 +666,8 @@ nonisolated enum DriveCamera {
         var inApproach: Bool { approach != nil }
 
         /// Стоянка по скорости; курс для поворота карты (стоя — последний до остановки).
-        mutating func observe(speedKmh: Double, course: Double, at now: Date) -> Double {
-            parking.update(speedKmh: speedKmh, course: course, at: now)
+        mutating func observe(speedKmh: Double, course: Double, at now: Date, standsAtStart: Bool = false) -> Double {
+            parking.update(speedKmh: speedKmh, course: course, at: now, standsAtStart: standsAtStart)
             return parking.course(course)
         }
 

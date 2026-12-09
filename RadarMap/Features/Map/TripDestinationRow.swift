@@ -136,15 +136,13 @@ struct TripDestinationRowContent: View {
     }
 }
 
-/// «Стоим ли» — одно место на экран: третий ряд «…» (гистерезис
-/// TripMenuSlots.parked) и строка «Куда едем?» (правило кадра
-/// DriveCamera.Parking — то же, что замораживает кадр поездки). Пишет
-/// `map.tripParked`/`map.tripStanding` только на смене; конец поездки и уход
-/// с экрана — с чистого листа.
+/// «Стоим ли» на экране: третий ряд «…» (гистерезис TripMenuSlots.parked) и
+/// строка «Куда едем?» — по кадру поездки (`map.frameParked`, единственный
+/// источник), уходит по гистерезису (TripScreenLayout.whereToRow). Пишет
+/// только на смене; конец поездки и уход с экрана — с чистого листа.
 struct TripParkedDriver: View {
     @Environment(AppEnvironment.self) private var env
     let map: MapState
-    @State private var parking = DriveCamera.Parking()
 
     var body: some View {
         let speed = env.location.speedKmh
@@ -152,9 +150,7 @@ struct TripParkedDriver: View {
             .allowsHitTesting(false)
             .accessibilityHidden(true)
             .onChange(of: speed, initial: true) { _, now in update(now) }
-            // Стоя скорость не меняется, а «стоим» кадра ждёт секунду — фиксы
-            // идут и стоя.
-            .onChange(of: env.location.locationTick) { update(env.location.speedKmh) }
+            .onChange(of: map.frameParked) { update(env.location.speedKmh) }
             .onChange(of: env.location.isTripActive) { _, active in
                 if !active { clear() }
                 update(env.location.speedKmh)
@@ -168,15 +164,14 @@ struct TripParkedDriver: View {
                                             ?? TripScreenLayout.tripMenuShowsParkedItems(speedKmh: speed))
         if next != map.tripParked { map.tripParked = next }
         guard env.location.isTripActive else { return }
-        // Поворот здесь не нужен — только «стоим».
-        parking.update(speedKmh: speed, course: -1, at: Date())
-        if parking.parked != map.tripStanding { map.tripStanding = parking.parked }
+        let row = TripScreenLayout.whereToRow(wasShown: map.whereToShown ?? false,
+                                              frameParked: map.frameParked ?? false, speedKmh: speed)
+        if row != map.whereToShown { map.whereToShown = row }
     }
 
     private func clear() {
         map.tripParked = nil
-        map.tripStanding = nil
-        parking = DriveCamera.Parking()
+        map.whereToShown = nil
     }
 }
 

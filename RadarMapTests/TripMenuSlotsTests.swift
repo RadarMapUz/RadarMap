@@ -62,6 +62,21 @@ final class TripMenuSlotsTests: XCTestCase {
         XCTAssertEqual(tiles.suffix(3).map(\.action), [.stats, .addCamera, .settings])
     }
 
+    /// Меню открыто — плитки не переставляются: тронулись (третий ряд ушёл
+    /// бы), строка «Куда едем?» пропала (поиск и места вернулись бы).
+    func testOpenMenuKeepsItsTilesInPlace() {
+        let atOpen = Slots.Situation(parked: true, searchOnScreen: true, placesOnScreen: true)
+        let opened = Slots.Opened(atOpen)
+        let moved = Slots.Situation(parked: false, searchOnScreen: false, placesOnScreen: false)
+        XCTAssertNotEqual(Slots.tiles(moved), Slots.tiles(atOpen), "без снимка плитки переставились бы")
+        XCTAssertEqual(Slots.tiles(Slots.situation(moved, opened: opened)), Slots.tiles(atOpen))
+        // Остальное — живое: маршрут построили при открытом меню.
+        var routed = moved
+        routed.hasRoute = true
+        XCTAssertEqual(Slots.situation(routed, opened: opened).hasRoute, true)
+        XCTAssertEqual(Slots.situation(moved, opened: nil), moved)
+    }
+
     /// Без маршрута «По пути» — заправки рядом, «Камеры впереди» — ближайшие.
     func testRouteDependentActions() {
         let route = Slots.tiles(Slots.Situation(hasRoute: true))

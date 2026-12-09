@@ -100,6 +100,30 @@ nonisolated enum TripMenuSlots {
         var canStartTrip = false
     }
 
+    /// Что меню взяло на момент открытия: третий ряд и строку «Куда едем?»
+    /// на экране. Пока меню открыто, плитки под пальцем не переставляются —
+    /// ни тронулись, ни встали.
+    struct Opened: Equatable, Sendable {
+        var parked: Bool
+        var searchOnScreen: Bool
+        var placesOnScreen: Bool
+
+        init(_ s: Situation) {
+            parked = s.parked
+            searchOnScreen = s.searchOnScreen
+            placesOnScreen = s.placesOnScreen
+        }
+    }
+
+    static func situation(_ live: Situation, opened: Opened?) -> Situation {
+        guard let opened else { return live }
+        var s = live
+        s.parked = opened.parked
+        s.searchOnScreen = opened.searchOnScreen
+        s.placesOnScreen = opened.placesOnScreen
+        return s
+    }
+
     /// Третий ряд с гистерезисом: появляется ниже `enter`, уходит от `leave`.
     /// Без него у 20 км/ч ряд мигал, и первые два ряда прыгали под пальцем
     /// (панель прижата низом к стопке).

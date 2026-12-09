@@ -229,27 +229,63 @@ final class TripScreenLayoutTests: XCTestCase {
         XCTAssertFalse(TripScreenLayout.showsTripDestinations(mode: .driving, standing: true, promptShown: true))
     }
 
-    /// Строка — по «стоим» кадра (DriveCamera.Parking), а не по гистерезису
-    /// третьего ряда «…» (15/20 км/ч): кадр строку не вычитает, пока
-    /// заморожен, и на 6–20 км/ч камера в кадре уходила под неё.
-    func testWhereToFollowsTheFrameStandingNotTheMenuRow() {
+    /// Пробка 0→10→0: кадр трогается и встаёт (DriveCamera.Parking, 5/12),
+    /// а строка «Куда едем?» не мигает — появилась, когда кадр замер, уходит
+    /// только от 20 км/ч.
+    func testWhereToDoesNotBlinkInAJam() {
         var parking = DriveCamera.Parking()
+        var shown = false
         let t0 = Date(timeIntervalSince1970: 1_000_000)
-        func row() -> Bool { TripScreenLayout.showsTripDestinations(mode: .driving, standing: parking.parked,
-                                                                    promptShown: false) }
-        // 14 км/ч: третий ряд «…» уже есть (ниже 15), строки ещё нет.
-        parking.update(speedKmh: 14, course: 90, at: t0)
-        XCTAssertTrue(TripMenuSlots.parked(speedKmh: 14, wasParked: false))
-        XCTAssertFalse(row(), "14 км/ч — кадр ещё ведёт, строки нет")
-        // Встали: строка — когда замер кадр, не раньше.
-        parking.update(speedKmh: 0, course: -1, at: t0.addingTimeInterval(1))
-        XCTAssertFalse(row(), "кадр ещё не замер")
-        parking.update(speedKmh: 0, course: -1, at: t0.addingTimeInterval(1 + AppConfig.driveParkEnterSeconds))
-        XCTAssertTrue(row())
-        // Тронулись до 12: кадр поехал — строка ушла, хотя ряд «…» ещё стоя.
-        parking.update(speedKmh: AppConfig.driveParkExitFastKmh, course: 90, at: t0.addingTimeInterval(5))
-        XCTAssertTrue(TripMenuSlots.parked(speedKmh: AppConfig.driveParkExitFastKmh, wasParked: true))
-        XCTAssertFalse(row())
+        func tick(_ kmh: Double, _ second: Double) {
+            parking.update(speedKmh: kmh, course: 90, at: t0.addingTimeInterval(second))
+            shown = TripScreenLayout.whereToRow(wasShown: shown, frameParked: parking.parked, speedKmh: kmh)
+        }
+        tick(14, 0)
+        XCTAssertFalse(shown, "едем — кадр ведёт, строки нет")
+        tick(0, 1)
+        XCTAssertFalse(shown, "кадр ещё не замер")
+        tick(0, 1 + AppConfig.driveParkEnterSeconds)
+        XCTAssertTrue(shown, "кадр замер — строка")
+        var history: [Bool] = []
+        var frameMoved = false
+        for (i, kmh) in [10.0, 10, 10, 10, 0, 0, 0, 10, 10, 0, 0].enumerated() {
+            tick(kmh, 3 + Double(i))
+            history.append(shown)
+            frameMoved = frameMoved || !parking.parked
+        }
+        XCTAssertTrue(frameMoved, "кадр в пробке трогался")
+        XCTAssertEqual(history, Array(repeating: true, count: history.count), "в пробке строка не мигает")
+        tick(AppConfig.speakSpeedThresholdKmh, 20)
+        XCTAssertFalse(shown, "поехали — строка ушла")
+    }
+
+    /// Старт поездки стоя или без фиксов (скорость 0): «стоим» сразу, строка
+    /// есть без второго события.
+    func testTripStartWithoutFixesShowsWhereToAtOnce() {
+        var director = DriveCamera.Director()
+        _ = director.observe(speedKmh: 0, course: -1, at: Date(), standsAtStart: true)
+        XCTAssertTrue(director.parked)
+        XCTAssertTrue(TripScreenLayout.whereToRow(wasShown: false, frameParked: director.parked, speedKmh: 0))
+        // На ходу старт — как раньше: кадр ведёт.
+        var moving = DriveCamera.Director()
+        _ = moving.observe(speedKmh: 40, course: 90, at: Date(), standsAtStart: true)
+        XCTAssertFalse(moving.parked)
+        // Без флага (машина) — прежнее правило: секунда медленнее порога.
+        var car = DriveCamera.Director()
+        _ = car.observe(speedKmh: 0, course: -1, at: Date())
+        XCTAssertFalse(car.parked)
+    }
+
+    /// Кадр вычитает строку, только пока она видна, а кадр уже не заморожен.
+    func testFrameClearsTheRowOnlyWhileMoving() {
+        let base = 0.2, row = 60.0, height = 600.0
+        XCTAssertEqual(TripScreenLayout.frameClearBottom(base: base, rowHeight: row, viewHeight: height,
+                                                         rowShown: true, frameParked: true), base,
+                       "замер — стрелка не прыгает на светофоре")
+        XCTAssertEqual(TripScreenLayout.frameClearBottom(base: base, rowHeight: row, viewHeight: height,
+                                                         rowShown: true, frameParked: false), 0.3, accuracy: 1e-9)
+        XCTAssertEqual(TripScreenLayout.frameClearBottom(base: base, rowHeight: row, viewHeight: height,
+                                                         rowShown: false, frameParked: false), base)
     }
 
     /// Строка на экране — плитка поиска в «…» становится «Настройками», и

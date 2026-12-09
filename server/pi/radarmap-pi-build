@@ -24,7 +24,7 @@ case "${1:-}" in
     roads|osrm) exec 9>"$ROOT/run.lock"; if command -v flock >/dev/null; then flock 9; fi ;;
 esac
 # Часов на батарейке у Pi нет: до синхронизации время сборки было бы ложным.
-if [ "${1:-}" != status ] && [ -z "${RADARMAP_PI_GATE:-}" ] && command -v timedatectl >/dev/null; then
+if [ "${1:-}" != status ] && [ "${1:-}" != advice ] && [ -z "${RADARMAP_PI_GATE:-}" ] && command -v timedatectl >/dev/null; then
     i=0
     until [ "$(timedatectl show -p NTPSynchronized --value)" = yes ]; do
         i=$((i + 1))
@@ -40,6 +40,12 @@ transient() {
     exit 75
 }
 JOB="${1:-build}"
+# Статус, советы и радары берут уже скачанный код (быстро, без 8 МБ по туннелю);
+# свежий код — у каждой сборки.
+case "$JOB" in
+    status|advice|cameras)
+        [ -f "$C/current/server/pi/pi_build.py" ] && exec python3 "$C/current/server/pi/pi_build.py" "$@" ;;
+esac
 if [ -n "${RADARMAP_PI_GATE:-}" ]; then
     "$RADARMAP_PI_GATE" get-code > "$C/bundle.tgz.part" || transient "VPS не отдал код"
 else

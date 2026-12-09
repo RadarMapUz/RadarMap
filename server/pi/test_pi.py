@@ -538,6 +538,11 @@ class EndToEndTest(Base):
         r = self.launch("roads")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("уже собрана и сдана", r.stdout)
+        r = self.launch("advice")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        for line in r.stdout.splitlines():
+            item = json.loads(line)
+            self.assertTrue({"id", "level", "text", "action"} <= set(item))
         self.assertEqual(os.listdir(os.path.join(self.vps, "pi", "inbox")), [])
 
     def test_failed_build_uploads_nothing(self):
@@ -674,6 +679,55 @@ class BotActionsTest(Base):
         text = "\n".join(lines)
         for want in ("принят 2026-12-13T08:40", "отказ", "ждёт", "61 °C"):
             self.assertIn(want, text)
+
+
+class AdviceTest(unittest.TestCase):
+    NOW = datetime.datetime(2026, 12, 14, 9, 0, tzinfo=datetime.timezone(datetime.timedelta(hours=5)))
+
+    def ids(self, state, vps, prev=None):
+        import pi_build
+        items = pi_build.advise(state, vps, self.NOW, prev)
+        for a in items:
+            self.assertIn(a["level"], ("info", "warn", "crit"))
+            self.assertTrue(a["text"])
+        return {a["id"]: a for a in items}
+
+    def healthy(self):
+        state = {"roads": {"delivered": "2026-12-13T08:00:00+05:00", "delivered_key": {"pbf": "m"}},
+                 "osrm": {"delivered": "2026-12-08T03:00:00+05:00"}}
+        vps = {"roads_pbf": {"md5": "m", "mtime": "2026-12-13T04:19:00+05:00"},
+               "roads_published": "2026-12-13T10:05:00+05:00",
+               "status": {"roads": {"accepted": "2026-12-13T08:40:00+05:00", "built_at": "2026-12-13T07:50:00+05:00"}},
+               "cameras": {"candidate": 3190, "vs_live": {"new_in_registry": 0, "gone_from_registry": 277}}}
+        return state, vps
+
+    def test_healthy_system_gives_no_advice(self):
+        self.assertEqual(self.ids(*self.healthy(), {"cameras_candidate": 3190}), {})
+
+    def test_failures_lateness_rejections_and_waits(self):
+        state, vps = self.healthy()
+        state["roads"]["failed"] = "2026-12-13T09:00:00+05:00 код 1"
+        vps["status"]["osrm-mld"] = {"rejected": "2026-12-09T03:00:00+05:00 osrm-mld-2026-12-08.tgz: проба: 3 пары"}
+        vps["status"]["roads"]["built_at"] = "2026-12-16T00:00:00+05:00"
+        vps["cameras"]["vs_live"]["new_in_registry"] = 5
+        vps["cameras"]["candidate_mtime"] = "2026-11-30T05:00:00+05:00"
+        got = self.ids(state, vps, {"cameras_candidate": 3190})
+        self.assertEqual(got["radarmap-roads-failed"]["action"], "radarmap-roads")
+        self.assertIn("проба: 3 пары", got["radarmap-osrm-mld-rejected"]["text"])
+        self.assertEqual(got["radarmap-cameras-new"]["level"], "warn", "ждёт больше недели")
+        self.assertIn("на маке", got["radarmap-cameras-new"]["text"])
+        self.assertIn("publish_roads.sh", got["radarmap-roads-unpublished"]["text"])
+
+    def test_late_builds_drop_and_silent_vps(self):
+        state, vps = self.healthy()
+        vps["roads_pbf"] = {"md5": "new", "mtime": "2026-12-12T04:19:00+05:00"}
+        state["osrm"]["delivered"] = "2026-10-01T03:00:00+05:00"
+        vps["cameras"]["candidate"] = 2000
+        got = self.ids(state, vps, {"cameras_candidate": 3190})
+        self.assertIn("radarmap-roads-late", got)
+        self.assertIn("radarmap-osrm-late", got)
+        self.assertIn("radarmap-cameras-drop", got)
+        self.assertEqual(list(self.ids(state, {})), ["radarmap-vps-silent"])
 
 
 class PiPureTest(unittest.TestCase):

@@ -9,6 +9,7 @@ radarmap-pi-gate, только чтением; обратно едет одно 
     pi_build.py osrm  [--force] [--no-upload]    граф MLD и CH (graph_refresh.py build + audit)
     pi_build.py status [--json]                  коротко: что собрано, сдано, принято VPS
     pi_build.py cameras                          реестр радаров на VPS → кандидат; что осталось на маке
+    pi_build.py advice                           советы для malinka-bot (JSON-строки), один запрос к VPS
 
 Одна сборка за раз (замок build.lock, вторая ждёт). Уже собранное из той же
 выгрузки, правок и кода не пересобирается — повторный запуск после выключения
@@ -67,8 +68,11 @@ OSRM_FILES = ("graph_refresh.py", "car_radarmap.lua", "route_patches.py", "turn_
               "route_audit.py", "audit_pairs.json", "patches/route_patches.json")
 
 
+LOG_TO_STDERR = False   # советы: в stdout только JSON-строки
+
+
 def log(*args):
-    print(time.strftime("%Y-%m-%dT%H:%M:%S"), *args, flush=True)
+    print(time.strftime("%Y-%m-%dT%H:%M:%S"), *args, flush=True, file=sys.stderr if LOG_TO_STDERR else sys.stdout)
 
 
 def step(n, total, what):
@@ -841,6 +845,113 @@ def cameras_report(r):
     return lines
 
 
+def parse_time(value):
+    try:
+        t = datetime.datetime.fromisoformat(value)
+        return t if t.tzinfo else t.astimezone()
+    except (TypeError, ValueError):
+        return None
+
+
+def days_since(value, now):
+    t = parse_time(value)
+    return None if t is None else (now - t).total_seconds() / 86400
+
+
+ACTIONS = {"roads": "radarmap-roads", "osrm": "radarmap-osrm"}
+TITLES = {"roads": "дорог", "osrm": "графа маршрутов"}
+BUTTONS = {"roads": "«▶️ Собрать дороги сейчас»", "osrm": "«▶️ Собрать граф OSRM сейчас»"}
+
+
+def advise(state, vps, now, prev=None):
+    """Советы владельцу: [{id, level, text, action}]. prev — что видели в прошлый
+    раз (число записей реестра), чтобы заметить резкую убыль, а не постоянную."""
+    out = []
+
+    def add(id_, level, text, action=""):
+        out.append({"id": id_, "level": level, "text": text, "action": action})
+
+    if not vps:
+        add("radarmap-vps-silent", "warn", "Pi не может связаться с сервером RadarMap (туннель или сервер). "
+            "Приложение у водителей работает, но новые сборки не уходят. Если не пройдёт само за пару часов — "
+            "проверьте туннель wgrl на Pi.")
+        return out
+    status = vps.get("status") or {}
+    pbf = vps.get("roads_pbf") or {}
+    pbf_age = days_since(pbf.get("mtime"), now)
+    for job in ("roads", "osrm"):
+        st = state.get(job) or {}
+        failed, delivered = parse_time((st.get("failed") or "")[:25]), parse_time(st.get("delivered"))
+        if failed and (delivered is None or failed > delivered):
+            add(f"radarmap-{job}-failed", "warn", f"Сборка {TITLES[job]} на Pi не удалась ({st['failed'][:16]}). "
+                f"У водителей всё работает на прежних данных. Нажмите {BUTTONS[job]}; если снова не выйдет — "
+                f"нужен разбор журнала на Pi.", ACTIONS[job])
+    roads_pbf_done = ((state.get("roads") or {}).get("delivered_key") or {}).get("pbf")
+    if pbf.get("md5") and roads_pbf_done != pbf["md5"] and pbf_age is not None and pbf_age > 1.25 \
+            and not any(a["id"] == "radarmap-roads-failed" for a in out):
+        add("radarmap-roads-late", "warn", f"Свежая карта OSM лежит на сервере уже {pbf_age:.0f} дн., а дороги из неё "
+            f"на Pi ещё не собраны. Нажмите «▶️ Собрать дороги сейчас».", "radarmap-roads")
+    osrm_age = days_since((state.get("osrm") or {}).get("delivered"), now)
+    if (osrm_age is None or osrm_age > 35) and not any(a["id"] == "radarmap-osrm-failed" for a in out):
+        add("radarmap-osrm-late", "warn", "Граф маршрутов не обновлялся больше месяца: новые дороги и запреты "
+            "поворотов не попадают в маршруты. Нажмите «▶️ Собрать граф OSRM сейчас».", "radarmap-osrm")
+    if pbf_age is not None and pbf_age > 9:
+        add("radarmap-osm-stale", "warn", f"Сервер не скачивал свежую карту OSM {pbf_age:.0f} дн. (обычно по "
+            "воскресеньям). Нужна проверка update_roads.sh на сервере — с Pi это не чинится.")
+    for kind, job in (("roads", "roads"), ("osrm-mld", "osrm"), ("osrm-ch", "osrm")):
+        v = status.get(kind) or {}
+        rejected = v.get("rejected") or ""
+        rej_t, acc_t = parse_time(rejected[:25]), parse_time(v.get("accepted"))
+        if rejected and (acc_t is None or (rej_t and rej_t > acc_t)):
+            add(f"radarmap-{kind}-rejected", "warn", f"Сервер отказался принять собранные на Pi {TITLES[job]}: "
+                f"{rejected[26:200]}. Прежние данные у водителей целы. После исправления нажмите {BUTTONS[job]}.",
+                ACTIONS[job])
+        if v.get("switch_failed"):
+            add(f"radarmap-{kind}-switch", "crit", f"Подмена графа маршрутов на сервере не удалась "
+                f"({v['switch_failed'][:16]}), сработал откат. Маршруты работают на прежнем графе; нужен разбор "
+                "на сервере (/var/log/radarmap-pi.log).")
+    built = parse_time((status.get("roads") or {}).get("built_at"))
+    published = parse_time(vps.get("roads_published"))
+    if built and published and (built - published).total_seconds() > 2 * 86400:
+        add("radarmap-roads-unpublished", "info", f"Новые дороги собраны {days_since(built.isoformat(), now):.0f} дн. "
+            "назад и лежат на сервере, но не опубликованы для телефонов. Опубликовать можно только с мака: "
+            "bash server/publish_roads.sh --auto.")
+    cams = vps.get("cameras") or {}
+    vs = cams.get("vs_live") or {}
+    if vs.get("new_in_registry"):
+        wait = days_since(cams.get("candidate_mtime"), now) or 0
+        add("radarmap-cameras-new", "info" if wait < 7 else "warn",
+            f"В реестре МВД {vs['new_in_registry']} радаров, которых нет в приложении (реестр от "
+            f"{(cams.get('candidate_mtime') or '')[:10]}, база в приложении v{cams.get('live_version')}). "
+            "Нажмите «📡 Обновить радары», чтобы взять свежий реестр; добавить их в приложение можно только "
+            "на маке: append_registry.py → deploy_db.sh.", "radarmap-cameras")
+    count, before = cams.get("candidate"), (prev or {}).get("cameras_candidate")
+    if count and before and count < before * 0.9:
+        add("radarmap-cameras-drop", "warn", f"Реестр МВД резко уменьшился: {before} → {count} записей. Скорее "
+            "всего это сбой источника, а не снятые камеры. Камеры в приложении сами не пропадают; ничего не "
+            "делайте, пока реестр не восстановится (проверить — «📡 Обновить радары»).", "radarmap-cameras")
+    return out
+
+
+def cmd_advice(_args):
+    """Советы для malinka-bot: только JSON-строки в stdout, журнал — в stderr."""
+    global LOG_TO_STDERR
+    LOG_TO_STDERR = True
+    try:
+        code, out = gate("info", timeout=25)
+        vps = json.loads(out) if code == 0 and out else {}
+    except (Transient, ValueError):
+        vps = {}
+    state = load_state()
+    prev = state.get("advice") or {}
+    for item in advise(state, vps, datetime.datetime.now().astimezone(), prev):
+        print(json.dumps(item, ensure_ascii=False))
+    count = (vps.get("cameras") or {}).get("candidate")
+    if count:
+        update_state("advice", cameras_candidate=count)
+    return 0
+
+
 def cmd_cameras(_args):
     step(1, 2, "реестр МВД на VPS (update_cameras.py)")
     code, out = gate("cameras-check", timeout=1200)
@@ -855,14 +966,15 @@ def cmd_cameras(_args):
 def main(argv=None):
     import argparse
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    p.add_argument("job", choices=("roads", "osrm", "status", "cameras"))
+    p.add_argument("job", choices=("roads", "osrm", "status", "cameras", "advice"))
     p.add_argument("--json", action="store_true", help="status: всё состояние JSON")
     p.add_argument("--force", action="store_true", help="собрать заново, даже если уже сдано")
     p.add_argument("--no-upload", action="store_true", help="собрать и проверить, на VPS не отправлять")
     p.add_argument("--date", help="дата сборки графа (по умолчанию сегодня)")
     args = p.parse_args(argv)
     try:
-        return {"roads": cmd_roads, "osrm": cmd_osrm, "status": cmd_status, "cameras": cmd_cameras}[args.job](args)
+        return {"roads": cmd_roads, "osrm": cmd_osrm, "status": cmd_status, "cameras": cmd_cameras,
+                "advice": cmd_advice}[args.job](args)
     except Transient as e:
         log(f"↻ {args.job}: {e.code} — systemd повторит")
         kuma(args.job, False, f"повтор: {e.code}")

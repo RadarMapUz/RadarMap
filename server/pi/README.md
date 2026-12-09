@@ -155,11 +155,12 @@ ssh radarmap-vps 'g() { SSH_ORIGINAL_COMMAND="$*" /usr/local/bin/radarmap-pi-gat
 ### Pi
 
 ```bash
-scp server/pi/radarmap-pi-build server/pi/systemd/* server/pi/bot-actions/*.json malinka-vpn:/tmp/
+scp server/pi/radarmap-pi-build server/pi/systemd/* server/pi/bot-actions/*.json server/pi/advice/50-radarmap-advice malinka-vpn:/tmp/
 ssh malinka-vpn 'sudo apt-get install -y osmium-tool python3-pyosmium pigz &&
   sudo install -m 755 /tmp/radarmap-pi-build /usr/local/sbin/ &&
   sudo install -m 644 /tmp/radarmap-pi-*.service /tmp/radarmap-pi-*.timer /etc/systemd/system/ &&
   sudo install -m 644 /tmp/5?-radarmap-*.json /etc/malinka/bot-actions.d/ &&
+  sudo install -m 755 /tmp/50-radarmap-advice /etc/malinka/advice.d/ &&
   sudo systemctl daemon-reload && sudo systemctl enable --now radarmap-pi-roads.timer radarmap-pi-osrm.timer'
 ```
 
@@ -192,6 +193,16 @@ ssh malinka-vpn 'sudo systemctl start radarmap-pi-roads.service; journalctl -fu 
 | 📊 RadarMap: статус | до 8 строк: что собрано и сдано, принял ли VPS, отказы, свежесть выгрузки, температура Pi |
 
 Установка на Pi: `sudo install -m 644 server/pi/bot-actions/*.json /etc/malinka/bot-actions.d/`.
+
+Советы (`advice/50-radarmap-advice` → `/etc/malinka/advice.d/`, исполняемый):
+бот сам предлагает действие с кнопкой. Совет строится по состоянию Pi и одному
+запросу `info` к шлюзу, без egov и сборок, и укладывается в секунды. Что он
+замечает: сборка упала → кнопка повторить; дороги из свежей выгрузки не собраны
+больше суток или граф старше 35 дней → кнопка собрать; VPS отверг кандидата или
+подмена графа откатилась; сервер давно не качал OSM; дороги собраны, но не
+опубликованы с мака больше 2 дней; в реестре МВД есть радары, которых нет
+в приложении (через неделю совет становится срочным) → «Обновить радары» и шаги
+на маке; реестр резко уменьшился → ничего не трогать, это сбой источника.
 
 ## Где смотреть
 

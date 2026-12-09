@@ -289,6 +289,22 @@ def cmd_info():
         st = os.stat(PBF)
         out["roads_pbf"] = {"bytes": st.st_size, "md5": file_md5(PBF),
                             "mtime": datetime.datetime.fromtimestamp(st.st_mtime).astimezone().isoformat(timespec="seconds")}
+    idx = os.path.join(WEBROOT, "roads_index_v2.json")
+    if os.path.exists(idx):
+        out["roads_published"] = datetime.datetime.fromtimestamp(os.path.getmtime(idx)).astimezone().isoformat(
+            timespec="seconds")
+    cand_path = os.path.join(WEBROOT, "cameras_candidate.json")
+    cand = load_points(cand_path)
+    if cand is not None:
+        try:
+            with open(os.path.join(WEBROOT, "version.json")) as f:
+                v = json.load(f)
+        except (OSError, ValueError):
+            v = {}
+        out["cameras"] = dict(cameras_diff(None, cand, load_points(os.path.join(WEBROOT, "cameras.json"))),
+                              candidate_mtime=datetime.datetime.fromtimestamp(os.path.getmtime(cand_path))
+                              .astimezone().isoformat(timespec="seconds"),
+                              live_version=v.get("version"), live_updated=v.get("updatedAt"))
     free, inodes = disk()
     out.update(disk_free_mb=free >> 20, inodes_free=inodes,
                inbox=sorted(os.listdir(INBOX)) if os.path.isdir(INBOX) else [],

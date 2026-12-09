@@ -782,6 +782,9 @@ nonisolated enum AppConfig {
     /// предлагать это место. Шире кластера: подсказка «Домой», когда ты во
     /// дворе дома, — худшая из возможных.
     nonisolated static let placeAtRadiusMeters: CLLocationDistance = 250
+    /// «Куда едем?» в поездке гадает от конца прошлой поездки, если старт
+    /// не дальше этого от него: автостарт ловит движение уже в квартале от дома.
+    nonisolated static let destinationPreviousEndRadiusMeters: CLLocationDistance = 1000
 
     /// Сколько РАЗНЫХ дней должны подтвердить место. Шесть заездов за одну
     /// субботу — это один день, а не привычка.
@@ -2610,9 +2613,16 @@ nonisolated enum AppConfig {
     /// «Куда едем?» в машине: через сколько после показа карты предложить
     /// (первый точный фикс) и сколько держать баннер.
     static let carPlayDestinationOfferDelay: TimeInterval = 4
-    /// «Куда едем?», не показанный при подключении (экран машины был занят),
-    /// ещё ждёт экрана столько — дальше это уже не «сели и поехали» (10.9).
-    static let carPlayDestinationOfferWindow: TimeInterval = 180
+    /// «Куда едем?», не показанный при подключении (экран машины занят, нет
+    /// фикса), ещё ждёт экрана столько — дальше это уже не «сели и поехали»
+    /// (10.9). С 09.12 — и на ходу (баннер без клавиатуры), 5 мин: в
+    /// подземной парковке первый фикс приходит не сразу.
+    static let carPlayDestinationOfferWindow: TimeInterval = 300
+    /// Шаг повторной попытки внутри окна.
+    static let carPlayDestinationOfferRetrySeconds: TimeInterval = 5
+    /// Баннер «Куда едем?» на ходу — только медленнее этого (выезд со двора,
+    /// светофор), а не на проспекте.
+    static let carPlayDestinationOfferMaxKmh: Double = 30
     static let carPlayDestinationOfferSeconds: TimeInterval = 12
 
     // MARK: - Выбор маршрута после остановки (CarPlayRouteChoiceOffer, 51)

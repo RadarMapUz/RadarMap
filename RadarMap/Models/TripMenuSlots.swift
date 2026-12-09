@@ -89,9 +89,13 @@ nonisolated enum TripMenuSlots {
         /// Стоим (< 20 км/ч, TripScreenLayout.tripMenuShowsParkedItems) —
         /// третий ряд с экранами на минуту чтения.
         var parked = false
-        /// Поле «Куда едем?» уже на экране (док в простое): первая плитка —
+        /// Поле «Куда едем?» уже на экране (док в простое или строка панели
+        /// поездки на стоянке, 09.12): вторая плитка —
         /// «Настройки», а не второй поиск.
         var searchOnScreen = false
+        /// «Мои места» уже на экране (строка панели поездки на стоянке):
+        /// на её месте «Итоги», а не второй вход в те же места.
+        var placesOnScreen = false
         /// Поездки нет — строка «Начать поездку» (в любом режиме старта).
         var canStartTrip = false
     }
@@ -108,16 +112,22 @@ nonisolated enum TripMenuSlots {
     static func tiles(_ situation: Situation) -> [Tile] {
         let slots = Slot.allCases.filter { situation.parked || $0.rawValue < Slot.startTrip.rawValue }
             .filter { $0 != .startTrip || situation.canStartTrip }
-        // «Настройки» уже первой плиткой — второй в третьем ряду не нужно.
-        return slots.filter { !(situation.searchOnScreen && $0 == .settings) }.map { tile($0, situation) }
+        // «Настройки» и «Итоги» уже наверху — вторых в третьем ряду не нужно.
+        return slots.filter { !(situation.searchOnScreen && $0 == .settings) }
+            .filter { !(placesMoved(situation) && $0 == .stats) }
+            .map { tile($0, situation) }
     }
+
+    /// «Мои места» на экране — её строку занимают «Итоги» (только стоя:
+    /// «Итоги» на ходу не показываем).
+    private static func placesMoved(_ s: Situation) -> Bool { s.placesOnScreen && s.parked }
 
     private static func tile(_ slot: Slot, _ s: Situation) -> Tile {
         switch slot {
         case .layers:    return Tile(slot: slot, action: .layers, enabled: true)
         case .startTrip: return Tile(slot: slot, action: .startTrip, enabled: true)
         case .search:    return Tile(slot: slot, action: s.searchOnScreen ? .settings : .search, enabled: true)
-        case .myPlaces:  return Tile(slot: slot, action: .myPlaces, enabled: true)
+        case .myPlaces:  return Tile(slot: slot, action: placesMoved(s) ? .stats : .myPlaces, enabled: true)
         case .along:     return Tile(slot: slot, action: s.hasRoute ? .alongRoute : .nearbyStops, enabled: true)
         case .cameras:   return Tile(slot: slot, action: s.hasRoute ? .routeCameras : .nearbyCameras, enabled: true)
         case .share:

@@ -110,7 +110,11 @@ extension MapScreen {
             // плитки встают там же, где «Отметить» и панель поездки.
             // Не выше зазора до верхней стопки: девять строк на SE над
             // панелью маршрута уходили под статус-бар — дальше прокрутка.
-            TripMenuHost(searchOnScreen: mode.showsActionBar && !map.corridorCardShown && !env.route.isActive,
+            let tripRow = tripDestinationsOnScreen
+            TripMenuHost(searchOnScreen: (mode.showsActionBar && !map.corridorCardShown && !env.route.isActive)
+                            || tripRow,
+                         placesOnScreen: tripRow,
+                         parked: map.tripParked,
                          maxHeight: max(Theme.controlSize * 3, rect.minY - gap - (topEdge + gap)),
                          onPick: performMenu, onClose: { send(.dismissed(.tripMenu)) })
                 .frame(width: rect.width)
@@ -118,6 +122,17 @@ extension MapScreen {
                 .alignmentGuide(.top) { panel in panel.height - (rect.minY - gap) }
                 .transition(.move(edge: .bottom).combined(with: .opacity))
         }
+    }
+
+    /// Строка «Куда едем?» в панели поездки на экране — плитки поиска и «Мои
+    /// места» в «…» уступают место «Настройкам» и «Итогам» (одно действие —
+    /// одно место).
+    /// Читается только при открытом меню.
+    var tripDestinationsOnScreen: Bool {
+        !map.isAddingCamera && TripScreenLayout.showsTripBar(mode: mode, arrivalShown: arrivalShown)
+            && TripScreenLayout.showsTripDestinations(
+                mode: mode, parked: map.tripParked ?? false,
+                promptShown: map.roadPrompt.map { TripLiveBar.morphs($0.kind) } ?? false)
     }
 
     /// «Весь маршрут» — кругом в колонке, пока маршрут есть (каркас 3).

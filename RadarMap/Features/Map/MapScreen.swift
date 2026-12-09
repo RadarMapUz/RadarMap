@@ -36,6 +36,8 @@ struct MapScreen: View {
     /// Меряют сами панели; схема переводит их в доли своей высоты.
     @State var topPanelEdge: CGFloat = 0
     @State var bottomPanelEdge: CGFloat = 0
+    /// Верх нижней стопки как есть (с строкой «Куда едем?»); кромка — applyBottomEdge.
+    @State var bottomStackTop: CGFloat = 0
     /// Верх нижней карточки предупреждения о камере (в навигации), nil — нет.
     @State var alertCardEdge: CGFloat?
     /// Низ верхней карточки предупреждения (выбор маршрута, 28.K), nil — нет.

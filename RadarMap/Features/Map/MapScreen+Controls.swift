@@ -129,8 +129,8 @@ extension MapScreen {
     /// верхнего края нижних (обе кромки уже мерятся для схемы). Пишет число
     /// мест только при его смене — см. `columnSlots`.
     func updateColumnSlots() {
-        let measured = topPanelEdge > 0 && bottomPanelEdge > 0
-        let room = measured ? bottomPanelEdge - topPanelEdge : nil
+        let room = TripScreenLayout.columnRoom(top: topPanelEdge, bottom: bottomPanelEdge,
+                                               tripRow: map.tripRowExtra)
         let slots = TripScreenLayout.columnSlots(room: room)
         if slots != columnSlots { columnSlots = slots }
         // Просвет целиком — для карточки «Карта по пути» (CorridorOfferPlacement).

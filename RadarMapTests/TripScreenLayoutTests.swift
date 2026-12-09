@@ -212,4 +212,54 @@ final class TripScreenLayoutTests: XCTestCase {
         XCTAssertFalse(TripScreenLayout.collapsesArrival(isTripActive: false, speedKmh: 60, metersFromTarget: 900),
                        "без поездки карточку гасит её таймер")
     }
+
+    // MARK: - «Куда едем?» в поездке (09.12)
+
+    /// Сели в машину, поездка началась сама — поиск и «Домой» в одно касание.
+    func testTripWithoutRouteParkedOffersWhereTo() {
+        XCTAssertTrue(TripScreenLayout.showsTripDestinations(mode: .driving, parked: true, promptShown: false))
+    }
+
+    /// На ходу панель не растёт (поиск — в «…»), с маршрутом цель уже есть,
+    /// вне поездки — свой док, вопрос на ходу занимает панель целиком.
+    func testWhereToStaysOutOfTheWayOtherwise() {
+        XCTAssertFalse(TripScreenLayout.showsTripDestinations(mode: .driving, parked: false, promptShown: false))
+        XCTAssertFalse(TripScreenLayout.showsTripDestinations(mode: .navigating, parked: true, promptShown: false))
+        XCTAssertFalse(TripScreenLayout.showsTripDestinations(mode: .idle, parked: true, promptShown: false))
+        XCTAssertFalse(TripScreenLayout.showsTripDestinations(mode: .driving, parked: true, promptShown: true))
+    }
+
+    /// Строка на экране — плитка поиска в «…» становится «Настройками», и
+    /// второй «Настройки» в нижнем ряду нет: одно действие — одно место.
+    func testMenuDoesNotRepeatTheSearchRow() {
+        let tiles = TripMenuSlots.tiles(.init(parked: true, searchOnScreen: true, placesOnScreen: true))
+        XCTAssertFalse(tiles.contains { $0.action == .search })
+        XCTAssertFalse(tiles.contains { $0.action == .myPlaces }, "«Мои места» уже в строке")
+        XCTAssertEqual(tiles.filter { $0.action == .settings }.count, 1)
+        XCTAssertEqual(tiles.filter { $0.action == .stats }.count, 1, "«Итоги» встали на её место, второй нет")
+        XCTAssertEqual(tiles[2].action, .stats, "строки ниже не съезжают")
+        // На ходу строки нет — поиск в «…» на своём месте.
+        XCTAssertTrue(TripMenuSlots.tiles(.init()).contains { $0.action == .search })
+    }
+
+    /// SE, поездка без маршрута, карту повернули рукой: строка «Куда едем?»
+    /// на экране — компас уходит, а не ложится на ★ строки; строки нет — встаёт.
+    func testTripRowTakesTheColumnRoomOnSE() {
+        let compass: [(TripScreenLayout.ColumnExtra, Int)] = [(.compass, 1)]
+        // Верх под HUD и чипом камеры, низ — над панелью поездки (SE, 667 pt).
+        let top: CGFloat = 230, bottom: CGFloat = 470, row: CGFloat = 52
+        let withoutRow = TripScreenLayout.columnRoom(top: top, bottom: bottom, tripRow: 0)
+        let withRow = TripScreenLayout.columnRoom(top: top, bottom: bottom, tripRow: row)
+        XCTAssertEqual(withoutRow, 240)
+        XCTAssertEqual(withRow, 188)
+        XCTAssertEqual(TripScreenLayout.columnExtras(slots: TripScreenLayout.columnSlots(room: withoutRow),
+                                                     fixed: 3, candidates: compass), [.compass])
+        XCTAssertTrue(TripScreenLayout.columnExtras(slots: TripScreenLayout.columnSlots(room: withRow),
+                                                    fixed: 3, candidates: compass).isEmpty)
+    }
+
+    func testColumnRoomUnmeasuredUntilBothEdges() {
+        XCTAssertNil(TripScreenLayout.columnRoom(top: 0, bottom: 470, tripRow: 52))
+        XCTAssertNil(TripScreenLayout.columnRoom(top: 230, bottom: 0, tripRow: 0))
+    }
 }

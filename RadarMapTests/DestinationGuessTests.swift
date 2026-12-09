@@ -136,4 +136,105 @@ final class DestinationGuessTests: XCTestCase {
         let guess = DestinationGuess(kind: .home, coordinate: atHome, placeTitle: nil, usual: nil)
         XCTAssertEqual(guess.subtitle, String(localized: "Ваш обычный маршрут"))
     }
+
+    // MARK: - В поездке и в машине (09.12)
+
+    private let nearHome = CLLocationCoordinate2D(latitude: 41.3036, longitude: 69.2401)   // ~400 м от дома
+    private let shop = CLLocationCoordinate2D(latitude: 41.3200, longitude: 69.2700)       // ~3 км от дома
+
+    private func guess(from origin: CLLocationCoordinate2D?, at hour: Int) -> DestinationGuess? {
+        DestinationGuess.make(learned: [home, work], manual: { _ in nil }, usual: { _ in 39 * 60 },
+                              from: origin, now: monday(hour), calendar: calendar)
+    }
+
+    /// Автостарт поймал движение в 400 м от дома вечером: «Домой · 3 мин» на
+    /// первом светофоре — ошибка. Гадаем от конца прошлой поездки (машина
+    /// стояла у дома), а не от первой точки трека.
+    func testAutostartNearHomeInTheEveningOffersNothing() {
+        let from = DestinationGuess.origin(.init(isTripActive: true, tripStart: nearHome, tripStartedAt: monday(20),
+                                                 previousEnd: atHome, current: nearHome))
+        XCTAssertEqual(from?.latitude, atHome.latitude)
+        XCTAssertNil(guess(from: from, at: 20))
+        // От первой точки трека сказали бы «Домой» — ровно то, что чиним.
+        XCTAssertEqual(guess(from: nearHome, at: 20)?.kind, .home)
+    }
+
+    /// Заехали в магазин, поездки склеились: гадаем от магазина — «Домой».
+    func testMergedTripGuessesFromTheLastStop() {
+        let from = DestinationGuess.origin(.init(isTripActive: true, tripStart: atHome, tripStartedAt: monday(19),
+                                                 lastStop: shop, previousEnd: atHome, current: shop))
+        XCTAssertEqual(from?.latitude, shop.latitude)
+        XCTAssertEqual(guess(from: from, at: 20)?.kind, .home)
+    }
+
+    /// Машина подключилась у дома до старта поездки: её точка точнее первой
+    /// точки трека — вечером «Домой?» на ходу не будет.
+    func testCarConnectedBeforeTheTripUsesItsSeat() {
+        let t0 = monday(20)
+        let from = DestinationGuess.origin(.init(isTripActive: true, tripStart: nearHome,
+                                                 tripStartedAt: t0.addingTimeInterval(60),
+                                                 seatedAt: atHome, connectedAt: t0, current: nearHome))
+        XCTAssertEqual(from?.latitude, atHome.latitude)
+        XCTAssertNil(guess(from: from, at: 20))
+    }
+
+    /// Подключились уже в пути — точка подключения не «где сели».
+    func testCarConnectedMidTripKeepsTheTripStart() throws {
+        let t0 = monday(8)
+        let from = DestinationGuess.origin(.init(isTripActive: true, tripStart: atHome, tripStartedAt: t0,
+                                                 seatedAt: shop, connectedAt: t0.addingTimeInterval(600),
+                                                 current: shop))
+        XCTAssertEqual(from?.latitude, atHome.latitude)
+        let found = try XCTUnwrap(guess(from: from, at: 8))
+        XCTAssertEqual(found.kind, .work)
+        XCTAssertEqual(found.minutes, 39)
+    }
+
+    /// Прошлая поездка кончилась далеко от старта (машину перегнали) — не она.
+    func testFarPreviousEndIsIgnored() {
+        let from = DestinationGuess.origin(.init(isTripActive: true, tripStart: shop, tripStartedAt: monday(20),
+                                                 previousEnd: atHome, current: shop))
+        XCTAssertEqual(from?.latitude, shop.latitude)
+    }
+
+    func testOriginOutsideATrip() {
+        // Телефон в покое — нынешняя точка; машина без поездки — точка подключения.
+        XCTAssertEqual(DestinationGuess.origin(.init(tripStart: atHome, previousEnd: atHome,
+                                                     current: nearHome))?.latitude, nearHome.latitude)
+        XCTAssertEqual(DestinationGuess.origin(.init(seatedAt: atHome, connectedAt: monday(20),
+                                                     current: nearHome))?.latitude, atHome.latitude)
+        // Начала поездки ещё нет — нынешняя точка.
+        XCTAssertEqual(DestinationGuess.origin(.init(isTripActive: true, current: shop))?.latitude, shop.latitude)
+    }
+
+    /// Точка подключения — только с точного фикса после подключения.
+    func testSeatNeedsAPreciseFixAfterConnecting() {
+        let t0 = monday(20)
+        XCTAssertTrue(DestinationGuess.seatFixUsable(isCoarse: false, lastAcceptedAt: t0.addingTimeInterval(3),
+                                                     connectedAt: t0))
+        XCTAssertFalse(DestinationGuess.seatFixUsable(isCoarse: true, lastAcceptedAt: t0.addingTimeInterval(3),
+                                                      connectedAt: t0), "грубая точка")
+        XCTAssertFalse(DestinationGuess.seatFixUsable(isCoarse: false, lastAcceptedAt: t0.addingTimeInterval(-60),
+                                                      connectedAt: t0), "фикс до подключения")
+        XCTAssertFalse(DestinationGuess.seatFixUsable(isCoarse: false, lastAcceptedAt: nil, connectedAt: t0))
+    }
+
+    /// Доехали, поездка ещё идёт — «Домой» у дома не предлагаем.
+    func testReachedPlaceIsNotSuggested() {
+        let guess = DestinationGuess(kind: .home, coordinate: atHome, placeTitle: nil, usual: nil)
+        XCTAssertTrue(guess.isReached(from: CLLocationCoordinate2D(latitude: 41.3005, longitude: 69.2405)))
+        XCTAssertFalse(guess.isReached(from: nearHome))
+        XCTAssertFalse(guess.isReached(from: nil), "без позиции — не «на месте»")
+    }
+
+    func testChipMinutesPreferNowThenOwnThenCrowd() {
+        var guess = DestinationGuess(kind: .work, coordinate: atHome, placeTitle: nil, usual: 39 * 60, crowdUsual: 50 * 60)
+        XCTAssertEqual(guess.minutes, 39)
+        guess = DestinationGuess(kind: .work, coordinate: atHome, placeTitle: nil, usual: nil, crowdUsual: 50 * 60)
+        XCTAssertEqual(guess.minutes, 50)
+        guess = DestinationGuess(kind: .work, coordinate: atHome, placeTitle: nil, usual: nil)
+        XCTAssertNil(guess.minutes)
+        guess = DestinationGuess(kind: .work, coordinate: atHome, placeTitle: nil, usual: 10)
+        XCTAssertEqual(guess.minutes, 1, "меньше минуты — «1 мин», не ноль")
+    }
 }

@@ -65,6 +65,13 @@ final class MapState {
     /// этап 45). Пишет только RoadPromptDriver; читают панель поездки и
     /// карточка вне поездки — не тело MapScreen.
     var roadPrompt: RoadPromptShown?
+    /// Стоим в поездке (гистерезис TripMenuSlots.parked) — строка «Куда едем?»
+    /// в панели поездки и третий ряд «…». Пишет только TripParkedDriver; nil — ещё
+    /// не знаем (вне экрана, после конца поездки).
+    var tripParked: Bool?
+    /// Высота строки «Куда едем?» с зазором, 0 — строки нет: нижняя кромка
+    /// кадра поездки её не учитывает (MapScreen.applyBottomEdge).
+    var tripRowExtra: CGFloat = 0
     /// Часы вопросов со сроком экрана и остаток объезда, снятого с экрана
     /// (RoadPromptDriver). Вне наблюдения: пишутся в обработчиках, вью их не ждут.
     @ObservationIgnored var promptClocks: [String: RoadPromptClock] = [:]

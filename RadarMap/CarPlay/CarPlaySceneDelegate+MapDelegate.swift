@@ -87,6 +87,8 @@ extension CarPlaySceneDelegate {
     func mapTemplate(_ mapTemplate: CPMapTemplate, didDismiss navigationAlert: CPNavigationAlert,
                      dismissalContext: CPNavigationAlert.DismissalContext) {
         if navigationAlert === choiceOfferAlert { choiceOfferAlert = nil }
+        // Ответ или полный срок — показ потрачен; снятый системой вернётся (forgetBanner).
+        if navigationAlert === destinationAlert, dismissalContext != .systemDismissed { destinationAlert = nil }
         if dismissalContext == .systemDismissed {
             forgetBanner(navigationAlert)
         } else if buildBanner.owns(navigationAlert) {

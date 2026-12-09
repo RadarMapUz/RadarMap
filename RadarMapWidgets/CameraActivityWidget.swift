@@ -222,10 +222,10 @@ private struct ActivityStatusIcon: View {
         switch ActivityMode(state, isStale: isStale) {
         case .camera:
             if let glyph = CameraGlyph(symbol: state.nearestSymbol) {
-                // Правила C (93) на тёмной подложке: графит камеры, янтарный ромб
-                // треноги и радара, красный — только у самой камеры.
+                // Камера из базы — цвет типа, тренога и радар — графитовый ромб,
+                // у самой камеры — красный тревоги (CameraEmblem).
                 let alert = AlertLadder.tone(level: state.alertLevel) == .atCamera
-                CameraCoinView(glyph: glyph, fill: SW.fixed(CameraEmblem.fill(glyph, alert: alert, dark: true)),
+                CameraCoinView(glyph: glyph, fill: SW.fixed(CameraEmblem.fill(glyph, alert: alert)),
                                ink: SW.fixed(CameraEmblem.ink(glyph, alert: alert)), rim: WTheme.onFill, side: side)
             } else {
                 disc(state.nearestSymbol, fill: WTheme.cameraFill)

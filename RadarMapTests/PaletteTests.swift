@@ -102,7 +102,7 @@ final class PaletteTests: XCTestCase {
     }
 
     /// Заливки значков (29.C2): камера — одна на все типы камер; пост и ДТП;
-    /// с 90 (вариант C) — янтарь треноги и передвижного радара на карте.
+    /// графит треноги и передвижного радара (09.12).
     private var types: [(String, Color)] {
         [("camera", Theme.Types.camera), ("post", Theme.Types.post), ("accident", Theme.Types.accident),
          ("live", Theme.Types.live)]
@@ -837,15 +837,19 @@ extension PaletteTests {
         }
     }
 
-    /// Тёмный глиф на янтаре читается (≥ 4,5:1); янтарь — не жёлтый главной
-    /// кнопки: жёлтый в интерфейсе один — одно действие на экране.
-    func testLiveMarkIsReadableAndNotTheActionYellow() {
+    /// Отметка водителей — графит (09.12, «серые — треноги»): белый глиф
+    /// читается (≥ 4,5:1), цвет без оттенка и далеко от красного камеры.
+    func testLiveMarkIsGraphiteAndReadable() {
         let ink = Color(uiColor: Theme.rgb(MapIconColors.liveInk))
         inBothThemes { theme in
-            XCTAssertGreaterThanOrEqual(contrast(ink, Theme.Types.live), 4.5, "глиф на янтаре \(theme)")
-            XCTAssertGreaterThanOrEqual(deltaE(Theme.Types.live, Theme.action), 15, "янтарь ≈ кнопка \(theme)")
-            XCTAssertGreaterThanOrEqual(deltaE(Theme.Types.live, Theme.Types.camera), 25, "янтарь ≈ камера \(theme)")
+            XCTAssertGreaterThanOrEqual(contrast(ink, Theme.Types.live), 4.5, "глиф на графите \(theme)")
+            XCTAssertGreaterThanOrEqual(deltaE(Theme.Types.live, Theme.Types.camera), 25, "графит ≈ камера \(theme)")
+            XCTAssertGreaterThanOrEqual(deltaE(Theme.Types.live, Theme.Types.post), 25, "графит ≈ пост \(theme)")
+            XCTAssertGreaterThanOrEqual(deltaE(Theme.Types.live, Theme.Types.other), 25, "графит ≈ «прочее» \(theme)")
         }
+        let rgb = MapIconColors.live
+        let r = (rgb >> 16) & 0xFF, g = (rgb >> 8) & 0xFF, b = rgb & 0xFF
+        XCTAssertLessThanOrEqual(max(r, g, b) - min(r, g, b), 0x20, "графит без оттенка")
         XCTAssertEqual(MapIconColors.live, CameraGlyph.tripod.fillRGB)
         XCTAssertEqual(MapIconColors.live, CameraGlyph.mobileRadar.fillRGB)
     }

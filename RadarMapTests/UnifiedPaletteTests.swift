@@ -84,7 +84,6 @@ final class UnifiedPaletteTests: XCTestCase {
         XCTAssertEqual(MapIconColors.warning, hex(Theme.warning, .light))
         XCTAssertEqual(MapIconColors.success, hex(Theme.successFill, .light))
         XCTAssertEqual(MapIconColors.ink, hex(Theme.textPrimary, .light))
-        XCTAssertEqual(MapIconColors.ghost, hex(Theme.Types.post, .light))
     }
 
     // MARK: - Один источник

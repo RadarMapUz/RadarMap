@@ -58,26 +58,16 @@ nonisolated enum CameraMarkerLook {
     static let alertRGB: UInt32 = CameraEmblem.alertRGB
     /// Тёмный глиф на светлой ночной заливке.
     static let nightInkRGB: UInt32 = WidgetPalette.alertSurface
-    /// Пост ДПС и «прочее» — свои яркие цвета (владелец 09.12: «серые —
-    /// треноги, остальные — яркими»): фиолетовый и бирюзовый, не красный
-    /// камеры, не синий маршрута, не цвета пробок и не зелёный «своей».
-    static let postRGB: UInt32 = 0x7A2FB0
-    static let otherRGB: UInt32 = 0x007C80
-    /// Отметка водителей — графит: днём тёмный, ночью светлый.
-    static let liveDayRGB: UInt32 = CameraEmblem.graphiteDay
+    /// Отметка водителей — графит: днём тёмный (цвет типа), ночью светлый.
+    static let liveDayRGB: UInt32 = CameraGlyph.tripod.fillRGB
     static let liveNightRGB: UInt32 = CameraEmblem.graphiteBare
     /// Пунктир неподтверждённой днём — тёмный: белый на светлой карте не виден.
     static let liveRimDayRGB: UInt32 = 0x1C1C1E
 
-    /// Заливка камеры из базы — цвет типа, одна на обе темы (белый глиф,
-    /// белый кант отделяет её от любого полотна).
-    static func pinFill(_ glyph: CameraGlyph) -> UInt32 {
-        switch glyph {
-        case .post:  return postRGB
-        case .other: return otherRGB
-        default:     return glyph.fillRGB
-        }
-    }
+    /// Заливка камеры из базы — цвет типа (CameraGlyph.fillRGB: камера
+    /// красная, пост фиолетовый, «прочее» бирюзовое), одна на обе темы: белый
+    /// глиф, белый кант отделяет её от любого полотна.
+    static func pinFill(_ glyph: CameraGlyph) -> UInt32 { glyph.fillRGB }
 
     static func liveFill(daylight: Bool) -> UInt32 { daylight ? liveDayRGB : liveNightRGB }
     static func liveInk(daylight: Bool) -> UInt32 { daylight ? whiteRGB : nightInkRGB }

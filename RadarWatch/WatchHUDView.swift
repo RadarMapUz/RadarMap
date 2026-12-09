@@ -60,7 +60,7 @@ struct WatchHUDView: View {
                 // радара, красный — только у самой камеры.
                 let glyph = CameraGlyph(symbol: session.cameraSymbol) ?? .camera
                 let alert = AlertLadder.tone(level: session.alertLevel) == .atCamera
-                CameraCoinView(glyph: glyph, fill: color(CameraEmblem.fill(glyph, alert: alert, dark: true)),
+                CameraCoinView(glyph: glyph, fill: color(CameraEmblem.fill(glyph, alert: alert)),
                                ink: color(CameraEmblem.ink(glyph, alert: alert)), side: 30)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(distanceText(distance))

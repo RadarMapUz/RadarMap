@@ -3,8 +3,7 @@
 //  RadarMapTests
 //
 //  «Стоим» с гистерезисом: светофор в 2 с ничего не меняет, пробка «ползком»
-//  не качает вид, развилка, взятая в кадр стоя, держится до неё самой;
-//  конец пробки на пути вперёд; значки заведений стоя.
+//  не качает детали; конец пробки на пути вперёд; значки заведений стоя.
 //
 
 import CoreLocation
@@ -19,28 +18,28 @@ final class StopViewTests: XCTestCase {
 
     func testStandsOnlyAfterFourSlowSeconds() {
         var t = StopView.Tracker()
-        t.update(speedKmh: 40, maneuverDistance: nil, active: true, at: t0)
-        XCTAssertFalse(t.update(speedKmh: 0, maneuverDistance: nil, active: true, at: t0 + 1).standing)
-        XCTAssertFalse(t.update(speedKmh: 0, maneuverDistance: nil, active: true, at: t0 + 3).standing,
+        t.update(speedKmh: 40, active: true, at: t0)
+        XCTAssertFalse(t.update(speedKmh: 0, active: true, at: t0 + 1))
+        XCTAssertFalse(t.update(speedKmh: 0, active: true, at: t0 + 3),
                        "2 с на перекрёстке — ещё не остановка")
-        XCTAssertTrue(t.update(speedKmh: 0, maneuverDistance: nil, active: true,
-                               at: t0 + 1 + AppConfig.stopViewEnterSeconds).standing)
+        XCTAssertTrue(t.update(speedKmh: 0, active: true,
+                               at: t0 + 1 + AppConfig.stopViewEnterSeconds))
     }
 
     func testLeavesAtExitSpeedNotBefore() {
         var t = standing()
-        XCTAssertTrue(t.update(speedKmh: 8, maneuverDistance: nil, active: true, at: t0 + 20).standing,
+        XCTAssertTrue(t.update(speedKmh: 8, active: true, at: t0 + 20),
                       "ползком — всё ещё стоим")
-        XCTAssertTrue(t.update(speedKmh: 20, maneuverDistance: nil, active: true, at: t0 + 20.5).standing,
+        XCTAssertTrue(t.update(speedKmh: 20, active: true, at: t0 + 20.5),
                       "рывок на пару метров — тоже")
-        XCTAssertFalse(t.update(speedKmh: AppConfig.stopViewExitKmh, maneuverDistance: nil, active: true,
-                                at: t0 + 21).standing)
+        XCTAssertFalse(t.update(speedKmh: AppConfig.stopViewExitKmh, active: true,
+                                at: t0 + 21))
     }
 
     func testOffTripResets() {
         var t = standing()
-        XCTAssertEqual(t.update(speedKmh: 0, maneuverDistance: 100, active: false, at: t0 + 20), .moving)
-        XCTAssertFalse(t.update(speedKmh: 0, maneuverDistance: nil, active: true, at: t0 + 21).standing,
+        XCTAssertFalse(t.update(speedKmh: 0, active: false, at: t0 + 20))
+        XCTAssertFalse(t.update(speedKmh: 0, active: true, at: t0 + 21),
                        "после сброса гистерезис заново")
     }
 
@@ -53,8 +52,8 @@ final class StopViewTests: XCTestCase {
             let phase = second % 18
             noise ^= noise << 13; noise ^= noise >> 7; noise ^= noise << 17
             let speed = phase < 12 ? 0 : 3 + Double(noise % 600) / 100
-            let s = t.update(speedKmh: speed, maneuverDistance: nil, active: true,
-                             at: t0 + TimeInterval(second)).standing
+            let s = t.update(speedKmh: speed, active: true,
+                             at: t0 + TimeInterval(second))
             if s != last { flips += 1; last = s }
         }
         XCTAssertEqual(flips, 1, "встали один раз — и стоим, пока ползём")
@@ -67,8 +66,8 @@ final class StopViewTests: XCTestCase {
         var flips = 0, last = false
         for second in 0..<120 {
             let speed = second % 10 < 6 ? 0.0 : 20
-            let s = t.update(speedKmh: speed, maneuverDistance: nil, active: true,
-                             at: t0 + TimeInterval(second)).standing
+            let s = t.update(speedKmh: speed, active: true,
+                             at: t0 + TimeInterval(second))
             if s != last { flips += 1; last = s }
         }
         XCTAssertEqual(flips, 1, "встали один раз")
@@ -80,8 +79,8 @@ final class StopViewTests: XCTestCase {
         var left: Int?
         for second in 1...10 {
             let kmh = 1.5 * Double(second) * 3.6
-            if !t.update(speedKmh: kmh, maneuverDistance: nil, active: true,
-                         at: t0 + 20 + TimeInterval(second)).standing {
+            if !t.update(speedKmh: kmh, active: true,
+                         at: t0 + 20 + TimeInterval(second)) {
                 left = second
                 break
             }
@@ -95,57 +94,22 @@ final class StopViewTests: XCTestCase {
         var t = standing()
         var left = false
         for second in 1...40 where !left {
-            left = !t.update(speedKmh: 6, maneuverDistance: nil, active: true,
-                             at: t0 + 20 + TimeInterval(second)).standing
+            left = !t.update(speedKmh: 6, active: true,
+                             at: t0 + 20 + TimeInterval(second))
         }
         XCTAssertTrue(left)
     }
 
     func testReentryWaitsAfterStart() {
         var t = standing()
-        XCTAssertFalse(t.update(speedKmh: 30, maneuverDistance: nil, active: true, at: t0 + 20).standing)
+        XCTAssertFalse(t.update(speedKmh: 30, active: true, at: t0 + 20))
         for second in 21...28 {
-            XCTAssertFalse(t.update(speedKmh: 0, maneuverDistance: nil, active: true,
-                                    at: t0 + TimeInterval(second)).standing,
+            XCTAssertFalse(t.update(speedKmh: 0, active: true,
+                                    at: t0 + TimeInterval(second)),
                            "снова встать — не раньше чем через \(AppConfig.stopViewReenterSeconds) с")
         }
-        XCTAssertTrue(t.update(speedKmh: 0, maneuverDistance: nil, active: true,
-                               at: t0 + 20 + AppConfig.stopViewReenterSeconds).standing)
-    }
-
-    // MARK: - Развилка
-
-    func testWindowOnlyWhileStandingOrHeld() {
-        var t = StopView.Tracker()
-        XCTAssertNil(t.update(speedKmh: 40, maneuverDistance: 200, active: true, at: t0).maneuverWindow,
-                     "на ходу окно — обычное, по скорости")
-        let s = standing(turn: 200)
-        XCTAssertEqual(s.1.maneuverWindow, AppConfig.stopViewManeuverMeters)
-    }
-
-    func testHeldManeuverSurvivesTheStart() {
-        var (t, _) = standing(turn: 210)
-        // Тронулись к той же развилке — окно держится, пока расстояние убывает.
-        var at = t0 + 30
-        for d in stride(from: 200.0, through: 60, by: -20) {
-            at += 1
-            let s = t.update(speedKmh: 30, maneuverDistance: d, active: true, at: at)
-            XCTAssertFalse(s.standing)
-            XCTAssertEqual(s.maneuverWindow, AppConfig.stopViewManeuverMeters, "к развилке в \(d) м")
-        }
-        // Проехали: до следующей развилки 900 м — удержание снято.
-        XCTAssertNil(t.update(speedKmh: 30, maneuverDistance: 900, active: true, at: at + 1).maneuverWindow)
-    }
-
-    func testPositionNoiseKeepsTheHold() {
-        var (t, _) = standing(turn: 200)
-        XCTAssertNotNil(t.update(speedKmh: 12, maneuverDistance: 205, active: true, at: t0 + 30).maneuverWindow,
-                        "+5 м шума — та же развилка")
-    }
-
-    func testFarManeuverIsNotHeld() {
-        var (t, _) = standing(turn: 400)
-        XCTAssertNil(t.update(speedKmh: 30, maneuverDistance: 395, active: true, at: t0 + 30).maneuverWindow)
+        XCTAssertTrue(t.update(speedKmh: 0, active: true,
+                               at: t0 + 20 + AppConfig.stopViewReenterSeconds))
     }
 
     // MARK: - Пробка
@@ -211,16 +175,14 @@ final class StopViewTests: XCTestCase {
 
     // MARK: -
 
-    private func standing(turn: Double? = nil) -> (StopView.Tracker, StopView.State) {
+    private func standing() -> StopView.Tracker {
         var t = StopView.Tracker()
-        t.update(speedKmh: 40, maneuverDistance: turn, active: true, at: t0)
-        var s = StopView.State.moving
+        t.update(speedKmh: 40, active: true, at: t0)
+        var s = false
         for second in 1...10 {
-            s = t.update(speedKmh: 0, maneuverDistance: turn, active: true, at: t0 + TimeInterval(second))
+            s = t.update(speedKmh: 0, active: true, at: t0 + TimeInterval(second))
         }
-        XCTAssertTrue(s.standing)
-        return (t, s)
+        XCTAssertTrue(s)
+        return t
     }
-
-    private func standing() -> StopView.Tracker { standing(turn: nil).0 }
 }

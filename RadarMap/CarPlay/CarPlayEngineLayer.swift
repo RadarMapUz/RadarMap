@@ -64,9 +64,8 @@ struct CarPlayEngineLayer: View {
         let maneuverDistance = env.route.nextStep.map { _ in env.route.nextStepDistance }
         // Камера поездки (DriveCamera) — общая с телефоном: масштаб, а не
         // охват, поэтому полоса одного размера на любом экране машины, а
-        // большой экран показывает больше дороги. Стоя — крупно и с лёгким
-        // наклоном (полосы, стрелки полос; 27.L), на скорости — наклон и столько обзора,
-        // сколько нужно секунд пути, у развилки — вид развилки, и она в кадре.
+        // большой экран показывает больше дороги. Наклон один (55°), зум —
+        // ступень скорости, у развилки — только крупнее, стоя кадр заморожен.
         // Всегда «в движении»: машина подключена — значит едем (плитка панели
         // показывала город целиком, а значки камер рисуются с z14.5 — «камер
         // нет», владелец, 12.10). На горячем телефоне — плоско: наклон тянет
@@ -79,8 +78,8 @@ struct CarPlayEngineLayer: View {
         // 12.10). Без курса карта держит прежний поворот, которого мы не
         // знаем, — тогда камера обязана влезть в любую сторону.
         let now = Date()
-        model.cameraParking.update(speedKmh: env.location.speedKmh, course: env.location.displayCourse, at: now)
-        let course = model.cameraParking.course(env.location.displayCourse)
+        let course = model.cameraDirector.observe(speedKmh: env.location.speedKmh,
+                                                  course: env.location.displayCourse, at: now)
         let bearing = model.mapDirection ?? (course >= 0 ? course : nil)
         // Своя камера («без голоса») — не цель: водитель её знает, и ради неё
         // кадр уходил в район (снимок 63, 21.10).
@@ -120,17 +119,11 @@ struct CarPlayEngineLayer: View {
                                       safeBottom: Double(safe.bottom),
                                       side: Double(max(safe.leading, safe.trailing, model.mapButtonInsets.trailing)),
                                       dock: carCorners.dock, street: carCorners.street)
-        // Вид на остановке (29.D): на светофоре в машине развилка в 200 м
-        // была за краем экрана (105 м обзора стоя). Машина подключена —
-        // значит едем: вид работает и без начатой поездки.
-        let stop = StopViewInput.read(&model.stopView, env: env, maneuverDistance: maneuverDistance,
-                                      active: true)
         // Что показывать сейчас (MapDetailPolicy, 29.H): на ходу — дорога,
         // маршрут, камеры и заправки по пути; стоя — окрестность; у цели —
         // номера домов, ореол цели, парковки; плитка и приборка — маршрут и
-        // камеры. «Стоим» — тот же гистерезис, что у кадра остановки
-        // (StopView): окрестность и кадр меняются одним моментом. Приборка —
-        // «на ходу» всегда.
+        // камеры. «Стоим» — гистерезис StopView; машина подключена — значит
+        // едем, и он работает без начатой поездки. Приборка — «на ходу» всегда.
         // «Вождение 3D» и ступень плитки (48): плитка упрощается первой — на
         // тёплом телефоне рисует как горячая, на горячем — плоско и без ленты.
         let drive3D = Drive3D.surface(enabled: env.settings.drive3D, car: surface)
@@ -140,7 +133,8 @@ struct CarPlayEngineLayer: View {
             : .full
         // Р5 (план 29.11): стоя и до 10 км/ч — номера домов и все ориентиры;
         // возвращённое — только на полной ступени плитки.
-        let standing = !surface.alwaysDeclutter && stop.state.standing
+        let standing = !surface.alwaysDeclutter
+            && model.stopView.update(speedKmh: env.location.speedKmh, active: true, at: now)
         let slow = model.detailSlow.update(speedKmh: env.location.speedKmh, standing: standing, at: now)
         let detail = MapDetailInput.read(&model.detailArriving, env: env, surface: MapDetailPolicy.Surface(surface),
                                          tripActive: true, standing: standing,
@@ -150,31 +144,22 @@ struct CarPlayEngineLayer: View {
         let arrivalKeep = detail.keepPoints.map { DriveCamera.Keep.offset(from: me, to: $0, bearing: bearing) }
         let performance = surface == .dashboard
             ? Drive3D.tilePerformance(tile, mode: env.thermal.mode) : env.thermal.mode
-        // Профиль экрана машины: впереди секунды пути, а не 100 м разметки
+        // Масштаб экрана машины: впереди секунды пути, а не 100 м разметки
         // (аудит 18.10, «при езде нормального вида нет»).
-        let inputs = model.cameraParking.inputs(.init(speedKmh: env.location.speedKmh,
-                                                      maneuverDistance: maneuverDistance, keep: keep,
-                                                      alsoKeep: arrivalKeep, jamEnd: stop.jamEnd), at: now)
-        let target = DriveCamera.target(
-            speedKmh: inputs.speedKmh, maneuverDistance: inputs.maneuverDistance,
+        let (target, frame) = model.cameraDirector.step(
+            speedKmh: env.location.speedKmh, maneuverDistance: maneuverDistance,
             pitchAllowed: surface.pitchAllowed(performance: env.thermal.mode),
             maxPitch: surface.maxPitch(drive3D: drive3D != nil),
-            screen: .car, keep: inputs.keep,
-            stop: stop.state, jamEnd: inputs.jamEnd,
-            alsoKeep: inputs.alsoKeep,
+            screen: .car, keep: keep, alsoKeep: arrivalKeep,
             viewHeight: height, latitude: me.latitude, clear: clear,
-            carY: { Self.meY(surface: surface, size: size, safe: safe, cursor: cursor, share: $0) })
-        let frame = model.cameraSmoother.step(toward: target, at: now)
-        let bias = model.isFollowing
-            ? DriveCamera.effectiveBias(model.zoomBias, speedKmh: inputs.speedKmh,
-                                        maneuverDistance: inputs.maneuverDistance)
-            : model.zoomBias
-        model.inApproachWindow = model.isFollowing
-            && DriveCamera.effectiveBias(-1, speedKmh: inputs.speedKmh, maneuverDistance: inputs.maneuverDistance) == 0
+            carY: { Self.meY(surface: surface, size: size, safe: safe, cursor: cursor, share: $0) }, at: now)
+        // «+ / −» водителя держится до конца поездки — окно поворота его не снимает.
+        let bias = model.zoomBias
         let cue = CarPlayCameraCue.current(env.location)
         let ribbon = drive3D.map { Drive3D.ribbon(surface: $0) } ?? false
         #if DEBUG
-        DriveFrameLog.note(surface.healthTag, stop: stop.state, maneuver: maneuverDistance, keep: keep,
+        DriveFrameLog.note(surface.healthTag, standing: model.cameraDirector.parked, maneuver: maneuverDistance,
+                           keep: keep,
                            also: arrivalKeep.count, target: target, frame: frame, bias: bias) {
             frameShot(me: me, size: size, safe: safe, cursor: cursor, frame: frame, clear: clear,
                       courseKnown: course >= 0, alertID: cue.mapAlertID, ribbon: ribbon)

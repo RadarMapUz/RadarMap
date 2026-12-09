@@ -423,6 +423,7 @@ struct MapScreen: View {
         // body зависимым от тика.
         .onChange(of: env.location.isTripActive) { _, active in
             send(.tripStateChanged)
+            if !active { map.resetZoomBias() }
             // Карта сама встаёт «по ходу движения» на старте и возвращается на
             // север после — но только если человек не выбирал ориентацию сам.
             // Раньше выбор терялся дважды за поездку, молча и поверх нажатой

@@ -2,27 +2,18 @@
 //  StopView.swift
 //  RadarMap
 //
-//  «Вид на остановке» (29.D, владелец 25.10: «при остановке показать нужные
-//  детали… умный»). На ходу карта показывает дорогу по скорости
-//  (DriveCamera), а встали — водитель может посмотреть, и карта показывает
-//  то, ради чего стоим:
-//    * развилка маршрута ближе `stopViewManeuverMeters` — целиком в кадре.
-//      Стоя окно подъезда было 150 м, телефон видел 134 м (SE — 92, машина —
-//      105): поворот в 200 м от светофора был за краем экрана;
-//    * иначе — пробка на маршруте до её конца (машина в ней или она вот-вот);
-//    * иначе — перекрёсток, светофор и переход впереди (обзор 180/140 м),
-//      не мельче полос;
-//    * значки заведений первого ряда — решает MapDetailPolicy (29.H), здесь
-//      только круг у машины, где их нет.
+//  «Стоим» для деталей карты (29.D, владелец 25.10: «при остановке
+//  показать нужные детали… умный»): встали — карта показывает окрестность
+//  (MapDetailPolicy, 29.H), здесь — гистерезис «стоим», круг у машины, где
+//  значков нет, и конец пробки на пути. Кадр это не трогает: до 09.12 стоя
+//  он отъезжал к развилке и к концу пробки («само отдаляется на
+//  остановке»), теперь стоя кадр заморожен (DriveCamera.Parking).
 //
 //  Гистерезис: встали — это `stopViewEnterSeconds` подряд не быстрее
 //  `stopViewEnterKmh` (пауза в 2 с ничего не меняет); тронулись — проехали
 //  `stopViewExitMeters` без новой остановки или разогнались до
 //  `stopViewExitKmh` (рывки пробки по 10–20 м — всё ещё «стоим»); снова
-//  встать — не раньше `stopViewReenterSeconds` после старта. Развилка, взятая в кадр
-//  стоя, держится и после старта, пока едем к ней же: кадр продолжает
-//  подъезд в ту же сторону, а не отъезжает назад к «я», чтобы через пару
-//  секунд снова потянуться к повороту.
+//  встать — не раньше `stopViewReenterSeconds` после старта.
 //
 //  Только картинка: ни оповещения, ни гейты, ни маршрут отсюда не читают.
 //  Чистая логика, время — параметром; покрыто StopViewTests.
@@ -33,17 +24,7 @@ import Foundation
 
 nonisolated enum StopView {
 
-    /// Что знает кадр о состоянии «стоим».
-    struct State: Equatable, Sendable {
-        /// Стоим (с гистерезисом).
-        var standing = false
-        /// Окно развилки остановки, м: стоим или едем к развилке, взятой стоя.
-        var maneuverWindow: Double?
-
-        static let moving = State()
-    }
-
-    /// Гистерезис «стоим» и удержание развилки.
+    /// Гистерезис «стоим».
     struct Tracker: Equatable, Sendable {
         private(set) var standing = false
         private var slowSince: Date?
@@ -51,18 +32,14 @@ nonisolated enum StopView {
         private var lastAt: Date?
         /// Сколько проехали с последней настоящей остановки, м.
         private var moved = 0.0
-        /// Расстояние до развилки, взятой в кадр стоя (наименьшее за подъезд).
-        private var held: Double?
 
-        /// - Parameters:
-        ///   - maneuverDistance: метров по маршруту до ближайшей развилки, nil — нет.
-        ///   - active: поездка идёт (вне поездки — обзор города, вид не нужен).
+        /// - Parameter active: поездка идёт (вне поездки — обзор города, деталей стоя нет).
+        /// - Returns: стоим ли (с гистерезисом).
         @discardableResult
-        mutating func update(speedKmh: Double, maneuverDistance: Double?, active: Bool,
-                             at now: Date) -> State {
+        mutating func update(speedKmh: Double, active: Bool, at now: Date) -> Bool {
             guard active else {
                 self = Tracker()
-                return .moving
+                return false
             }
             let speed = speedKmh.isFinite ? max(0, speedKmh) : 0
             let dt = lastAt.map { min(AppConfig.stopViewMaxStepSeconds, max(0, now.timeIntervalSince($0))) } ?? 0
@@ -87,26 +64,14 @@ nonisolated enum StopView {
             } else {
                 slowSince = nil
             }
-
-            // Развилка: стоя ближе окна — взять; дальше держать, пока
-            // расстояние до неё убывает (рост — значит, это уже следующая).
-            let d = maneuverDistance.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
-            if let d, let last = held, d <= last + AppConfig.stopViewManeuverRiseMeters {
-                held = min(last, d)
-            } else {
-                held = nil
-            }
-            if standing, let d, d <= AppConfig.stopViewManeuverMeters {
-                held = min(held ?? d, d)
-            }
-            let window = standing || held != nil ? AppConfig.stopViewManeuverMeters : nil
-            return State(standing: standing, maneuverWindow: window)
+            return standing
         }
     }
 
     // MARK: - Пробка
 
-    /// Где кончается пробка на пути вперёд, м — если машина в ней или она
+    /// Где кончается пробка на пути вперёд, м (предложение выбора маршрута в
+    /// машине — «стоим в пробке на своём пути») — если машина в ней или она
     /// начинается не дальше `stopViewJamStartMeters` и тянется не меньше
     /// `stopViewJamMinMeters`. Путь проходится шагом `RouteTraffic.stepMeters`
     /// (как у линии маршрута), `level(точка, курс)` — уровень ребра пробок

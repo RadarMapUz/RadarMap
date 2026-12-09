@@ -94,19 +94,18 @@ struct EngineBaseLayer: View {
                 ? nil : env.offlineMaps.offlineFiles(at: env.location.coarseCoordinate ?? me)
             GeometryReader { geo in
                 // Что показывать сейчас (MapDetailPolicy, 29.H): вне поездки —
-                // всё, как было; в поездке — как в машине, чуть плотнее.
-                // Вид на остановке (29.D): «стоим» с гистерезисом, конец пробки —
-                // один раз на тик, для кадра и для решения.
-                let stop = StopViewInput.read(&map.stopView, env: env, maneuverDistance: maneuverDistance,
-                                              active: env.location.isTripActive)
-                let detail = detail(standing: stop.state.standing)
+                // всё, как было; в поездке — как в машине, чуть плотнее;
+                // «стоим» — гистерезис StopView (29.D).
+                let standing = map.stopView.update(speedKmh: env.location.speedKmh,
+                                                   active: env.location.isTripActive, at: Date())
+                let detail = detail(standing: standing)
                 let camera = camera(me: me, size: geo.size, insets: insets,
-                                    maneuverDistance: maneuverDistance, stop: stop, keepPoints: detail.keepPoints)
+                                    maneuverDistance: maneuverDistance, keepPoints: detail.keepPoints)
                 let inRange = distance.map { $0 <= camera.visibleAhead * AppConfig.engineCameraInRangeShare } ?? false
                 ZStack {
                     EngineMapView(
                         coordinate: me,
-                        courseDegrees: map.cameraParking.course(env.location.displayCourse),
+                        courseDegrees: map.cameraDirector.parking.course(env.location.displayCourse),
                         spanMeters: camera.spanMeters,
                         anchorY: insets.meY,
                         pitchDegrees: camera.pitchDegrees,
@@ -260,7 +259,7 @@ struct EngineBaseLayer: View {
     }
 
     /// Решение «что показывать» для телефона (MapDetailPolicy, 29.H). «Стоим»
-    /// — из кадра остановки (StopView); накрыта карта — тем же правилом, что
+    /// — гистерезис StopView; накрыта карта — тем же правилом, что
     /// `covered` у движка.
     private func detail(standing: Bool) -> MapDetailInput.Output {
         let trip = env.location.isTripActive
@@ -269,21 +268,20 @@ struct EngineBaseLayer: View {
                                    standing: standing, night: !env.interfaceIsDaylight, covered: covered)
     }
 
-    /// Камера карты. В поездке — DriveCamera (общая с машиной): масштаб, при
-    /// котором видны полосы и нужные секунды пути впереди, наклон по
-    /// скорости, у развилки — вид развилки, и она в кадре; плавно во времени.
+    /// Камера карты. В поездке — DriveCamera (общая с машиной): ступень
+    /// масштаба по скорости (в городе видны полосы), один наклон, у развилки —
+    /// только крупнее, стоя кадр заморожен; плавно во времени.
     /// Вне поездки — обзор города, как раньше. «+ / −» сдвигают масштаб на
     /// ступень за нажатие. 3D — кнопкой «3D» (по умолчанию включено); на
     /// горячем телефоне — плоско: наклон тянет к горизонту втрое больше тайлов.
     private func camera(me: CLLocationCoordinate2D, size: CGSize, insets: MapViewport.Insets,
-                        maneuverDistance: Double?, stop: StopViewInput.Input,
+                        maneuverDistance: Double?,
                         keepPoints: [CLLocationCoordinate2D] = []) -> (spanMeters: Double, pitchDegrees: Double,
                                                                          visibleAhead: Double) {
         let pitchAllowed = map.prefers3D && env.thermal.mode == .full
         let viewHeight = max(1, Double(size.height))
         guard env.location.isTripActive else {
-            map.cameraSmoother.reset()
-            map.cameraParking = DriveCamera.Parking()
+            map.cameraDirector.reset()
             #if DEBUG
             // Показ пробок 33H: ровно заданный масштаб, сверху.
             if let zoom = TrafficDemo.zoom {
@@ -303,8 +301,8 @@ struct EngineBaseLayer: View {
         // радар?» (владелец, 12.10); стоя курса нет, и камера бывает сбоку.
         // Поворот — тот, что у карты: север, курс или последний (движок).
         let now = Date()
-        map.cameraParking.update(speedKmh: env.location.speedKmh, course: env.location.displayCourse, at: now)
-        let course = map.cameraParking.course(env.location.displayCourse)
+        let course = map.cameraDirector.observe(speedKmh: env.location.speedKmh,
+                                                course: env.location.displayCourse, at: now)
         let bearing: Double = map.orientation == .following ? 0
             : (course >= 0 ? course : map.displayedDirection)
         // Своя камера («без голоса») — не цель (снимок 63, 21.10).
@@ -316,17 +314,12 @@ struct EngineBaseLayer: View {
                                       width: Double(size.width), side: AppConfig.engineKeepSidePoints)
         // У цели кадр держит и её, и ближайшие парковки (29.H) — вместе с камерой.
         let arrivalKeep = keepPoints.map { DriveCamera.Keep.offset(from: me, to: $0, bearing: bearing) }
-        let inputs = map.cameraParking.inputs(.init(speedKmh: env.location.speedKmh,
-                                                    maneuverDistance: maneuverDistance, keep: keep,
-                                                    alsoKeep: arrivalKeep, jamEnd: stop.jamEnd), at: now)
-        let target = DriveCamera.target(speedKmh: inputs.speedKmh, maneuverDistance: inputs.maneuverDistance,
-                                        pitchAllowed: pitchAllowed, keep: inputs.keep,
-                                        stop: stop.state, jamEnd: inputs.jamEnd, alsoKeep: inputs.alsoKeep,
-                                        viewHeight: viewHeight, latitude: me.latitude,
-                                        clear: clear, carY: { _ in insets.meY })
-        let frame = map.cameraSmoother.step(toward: target, at: now)
+        let (target, frame) = map.cameraDirector.step(
+            speedKmh: env.location.speedKmh, maneuverDistance: maneuverDistance, pitchAllowed: pitchAllowed,
+            keep: keep, alsoKeep: arrivalKeep, viewHeight: viewHeight, latitude: me.latitude,
+            clear: clear, carY: { _ in insets.meY }, at: now)
         #if DEBUG
-        DriveFrameLog.note("телефон", stop: stop.state, maneuver: maneuverDistance, keep: keep,
+        DriveFrameLog.note("телефон", standing: map.cameraDirector.parked, maneuver: maneuverDistance, keep: keep,
                            also: arrivalKeep.count, target: target, frame: frame, bias: map.zoomBias)
         #endif
         let zoom = frame.zoom + map.zoomBias

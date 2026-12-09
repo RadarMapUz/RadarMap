@@ -15,9 +15,9 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import check  # noqa: E402
 
-GOOD = ("КАДР поверхность=плитка сцена=city50 размер=480x400 тема=день скорость=50 курс=1 стоим=0 "
+GOOD = ("КАДР поверхность=плитка сцена=city50 размер=480x400 тема=день скорость=65 курс=1 стоим=0 "
         "развилка=118 камера=140/-4 камера_любая=0 ещё=0 z_цель=17.20 z=17.10 сдвиг=0.0 "
-        "meY=0.880 наклон=45.0 впереди=412 тревога=- маршрут=1 линия=1 лента=0 низ=рядом "
+        "meY=0.880 наклон=55.0 впереди=412 тревога=- маршрут=1 линия=1 лента=0 низ=рядом "
         "я=225,334,30,36 плашка.прибор=300,341,170,49 плашка.улица=10,341,190,37")
 
 LOG_PREFIX = "2026-11-29 20:14:03.120 Df RadarMap[4242:1a2b] [uz.radarmap.ios:location] "
@@ -96,7 +96,7 @@ class CheckTest(unittest.TestCase):
     def test_empty_panel_is_ignored(self):
         self.assertEqual(run(line(**{"плашка.улица": "240,341,0,0"}))[0], 0)
 
-    def test_tile_at_50_needs_400_ahead_and_45_pitch(self):
+    def test_fast_tile_needs_400_ahead_and_55_pitch(self):
         free = dict(развилка="-")
         code, text = run(line(впереди="330", **free))
         self.assertEqual(code, 1, text)

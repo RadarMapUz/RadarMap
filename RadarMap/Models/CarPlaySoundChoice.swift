@@ -122,8 +122,7 @@ enum CarPlaySoundChoice: CaseIterable, Hashable {
 
     /// Глиф кнопки бара: по нему видно состояние не читая — промах слепого
     /// тапа не должен глушить камеры незаметно.
-    /// Те же значки, что у шкалы голоса и тумблера сигнала на телефоне
-    /// (VoiceMode.symbol, Icon.alertSignal): один выбор — один значок везде.
+    /// Те же значки, что у шкалы голоса на телефоне (VoiceMode.symbol).
     var symbol: String {
         switch self {
         case .all, .smart, .silent: return voiceMode.symbol

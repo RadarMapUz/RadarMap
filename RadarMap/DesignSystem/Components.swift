@@ -67,20 +67,20 @@ struct IconBadge: View {
     enum Style { case tile, glyph }
 
     var body: some View {
-        if style == .glyph {
-            Image(systemName: symbol)
-                .font(.system(size: size * 0.44, weight: .semibold))
-                .foregroundStyle(tint)
-                .frame(width: size, height: size)
-                .background(Theme.quietFill, in: Circle())
-                .accessibilityHidden(true)
-        } else {
-            badge
-        }
-    }
-
-    @ViewBuilder private var badge: some View {
-        switch IconTone.look(symbol: symbol, tint: tint, tone: tone) {
+        switch IconTone.look(symbol: symbol, tint: tint, tone: tone, glyphStyle: style == .glyph) {
+        case .glyph(let camera):
+            Group {
+                if let camera {
+                    CameraGlyphView(glyph: camera, ink: tint, side: size * 0.56)
+                } else {
+                    Image(systemName: symbol)
+                        .font(.system(size: size * 0.44, weight: .semibold))
+                        .foregroundStyle(tint)
+                }
+            }
+            .frame(width: size, height: size)
+            .background(Theme.quietFill, in: Circle())
+            .accessibilityHidden(true)
         case .tile(let tone):
             IconTile(symbol: symbol, tone: tone, size: size)
         case .camera(let glyph):

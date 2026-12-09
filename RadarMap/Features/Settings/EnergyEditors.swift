@@ -20,6 +20,7 @@ import SwiftUI
 /// синей кромкой и галочкой; голосом — «выбрано».
 struct EnergyChoiceCard: View {
     let symbol: String
+    var tone: IconTone? = nil
     let title: String
     var subtitle: String? = nil
     let selected: Bool
@@ -29,7 +30,7 @@ struct EnergyChoiceCard: View {
         let shape = RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous)
         Button(action: action) {
             HStack(spacing: RowMetrics.gap) {
-                IconBadge(symbol: symbol, size: RowMetrics.badge)
+                IconBadge(symbol: symbol, size: RowMetrics.badge, tone: tone)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
                         .font(.rounded(15, .semibold))

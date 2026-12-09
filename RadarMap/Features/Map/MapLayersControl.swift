@@ -99,8 +99,8 @@ struct MapLayersSheet: View {
     private func toggleRow(_ title: String, _ icon: String, caption: String? = nil,
                            isOn: Binding<Bool>) -> some View {
         Toggle(isOn: isOn) {
-            RowContent(symbol: icon, tint: isOn.wrappedValue ? Theme.accent : Theme.textSecondary,
-                       title: title, titleWeight: .regular, caption: caption)
+            // Состояние — у переключателя, тон плитки — карта, не выбор.
+            RowContent(symbol: icon, tone: .map, title: title, titleWeight: .regular, caption: caption)
         }
         .padding(.horizontal, RowMetrics.horizontal)
         .padding(.vertical, RowMetrics.vertical)

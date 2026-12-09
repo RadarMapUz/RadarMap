@@ -1012,13 +1012,13 @@ extension PaletteTests {
     /// Тон из цвета смысла: те же смыслы, что `Theme.Icon` (время синее,
     /// деньги янтарные, оценка зелёная, камера красная); графит — символом.
     func testToneFollowsTheMeaningColour() {
-        XCTAssertEqual(IconTone.of(tint: Theme.Icon.time), .route)
-        XCTAssertEqual(IconTone.of(tint: Theme.Icon.money), .money)
-        XCTAssertEqual(IconTone.of(tint: Theme.Icon.rating), .trip)
-        XCTAssertEqual(IconTone.of(tint: Theme.Icon.camera), .camera)
-        XCTAssertEqual(IconTone.of(tint: Theme.Icon.home), .route)
-        XCTAssertEqual(IconTone.of(tint: Theme.Icon.work), .money)
-        XCTAssertNil(IconTone.of(tint: Theme.textSecondary))
+        XCTAssertEqual(IconTone.of(tint: Theme.Icon.time, symbol: "clock.fill"), .route)
+        XCTAssertEqual(IconTone.of(tint: Theme.Icon.money, symbol: Icon.fines), .money)
+        XCTAssertEqual(IconTone.of(tint: Theme.Icon.rating, symbol: "checkmark.seal.fill"), .trip)
+        XCTAssertEqual(IconTone.of(tint: Theme.Icon.camera, symbol: Icon.cameras), .camera)
+        XCTAssertEqual(IconTone.of(tint: Theme.Icon.home, symbol: "house.fill"), .route)
+        XCTAssertEqual(IconTone.of(tint: Theme.Icon.work, symbol: "briefcase.fill"), .money)
+        XCTAssertNil(IconTone.of(tint: Theme.textSecondary, symbol: "gearshape.fill"))
         XCTAssertEqual(IconTone.look(symbol: "house.fill", tint: Theme.textTertiary, tone: nil), .quiet)
         XCTAssertEqual(IconTone.look(symbol: "camera.fill", tint: Theme.textSecondary, tone: nil), .camera(.camera))
         XCTAssertEqual(IconTone.look(symbol: "mappin", tint: Theme.textSecondary, tone: nil), .tile(.route),
@@ -1039,6 +1039,36 @@ extension PaletteTests {
         for (symbol, tone) in cases {
             XCTAssertEqual(IconTone.of(symbol: symbol), tone, symbol)
         }
+    }
+
+    /// Красный состояния — срочность, не группа: «могут прийти штрафы» и
+    /// просроченное обслуживание остаются своим тоном; камерный символ — красный.
+    func testDangerTintIsUrgencyNotGroup() {
+        XCTAssertEqual(IconTone.look(symbol: Icon.fines, tint: Theme.danger, tone: nil), .tile(.money))
+        XCTAssertEqual(IconTone.look(symbol: Icon.maintenance, tint: Theme.danger, tone: nil), .tile(.money))
+        XCTAssertEqual(IconTone.look(symbol: Icon.ownCamera, tint: Theme.danger, tone: nil), .tile(.camera))
+        XCTAssertEqual(IconTone.look(symbol: "trash", tint: Theme.danger, tone: nil), .tile(.camera))
+    }
+
+    /// Прежний облик вопроса на карте: глиф типа камеры — нашим рисунком
+    /// («Новые камеры на ваших дорогах»), прочее — SF Symbol.
+    func testGlyphStyleKeepsTheCameraArt() {
+        XCTAssertEqual(IconTone.look(symbol: "camera.fill", tint: Theme.accent, tone: nil, glyphStyle: true),
+                       .glyph(.camera))
+        XCTAssertEqual(IconTone.look(symbol: "bell.fill", tint: Theme.accent, tone: nil, glyphStyle: true), .glyph(nil))
+    }
+
+    /// Один вид — один тон везде: чип «Рядом» и строка списка (`Venue.Kind.tone`),
+    /// плитка меню «… рядом», карточка машины (`VehicleEnergy.tone`).
+    func testOneKindOneToneEverywhere() {
+        let pairs: [(VehicleEnergy, Venue.Kind)] = [(.fuel, .fuel), (.cng, .cng), (.lpg, .lpg), (.electric, .charging)]
+        for (energy, kind) in pairs {
+            XCTAssertEqual(energy.tone, kind.tone, "машина \(energy) ≠ вид \(kind)")
+            XCTAssertEqual(TripMenuPanel.tone(.nearbyStops, stopKind: kind), kind.tone, "меню \(kind)")
+        }
+        XCTAssertEqual(AlongRouteText.tone(.electric), Venue.Kind.charging.tone)
+        XCTAssertEqual(AlongRouteText.tone(.cng), Venue.Kind.fuel.tone, "«По пути» с колонкой — тон бензина")
+        XCTAssertEqual(Set(pairs.map(\.1.tone)).count, 4)
     }
 
     /// Топливо различается между собой: четыре вида — четыре тона.

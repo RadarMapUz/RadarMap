@@ -184,7 +184,7 @@ private struct HandoffCamera: View {
                   let distance = env.location.displayDistanceToNearest,
                   distance <= AppConfig.carPlayNearestCameraMeters {
             RowContent(symbol: camera.kind.symbolName,
-                       tint: env.location.isApproachingCamera ? Theme.danger : Theme.Types.camera, tone: .camera,
+                       tone: .camera,
                        title: String(format: String(localized: "%1$@ через %2$@"),
                                      camera.kind.shortName, Formatting.distance(distance)),
                        caption: String(localized: "Голос предупредит заранее"))

@@ -70,11 +70,15 @@ enum IconTone: String, CaseIterable, Sendable {
     /// Тон по цвету смысла, который строка уже передаёт (`Theme.Icon`,
     /// состояния): время синее, деньги янтарные, норма зелёная, камера
     /// красная. nil — цвет ничего не значит (графит текста), решает символ.
-    static func of(tint: Color) -> IconTone? {
+    ///
+    /// Красный состояния (просрочено, «могут прийти штрафы») — срочность, а
+    /// не группа: тон остаётся тоном символа, срочность говорит текст. В
+    /// красную плитку красный цвет переводит только камерный символ.
+    static func of(tint: Color, symbol: String) -> IconTone? {
         if tint == Theme.accent { return .route }
         if tint == Theme.warning || tint == Theme.warningMark { return .money }
         if tint == Theme.success { return .trip }
-        if tint == Theme.danger || tint == Theme.dangerFill { return .camera }
+        if tint == Theme.danger || tint == Theme.dangerFill { return of(symbol: symbol) }
         return nil
     }
 
@@ -129,6 +133,9 @@ enum IconTone: String, CaseIterable, Sendable {
         case tile(IconTone)
         /// Неприменимое и не заданное: глиф третьей ступени на тихом круге.
         case quiet
+        /// Прежний облик (`IconBadge.Style.glyph`): цветной глиф на тихом
+        /// круге; глиф типа камеры — нашим рисунком камеры, а не SF Symbol.
+        case glyph(CameraGlyph?)
     }
 
     /// Глифы типов камер, которые рисуются диском (не «mappin»: им в
@@ -140,11 +147,12 @@ enum IconTone: String, CaseIterable, Sendable {
 
     /// Явный `.camera` — строка о камере: любой глиф типа (и «speedometer»
     /// радара, и «mappin» прочего) рисуется диском своего типа.
-    static func look(symbol: String, tint: Color, tone: IconTone?) -> Look {
+    static func look(symbol: String, tint: Color, tone: IconTone?, glyphStyle: Bool = false) -> Look {
+        if glyphStyle { return .glyph(CameraGlyph(symbol: symbol)) }
         if let tone { return tone == .camera ? cameraLook(symbol, anyType: true) ?? .tile(.camera) : .tile(tone) }
         if tint == Theme.textTertiary { return .quiet }
         if let camera = cameraLook(symbol, anyType: false) { return camera }
-        return .tile(of(tint: tint) ?? of(symbol: symbol))
+        return .tile(of(tint: tint, symbol: symbol) ?? of(symbol: symbol))
     }
 
     private static func cameraLook(_ symbol: String, anyType: Bool) -> Look? {
@@ -170,6 +178,12 @@ extension Venue.Kind {
     }
 }
 
+extension VehicleEnergy {
+    /// Тон машины — тон её первого вида топлива: чип «Рядом», плитка меню,
+    /// строка списка и карточка машины одного вида красятся одинаково.
+    var tone: IconTone { (stops.first ?? .fuel).tone }
+}
+
 extension PlaceSlot {
     /// Дом — синий маршрута, Работа — янтарь (те же смыслы, что `Theme.Icon.home/work`).
     var tone: IconTone { self == .home ? .route : .money }
@@ -183,13 +197,18 @@ struct IconTile: View {
     let symbol: String
     let tone: IconTone
     var size: CGFloat = RowMetrics.badge
+    /// Белая кайма — плитка на синей заливке выбранного чипа (иначе синяя
+    /// плитка маршрута сливается с `accentFill`).
+    var rim = false
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Theme.cornerTile(size), style: .continuous)
         Image(systemName: symbol)
             .font(.system(size: size * 0.5, weight: .semibold))
             .foregroundStyle(Theme.onAccentFill)
             .frame(width: size, height: size)
-            .background(tone.fill, in: RoundedRectangle(cornerRadius: Theme.cornerTile(size), style: .continuous))
+            .background(tone.fill, in: shape)
+            .overlay { if rim { shape.strokeBorder(Theme.onAccentFill, lineWidth: 1.5) } }
             .accessibilityHidden(true)
     }
 }

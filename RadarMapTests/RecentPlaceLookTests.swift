@@ -30,12 +30,15 @@ final class RecentPlaceLookTests: XCTestCase {
         XCTAssertEqual(look("Аптека 999"), .venue(.pharmacy))
         XCTAssertEqual(look("Автосервис на Кольцевой"), .venue(.carRepair))
         XCTAssertEqual(look("Zaryadka Tok"), .venue(.charging))
+        XCTAssertEqual(look("Заправка метан"), .venue(.cng), "метан раньше бензина")
+        XCTAssertEqual(look("Пропан заправка"), .venue(.lpg))
     }
 
     func testAddressesStayAddresses() {
         XCTAssertEqual(look("улица Муминов, 7"), .address)
         XCTAssertEqual(look("Юнусабадский район, 4-й квартал"), .address, "местность не угадывается")
         XCTAssertEqual(look("ст. м. Чиланзар"), .address, "метро не угадывается по «м»")
+        XCTAssertEqual(look("ул. Вокзальная, 5"), .address, "вокзал — только целым словом")
     }
 
     func testPlaceholderIsAPoint() {

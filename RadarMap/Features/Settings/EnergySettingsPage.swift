@@ -108,7 +108,7 @@ struct EnergySettingsPage: View {
         Form {
             Section {
                 Button { choosesType = true } label: {
-                    RowContent(symbol: EnergyText.symbol(energy), title: String(localized: "Тип машины"),
+                    RowContent(symbol: EnergyText.symbol(energy), tone: energy.tone, title: String(localized: "Тип машины"),
                                titleWeight: .regular,
                                value: settings.needsHybridQuestion ? String(localized: "уточните") : energy.title,
                                valueKind: .choice,

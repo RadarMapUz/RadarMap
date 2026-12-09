@@ -29,18 +29,21 @@ nonisolated enum RecentPlaceLook: Equatable, Sendable {
         return .address
     }
 
-    /// Вид по слову названия: целое слово или начало длинного слова вида
-    /// («автосервис» в «Автосервисе»). Местность и метро не угадываются:
-    /// «район» и «м» стоят в обычных адресах.
+    /// Вид по слову названия: целое слово, а начало слова — только у видов,
+    /// что ищутся по началу (`matchesPrefix`: «Вокзальная» — улица, не
+    /// вокзал). Метан и пропан раньше бензина: «Заправка метан» — метан.
+    /// Местность и метро не угадываются: «район» и «м» стоят в обычных адресах.
     static func venueKind(in title: String) -> Venue.Kind? {
         let tokens = title.lowercased()
             .components(separatedBy: CharacterSet.letters.inverted)
             .filter { $0.count >= 2 }
         guard !tokens.isEmpty else { return nil }
-        for kind in Venue.Kind.allCases where kind != .place && kind != .metro {
+        let kinds = [Venue.Kind.cng, .lpg] + Venue.Kind.allCases.filter { ![.cng, .lpg, .place, .metro].contains($0) }
+        for kind in kinds {
             for word in kind.searchWords where word.count >= 3 {
                 let plain = word.lowercased()
-                if tokens.contains(where: { $0 == plain || (plain.count >= 4 && $0.hasPrefix(plain)) }) {
+                let byPrefix = kind.matchesPrefix && plain.count >= 4
+                if tokens.contains(where: { $0 == plain || (byPrefix && $0.hasPrefix(plain)) }) {
                     return kind
                 }
             }

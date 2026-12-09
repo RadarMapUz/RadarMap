@@ -218,7 +218,7 @@ struct AlongRouteSheet: View {
         let station = venue.kind == .cng && env.cng.isActive ? env.cng.station(for: venue.point) : nil
         return VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: RowMetrics.gap) {
-                RowContent(symbol: venue.kind.symbol, title: venue.title,
+                RowContent(symbol: venue.kind.symbol, tone: venue.kind.tone, title: venue.title,
                            caption: AlongRouteText.detail(item, ahead: ahead))
                     .accessibilityHidden(true)
                 PillButton(title: String(localized: "Заехать")) {
@@ -253,6 +253,11 @@ enum AlongRouteText {
     /// топливе, вилка зарядки — электромобилю.
     static func symbol(_ energy: VehicleEnergy) -> String {
         energy == .electric ? "bolt.car.fill" : "fuelpump.fill"
+    }
+
+    /// Тон «По пути» — тон того вида, чей значок стоит (`symbol`).
+    static func tone(_ energy: VehicleEnergy) -> IconTone {
+        (energy == .electric ? Venue.Kind.charging : .fuel).tone
     }
 
     /// Вид заведения на экране: «Кафе», а не «Еда» плитки поиска.

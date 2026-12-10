@@ -2391,7 +2391,7 @@ nonisolated enum AppConfig {
     /// под машиной (кривая между нами — значит прямая уже врёт).
     nonisolated static let cameraOnRoadMaxAxisDegrees = 6.0
 
-    // MARK: - Зона камеры на асфальте (CameraZone, 28.B)
+    // MARK: - Зона замера камеры (CameraZone, 28.B; с 10.12 — на линии маршрута)
 
     /// Длина зоны перед камерой — РАВНА `passZoneMeters` (тест сторожит):
     /// лента показывает ровно тот участок, где приложение само берёт
@@ -2414,27 +2414,25 @@ nonisolated enum AppConfig {
     /// (`routePassedToleranceMeters`, 60): зона позади нас уже не нужна, а
     /// следующая камера ждала бы лишние 40 м.
     nonisolated static let cameraZonePassedMeters: CLLocationDistance = 20
-    /// Курс подъезда по маршруту — по последним метрам линии перед камерой:
-    /// поворот прямо у камеры не подменяет курс подъезда курсом выезда.
-    nonisolated static let cameraZoneHeadingMeters: CLLocationDistance = 20
-    /// Доля проезжей части под лентой: ширина в OSM — оценка (полосы по
-    /// тегу или по классу), а лента стоит на линии маршрута, не на оси
-    /// проезжей части. При 0,85 на Амира Темура (5 полос) она заходила на
-    /// газон разделителя (снимок 23.10); 0,75 лежит на асфальте.
-    nonisolated static let cameraZoneWidthShare = 0.75
-    /// Сдвиг ленты меньше этого источник не переписывает: без маршрута
+    /// Жила зоны на линии маршрута — доля ширины тела линии: у цели синие
+    /// края тела остаются видны (≈ 0,2 тела с каждой стороны) — линия
+    /// читается продолжением маршрута, а не пробкой во всю ширину; у
+    /// остальных камер маршрута — тоньше.
+    nonisolated static let cameraZoneRouteWidthShare: (target: Double, other: Double) = (0.6, 0.4)
+    /// Непрозрачность жилы: цель — сплошная, остальные — тише, но видны.
+    nonisolated static let cameraZoneRouteOpacity: (target: Double, other: Double) = (1, 0.6)
+    /// Сдвиг осевой (без маршрута) меньше этого источник не переписывает: без маршрута
     /// значок камеры на оси нашей дороги шевелится на доли метра с каждым
     /// фиксом, а запись источника будит перетайливание (аудит 11.10).
     nonisolated static let cameraZoneRewriteMeters: CLLocationDistance = 3
-    /// С этого масштаба лента видна: на обзоре участок в 80 м — точка под
-    /// значком, а в ведении по городу масштаб 17–18.
+    /// С этого масштаба зона видна: на обзоре участок в 80 м — точка под
+    /// значком, а в ведении по городу масштаб 16–18.
     nonisolated static let cameraZoneMinZoom = 15.0
-    /// Толщина каждой из двух кромок зоны, точки, по масштабу (z15, z17, z20);
-    /// в машине умножается на толщину линии маршрута (CarMapStyle.Scale.route).
-    /// Тонко: кромка отмечает край участка и не спорит с пробкой на линии.
-    nonisolated static let cameraZoneEdgePoints: (z15: Double, z17: Double, z20: Double) = (1.5, 2.5, 4)
-    /// Зазор между краем свечения линии маршрута и кромкой, точки.
-    nonisolated static let cameraZoneEdgeGapPoints: Double = 2
+    /// Толщина пунктирной осевой без маршрута, точки, по масштабу (z15, z17,
+    /// z20); в машине умножается на толщину линии маршрута (CarMapStyle.Scale.route).
+    nonisolated static let cameraZoneAxisPoints: (z15: Double, z17: Double, z20: Double) = (2, 3, 4.5)
+    /// Штрих и промежуток осевой — в толщинах линии (line-dasharray).
+    nonisolated static let cameraZoneAxisDash: (dash: Double, gap: Double) = (2.5, 1.5)
 
     // MARK: - Участок треноги на асфальте (TripodZone, 83)
 

@@ -2,9 +2,10 @@
 //  MapZoneOrderTests.swift
 //  RadarMapTests
 //
-//  Зоны камеры и треноги — сразу над полотном дороги, под всей краской на
-//  асфальте и под лентой и линией маршрута (план 29.11, 4.4): «зебра» белая,
-//  цвет маршрута в зоне тот же, что вне её.
+//  Зона треноги — сразу над полотном дороги, под всей краской на асфальте и
+//  под лентой и линией маршрута (план 29.11, 4.4): «зебра» белая, цвет
+//  маршрута в зоне тот же, что вне её. Осевая зоны камеры без маршрута
+//  (10.12) — над краской и пробками улиц, под стопкой линии.
 //
 
 import XCTest
@@ -60,21 +61,32 @@ final class MapZoneOrderTests: XCTestCase {
                        "radar-zebra")
     }
 
-    /// Кромки зоны камеры (09.12) — над лентой и свечением, под каймой маршрута.
-    func testCameraEdgesSitOverTheRibbonAndTheGlow() {
-        let ids = ["radar-roads", "drive-ribbon-body", "radar-zebra", "traffic", "route-traveled",
-                   "route-glow", "route-near-glow", "route-case", "route"]
-        XCTAssertEqual(MapZoneOrder.cameraEdgeAnchor(in: ids, ribbon: ["drive-ribbon-body"]), "route-case")
-        XCTAssertEqual(MapZoneOrder.cameraEdgeAnchor(in: ["radar-roads", "drive-ribbon-body", "radar-zebra"],
-                                                     ribbon: ["drive-ribbon-body"]), "radar-zebra")
-        XCTAssertEqual(MapZoneOrder.cameraEdgeAnchor(in: ["water", "road", "traffic"]), "traffic")
+    /// Осевая зоны камеры без маршрута (10.12) — над полотном, разметкой и
+    /// пробками улиц, под всей стопкой линии маршрута.
+    func testCameraAxisSitsOverPaintAndStreetTrafficUnderTheRoute() {
+        let ids = ["radar-roads", "radar-zebra", "traffic-case", "traffic", "traffic-arrows", "route-traveled",
+                   "route-glow", "route-case", "route"]
+        XCTAssertEqual(MapZoneOrder.cameraAxisAnchor(in: ids), "route-traveled")
+        XCTAssertEqual(MapZoneOrder.cameraAxisAnchor(in: ["water", "road", "radar-zebra"]), "radar-zebra")
+        XCTAssertEqual(MapZoneOrder.cameraAxisAnchor(in: ["water", "road", "traffic"]), "traffic")
     }
 
-    func testCameraEdgesInTheBundledStyleAreUnderTheCasing() throws {
-        for name in ["map_style_light", "map_style_dark"] {
-            let ids = try bundledLayerIDs(name)
-            guard ids.contains("route-case") else { continue }
-            XCTAssertEqual(MapZoneOrder.cameraEdgeAnchor(in: ids), "route-case", name)
+    /// В собранных стилях (новый и шаблонный) осевая встаёт под пройденное:
+    /// над разметкой и пробками улиц, под линией маршрута и зонами на ней.
+    func testCameraAxisInTheBuiltStylesIsUnderTheRouteStack() throws {
+        for daylight in [true, false] {
+            let text = EngineMapStyle.json(daylight: daylight, base: AppConfig.syncBaseURL)
+            let style = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
+            let ids = try XCTUnwrap(style["layers"] as? [[String: Any]]).compactMap { $0["id"] as? String }
+            let anchor = try XCTUnwrap(MapZoneOrder.cameraAxisAnchor(in: ids))
+            XCTAssertEqual(anchor, "route-traveled")
+            let at = try XCTUnwrap(ids.firstIndex(of: anchor))
+            for id in ["traffic", "traffic-arrows"] {
+                XCTAssertLessThan(try XCTUnwrap(ids.firstIndex(of: id)), at, id)
+            }
+            for id in ["route", EngineMapStyle.routeZoneLayers.target] {
+                XCTAssertGreaterThan(try XCTUnwrap(ids.firstIndex(of: id)), at, id)
+            }
         }
     }
 

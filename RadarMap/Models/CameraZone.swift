@@ -2,66 +2,52 @@
 //  CameraZone.swift
 //  RadarMap
 //
-//  Зона камеры на асфальте (28.B, 23.10): у камеры, к которой едем, —
-//  участок её собственной проезжей части перед ней, где будут мерить
-//  скорость. С 09.12 — две тонкие красные кромки по краям участка, а не
-//  лента на всю дорогу (красная лента читалась пробкой), и только с первой
-//  тревоги по этой камере, пока она остаётся целью (`Latch`).
+//  Зона замера камеры на карте (28.B, 23.10; с 10.12 — как у навигаторов).
 //
-//  Какая камера. На маршруте — первая впереди на линии из тех, что рисуются
-//  «на пути» (CameraOnLine: встречный близнец не наш); без маршрута — та же
-//  ближайшая, что в HUD. Это тот же выбор, что даёт ей цветной значок
-//  (CameraMarkerLook), только из всех камер пути — одна.
+//  С маршрутом — у КАЖДОЙ камеры, меряющей скорость (`recordsPasses`), на
+//  линии маршрута и не доказанно чужой (встречный близнец, поперечная —
+//  `CameraOnLine.Verdict.notOurs`), участок самой линии [along − 80 м,
+//  along] красится красной жилой поверх тела (`routeZones` → `spans`;
+//  рисует EngineRouteLine вместе с линией: пройденное режется тем же срезом
+//  под значком). Цель (камера тревоги, иначе первая впереди) — жила шире и
+//  непрозрачная, остальные — тоньше и полупрозрачные. Без ожидания тревоги и
+//  без проверок профиля дороги: участок лежит на линии, по которой мы едем,
+//  и доказательство «камера наша» — сам маршрут. До 10.12 зона была только у
+//  одной камеры и только с тревоги — у сотен камер её не было никогда.
 //
-//  Где. Кусок дороги камеры в базе (`Camera.road`, снят снапом с её
-//  проезжей части) — от точки камеры назад по ходу движения на длину зоны
-//  замера (`cameraZoneMeters` = `passZoneMeters`: ровно там приложение само
-//  пишет «скорость проезда»). Дальше конца куска не продолжаем: зона не
-//  выдумывается.
-//
-//  Когда — только с доказательством. Картинка «здесь мерят» сильнее голоса
-//  «впереди камера»: голос предупреждает на подозрении, а кромки на асфальте
-//  показывают место. Поэтому, в отличие от оповещений, неизвестность значит
-//  «не рисовать»:
-//    • профиль дороги доверенный (`Camera.profileMayMute`: снап сел на
-//      проезжую часть, не на проезд и не у камеры с неточной координатой);
+//  Без маршрута — одна пунктирная красная осевая на нашей половине дороги у
+//  камеры-цели HUD (`band`), и только с доказательством — неизвестность
+//  значит «не рисовать»:
+//    • профиль дороги доверенный (`Camera.profileMayMute`);
 //    • кусок дороги есть (RoadShape);
-//    • камера меряет скорость (`recordsPasses`: не пост ДПС, не ДТП);
-//    • наш курс известен и идёт ВДОЛЬ её дороги (поперечная улица, мост —
-//      ничего);
-//    • у односторонней проезжей части (`dir`) курс с ней согласен: обратная
-//      сторона разделённой дороги — не наша полоса, и рисовать там «замер»
-//      было бы картинкой чужой дороги.
-//  У двусторонней дороги (направления нет — дорога одна на оба потока)
-//  сторону выбирает наш курс, и участок ложится на нашу половину.
+//    • камера меряет скорость (`recordsPasses`);
+//    • наш курс известен и идёт ВДОЛЬ её дороги;
+//    • у односторонней проезжей части (`dir`) курс с ней согласен.
+//  У двусторонней дороги сторону выбирает наш курс, осевая — на середине
+//  нашей половины. Видна с первой тревоги, пока камера — цель (`Latch`).
+//  Участок кончается под значком (CameraOnLine.Display.points).
 //
-//  Участок кончается под значком камеры: если значок перенесён на линию
-//  маршрута или на ось нашей дороги (CameraOnLine.Display.points), кусок
-//  дороги сдвигается туда же — та же дорога, на несколько метров в сторону.
+//  Длина — `cameraZoneMeters` = `passZoneMeters`: ровно там приложение само
+//  пишет «скорость проезда».
 //
 //  ТОЛЬКО КАРТИНКА. Ни оповещения, ни гейты, ни проезды это не читают
-//  (CameraZoneTests сверяет исходники). Источник движка пишется только при
-//  смене камеры, стороны или заметном сдвиге значка (`needsRewrite`), а не
-//  на тике.
+//  (CameraZoneTests сверяет исходники). Источники пишутся на смене маршрута,
+//  цели или заметном сдвиге осевой, а не на тике.
 //
 //  Чистая логика; CameraZoneTests.
 //
 
 import CoreLocation
-import MapKit
 
 nonisolated enum CameraZone {
 
-    /// Лента зоны для источника движка.
+    /// Осевая зоны без маршрута для источника движка.
     struct Band: Equatable, Sendable {
         let cameraID: Int
         /// Точки по ходу движения: от начала зоны к камере (последняя — под значком).
         let points: [CameraOnLine.Point]
-        /// Ширина участка между кромками, м (уже проезжей части — на
-        /// асфальте, не на бордюре).
-        let widthMeters: Double
-        /// Сдвиг середины ленты вправо по ходу, м: у двусторонней дороги лента
-        /// лежит на нашей половине; у односторонней — 0.
+        /// Сдвиг осевой вправо по ходу, м: у двусторонней дороги — середина
+        /// нашей половины; у односторонней — 0.
         let offsetMeters: Double
 
         var latitude: Double { points.last?.latitude ?? 0 }
@@ -90,35 +76,94 @@ nonisolated enum CameraZone {
         return best?.id
     }
 
-    // MARK: - Курс маршрута у камеры
+    // MARK: - Зоны на линии маршрута
 
-    /// Курс подъезда по линии маршрута к месту `along`: от точки `back` метров
-    /// раньше до самого места (поворот прямо у камеры даёт курс подъезда, а не
-    /// выезда). nil — линии нет или место за её концами.
-    static func routeHeading(points: [MKMapPoint], along: Double,
-                             back: Double = AppConfig.cameraZoneHeadingMeters) -> Double? {
-        guard points.count >= 2, along > 0 else { return nil }
-        func point(at target: Double) -> MKMapPoint? {
-            var walked = 0.0
-            for index in 1..<points.count {
-                let a = points[index - 1], b = points[index]
-                let length = a.distance(to: b)
-                if walked + length >= target, length > 0 {
-                    let t = (target - walked) / length
-                    return MKMapPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t)
-                }
-                walked += length
-            }
-            return nil
+    /// Участок линии маршрута перед камерой, метры от старта.
+    struct RouteZone: Equatable, Sendable {
+        let cameraID: Int
+        let from: Double
+        /// Место камеры на линии — конец участка.
+        let to: Double
+    }
+
+    /// Камера маршрута для зоны: место на линии, меряет ли скорость и
+    /// доказанно ли встречная (RouteService.RouteCamera.provenOncoming).
+    struct RouteCameraInput: Sendable {
+        let id: Int
+        let along: Double
+        let recordsPasses: Bool
+        let oncoming: Bool
+    }
+
+    /// Зоны всех камер маршрута, меряющих скорость и не доказанно чужих, —
+    /// по месту камеры на линии. Раз на маршрут (вариант), не на тике.
+    static func routeZones(_ cameras: [RouteCameraInput], spots: [Int: CameraOnLine.Spot],
+                           length: Double = AppConfig.cameraZoneMeters) -> [RouteZone] {
+        cameras
+            .filter { $0.recordsPasses && !$0.oncoming && spots[$0.id]?.verdict != .notOurs && $0.along > 0 }
+            .map { RouteZone(cameraID: $0.id, from: max(0, $0.along - length), to: $0.along) }
+            .sorted { $0.to < $1.to }
+    }
+
+    /// Цель на линии: камера тревоги, если её зона на линии и ещё не позади;
+    /// иначе первая впереди (с запасом `passedSlack` позади — фикс отстаёт
+    /// от значка).
+    static func routeTarget(_ zones: [RouteZone], progress: Double, alert: Int?,
+                            passedSlack: Double = AppConfig.cameraZonePassedMeters) -> Int? {
+        // На каждом применении — без промежуточных массивов.
+        var first: RouteZone?
+        for zone in zones where zone.to >= progress - passedSlack {
+            if zone.cameraID == alert { return zone.cameraID }
+            if first.map({ zone.to < $0.to }) ?? true { first = zone }
         }
-        guard let end = point(at: along), let start = point(at: max(0, along - back)),
-              start.distance(to: end) > 1 else { return nil }
-        return GeoMath.bearing(from: start.coordinate, to: end.coordinate)
+        return first?.cameraID
+    }
+
+    /// Отрезок жилы на линии: метры от старта и цель ли это.
+    struct RouteSpan: Equatable, Sendable {
+        var from: Double
+        var to: Double
+        var target: Bool
+    }
+
+    /// Жила для отрисовки: без наложений (камеры ближе 80 м друг к другу
+    /// дали бы двойную полупрозрачность), участок цели — поверх соседних,
+    /// смежные отрезки одного вида слиты. По возрастанию места.
+    static func spans(_ zones: [RouteZone], target: Int?) -> [RouteSpan] {
+        guard !zones.isEmpty else { return [] }
+        var edges = Set<Double>()
+        for zone in zones where zone.to > zone.from {
+            edges.insert(zone.from)
+            edges.insert(zone.to)
+        }
+        let points = edges.sorted()
+        // Проход по местам: открытых зон в точке — единицы (зона 80 м).
+        let byStart = zones.filter { $0.to > $0.from }.sorted { $0.from < $1.from }
+        var next = 0
+        var open: [RouteZone] = []
+        var out: [RouteSpan] = []
+        for (lo, hi) in zip(points, points.dropFirst()) {
+            let middle = (lo + hi) / 2
+            while next < byStart.count, byStart[next].from <= middle {
+                open.append(byStart[next])
+                next += 1
+            }
+            open.removeAll { $0.to < middle }
+            guard !open.isEmpty else { continue }
+            let isTarget = open.contains { $0.cameraID == target }
+            if var last = out.last, last.to == lo, last.target == isTarget {
+                last.to = hi
+                out[out.count - 1] = last
+            } else {
+                out.append(RouteSpan(from: lo, to: hi, target: isTarget))
+            }
+        }
+        return out
     }
 
     // MARK: - Лента
 
-    /// Лента зоны или nil — доказательства нет (см. шапку файла).
+    /// Осевая зоны без маршрута или nil — доказательства нет (см. шапку файла).
     /// - Parameters:
     ///   - heading: наш курс подъезда к камере (по маршруту — у камеры; без
     ///     маршрута — по дороге под машиной); < 0 — неизвестен.
@@ -186,15 +231,11 @@ nonisolated enum CameraZone {
             CameraOnLine.Point(latitude: origin.latitude + (piece.y + shiftY) / 111_320.0,
                                longitude: origin.longitude + (piece.x + shiftX) / metersPerLon)
         }
-        // Ширина: проезжая часть камеры (та же мера, что у «я на этой дороге»,
-        // без запаса на неточность координаты). Двусторонняя — наша половина.
+        // Проезжая часть камеры (та же мера, что у «я на этой дороге», без
+        // запаса на неточность координаты). Двусторонняя — середина нашей половины.
         let carriageway = 2 * (RoadGeometry.halfWidth(lanes: camera.lanes, roadClass: camera.roadClass)
                                - AppConfig.roadPositionSlackMeters)
-        let oneWay = camera.dir != nil
-        let ours = oneWay ? carriageway : carriageway / 2
-        return Band(cameraID: camera.id, points: points,
-                    widthMeters: ours * AppConfig.cameraZoneWidthShare,
-                    offsetMeters: oneWay ? 0 : carriageway / 4)
+        return Band(cameraID: camera.id, points: points, offsetMeters: camera.dir != nil ? 0 : carriageway / 4)
     }
 
     /// Участок ломаной между местами `from` и `to` (в любом порядке, точки —
@@ -222,16 +263,19 @@ nonisolated enum CameraZone {
 
     // MARK: - Когда показывать
 
-    /// Что карта знает о зоне на этом применении: цель (камера, к которой
-    /// едем; nil — нет или пройдена) и лента, если доказательство есть.
+    /// Что карта знает о зоне на этом применении. Без маршрута — цель HUD
+    /// (nil — нет) и осевая, если доказательство есть; с маршрутом — зоны
+    /// всех камер линии (`route`), цель среди них выбирает карта по прогрессу
+    /// и тревоге (`routeTarget`).
     struct Shot: Equatable, Sendable {
         var target: Int?
         var band: Band?
+        var route: [RouteZone] = []
 
         static let none = Shot(target: nil, band: nil)
     }
 
-    /// Зона видна с первой тревоги по камере и держится, пока камера остаётся
+    /// Осевая без маршрута видна с первой тревоги по камере и держится, пока камера остаётся
     /// целью (не пройдена, не сменилась): в пробке `isApproachingCamera`
     /// гаснет ниже скорости направленных гейтов, и зона мигала бы. Пропавшее
     /// на тике доказательство (курс стоя неизвестен) показанную ленту не
@@ -254,7 +298,7 @@ nonisolated enum CameraZone {
 
     // MARK: - Когда переписывать источник
 
-    /// Источник переписывается при смене камеры, стороны или ширины и при
+    /// Источник осевой переписывается при смене камеры или стороны и при
     /// сдвиге ленты заметнее `cameraZoneRewriteMeters` (значок без маршрута
     /// ездит за осью нашей дороги на доли метра каждый фикс — каждый такой
     /// сдвиг будил бы перетайливание).
@@ -262,7 +306,7 @@ nonisolated enum CameraZone {
                              tolerance: Double = AppConfig.cameraZoneRewriteMeters) -> Bool {
         guard let old, let new else { return (old == nil) != (new == nil) }
         guard old.cameraID == new.cameraID, old.points.count == new.points.count,
-              old.widthMeters == new.widthMeters, old.offsetMeters == new.offsetMeters else { return true }
+              old.offsetMeters == new.offsetMeters else { return true }
         for (a, b) in zip(old.points, new.points)
         where GeoMath.fastDistance(a.latitude, a.longitude, b.latitude, b.longitude) > tolerance {
             return true
@@ -273,19 +317,20 @@ nonisolated enum CameraZone {
     // MARK: - Цвет
 
     /// Один красный на все типы, а не цвет типа: радар — янтарь, и янтарная
-    /// кромка на жёлто-оранжевой магистрали (палитра 28.A) пропала бы ровно
+    /// осевая на жёлто-оранжевой магистрали (палитра 28.A) пропала бы ровно
     /// там, где радаров больше всего; красный читается на белой улице, на
-    /// магистрали и на графите ночи. Тип и так виден по значку на конце.
-    /// Кромка тонкая, поэтому почти непрозрачная. Проверено CameraZoneTests
-    /// (ΔE кромки поверх полотна всех классов в обеих темах; кромка ≠ линия
-    /// маршрута и ≠ пробка на ней).
+    /// магистрали, на графите ночи и на синем теле линии маршрута. Тип и так
+    /// виден по значку на конце. Осевая без маршрута — по теме асфальта
+    /// (`colorJSON`), жила на линии — по теме линии (RouteCut.Colours).
+    /// Проверено CameraZoneTests (ΔE на полотне всех классов и на теле линии
+    /// в обеих темах; зона ≠ линия маршрута и ≠ пробка на ней).
     enum Colors {
         static let day: (hex: UInt32, alpha: Double) = (CameraGlyph.camera.fillRGB, 0.9)
         static let night: (hex: UInt32, alpha: Double) = (0xFF5A4E, 0.9)
 
         static func pick(daylight: Bool) -> (hex: UInt32, alpha: Double) { daylight ? day : night }
 
-        /// Цвет кромки выражением стиля по теме полотна (ступень по масштабу
+        /// Цвет осевой выражением стиля по теме полотна (ступень по масштабу
         /// у поездки телефона днём). Цвет строкой — только внутри выражения.
         static func colorJSON(_ surface: DriveAsphalt.SurfaceTheme) -> Any {
             DriveAsphalt.byZoom(surface) { String(format: "#%06x", pick(daylight: $0).hex) }
@@ -293,6 +338,18 @@ nonisolated enum CameraZone {
 
         static func opacityJSON(_ surface: DriveAsphalt.SurfaceTheme) -> Any {
             DriveAsphalt.byZoom(surface) { pick(daylight: $0).alpha }
+        }
+    }
+
+    /// Жила зоны на линии маршрута: доля ширины тела и непрозрачность — у цели
+    /// и у остальных камер маршрута (AppConfig.cameraZoneRoute…).
+    enum RouteLook {
+        static func widthShare(target: Bool) -> Double {
+            target ? AppConfig.cameraZoneRouteWidthShare.target : AppConfig.cameraZoneRouteWidthShare.other
+        }
+
+        static func opacity(target: Bool) -> Double {
+            target ? AppConfig.cameraZoneRouteOpacity.target : AppConfig.cameraZoneRouteOpacity.other
         }
     }
 

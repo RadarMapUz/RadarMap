@@ -108,14 +108,6 @@ nonisolated enum ThirdPartyLicense: String, CaseIterable, Identifiable, Sendable
     }
 }
 
-/// Где на карте «i» с подписью данных.
-nonisolated enum MapAttributionPlacement {
-    /// Подъём над нижними панелями: в навигации угол занят кругом скорости.
-    static func lift(speedPlacement: MapMode.SpeedPlacement, isAddingCamera: Bool) -> CGFloat {
-        speedPlacement == .bottomLeading && !isAddingCamera ? AppConfig.mapAttributionSpeedLift : 0
-    }
-}
-
 /// Текст лицензии для экрана.
 nonisolated enum LicenseText {
     /// Разделитель между файлами одного компонента.

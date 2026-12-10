@@ -2923,7 +2923,26 @@ nonisolated enum AppConfig {
     /// (телефон или машина) — AppEnvironment, один расчёт на все сцены.
     static let interfaceThemeRefreshSeconds: TimeInterval = 300
     /// Где стоит «я» по высоте вида: ниже середины, впереди видно больше.
+    /// Обзор вне поездки; в поездке машина над нижней панелью (TripScreenLayout.phoneMeY).
     static let mapMeY: Double = 0.78
+    /// Курса нет — карта поворачивается по линии маршрута на столько метров
+    /// впереди машины (RouteHeading): ближе — шум излома под машиной, дальше —
+    /// поворот карты до поворота дороги.
+    static let routeHeadingAheadMeters: Double = 20
+    /// …и только пока машина не дальше этого от линии в точке прогресса:
+    /// съехали с маршрута — его направление уже не про нашу дорогу.
+    static let routeHeadingMaxOffsetMeters: Double = 30
+    /// Излом круче этого в окне (разворот) — направления по маршруту нет.
+    static let routeHeadingMaxTurnDegrees: Double = 120
+    /// Телефон в поездке: низ значка «я» на столько выше верха панели поездки
+    /// (TripScreenLayout.phoneMeY) — как зазор над полем HUD в машине.
+    static let phoneCarGapPoints: Double = 12
+    /// Вход строки «Куда едем?» (Motion.standard, snappy 0,3 с).
+    static let whereToRowAppearSeconds: Double = 0.3
+    /// Строка входит с этой задержкой — от хода камеры: подъём машины (смена
+    /// якоря) идёт до `engineCameraDuration`, и строка ложится на своё место
+    /// не раньше, чем машина ушла с него.
+    static var whereToRowLiftLeadSeconds: Double { max(0, engineCameraDuration - whereToRowAppearSeconds) }
     /// Долгий тап по карте — точка с баром действий.
     static let mapLongPressSeconds: TimeInterval = 0.45
     /// Зум, к которому карта подъезжает по команде «в точку» (крестик камеры).
@@ -3135,11 +3154,6 @@ nonisolated enum AppConfig {
     /// Сколько секунд подпись «© OpenStreetMap» видна при показе карты:
     /// правила OSMF разрешают свернуть её «после пяти секунд».
     static let mapAttributionSeconds: TimeInterval = 5
-    /// На сколько «i» с подписью поднимается в навигации: там внизу слева
-    /// стоит круг скорости (TripSpeedCluster, 62 pt + 10 pt отступа стека
-    /// нижних панелей). «i» встаёт НАД ним — не ближе к пальцу, чем
-    /// спидометр, и не под ним, как стояла подпись до 28.F.
-    static let mapAttributionSpeedLift: CGFloat = 76
     /// Строка лицензии не короче этого — оборвана по ширине и склеивается со
     /// следующей (LicenseText.reflow). Оригиналы свёрстаны под 72–80 знаков;
     /// строки короче 55 — копирайты и заголовки, их конец — конец мысли.
@@ -3358,6 +3372,9 @@ nonisolated enum AppConfig {
     /// город — порог полос z17, 394 м впереди; быстрая — 453 м; магистраль —
     /// 557 м (20 с на 100 км/ч).
     static let driveTierZoomPhone: (city: Double, fast: Double, highway: Double) = (17.0, 16.8, 16.5)
+    /// Плоский кадр телефона (3D выключено, жара) в городе не мельче этого:
+    /// светофоры подходов стиль рисует с 16,5 (make_style.SIGNAL_APPROACH_FROM).
+    static let drivePhoneFlatCityMinZoom = 16.5
     /// Экран машины (471 pt, при 55°): город — что прежняя таблица давала на
     /// 40 км/ч (z17,02 в прогоне до/после), 334 м впереди, полосы видны;
     /// быстрая — 472 м (26 с на 65 км/ч); магистраль — 667 м (24 с на 100 км/ч).
@@ -4276,10 +4293,7 @@ nonisolated enum AppConfig {
     static let maneuverCalloutMarginPoints = 8.0
     static let maneuverCalloutCursorRadius: CGFloat = 30
     static let maneuverCalloutCameraRadius: CGFloat = 22
-    /// Строка над нижней панелью — круг скорости (62 pt и поля) и плашка
-    /// улицы 29.F: выноска её не закрывает, высота строки, pt.
-    static let maneuverCalloutSpeedBlockHeight = 84.0
-    /// Над значком «я», камерами и кольцом компаса — но под знаком лимита
+    /// Над значком «я» и камерами — но под знаком лимита
     /// (zPosition: engineCursorZPosition − 30).
     static let maneuverCalloutZPosition: CGFloat = 370
     /// Камеры пути, которые выноска обходит: не дальше стольких метров от
@@ -4352,14 +4366,9 @@ nonisolated enum AppConfig {
     /// Отдалились от точки смены больше чем на это от ближайшего — проехали
     /// (шум GPS у знака в пару метров знак не гасит), м.
     static let limitBadgePassedSlackMeters: Double = 25
-    /// Знак у машины: от центра значка «я» до края знака по горизонтали, pt.
-    /// Больше радиуса кольца компаса (compassRadiusPoints) с запасом: знак
-    /// закрывал букву W.
+    /// Знак у машины: от центра значка «я» до края знака по горизонтали, pt —
+    /// шире значка машины с тенью (до 44 pt в длину).
     static let limitBadgeGapPoints: CGFloat = 44
-    /// Кольцо компаса вокруг машины: радиус и кегль букв, pt. Шире значка
-    /// машины с тенью (до 44 pt в длину) — кольцо обводит её, а не режет.
-    static let compassRadiusPoints: CGFloat = 34
-    static let compassLetterSize: CGFloat = 10
 
     /// Ореол точности GPS у значка «я»: показывать при погрешности хуже порога, м.
     static let accuracyHaloThresholdMeters: Double = 25
@@ -4497,9 +4506,6 @@ nonisolated enum AppConfig {
     static let carPlayLabelScale: Double = 1.4
     static let carPlaySmallLabelScale: Double = 1.25
     static let carPlayRouteWidthScale: Double = 1.35
-    /// Световое пятно под машиной в кольце компаса — плотность в центре
-    /// (29.F): заметно на тёмном асфальте, не спорит со значком и камерами.
-    static let compassPoolAlpha: CGFloat = 0.34
 
     // MARK: - Стиль карты в машине (CarMapStyle, 40J)
 
@@ -4554,8 +4560,14 @@ nonisolated enum AppConfig {
     /// Стрелки полос в машине — с этого зума (make_style.CAR_ARROWS_FROM):
     /// машина на 30–50 км/ч держит z16,0–17,3, у телефона стрелки с 17.
     static let carLaneArrowsMinZoom: Double = 16.4
-    /// Значок светофора на узле в машине — с этого зума (телефон — с 16).
-    static let carSignalNodeMinZoom: Double = 15.5
+    /// Значок светофора на узле — с этого зума, и в машине, и на телефоне
+    /// (10.12; стиль — с 16): между 15,5 и 16,5 узел — единственный знак
+    /// светофора на перекрёстке.
+    static let signalNodeMinZoom: Double = 15.5
+    /// Значок узла — сбоку от центра перекрёстка, а не на нём: машина у
+    /// перекрёстка закрывала его. Низ-левый угол значка — на столько точек
+    /// правее и выше центра (больше полуширины самого широкого значка «я»).
+    static let signalNodeOffsetPoints: (dx: Double, dy: Double) = (18, -6)
     /// Светофор в машине крупнее телефонного.
     static let carSignalScale: Double = 1.2
     /// Светофор вблизи плавно растёт: ×1 на signalGrowFromZoom → ×signalGrowScale

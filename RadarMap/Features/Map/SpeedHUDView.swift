@@ -10,6 +10,9 @@ import SwiftUI
 
 struct SpeedHUDView: View {
     @Environment(AppEnvironment.self) private var env
+    /// Строка под манёвром в поездке (10.12): скорость 30 и знак 38 в высоту
+    /// чипа камеры рядом; вне поездки — прибор 46.
+    var compact = false
 
     /// Скорость и знак лимита — только когда едем (поездка или «похоже,
     /// едем»). Стоя «0 км/ч» — не факт, а пустое место в самом заметном углу
@@ -19,7 +22,7 @@ struct SpeedHUDView: View {
     }
 
     /// Прибор скорости — ОДИН облик на всех местах (каркасы 2, 2б, 3): сверху
-    /// без маршрута и внизу слева в навигации. Скорость 46 — главное число на
+    /// вне поездки и компактно в строке под манёвром в поездке (10.12). Скорость 46 — главное число на
     /// ходу, рядом знак лимита 46. До этого их было три: 26/34 в HUD сверху,
     /// 24 в круге внизу и 23 у камеры — один факт тремя приборами.
     ///
@@ -33,18 +36,18 @@ struct SpeedHUDView: View {
         let location = env.location
         let stale = location.isSignalStale
         let over = !stale && env.speedLimits.isOverspeeding
-        HStack(spacing: 10) {
+        HStack(spacing: compact ? 8 : 10) {
             VStack(alignment: .leading, spacing: -4) {
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                HStack(alignment: .firstTextBaseline, spacing: compact ? 3 : 4) {
                     // Нет фиксов — «—»: старая цифра выглядела бы живой.
                     Text(verbatim: stale ? "—" : "\(Int(location.speedKmh.rounded()))")
-                        .font(.denseNumeral(46, .bold))
+                        .font(.denseNumeral(compact ? 30 : 46, .bold))
                         .monospacedDigit()
                         .lineLimit(1)
                         .foregroundStyle(over ? Theme.onAccentFill : Theme.textPrimary)
                         .liveNumber()
                     Text("км/ч")
-                        .font(.dense(15, .semibold))
+                        .font(.dense(compact ? 12 : 15, .semibold))
                         .foregroundStyle(over ? Theme.onAccentFill : Theme.textSecondary)
                         .lineLimit(1)
                 }
@@ -66,14 +69,15 @@ struct SpeedHUDView: View {
             // Знак лимита дороги, по которой едем (данные OSM с нашего сервера).
             // Без фиксов знака нет: лимит прошлой дороги рядом с «—» — догадка.
             if !stale, env.settings.speedLimitsEnabled, let limit = env.speedLimits.currentLimit {
-                SpeedLimitSign(limit: limit, diameter: 46,
+                SpeedLimitSign(limit: limit, diameter: compact ? 38 : 46,
                                isAssumed: env.speedLimits.isCurrentLimitAssumed)
                     .transition(.scale.combined(with: .opacity))
             }
         }
-        .padding(.leading, 14)
-        .padding(.trailing, 8)
-        .frame(minHeight: 62)
+        .padding(.leading, compact ? 12 : 14)
+        .padding(.trailing, compact ? 4 : 8)
+        .padding(.vertical, compact ? 3 : 0)
+        .frame(minHeight: compact ? Theme.controlSize : 62)
         // Сплошная, не стекло: под прибором едет карта (см. SolidPanel).
         .liftedBackground(over ? AnyShapeStyle(Theme.dangerFill) : AnyShapeStyle(Theme.surface),
                           in: RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))

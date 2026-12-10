@@ -127,6 +127,38 @@ final class ThemePaletteTests: XCTestCase {
                                                         chosenByHand: true), .following)
     }
 
+    /// Характеризация поездки 10.12: поездку начали из машины (или Siri,
+    /// автостарт в кармане), экран открыли потом — смены `isTripActive` он не
+    /// видел, и карта всю дорогу ехала севером вверх.
+    func testTripAlreadyRunningOnAppearTurnsCourseUp() {
+        XCTAssertEqual(MapState.orientationOnAppear(isTripActive: true, current: .following,
+                                                    chosenByHand: false), .heading)
+        XCTAssertNil(MapState.orientationOnAppear(isTripActive: false, current: .following,
+                                                  chosenByHand: false), "без поездки — обзор как был")
+        XCTAssertNil(MapState.orientationOnAppear(isTripActive: true, current: .following,
+                                                  chosenByHand: true), "выбранный рукой север держится")
+        XCTAssertNil(MapState.orientationOnAppear(isTripActive: true, current: .free,
+                                                  chosenByHand: false), "карту отодвинули — возврат в приложение её не дёргает")
+        XCTAssertNil(MapState.orientationOnAppear(isTripActive: true, current: .heading,
+                                                  chosenByHand: false))
+    }
+
+    /// Ревью 10.12: «север», нажатый на стоянке между поездками, не держит
+    /// следующую поездку — ручным для поездки считается только выбор в ней.
+    func testOnlyAChoiceMadeInTheTripHoldsTheTrip() {
+        let fromParking = MapState.tripHandChoice(chosenByHand: true, chosenInTrip: false)
+        XCTAssertFalse(fromParking)
+        XCTAssertEqual(MapState.orientationOnTripChange(active: true, current: .following, chosenByHand: fromParking),
+                       .heading, "поездка после выбора на стоянке — по ходу")
+        XCTAssertEqual(MapState.orientationOnAppear(isTripActive: true, current: .following,
+                                                    chosenByHand: fromParking), .heading)
+        let inTrip = MapState.tripHandChoice(chosenByHand: true, chosenInTrip: true)
+        XCTAssertTrue(inTrip)
+        XCTAssertNil(MapState.orientationOnTripChange(active: false, current: .following, chosenByHand: inTrip),
+                     "выбор в поездке держится до её конца")
+        XCTAssertFalse(MapState.tripHandChoice(chosenByHand: false, chosenInTrip: true))
+    }
+
     // MARK: - Кнопка «Начать поездку» (У3)
 
     /// Приложение умеет начать поездку само — значит не спрашивает.

@@ -23,6 +23,20 @@ final class MapViewStateTests: XCTestCase {
         XCTAssertEqual(map.zoomCommand, 30, "каждое нажатие доходит до движка")
     }
 
+    /// Ревью 10.12: «север», нажатый на стоянке, следующую поездку не держит;
+    /// выбор в поездке держится до её конца, потом сбрасывается.
+    func testParkingNorthDoesNotHoldTheNextTrip() {
+        let map = MapState()
+        map.showNorth(coordinate: nil, inTrip: false)
+        XCTAssertTrue(map.orientationChosenByHand)
+        XCTAssertEqual(map.orientationForTripChange(active: true), .heading)
+        XCTAssertFalse(map.orientationChosenByHand, "выбор со стоянки снят на старте")
+        map.showNorth(coordinate: nil, inTrip: true)
+        XCTAssertNil(map.orientationForTripChange(active: false), "выбор в поездке держится на стопе")
+        XCTAssertFalse(map.tripHandChoice, "и снят после стопа")
+        XCTAssertEqual(map.orientationForTripChange(active: true), .heading)
+    }
+
     func testCompassAppearsOnlyWhenRotated() {
         let map = MapState()
         map.noteMapDirection(0)

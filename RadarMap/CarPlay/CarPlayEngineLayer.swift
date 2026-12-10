@@ -80,7 +80,13 @@ struct CarPlayEngineLayer: View {
         let now = Date()
         let course = model.cameraDirector.observe(speedKmh: env.location.speedKmh,
                                                   course: env.location.displayCourse, at: now)
-        let bearing = model.mapDirection ?? (course >= 0 ? course : nil)
+        // Камере: курса нет — по маршруту впереди, только в поездке
+        // (RouteHeading, как на телефоне); стрелке «я» — живой курс. Нет и
+        // маршрута — движок держит последний поворот.
+        let cameraCourse: Double? = env.location.isTripActive
+            ? RouteHeading.course(live: course, route: env.route.headingAhead(from: me)) : nil
+        let turn = cameraCourse ?? course
+        let bearing = model.mapDirection ?? (turn >= 0 ? turn : nil)
         // Своя камера («без голоса») — не цель: водитель её знает, и ради неё
         // кадр уходил в район (снимок 63, 21.10).
         let keep = env.location.displayNearestCamera.flatMap {
@@ -172,6 +178,7 @@ struct CarPlayEngineLayer: View {
         return EngineMapView(
             coordinate: me,
             courseDegrees: course,
+            cameraCourseDegrees: cameraCourse,
             // «+/−» сдвигают масштаб на ступень за нажатие поверх динамики.
             spanMeters: DriveCamera.span(zoom: frame.zoom + bias, viewHeight: height,
                                          latitude: me.latitude),

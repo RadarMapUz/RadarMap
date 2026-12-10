@@ -44,6 +44,10 @@ struct EngineMapView: UIViewRepresentable {
     var coordinate: CLLocationCoordinate2D
     /// Курс, градусы. Отрицательный — курса нет, карту не крутим.
     var courseDegrees: Double
+    /// Поворот КАМЕРЫ, когда он не живой курс (по маршруту без курса,
+    /// RouteHeading); nil — как `courseDegrees`. Стрелка «я» его не берёт:
+    /// значок крутит только живой курс.
+    var cameraCourseDegrees: Double?
     /// Охват по высоте вида, метры.
     var spanMeters: Double
     var anchorY: Double = MapViewport.meY
@@ -168,8 +172,6 @@ struct EngineMapView: UIViewRepresentable {
     /// картинки в живом стиле, а не перезагрузка стиля: перезагрузка
     /// сбрасывает слои, маршрут и камеры ради значка в сорок пунктов.
     var cursorStyle: CursorStyle = .arrow
-    /// Кольцо компаса N/E/S/W вокруг машины (29.B) — только телефон в поездке; в машине кольца нет.
-    var compass: Bool = false
     /// Смена лимита на снижение впереди — знак «200 м · 40» у машины (29.B,
     /// LimitAhead.visual); nil — знака нет. Расстояние карта считает сама.
     var limitAhead: LimitAhead.Notice?
@@ -1396,7 +1398,8 @@ struct EngineMapView: UIViewRepresentable {
             // Только [0, 360): отрицательный курс движок молча не применяет,
             // и карта застывала после поворота налево через север (21.10).
             let heading = model.northUp ? 0
-                : EngineMapPresentation.cameraHeading(model.courseDegrees, current: view.direction)
+                : EngineMapPresentation.cameraHeading(model.cameraCourseDegrees ?? model.courseDegrees,
+                                                      current: view.direction)
             let ahead = DriveCamera.centreAhead(spanMeters: model.spanMeters, anchorY: model.anchorY,
                                                 pitchDegrees: model.pitchDegrees)
             // Значок и камера — по оценке «где машина сейчас», а не по фиксу.
@@ -1444,7 +1447,9 @@ struct EngineMapView: UIViewRepresentable {
                                      model.coordinate.latitude, model.coordinate.longitude)
                     >= (model.performance == .full ? AppConfig.engineCameraMoveThreshold
                                                    : AppConfig.engineCameraMoveThresholdWarm)
-                || GeoMath.angleDifference(previous.courseDegrees, model.courseDegrees) >= AppConfig.engineCameraHeadingThreshold
+                || GeoMath.angleDifference(previous.cameraCourseDegrees ?? previous.courseDegrees,
+                                           model.cameraCourseDegrees ?? model.courseDegrees)
+                    >= AppConfig.engineCameraHeadingThreshold
                 || abs(log2(max(1, previous.spanMeters) / max(1, model.spanMeters)))
                     >= AppConfig.engineCameraZoomThreshold
                 || previous.pitchDegrees != model.pitchDegrees || previous.anchorY != model.anchorY
@@ -2303,11 +2308,10 @@ struct EngineMapView: UIViewRepresentable {
             let point = view.convert(coordinate, toPointTo: view)
             let angle = (positionHeading - view.direction) * .pi / 180
             let pitch = (current?.pitchDegrees ?? 0).rounded()
-            // Кольцо компаса и знак лимита (29.B) — до пропуска повтора: карта
+            // Знак лимита (29.B) — до пропуска повтора: карта
             // крутится вслед за курсом при неподвижной стрелке, а расстояние
             // до смены лимита идёт, пока стрелка стоит на месте экрана.
-            carDecor.layout(at: point, coordinate: coordinate, mapDirection: view.direction,
-                            pitchDegrees: pitch, compass: current?.compass ?? false,
+            carDecor.layout(at: point, coordinate: coordinate,
                             accuracyMeters: fedFix?.accuracyMeters ?? -1,
                             speedOver: current?.speedRingOver,
                             cursorSize: (current?.cursorStyle ?? lastCursor ?? .arrow).frameSize,

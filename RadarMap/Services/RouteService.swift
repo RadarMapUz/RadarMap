@@ -1065,6 +1065,17 @@ final class RouteService {
                           from: coordinate, meters: meters)
     }
 
+    /// Направление маршрута чуть впереди машины — карте, когда курса нет
+    /// (RouteHeading). nil — маршрута нет, машина далеко от линии или в окне разворот.
+    func headingAhead(from car: CLLocationCoordinate2D?) -> Double? {
+        guard let selected else { return nil }
+        if selectedCumulative.count != selected.points.count {
+            selectedCumulative = Self.cumulative(of: selected.points)
+        }
+        return RouteHeading.bearing(points: selected.points, cumulative: selectedCumulative, along: progressAlong,
+                                    car: car)
+    }
+
     /// Путь от `coordinate` вперёд по линии на `meters`: точка начала —
     /// двоичным поиском по кумулятивной длине, дальше только нужный кусок.
     /// До 19.10 весь хвост маршрута проходился от старта и копировался в

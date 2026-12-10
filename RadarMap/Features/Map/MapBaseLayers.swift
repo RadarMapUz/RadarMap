@@ -51,19 +51,14 @@ struct EngineBaseLayer: View {
     }
 
     /// Где выноске манёвра можно быть (29.G): между панелями, левее колонки
-    /// кнопок; строка скорости и плашки улицы над нижней панелью закрыта.
-    private func calloutFrame(size: CGSize, insets: MapViewport.Insets) -> ManeuverCallout.Frame {
-        let width = Double(size.width), height = Double(size.height)
-        let clear = ManeuverCallout.clearRect(width: width, height: height, topShare: insets.safeTop,
-                                              bottomShare: insets.safeBottom, left: 0,
+    /// кнопок. Скорость и улица с 10.12 — в панелях (строка под манёвром и
+    /// панель поездки), над нижней панелью ничего не стоит.
+    private func calloutFrame(size: CGSize, insets: MapViewport.Insets, clearBottom: Double) -> ManeuverCallout.Frame {
+        let clear = ManeuverCallout.clearRect(width: Double(size.width), height: Double(size.height),
+                                              topShare: insets.safeTop, bottomShare: clearBottom, left: 0,
                                               right: AppConfig.engineKeepSidePoints,
                                               margin: AppConfig.maneuverCalloutMarginPoints)
-        let bottom = height * (1 - insets.safeBottom)
-        // Строка над нижней панелью: круг скорости слева и плашка улицы (29.F)
-        // по центру — во всю ширину.
-        let speed = CGRect(x: 0, y: bottom - AppConfig.maneuverCalloutSpeedBlockHeight,
-                           width: width, height: AppConfig.maneuverCalloutSpeedBlockHeight)
-        return ManeuverCallout.Frame(clear: clear, blocked: [speed])
+        return ManeuverCallout.Frame(clear: clear, blocked: [])
     }
 
     var body: some View {
@@ -99,15 +94,41 @@ struct EngineBaseLayer: View {
                 let standing = map.stopView.update(speedKmh: env.location.speedKmh,
                                                    active: env.location.isTripActive, at: Date())
                 let detail = detail(standing: standing)
-                let camera = camera(me: me, size: geo.size, insets: insets,
+                // Низ кадра поездки и место машины — одно значение (10.12):
+                // машина прямо над панелью поездки; вне поездки — обзор как был.
+                // Доля НЕ обрезана (insets.bottom, не safeBottom): карточка
+                // камеры над панелью на SE забирает больше 0,35 высоты, и
+                // обрезанная кромка ставила машину под карточку.
+                // Строка «Куда едем?» — по тому же правилу, что сама строка в
+                // панели (TripLiveBar.showsDestinations), и только замеренная.
+                let rowShown = TripScreenLayout.showsTripDestinations(
+                    mode: MapMode.current(isTripActive: env.location.isTripActive, hasRoute: env.route.isActive),
+                    standing: map.whereToShown ?? false,
+                    promptShown: map.roadPrompt.map { TripLiveBar.morphs($0.kind) } ?? false)
+                let lift = TripScreenLayout.rowLift(rowShown: rowShown, measured: Double(map.tripRowHeight))
+                let clearBottom = TripScreenLayout.frameClearBottom(base: insets.bottom, rowHeight: lift,
+                                                                    viewHeight: Double(geo.size.height),
+                                                                    rowShown: lift > 0)
+                let carY = env.location.isTripActive
+                    ? TripScreenLayout.phoneMeY(viewHeight: Double(geo.size.height), clearTop: insets.safeTop,
+                                                clearBottom: clearBottom,
+                                                cursorHalf: env.settings.cursorStyle.screenHalfHeight)
+                    : insets.meY
+                let liveCourse = map.cameraDirector.parking.course(env.location.displayCourse)
+                let cameraCourse: Double? = env.location.isTripActive
+                    ? RouteHeading.course(live: liveCourse, route: env.route.headingAhead(from: me)) : nil
+                let camera = camera(me: me, size: geo.size, insets: insets, carY: carY, clearBottom: clearBottom,
                                     maneuverDistance: maneuverDistance, keepPoints: detail.keepPoints)
                 let inRange = distance.map { $0 <= camera.visibleAhead * AppConfig.engineCameraInRangeShare } ?? false
                 ZStack {
                     EngineMapView(
                         coordinate: me,
-                        courseDegrees: map.cameraDirector.parking.course(env.location.displayCourse),
+                        courseDegrees: liveCourse,
+                        // Камера: курса нет — по маршруту впереди (только в
+                        // поездке); стрелка «я» — живой курс (RouteHeading).
+                        cameraCourseDegrees: cameraCourse,
                         spanMeters: camera.spanMeters,
-                        anchorY: insets.meY,
+                        anchorY: carY,
                         pitchDegrees: camera.pitchDegrees,
                         // Тот же день/ночь, что у интерфейса (пересчёт раз в
                         // 5 мин и на смене настройки), а не расчёт солнца по
@@ -141,7 +162,7 @@ struct EngineBaseLayer: View {
                         maneuverKind: env.route.nextStep?.kind,
                         // Выноска манёвра (29.G) — в ведении: поездка и маршрут.
                         maneuverCallout: env.location.isTripActive ? ManeuverCallout.content(step: env.route.nextStep) : nil,
-                        calloutFrame: calloutFrame(size: geo.size, insets: insets),
+                        calloutFrame: calloutFrame(size: geo.size, insets: insets, clearBottom: clearBottom),
                         recenterToken: recenterToken,
                         modernStyle: true,
                         performance: env.thermal.mode,
@@ -170,8 +191,8 @@ struct EngineBaseLayer: View {
                         trafficSnapshot: env.traffic.isShown ? env.traffic.snapshot : nil,
                         labelLanguage: env.settings.appLanguage.mapCode,
                         cursorStyle: env.settings.cursorStyle,
-                        // Компас вокруг машины и знак смены лимита (29.B) — в поездке.
-                        compass: env.location.isTripActive,
+                        // Знак смены лимита (29.B) — в поездке. Кольца компаса
+                        // вокруг машины нет с 10.12: как в машине, карта по ходу.
                         limitAhead: env.location.isTripActive ? env.speedLimits.limitAheadCue : nil,
                         overviewCommand: map.overviewCommand,
                         // Кадр «весь маршрут» — между НАСТОЯЩИМИ панелями (27.D).
@@ -224,11 +245,7 @@ struct EngineBaseLayer: View {
                 // навигации — над кругом скорости (28.F).
                 .overlay(alignment: .bottomLeading) {
                     MapAttribution()
-                        .padding(.bottom, max(0, geo.size.height * insets.safeBottom - 4)
-                                 + MapAttributionPlacement.lift(
-                                    speedPlacement: MapMode.current(isTripActive: env.location.isTripActive,
-                                                                    hasRoute: env.route.isActive).speedPlacement,
-                                    isAddingCamera: map.isAddingCamera))
+                        .padding(.bottom, max(0, geo.size.height * insets.safeBottom - 4))
                 }
                 // Высоту сообщает сама карта: без неё поля панелей не
                 // посчитать, и «я» стоял бы под нижней панелью.
@@ -276,7 +293,7 @@ struct EngineBaseLayer: View {
     /// ступень за нажатие. 3D — кнопкой «3D» (по умолчанию включено); на
     /// горячем телефоне — плоско: наклон тянет к горизонту втрое больше тайлов.
     private func camera(me: CLLocationCoordinate2D, size: CGSize, insets: MapViewport.Insets,
-                        maneuverDistance: Double?,
+                        carY: Double, clearBottom: Double, maneuverDistance: Double?,
                         keepPoints: [CLLocationCoordinate2D] = []) -> (spanMeters: Double, pitchDegrees: Double,
                                                                          visibleAhead: Double) {
         let pitchAllowed = map.prefers3D && env.thermal.mode == .full
@@ -289,14 +306,14 @@ struct EngineBaseLayer: View {
             if let zoom = TrafficDemo.zoom {
                 return (DriveCamera.span(zoom: zoom, viewHeight: viewHeight, latitude: me.latitude), 0,
                         DriveCamera.visibleAhead(zoom: zoom, pitchDegrees: 0, viewHeight: viewHeight,
-                                                 carY: insets.meY, latitude: me.latitude))
+                                                 carY: carY, latitude: me.latitude))
             }
             #endif
             let span = AppConfig.engineOverviewSpan * pow(2, -map.zoomBias)
             let pitch = pitchAllowed ? AppConfig.engineOverviewPitchDegrees : 0
             let zoom = log2(DriveCamera.span(zoom: 0, viewHeight: viewHeight, latitude: me.latitude) / span)
             return (span, pitch, DriveCamera.visibleAhead(zoom: zoom, pitchDegrees: pitch, viewHeight: viewHeight,
-                                                          carY: insets.meY, latitude: me.latitude))
+                                                          carY: carY, latitude: me.latitude))
         }
         // Ближайшая камера в 500 м — в кадре всегда и в любую сторону: «368 м
         // до радара» над картой, на которой радара не видно, — «куда пропал
@@ -308,24 +325,23 @@ struct EngineBaseLayer: View {
         let course = map.cameraDirector.observe(speedKmh: env.location.speedKmh,
                                                 course: env.location.displayCourse, at: now, standsAtStart: true)
         map.noteFrameParked(map.cameraDirector.standing)
+        // Курс по маршруту — только поворот кадра (поездка; здесь она всегда).
+        let heading = RouteHeading.course(live: course, route: env.route.headingAhead(from: me))
         let bearing: Double = map.orientation == .following ? 0
-            : (course >= 0 ? course : map.displayedDirection)
+            : (heading >= 0 ? heading : map.displayedDirection)
         // Своя камера («без голоса») — не цель (снимок 63, 21.10).
         let keep = env.location.displayNearestCamera.flatMap {
             DriveCamera.keep(camera: $0.id, at: CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon),
                              familiar: env.location.familiarCameraIDs, from: me, bearing: bearing)
         }
-        let bottom = TripScreenLayout.frameClearBottom(base: insets.safeBottom, rowHeight: Double(map.tripRowExtra),
-                                                       viewHeight: viewHeight, rowShown: map.whereToShown ?? false,
-                                                       frameParked: map.cameraDirector.parked)
-        let clear = DriveCamera.Clear(top: insets.safeTop, bottom: bottom,
+        let clear = DriveCamera.Clear(top: insets.safeTop, bottom: clearBottom,
                                       width: Double(size.width), side: AppConfig.engineKeepSidePoints)
         // У цели кадр держит и её, и ближайшие парковки (29.H) — вместе с камерой.
         let arrivalKeep = keepPoints.map { DriveCamera.Keep.offset(from: me, to: $0, bearing: bearing) }
         let (target, frame) = map.cameraDirector.step(
             speedKmh: env.location.speedKmh, maneuverDistance: maneuverDistance, pitchAllowed: pitchAllowed,
             keep: keep, alsoKeep: arrivalKeep, viewHeight: viewHeight, latitude: me.latitude,
-            clear: clear, carY: { _ in insets.meY }, at: now)
+            clear: clear, carY: { _ in carY }, at: now)
         #if DEBUG
         DriveFrameLog.note("телефон", standing: map.cameraDirector.parked, maneuver: maneuverDistance, keep: keep,
                            also: arrivalKeep.count, target: target, frame: frame, bias: map.zoomBias)
@@ -334,7 +350,7 @@ struct EngineBaseLayer: View {
         return (DriveCamera.span(zoom: zoom, viewHeight: viewHeight, latitude: me.latitude),
                 frame.pitchDegrees,
                 DriveCamera.visibleAhead(zoom: zoom, pitchDegrees: frame.pitchDegrees, viewHeight: viewHeight,
-                                         carY: insets.meY, latitude: me.latitude))
+                                         carY: carY, latitude: me.latitude))
     }
 }
 #endif

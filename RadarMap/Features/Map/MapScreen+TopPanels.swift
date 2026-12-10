@@ -112,18 +112,18 @@ extension MapScreen {
             // The next turn stays at a fixed top position as statuses appear.
             ManeuverBannerGate()
             // Объезд пробки и погода на перевале — вопросы на ходу внизу, в
-            // панели поездки (этап 45): сверху в навигации — только дорога.
-            // В навигации сверху — ОДНА карточка, манёвр. Камера на подходе —
-            // компактным чипом под ней; скорость с лимитом — внизу слева
-            // (bottomLayer). Две крупные карточки занимали треть экрана.
-            if mode.speedPlacement == .bottomLeading {
-                TripCameraChip(isAlertPanelShown: alertPanelShown)
+            // панели поездки (этап 45): сверху в поездке — только дорога.
+            // Под манёвром — ОДНА строка: компактная скорость со знаком и чип
+            // камеры (10.12, «нижние компоненты наверх»): низ экрана отдан
+            // машине и дороге впереди. Без маршрута — та же строка без манёвра.
+            if mode.speedPlacement == .tripRow {
+                tripTopRow
             }
-            // Тап по прибору — «Оповещения» (долгий тап — тоже). В навигации
-            // прибор внизу слева, здесь его нет.
+            // Тап по прибору — «Оповещения» (долгий тап — тоже). Вне поездки —
+            // прибор сверху, пока «похоже, едем».
             if mode.speedPlacement == .top, !Self.screenshotHidesIdleHUD {
-                // Едем — прибор скорости (тот же, что внизу слева в
-                // навигации) и под ним чип камеры; стоя — только чип.
+                // «Похоже, едем» — прибор скорости и под ним чип камеры;
+                // стоя — только чип.
                 VStack(alignment: .leading, spacing: 8) {
                     if SpeedHUDView.showsSpeed(isTripActive: env.location.isTripActive,
                                                isProbablyDriving: env.location.isProbablyDriving) {
@@ -151,7 +151,9 @@ extension MapScreen {
                             notifications: notificationsNotice,
                             camerasError: loadErrorHidden ? nil : env.loadError,
                             onHideCamerasError: { withMotion { loadErrorHidden = true } },
-                            weatherAllowed: mode.speedPlacement == .top && !Self.screenshotHidesIdleHUD,
+                            // Погода (гололёд сегодня) — и в поездке без маршрута;
+                            // в навигации сверху только дорога.
+                            weatherAllowed: mode != .navigating && !Self.screenshotHidesIdleHUD,
                             hint: activeHint?.text
                                 ?? (showBatterySaverHint
                                     ? String(localized: "Батарея садится — погасите экран, о камерах скажу голосом")
@@ -172,6 +174,40 @@ extension MapScreen {
             // Теперь не двигается и то, что ПОД ними: колонка кнопок и сама
             // карта (кромка панелей для «я» их больше не считает).
         }
+    }
+
+    /// Строка под манёвром в поездке: скорость со знаком лимита и камера
+    /// впереди. Скорость не сжимается — сжимается подпись камеры («до камеры»
+    /// уходит в многоточие раньше цифры). Карточка камеры в навигации несёт
+    /// скорость и знак сама (6б): пока она на экране, прибора в строке нет.
+    /// В навигации чип — только на подходе (TripCameraChip), без маршрута —
+    /// ближайшая камера всегда и погода дня, как прибор сверху до 10.12.
+    var tripTopRow: some View {
+        HStack(alignment: .center, spacing: 8) {
+            if !alertPanelShown {
+                hudGestures(SpeedHUDView(compact: true))
+                    .transition(.move(edge: .leading).combined(with: .opacity))
+            }
+            if TripScreenLayout.familyMarkOnTop(
+                tripBarShown: !map.isAddingCamera && TripScreenLayout.showsTripBar(mode: mode, arrivalShown: arrivalShown),
+                promptMorphsBar: map.roadPrompt.map { TripLiveBar.morphs($0.kind) } ?? false) {
+                FamilyWatchMark(chip: true,
+                                menuReachable: TripScreenLayout.showsControlColumn(arrivalShown: arrivalShown,
+                                                                                   isAddingCamera: map.isAddingCamera))
+            }
+            if mode == .navigating {
+                TripCameraChip(isAlertPanelShown: alertPanelShown)
+            } else {
+                IdleCameraChip()
+                // Погода дня — и в поездке без маршрута, как в приборе сверху до 10.12.
+                if env.weatherToday.isEnabled, env.weatherToday.showsChip {
+                    WeatherTodayChip()
+                }
+                Spacer(minLength: 0)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .motionAnimation(Motion.standard, value: alertPanelShown)
     }
 
     /// DEBUG `-hideIdleHUD`: кадр выбора маршрута для App Store без карточки
@@ -223,8 +259,8 @@ extension MapScreen {
     }
 
     /// Вход HUD — быстрые тумблеры (звук, вибро, голос). Один и тот же у HUD
-    /// сверху и у скорости внизу слева в навигации — жест не должен зависеть
-    /// от того, где сейчас стоит цифра.
+    /// сверху и у скорости в строке поездки — жест не должен зависеть от
+    /// того, где сейчас стоит цифра.
     ///
     /// Тап раньше открывал спидометр, а тумблеры жили за долгим тапом, о
     /// котором рассказывала отдельная подсказка. Спидометр убран, и тап

@@ -2,64 +2,53 @@
 //  FamilyTripViews.swift
 //  RadarMap
 //
-//  «Близкие видят прибытие» в поездке (22.1): капсула «Видят: Мама,
-//  Дилноза» с паузой на эту поездку и тихая строка «Мама увидит, что вы
-//  едете домой» (раз в день, в начале поездки домой).
+//  «Близкие видят прибытие» в поездке (22.1): значок-глаз в панели поездки
+//  (пауза — в «…») и тихая строка «Мама увидит, что вы едете домой» (раз в
+//  день, в начале поездки домой).
 //
 
 import SwiftUI
 
-/// «Видят: Мама, Дилноза» с паузой — над строкой поездки, пока кому-то видно.
-struct FamilyLiveChip: View {
+/// Близкие видят прибытие — значок-глаз в панели поездки, у времени
+/// прибытия (10.12). До этого — капсула «Видят: Мама» с паузой над панелью:
+/// третий слой внизу закрывал дорогу за машиной. Пауза — строкой «…»
+/// (TripMenuSlots.Action.pauseFamily); кому видно, говорит VoiceOver.
+struct FamilyWatchMark: View {
     @Environment(AppEnvironment.self) private var env
+    /// Капсулой в строке под манёвром — когда панели поездки нет или она
+    /// стала вопросом/карточкой прибытия (TripScreenLayout.familyMarkOnTop).
+    var chip = false
+    /// Меню «…» (в нём пауза) на экране: колонка скрыта под прибытием и при
+    /// добавлении камеры — тогда подпись про паузу не обещает невидимого.
+    var menuReachable = true
 
     var body: some View {
         let names = liveNames
         if !names.isEmpty {
-            HStack(spacing: 8) {
-                Image(systemName: "eye.fill")
-                    .font(.dense(12, .bold))
-                    .foregroundStyle(Theme.accent)
-                    .accessibilityHidden(true)
-                Text(FamilyShare.watchersText(names: names))
-                    .font(.dense(15, .semibold))
-                    .foregroundStyle(Theme.textPrimary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .accessibilityLabel(Text(String(format: String(localized: "Время прибытия видят: %@"),
-                                                    names.joined(separator: ", "))))
-                Button {
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    if !Self.showsDemo { env.family.pause() }
-                } label: {
-                    Image(systemName: "pause.fill")
-                        .font(.dense(12, .bold))
-                        .foregroundStyle(Theme.textSecondary)
-                        .frame(width: 28, height: 28)
-                        .background(Theme.background, in: Circle())
-                        // Кружок 28 pt, мишень 44 (правило 22): пауза — это
-                        // касание на ходу, промах — второй взгляд на экран.
-                        .tapTarget()
-                }
-                .buttonStyle(PressableStyle())
-                .accessibilityLabel(Text("Пауза на эту поездку"))
+            let eye = Image(systemName: "eye.fill")
+                .font(.dense(15, .semibold))
+                .foregroundStyle(Theme.accent)
+            Group {
+                if chip { eye.mapChip() } else { eye }
             }
-            // Высоту задаёт мишень паузы (44); справа кружок отстоит на поле
-            // мишени (8), поэтому до кромки остаётся 6 + 8 = 14.
-            .mapChip(tappable: true, trailing: 6)
-            .transition(.move(edge: .bottom).combined(with: .opacity))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(menuReachable
+                ? String(format: String(localized: "Время прибытия видят: %@. Пауза — в меню «…»."),
+                         names.joined(separator: ", "))
+                : String(format: String(localized: "Время прибытия видят: %@"), names.joined(separator: ", "))))
+            .transition(.opacity)
         }
     }
 
-    /// Кому видна поездка; пусто — капсулы нет.
+    /// Кому видна поездка; пусто — значка нет.
     private var liveNames: [String] {
         let names = env.family.liveNames
         if !names.isEmpty { return names }
         return Self.showsDemo ? ["Мама", "Dilnoza opa"] : []
     }
 
-    /// Скриншот-хук `-demoFamilyLive` (DEBUG): имена в капсуле без живой
-    /// ссылки. Сама капсула — только в поездке (`radarmap://start-trip`).
+    /// Скриншот-хук `-demoFamilyLive` (DEBUG): значок без живой ссылки.
+    /// Сам значок — только в панели поездки (`radarmap://start-trip`).
     static var showsDemo: Bool {
         #if DEBUG
         ProcessInfo.processInfo.arguments.contains("-demoFamilyLive")

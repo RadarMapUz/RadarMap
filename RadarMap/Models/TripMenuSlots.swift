@@ -50,11 +50,15 @@ nonisolated enum TripMenuSlots {
         case stopSharing
         /// И маршрут (прибытие), и «Еду домой» уместны — короткий выбор из
         /// двух прямо в панели: ни один пункт прежнего меню не теряется.
-        case shareChoice(arrivalEnabled: Bool, sharing: Bool)
+        /// `watching` — близкие уже видят: вторая строка — их пауза.
+        case shareChoice(arrivalEnabled: Bool, sharing: Bool, watching: Bool = false)
         /// Назад из выбора «Поделиться» к плиткам (только внутри панели).
         case back
         /// Без маршрута — «Еду домой» близким (22.1).
         case goingHome
+        /// Близкие видят прибытие — пауза на эту поездку (10.12: с панели
+        /// поездки капсула «Видят: …» ушла, на панели остался значок-глаз).
+        case pauseFamily
         case stats
         case addCamera
         case settings
@@ -98,6 +102,8 @@ nonisolated enum TripMenuSlots {
         var placesOnScreen = false
         /// Поездки нет — строка «Начать поездку» (в любом режиме старта).
         var canStartTrip = false
+        /// Близкие сейчас видят прибытие (FamilyShareService.liveNames).
+        var familyWatching = false
     }
 
     /// Расстановка плиток на момент открытия меню: третий ряд и строка
@@ -152,9 +158,12 @@ nonisolated enum TripMenuSlots {
         case .along:     return Tile(slot: slot, action: s.hasRoute ? .alongRoute : .nearbyStops, enabled: true)
         case .cameras:   return Tile(slot: slot, action: s.hasRoute ? .routeCameras : .nearbyCameras, enabled: true)
         case .share:
-            if s.offersGoingHome, s.hasRoute || s.isSharingArrival {
+            // Видят близкие — их пауза важнее «Еду домой»: поездка им уже видна.
+            let family: Action? = s.familyWatching ? .pauseFamily : s.offersGoingHome ? .goingHome : nil
+            if family != nil, s.hasRoute || s.isSharingArrival {
                 return Tile(slot: slot, action: .shareChoice(arrivalEnabled: s.canShareArrival || s.isSharingArrival,
-                                                             sharing: s.isSharingArrival),
+                                                             sharing: s.isSharingArrival,
+                                                             watching: s.familyWatching),
                             enabled: true)
             }
             if s.isSharingArrival { return Tile(slot: slot, action: .stopSharing, enabled: true) }
@@ -162,7 +171,7 @@ nonisolated enum TripMenuSlots {
                 return Tile(slot: slot, action: .shareArrival, enabled: s.canShareArrival,
                             hint: s.canShareArrival ? nil : .unavailable)
             }
-            if s.offersGoingHome { return Tile(slot: slot, action: .goingHome, enabled: true) }
+            if let family { return Tile(slot: slot, action: family, enabled: true) }
             return Tile(slot: slot, action: .shareArrival, enabled: false, hint: .needsRoute)
         case .stats:     return Tile(slot: slot, action: .stats, enabled: true)
         case .addCamera: return Tile(slot: slot, action: .addCamera, enabled: true)

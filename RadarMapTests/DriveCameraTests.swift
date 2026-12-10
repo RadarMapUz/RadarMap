@@ -398,6 +398,8 @@ final class DriveCameraTests: XCTestCase {
         for (screen, height, carY, top) in [(Cam.Screen.phone, 760.0, 0.72, 0.17), (.car, 471, 0.87, 0.11),
                                             (.car, 300, 0.7, 0.0)] {
             for kmh in [30.0, 65, 100] {
+                // Город на телефоне — порог светофоров (testPhoneFlatCityKeepsTheApproachLights).
+                if screen == .phone, Cam.Tier.plain(speedKmh: kmh) == .city { continue }
                 func frame(_ pitched: Bool) -> Cam.Frame {
                     Cam.target(speedKmh: kmh, maneuverDistance: nil, pitchAllowed: pitched, screen: screen,
                                viewHeight: height, latitude: tashkent, clear: Cam.Clear(top: top), carY: { _ in carY })
@@ -410,6 +412,33 @@ final class DriveCameraTests: XCTestCase {
                 XCTAssertLessThan(frame(false).zoom, frame(true).zoom)
             }
         }
+    }
+
+    /// Поездка 10.12: «на некоторых местах светофоров нет» — плоский кадр
+    /// телефона в городе отъезжал до ≈z16, а светофоры подходов рисуются с
+    /// 16,5. Город на телефоне не мельче порога; быстрые ступени и машина —
+    /// как были (обзор впереди как в 3D).
+    func testPhoneFlatCityKeepsTheApproachLights() {
+        for (height, carY) in [(667.0, 0.77), (760, 0.72), (956, 0.82)] {
+            let flat = Cam.target(speedKmh: 30, maneuverDistance: nil, pitchAllowed: false, screen: .phone,
+                                  viewHeight: height, latitude: tashkent, clear: Cam.Clear(top: 0.2),
+                                  carY: { _ in carY })
+            XCTAssertGreaterThanOrEqual(flat.zoom, AppConfig.drivePhoneFlatCityMinZoom - 1e-9, "\(height)")
+            XCTAssertEqual(flat.pitchDegrees, 0)
+            let pitched = Cam.target(speedKmh: 30, maneuverDistance: nil, pitchAllowed: true, screen: .phone,
+                                     viewHeight: height, latitude: tashkent, clear: Cam.Clear(top: 0.2),
+                                     carY: { _ in carY })
+            XCTAssertEqual(pitched.zoom, AppConfig.driveTierZoomPhone.city, accuracy: 1e-9, "3D — ступень как была")
+        }
+        XCTAssertGreaterThanOrEqual(AppConfig.drivePhoneFlatCityMinZoom, AppConfig.signalNodeMinZoom + 1,
+                                    "узел виден и на пол-ступени ниже порога подходов")
+        // Машина в городе — без порога: обзор впереди как в 3D.
+        let car = Cam.target(speedKmh: 30, maneuverDistance: nil, pitchAllowed: false, screen: .car,
+                             viewHeight: 471, latitude: tashkent, clear: Cam.Clear(top: 0.11), carY: { _ in 0.87 })
+        let carPitched = Cam.target(speedKmh: 30, maneuverDistance: nil, pitchAllowed: true, screen: .car,
+                                    viewHeight: 471, latitude: tashkent, clear: Cam.Clear(top: 0.11),
+                                    carY: { _ in 0.87 })
+        XCTAssertLessThan(car.zoom, carPitched.zoom)
     }
 
     func testFarTurnDoesNotTouchTheView() {

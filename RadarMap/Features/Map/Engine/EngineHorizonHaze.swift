@@ -59,7 +59,7 @@ final class EngineHorizonHaze {
         haze.isAccessibilityElement = false
         haze.gradient.startPoint = CGPoint(x: 0.5, y: 0)
         haze.gradient.endPoint = CGPoint(x: 0.5, y: 1)
-        // Прямо над холстом движка: стрелка «я», кольцо компаса и подпись
+        // Прямо над холстом движка: стрелка «я», её кольца и подпись
         // данных лежат выше.
         if let canvas = view.subviews.first {
             view.insertSubview(haze, aboveSubview: canvas)

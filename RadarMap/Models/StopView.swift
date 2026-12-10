@@ -117,7 +117,7 @@ nonisolated enum StopView {
 
     // MARK: - Детали
 
-    /// Круг у машины, в котором значков нет: «я» и кольцо компаса — виды
+    /// Круг у машины, в котором значков нет: «я» и его кольца — виды
     /// поверх карты, и движок положил бы подпись прямо под них.
     static func carClearRing(center: CLLocationCoordinate2D, radius: Double,
                              sides: Int = 16) -> [CLLocationCoordinate2D] {

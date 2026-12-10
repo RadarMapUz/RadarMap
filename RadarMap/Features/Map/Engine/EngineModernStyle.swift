@@ -266,6 +266,13 @@ nonisolated enum EngineModernStyle {
         // светофоры накладываются друг на друга на дальнем масштабе.
         layout["icon-allow-overlap"] = false
         layout["icon-ignore-placement"] = false
+        // Значок узла (обзор до 16,5): с 15,5, как в машине, и сбоку от центра
+        // перекрёстка — машина у перекрёстка его не закрывает (10.12).
+        if layer["id"] as? String == signalNodeLayer {
+            own["minzoom"] = AppConfig.signalNodeMinZoom
+            layout["icon-anchor"] = "bottom-left"
+            layout["icon-offset"] = [AppConfig.signalNodeOffsetPoints.dx, AppConfig.signalNodeOffsetPoints.dy]
+        }
         own["layout"] = layout
         return own
     }
@@ -276,7 +283,8 @@ nonisolated enum EngineModernStyle {
     /// Заслонки на обоих источниках линии: остаток и окно у машины (RouteCut).
     static let routeGuardLayers = [(id: "route-label-guard", source: "route"),
                                    (id: "route-near-label-guard", source: EngineMapStyle.routeNearSource)]
-    static let signalLayers = ["radar-signal-icon", "radar-signal-node"]
+    static let signalNodeLayer = "radar-signal-node"
+    static let signalLayers = ["radar-signal-icon", signalNodeLayer]
 
     /// Прозрачные значки вдоль линии маршрута шириной с линию и каймой. Движок
     /// раскладывает символы сверху вниз по слоям (Placement::placeLayers идёт

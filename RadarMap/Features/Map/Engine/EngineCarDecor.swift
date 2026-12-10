@@ -2,18 +2,13 @@
 //  EngineCarDecor.swift
 //  RadarMap
 //
-//  Что рисуется у значка «я» в поездке (29.B, как у Amap): тонкое кольцо
-//  компаса N/E/S/W на земле вокруг машины и знак смены лимита впереди
-//  («200 м · 40») слева от неё.
+//  Что рисуется у значка «я» в поездке (29.B): ореол точности, кольцо
+//  превышения и знак смены лимита впереди («200 м · 40») слева от машины.
+//  Кольца компаса N/E/S/W нет с 10.12 — ни в машине, ни на телефоне.
 //
-//  Оба — виды поверх карты, как сама стрелка (правило аудита 11.10: ничего
-//  на тике в источники стиля). Кольцо — эллипс в плоскости карты: сплющено
-//  по наклону и повёрнуто на север (CompassRing, чистая геометрия); буквы
-//  стоят прямо. Знак перерисовывается картинкой только на смене цифр.
-//
-//  Буквы N/E/S/W — международные отметки сторон света, как у эталона
-//  владельца (Amap), а не слова интерфейса; поэтому без перевода.
-//  Кольцо — только телефон: в корневом окне CarPlay рисуется одна карта.
+//  Всё — виды поверх карты, как сама стрелка (правило аудита 11.10: ничего
+//  на тике в источники стиля). Знак перерисовывается картинкой только на
+//  смене цифр.
 //
 
 #if canImport(MapLibre)
@@ -25,7 +20,6 @@ import UIKit
 @MainActor
 final class EngineCarDecor {
 
-    private var ring: CompassRingView?
     private var halo: AccuracyHaloView?
     private var speedRing: SpeedRingView?
     private var speedGate = SpeedRingGate()
@@ -42,15 +36,12 @@ final class EngineCarDecor {
     private static var badgeCache: [String: UIImage] = [:]
 
     /// Расставить у машины. `point` — экранная точка значка «я».
-    func layout(at point: CGPoint, coordinate: CLLocationCoordinate2D, mapDirection: Double,
-                pitchDegrees: Double, compass: Bool, accuracyMeters: Double,
+    func layout(at point: CGPoint, coordinate: CLLocationCoordinate2D, accuracyMeters: Double,
                 speedOver: Bool?, cursorSize: CGSize, cameraPitch: Double,
                 limit: LimitAhead.Notice?, visible: Bool, in view: MLNMapView) {
         layoutHalo(at: point, coordinate: coordinate, accuracyMeters: accuracyMeters, visible: visible, in: view)
         let ringRadius = layoutSpeedRing(at: point, over: speedOver, cursorSize: cursorSize, pitch: cameraPitch,
                                          visible: visible, in: view)
-        layoutRing(at: point, mapDirection: mapDirection, pitchDegrees: pitchDegrees,
-                   shown: compass && visible, in: view)
         layoutBadge(at: point, coordinate: coordinate, limit: visible ? limit : nil, ringRadius: ringRadius, in: view)
     }
 
@@ -141,30 +132,6 @@ final class EngineCarDecor {
         ring.layer.zPosition = AppConfig.engineCursorZPosition - 25
         view.addSubview(ring)
         speedRing = ring
-        return ring
-    }
-
-    // MARK: - Компас
-
-    private func layoutRing(at point: CGPoint, mapDirection: Double, pitchDegrees: Double,
-                            shown: Bool, in view: MLNMapView) {
-        // Видимость — только на смене: сеттер isHidden у UIView не бесплатен
-        // (обход маскирующих видов), а зовётся это на каждом кадре камеры.
-        guard shown else {
-            if ring?.isHidden == false { ring?.isHidden = true }
-            return
-        }
-        let ring = self.ring ?? makeRing(in: view)
-        if ring.isHidden { ring.isHidden = false }
-        ring.update(center: point, mapDirection: mapDirection, pitchDegrees: pitchDegrees)
-    }
-
-    private func makeRing(in view: MLNMapView) -> CompassRingView {
-        let ring = CompassRingView()
-        // Под значком «я» (engineCursorZPosition), над картой.
-        ring.layer.zPosition = AppConfig.engineCursorZPosition - 20
-        view.addSubview(ring)
-        self.ring = ring
         return ring
     }
 
@@ -362,102 +329,4 @@ final class SpeedRingView: UIView {
     }
 }
 
-/// Кольцо компаса: эллипс и четыре буквы. Перерисовывается только на
-/// заметной смене наклона, поворота или точки.
-final class CompassRingView: UIView {
-
-    private let ellipse = CAShapeLayer()
-    private let outline = CAShapeLayer()
-    /// Мягкое световое пятно на асфальте под машиной (29.F, как у Amap):
-    /// радиальный градиент цвета линии маршрута внутри кольца — значок
-    /// стоит на дороге, а не висит над ней. Статичный слой, перестраивается
-    /// только со сменой наклона.
-    private let pool = CAGradientLayer()
-    private var labels: [UILabel] = []
-    private var shown: (center: CGPoint, direction: Double, pitch: Double)?
-
-    init() {
-        super.init(frame: .zero)
-        isUserInteractionEnabled = false
-        isAccessibilityElement = false
-        // Тёмная подложка кольца под светлой линией: кольцо видно и на светлой
-        // земле, и на тёмном асфальте поездки.
-        outline.fillColor = UIColor.clear.cgColor
-        outline.strokeColor = UIColor(white: 0.1, alpha: 0.35).cgColor
-        outline.lineWidth = 3
-        ellipse.fillColor = UIColor.clear.cgColor
-        ellipse.strokeColor = UIColor.white.withAlphaComponent(0.85).cgColor
-        ellipse.lineWidth = 1.3
-        pool.type = .radial
-        pool.startPoint = CGPoint(x: 0.5, y: 0.5)
-        pool.endPoint = CGPoint(x: 1, y: 1)
-        let tint = Theme.rgb(RouteColors.body.night)
-        let poolAlpha = AppConfig.compassPoolAlpha
-        pool.colors = [tint.withAlphaComponent(poolAlpha).cgColor,
-                       tint.withAlphaComponent(poolAlpha * 0.45).cgColor,
-                       tint.withAlphaComponent(0).cgColor]
-        pool.locations = [0, 0.55, 1]
-        layer.addSublayer(pool)
-        layer.addSublayer(outline)
-        layer.addSublayer(ellipse)
-        for mark in CompassRing.marks {
-            let label = UILabel()
-            label.text = mark.letter
-            label.font = .systemFont(ofSize: AppConfig.compassLetterSize, weight: .heavy)
-            // Север — синим акцентом приложения (красный на этой карте — камера).
-            label.textColor = mark.isNorth ? Theme.rgb(CompassRing.northRGB) : .white
-            label.shadowColor = UIColor(white: 0, alpha: 0.75)
-            label.shadowOffset = CGSize(width: 0, height: 0.5)
-            label.layer.shadowColor = UIColor.black.cgColor
-            label.layer.shadowRadius = 1.5
-            label.layer.shadowOpacity = 0.8
-            label.layer.shadowOffset = .zero
-            label.sizeToFit()
-            // Буква неизменна, меняется только место: растр с тенью собирается
-            // один раз, а не на каждом кадре, пока карта крутится (тень слоя
-            // без shadowPath — внеэкранный проход композитора).
-            label.layer.shouldRasterize = true
-            addSubview(label)
-            labels.append(label)
-        }
-        // Размер вида постоянный — ставится один раз, не на каждом кадре.
-        let side = AppConfig.compassRadiusPoints * 2 + 24
-        bounds = CGRect(x: -side / 2, y: -side / 2, width: side, height: side)
-    }
-
-    override func didMoveToWindow() {
-        super.didMoveToWindow()
-        let scale = window?.traitCollection.displayScale ?? traitCollection.displayScale
-        for label in labels { label.layer.rasterizationScale = max(1, scale) }
-    }
-
-    required init?(coder: NSCoder) { nil }
-
-    func update(center: CGPoint, mapDirection: Double, pitchDegrees: Double) {
-        if let shown, abs(shown.center.x - center.x) < 0.25, abs(shown.center.y - center.y) < 0.25,
-           abs(shown.direction - mapDirection) < 0.3, abs(shown.pitch - pitchDegrees) < 0.5 { return }
-        let pitchChanged = shown.map { abs($0.pitch - pitchDegrees) >= 0.5 } ?? true
-        shown = (center, mapDirection, pitchDegrees)
-        let geometry = CompassRing.geometry(radius: AppConfig.compassRadiusPoints, mapDirection: mapDirection,
-                                            pitchDegrees: pitchDegrees)
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        layer.position = center
-        if pitchChanged {
-            let rect = CGRect(x: -geometry.radiusX, y: -geometry.radiusY,
-                              width: geometry.radiusX * 2, height: geometry.radiusY * 2)
-            ellipse.path = UIBezierPath(ovalIn: rect).cgPath
-            outline.path = ellipse.path
-            pool.frame = rect
-        }
-        // Буквы — позицией слоя, а не `center` вида: UIKit на `center`
-        // пересчитывает поля и отступы (треть цены кольца на кадре, аудит
-        // 26.10), а у этих букв их нет. Для вида без своей раскладки это одно
-        // и то же место.
-        for index in labels.indices where index < geometry.letters.count {
-            labels[index].layer.position = geometry.letters[index]
-        }
-        CATransaction.commit()
-    }
-}
 #endif

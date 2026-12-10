@@ -4399,6 +4399,20 @@ def _joins_cluster(legs):
     return True
 
 
+def _node_level(legs):
+    """«мост» — все ноги узла на мосту, «земля» — ни одной, None — торец моста."""
+    flags = {bool(getattr(leg, "bridge", False)) for leg in legs}
+    return None if len(flags) > 1 else ("мост" if flags == {True} else "земля")
+
+
+def _other_levels(one, other):
+    """Узел на эстакаде и узел на земле под ней — разные уровни: сведённые по
+    расстоянию, они давали ложный перекрёсток с площадью под эстакадой
+    (Бабура над Малой кольцевой, 41.26922, 69.26110)."""
+    a, b = _node_level(one), _node_level(other)
+    return a is not None and b is not None and a != b
+
+
 def cluster_junctions(arms):
     """Свести узлы одного перекрёстка вместе. Возвращает список списков ног."""
     # Берём и узлы с ДВУМЯ концами, а не только перекрёстки.
@@ -4463,7 +4477,8 @@ def cluster_junctions(arms):
                 # перекрёстка затягивалось в его кластер, и площадь узла
                 # растягивалась треугольником вдоль жилой улицы (Каратош ×
                 # Бешёгоч, 05.10.2026). Двор остаётся своим маленьким узлом.
-                if _is_major_node(spots[one][1]) and _is_major_node(spots[other][1]):
+                if _is_major_node(spots[one][1]) and _is_major_node(spots[other][1]) \
+                        and not _other_levels(spots[one][1], spots[other][1]):
                     unite(one, other)
     for one, other in _twin_links(spots):
         unite(one, other)
@@ -6621,6 +6636,10 @@ def _makes_figure(legs):
     """Даст ли кластер площадь узла (_junction_figures)."""
     if len(legs) < MIN_JUNCTION_ARMS and not _seam_needs_patch(legs):
         return False
+    # Площадь узла лежит на земле, под мостами: у узла, все ноги которого на
+    # эстакаде, она заливала асфальтом зазор между её настилами.
+    if all(getattr(leg, "bridge", False) for leg in legs):
+        return False
     return max(leg[2] for leg in legs) >= JUNCTION_MIN_WIDEST_METERS
 
 
@@ -6662,6 +6681,10 @@ def _junction_figures(legs, outlined, retry=True, colour=_UNSET):
     # её зальёт и контур по устьям, и оболочка: узел строится по узлам.
     if report.get("hole") and len(keys) > 1:
         outline = None
+        way = "nodes"
+    # Цепочка без контура по устьям — тоже по узлам: её оболочка и есть та
+    # полоса вдоль улицы, ради которой цепочку не строят объединением.
+    if not outline and len(keys) > 1 and _is_chain(legs):
         way = "nodes"
     if not outline and way != "nodes" and report.get("parts"):
         parts = [(ring, found) for ring, found in report["parts"]

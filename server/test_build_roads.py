@@ -2488,9 +2488,6 @@ class MouthAreaTests(unittest.TestCase):
         strip = self.ring(110, 15)                # 1650 м², полоса вдоль проспекта
         self.assertFalse(build_roads._mouth_fits(legs, strip))
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class SurfaceTests(unittest.TestCase):
     """Контур полотна считается в сборке, а не в браузере на каждый кадр."""
@@ -3212,10 +3209,8 @@ class JunctionOutlineTests(unittest.TestCase):
         self.assertEqual((len(outer), len(holes)), (1, 1))
         self.assertAlmostEqual(-build_roads._ring_area([p for p, _l in holes[0]]), 400.0, places=6)
 
-    def test_chain_of_nodes_along_a_street_is_not_one_area(self):
-        # Ряд примыканий вдоль улицы — не один перекрёсток: объединением такой
-        # кластер не строится (площадь легла бы на всю улицу), а контуры его
-        # узлов по отдельности встают встык по середине кусков, не внахлёст.
+    def chain_arms(self):
+        """Четыре примыкания к улице в 10 м через 25 м — цепочка узлов."""
         arms = {}
         keys = [build_roads._node_key(self.p(x, 0)) for x in (0, 25, 50, 75)]
         for i, x in enumerate((0, 25, 50, 75)):
@@ -3229,6 +3224,13 @@ class JunctionOutlineTests(unittest.TestCase):
         for legs in arms.values():
             for leg in legs:
                 leg.far_arms = len(arms.get(leg.far, ()))
+        return arms
+
+    def test_chain_of_nodes_along_a_street_is_not_one_area(self):
+        # Ряд примыканий вдоль улицы — не один перекрёсток: объединением такой
+        # кластер не строится (площадь легла бы на всю улицу), а контуры его
+        # узлов по отдельности встают встык по середине кусков, не внахлёст.
+        arms = self.chain_arms()
         chain = [leg for legs in arms.values() for leg in legs]
         self.assertTrue(build_roads._is_chain(chain))
         self.assertFalse(build_roads._is_chain(build_roads.cluster_junctions(self.crossing())[0]))
@@ -3246,6 +3248,65 @@ class JunctionOutlineTests(unittest.TestCase):
                         edge = min(build_roads._distance_to_segment(q, a, b)
                                    for a, b in zip(other, other[1:] + other[:1]))
                         self.assertLess(edge, 0.5, "площади соседних узлов внахлёст")
+
+    def test_chain_without_mouth_outline_is_built_node_by_node(self):
+        # Цепочка, у которой не вышел контур по устьям, уходила в оболочку —
+        # асфальтовую полосу на всю улицу между узлами без примыканий и
+        # бордюров (Х. Джураева, 41.24249, 69.25594; разворот на Абдуллы
+        # Кадыри, 41.32157, 69.28098). Теперь — фигура на каждый узел.
+        arms = self.chain_arms()
+        chain = [leg for legs in arms.values() for leg in legs]
+        self.assertIsNone(build_roads._mouth_figure(chain))
+        areas = [ring for kind, _flags, ring in build_roads._junction_figures(chain, set())
+                 if kind == build_roads.AREA_JUNCTION]
+        self.assertEqual(len(areas), len(arms))
+        for ring in areas:
+            xs = [self.xy(q)[0] for q in ring]
+            self.assertLess(max(xs) - min(xs), 25.0, "фигура тянется вдоль улицы через соседний узел")
+            self.assertGreater(max(self.xy(q)[1] for q in ring), 6.0, "примыкание не вошло в фигуру")
+
+    def overpass_over_street(self, upper_bridge):
+        """Улица 14 м по оси x на земле и узел съезда на эстакаде над ней в 10 м:
+        upper_bridge — ноги верхнего узла на мосту (False — торец моста)."""
+        key = build_roads._node_key
+        low, high = self.p(0, 0), self.p(2, 10)
+        arms = {
+            key(low): [
+                build_roads.Leg(low, self.p(5, 0), 14.0, 3, far=key(self.p(150, 0)), length=150),
+                build_roads.Leg(low, self.p(-5, 0), 14.0, 3, far=key(self.p(-150, 0)), length=150),
+                build_roads.Leg(low, self.p(0, -5), 7.0, 4, far=key(self.p(0, -90)), length=90)],
+            key(high): [
+                build_roads.Leg(high, self.p(2, 15), 11.0, 3, bridge=upper_bridge, far=key(self.p(2, 150)), length=140),
+                build_roads.Leg(high, self.p(2, 5), 11.0, 3, bridge=upper_bridge, far=key(self.p(2, -150)), length=160),
+                build_roads.Leg(high, self.p(7, 12), 4.0, 2, bridge=True, far=key(self.p(80, 40)), length=80)],
+        }
+        for legs in arms.values():
+            for leg in legs:
+                leg.far_arms = len(arms.get(leg.far, ()))
+        return arms
+
+    def test_overpass_node_is_not_one_junction_with_the_street_below(self):
+        # Узел эстакады над перекрёстком на земле в 10 м сводился с ним по
+        # расстоянию: площадь узла ложилась поверх моста и резала его
+        # (Бабура над Малой кольцевой, 41.26922, 69.26110).
+        groups = build_roads.cluster_junctions(self.overpass_over_street(True))
+        self.assertEqual(sorted(len(g) for g in groups), [3, 3])
+
+    def test_node_on_the_overpass_puts_no_area_on_the_ground(self):
+        # Площадь узла рисуется на земле, под мостами: узел развязки целиком
+        # на эстакаде заливал зазор между её настилами (Бабура, 41.26933,
+        # 69.26101 — клякса цвета проспекта над Малой кольцевой).
+        groups = build_roads.cluster_junctions(self.overpass_over_street(True))
+        upper = next(g for g in groups if all(leg.bridge for leg in g))
+        self.assertEqual(list(build_roads._junction_figures(upper, set())), [])
+        lower = next(g for g in groups if not any(leg.bridge for leg in g))
+        self.assertTrue(list(build_roads._junction_figures(lower, set())))
+
+    def test_bridge_end_still_joins_the_junction_on_the_ground(self):
+        # Торец моста (ноги и на мосту, и на земле) — на уровне земли.
+        arms = self.overpass_over_street(False)
+        groups = build_roads.cluster_junctions(arms)
+        self.assertEqual([len(g) for g in groups], [6])
 
     def median_locked_by_a_u_turn(self, apart):
         """Две ленты проспекта (оси в apart м) от перекрёстка с улицей до
@@ -4389,3 +4450,7 @@ class JunctionMergeTests(unittest.TestCase):
                 y = (p[1] - node[1]) * build_roads.LAT_METERS
                 x = (p[0] - node[0]) * kx
                 self.assertFalse(abs(y) < 5.0 - 0.8 and abs(x) > 0.5, "бордюр поперёк устья подхода")
+
+
+if __name__ == "__main__":
+    unittest.main()

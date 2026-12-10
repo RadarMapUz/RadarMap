@@ -67,7 +67,7 @@ private struct CursorStyleTile: View {
                 .overlay(alignment: .topTrailing) {
                     if isSelected {
                         Image(systemName: "checkmark.circle.fill")
-                            .font(.roundedFree(15, .semibold))
+                            .font(.uiFree(15, .semibold))
                             .symbolRenderingMode(.palette)
                             .foregroundStyle(Theme.onAccentFill, Theme.accentFill)
                             .padding(4)
@@ -75,7 +75,7 @@ private struct CursorStyleTile: View {
                     }
                 }
                 Text(style.title)
-                    .font(.rounded(12, isSelected ? .semibold : .regular))
+                    .font(.ui(12, isSelected ? .semibold : .regular))
                     .foregroundStyle(isSelected ? Theme.textPrimary : Theme.textSecondary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)

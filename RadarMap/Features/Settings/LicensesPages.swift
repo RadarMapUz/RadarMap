@@ -58,16 +58,16 @@ struct DataSourceRow: View {
                     title
                         .foregroundStyle(Theme.textPrimary)
                     detail
-                        .font(.rounded(12))
+                        .font(.ui(12))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                     Text(verbatim: source.licenseName)
-                        .font(.rounded(12, .medium))
+                        .font(.ui(12, .medium))
                         .foregroundStyle(Theme.textTertiary)
                 }
                 Spacer(minLength: 8)
                 Image(systemName: "arrow.up.right")
-                    .font(.rounded(12, .semibold))
+                    .font(.ui(12, .semibold))
                     .foregroundStyle(Theme.textTertiary)
             }
             .padding(.vertical, 2)
@@ -115,7 +115,7 @@ struct LicensesPage: View {
                             Text(verbatim: license.name)
                                 .foregroundStyle(Theme.textPrimary)
                             Text(verbatim: license.licenseName)
-                                .font(.rounded(12))
+                                .font(.ui(12))
                                 .foregroundStyle(Theme.textSecondary)
                         }
                         .padding(.vertical, 2)
@@ -146,7 +146,7 @@ struct LicensesPage: View {
                     .foregroundStyle(Theme.textPrimary)
                 Spacer(minLength: 8)
                 Image(systemName: "arrow.up.right")
-                    .font(.rounded(12, .semibold))
+                    .font(.ui(12, .semibold))
                     .foregroundStyle(Theme.textTertiary)
             }
             .contentShape(Rectangle())
@@ -170,7 +170,7 @@ struct LicenseTextPage: View {
                     } icon: {
                         Image(systemName: "arrow.up.right")
                     }
-                    .font(.rounded(15, .medium))
+                    .font(.ui(15, .medium))
                     .foregroundStyle(Theme.accent)
                 }
                 .padding(.bottom, 4)
@@ -180,7 +180,7 @@ struct LicenseTextPage: View {
                 }
                 ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
                     Text(verbatim: block)
-                        .font(.rounded(12))
+                        .font(.ui(12))
                         .foregroundStyle(Theme.textPrimary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .fixedSize(horizontal: false, vertical: true)

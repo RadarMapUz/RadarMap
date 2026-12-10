@@ -90,7 +90,7 @@ struct TrafficLegend: View {
         HStack(spacing: 8) {
             TrafficSwatch(level: level)
             title
-                .font(.rounded(15))
+                .font(.ui(15))
                 .foregroundStyle(Theme.textPrimary)
                 .lineLimit(2)
                 .minimumScaleFactor(0.85)
@@ -101,7 +101,7 @@ struct TrafficLegend: View {
         HStack(spacing: 8) {
             swatch
             title
-                .font(.rounded(12))
+                .font(.ui(12))
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -122,16 +122,16 @@ struct TrafficTapSheet: View {
                 HStack(spacing: 12) {
                     TrafficSwatch(level: tap.level, usual: tap.usual, arrow: true, width: 34, thickness: 7)
                     Text(title)
-                        .font(.rounded(19, .semibold))
+                        .font(.ui(19, .semibold))
                         .foregroundStyle(Theme.textPrimary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Text(details)
-                    .font(.rounded(15))
+                    .font(.ui(15))
                     .foregroundStyle(Theme.textPrimary)
                 Text(tap.usual ? "По прошлым неделям и модели дороги — не данные сейчас"
                                : "По данным водителей за последние 15 минут")
-                    .font(.rounded(12))
+                    .font(.ui(12))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -204,12 +204,12 @@ struct TrafficLegendSheet: View {
                         HStack(spacing: 12) {
                             TrafficSwatch(level: score.level, usual: score.usual, width: 34, thickness: 7)
                             Text(verbatim: headline(score))
-                                .font(.rounded(19, .semibold))
+                                .font(.ui(19, .semibold))
                                 .foregroundStyle(Theme.textPrimary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         Text(score.usual ? "Обычно в это время" : "По данным водителей сейчас")
-                            .font(.rounded(15))
+                            .font(.ui(15))
                             .foregroundStyle(Theme.textSecondary)
                     }
                     .accessibilityElement(children: .combine)

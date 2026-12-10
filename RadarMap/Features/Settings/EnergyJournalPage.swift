@@ -96,11 +96,11 @@ struct EnergyJournalPage: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(measured.fuel.title)
                             Text(String(format: String(localized: "последние %@"), EnergyText.km(measured.km)))
-                                .font(.rounded(12))
+                                .font(.ui(12))
                                 .foregroundStyle(Theme.textSecondary)
                             if mixed {
                                 Text(JournalText.wholeTripNote)
-                                    .font(.rounded(12))
+                                    .font(.ui(12))
                                     .foregroundStyle(Theme.textSecondary)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
@@ -125,7 +125,7 @@ struct JournalActionRows: View {
         ForEach(env.journalModes, id: \.self) { mode in
             Button { open(JournalEntryRequest(mode: mode)) } label: {
                 Label(JournalText.action(mode), systemImage: JournalText.actionSymbol(mode))
-                    .font(.rounded(15, .semibold))
+                    .font(.ui(15, .semibold))
             }
         }
     }
@@ -139,12 +139,12 @@ struct JournalRow: View {
 
     var body: some View {
         let title = Text(JournalText.title(entry.kind))
-            .font(.rounded(15, .semibold))
+            .font(.ui(15, .semibold))
             .foregroundStyle(Theme.textPrimary)
         let amount = showsMoney ? Formatting.money(entry.amount)
                                 : EnergyText.amount(entry.quantity, entry.kind.fuel)
         let money = Text(amount)
-            .font(.rounded(15, .semibold))
+            .font(.ui(15, .semibold))
             .foregroundStyle(Theme.textPrimary)
         HStack(alignment: .top, spacing: 12) {
             IconBadge(symbol: JournalText.symbol(entry.kind),
@@ -163,12 +163,12 @@ struct JournalRow: View {
                     }
                 }
                 Text(JournalText.date(entry.date))
-                    .font(.rounded(12))
+                    .font(.ui(12))
                     .foregroundStyle(Theme.textSecondary)
                 let detail = showsMoney ? JournalText.detail(entry) : JournalText.detailWithoutMoney(entry)
                 if !detail.isEmpty {
                     Text(detail)
-                        .font(.rounded(12))
+                        .font(.ui(12))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -213,7 +213,7 @@ struct JournalAddButton: View {
 
     private var face: some View {
         Image(systemName: "plus")
-            .font(.rounded(19, .bold))
+            .font(.ui(19, .bold))
             .foregroundStyle(Theme.accent)
             .frame(width: 30)
             .frame(maxHeight: .infinity)

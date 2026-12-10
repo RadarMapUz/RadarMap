@@ -72,7 +72,7 @@ struct DesignCatalogPage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 28) {
             Text(verbatim: scheme == .dark ? "Ночь" : "День")
-                .font(.rounded(24, .bold))
+                .font(.ui(24, .bold))
                 .foregroundStyle(Theme.textPrimary)
             touchSection
             buttonsSection
@@ -92,7 +92,7 @@ struct DesignCatalogPage: View {
         .sheet(isPresented: $showsShortSheet) {
             MapShortSheet(title: "Пробки") {
                 Text(verbatim: "Короткий лист: высота по содержимому, «Готово» справа.")
-                    .font(.rounded(15))
+                    .font(.ui(15))
                     .foregroundStyle(Theme.textSecondary)
             }
             .environment(\.colorScheme, scheme)
@@ -108,7 +108,7 @@ struct DesignCatalogPage: View {
                 CatalogItem(Self.title(role), when: Self.when(role)) {
                     Button {} label: {
                         Text(verbatim: Self.feel(role))
-                            .font(.rounded(15, .semibold))
+                            .font(.ui(15, .semibold))
                             .foregroundStyle(Theme.textPrimary)
                             .frame(maxWidth: .infinity, minHeight: Theme.controlSize)
                             .background(Theme.surface,
@@ -280,7 +280,7 @@ struct DesignCatalogPage: View {
             }
             CatalogItem("CardHeader", when: "Заголовок внутри карточки: плашка 30, заголовок 15, подпись 12, справа аксессуар.") {
                 CardHeader(symbol: "clock", title: "Когда выезжать", caption: "по вашим поездкам") {
-                    Text(verbatim: "7 дней").font(.rounded(12)).foregroundStyle(Theme.textSecondary)
+                    Text(verbatim: "7 дней").font(.ui(12)).foregroundStyle(Theme.textSecondary)
                 }
                 .statCard()
             }
@@ -291,7 +291,7 @@ struct DesignCatalogPage: View {
             CatalogItem("SolidPanel", when: "Панель поверх живой карты: сплошная, с тенью у формы.") {
                 SolidPanel {
                     Text(verbatim: "Сплошная панель над картой")
-                        .font(.rounded(15, .semibold))
+                        .font(.ui(15, .semibold))
                         .foregroundStyle(Theme.textPrimary)
                         .padding(16)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -309,7 +309,7 @@ struct DesignCatalogPage: View {
                 } icon: {
                     Image(systemName: "record.circle").foregroundStyle(Theme.success)
                 }
-                .font(.rounded(15, .semibold))
+                .font(.ui(15, .semibold))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .statePanel(Theme.success)
             }
@@ -444,7 +444,7 @@ struct DesignCatalogPage: View {
                             Capsule().fill(Theme.adaptive(pair.day, pair.night)).frame(width: 80, height: 8)
                             Capsule().fill(Theme.adaptive(usual.day, usual.night)).frame(width: 56, height: 6)
                             Text(verbatim: ["свободно", "медленно", "пробка", "стоят"][level - 1])
-                                .font(.rounded(12, .medium))
+                                .font(.ui(12, .medium))
                                 .foregroundStyle(Theme.textSecondary)
                         }
                     }
@@ -544,7 +544,7 @@ struct DesignCatalogPage: View {
                             .overlay(RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous)
                                 .strokeBorder(Theme.stroke, lineWidth: 1))
                         Text(verbatim: swatch.name)
-                            .font(.rounded(12, .medium))
+                            .font(.ui(12, .medium))
                             .foregroundStyle(Theme.textSecondary)
                     }
                 }
@@ -578,10 +578,10 @@ private struct CatalogSection<Content: View>: View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(verbatim: title)
-                    .font(.rounded(19, .bold))
+                    .font(.ui(19, .bold))
                     .foregroundStyle(Theme.textPrimary)
                 Text(verbatim: note)
-                    .font(.rounded(12))
+                    .font(.ui(12))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -609,7 +609,7 @@ private struct CatalogItem<Content: View>: View {
                     .font(.system(size: 13, weight: .semibold, design: .monospaced))
                     .foregroundStyle(Theme.accent)
                 Text(verbatim: when)
-                    .font(.rounded(12))
+                    .font(.ui(12))
                     .foregroundStyle(Theme.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
             }

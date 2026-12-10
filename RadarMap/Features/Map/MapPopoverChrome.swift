@@ -61,7 +61,7 @@ struct MapPopoverGlyph: View {
             // Кегль от кружка, а не от шкалы: кружок не растёт с крупным
             // шрифтом (растёт подпись рядом), и значок по шкале вылезал бы
             // из него при uz XXL.
-            .font(.roundedFree(glyph, .semibold))
+            .font(.uiFree(glyph, .semibold))
             // Белое на accentFill (палитра А, PaletteTests).
             .foregroundStyle(isOn ? Theme.onAccentFill : Theme.textSecondary)
             .frame(width: size, height: size)

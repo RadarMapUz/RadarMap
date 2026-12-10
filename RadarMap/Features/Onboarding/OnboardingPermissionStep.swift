@@ -30,18 +30,18 @@ struct OnboardingPermissionStep: View {
         VStack(alignment: .leading, spacing: 0) {
             if let number = OnboardingPermissions.number(of: step, motionRelevant: motionRelevant) {
                 Text("Шаг \(number.index) из \(number.total)")
-                    .font(.rounded(12, .semibold))
+                    .font(.ui(12, .semibold))
                     .foregroundStyle(Theme.textSecondary)
                     .padding(.bottom, 6)
             }
             Text(title)
-                .font(.rounded(24, .bold))
+                .font(.ui(24, .bold))
                 .foregroundStyle(Theme.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.bottom, 8)
             if let lead {
                 Text(lead)
-                    .font(.rounded(15))
+                    .font(.ui(15))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.bottom, 14)
@@ -117,11 +117,11 @@ struct OnboardingPermissionStep: View {
                     HStack(spacing: 12) {
                         IconBadge(symbol: row.icon, size: RowMetrics.badge)
                         Text(row.title)
-                            .font(.rounded(15, .semibold))
+                            .font(.ui(15, .semibold))
                             .foregroundStyle(Theme.textPrimary)
                         Spacer(minLength: 8)
                         Image(systemName: row.granted ? "checkmark.circle.fill" : "minus.circle")
-                            .font(.rounded(19))
+                            .font(.ui(19))
                             .foregroundStyle(row.granted ? Theme.success : Theme.textTertiary)
                             .accessibilityLabel(row.granted ? Text("Разрешено") : Text("Не разрешено"))
                     }
@@ -140,10 +140,10 @@ struct OnboardingPermissionStep: View {
             IconBadge(symbol: "scope", tint: Theme.warning, size: RowMetrics.badge)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Плашку «\(words.precise)» не трогайте")
-                    .font(.rounded(15, .semibold))
+                    .font(.ui(15, .semibold))
                     .foregroundStyle(Theme.textPrimary)
                 Text("Без неё точность — километры, и камеру впереди не определить")
-                    .font(.rounded(12))
+                    .font(.ui(12))
                     .foregroundStyle(Theme.textSecondary)
             }
             .fixedSize(horizontal: false, vertical: true)
@@ -152,7 +152,7 @@ struct OnboardingPermissionStep: View {
 
     private var privacyNote: some View {
         Label("История, дом и работа остаются на этом iPhone", systemImage: "lock.shield.fill")
-            .font(.rounded(12, .medium))
+            .font(.ui(12, .medium))
             .foregroundStyle(Theme.textSecondary)
     }
 
@@ -160,7 +160,7 @@ struct OnboardingPermissionStep: View {
         VStack(spacing: 8) {
             picture
             Text("Окно iOS — на языке системы")
-                .font(.rounded(12))
+                .font(.ui(12))
                 .foregroundStyle(Theme.textTertiary)
         }
         .frame(maxWidth: .infinity)
@@ -186,12 +186,12 @@ struct OnboardingPermissionStep: View {
                     }
                     HStack(spacing: RowMetrics.gap) {
                         Text(verbatim: "\(index + 1)")
-                            .font(.rounded(15, .bold).monospacedDigit())
+                            .font(.ui(15, .bold).monospacedDigit())
                             .foregroundStyle(Theme.accent)
                             .frame(width: RowMetrics.badge, height: RowMetrics.badge)
                             .background(Theme.quietFill, in: Circle())
                         Text(verbatim: line)
-                            .font(.rounded(15, .semibold))
+                            .font(.ui(15, .semibold))
                             .foregroundStyle(Theme.textPrimary)
                             .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
@@ -204,7 +204,7 @@ struct OnboardingPermissionStep: View {
             .statCard(padding: 0)
             Text(reason == .deviceLimited ? "Слова в Настройках — системные"
                                           : "Страница приложения в Настройках открывается сразу, слова там системные")
-                .font(.rounded(12))
+                .font(.ui(12))
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -246,11 +246,11 @@ struct SystemDialogPicture: View {
         VStack(spacing: 0) {
             VStack(spacing: 6) {
                 Text(verbatim: title)
-                    .font(.rounded(15, .semibold))
+                    .font(.ui(15, .semibold))
                     .foregroundStyle(Theme.textPrimary)
                 if let message {
                     Text(verbatim: message)
-                        .font(.rounded(12))
+                        .font(.ui(12))
                         .foregroundStyle(Theme.textSecondary)
                         .lineLimit(3)
                 }
@@ -259,11 +259,11 @@ struct SystemDialogPicture: View {
                         RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous)
                             .fill(Theme.Scene.grass)
                         Image(systemName: "location.fill")
-                            .font(.rounded(15))
+                            .font(.ui(15))
                             .foregroundStyle(Theme.accent)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                         Text(verbatim: precise)
-                            .font(.rounded(12, .semibold))
+                            .font(.ui(12, .semibold))
                             .foregroundStyle(Theme.textPrimary)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 4)
@@ -305,12 +305,12 @@ struct SystemDialogPicture: View {
     private func button(_ title: String, picked: Bool) -> some View {
         HStack(spacing: 6) {
             Text(verbatim: title)
-                .font(.rounded(15, picked ? .bold : .regular))
+                .font(.ui(15, picked ? .bold : .regular))
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
             if picked {
                 Image(systemName: "arrow.left")
-                    .font(.rounded(12, .bold))
+                    .font(.ui(12, .bold))
                     .accessibilityHidden(true)
             }
         }

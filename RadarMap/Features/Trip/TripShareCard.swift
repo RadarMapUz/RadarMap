@@ -94,7 +94,7 @@ struct TripShareCard: View {
                 .font(.system(size: 22, weight: .bold))
                 .foregroundStyle(verdict.tint)
             Text(verdict.text)
-                .font(.rounded(23, .heavy))
+                .font(.ui(23, .heavy))
                 .foregroundStyle(.white)
                 .lineLimit(3)
                 .minimumScaleFactor(0.7)

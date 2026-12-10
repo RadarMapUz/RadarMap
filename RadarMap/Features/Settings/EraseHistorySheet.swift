@@ -80,7 +80,7 @@ struct EraseHistorySheet: View {
         HStack(spacing: 12) {
             IconBadge(symbol: "trash", tint: Theme.danger, size: 44)
             Text("Удалить всю историю?")
-                .font(.rounded(24, .bold))
+                .font(.ui(24, .bold))
                 .foregroundStyle(Theme.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
@@ -102,7 +102,7 @@ struct EraseHistorySheet: View {
     private var actions: some View {
         VStack(spacing: 12) {
             Text("Вернуть удалённое нельзя.")
-                .font(.rounded(15, .semibold))
+                .font(.ui(15, .semibold))
                 .foregroundStyle(Theme.textSecondary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)

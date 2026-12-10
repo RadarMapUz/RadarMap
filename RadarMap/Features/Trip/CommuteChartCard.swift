@@ -73,7 +73,7 @@ struct CommuteChartCard: View {
             legend
             if !summary.other.isEmpty {
                 Text(Self.otherLine(summary.other))
-                    .font(.rounded(12))
+                    .font(.ui(12))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }

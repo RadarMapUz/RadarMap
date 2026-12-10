@@ -80,7 +80,7 @@ struct PeriodMapSheet: View {
             HStack(spacing: 8) {
                 if let periodTitle {
                     Text(periodTitle)
-                        .font(.rounded(12))
+                        .font(.ui(12))
                         .foregroundStyle(Theme.textSecondary)
                 }
                 Spacer(minLength: 0)
@@ -109,7 +109,7 @@ struct PeriodMapSheet: View {
             ChartLegend(items: items)
             if shown.contains(where: { $0.times > 1 }) {
                 Text("цифра — сколько раз проехали")
-                    .font(.rounded(12))
+                    .font(.ui(12))
                     .foregroundStyle(Theme.textTertiary)
             }
         }
@@ -221,11 +221,11 @@ struct PeriodMapSheet: View {
             VStack(alignment: .leading, spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(marker.location.isEmpty ? String(localized: "Камера") : marker.location)
-                        .font(.rounded(15, .semibold))
+                        .font(.ui(15, .semibold))
                         .foregroundStyle(Theme.textPrimary)
                         .lineLimit(2)
                     Text(markerFacts(marker))
-                        .font(.rounded(15))
+                        .font(.ui(15))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }

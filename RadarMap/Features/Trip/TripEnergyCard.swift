@@ -56,18 +56,18 @@ struct TripEnergyCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                     ForEach(fuels, id: \.self) { fuel in
                         Text(EnergyText.part(fuel, of: use))
-                            .font(.rounded(12))
+                            .font(.ui(12))
                             .foregroundStyle(Theme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     if atCurrentPrice {
                         Text("по нынешней цене")
-                            .font(.rounded(12))
+                            .font(.ui(12))
                             .foregroundStyle(Theme.textTertiary)
                     }
                     if use.beyondRangeTrips > 0 {
                         Label("Длиннее реального запаса — нужна зарядка в пути.", systemImage: "bolt.car.fill")
-                            .font(.rounded(12, .semibold))
+                            .font(.ui(12, .semibold))
                             .foregroundStyle(Theme.warning)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -87,7 +87,7 @@ struct TripEnergyCard: View {
                             .rotationEffect(.degrees(expanded ? 180 : 0))
                             .accessibilityHidden(true)
                     }
-                    .font(.rounded(15, .semibold))
+                    .font(.ui(15, .semibold))
                     .foregroundStyle(Theme.accent)
                     .tapTarget()
                 }
@@ -97,7 +97,7 @@ struct TripEnergyCard: View {
                     VStack(alignment: .leading, spacing: 6) {
                         ForEach(Array((formula + notes).enumerated()), id: \.offset) { _, line in
                             Text(line)
-                                .font(.rounded(12))
+                                .font(.ui(12))
                                 .foregroundStyle(Theme.textSecondary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
@@ -138,16 +138,16 @@ struct PeriodEnergyRow: View {
             IconBadge(symbol: model.usesBattery ? Icon.charge : Icon.fuel, tint: Theme.textSecondary, size: 30)
             VStack(alignment: .leading, spacing: 2) {
                 Text(lines.title)
-                    .font(.rounded(15, .semibold))
+                    .font(.ui(15, .semibold))
                     .foregroundStyle(Theme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(lines.detail)
-                    .font(.rounded(12))
+                    .font(.ui(12))
                     .foregroundStyle(Theme.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
                 ForEach([lines.estimate, lines.allPetrol, lines.measured].compactMap { $0 }, id: \.self) { extra in
                     Text(extra)
-                        .font(.rounded(12))
+                        .font(.ui(12))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -155,7 +155,7 @@ struct PeriodEnergyRow: View {
             Spacer(minLength: 0)
             if showsChevron {
                 Image(systemName: "chevron.right")
-                    .font(.rounded(12, .semibold))
+                    .font(.ui(12, .semibold))
                     .foregroundStyle(Theme.textTertiary)
                     .accessibilityHidden(true)
             }

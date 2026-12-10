@@ -18,7 +18,7 @@ struct ChartCallout: View {
                 .font(ChartStyle.valueFont)
                 .foregroundStyle(Theme.textPrimary)
             Text(caption)
-                .font(.rounded(12))
+                .font(.ui(12))
                 .foregroundStyle(Theme.textTertiary)
         }
         .lineLimit(1)
@@ -57,7 +57,7 @@ struct ChartLegendItem: View, Identifiable {
         HStack(spacing: 5) {
             sample
             Text(title)
-                .font(.rounded(12))
+                .font(.ui(12))
                 .foregroundStyle(Theme.textSecondary)
         }
         .accessibilityElement(children: .combine)
@@ -101,7 +101,7 @@ struct ChartHint: View {
             Image(systemName: "hand.tap.fill")
             Text("коснитесь графика")
         }
-        .font(.rounded(12))
+        .font(.ui(12))
         .foregroundStyle(Theme.textTertiary)
     }
 }

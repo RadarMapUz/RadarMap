@@ -168,7 +168,7 @@ struct SectionHeader<Accessory: View>: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(title)
-                .font(.rounded(15, .semibold))
+                .font(.ui(15, .semibold))
                 .foregroundStyle(Theme.textSecondary)
             Spacer(minLength: 0)
             accessory
@@ -327,7 +327,7 @@ struct PrimaryButton: View {
                 if let systemImage { Image(systemName: systemImage) }
                 Text(title)
             }
-            .font(.rounded(19, .semibold, density: density))
+            .font(.ui(19, .semibold, density: density))
             .foregroundStyle(tint == Theme.action ? Theme.onAction : Color.white)  // lint:allow белый на заливке произвольного цвета
             .frame(maxWidth: .infinity)
             .padding(.vertical, 16)
@@ -356,7 +356,7 @@ struct SecondaryButton: View {
                 if let systemImage { Image(systemName: systemImage) }
                 Text(title)
             }
-            .font(.rounded(19, .semibold, density: density))
+            .font(.ui(19, .semibold, density: density))
             .foregroundStyle(Theme.accent)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 16)
@@ -425,7 +425,7 @@ struct RatingRing: View {
                 // без шкалы читалось наравне с километрами рядом.
                 if !compact {
                     Text("из 100")
-                        .font(.rounded(12, .medium))
+                        .font(.ui(12, .medium))
                         .foregroundStyle(Theme.textTertiary)
                 }
             }

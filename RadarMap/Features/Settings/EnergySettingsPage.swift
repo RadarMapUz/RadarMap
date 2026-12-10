@@ -306,7 +306,7 @@ struct EnergySettingsPage: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 Image(systemName: "chevron.right")
-                    .font(.rounded(12, .semibold))
+                    .font(.ui(12, .semibold))
                     .foregroundStyle(Theme.textTertiary)
                     .accessibilityHidden(true)
             }

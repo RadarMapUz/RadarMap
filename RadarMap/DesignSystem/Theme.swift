@@ -632,7 +632,7 @@ extension Font {
     /// главное, что делало картинку «игрушечной» рядом с Яндексом и Apple
     /// Maps. Переименование тронуло бы ~550 строк в каждом экране ради слова —
     /// функция сохранила имя, но Rounded здесь больше нет.
-    static func rounded(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
+    static func ui(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
         scaled(size, weight, .default, .reading)
     }
 
@@ -642,8 +642,8 @@ extension Font {
         scaled(size, weight, .default, .dense)
     }
 
-    static func rounded(_ size: CGFloat, _ weight: Font.Weight = .regular,
-                        density: TypeDensity) -> Font {
+    static func ui(_ size: CGFloat, _ weight: Font.Weight = .regular,
+                   density: TypeDensity) -> Font {
         scaled(size, weight, .default, density)
     }
 
@@ -678,7 +678,7 @@ extension Font {
     /// Исключение честное: на схеме кегль вычисляется (`11 * strokeScale`), и
     /// прижим к ступеням превратил бы плавный зум в скачки размера. Шкала
     /// описывает интерфейс, а не рисунок карты.
-    nonisolated static func roundedFree(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
+    nonisolated static func uiFree(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
         .system(size: size, weight: weight)
     }
 }

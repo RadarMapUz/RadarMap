@@ -26,7 +26,7 @@ struct QuietButton: View {
                 if let systemImage { Image(systemName: systemImage) }
                 Text(title)
             }
-            .font(.rounded(19, .semibold, density: density))
+            .font(.ui(19, .semibold, density: density))
             .foregroundStyle(role == .destructive ? Theme.danger : Theme.textPrimary)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 16)
@@ -62,7 +62,7 @@ struct PillButton: View {
                     Text(title)
                 }
             }
-            .font(.rounded(15, .semibold, density: density))
+            .font(.ui(15, .semibold, density: density))
             .foregroundStyle(style == .accent ? Theme.accent : Theme.textPrimary)
             .lineLimit(1)
             .minimumScaleFactor(0.8)
@@ -126,7 +126,7 @@ struct ChoiceChip: View {
                     }
                     Text(title)
                 }
-                .font(.rounded(15, .semibold, density: density))
+                .font(.ui(15, .semibold, density: density))
                 .foregroundStyle(ink)
                 .padding(.leading, tone == nil ? 14 : 7)
                 .padding(.trailing, 14)
@@ -137,9 +137,9 @@ struct ChoiceChip: View {
             case .tile:
                 VStack(spacing: 4) {
                     if let systemImage {
-                        Image(systemName: systemImage).font(.rounded(19, .semibold, density: density))
+                        Image(systemName: systemImage).font(.ui(19, .semibold, density: density))
                     }
-                    Text(title).font(.rounded(12, .semibold, density: density))
+                    Text(title).font(.ui(12, .semibold, density: density))
                 }
                 .foregroundStyle(ink)
                 .frame(maxWidth: .infinity, minHeight: 56)
@@ -163,7 +163,7 @@ struct StatusTag: View {
             if let glyph = Theme.symbol(level) { Image(systemName: glyph) }
             Text(title)
         }
-        .font(.rounded(12, .semibold, density: density))
+        .font(.ui(12, .semibold, density: density))
         .foregroundStyle(Theme.role(level))
         .padding(.horizontal, 8)
         .padding(.vertical, 4)

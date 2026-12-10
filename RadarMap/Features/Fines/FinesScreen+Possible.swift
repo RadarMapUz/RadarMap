@@ -67,7 +67,7 @@ extension FinesScreen {
                 Label(String(format: String(localized: "В «Итогах» за период — %@: часть поездок старше сохранённых, их строк здесь нет"),
                              Formatting.money(periodRisk)),
                       systemImage: "internaldrive")
-                    .font(.rounded(12))
+                    .font(.ui(12))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 4)
@@ -126,7 +126,7 @@ extension FinesScreen {
             // SwiftUI ненадёжны.
             RowFooter {
                 Text(amountText(item))
-                    .font(.rounded(15, .bold).monospacedDigit())
+                    .font(.ui(15, .bold).monospacedDigit())
                     .strikethrough(outcome == .dismissed)
                     .foregroundStyle(outcome == .pending ? Theme.danger
                                      : outcome == .paid ? Theme.textPrimary
@@ -134,7 +134,7 @@ extension FinesScreen {
                 if expired {
                     Text(String(format: String(localized: "Прошло больше %lld дней — обычно уже не приходит"),
                                 AppConfig.fineExpiresDays))
-                        .font(.rounded(12))
+                        .font(.ui(12))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -159,7 +159,7 @@ extension FinesScreen {
             // Сверен с внесённым постановлением: судьбу правит вкладка
             // «Пришли», иначе штраф и проезд разошлись бы.
             Label("Постановление внесено — во вкладке «Пришли»", systemImage: Icon.fines)
-                .font(.rounded(12))
+                .font(.ui(12))
                 .foregroundStyle(Theme.textSecondary)
         } else {
             switch outcome {
@@ -175,7 +175,7 @@ extension FinesScreen {
                 }
             case .paid:
                 Text("Пришёл — постановление не внесено")
-                    .font(.rounded(12))
+                    .font(.ui(12))
                     .foregroundStyle(Theme.textSecondary)
                 outcomeButton(item, set: .pending, title: String(localized: "Вернуть"),
                               hint: String(localized: "Вернуть штраф в сумму"))

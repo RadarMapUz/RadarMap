@@ -55,17 +55,17 @@ struct FinesExplainer: View {
                         IconBadge(symbol: Icon.cameras, size: RowMetrics.badge)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(source.location)
-                                .font(.rounded(15, .semibold))
+                                .font(.ui(15, .semibold))
                                 .foregroundStyle(Theme.textPrimary)
                                 .lineLimit(2)
                             Text(String(format: String(localized: "штрафуемых проездов: %lld"),
                                         source.times))
-                                .font(.rounded(12))
+                                .font(.ui(12))
                                 .foregroundStyle(Theme.textTertiary)
                         }
                         Spacer(minLength: 8)
                         Text(Formatting.money(source.sum))
-                            .font(.rounded(15, .bold).monospacedDigit())
+                            .font(.ui(15, .bold).monospacedDigit())
                             .foregroundStyle(Theme.danger)
                     }
                     .accessibilityElement(children: .combine)
@@ -74,11 +74,11 @@ struct FinesExplainer: View {
                 if !rest.isEmpty {
                     HStack {
                         Text(String(format: String(localized: "Остальные камеры: %lld"), rest.count))
-                            .font(.rounded(15))
+                            .font(.ui(15))
                             .foregroundStyle(Theme.textTertiary)
                         Spacer(minLength: 0)
                         Text(Formatting.money(rest.reduce(0) { $0 + $1.sum }))
-                            .font(.rounded(15, .semibold).monospacedDigit())
+                            .font(.ui(15, .semibold).monospacedDigit())
                             .foregroundStyle(Theme.textTertiary)
                     }
                 }
@@ -92,7 +92,7 @@ struct FinesExplainer: View {
             fineRow(String(localized: "+21…40 км/ч"), brv: 5)
             fineRow(String(localized: "свыше +40 км/ч"), brv: 9)
             Text("Первые ~\(Int(FineSchedule.toleranceKmh)) км/ч сверх лимита камеры обычно не штрафуют. Суммы — первая фиксация, повторные нарушения заметно дороже.")
-                .font(.rounded(12))
+                .font(.ui(12))
                 .foregroundStyle(Theme.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 4)
@@ -102,14 +102,14 @@ struct FinesExplainer: View {
     private func fineRow(_ range: String, brv: Double) -> some View {
         HStack {
             Text(range)
-                .font(.rounded(15, .semibold).monospacedDigit())
+                .font(.ui(15, .semibold).monospacedDigit())
                 .foregroundStyle(Theme.textPrimary)
             Spacer()
             Text(brv == 1 ? String(localized: "1 БРВ") : String(format: String(localized: "%lld БРВ"), Int(brv)))
-                .font(.rounded(15, .medium))
+                .font(.ui(15, .medium))
                 .foregroundStyle(Theme.textTertiary)
             Text(Formatting.money(brv * FineSchedule.brv))
-                .font(.rounded(15, .bold).monospacedDigit())
+                .font(.ui(15, .bold).monospacedDigit())
                 .foregroundStyle(Theme.danger)
                 .frame(width: 130, alignment: .trailing)
         }
@@ -118,11 +118,11 @@ struct FinesExplainer: View {
     private var method: some View {
         infoCard(title: String(localized: "Как считаем")) {
             Text("Берём каждый проезд камеры, у которой известен лимит дороги, и сравниваем с ним скорость в точке фиксации. Попал в штрафную ступень — прибавляем её сумму к риску. Проезды камер без известного лимита не считаем нарушением: выдумывать превышение мы не вправе.")
-                .font(.rounded(15))
+                .font(.ui(15))
                 .foregroundStyle(Theme.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
             Text("Это оценка, а не выписанные штрафы: повторность нарушений и допуски конкретных камер нам неизвестны.")
-                .font(.rounded(12))
+                .font(.ui(12))
                 .foregroundStyle(Theme.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -159,7 +159,7 @@ struct AchievementInfoSheet: View {
                                 .padding(2)
                         }
                         Image(systemName: badge.icon)
-                            .font(.rounded(30, .semibold))
+                            .font(.ui(30, .semibold))
                             .foregroundStyle(badge.earned ? Theme.onAccentFill : Theme.textTertiary)
                     }
                     .frame(width: 84, height: 84)
@@ -167,7 +167,7 @@ struct AchievementInfoSheet: View {
                     .accessibilityHidden(true)
 
                     Text(badge.detail)
-                        .font(.rounded(15))
+                        .font(.ui(15))
                         .foregroundStyle(Theme.textSecondary)
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 28)
@@ -189,10 +189,10 @@ struct AchievementInfoSheet: View {
                             Text(String(format: String(localized: "%1$@ из %2$@ · %3$@"),
                                         Self.count(badge.progress), Self.count(badge.target),
                                         Formatting.decimal(badge.fraction * 100, digits: 0) + "\u{00A0}%"))
-                                .font(.rounded(15, .semibold).monospacedDigit())
+                                .font(.ui(15, .semibold).monospacedDigit())
                                 .foregroundStyle(Theme.textSecondary)
                             Text("Поделиться можно после получения")
-                                .font(.rounded(12))
+                                .font(.ui(12))
                                 .foregroundStyle(Theme.textTertiary)
                         }
                         .padding(.top, 2)
@@ -281,11 +281,11 @@ struct AlertRecallInfoSheet: View {
     private func row(_ title: String, _ value: String, _ tint: Color) -> some View {
         HStack {
             Text(title)
-                .font(.rounded(15, .medium))
+                .font(.ui(15, .medium))
                 .foregroundStyle(Theme.textSecondary)
             Spacer(minLength: 8)
             Text(value)
-                .font(.rounded(19, .heavy).monospacedDigit())
+                .font(.ui(19, .heavy).monospacedDigit())
                 .foregroundStyle(tint)
         }
         .accessibilityElement(children: .combine)
@@ -295,15 +295,15 @@ struct AlertRecallInfoSheet: View {
         VStack(alignment: .leading, spacing: 8) {
             SectionHeader(String(localized: "Как считаем"))
             Text("«Проехали» — камера, мимо которой вы прошли вплотную: ближе 40 метров от неё. Это география, а не наше решение. Из доли уходят только камеры чужой дороги — встречной стороны или поперечной улицы, — и только когда фильтр доказал это по направлению, оси или ширине их дороги. Их число показано отдельно, чтобы цифру нельзя было подкрутить, ослабив собственные фильтры.")
-                .font(.rounded(15))
+                .font(.ui(15))
                 .foregroundStyle(Theme.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
             Text("«Названо заранее» — предупреждение прозвучало дальше 80 метров, то есть ещё было время отпустить газ. Если оно прозвучало ближе, мы считаем это отдельно: формально сказали, а по делу — нет.")
-                .font(.rounded(15))
+                .font(.ui(15))
                 .foregroundStyle(Theme.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
             Text("«Впустую» — сказали о камере, мимо которой вы так и не проехали. Само по себе это не ошибка: вы могли свернуть. Но если таких много, значит приложение пугает зря.")
-                .font(.rounded(15))
+                .font(.ui(15))
                 .foregroundStyle(Theme.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -314,11 +314,11 @@ struct AlertRecallInfoSheet: View {
         VStack(alignment: .leading, spacing: 8) {
             SectionHeader(String(localized: "Чего эта цифра не знает"))
             Text("Почему приложение промолчало об остальных, счётчик не разбирает. «Свои» камеры, о которых голос молчит намеренно, считаются названными: предупреждение о них сработало, хоть и без голоса.")
-                .font(.rounded(15))
+                .font(.ui(15))
                 .foregroundStyle(Theme.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
             Text("Наружу уходят только эти суммы. Ни координат камер, ни времени проездов в отчёт не попадает.")
-                .font(.rounded(12))
+                .font(.ui(12))
                 .foregroundStyle(Theme.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
         }

@@ -23,7 +23,7 @@ extension TripStatsSheet {
         return List {
             Section {
                 Text(windowCaption(summary))
-                    .font(.rounded(12))
+                    .font(.ui(12))
                     .foregroundStyle(Theme.textSecondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 4)
@@ -89,7 +89,7 @@ extension TripStatsSheet {
                 }
             } header: {
                 Text(Self.dayHeader(group.day))
-                    .font(.rounded(12, .semibold))
+                    .font(.ui(12, .semibold))
                     .foregroundStyle(Theme.textSecondary)
                     .textCase(nil)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -182,7 +182,7 @@ struct CameraNewsPage: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Text("Появились с обновлением базы там, где вы ездили за два месяца")
-                    .font(.rounded(12))
+                    .font(.ui(12))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 4)

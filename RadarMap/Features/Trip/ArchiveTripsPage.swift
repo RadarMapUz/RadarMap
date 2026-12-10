@@ -40,7 +40,7 @@ struct ArchiveTripsPage: View {
                     .padding(.bottom, 4)
                     if months.isEmpty, onlyFined {
                         Text("Поездок с превышениями среди сохранённых нет")
-                            .font(.rounded(15))
+                            .font(.ui(15))
                             .foregroundStyle(Theme.textSecondary)
                             .padding(.top, 12)
                     }
@@ -49,11 +49,11 @@ struct ArchiveTripsPage: View {
                     HStack(alignment: .firstTextBaseline) {
                         Text(month.start.formatted(.dateTime.month(.wide).year()
                                                     .locale(NumberFormat.locale)))
-                            .font(.rounded(15, .semibold))
+                            .font(.ui(15, .semibold))
                             .foregroundStyle(Theme.textPrimary)
                         Spacer(minLength: 8)
                         Text(Formatting.distance(monthMeters[month.start] ?? 0))
-                            .font(.rounded(15).monospacedDigit())
+                            .font(.ui(15).monospacedDigit())
                             .foregroundStyle(Theme.textSecondary)
                     }
                     .padding(.horizontal, 4)
@@ -79,7 +79,7 @@ struct ArchiveTripsPage: View {
                 }
                 if !months.isEmpty {
                     Text("Треки хранятся неделю, итоги — без срока")
-                        .font(.rounded(12))
+                        .font(.ui(12))
                         .foregroundStyle(Theme.textTertiary)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, 4)

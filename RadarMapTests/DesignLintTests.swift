@@ -63,7 +63,7 @@ final class DesignLintTests: XCTestCase {
             // Первый аргумент целиком: кегль в тернарнике (`.dense(compact ? 17 : 23)`)
             // уводил экран мимо шкалы, а прежнее правило видело только `.dense(17`.
             Rule(name: "R1 кегль вне шкалы",
-                 regex: re(#"\.(rounded|dense|numeral|denseNumeral|widget|widgetNumeral)\(([^,()]*)"#),
+                 regex: re(#"\.(ui|dense|numeral|denseNumeral|widget|widgetNumeral)\(([^,()]*)"#),
                  isViolation: { match, line in
                      guard let name = Range(match.range(at: 1), in: line),
                            let range = Range(match.range(at: 2), in: line) else { return false }
@@ -110,7 +110,7 @@ final class DesignLintTests: XCTestCase {
     func testRulesCatchTernaryAndBareColors() {
         let samples: [(String, String)] = [
             (".font(.dense(compact ? 17 : 23, .bold))", "R1"),
-            (".font(.rounded(13.5))", "R1"),
+            (".font(.ui(13.5))", "R1"),
             (".fill(.white.opacity(0.3))", "R6"),
             ("glow: over ? Theme.danger : .black.opacity(0.3)", "R6"),
             (".shadow(color: .black, radius: 2)", "R6"),
@@ -122,7 +122,7 @@ final class DesignLintTests: XCTestCase {
         for (code, rule) in samples {
             XCTAssertTrue(hits(code).contains { $0.hasPrefix(rule) }, "не пойман: \(code)")
         }
-        let clean = [".font(.dense(compact ? 15 : 19, .bold))", ".font(.rounded(size))",
+        let clean = [".font(.dense(compact ? 15 : 19, .bold))", ".font(.ui(size))",
                      "UIColor.white", "Theme.Icon.ring", "FuelCost.rounded($0)", ".whiteArrow",
                      ".font(.widget(compact ? 15 : 38))", "Color(uiColor: Theme.rgb(0xFFFFFF))",
                      ".font(.widgetNumeral(size * 0.45, .bold))"]

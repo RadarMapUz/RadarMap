@@ -29,13 +29,13 @@ struct SheetHeader<Accessory: View>: View {
         HStack(alignment: .top, spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
                 title
-                    .font(.rounded(24, .bold))
+                    .font(.ui(24, .bold))
                     .foregroundStyle(Theme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
                 if let caption {
                     caption
-                        .font(.rounded(15))
+                        .font(.ui(15))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -47,7 +47,7 @@ struct SheetHeader<Accessory: View>: View {
             case .done:
                 Button(action: onClose) {
                     Text("Готово")
-                        .font(.rounded(15, .semibold))
+                        .font(.ui(15, .semibold))
                         .foregroundStyle(Theme.accent)
                         .tapTarget()
                 }

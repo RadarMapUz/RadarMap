@@ -22,7 +22,7 @@ struct WhatsNewSheet: View {
                     RowContent(symbol: item.symbol, title: item.title)
                     // Абзац — от левого края: отступ под значок съедал ширину на SE.
                     Text(item.text)
-                        .font(.rounded(15))
+                        .font(.ui(15))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }

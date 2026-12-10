@@ -133,14 +133,14 @@ struct AlongRouteSheet: View {
             HStack(spacing: 12) {
                 ProgressView()
                 Text("Ищем по пути…")
-                    .font(.rounded(15))
+                    .font(.ui(15))
                     .foregroundStyle(Theme.textSecondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .statCard(padding: 16, radius: Theme.cornerMedium)
         } else if found == nil {
             Text("Маршрута нет")
-                .font(.rounded(15))
+                .font(.ui(15))
                 .foregroundStyle(Theme.textSecondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .statCard(padding: 16, radius: Theme.cornerMedium)
@@ -193,7 +193,7 @@ struct AlongRouteSheet: View {
                 noteButton(String(localized: "Повторить"), consent: false)
             }
         }
-        .font(.rounded(15))
+        .font(.ui(15))
         .foregroundStyle(Theme.textSecondary)
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -232,7 +232,7 @@ struct AlongRouteSheet: View {
             }
             if let station, let caption = CngRules.caption(station) {
                 Text(verbatim: caption)
-                    .font(.rounded(12, .semibold))
+                    .font(.ui(12, .semibold))
                     .foregroundStyle(station.status == .nogas ? Theme.textTertiary : Theme.success)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.leading, RowMetrics.dividerLeading - RowMetrics.horizontal)

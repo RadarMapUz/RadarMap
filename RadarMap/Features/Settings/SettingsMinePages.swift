@@ -270,7 +270,7 @@ struct FineCheckSection: View {
                     RowContent(title: String(localized: "Проверить на портале"), titleWeight: .regular,
                                caption: copied ? String(localized: "Номер скопирован — вставьте его на портале.") : nil)
                     Image(systemName: "arrow.up.right")
-                        .font(.rounded(12, .semibold))
+                        .font(.ui(12, .semibold))
                         .foregroundStyle(Theme.textTertiary)
                         .accessibilityHidden(true)
                 }

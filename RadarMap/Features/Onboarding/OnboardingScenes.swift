@@ -105,7 +105,7 @@ struct OnboardingRoadScene: View {
             // Настоящая фраза у камеры при превышении (VoiceText.camera с
             // хвостом скорости и лимита): в сцене 72 при лимите 60 (B1).
             Text("«Камера, 300 метров. Ваша скорость 72, лимит 60»")
-                .font(.rounded(14, .semibold)) // lint:allow рисунок
+                .font(.ui(14, .semibold)) // lint:allow рисунок
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .foregroundStyle(Theme.textPrimary)
@@ -123,10 +123,10 @@ struct OnboardingRoadScene: View {
         HStack(spacing: 10) {
             if passed {
                 Image(systemName: "checkmark.seal.fill")
-                    .font(.rounded(24))
+                    .font(.ui(24))
                     .foregroundStyle(Theme.success)
                 Text("Проехали в лимите")
-                    .font(.rounded(15, .semibold))
+                    .font(.ui(15, .semibold))
                     .foregroundStyle(Theme.textPrimary)
             } else {
                 CameraIcon(kind: .stationaryCamera, side: 30)
@@ -134,7 +134,7 @@ struct OnboardingRoadScene: View {
                     Text(verbatim: Formatting.distance((meters / 10).rounded() * 10))
                         .font(.numeral(20, .heavy).monospacedDigit()) // lint:allow рисунок
                         .foregroundStyle(meters < 310 ? Theme.danger : Theme.textPrimary)
-                    Text("до камеры").font(.rounded(11)).foregroundStyle(Theme.textSecondary) // lint:allow рисунок
+                    Text("до камеры").font(.ui(11)).foregroundStyle(Theme.textSecondary) // lint:allow рисунок
                 }
             }
             Spacer(minLength: 0)
@@ -169,7 +169,7 @@ private struct CameraMark: View {
             }
             if ghost {
                 Text("?")
-                    .font(.rounded(11, .heavy)).foregroundStyle(.white) // lint:allow рисунок
+                    .font(.ui(11, .heavy)).foregroundStyle(.white) // lint:allow рисунок
                     .frame(width: 18, height: 18)
                     .background(Theme.Types.post, in: Circle())
                     .overlay(Circle().strokeBorder(Theme.onAccentFill, lineWidth: 1.5))

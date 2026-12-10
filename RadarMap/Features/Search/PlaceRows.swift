@@ -62,7 +62,7 @@ struct RouteArrowButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: "arrow.triangle.turn.up.right.circle.fill")
-                .font(.rounded(24))
+                .font(.ui(24))
                 .foregroundStyle(Theme.accent)
                 .tapTarget()
         }
@@ -159,7 +159,7 @@ struct PlaceSlotTile<Menu: View>: View {
                                   size: RowMetrics.badge, tone: isEmpty ? nil : tone)
                     }
                     Text(title)
-                        .font(.rounded(19, .semibold))
+                        .font(.ui(19, .semibold))
                         .foregroundStyle(Theme.textPrimary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
@@ -168,12 +168,12 @@ struct PlaceSlotTile<Menu: View>: View {
                 .padding(.trailing, Menu.self == EmptyView.self ? 0 : Theme.controlSize - 8)
                 if isEmpty {
                     Text("задать")
-                        .font(.rounded(15, .semibold))
+                        .font(.ui(15, .semibold))
                         .foregroundStyle(Theme.accent)
                 }
                 ForEach(lines, id: \.self) { line in
                     Text(line)
-                        .font(.rounded(12))
+                        .font(.ui(12))
                         .foregroundStyle(Theme.textSecondary)
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
@@ -207,7 +207,7 @@ struct PlaceSlotTile<Menu: View>: View {
 struct PlaceMoreLabel: View {
     var body: some View {
         Image(systemName: "ellipsis")
-            .font(.rounded(15, .semibold))
+            .font(.ui(15, .semibold))
             .foregroundStyle(Theme.textSecondary)
             .tapTarget()
             .accessibilityLabel(Text("Ещё"))
@@ -314,7 +314,7 @@ private struct PlaceUndoToast: View {
     var body: some View {
         HStack(spacing: 12) {
             Text(undo.text)
-                .font(.rounded(15, .semibold))
+                .font(.ui(15, .semibold))
                 .foregroundStyle(Theme.textPrimary)
                 .lineLimit(2)
                 .frame(maxWidth: .infinity, alignment: .leading)

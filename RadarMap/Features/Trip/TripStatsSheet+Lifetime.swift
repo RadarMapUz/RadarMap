@@ -39,7 +39,7 @@ extension TripStatsSheet {
         let rest = " " + String(localized: "за рулём") + " · \(facts.trips)\u{00A0}" + Formatting.tripsLabel(facts.trips)
         return VStack(alignment: .leading, spacing: 4) {
             Text("Пробег")
-                .font(.rounded(15, .semibold))
+                .font(.ui(15, .semibold))
                 .foregroundStyle(Theme.textSecondary)
                 .accessibilityAddTraits(.isHeader)
             HStack(alignment: .firstTextBaseline, spacing: 4) {
@@ -47,13 +47,13 @@ extension TripStatsSheet {
                     .font(.numeral(38, .heavy))
                     .foregroundStyle(Theme.textPrimary)
                 Text(parts.unit)
-                    .font(.rounded(19, .semibold))
+                    .font(.ui(19, .semibold))
                     .foregroundStyle(Theme.textSecondary)
             }
             (Text(Formatting.unbreakable(Formatting.duration(moving)))
-                .font(.rounded(15, .semibold)).foregroundStyle(Theme.textPrimary)
+                .font(.ui(15, .semibold)).foregroundStyle(Theme.textPrimary)
              + Text(rest).foregroundStyle(Theme.textSecondary))
-                .font(.rounded(15))
+                .font(.ui(15))
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

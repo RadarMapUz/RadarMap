@@ -125,7 +125,7 @@ struct CloudOfferCard: View {
         VStack(alignment: .leading, spacing: 12) {
             CardHeader(symbol: "icloud.fill", title: String(localized: "Сохранять поездки в iCloud?"))
             Text("Чтобы не потерять историю при смене телефона. Поездки шифруются ключом вашего Apple ID — нам они не видны.")
-                .font(.rounded(15))
+                .font(.ui(15))
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             PrimaryButton(title: "Сохранять в iCloud") { env.cloud.answerOffer(accept: true) }

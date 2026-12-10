@@ -36,7 +36,7 @@ struct LongTripMapSection: View {
                         if !regions.rows.isEmpty { divider }
                         row(title: String(localized: "Маршрут без сети"), caption: OfflineMapsView.size(Int64(bytes))) {
                             Image(systemName: "arrow.down.circle")
-                                .font(.rounded(19))
+                                .font(.ui(19))
                                 .foregroundStyle(Theme.textTertiary)
                         }
                     }
@@ -46,7 +46,7 @@ struct LongTripMapSection: View {
                 Text(env.offlineMaps.catalog == nil
                      ? String(localized: "Список областей не загрузился — проверьте интернет.")
                      : String(localized: "Считаем области по пути…"))
-                    .font(.rounded(15))
+                    .font(.ui(15))
                     .foregroundStyle(Theme.textSecondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .statCard(padding: 16, radius: Theme.cornerMedium)
@@ -57,7 +57,7 @@ struct LongTripMapSection: View {
             }
             if let status = statusLine(regions: regions, pending: pending) {
                 Text(verbatim: status)
-                    .font(.rounded(12))
+                    .font(.ui(12))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 4)
@@ -95,14 +95,14 @@ struct LongTripMapSection: View {
             switch row.status {
             case .ready, .updateAvailable:
                 Image(systemName: "checkmark.circle.fill")
-                    .font(.rounded(19))
+                    .font(.ui(19))
                     .foregroundStyle(Theme.success)
             case .downloading(let share):
                 MeterBar(value: share)
                     .frame(width: 64)
             case .missing:
                 Image(systemName: failure == nil ? "arrow.down.circle" : "exclamationmark.circle.fill")
-                    .font(.rounded(19))
+                    .font(.ui(19))
                     .foregroundStyle(failure == nil ? Theme.textTertiary : Theme.warning)
             }
         }

@@ -360,7 +360,7 @@ struct SearchView: View {
                 }
             } label: {
                 Image(systemName: "arrow.triangle.turn.up.right.circle.fill")
-                    .font(.rounded(24))
+                    .font(.ui(24))
                     .foregroundStyle(Theme.accent)
                     .tapTarget()
             }

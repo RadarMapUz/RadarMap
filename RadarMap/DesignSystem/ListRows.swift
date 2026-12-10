@@ -90,7 +90,7 @@ struct RowContent: View {
             }
             if chevron {
                 Image(systemName: expanded == nil ? "chevron.right" : "chevron.down")
-                    .font(.rounded(12, .semibold))
+                    .font(.ui(12, .semibold))
                     .foregroundStyle(Theme.textTertiary)
                     .rotationEffect(.degrees(expanded == true ? 180 : 0))
                     .accessibilityHidden(true)
@@ -107,7 +107,7 @@ struct RowContent: View {
 
     private var titleText: some View {
         Text(title)
-            .font(.rounded(15, titleWeight))
+            .font(.ui(15, titleWeight))
             .foregroundStyle(Theme.textPrimary)
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -116,7 +116,7 @@ struct RowContent: View {
     private var captionText: some View {
         if let caption, !caption.isEmpty {
             Text(caption)
-                .font(.rounded(12))
+                .font(.ui(12))
                 .foregroundStyle(Theme.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -125,8 +125,8 @@ struct RowContent: View {
     private func valueText(_ value: String) -> some View {
         Text(value)
             .font(valueKind == .fact
-                  ? .rounded(15, .bold).monospacedDigit()
-                  : .rounded(15))
+                  ? .ui(15, .bold).monospacedDigit()
+                  : .ui(15))
             .foregroundStyle(valueTint ?? (valueKind == .fact ? Theme.textPrimary : Theme.textSecondary))
     }
 }
@@ -203,7 +203,7 @@ struct GroupTitle: View {
 
     var body: some View {
         Text(title)
-            .font(.rounded(12, .semibold))
+            .font(.ui(12, .semibold))
             .foregroundStyle(Theme.textSecondary)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 4)
@@ -229,13 +229,13 @@ struct CardHeader<Accessory: View>: View {
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.rounded(15, .semibold))
+                    .font(.ui(15, .semibold))
                     .foregroundStyle(Theme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
                 if let caption, !caption.isEmpty {
                     Text(caption)
-                        .font(.rounded(12))
+                        .font(.ui(12))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -269,12 +269,12 @@ struct EmptyState: View {
         let stack = VStack(spacing: 10) {
             IconBadge(symbol: symbol, tint: tint, size: 44, tone: tone)
             Text(title)
-                .font(.rounded(15, .semibold))
+                .font(.ui(15, .semibold))
                 .foregroundStyle(Theme.textPrimary)
                 .multilineTextAlignment(.center)
             if let message, !message.isEmpty {
                 Text(message)
-                    .font(.rounded(15))
+                    .font(.ui(15))
                     .foregroundStyle(Theme.textSecondary)
                     .multilineTextAlignment(.center)
             }

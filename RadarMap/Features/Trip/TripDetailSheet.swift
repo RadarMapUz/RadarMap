@@ -61,13 +61,13 @@ struct PassRow: View {
             CameraIcon(kind: pass.kind, side: 30)
             VStack(alignment: .leading, spacing: 2) {
                 Text(pass.location.isEmpty ? pass.kind.displayName : pass.location)
-                    .font(.rounded(15, .semibold))
+                    .font(.ui(15, .semibold))
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(2)
                 Text(points.map { Formatting.clock(pass.date) + " · "
                         + String(format: String(localized: "%@ к баллу"), "−\($0)") }
                      ?? Formatting.clock(pass.date))
-                    .font(.rounded(12))
+                    .font(.ui(12))
                     .foregroundStyle(Theme.textTertiary)
             }
             Spacer(minLength: 8)
@@ -83,13 +83,13 @@ struct PassRow: View {
                     // Глиф состояния — второй носитель рядом с цветом: красный
                     // и зелёный при дейтеранопии сливаются (см. Theme.symbol).
                     if let symbol = PassStyle.symbol(speed: pass.speedKmh, limit: pass.limitKmh) {
-                        Image(systemName: symbol).font(.rounded(12, .bold))
+                        Image(systemName: symbol).font(.ui(12, .bold))
                     }
                     // Десятые у границы (PassVerdict.speedText): «65» бывало и
                     // жёлтым, и красным.
                     Text(String(format: String(localized: "%@ км/ч"),
                                 PassVerdict.speedText(speedKmh: pass.speedKmh, limitKmh: pass.limitKmh)))
-                        .font(.rounded(15, .bold))
+                        .font(.ui(15, .bold))
                 }
                 .foregroundStyle(PassStyle.color(speed: pass.speedKmh, limit: pass.limitKmh))
                 // Превышение попало в штрафную ступень — показываем цену
@@ -103,15 +103,15 @@ struct PassRow: View {
                             // У одного проезда — «штраф ≈» (аудит 05.11, п. 3).
                             Text(String(format: String(localized: "штраф ≈ %@"),
                                         Formatting.money(fine)))
-                                .font(.rounded(12, .medium))
+                                .font(.ui(12, .medium))
                                 .foregroundStyle(Theme.danger)
                         case .paid:
                             Text(String(localized: "штраф пришёл"))
-                                .font(.rounded(12, .medium))
+                                .font(.ui(12, .medium))
                                 .foregroundStyle(Theme.warning)
                         case .dismissed:
                             Text(String(localized: "штраф не пришёл"))
-                                .font(.rounded(12, .medium))
+                                .font(.ui(12, .medium))
                                 .foregroundStyle(Theme.textTertiary)
                         }
                     }
@@ -119,7 +119,7 @@ struct PassRow: View {
             }
             if showsChevron {
                 Image(systemName: "chevron.right")
-                    .font(.rounded(12, .semibold))
+                    .font(.ui(12, .semibold))
                     .foregroundStyle(Theme.textTertiary)
             }
         }
@@ -404,20 +404,20 @@ struct TripDetailContent: View {
         let tail = rest.isEmpty ? "" : " · " + rest.joined(separator: " · ")
         return VStack(alignment: .leading, spacing: 4) {
             Text(Formatting.clock(record.startedAt) + " → " + Formatting.clock(record.endedAt))
-                .font(.rounded(12, .medium))
+                .font(.ui(12, .medium))
                 .foregroundStyle(Theme.textSecondary)
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(parts.number)
                     .font(.numeral(38, .heavy))
                     .foregroundStyle(Theme.textPrimary)
                 Text(parts.unit)
-                    .font(.rounded(19, .semibold))
+                    .font(.ui(19, .semibold))
                     .foregroundStyle(Theme.textSecondary)
             }
             (Text(Formatting.unbreakable(Formatting.duration(record.movingDuration)))
-                .font(.rounded(15, .semibold)).foregroundStyle(Theme.textPrimary)
+                .font(.ui(15, .semibold)).foregroundStyle(Theme.textPrimary)
              + Text(" " + String(localized: "за рулём") + tail).foregroundStyle(Theme.textSecondary))
-                .font(.rounded(15))
+                .font(.ui(15))
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -514,14 +514,14 @@ struct TripDetailContent: View {
                         .frame(width: 56, height: 56)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(String(format: String(localized: "Балл поездки %lld"), score))
-                            .font(.rounded(19, .semibold))
+                            .font(.ui(19, .semibold))
                             .foregroundStyle(Theme.textPrimary)
                         Text(ItogiRating.Level(rating: score).title)
-                            .font(.rounded(15, .semibold))
+                            .font(.ui(15, .semibold))
                             .foregroundStyle(Theme.score(score))
                         if let formula = Self.formula(items, score: score) {
                             Text(verbatim: formula)
-                                .font(.rounded(12, .medium).monospacedDigit())
+                                .font(.ui(12, .medium).monospacedDigit())
                                 .foregroundStyle(Theme.textSecondary)
                         }
                     }
@@ -563,19 +563,19 @@ struct TripDetailContent: View {
             IconBadge(symbol: item.icon, tint: Theme.textSecondary, size: 30)
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.title)
-                    .font(.rounded(15, .semibold))
+                    .font(.ui(15, .semibold))
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(2)
                 if let detail = item.detail {
                     Text(detail)
-                        .font(.rounded(12))
+                        .font(.ui(12))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
             Spacer(minLength: 8)
             Text(returned ? "+\(-item.points)" : "−\(item.points)")
-                .font(.rounded(15, .heavy).monospacedDigit())
+                .font(.ui(15, .heavy).monospacedDigit())
                 .foregroundStyle(returned ? Theme.success : Theme.textPrimary)
                 .padding(.top, 4)
         }
@@ -589,19 +589,19 @@ struct TripDetailContent: View {
             IconBadge(symbol: Icon.contribution, tint: Theme.textSecondary, size: 30)
             VStack(alignment: .leading, spacing: 2) {
                 Text(Self.contributionTitle(rating.period))
-                    .font(.rounded(15, .semibold))
+                    .font(.ui(15, .semibold))
                     .foregroundStyle(Theme.textPrimary)
                 Text(String(format: String(localized: "длинные поездки весят больше: %1$@ из %2$@ %3$@"),
                             Formatting.distance(item.distanceMeters),
                             Formatting.distance(rating.periodDistance),
                             rating.periodCaption))
-                    .font(.rounded(12))
+                    .font(.ui(12))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)
             Text(Formatting.points(item.points))
-                .font(.rounded(15, .heavy).monospacedDigit())
+                .font(.ui(15, .heavy).monospacedDigit())
                 .foregroundStyle(Theme.textPrimary)
         }
         .accessibilityElement(children: .combine)

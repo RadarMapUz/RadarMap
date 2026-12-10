@@ -101,7 +101,7 @@ struct SearchCategoryList: View {
                     }
                 } label: {
                     Text("Заехать")
-                        .font(.rounded(15, .semibold))
+                        .font(.ui(15, .semibold))
                         .foregroundStyle(Theme.accent)
                         .lineLimit(1)
                         .padding(.horizontal, 14)

@@ -44,7 +44,7 @@ extension FinesScreen {
                     }
                     if copiedFor == fine.id {
                         Text("Номер постановления скопирован — вставьте его на портале.")
-                            .font(.rounded(12))
+                            .font(.ui(12))
                             .foregroundStyle(Theme.textSecondary)
                     }
                 } else {
@@ -90,7 +90,7 @@ extension FinesScreen {
             StatusTag(title: text, level: level)
             if let reminder {
                 Text(String(format: String(localized: "Напомним %@"), FineFormat.day(reminder)))
-                    .font(.rounded(12))
+                    .font(.ui(12))
                     .foregroundStyle(Theme.textTertiary)
             }
         }
@@ -102,20 +102,20 @@ extension FinesScreen {
         switch link {
         case .pass(let pass, _):
             Label(passCaption(pass), systemImage: "link")
-                .font(.rounded(12))
+                .font(.ui(12))
                 .foregroundStyle(Theme.textSecondary)
         case .passGone:
             Label(String(localized: "Сверен с поездкой — её запись уже не хранится"), systemImage: "link")
-                .font(.rounded(12))
+                .font(.ui(12))
                 .foregroundStyle(Theme.textSecondary)
         case .day(let day):
             Label(String(format: String(localized: "По сводке дня %@: превышение было, запись поездки не хранится"),
                          FineFormat.day(day)), systemImage: "calendar")
-                .font(.rounded(12))
+                .font(.ui(12))
                 .foregroundStyle(Theme.textSecondary)
         case .none:
             Label(String(localized: "Без поездки в истории"), systemImage: "minus.circle")
-                .font(.rounded(12))
+                .font(.ui(12))
                 .foregroundStyle(Theme.textSecondary)
         }
     }

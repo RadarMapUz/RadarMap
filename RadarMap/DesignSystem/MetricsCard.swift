@@ -52,7 +52,7 @@ struct MetricsCard: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                 Text(item.label)
-                    .font(.rounded(12))
+                    .font(.ui(12))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -82,7 +82,7 @@ struct ShareMetric: View {
                 .font(.numeralFree(22, .heavy))
                 .foregroundStyle(.white)  // lint:allow карточка шеринга, тёмный фон
             Text(label)
-                .font(.rounded(12, .medium))
+                .font(.ui(12, .medium))
                 .foregroundStyle(.white.opacity(0.5))  // lint:allow карточка шеринга, тёмный фон
         }
         .frame(maxWidth: .infinity)

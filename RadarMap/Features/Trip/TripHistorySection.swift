@@ -62,7 +62,7 @@ struct TripListRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(title)
-                        .font(.rounded(15, .semibold))
+                        .font(.ui(15, .semibold))
                         .foregroundStyle(Theme.textPrimary)
                     // Куда приехали — значком места, не стрелкой-символом:
                     // строку узнают по цели, а не по времени старта.
@@ -74,12 +74,12 @@ struct TripListRow: View {
                             SymbolIcon(finish == .home ? "house.fill" : "briefcase.fill", size: 11)
                         }
                         .labelStyle(.titleAndIcon)
-                        .font(.rounded(12, .semibold))
+                        .font(.ui(12, .semibold))
                         .foregroundStyle(Theme.textSecondary)
                     }
                 }
                 Text(factsLine)
-                    .font(.rounded(12))
+                    .font(.ui(12))
                     .foregroundStyle(Theme.textSecondary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
@@ -89,7 +89,7 @@ struct TripListRow: View {
                 if let worst = TripHistorySection.worstPenalty(record) {
                     Text(String(format: String(localized: "%1$@ к баллу · %2$@"),
                                 Formatting.points(worst.points), worst.place))
-                        .font(.rounded(12, .medium))
+                        .font(.ui(12, .medium))
                         .foregroundStyle(worst.edge ? PassVerdict.edge.tint : PassVerdict.over.tint)
                         .lineLimit(2)
                 }
@@ -97,7 +97,7 @@ struct TripListRow: View {
                 if let stops = record.stops, !stops.isEmpty {
                     Label(String(format: String(localized: "Остановок в пути: %lld"), stops.count),
                           systemImage: "pause.circle.fill")
-                        .font(.rounded(12, .medium))
+                        .font(.ui(12, .medium))
                         .foregroundStyle(Theme.textTertiary)
                 }
             }
@@ -106,10 +106,10 @@ struct TripListRow: View {
             if let score = record.score {
                 VStack(spacing: 0) {
                     Text("\(Int(score))")
-                        .font(.rounded(15, .heavy).monospacedDigit())
+                        .font(.ui(15, .heavy).monospacedDigit())
                         .foregroundStyle(TripHistorySection.scoreColor(Int(score)))
                     Text("балл")
-                        .font(.rounded(12))
+                        .font(.ui(12))
                         .foregroundStyle(Theme.textTertiary)
                 }
                 .frame(minWidth: 40)
@@ -134,7 +134,7 @@ struct TripListRow: View {
 
     private var trailingIcon: some View {
         Image(systemName: "chevron.right")
-            .font(.rounded(12, .semibold))
+            .font(.ui(12, .semibold))
             .foregroundStyle(Theme.textTertiary)
             .frame(width: 20)
     }
@@ -151,7 +151,7 @@ struct TripListRow: View {
                             lineWidth: 2, endpointSize: 7)
             } else {
                 Image(systemName: "car.side")
-                    .font(.rounded(15))
+                    .font(.ui(15))
                     .foregroundStyle(Theme.textTertiary)
             }
         }

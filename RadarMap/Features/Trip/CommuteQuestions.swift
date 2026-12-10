@@ -22,11 +22,11 @@ struct ArrivalTargetQuestion: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(String(format: String(localized: "Вам нужно быть на работе к %@?"),
                                 Formatting.clock(minuteOfDay: minute)))
-                        .font(.rounded(15, .bold))
+                        .font(.ui(15, .bold))
                         .foregroundStyle(Theme.textPrimary)
                         .fixedSize(horizontal: false, vertical: true)
                     Text("Тогда в дороге будет видно, успеваете ли: «с запасом» или «впритык». Срок останется на телефоне.")
-                        .font(.rounded(12))
+                        .font(.ui(12))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -51,11 +51,11 @@ struct DepartureReminderOffer: View {
                 IconBadge(symbol: "bell.fill", tint: Theme.textSecondary, size: 30)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Напоминать, когда выезжать?")
-                        .font(.rounded(15, .bold))
+                        .font(.ui(15, .bold))
                         .foregroundStyle(Theme.textPrimary)
                     Text(String(format: String(localized: "По будням, за %lld мин до выезда — только когда выехать в другое время выгоднее или нужно успеть к сроку. По вашим поездкам, на телефоне."),
                                 AppConfig.departureReminderLeadMinutes))
-                        .font(.rounded(12))
+                        .font(.ui(12))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }

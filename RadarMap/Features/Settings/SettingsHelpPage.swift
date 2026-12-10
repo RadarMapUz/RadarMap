@@ -152,7 +152,7 @@ struct HelpSettingsPage: View {
             } label: {
                 Text(String(format: String(localized: "Названо заранее: %1$lld %% · %2$lld из %3$lld"),
                             Int((recall * 100).rounded()), tally.warned, tally.ours))
-                    .font(.rounded(15, .semibold).monospacedDigit())
+                    .font(.ui(15, .semibold).monospacedDigit())
                     .foregroundStyle(recall >= AppConfig.recallGoodShare ? Theme.success : Theme.warning)
             }
             .buttonStyle(PressableStyle())

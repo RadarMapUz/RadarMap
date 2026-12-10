@@ -106,7 +106,7 @@ struct OnboardingView: View {
                     languageSwitch
                     if languageChanged {
                         Text("Полностью — после перезапуска")
-                            .font(.rounded(12))
+                            .font(.ui(12))
                             .foregroundStyle(Theme.textSecondary)
                             .multilineTextAlignment(.trailing)
                             .frame(maxWidth: 180, alignment: .trailing)
@@ -293,7 +293,7 @@ struct OnboardingView: View {
                 .padding(.horizontal, 20)
                 .padding(.bottom, isCompactHeight ? 16 : 24)
                 Text("Предупредит о камере заранее")
-                    .font(.rounded(24, .bold))
+                    .font(.ui(24, .bold))
                     .foregroundStyle(Theme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 24)
@@ -317,7 +317,7 @@ struct OnboardingView: View {
         HStack(spacing: 12) {
             IconBadge(symbol: icon, size: RowMetrics.badge, tone: tone)
             Text(text)
-                .font(.rounded(15))
+                .font(.ui(15))
                 .foregroundStyle(Theme.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)

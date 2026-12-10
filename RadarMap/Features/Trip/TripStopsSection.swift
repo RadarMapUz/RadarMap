@@ -69,7 +69,7 @@ struct TripStopsSection: View {
     private var header: some View {
         CardHeader(symbol: "pause.circle.fill", title: String(localized: "Остановки в пути")) {
             Text("\(stops.count)")
-                .font(.rounded(15, .bold).monospacedDigit())
+                .font(.ui(15, .bold).monospacedDigit())
                 .foregroundStyle(Theme.textPrimary)
         }
     }
@@ -83,7 +83,7 @@ struct TripStopsSection: View {
                 // Мишень внутри label: модификаторы снаружи кнопки область
                 // касания не растят, и строка в 15 pt оставалась ~20 pt.
                 Text("Разделить здесь")
-                    .font(.rounded(15, .semibold))
+                    .font(.ui(15, .semibold))
                     .foregroundStyle(Theme.accent)
                     .tapTarget()
             }

@@ -251,7 +251,7 @@ struct PlaceAssignLabel: View {
 
     var body: some View {
         Text(isSet ? String(localized: "Изменить") : String(localized: "Задать"))
-            .font(.rounded(15, .semibold))
+            .font(.ui(15, .semibold))
             .foregroundStyle(Theme.accent)
             .lineLimit(1)
             .minimumScaleFactor(0.8)

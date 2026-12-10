@@ -68,11 +68,11 @@ struct FeedbackFormView: View {
 
     @ViewBuilder private var editor: some View {
         Text("Нашли ошибку или есть идея? Мы читаем каждое сообщение.")
-            .font(.rounded(15))
+            .font(.ui(15))
             .foregroundStyle(Theme.textSecondary)
 
         TextEditor(text: $message)
-            .font(.rounded(15))
+            .font(.ui(15))
             .foregroundStyle(Theme.textPrimary)
             .scrollContentBackground(.hidden)
             .focused($messageFocused)
@@ -82,7 +82,7 @@ struct FeedbackFormView: View {
             .overlay(alignment: .topLeading) {
                 if message.isEmpty {
                     Text("Опишите проблему или идею…")
-                        .font(.rounded(15))
+                        .font(.ui(15))
                         .foregroundStyle(Theme.textTertiary)
                         .padding(.top, 20)
                         .padding(.leading, 17)
@@ -91,12 +91,12 @@ struct FeedbackFormView: View {
             }
 
         Text("Контакт для ответа (необязательно)")
-            .font(.rounded(12, .semibold))
+            .font(.ui(12, .semibold))
             .foregroundStyle(Theme.textSecondary)
             .padding(.bottom, -8)
         TextField("Телефон или Telegram", text: $contact)
             .accessibilityLabel(Text("Контакт для ответа (необязательно)"))
-            .font(.rounded(15))
+            .font(.ui(15))
             .foregroundStyle(Theme.textPrimary)
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
@@ -108,14 +108,14 @@ struct FeedbackFormView: View {
             HStack(spacing: 10) {
                 ProgressView().controlSize(.small)
                 Text("Отправляем…")
-                    .font(.rounded(15, .medium))
+                    .font(.ui(15, .medium))
                     .foregroundStyle(Theme.textSecondary)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 12)
         } else {
             Text(String(format: String(localized: "К письму приложим версию %@."), SettingsView.appVersionShort))
-                .font(.rounded(12))
+                .font(.ui(12))
                 .foregroundStyle(Theme.textTertiary)
         }
     }
@@ -128,7 +128,7 @@ struct FeedbackFormView: View {
                       tint: queued ? Theme.accent : Theme.success, size: 44)
             Text(queued ? String(localized: "Спасибо! Отправим, когда появится связь.")
                         : String(localized: "Спасибо! Мы читаем каждое сообщение."))
-                .font(.rounded(19, .semibold))
+                .font(.ui(19, .semibold))
                 .foregroundStyle(Theme.textPrimary)
                 .multilineTextAlignment(.center)
         }

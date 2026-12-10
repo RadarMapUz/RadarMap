@@ -138,10 +138,10 @@ struct DatabaseSettingsPage: View {
             ProgressView().controlSize(.small)
         case .upToDate:
             Label("Актуальна", systemImage: "checkmark.circle.fill")
-                .font(.rounded(12)).foregroundStyle(Theme.success).labelStyle(.titleAndIcon)
+                .font(.ui(12)).foregroundStyle(Theme.success).labelStyle(.titleAndIcon)
         case .updated:
             Label("Обновлено", systemImage: "arrow.down.circle.fill")
-                .font(.rounded(12)).foregroundStyle(Theme.accent).labelStyle(.titleAndIcon)
+                .font(.ui(12)).foregroundStyle(Theme.accent).labelStyle(.titleAndIcon)
         case .failed, .idle:
             EmptyView()
         }
@@ -151,7 +151,7 @@ struct DatabaseSettingsPage: View {
     private var syncFailureView: some View {
         let failure = env.sync.failure ?? .network
         return Label { Text(verbatim: failure.message) } icon: { Image(systemName: failure.symbol) }
-            .font(.rounded(12)).foregroundStyle(Theme.warning).labelStyle(.titleAndIcon)
+            .font(.ui(12)).foregroundStyle(Theme.warning).labelStyle(.titleAndIcon)
             .fixedSize(horizontal: false, vertical: true)
     }
 }

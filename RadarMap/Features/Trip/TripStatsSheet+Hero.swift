@@ -21,11 +21,11 @@ extension TripStatsSheet {
             Button { path.append(.calendar) } label: {
                 HStack(spacing: 4) {
                     Text(period.rangeTitle(containing: anchor))
-                        .font(.rounded(15, .semibold))
+                        .font(.ui(15, .semibold))
                         .contentTransition(.numericText())
                         .motionAnimation(Motion.quick, value: anchor)
                     Image(systemName: "chevron.down")
-                        .font(.rounded(12, .bold))
+                        .font(.ui(12, .bold))
                         .accessibilityHidden(true)
                 }
                 .foregroundStyle(Theme.accent)
@@ -44,7 +44,7 @@ extension TripStatsSheet {
                   action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.rounded(15, .bold))
+                .font(.ui(15, .bold))
                 .foregroundStyle(enabled ? Theme.accent : Theme.textTertiary)
                 .frame(width: Theme.controlSize, height: Theme.controlSize)
                 .contentShape(Rectangle())
@@ -73,7 +73,7 @@ extension TripStatsSheet {
     @ViewBuilder var windowNotice: some View {
         if autoShifted, let text = ItogiWindow.notice(period: period, shown: anchor, now: Date()) {
             Text(text)
-                .font(.rounded(12, .medium))
+                .font(.ui(12, .medium))
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .center)
@@ -86,7 +86,7 @@ extension TripStatsSheet {
         if let first = lifetimeFacts?.firstDay {
             Text(String(format: String(localized: "с %@"),
                         first.formatted(.dateTime.day().month(.wide).year().locale(Formatting.numberLocale))))
-                .font(.rounded(15, .semibold))
+                .font(.ui(15, .semibold))
                 .foregroundStyle(Theme.textSecondary)
                 .frame(maxWidth: .infinity, minHeight: Theme.controlSize)
         }

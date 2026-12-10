@@ -43,7 +43,7 @@ struct EnergyCheckView: View {
         let panel = EnergyCheck.Panel(electricShare: share.map { $0 / 100 }, kWhPer100: kWh, litresPer100: litres)
         VStack(alignment: .leading, spacing: 18) {
             Text("Средние из бортового компьютера за тот же период. Заполните, что знаете, — остальное можно оставить пустым.")
-                .font(.rounded(15))
+                .font(.ui(15))
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             Picker(String(localized: "Период"), selection: $days) {
@@ -68,11 +68,11 @@ struct EnergyCheckView: View {
                 estimateCard(result.estimate, energy: energy)
                 if result.estimate.meters < AppConfig.energyCheckMinMeters {
                     Label("За этот период поездок нет — сверять не с чем.", systemImage: "info.circle")
-                        .font(.rounded(15))
+                        .font(.ui(15))
                         .foregroundStyle(Theme.textSecondary)
                 } else if result.allMatch, applied.isEmpty {
                     Label("Сходится — расчёт близок к машине.", systemImage: "checkmark.circle.fill")
-                        .font(.rounded(15, .semibold))
+                        .font(.ui(15, .semibold))
                         .foregroundStyle(Theme.success)
                 }
                 ForEach(Array(applied.enumerated()), id: \.offset) { _, suggestion in
@@ -111,7 +111,7 @@ struct EnergyCheckView: View {
                     .font(.numeral(24, .bold))
                     .accessibilityLabel(Text(verbatim: "\(title), \(unit)"))
                 Text(unit)
-                    .font(.rounded(15))
+                    .font(.ui(15))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize()
                     .accessibilityHidden(true)
@@ -138,10 +138,10 @@ struct EnergyCheckView: View {
         }
         return VStack(alignment: .leading, spacing: 4) {
             Text(String(format: String(localized: "Мы посчитали за %@"), Formatting.distance(estimate.meters)))
-                .font(.rounded(12, .semibold))
+                .font(.ui(12, .semibold))
                 .foregroundStyle(Theme.textSecondary)
             Text(parts.joined(separator: " · "))
-                .font(.rounded(19, .bold))
+                .font(.ui(19, .bold))
                 .foregroundStyle(Theme.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -153,13 +153,13 @@ struct EnergyCheckView: View {
     private func suggestionRow(_ suggestion: EnergyCheck.Suggestion, done: Bool) -> some View {
         HStack(spacing: 12) {
             Text(Self.text(suggestion))
-                .font(.rounded(15))
+                .font(.ui(15))
                 .foregroundStyle(Theme.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
             if done {
                 Label("Поправлено", systemImage: "checkmark")
-                    .font(.rounded(15, .semibold))
+                    .font(.ui(15, .semibold))
                     .foregroundStyle(Theme.success)
             } else {
                 PillButton(title: String(localized: "Поправить")) {

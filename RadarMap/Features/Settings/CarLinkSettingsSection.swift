@@ -20,7 +20,7 @@ struct CarOnlyOfferSection: View {
                 VStack(alignment: .leading, spacing: 12) {
                     CardHeader(symbol: "car.fill", title: String(localized: "Начинать поездку только в машине?"))
                     Text("Поездка начнётся при подключении к машине и закончится при отключении. Такси и автобус не запишутся, а о камерах вне машины уведомления не придут.")
-                        .font(.rounded(15))
+                        .font(.ui(15))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                     PrimaryButton(title: "Включить") { env.answerCarOnlyOffer(accept: true) }
@@ -75,7 +75,7 @@ struct CarLinkDevicesSection: View {
                                 .foregroundStyle(Theme.textPrimary)
                             if CarLink.looksLikeHeadphones(port.name) {
                                 Text("Похоже на наушники — с ними поездка начнётся и в такси")
-                                    .font(.rounded(12))
+                                    .font(.ui(12))
                                     .foregroundStyle(Theme.textSecondary)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
@@ -87,7 +87,7 @@ struct CarLinkDevicesSection: View {
             }
             if chosen.isEmpty, connected.isEmpty {
                 Text("Сядьте в машину, подключите телефон к магнитоле по Bluetooth — она появится здесь.")
-                    .font(.rounded(15))
+                    .font(.ui(15))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }

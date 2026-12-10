@@ -53,7 +53,7 @@ extension FineEntrySheet {
         case .choose(let candidates)?:
             // Просьба, а не штраф и не кнопка: жирным, без цвета.
             Text("Похоже на несколько проездов — выберите свой")
-                .font(.rounded(15, .semibold))
+                .font(.ui(15, .semibold))
                 .foregroundStyle(Theme.textPrimary)
             ForEach(candidates) { candidate in
                 if let pass = pass(candidate.passID, tripID: candidate.tripID) {
@@ -110,14 +110,14 @@ extension FineEntrySheet {
             VStack(alignment: .leading, spacing: 2) {
                 if let title {
                     Text(title)
-                        .font(.rounded(12, .medium))
+                        .font(.ui(12, .medium))
                         .foregroundStyle(Theme.textTertiary)
                 }
                 Text(pass.location.isEmpty ? pass.kind.displayName : pass.location)
-                    .font(.rounded(15, .semibold))
+                    .font(.ui(15, .semibold))
                     .lineLimit(2)
                 Text(Self.caption(pass))
-                    .font(.rounded(12))
+                    .font(.ui(12))
                     .foregroundStyle(Theme.textSecondary)
             }
         }

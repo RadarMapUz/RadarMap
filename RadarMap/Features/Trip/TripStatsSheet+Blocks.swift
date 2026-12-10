@@ -86,17 +86,17 @@ extension TripStatsSheet {
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Карта проездов")
-                            .font(.rounded(15, .semibold))
+                            .font(.ui(15, .semibold))
                             .foregroundStyle(Theme.textPrimary)
                         Text(passes > 0
                              ? "\(passes)\u{00A0}" + Formatting.passesLabel(passes)
                              : String(localized: "Камер по пути не было"))
-                            .font(.rounded(12))
+                            .font(.ui(12))
                             .foregroundStyle(Theme.textTertiary)
                     }
                     Spacer(minLength: 8)
                     Image(systemName: "chevron.right")
-                        .font(.rounded(12, .semibold))
+                        .font(.ui(12, .semibold))
                         .foregroundStyle(Theme.textTertiary)
                         .accessibilityHidden(true)
                 }
@@ -162,7 +162,7 @@ extension TripStatsSheet {
         if records.isEmpty {
             // Записи дня вычищены (хранятся месяц), дневные итоги остались.
             Text("Полные записи за этот день уже удалены — остались дневные итоги.")
-                .font(.rounded(12))
+                .font(.ui(12))
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -496,11 +496,11 @@ extension TripStatsSheet {
                             HStack(spacing: 6) {
                                 Text(String(format: String(localized: "Все %1$lld %2$@"),
                                             all.count, Formatting.tripsLabel(all.count)))
-                                    .font(.rounded(15, .semibold))
+                                    .font(.ui(15, .semibold))
                                     .foregroundStyle(Theme.accent)
                                 Spacer(minLength: 0)
                                 Image(systemName: "chevron.right")
-                                    .font(.rounded(12, .semibold))
+                                    .font(.ui(12, .semibold))
                                     .foregroundStyle(Theme.textTertiary)
                             }
                             .padding(.horizontal, 16)

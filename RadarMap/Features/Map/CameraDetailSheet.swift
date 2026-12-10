@@ -183,7 +183,7 @@ struct CameraDetailSheet: View {
     /// Адрес из реестра не привязан к дороге: одна строка, абзац — по «Подробнее».
     private var reviewRow: some View {
         expandable(title: String(localized: "Место уточняется — предупреждаем с запасом"),
-                   symbol: "exclamationmark.triangle.fill", tint: Theme.warning,
+                   symbol: "exclamationmark.triangle.fill", tint: Theme.warning, tone: Theme.attentionTone,
                    more: String(localized: "Подробнее"), isOpen: $showsReview) {
             Text("Позиция уточняется: адрес из реестра не удалось привязать к дороге. Предупреждаем о такой камере с запасом.")
         }
@@ -230,13 +230,14 @@ struct CameraDetailSheet: View {
 
     /// Строка-раскрывашка в карточке. `more` — слово справа вместо шеврона.
     private func expandable<Detail: View>(title: String, symbol: String, tint: Color,
+                                          tone: IconTone? = nil,
                                           more: String? = nil, isOpen: Binding<Bool>,
                                           @ViewBuilder detail: () -> Detail) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Button {
                 withMotion(Motion.standard) { isOpen.wrappedValue.toggle() }
             } label: {
-                RowContent(symbol: symbol, tint: tint, title: title, titleWeight: .regular,
+                RowContent(symbol: symbol, tint: tint, tone: tone, title: title, titleWeight: .regular,
                            value: isOpen.wrappedValue ? nil : more, valueKind: .choice,
                            valueTint: Theme.accent,
                            chevron: more == nil, expanded: isOpen.wrappedValue)
@@ -397,7 +398,7 @@ struct CameraDetailSheet: View {
                         .padding(.leading, RowMetrics.dividerLeading)
                 }
                 Button(action: answer.action) {
-                    RowContent(symbol: answer.symbol, tint: Theme.accent, title: answer.title)
+                    RowContent(symbol: answer.symbol, title: answer.title)
                         .padding(.horizontal, RowMetrics.horizontal)
                         .padding(.vertical, RowMetrics.vertical)
                         .frame(minHeight: Theme.controlSize)

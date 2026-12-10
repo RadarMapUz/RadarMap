@@ -83,7 +83,7 @@ extension FinesScreen {
     }
 
     private var emptyPossible: some View {
-        EmptyState(symbol: "checkmark.shield.fill", tint: Theme.success,
+        EmptyState(symbol: "checkmark.shield.fill",
                    title: String(localized: "Проездов с риском штрафа нет"),
                    message: String(localized: "Отмечать «не пришёл» можно только по сохранённым поездкам — у самых старых остались лишь итоги дня."))
     }

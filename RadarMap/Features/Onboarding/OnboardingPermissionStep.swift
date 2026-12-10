@@ -137,7 +137,7 @@ struct OnboardingPermissionStep: View {
     /// камер считает метры. Код точность не перепроверяет — защита здесь.
     private var preciseNote: some View {
         HStack(alignment: .top, spacing: 12) {
-            IconBadge(symbol: "scope", tint: Theme.warning, size: RowMetrics.badge)
+            IconBadge(symbol: "scope", size: RowMetrics.badge, tone: Theme.attentionTone)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Плашку «\(words.precise)» не трогайте")
                     .font(.ui(15, .semibold))

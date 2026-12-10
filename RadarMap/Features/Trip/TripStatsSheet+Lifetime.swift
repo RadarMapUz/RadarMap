@@ -89,8 +89,7 @@ extension TripStatsSheet {
         if !earned.isEmpty {
             group(String(format: String(localized: "Достижения · получено %lld"), earned.count),
                   earned.map { badge in
-                      ItogiRowItem(id: badge.id, symbol: badge.icon, tint: Theme.success,
-                                   title: badge.title,
+                      ItogiRowItem(id: badge.id, symbol: badge.icon, title: badge.title,
                                    action: { selectedBadge = badge })
                   })
         }

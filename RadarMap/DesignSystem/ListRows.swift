@@ -36,7 +36,7 @@ enum RowValueKind {
 struct RowContent: View {
     var symbol: String? = nil
     var tint: Color = Theme.textSecondary
-    /// Тон плитки, если смысл не выводится из символа и цвета (IconTone).
+    /// Тон плитки (IconTone) — только явно; без него плитка нейтральная.
     var tone: IconTone? = nil
     /// Свежая отметка водителей — значок типа янтарный (IconBadge.cameraActive).
     var cameraActive = false

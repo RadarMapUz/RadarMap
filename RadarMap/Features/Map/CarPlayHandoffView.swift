@@ -114,8 +114,7 @@ private struct HandoffStatus: View {
                     .frame(minHeight: Theme.controlSize)
                 }
             } else {
-                RowContent(symbol: "car.fill", tint: Theme.accent,
-                           title: env.settings.tripStartMode.usesMotion
+                RowContent(symbol: "car.fill", title: env.settings.tripStartMode.usesMotion
                                ? String(localized: "Поездка начнётся сама, когда тронетесь")
                                : String(localized: "Начните поездку кнопкой на экране машины"),
                            titleWeight: .regular)
@@ -196,8 +195,7 @@ private struct HandoffCamera: View {
                 .frame(minHeight: Theme.controlSize)
                 .liveNumber()
         } else {
-            RowContent(symbol: "checkmark.shield.fill", tint: Theme.success,
-                       title: String(localized: "Камер рядом нет"))
+            RowContent(symbol: "checkmark.shield.fill", title: String(localized: "Камер рядом нет"))
                 .padding(.horizontal, RowMetrics.horizontal)
                 .padding(.vertical, RowMetrics.vertical)
                 .frame(minHeight: Theme.controlSize)

@@ -59,7 +59,7 @@ struct OfflineMapsView: View {
                 }
             } else {
                 Section {
-                    RowContent(symbol: "wifi.slash", tint: Theme.warning,
+                    RowContent(symbol: "wifi.slash", tone: Theme.attentionTone,
                                title: String(localized: "Не удалось загрузить список областей."),
                                titleWeight: .regular)
                     Button("Повторить") {

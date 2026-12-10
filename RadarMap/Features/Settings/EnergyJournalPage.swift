@@ -148,7 +148,7 @@ struct JournalRow: View {
             .foregroundStyle(Theme.textPrimary)
         HStack(alignment: .top, spacing: 12) {
             IconBadge(symbol: JournalText.symbol(entry.kind),
-                      tint: entry.kind.isCharge ? Theme.accent : Theme.Icon.money, size: RowMetrics.badge)
+                      size: RowMetrics.badge)
             VStack(alignment: .leading, spacing: 2) {
                 // Сумма не ломается по буквам: не влезает рядом — уходит под вид.
                 ViewThatFits(in: .horizontal) {

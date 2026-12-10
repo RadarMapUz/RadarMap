@@ -22,7 +22,7 @@ struct CamerasSoundPage: View {
                 // Выключен вне поездки — вернётся на старте следующей.
                 let inTrip = env.location.isTripActive
                 Section {
-                    RowContent(symbol: "speaker.slash.fill", tint: Theme.warning,
+                    RowContent(symbol: "speaker.slash.fill", tone: Theme.attentionTone,
                                title: inTrip ? String(localized: "Звук выключен до конца поездки")
                                              : String(localized: "Звук выключен до начала поездки"),
                                caption: inTrip ? String(localized: "Вернётся сам, когда поездка закончится.")
@@ -195,7 +195,7 @@ struct AlertSampleRow: View {
         Button {
             shown = true
         } label: {
-            RowContent(symbol: "play.circle.fill", tint: allowed ? Theme.accent : Theme.textTertiary,
+            RowContent(symbol: "play.circle.fill", tint: allowed ? Theme.textSecondary : Theme.textTertiary,
                        title: String(localized: "Прослушать и показать пример"), titleWeight: .regular,
                        caption: allowed ? nil : String(localized: "недоступно в поездке"))
                 .contentShape(Rectangle())
@@ -406,7 +406,7 @@ struct NotificationsSettingsPage: View {
         Form {
             Section {
                 RowContent(symbol: denied ? "bell.slash.fill" : "bell.badge.fill",
-                           tint: denied ? Theme.warning : Theme.textSecondary,
+                           tone: denied ? Theme.attentionTone : nil,
                            title: String(localized: "Уведомления iPhone"), titleWeight: .regular,
                            value: denied ? String(localized: "Выключены") : String(localized: "Включены"),
                            valueKind: .choice, valueTint: denied ? Theme.warning : nil)
@@ -504,7 +504,7 @@ struct NotificationsOffNote: View {
             Button {
                 SettingsLinks.openSystemSettings()
             } label: {
-                RowContent(symbol: "bell.slash.fill", tint: Theme.warning,
+                RowContent(symbol: "bell.slash.fill", tone: Theme.attentionTone,
                            title: String(localized: "Уведомления выключены в iPhone"), titleWeight: .regular,
                            caption: String(localized: "Открыть настройки iPhone"))
                     .contentShape(Rectangle())

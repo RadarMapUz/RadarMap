@@ -60,7 +60,7 @@ struct EnergyExamples: View {
 
     private func row(title: String, line: String, caption: String, symbol: String) -> some View {
         HStack(alignment: .top, spacing: 12) {
-            IconBadge(symbol: symbol, tint: Theme.Icon.money, size: RowMetrics.badge)
+            IconBadge(symbol: symbol, size: RowMetrics.badge)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(.ui(15, .semibold))

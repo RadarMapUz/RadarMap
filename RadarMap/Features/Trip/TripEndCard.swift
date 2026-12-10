@@ -250,7 +250,7 @@ struct TripEndCard: View {
     private func rewardRow(_ line: TripReward.Line) -> some View {
         let face = rewardFace(line)
         return HStack(spacing: 12) {
-            IconBadge(symbol: face.symbol, tint: face.tint, size: RowMetrics.badge)
+            IconBadge(symbol: face.symbol, tint: face.tint, size: RowMetrics.badge, tone: Self.rewardTone(line))
             Text(verbatim: face.text)
                 .font(.dense(15, .semibold))
                 .foregroundStyle(face.textTint)
@@ -264,6 +264,14 @@ struct TripEndCard: View {
 
     /// Факт превышения — цветом балла, без похвалы; похвала — спокойным
     /// текстом с зелёным значком.
+    /// Плитка «требует внимания» — у штрафуемого и «на грани»; прочее нейтрально.
+    static func rewardTone(_ line: TripReward.Line) -> IconTone? {
+        switch line {
+        case .camerasEdge, .risk, .overspeed: return Theme.attentionTone
+        default: return nil
+        }
+    }
+
     private func rewardFace(_ line: TripReward.Line) -> (symbol: String, tint: Color, text: String, textTint: Color) {
         // Цвет балла, но никогда не зелёный: штрафуемое превышение при высоком
         // балле зелёным читалось бы одобрением.

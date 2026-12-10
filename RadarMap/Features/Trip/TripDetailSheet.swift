@@ -624,7 +624,7 @@ struct TripDetailContent: View {
         let paid = record.passed.compactMap { $0.fineOutcome == .paid ? $0.paidAmount : nil }.reduce(0, +)
         if risk > 0 {
             RowGroup(items: [ListRowItem(
-                id: "risk", symbol: Icon.fines, tint: Theme.danger,
+                id: "risk", symbol: Icon.fines, tone: Theme.attentionTone,
                 title: String(format: String(localized: "Штраф может прийти ≈ %@"), Formatting.money(risk)),
                 caption: String(localized: "оценка по проездам поездки · не постановление"))])
         } else if paid > 0 {

@@ -238,8 +238,7 @@ struct RatingDetailSheet: View {
                 // Проезды, снявшие баллы, — и «на грани» тоже: не «превышения».
                 : top.location + " · " + "\(top.times)\u{00A0}" + Formatting.passesLabel(top.times)
             rows.append((cameras, ItogiRowItem(
-                id: "cameras", symbol: Icon.cameras, tint: Theme.Icon.camera,
-                title: String(localized: "Камеры: выше лимита"),
+                id: "cameras", symbol: Icon.cameras, title: String(localized: "Камеры: выше лимита"),
                 caption: caption,
                 value: Formatting.points(cameras), valueTint: Theme.danger,
                 action: { path.append(.cameras) })))
@@ -322,8 +321,7 @@ struct RatingDetailSheet: View {
                     .foregroundStyle(Theme.textSecondary)
                     .padding(.horizontal, 4)
                 ItogiRowGroup(items: shown.map { hotspot, points in
-                    ItogiRowItem(id: "cam\(hotspot.id)", symbol: Icon.cameras, tint: Theme.Icon.camera,
-                                 title: hotspot.location,
+                    ItogiRowItem(id: "cam\(hotspot.id)", symbol: Icon.cameras, title: hotspot.location,
                                  caption: hotspotDetail(hotspot),
                                  value: Formatting.points(points), valueTint: Theme.danger,
                                  action: {

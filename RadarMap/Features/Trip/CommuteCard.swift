@@ -237,7 +237,7 @@ struct CommuteAdvice: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            IconBadge(symbol: "lightbulb.fill", tint: Theme.success, size: 30)
+            IconBadge(symbol: "lightbulb.fill", size: 30)
             VStack(alignment: .leading, spacing: 2) {
                 // Число не отрывается от «мин» (unbreakable): «на 7 / мин» через
                 // перенос читалось как две разные вещи.

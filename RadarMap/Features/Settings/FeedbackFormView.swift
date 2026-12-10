@@ -125,7 +125,7 @@ struct FeedbackFormView: View {
         let queued = state == .queued
         return VStack(spacing: 12) {
             IconBadge(symbol: queued ? "tray.full.fill" : "checkmark.circle.fill",
-                      tint: queued ? Theme.accent : Theme.success, size: 44)
+                      size: 44)
             Text(queued ? String(localized: "Спасибо! Отправим, когда появится связь.")
                         : String(localized: "Спасибо! Мы читаем каждое сообщение."))
                 .font(.ui(19, .semibold))

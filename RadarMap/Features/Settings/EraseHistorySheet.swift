@@ -78,7 +78,7 @@ struct EraseHistorySheet: View {
 
     private var header: some View {
         HStack(spacing: 12) {
-            IconBadge(symbol: "trash", tint: Theme.danger, size: 44)
+            IconBadge(symbol: "trash", size: 44)
             Text("Удалить всю историю?")
                 .font(.ui(24, .bold))
                 .foregroundStyle(Theme.textPrimary)

@@ -164,11 +164,19 @@ extension FinesScreen {
 struct ReceivedFineHeader: View {
     let fine: ReceivedFine
 
+    /// К оплате — «требует внимания», просрочен — красный, оплачен — нейтральный.
+    static func tone(_ fine: ReceivedFine, now: Date = Date()) -> IconTone? {
+        switch FineDeadline.status(for: fine, now: now) {
+        case .paid: return nil
+        case .overdue: return .red
+        default: return Theme.attentionTone
+        }
+    }
+
     var body: some View {
-        // Штраф — тем же значком, что везде в «Итогах» (Icon.fines);
-        // оплаченный — зелёной печатью, неоплаченный — красным.
+        // Штраф — тем же значком, что везде в «Итогах» (Icon.fines).
         RowContent(symbol: fine.isPaid ? "checkmark.seal.fill" : Icon.fines,
-                   tint: fine.isPaid ? Theme.success : Theme.danger,
+                   tone: Self.tone(fine),
                    title: fine.place ?? String(localized: "Место не указано"),
                    caption: caption,
                    value: fine.amount.map { FineFormat.money($0) } ?? String(localized: "сумма не указана"),

@@ -321,8 +321,6 @@ enum SettingsItem {
         }
     }
 
-    var tint: Color { self == .alerts ? Theme.Icon.camera : Theme.textSecondary }
-
 }
 
 struct SettingsRow: View {
@@ -340,8 +338,7 @@ struct SettingsRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            RowContent(symbol: item.symbol, tint: attention ? Theme.warning : item.tint,
-                       tone: attention ? Theme.attentionTone : .neutral, title: item.title,
+            RowContent(symbol: item.symbol, tone: attention ? Theme.attentionTone : .neutral, title: item.title,
                        value: value, valueKind: .choice, valueTint: attention ? Theme.warning : nil)
             if let accessory {
                 Image(systemName: accessory)

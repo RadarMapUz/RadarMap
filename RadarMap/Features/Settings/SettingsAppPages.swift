@@ -171,7 +171,7 @@ struct HiddenCamerasPage: View {
             if !restored.isEmpty {
                 Section {
                     HStack(spacing: RowMetrics.gap) {
-                        RowContent(symbol: "checkmark.circle.fill", tint: Theme.success,
+                        RowContent(symbol: "checkmark.circle.fill",
                                    title: String(format: String(localized: "Вернули: %lld"), restored.count),
                                    titleWeight: .regular)
                         PillButton(title: String(localized: "Отменить")) {

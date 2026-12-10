@@ -50,7 +50,7 @@ struct CloudStatusRow: View {
 
     var body: some View {
         let line = remoteWiped && status == .off ? CloudStatus.remoteWiped.line : status.line
-        RowContent(symbol: line.symbol, tint: line.tint, title: line.text, titleWeight: .regular)
+        RowContent(symbol: line.symbol, tint: line.tint, tone: line.tone, title: line.text, titleWeight: .regular)
             .accessibilityElement(children: .combine)
     }
 }
@@ -62,6 +62,8 @@ extension CloudStatus {
         let tint: Color
         /// Исправить может только человек — в Настройках iPhone.
         var needsSettings = false
+        /// Плитка «требует внимания» у ошибок; прочее — нейтральная.
+        var tone: IconTone? = nil
     }
 
     var line: Line {
@@ -73,11 +75,11 @@ extension CloudStatus {
             return Line(symbol: "icloud", text: String(localized: "Проверяем iCloud…"), tint: Theme.accent)
         case .noAccount:
             return Line(symbol: "icloud.slash", text: String(localized: "iCloud выключен — поездки пока на iPhone."),
-                        tint: Theme.warning, needsSettings: true)
+                        tint: Theme.warning, needsSettings: true, tone: Theme.attentionTone)
         case .restricted:
             return Line(symbol: "icloud.slash",
                         text: String(localized: "iCloud ограничен на этом iPhone — поездки пока на iPhone."),
-                        tint: Theme.warning, needsSettings: true)
+                        tint: Theme.warning, needsSettings: true, tone: Theme.attentionTone)
         case .temporarilyUnavailable:
             return Line(symbol: "icloud.slash", text: String(localized: "iCloud временно недоступен — повторим позже."),
                         tint: Theme.textTertiary)
@@ -104,15 +106,15 @@ extension CloudStatus {
         case .quota:
             return Line(symbol: "exclamationmark.icloud.fill",
                         text: String(localized: "В iCloud закончилось место — поездки пока на iPhone."),
-                        tint: Theme.warning, needsSettings: true)
+                        tint: Theme.warning, needsSettings: true, tone: Theme.attentionTone)
         case .remoteWiped:
             return Line(symbol: "exclamationmark.icloud.fill",
                         text: String(localized: "Копию в iCloud удалили на другом устройстве — хранение выключено."),
-                        tint: Theme.warning)
+                        tint: Theme.warning, tone: Theme.attentionTone)
         case .failed:
             return Line(symbol: "exclamationmark.icloud.fill",
                         text: String(localized: "Не удалось сохранить в iCloud — повторим позже."),
-                        tint: Theme.warning)
+                        tint: Theme.warning, tone: Theme.attentionTone)
         }
     }
 }

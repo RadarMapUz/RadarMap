@@ -188,8 +188,8 @@ struct CameraNewsPage: View {
                     .padding(.horizontal, 4)
                 if !cameras.isEmpty {
                     ItogiRowGroup(items: cameras.prefix(AppConfig.cameraNewsRows).map { camera in
-                        ItogiRowItem(id: "\(camera.id)", symbol: Icon.cameras, tint: Theme.Icon.camera,
-                                     title: camera.displayTitle, caption: camera.kind.displayName)
+                        ItogiRowItem(id: "\(camera.id)", symbol: Icon.cameras, title: camera.displayTitle,
+                                     caption: camera.kind.displayName)
                     })
                 }
                 SecondaryButton(title: "Понятно") {

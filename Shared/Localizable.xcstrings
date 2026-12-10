@@ -8213,6 +8213,38 @@
         }
       }
     },
+    "Звук и сигнал — в меню «…»": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Звук и сигнал — в меню «…»"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ovoz va signal — «…» menyusida"
+          }
+        }
+      }
+    },
+    "Звук и сигнал": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Звук и сигнал"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ovoz va signal"
+          }
+        }
+      }
+    },
     "Звук и баннер при приближении к камере.": {
       "localizations": {
         "ru": {
@@ -35653,6 +35685,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Bekor qilinmoqda"
+          }
+        }
+      }
+    },
+    "Увидели треногу — жмите «Радар!». Через 3 с уйдёт сама": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Увидели треногу — жмите «Радар!». Через 3 с уйдёт сама"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uch oyoq koʻrdingizmi — «Radar!»ni bosing. 3 soniyada oʻzi ketadi"
           }
         }
       }

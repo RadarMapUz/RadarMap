@@ -59,7 +59,7 @@ struct StopTripButton: View {
 
     private var wideBody: some View {
         Button(action: tap) {
-            HStack(spacing: 8) {
+            HStack(spacing: Theme.Space.gap) {
                 Image(systemName: isArmed ? "questionmark" : "stop.fill")
                     .contentTransition(.symbolEffect(.replace))
                 (isArmed ? Text("Точно? Нажмите ещё раз") : Text("Завершить поездку"))
@@ -71,7 +71,7 @@ struct StopTripButton: View {
             // конец поездки — обычное действие (каркас 11).
             .foregroundStyle(Theme.textPrimary)
             .frame(maxWidth: .infinity)
-            .frame(minHeight: 52)
+            .frame(minHeight: ReportButton.height)
             .background(Theme.quietFill, in: RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
         }
@@ -83,28 +83,27 @@ struct StopTripButton: View {
         .onDisappear { disarmTask?.cancel() }
     }
 
+    /// Панель поездки (4.2): тихая кнопка 52 и r12 рядом с «Радар!» — значок
+    /// и слово: квадрат «стоп» знают не все. Взведённая — «Точно?» и шире
+    /// влево (соседка «Радар!» стоит у края и не двигается).
     private var compactBody: some View {
         Button(action: tap) {
-            HStack(spacing: 6) {
+            VStack(spacing: 0) {
                 Image(systemName: isArmed ? "questionmark" : "stop.fill")
-                    .font(.dense(15, .bold))
-                    .foregroundStyle(Theme.textPrimary)
+                    .font(.dense(19, .semibold))
                     .contentTransition(.symbolEffect(.replace))
-                if isArmed {
-                    Text("Точно?")
-                        .font(.dense(15, .bold))
-                        .foregroundStyle(Theme.textPrimary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                }
+                (isArmed ? Text("Точно?") : Text("Стоп"))
+                    .font(.dense(15, .semibold))
+                    .lineLimit(1)
+                    .fixedSize()
             }
-            .padding(.horizontal, isArmed ? 14 : 0)
-            .frame(minWidth: 44)
-            .frame(height: 44)
+            .foregroundStyle(Theme.textPrimary)
+            .padding(.horizontal, Theme.Space.gap)
+            .frame(minWidth: ReportButton.width)
+            .frame(height: ReportButton.height)
             .background(Theme.quietFill,
                         in: RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous)
-                .stroke(Theme.stroke, lineWidth: 1))
+            .contentShape(RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
         }
         .buttonStyle(PressableStyle(.ownFeedback))
         .motionAnimation(.spring(response: 0.3, dampingFraction: 0.8), value: isArmed)

@@ -13,7 +13,8 @@
 //
 //  Показывается ВСЕГДА одна, самая важная: до 08.12 баннер состояния, баннер
 //  доступа, гололёд и подсказки стояли стопкой и закрывали карту, ради
-//  которой приложение и открыли.
+//  которой приложение и открыли. С 10.12 в той же очереди — объявления
+//  поездки: пассажир, семья, пробка впереди и «Куда едем?» (дубль 18).
 //
 
 import SwiftUI
@@ -44,6 +45,8 @@ struct MapStatusBanner: View {
     var weatherAllowed = false
     /// Карточка погоды встала на экран или ушла: пока она видна, чипа «6°» нет.
     var onWeatherCard: (Bool) -> Void = { _ in }
+    /// «Куда едем?» — поездка без маршрута, стоим (WhereToLine); nil — не место.
+    var whereTo: WhereToLine.Actions?
     /// Разовая подсказка или «Батарея садится»; nil — нет.
     var hint: String?
     /// Подсказка действительно встала на экран (а не ждёт старших): только
@@ -134,6 +137,10 @@ struct MapStatusBanner: View {
         if env.thermal.reason == .battery { wanted.insert(.savingBattery) }
         if !env.speedLimits.isReady { wanted.insert(.noLimits) }
         if hint != nil { wanted.insert(.hint) }
+        if env.location.isPassengerSession { wanted.insert(.passenger) }
+        if familyNotice != nil { wanted.insert(.family) }
+        if jamNotice != nil { wanted.insert(.jamAhead) }
+        if whereTo != nil { wanted.insert(.whereTo) }
         #if DEBUG
         let arguments = ProcessInfo.processInfo.arguments
         if arguments.contains("-forceOverheated") { wanted.insert(.overheated) }
@@ -221,7 +228,48 @@ struct MapStatusBanner: View {
                   action: (String(localized: "Повторить"), retryLimits))
         case .hint:
             if let hint { HintChip(text: hint).onAppear(perform: onHintShown) }
+        case .passenger:
+            // «Я в такси»: приложение молчит осознанно — человек должен видеть
+            // почему и уметь передумать одним касанием. Тот же путь, что «Я за
+            // рулём» из уведомления: сброс флага, запоминание магнитолы, старт.
+            NoticeLine(symbol: "figure.seated.seatbelt",
+                       title: String(localized: "Вы пассажир — оповещения выключены"),
+                       action: .init(title: String(localized: "Я за рулём"),
+                                     perform: { env.location.confirmDriver() }))
+        case .family:
+            if let text = familyNotice {
+                // «Мама увидит, что вы едете домой» — раз в день. VoiceOver
+                // проговаривает: незрячий водитель тоже должен знать, кому видно.
+                NoticeLine(symbol: "person.2.fill", title: text)
+                    .onAppear { AccessibilityNotification.Announcement(text).post() }
+            }
+        case .jamAhead:
+            if let jam = jamNotice {
+                NoticeLine(symbol: "car.2.fill", tint: Theme.warning, title: jam.jam.bannerTitle)
+            }
+        case .whereTo:
+            if let whereTo { WhereToLine(actions: whereTo) }
         }
+    }
+
+    /// «Мама увидит…» — только в поездке (FamilyShareService ставит её на
+    /// старте поездки домой).
+    private var familyNotice: String? {
+        guard inTrip else { return nil }
+        if let notice = env.family.notice { return notice }
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-demoFamilyNotice") {
+            return FamilyShare.noticeText(names: ["Мама"])
+        }
+        #endif
+        return nil
+    }
+
+    /// Пробка впереди — поездка без маршрута (с маршрутом её несёт объезд);
+    /// истёкшую AppEnvironment снимает сам.
+    private var jamNotice: JamAhead.Notice? {
+        guard inTrip, !env.route.isActive else { return nil }
+        return env.jamNotice
     }
 
     @ViewBuilder

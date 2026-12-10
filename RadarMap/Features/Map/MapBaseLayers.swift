@@ -99,16 +99,9 @@ struct EngineBaseLayer: View {
                 // Доля НЕ обрезана (insets.bottom, не safeBottom): карточка
                 // камеры над панелью на SE забирает больше 0,35 высоты, и
                 // обрезанная кромка ставила машину под карточку.
-                // Строка «Куда едем?» — по тому же правилу, что сама строка в
-                // панели (TripLiveBar.showsDestinations), и только замеренная.
-                let rowShown = TripScreenLayout.showsTripDestinations(
-                    mode: MapMode.current(isTripActive: env.location.isTripActive, hasRoute: env.route.isActive),
-                    standing: map.whereToShown ?? false,
-                    promptShown: map.roadPrompt.map { TripLiveBar.morphs($0.kind) } ?? false)
-                let lift = TripScreenLayout.rowLift(rowShown: rowShown, measured: Double(map.tripRowHeight))
-                let clearBottom = TripScreenLayout.frameClearBottom(base: insets.bottom, rowHeight: lift,
-                                                                    viewHeight: Double(geo.size.height),
-                                                                    rowShown: lift > 0)
+                // Строка «Куда едем?» живёт в очереди сверху (4.2): низ кадра —
+                // верх панели поездки, без подъёма машины на стоянке.
+                let clearBottom = insets.bottom
                 let carY = env.location.isTripActive
                     ? TripScreenLayout.phoneMeY(viewHeight: Double(geo.size.height), clearTop: insets.safeTop,
                                                 clearBottom: clearBottom,

@@ -1,18 +1,18 @@
 //
-//  TripDestinationRow.swift
+//  WhereToLine.swift
 //  RadarMap
 //
-//  «Куда едем?» в панели поездки без маршрута (09.12, владелец: «сел в
-//  машину — поиска нет, и в рекомендации нет»): поле поиска, догадка
-//  «Домой · 25 мин» и «Мои места» одной строкой над строкой поездки. Тот же
-//  SearchView, MyPlacesSheet и buildRoute, что у дока в покое (IdleDock).
-//  Когда видна — TripScreenLayout.showsTripDestinations.
+//  «Куда едем?» в поездке без маршрута — одной строкой очереди под верхней
+//  карточкой (docs/design_language.md, 4.2 и дубль 19; MapTopQueue.whereTo),
+//  а не рядом в панели поездки: касание строки — поиск, справа догадка
+//  «Домой · 25 мин» — маршрут туда. Тот же SearchView и buildRoute, что у
+//  дока в покое. Когда видна — TripScreenLayout.showsWhereTo.
 //
 
 import CoreLocation
 import SwiftUI
 
-struct TripDestinationRow: View {
+struct WhereToLine: View {
     @Environment(AppEnvironment.self) private var env
     let actions: Actions
 
@@ -20,23 +20,27 @@ struct TripDestinationRow: View {
         let onSearch: () -> Void
         /// Маршрут к месту — тот же путь, что у поиска.
         let onRoute: (CLLocationCoordinate2D, String) -> Void
-        let onMyPlaces: () -> Void
     }
 
     var body: some View {
         let guess = Self.guess(env)
-        TripDestinationRowContent(
-            guess: guess.map { .init(kind: $0.kind, minutes: $0.minutes,
-                                     spoken: [$0.kind.suggestionTitle, $0.spokenUsualText, $0.placeTitle]
-                                        .compactMap { $0 }.joined(separator: ", ")) },
-            onSearch: actions.onSearch,
-            onGuess: {
-                guard let guess else { return }
-                actions.onRoute(guess.coordinate, guess.placeTitle ?? guess.kind.title)
-            },
-            onMyPlaces: actions.onMyPlaces)
+        NoticeLine(symbol: "magnifyingglass", title: String(localized: "Куда едем?"),
+                   onTap: actions.onSearch, tapHint: String(localized: "Поиск адреса и мест"),
+                   action: guess.map { guess in
+                       NoticeLine.Action(
+                           title: Self.guessTitle(kind: guess.kind, minutes: guess.minutes),
+                           accessibilityHint: [guess.kind.suggestionTitle, guess.spokenUsualText, guess.placeTitle]
+                               .compactMap { $0 }.joined(separator: ", "),
+                           perform: { actions.onRoute(guess.coordinate, guess.placeTitle ?? guess.kind.title) })
+                   })
             // «Сейчас ~44 мин» — свежий на момент показа, а не утренний.
             .task { env.refreshDepartureEstimates() }
+    }
+
+    /// «Домой · 25 мин»: минуты не отрываются от числа.
+    static func guessTitle(kind: FrequentPlaces.Kind, minutes: Int?) -> String {
+        [kind.suggestionTitle, minutes.map { Formatting.unbreakable(Formatting.duration(Double($0) * 60)) }]
+            .compactMap { $0 }.joined(separator: " · ")
     }
 
     /// Догадка в поездке без маршрута — та же, что у дока и машины, но от
@@ -48,98 +52,11 @@ struct TripDestinationRow: View {
     }
 }
 
-/// Строка без окружения приложения (превью на 375 pt).
-struct TripDestinationRowContent: View {
-    struct Guess: Equatable {
-        let kind: FrequentPlaces.Kind
-        let minutes: Int?
-        /// Для VoiceOver: «Домой, обычно 39 минут».
-        let spoken: String
-    }
-
-    let guess: Guess?
-    let onSearch: () -> Void
-    let onGuess: () -> Void
-    let onMyPlaces: () -> Void
-
-    var body: some View {
-        // Не влезает с минутами (SE, крупный шрифт) — чип без минут.
-        ViewThatFits(in: .horizontal) {
-            row(withMinutes: true)
-            row(withMinutes: false)
-        }
-    }
-
-    private func row(withMinutes: Bool) -> some View {
-        HStack(spacing: 8) {
-            searchField
-            if let guess { guessChip(guess, withMinutes: withMinutes) }
-            Button(action: onMyPlaces) {
-                Image(systemName: Icon.myPlaces)
-                    .font(.dense(15, .bold))
-                    .foregroundStyle(IconTone.neutral.ink)
-                    .frame(width: Theme.controlSize, height: Theme.controlSize)
-                    .background(Theme.quietFill, in: Circle())
-                    .contentShape(Circle())
-            }
-            .buttonStyle(PressableStyle())
-            .accessibilityLabel(Text("Мои места"))
-        }
-    }
-
-    private var searchField: some View {
-        let shape = RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous)
-        return Button(action: onSearch) {
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass")
-                    .font(.dense(15, .semibold))
-                    .foregroundStyle(Theme.accent)
-                Text("Куда едем?")
-                    .font(.dense(15, .semibold))
-                    .foregroundStyle(Theme.textSecondary)
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 12)
-            .frame(maxWidth: .infinity, minHeight: Theme.controlSize)
-            .background(Theme.quietFill, in: shape)
-            .contentShape(shape)
-        }
-        .buttonStyle(PressableStyle())
-        .accessibilityHint(Text("Поиск адреса и мест"))
-    }
-
-    private func guessChip(_ guess: Guess, withMinutes: Bool) -> some View {
-        let title = [guess.kind.suggestionTitle,
-                     withMinutes ? guess.minutes.map { Formatting.unbreakable(Formatting.duration(Double($0) * 60)) } : nil]
-            .compactMap { $0 }.joined(separator: " · ")
-        return Button(action: onGuess) {
-            HStack(spacing: 6) {
-                Image(systemName: guess.kind.symbol)
-                    .font(.dense(12, .bold))
-                    .foregroundStyle(guess.kind.tone.ink)
-                    .accessibilityHidden(true)
-                Text(verbatim: title)
-                    .font(.dense(15, .semibold))
-                    .lineLimit(1)
-            }
-            .foregroundStyle(Theme.textPrimary)
-            .padding(.horizontal, 14)
-            .frame(minHeight: Theme.controlSize)
-            .background(Theme.quietFill, in: Capsule())
-            .contentShape(Capsule())
-            .fixedSize()
-        }
-        .buttonStyle(PressableStyle())
-        .accessibilityLabel(Text(verbatim: guess.spoken))
-        .accessibilityHint(Text("Маршрут сюда"))
-    }
-}
-
-/// «Стоим ли» на экране: третий ряд «…» (гистерезис TripMenuSlots.parked) и
-/// строка «Куда едем?» — по кадру поездки (`map.frameParked`, единственный
-/// источник), уходит по гистерезису (TripScreenLayout.whereToRow). Пишет
-/// только на смене; конец поездки и уход с экрана — с чистого листа.
+/// «Стоим ли» на экране: «Настройки» в «…» поездки (гистерезис
+/// TripMenuSlots.parked) и строка «Куда едем?» — по кадру поездки
+/// (`map.frameParked`, единственный источник), уходит по гистерезису
+/// (TripScreenLayout.whereToRow). Пишет только на смене; конец поездки и уход
+/// с экрана — с чистого листа.
 struct TripParkedDriver: View {
     @Environment(AppEnvironment.self) private var env
     let map: MapState
@@ -174,29 +91,3 @@ struct TripParkedDriver: View {
         map.whereToShown = nil
     }
 }
-
-// MARK: - Превью: SE (375 pt), ru/uz, день/ночь
-
-private struct TripDestinationRowPreview: View {
-    let locale: String
-    let scheme: ColorScheme
-
-    var body: some View {
-        VStack(spacing: 16) {
-            Spacer()
-            TripDestinationRowContent(guess: .init(kind: .home, minutes: 25, spoken: "Домой"),
-                                      onSearch: {}, onGuess: {}, onMyPlaces: {})
-            TripDestinationRowContent(guess: nil, onSearch: {}, onGuess: {}, onMyPlaces: {})
-        }
-        .padding(16)
-        .frame(width: 375, height: 240)
-        .background(Theme.background)
-        .environment(\.locale, Locale(identifier: locale))
-        .environment(\.colorScheme, scheme)
-    }
-}
-
-#Preview("SE · ru · день") { TripDestinationRowPreview(locale: "ru", scheme: .light) }
-#Preview("SE · ru · ночь") { TripDestinationRowPreview(locale: "ru", scheme: .dark) }
-#Preview("SE · uz · день") { TripDestinationRowPreview(locale: "uz", scheme: .light) }
-#Preview("SE · uz · ночь") { TripDestinationRowPreview(locale: "uz", scheme: .dark) }

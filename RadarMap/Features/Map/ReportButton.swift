@@ -33,15 +33,17 @@ struct ReportButton: View {
     /// Тихий облик (окно камеры на весь экран): не жёлтая — главное там
     /// расстояние, а жёлтая перетягивала взгляд (каркас 6а).
     var quiet = false
-    /// Своя подпись и широкая капсула вместо «Радар!» — окно камеры на весь
+    /// Своя подпись и широкая кнопка вместо «Радар!» — окно камеры на весь
     /// экран: там «Радар!» рядом со «Скрыть» читался «подтверждаю камеру», и
     /// тренога вставала на стационарной (10.12).
     var caption: LocalizedStringKey? = nil
 
     @State private var refusedFlash = false
 
-    /// Сторона кнопки: крупнее «Стопа» рядом — по ней бьют вслепую.
-    static let side: CGFloat = 56
+    /// Кнопки панели поездки — «Стоп» и «Радар!» — одной высоты 52 и r12
+    /// (docs/design_language.md, 4.2); ширина — под слово 15 рядом со значком.
+    static let height: CGFloat = 52
+    static let width: CGFloat = 64
 
     private var draft: ReportDraft { env.reports.draft }
 
@@ -71,9 +73,9 @@ struct ReportButton: View {
         if let caption { capsule(caption) } else { square }
     }
 
-    /// Капсула окна камеры: значок и подпись в строку, высота кнопки карты.
+    /// Кнопка окна камеры: значок и подпись в строку, высота кнопки карты, r12.
     private func capsule(_ caption: LocalizedStringKey) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Theme.Space.gap) {
             if draft.isInFlight || env.reports.awaitingFix {
                 ProgressView().controlSize(.small).tint(ink)
             } else {
@@ -83,13 +85,14 @@ struct ReportButton: View {
             Text(caption)
                 .font(.dense(15, .semibold))
                 .lineLimit(1)
-                .minimumScaleFactor(0.8)
+                .fixedSize()
         }
         .foregroundStyle(ink)
-        .padding(.horizontal, 16)
+        .padding(.horizontal, Theme.Space.edge)
         .frame(minHeight: Theme.controlSize)
-        .background(refusedFlash ? Theme.textTertiary : Theme.quietFill, in: Capsule())
-        .contentShape(Capsule())
+        .background(refusedFlash ? Theme.textTertiary : Theme.quietFill,
+                    in: RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
     }
 
     private var square: some View {
@@ -100,22 +103,21 @@ struct ReportButton: View {
                 ProgressView().controlSize(.small).tint(ink)
             } else if env.reports.awaitingFix {
                 // Точка ещё не годна (до 3 с): касание принято, ждём GPS.
-                VStack(spacing: 3) {
+                VStack(spacing: 0) {
                     ProgressView().controlSize(.mini).tint(ink)
                     Text(verbatim: "GPS")
-                        .font(.dense(12, .bold))
+                        .font(.dense(15, .semibold))
                 }
                 .foregroundStyle(ink)
                 .accessibilityLabel(Text("Ищу GPS"))
             } else {
-                VStack(spacing: 2) {
+                VStack(spacing: 0) {
                     content
                 }
                 .foregroundStyle(refusedFlash ? Theme.onAccentFill : ink)
-                .padding(.horizontal, 3)
             }
         }
-        .frame(width: Self.side, height: Self.side)
+        .frame(width: Self.width, height: Self.height)
     }
 
     private var ink: Color { quiet ? Theme.textPrimary : Theme.onAction }
@@ -130,11 +132,11 @@ struct ReportButton: View {
             // плитка и сменившая слово жёлтая — спрашивали, какая настоящая.
             // Второе касание — тренога сразу; это сказано строкой под плитками.
             Image(systemName: Icon.reportRadar)
-                .font(.dense(19, .bold))
+                .font(.dense(19, .semibold))
             Text("Радар!")
-                .font(.dense(12, .bold))
+                .font(.dense(15, .semibold))
                 .lineLimit(1)
-                .minimumScaleFactor(0.7)
+                .fixedSize()
         }
     }
 

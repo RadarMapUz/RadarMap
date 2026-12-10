@@ -177,6 +177,6 @@ struct DaylightPaletteTests {
         // Чёрная виньетка на светлой карте — не мягкий край, а грязная рама:
         // на дневных снимках она съедала десятую часть кадра с каждой стороны.
         with(daylight: true) { #expect(MapPalette.edgeFade == MapPalette.ground) }
-        with(daylight: false) { #expect(MapPalette.edgeFade == Color.black) }
+        with(daylight: false) { #expect(MapPalette.edgeFade == Theme.blackInk) }
     }
 }

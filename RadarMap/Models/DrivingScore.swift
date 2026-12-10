@@ -418,7 +418,8 @@ nonisolated struct Achievement: Identifiable {
     /// «830 / 1 000» — прогресс без единиц: у бейджей они разные (км, камеры,
     /// поездки), а понятно и так.
     var progressText: String {
-        "\(Int(progress.rounded(.down))) / \(Int(target))"
+        let part = { (value: Int) in value.formatted(.number.grouping(.automatic).locale(Formatting.numberLocale)) }
+        return Formatting.unbreakable(part(Int(progress.rounded(.down))) + " / " + part(Int(target)))
     }
 }
 

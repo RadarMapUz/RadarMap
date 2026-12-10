@@ -70,34 +70,33 @@ final class VoiceComposerTests: XCTestCase {
         XCTAssertEqual(VoiceDistance.step(for: 700), 500, "ошибка 29 %")
         XCTAssertEqual(VoiceDistance.step(for: 1000), 1000)
         XCTAssertEqual(VoiceDistance.step(for: 1300), 1000)
-        XCTAssertNil(VoiceDistance.step(for: 150), "до 100 м — 33 %, синтезатором")
+        XCTAssertEqual(VoiceDistance.step(for: 150), 100, "33 % — ещё ступенью")
         XCTAssertNil(VoiceDistance.step(for: 800), "до 500 м — 37 %, синтезатором")
-        XCTAssertNil(VoiceDistance.step(for: 1500), "полтора километра — синтезатором")
+        XCTAssertEqual(VoiceDistance.step(for: 1500), 1000, "полтора километра — «километр», 33 %")
         XCTAssertNil(VoiceDistance.step(for: 0), "«0 метров» — синтезатором")
         XCTAssertNil(VoiceDistance.step(for: 40), "ниже первой ступени")
         XCTAssertNil(VoiceDistance.step(for: 3000))
     }
 
-    /// Ступень — наибольшая записанная не дальше расстояния, с ошибкой ≤ 30 %.
+    /// Ступень — наибольшая записанная не дальше расстояния, с ошибкой ≤ трети.
     func testStepIsNeverFartherThanTheDistance() {
         for meters in 1...2000 {
             guard let step = VoiceDistance.step(for: meters) else {
                 let below = VoiceDistance.steps.last { $0 <= meters }
-                XCTAssertTrue(below.map { Double(meters - $0) > Double(meters) * 0.3 } ?? true, "\(meters) м")
+                XCTAssertTrue(below.map { Double(meters - $0) > Double(meters) * VoiceDistance.maxRelativeError } ?? true, "\(meters) м")
                 continue
             }
             XCTAssertLessThanOrEqual(step, meters)
-            XCTAssertLessThanOrEqual(Double(meters - step), Double(meters) * 0.3, "\(meters) м")
+            XCTAssertLessThanOrEqual(Double(meters - step), Double(meters) * VoiceDistance.maxRelativeError, "\(meters) м")
             XCTAssertNil(VoiceDistance.steps.first { $0 > step && $0 <= meters }, "\(meters) м")
         }
     }
 
     /// Расстояния фразы о камере: записью — ступенью вниз, а то, для чего
-    /// ступени в ядре нет, — синтезатором целиком (ядро 10.12 не пишет 150,
-    /// 800, 900 м и полтора километра).
+    /// ступени в ядре нет, — синтезатором целиком (ядро 10.12 не пишет 800 и 900 м).
     func testCameraDistancesStepDownOrGoToTheSynthesizer() {
         let uncovered = VoiceScript.cameraDistances.filter { VoiceDistance.step(for: $0) == nil }
-        XCTAssertEqual(uncovered, [150, 800, 900, 1500])
+        XCTAssertEqual(uncovered, [800, 900])
         let event = VoiceEvent.camera(Call(kind: .stationaryRadar, form: .brief, meters: 800))
         XCTAssertNil(VoiceComposer.segments(for: event, in: .uz))
     }

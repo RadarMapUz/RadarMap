@@ -238,7 +238,7 @@ nonisolated enum VoiceComposer {
 /// Ступени — ядро записи (решение владельца 10.12): 50, 100, 200…500 м и
 /// километр. Расстояние называется ближайшей ступенью ВНИЗ: названное
 /// никогда не больше настоящего, камера не ближе, чем сказал голос. Ошибка
-/// больше 30 % (150 м, 800–900 м, 1,5 км) — фразу целиком читает
+/// больше трети (800–900 м) — фразу целиком читает
 /// синтезатор, точным числом.
 nonisolated enum VoiceDistance {
 
@@ -255,9 +255,9 @@ nonisolated enum VoiceDistance {
     static let steps = [50, 100, 200, 300, 400, 500, 1000]
 
     /// Наибольшая допустимая ошибка ступени относительно расстояния.
-    static let maxRelativeError = 0.30
+    static let maxRelativeError = 0.34
 
-    /// Наибольшая ступень не дальше `meters` или nil (ошибка больше 30 %).
+    /// Наибольшая ступень не дальше `meters` или nil (ошибка больше трети).
     static func step(for meters: Int) -> Int? {
         guard meters > 0, let below = steps.last(where: { $0 <= meters }) else { return nil }
         guard Double(meters - below) <= Double(meters) * maxRelativeError else { return nil }

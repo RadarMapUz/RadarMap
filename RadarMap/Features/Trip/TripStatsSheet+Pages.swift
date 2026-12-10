@@ -26,7 +26,7 @@ extension TripStatsSheet {
                     .font(.ui(12))
                     .foregroundStyle(Theme.textSecondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 4)
+                    .padding(.horizontal, Theme.Space.tight)
                     .itogiPlainRow()
                 if let pair = mergeSuggestion {
                     mergeSuggestionCard(pair)
@@ -157,10 +157,10 @@ extension TripStatsSheet {
 
     var shiftsPage: some View {
         ScrollView {
-            VStack(spacing: 16) {
+            VStack(spacing: Theme.Space.edge) {
                 WorkShiftsCard(shifts: WorkShiftsCard.shown(env.workShifts))
             }
-            .padding(16)
+            .padding(Theme.Space.edge)
         }
         .background(Theme.background)
         .navigationTitle("Смены")
@@ -180,12 +180,12 @@ struct CameraNewsPage: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: Theme.Space.edge) {
                 Text("Появились с обновлением базы там, где вы ездили за два месяца")
                     .font(.ui(12))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 4)
+                    .padding(.horizontal, Theme.Space.tight)
                 if !cameras.isEmpty {
                     ItogiRowGroup(items: cameras.prefix(AppConfig.cameraNewsRows).map { camera in
                         ItogiRowItem(id: "\(camera.id)", symbol: Icon.cameras, title: camera.displayTitle,
@@ -197,7 +197,7 @@ struct CameraNewsPage: View {
                     dismiss()
                 }
             }
-            .padding(16)
+            .padding(Theme.Space.edge)
         }
         .background(Theme.background)
         .navigationTitle(String(localized: "Новые камеры: \(items.count)"))
@@ -215,7 +215,7 @@ struct CameraNewsPage: View {
 /// рисуют фон сами (statCard), список даёт только прокрутку и свайп.
 extension View {
     func itogiPlainRow() -> some View {
-        self.listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
+        self.listRowInsets(EdgeInsets(top: Theme.Space.gap, leading: 0, bottom: Theme.Space.gap, trailing: 0))
             .listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
     }

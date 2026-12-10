@@ -50,10 +50,10 @@ struct CommuteLossCard: View {
     var isEmpty: Bool { places.isEmpty && leaving <= 0 && arriving <= 0 }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
+        VStack(alignment: .leading, spacing: Theme.Space.gap) {
+            HStack(spacing: Theme.Space.gap) {
                 IconBadge(symbol: "hourglass", tint: Theme.textSecondary, size: 30)
-                VStack(alignment: .leading, spacing: 1) {
+                VStack(alignment: .leading, spacing: Theme.Space.tight) {
                     Text("Где ушло время")
                         .font(.ui(15, .bold))
                         .foregroundStyle(Theme.textPrimary)
@@ -92,8 +92,8 @@ struct CommuteLossCard: View {
     }
 
     private func row(title: String, caption: String?, minutes: Int, tint: Color) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            VStack(alignment: .leading, spacing: 1) {
+        HStack(alignment: .firstTextBaseline, spacing: Theme.Space.gap) {
+            VStack(alignment: .leading, spacing: Theme.Space.tight) {
                 Text(title)
                     .font(.ui(15, .semibold))
                     .foregroundStyle(Theme.textPrimary)
@@ -105,7 +105,7 @@ struct CommuteLossCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            Spacer(minLength: 8)
+            Spacer(minLength: Theme.Space.gap)
             Text(Formatting.unbreakable(String(format: String(localized: "%@ мин"), "+\(minutes)")))
                 .font(.ui(15, .bold))
                 .monospacedDigit()

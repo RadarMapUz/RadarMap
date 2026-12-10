@@ -11,13 +11,13 @@
 import SwiftUI
 
 struct ItogiIconGallery: View {
-    private let columns = [GridItem(.adaptive(minimum: 80), spacing: 8)]
+    private let columns = [GridItem(.adaptive(minimum: 80), spacing: Theme.Space.gap)]
 
     var body: some View {
         ScrollView {
-            LazyVGrid(columns: columns, spacing: 12) {
+            LazyVGrid(columns: columns, spacing: Theme.Space.inset) {
                 ForEach(Icon.itogiSymbols, id: \.self) { name in
-                    VStack(spacing: 4) {
+                    VStack(spacing: Theme.Space.tight) {
                         IconBadge(symbol: name, tint: tint(name), size: 30)
                         Text(verbatim: name)
                             .font(.uiFree(8))
@@ -28,9 +28,9 @@ struct ItogiIconGallery: View {
                     }
                 }
             }
-            .padding(16)
+            .padding(Theme.Space.edge)
             .statCard(padding: 0)
-            .padding(12)
+            .padding(Theme.Space.inset)
         }
         .background(Theme.background)
     }

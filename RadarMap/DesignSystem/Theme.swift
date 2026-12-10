@@ -290,32 +290,6 @@ enum Theme {
         DrivingScore.tier(for: value) == 1 ? warningMark : score(value)
     }
 
-    // MARK: - Статистика
-
-    /// Свой набор «Итогов»: фиолетовый и мятный не спорят с синим маршрутом,
-    /// жёлтым действием и красной камерой.
-    enum Stats {
-        static let commute = adaptive(WidgetPalette.statsCommute)
-        static let commuteTop = adaptive(0x8266FF, 0xB8A8FF)
-        static let commuteText = adaptive(0x4A2FE0, 0xB8A8FF)
-        static let other = adaptive(WidgetPalette.statsOther)
-        static let otherTop = adaptive(0x22C79A, 0x86F2D2)
-        static let otherText = adaptive(0x067A5B, 0x63EBC2)
-        /// Подложка календаря колец — карточка темы: на тёплом сером фоне листа
-        /// дневные «спокойное» и «внимание» не держат 3:1.
-        static let ringGround = Theme.surface
-        static let ringCalm = ring(WidgetPalette.ringCalm)
-        static let ringWatch = ring(WidgetPalette.ringWatch)
-        static let ringRisk = ring(WidgetPalette.ringRisk)
-        static let ringRoad = ring(WidgetPalette.ringRoad)
-        /// Непройденная часть кольца — тот же цвет, бледно.
-        static let ringTrackOpacity = 0.2
-
-        private static func ring(_ gradient: WidgetPalette.Gradient) -> [Color] {
-            zip(gradient.light, gradient.dark).map { adaptive($0, $1) }
-        }
-    }
-
     // MARK: - Типы камер
     //
     // Маркер — цветной круг с белым кантом (читается на любой подложке).

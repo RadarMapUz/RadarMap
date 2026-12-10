@@ -64,13 +64,13 @@ struct RatingDetailSheet: View {
     var body: some View {
         NavigationStack(path: $path) {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 16) {
+                LazyVStack(alignment: .leading, spacing: Theme.Space.edge) {
                     hero
                     takenGroup
                     tipsGroup
                     moreGroup
                 }
-                .padding(16)
+                .padding(Theme.Space.edge)
             }
             .backport.scrollEdgeEffectStyle(.hard, for: .top)
             .background(Theme.background)
@@ -123,8 +123,7 @@ struct RatingDetailSheet: View {
         case .pass(let tripID, let passID):
             if let record = env.trip.history.first(where: { $0.id == tripID }),
                let pass = record.passed.first(where: { $0.id == passID }) {
-                PassDetailView(pass: pass, track: record.trackPoints, record: record,
-                               days: env.trip.days, interval: interval, period: period)
+                PassDetailView(pass: pass, track: record.trackPoints, record: record)
             }
         }
     }
@@ -141,7 +140,7 @@ struct RatingDetailSheet: View {
     // MARK: - Шапка
 
     private var hero: some View {
-        HStack(spacing: 16) {
+        HStack(spacing: Theme.Space.edge) {
             if let rating = summary.rating {
                 RatingRing(rating: rating)
                     .frame(width: 92, height: 92)
@@ -149,7 +148,7 @@ struct RatingDetailSheet: View {
                 // Рейтинга ещё нет — тихий круг: зелёная плитка в «Итогах» читалась бы хорошим баллом.
                 IconBadge(symbol: Icon.ratingPending, tint: Theme.textTertiary, size: 92)
             }
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: Theme.Space.tight) {
                 Text(period.rangeTitle(containing: anchor))
                     .font(.ui(12, .regular))
                     .foregroundStyle(Theme.textSecondary)
@@ -198,7 +197,7 @@ struct RatingDetailSheet: View {
             let parts = ItogiRating.split(sources: sources, total: total)
             let items = takenItems(smooth: parts.smoothness, cameras: parts.camerasTotal)
             if !items.isEmpty {
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: Theme.Space.inset) {
                     ItogiGroupTitle(title: String(localized: "Из 100 сняли \(total)"))
                     ItogiRowGroup(items: items)
                 }
@@ -253,7 +252,7 @@ struct RatingDetailSheet: View {
         if let rating = summary.rating {
             let tips = ItogiRating.tips(rating: rating, sources: data.sources, cameraRating: cameraRating)
             if !tips.isEmpty {
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: Theme.Space.inset) {
                     ItogiGroupTitle(title: String(localized: "Как вернуть баллы"))
                     ItogiRowGroup(items: tips.enumerated().map { index, tip in tipItem(tip, index: index) })
                 }
@@ -297,8 +296,7 @@ struct RatingDetailSheet: View {
         }
         items.append(ItogiRowItem(
             id: "method", symbol: Icon.method,
-            title: String(localized: "Как считаем рейтинг"),
-            caption: String(localized: "шкала, баллы за камеры и плавность, динамика"),
+            title: String(localized: "Как считаем"),
             action: { path.append(.method) }))
         return ItogiRowGroup(items: items)
     }
@@ -314,12 +312,12 @@ struct RatingDetailSheet: View {
         let parts = ItogiRating.split(sources: data.sources, total: total)
         let shown = zip(hotspots, parts.cameras).map { ($0, $1) }
         return ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: Theme.Space.inset) {
                 Text(String(format: String(localized: "Сняли за камеры: %@ из %lld"),
                             Formatting.points(parts.camerasTotal), total))
                     .font(.ui(15))
                     .foregroundStyle(Theme.textSecondary)
-                    .padding(.horizontal, 4)
+                    .padding(.horizontal, Theme.Space.tight)
                 ItogiRowGroup(items: shown.map { hotspot, points in
                     ItogiRowItem(id: "cam\(hotspot.id)", symbol: Icon.cameras, title: hotspot.location,
                                  caption: hotspotDetail(hotspot),
@@ -330,7 +328,7 @@ struct RatingDetailSheet: View {
                                  })
                 })
             }
-            .padding(16)
+            .padding(Theme.Space.edge)
         }
         .background(Theme.background)
         .navigationTitle("Камеры")
@@ -369,26 +367,25 @@ struct RatingDetailSheet: View {
     /// за …», здесь — откуда это число, проверяемо сложением.
     private var methodPage: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: Theme.Space.edge) {
                 if let rating = summary.rating {
                     formulaCard(rating: rating)
                 }
                 normAndTrendCard
-                scaleCard
-                componentsCard
+                ItogiMethodSections()
             }
-            .padding(16)
+            .padding(Theme.Space.edge)
         }
         .background(Theme.background)
-        .navigationTitle("Как считаем рейтинг")
+        .navigationTitle("Как считаем")
         .navigationBarTitleDisplayMode(.inline)
     }
 
     /// `100 − 35 = 65` плюс сама сотня, разложенная в полосу вкладов поездок.
     private func formulaCard(rating: Int) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            SectionHeader(String(localized: "Из чего сложилось число"))
-            HStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: Theme.Space.inset) {
+            CardHeader(title: String(localized: "Из чего сложилось число"))
+            HStack(spacing: Theme.Space.tight) {
                 Text(verbatim: "100")
                     .font(.ui(19, .regular).monospacedDigit())
                     .foregroundStyle(Theme.textSecondary)
@@ -406,7 +403,7 @@ struct RatingDetailSheet: View {
             ContributionBar(rating: rating, items: data.contributions, highlighted: nil) { id in
                 path.append(.trip(id))
             }
-            HStack(spacing: 14) {
+            HStack(spacing: Theme.Space.inset) {
                 ItogiLegendDot(color: Theme.scoreMark(rating), title: String(localized: "удержано"))
                 ItogiLegendDot(color: Theme.danger, title: String(localized: "снято поездками"))
                 Spacer(minLength: 0)
@@ -424,52 +421,6 @@ struct RatingDetailSheet: View {
         .statCard()
     }
 
-    /// Шкала уровней — те же четыре слова, что на главном листе.
-    private var scaleCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            SectionHeader(String(localized: "Шкала"))
-            ForEach(ItogiRating.Level.allCases.reversed(), id: \.self) { level in
-                HStack(spacing: 10) {
-                    Circle().fill(Theme.scoreMark(level.range.lowerBound)).frame(width: 10, height: 10)
-                    Text(verbatim: "\(level.range.lowerBound)–\(level.range.upperBound)")
-                        .font(.ui(15, .semibold).monospacedDigit())
-                        .foregroundStyle(Theme.textPrimary)
-                        .frame(width: 72, alignment: .leading)
-                    Text(level.title)
-                        .font(.ui(15))
-                        .foregroundStyle(Theme.textSecondary)
-                    Spacer(minLength: 0)
-                }
-            }
-        }
-        .statCard()
-    }
-
-    private var componentsCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            SectionHeader(String(localized: "Из чего складывается"))
-            componentRow(icon: Icon.cameras, title: String(localized: "Скорость у камер"),
-                         text: String(localized: "Каждый проезд камеры с известным лимитом: берём минимальную скорость в 80 м перед камерой — разгон после проезда не считается. От +2 км/ч балл снимается («на грани»), со штрафной ступени — сильнее всего."))
-            componentRow(icon: Icon.smoothness, title: String(localized: "Плавность езды"),
-                         text: String(localized: "Резкие разгоны и торможения по треку поездки снижают балл."))
-            componentRow(icon: "scalemass.fill", title: String(localized: "Вес поездки"),
-                         text: String(localized: "Рейтинг периода — среднее баллов, взвешенное по километрам: длинная трасса влияет на него сильнее, чем поездка до магазина."))
-        }
-        .statCard()
-    }
-
-    private func componentRow(icon: String, title: String, text: String) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            IconBadge(symbol: icon, tint: Theme.textSecondary, size: 30)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.ui(15, .semibold)).foregroundStyle(Theme.textPrimary)
-                Text(text).font(.ui(15)).foregroundStyle(Theme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 0)
-        }
-    }
-
     // MARK: - Динамика
 
     private enum ChartMode: Hashable { case days, weeks }
@@ -479,8 +430,8 @@ struct RatingDetailSheet: View {
         let weeks = data.trend.filter { $0.rating != nil }
         let hasDays = data.daily.count >= 2, hasWeeks = weeks.count >= 2
         if hasDays || hasWeeks {
-            VStack(alignment: .leading, spacing: 12) {
-                SectionHeader(title: String(localized: "Как менялся рейтинг")) {
+            VStack(alignment: .leading, spacing: Theme.Space.inset) {
+                CardHeader(title: String(localized: "Как менялся рейтинг")) {
                     if let baseline = data.baseline {
                         Text(period.baselineTitle(periods: baseline.periods))
                             .font(.ui(12, .regular))
@@ -505,14 +456,14 @@ struct RatingDetailSheet: View {
     }
 
     @ViewBuilder private func weeksChart(_ filled: [RatingTrend.Week]) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Theme.Space.gap) {
             Chart(filled) { week in
                 BarMark(x: .value("Неделя", week.start, unit: .weekOfYear),
                         y: .value("Рейтинг", week.rating ?? 0),
                         width: .fixed(20))
                     .foregroundStyle(week.id == filled.last?.id ? ChartStyle.selected : ChartStyle.bar)
-                    .cornerRadius(ChartStyle.barRadius)
-                    .annotation(position: .top, spacing: 3) {
+                    .cornerRadius(Theme.cornerSmall)
+                    .annotation(position: .top, spacing: Theme.Space.tight) {
                         if filled.count <= 8 {
                             Text("\(week.rating ?? 0)")
                                 .font(ChartStyle.valueFont)
@@ -637,7 +588,7 @@ private struct ContributionBar: View {
 
     var body: some View {
         let parts = segments
-        let spacing: CGFloat = 2
+        let spacing: CGFloat = Theme.Space.tight
         GeometryReader { geometry in
             let available = max(0, geometry.size.width - spacing * CGFloat(parts.count - 1))
             HStack(spacing: spacing) {
@@ -690,12 +641,12 @@ private struct ContributionRow: View {
 
     var body: some View {
         Button(action: onTap) {
-            HStack(spacing: 10) {
+            HStack(spacing: Theme.Space.gap) {
                 // Тонкая риска слева: величина вклада читается до чтения цифр.
                 Capsule()
                     .fill(item.points >= 1 ? Theme.danger : Theme.textTertiary)
                     .frame(width: 3, height: 34)
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: Theme.Space.tight) {
                     // Даты — как в списке поездок: «Вчера, 19:00», «12 октября»;
                     // было «19 окт. 2026 г., 19:00» — другой экран, другой язык.
                     Text(item.isTrip ? Formatting.tripTitle(item.date) : Formatting.dayTitle(item.date))
@@ -706,7 +657,7 @@ private struct ContributionRow: View {
                         .font(.ui(12))
                         .foregroundStyle(Theme.textTertiary)
                 }
-                Spacer(minLength: 8)
+                Spacer(minLength: Theme.Space.gap)
                 // Сколько сняла у периода — без «18 × 23 %»: формула живёт
                 // в «Как считаем рейтинг» (аудит 05.11, п. 4).
                 Text(Formatting.points(item.points))
@@ -718,7 +669,7 @@ private struct ContributionRow: View {
                         .foregroundStyle(Theme.textTertiary)
                 }
             }
-            .padding(.vertical, 2)
+            .padding(.vertical, Theme.Space.tight)
             .background(highlighted ? Theme.quietFill : .clear,
                         in: RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
             .contentShape(Rectangle())
@@ -766,7 +717,7 @@ private struct AllContributionsView: View {
         // computed property оно считалось четырежды (isEmpty, ForEach, total×2).
         let shown = self.shown
         return ScrollView {
-            LazyVStack(spacing: 10) {
+            LazyVStack(spacing: Theme.Space.gap) {
                 controls
                 Text("Длинные поездки весят больше коротких: справа — сколько каждая сняла с рейтинга.")
                     .font(.ui(15))
@@ -778,10 +729,10 @@ private struct AllContributionsView: View {
                         .font(.ui(15))
                         .foregroundStyle(Theme.textSecondary)
                         .multilineTextAlignment(.center)
-                        .padding(.top, 24)
+                        .padding(.top, Theme.Space.section)
                 } else {
                     ForEach(shown) { item in
-                        VStack(alignment: .leading, spacing: 8) {
+                        VStack(alignment: .leading, spacing: Theme.Space.gap) {
                             ContributionRow(item: item) { tap(item) }
                             if !item.isTrip, expandedDay == item.id {
                                 dayDetail(item)
@@ -792,7 +743,7 @@ private struct AllContributionsView: View {
                     total(shown)
                 }
             }
-            .padding(20)
+            .padding(Theme.Space.edge)
         }
         .backport.scrollEdgeEffectStyle(.hard, for: .top)
         .background(Theme.background)
@@ -801,8 +752,8 @@ private struct AllContributionsView: View {
     }
 
     private var controls: some View {
-        VStack(spacing: 10) {
-            HStack(spacing: 2) {
+        VStack(spacing: Theme.Space.gap) {
+            HStack(spacing: Theme.Space.tight) {
                 ForEach(Sort.allCases) { item in
                     let selected = sort == item
                     Button {
@@ -814,21 +765,21 @@ private struct AllContributionsView: View {
                             // графитовый Theme.background на нём не читался.
                             .foregroundStyle(selected ? Theme.onAccentFill : Theme.textSecondary)
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 7)
+                            .padding(.vertical, Theme.Space.gap)
                             .background {
                                 if selected {
                                     Capsule().fill(Theme.accentFill)
                                         .matchedGeometryEffect(id: "sortPill", in: sortPill)
                                 }
                             }
-                            .contentShape(Capsule())
+                            .contentShape(Capsule()) // lint:allow чип выбора
                     }
                     .buttonStyle(PressableStyle(.choice))
                     .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
                 }
             }
-            .padding(3)
-            .background(Theme.surface, in: Capsule())
+            .padding(Theme.Space.tight)
+            .background(Theme.surface, in: Capsule()) // lint:allow чип выбора
 
             Button {
                 withMotion(Motion.quick) { onlyViolations.toggle() }
@@ -842,7 +793,7 @@ private struct AllContributionsView: View {
             }
             .buttonStyle(PressableStyle(.choice))
         }
-        .padding(.bottom, 4)
+        .padding(.bottom, Theme.Space.tight)
     }
 
     /// Итог списка: сумма показанных вкладов. Она обязана сходиться с
@@ -857,7 +808,7 @@ private struct AllContributionsView: View {
                 .font(.ui(15, .bold).monospacedDigit())
                 .foregroundStyle(Theme.textSecondary)
         }
-        .padding(.top, 4)
+        .padding(.top, Theme.Space.tight)
     }
 
     private func tap(_ item: RatingContribution) {
@@ -874,9 +825,9 @@ private struct AllContributionsView: View {
     /// его целиком и честно говорим, почему поездок не видно.
     @ViewBuilder private func dayDetail(_ item: RatingContribution) -> some View {
         if let day = days.first(where: { $0.day.timeIntervalSince1970 == item.id }) {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: Theme.Space.tight) {
                 Rectangle().fill(Theme.stroke).frame(height: 1)
-                HStack(spacing: 14) {
+                HStack(spacing: Theme.Space.inset) {
                     dayMetric("\(day.trips)", Formatting.tripsLabel(day.trips))
                     dayMetric(Formatting.distance(day.distanceMeters),
                               String(localized: "пройдено"))
@@ -892,7 +843,7 @@ private struct AllContributionsView: View {
     }
 
     private func dayMetric(_ value: String, _ label: String) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
+        VStack(alignment: .leading, spacing: Theme.Space.tight) {
             Text(value)
                 .font(.ui(15, .bold).monospacedDigit())
                 .foregroundStyle(Theme.textPrimary)

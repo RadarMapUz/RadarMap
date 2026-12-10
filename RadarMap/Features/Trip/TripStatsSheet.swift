@@ -30,6 +30,10 @@ enum ItogiRoute: Hashable {
     case calendar
     case road(RoadHabitPayload.Kind)
     case shifts, expenses, expensesJournal, expensesSettings
+    /// «Все разделы»: смены и свои отметки радаров — то, что открывают редко.
+    case sections
+    /// «Как считаем» — одна страница раздела (снимки `-itogiPage method`).
+    case method
     case trip(Double)
     case pass(trip: Double, pass: UUID)
     /// DEBUG: сетка значков раздела (`-itogiIcons`); в релизе пусто.
@@ -182,7 +186,7 @@ struct TripStatsSheet: View {
         NavigationStack(path: $path) {
             ScrollView {
                 ScrollViewReader { proxy in
-                LazyVStack(spacing: 16, pinnedViews: [.sectionHeaders]) {
+                LazyVStack(spacing: Theme.Space.edge, pinnedViews: [.sectionHeaders]) {
                     // Живая поездка — вне периодов. Отдельная вью: она читает
                     // метрики поездки, а в body листа это пересчитывало бы
                     // сводку периода на каждый тик.
@@ -202,11 +206,11 @@ struct TripStatsSheet: View {
                             CloudOfferCard()
                         }
                     } header: {
-                        sheetHeader
+                        sheetHeader(summary: summary)
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 16)
+                .padding(.horizontal, Theme.Space.edge)
+                .padding(.bottom, Theme.Space.section)
                 #if DEBUG
                 .onAppear {
                     // `-scrollTo how|trips` — снимки «сверху донизу».
@@ -224,46 +228,14 @@ struct TripStatsSheet: View {
             // Жёсткий край прокрутки: карточки не просвечивают сквозь бар.
             .backport.scrollEdgeEffectStyle(.hard, for: .top)
             .background(Theme.background)
+            // Шапка — SheetHeader в закреплённом заголовке; заголовок стека
+            // остаётся подписью «назад» у вложенных страниц.
             .navigationTitle("Итоги")
-            .navigationBarTitleDisplayMode(.inline)
+            .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: ItogiRoute.self) { destination($0) }
             // «Штрафы» — уровнем стека (каркас 28): листом поверх «Итогов»
             // бывает только форма штрафа.
             .navigationDestination(item: $finesRequest) { FinesScreen(request: $0, pushed: true) }
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Готово") { dismiss() } }
-                if !isFirstRun, lifetime, env.trip.isLifetimeTrusted {
-                    ToolbarItem(placement: .primaryAction) {
-                        Button { shareLifetime() } label: {
-                            Image(systemName: Icon.export)
-                        }
-                        .accessibilityLabel(Text("Поделиться итогами"))
-                    }
-                }
-                if !isFirstRun, !lifetime, !summary.isEmpty {
-                    ToolbarItemGroup(placement: .primaryAction) {
-                        // Выгрузка — часть автодневника и закрыта тем же
-                        // флагом, что расходы (tripExpensesShown).
-                        if AppConfig.tripExpensesShown, env.showsCarLog(.export) {
-                            Menu {
-                                Button("Выгрузить период — CSV", systemImage: "tablecells") {
-                                    export(.csv, summary: summary)
-                                }
-                                Button("Выгрузить период — PDF", systemImage: "doc.richtext") {
-                                    export(.pdf, summary: summary)
-                                }
-                            } label: {
-                                if exporting { ProgressView() } else { Image(systemName: "ellipsis.circle") }
-                            }
-                            .accessibilityLabel(Text("Выгрузить период"))
-                        }
-                        Button { share(summary: summary) } label: {
-                            Image(systemName: Icon.export)
-                        }
-                        .accessibilityLabel(Text("Поделиться итогами"))
-                    }
-                }
-            }
         }
         // Цифры экрана — один пересчёт вне main на смену периода/данных.
         .task(id: currentKey) {
@@ -365,9 +337,14 @@ struct TripStatsSheet: View {
 
     // MARK: - Шапка
 
-    /// Сегмент и дата окна. Первый запуск — только сегмент: листать нечего.
-    var sheetHeader: some View {
-        VStack(spacing: 8) {
+    /// «Итоги» и «Готово», сегмент и дата окна. Первый запуск — только
+    /// сегмент: листать нечего.
+    func sheetHeader(summary: PeriodSummary) -> some View {
+        VStack(spacing: Theme.Space.gap) {
+            SheetHeader(title: Text("Итоги"), onClose: { dismiss() }) {
+                headerActions(summary: summary)
+            }
+            .padding(.trailing, -Theme.Space.gap)
             Picker("", selection: segment) {
                 ForEach(ItogiSegment.allCases) { item in
                     Text(item.title).tag(item)
@@ -384,20 +361,62 @@ struct TripStatsSheet: View {
                 }
             }
         }
-        .padding(.vertical, 8)
+        .padding(.top, Theme.Space.edge)
+        .padding(.bottom, Theme.Space.gap)
         .background {
             // Под шапкой проезжают карточки — свой фон и волосяная линия
             // снизу, чтобы срез был намеренным.
             Rectangle()
                 .fill(Theme.background)
-                .padding(.horizontal, -16)
-                .padding(.top, -16)
+                .padding(.horizontal, -Theme.Space.edge)
                 .overlay(alignment: .bottom) {
                     Rectangle()
                         .fill(Theme.stroke)
                         .frame(height: 1)
                 }
         }
+    }
+
+    /// «Поделиться» и выгрузка — слева от «Готово».
+    @ViewBuilder
+    func headerActions(summary: PeriodSummary) -> some View {
+        if !isFirstRun, lifetime, env.trip.isLifetimeTrusted {
+            headerIcon(Icon.export, label: String(localized: "Поделиться итогами")) { shareLifetime() }
+        }
+        if !isFirstRun, !lifetime, !summary.isEmpty {
+            // Выгрузка — часть автодневника и закрыта тем же флагом, что
+            // расходы (tripExpensesShown).
+            if AppConfig.tripExpensesShown, env.showsCarLog(.export) {
+                Menu {
+                    Button("Выгрузить период — CSV", systemImage: "tablecells") {
+                        export(.csv, summary: summary)
+                    }
+                    Button("Выгрузить период — PDF", systemImage: "doc.richtext") {
+                        export(.pdf, summary: summary)
+                    }
+                } label: {
+                    Group {
+                        if exporting { ProgressView() } else { Image(systemName: "ellipsis.circle") }
+                    }
+                    .font(.ui(19, .semibold))
+                    .foregroundStyle(Theme.accent)
+                    .tapTarget()
+                }
+                .accessibilityLabel(Text("Выгрузить период"))
+            }
+            headerIcon(Icon.export, label: String(localized: "Поделиться итогами")) { share(summary: summary) }
+        }
+    }
+
+    private func headerIcon(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.ui(19, .semibold))
+                .foregroundStyle(Theme.accent)
+                .tapTarget()
+        }
+        .buttonStyle(PressableStyle())
+        .accessibilityLabel(Text(label))
     }
 
     // MARK: - Окно периода
@@ -427,6 +446,15 @@ struct TripStatsSheet: View {
         case .road(let kind):
             RoadHabitPage(payload: payload(kind, current))
         case .shifts: shiftsPage
+        case .method: ItogiMethodPage()
+        case .sections:
+            ScrollView {
+                ItogiRowGroup(items: sectionItems())
+                    .padding(Theme.Space.edge)
+            }
+            .background(Theme.background)
+            .navigationTitle("Все разделы")
+            .navigationBarTitleDisplayMode(.inline)
         case .expenses: expensesPage
         case .expensesJournal: EnergyJournalPage()
         case .expensesSettings: EnergySettingsPage()
@@ -451,9 +479,7 @@ struct TripStatsSheet: View {
         case .pass(let tripID, let passID):
             if let record = env.trip.history.first(where: { $0.id == tripID }),
                let pass = record.passed.first(where: { $0.id == passID }) {
-                PassDetailView(pass: pass, track: record.trackPoints, record: record,
-                               days: env.trip.days, interval: period.interval(containing: anchor),
-                               period: period)
+                PassDetailView(pass: pass, track: record.trackPoints, record: record)
             }
         }
     }
@@ -477,7 +503,7 @@ struct TripStatsSheet: View {
     #if DEBUG
     /// Скриншот-автоматизация: открыть вложенные экраны и страницы (с паузой —
     /// sheet поверх ещё анимирующегося sheet молча не показывается).
-    /// `-itogiPage trips|lifetime|shifts|archive|calendar|jams|overLimit|icons`.
+    /// `-itogiPage trips|lifetime|shifts|archive|calendar|jams|overLimit|icons|sections|method`.
     func debugOpen() {
         let args = ProcessInfo.processInfo.arguments
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
@@ -505,6 +531,8 @@ struct TripStatsSheet: View {
                 case "shifts": path = [.shifts]
                 case "expenses": path = [.expenses]
                 case "icons": path = [.iconGallery]
+                case "sections": path = [.sections]
+                case "method": path = [.method]
                 default: break
                 }
             }
@@ -550,7 +578,7 @@ private struct LiveTripRow: View {
             let trip = env.trip
             ListRow(item: ListRowItem(
                 id: "live", symbol: "record.circle", title: String(localized: "Поездка идёт"),
-                caption: caption(trip) + "\n" + String(localized: "в итоги войдёт после финиша")))
+                caption: caption(trip)))
                 .statCard(padding: 0)
         }
     }

@@ -34,7 +34,7 @@ extension FinesScreen {
                 statusLine(item)
                 linkLine(item.link)
                 if !fine.isPaid {
-                    HStack(spacing: 8) {
+                    HStack(spacing: Theme.Space.gap) {
                         PillButton(title: String(localized: "Оплатить"), systemImage: "creditcard",
                                    fill: true) { pay(fine) }
                         PillButton(title: String(localized: "Оплачен"), systemImage: "checkmark.circle",
@@ -86,7 +86,7 @@ extension FinesScreen {
     }
 
     private func statusLabel(_ text: String, level: Theme.Level, reminder: Date?) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Theme.Space.tight) {
             StatusTag(title: text, level: level)
             if let reminder {
                 Text(String(format: String(localized: "Напомним %@"), FineFormat.day(reminder)))
@@ -211,11 +211,11 @@ struct ReceivedFineHeader: View {
     fine.resolution = "QR 7741203"
     var bare = ReceivedFine(addedAt: Date())
     bare.place = "г. Ташкент, ул. Мукими"
-    return VStack(spacing: 12) {
+    return VStack(spacing: Theme.Space.inset) {
         ReceivedFineHeader(fine: fine).rowPadding().statCard(padding: 0)
         ReceivedFineHeader(fine: bare).rowPadding().statCard(padding: 0)
     }
-    .padding(16)
+    .padding(Theme.Space.edge)
     .frame(width: 375)
     .background(Theme.background)
 }

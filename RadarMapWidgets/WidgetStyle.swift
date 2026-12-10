@@ -2,23 +2,37 @@
 //  WidgetStyle.swift
 //  RadarMapWidgets
 //
-//  Общее для виджетов: цвет с учётом режима системы, столбики дней, полоса
-//  к обычной неделе. В тонированном и «Прозрачном» режимах и в ночном
+//  Общее для виджетов: цвет с учётом режима системы, столбики дней. В
+//  тонированном и «Прозрачном» режимах и в ночном
 //  StandBy система отбрасывает цвет и оставляет альфу, поэтому заливка под
 //  белым значком становится сплошным пятном, а все цвета текста — одним:
 //  иерархию там несёт только альфа.
 //
-//  Радиусы — две ступени (`cornerTile`, `cornerBar`), кегли — мини-шкала
-//  `Font.widget` (Shared/WidgetType): DesignLintTests проверяет и виджеты.
+//  Сетка и радиусы — те же токены, что в приложении (`Theme.Space`, три
+//  радиуса), кегли — мини-шкала `Font.widget` (Shared/WidgetType):
+//  DesignLintTests проверяет и виджеты.
 //
 
 import SwiftUI
 import WidgetKit
 
+/// Токены приложения для виджетов: сам `Theme` (DesignSystem) в расширение
+/// не входит, а значения обязаны совпадать (docs/design_language.md, 2.1–2.2).
+enum Theme {
+    static let cornerPanel: CGFloat = 20
+    static let cornerInner: CGFloat = 12
+    static let cornerSmall: CGFloat = 8
+
+    enum Space {
+        static let tight: CGFloat = 4
+        static let gap: CGFloat = 8
+        static let inset: CGFloat = 12
+        static let edge: CGFloat = 16
+        static let section: CGFloat = 24
+    }
+}
+
 extension SW {
-    /// Плитка внутри виджета и полоса «работа и дом».
-    static let cornerTile: CGFloat = 12
-    static let cornerBar: CGFloat = 3
     /// В режимах системы цвета нет — только белый с альфой.
     static let monoInk = Color.white // lint:allow режимы системы оставляют только альфу белого
 }
@@ -62,11 +76,10 @@ private struct WidgetWash<S: Shape>: ViewModifier {
     }
 }
 
-/// Семь дней столбиками по километрам — как в «Итогах». День без поездок не
-/// исчезает (тонкая полоска): иначе неделя выглядит короче. Сегодня ярче,
-/// день с превышением у камеры — красный, но только когда есть с чем
-/// сравнить (WidgetWeek.marksOverspeedDays). Жёлтого здесь нет: жёлтый —
-/// только главное действие.
+/// Семь дней столбиками — та же кодировка, что у графика героя «Итогов»:
+/// столбики графита, прошедший день без поездок — «—», будущий — пусто,
+/// точка над столбиком — штрафуемое превышение у камеры (только когда есть с
+/// чем сравнить, WidgetWeek.marksOverspeedDays). Сегодня — жирная подпись.
 struct WidgetDayBars: View {
     let distances: [Double]
     let overspeed: [Bool]
@@ -78,44 +91,34 @@ struct WidgetDayBars: View {
         let marks = WidgetWeek.marksOverspeedDays(distances)
         let fines = WidgetWeek.padded(overspeed)
         let labels = WidgetWeek.dayLabels()
-        HStack(alignment: .bottom, spacing: 0) {
+        HStack(alignment: .bottom, spacing: Theme.Space.gap) {
             ForEach(0..<7, id: \.self) { index in
-                VStack(spacing: 3) {
-                    Capsule()
-                        .ink(color(index, fine: marks && fines[index], driven: heights[index] > 0),
-                             mono: index == today ? 1 : 0.55, accent: marks && fines[index])
-                        .frame(width: 8, height: max(3, height * heights[index]))
+                let future = today.map { index > $0 } ?? false
+                VStack(spacing: Theme.Space.tight) {
+                    Group {
+                        if marks && fines[index] {
+                            Circle().ink(SW.camera, accent: true).frame(width: 5, height: 5)
+                        } else if heights[index] == 0, !future {
+                            Text(verbatim: "—")
+                                .font(.widget(12, .semibold))
+                                .ink(SW.tertiary, mono: 0.6)
+                        } else {
+                            Color.clear.frame(width: 1, height: 1)
+                        }
+                    }
+                    .frame(height: 12, alignment: .bottom)
+                    RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous)
+                        .ink(heights[index] > 0 ? SW.secondary.opacity(0.6) : .clear,
+                             mono: heights[index] > 0 ? 0.55 : 0)
+                        .frame(height: heights[index] > 0 ? max(4, height * heights[index]) : 0)
                         .frame(height: height, alignment: .bottom)
                     Text(index < labels.count ? labels[index] : "")
-                        .font(.widget(12, index == today ? .heavy : .medium))
+                        .font(.widget(12, index == today ? .bold : .semibold))
                         .ink(index == today ? SW.primary : SW.tertiary, mono: index == today ? 1 : 0.6)
                 }
                 .frame(maxWidth: .infinity)
             }
         }
-    }
-
-    private func color(_ index: Int, fine: Bool, driven: Bool) -> Color {
-        if fine { return SW.camera }
-        guard driven else { return SW.ink.opacity(0.12) }
-        return index == today ? SW.primary : SW.secondary.opacity(0.6)
-    }
-}
-
-/// Полоса к обычной неделе — нейтральная: синий на виджете значит «нажми».
-/// Перепробег не переполняет её, «больше обычного» говорят словами.
-struct WidgetUsualBar: View {
-    let progress: Double
-
-    var body: some View {
-        GeometryReader { geometry in
-            ZStack(alignment: .leading) {
-                Capsule().ink(SW.ink.opacity(0.12), mono: 0.22)
-                Capsule().ink(SW.primary.opacity(0.7), mono: 0.9)
-                    .frame(width: max(4, geometry.size.width * min(1, max(0, progress))))
-            }
-        }
-        .frame(height: 5)
     }
 }
 
@@ -128,7 +131,7 @@ struct WidgetGo: View {
     var body: some View {
         if mode == .fullColor {
             Image(systemName: "arrow.up.right")
-                .font(.widgetFigure(size * 0.46, .heavy))
+                .font(.widgetFigure(size * 0.46, .bold))
                 .foregroundStyle(SW.onAction)
                 .frame(width: size, height: size)
                 .background(SW.action, in: Circle())

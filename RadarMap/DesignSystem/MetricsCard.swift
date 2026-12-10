@@ -63,34 +63,3 @@ struct MetricsCard: View {
         .accessibilityLabel(Text(verbatim: "\(item.value), \(item.label)"))
     }
 }
-
-/// Метрика для шеринг-карточек (белый текст на тёмном фоне) + разделитель.
-struct ShareMetric: View {
-    let value: String
-    let label: String
-    /// Иконка над числом — метрика читается без чтения подписи.
-    var icon: String? = nil
-    var tint: Color = Theme.accent
-
-    var body: some View {
-        VStack(spacing: Theme.Space.tight) {
-            if let icon {
-                SymbolIcon(icon, size: 13, weight: .bold)
-                    .foregroundStyle(tint)
-            }
-            Text(value)
-                .font(.numeralFree(22, .bold))
-                .foregroundStyle(.white)  // lint:allow карточка шеринга, тёмный фон
-            Text(label)
-                .font(.ui(12, .semibold))
-                .foregroundStyle(.white.opacity(0.5))  // lint:allow карточка шеринга, тёмный фон
-        }
-        .frame(maxWidth: .infinity)
-    }
-}
-
-struct ShareMetricDivider: View {
-    var body: some View {
-        Rectangle().fill(Theme.onAccentFill.opacity(0.12)).frame(width: 1, height: 44)
-    }
-}

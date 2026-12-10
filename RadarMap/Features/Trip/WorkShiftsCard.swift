@@ -17,7 +17,7 @@ struct WorkShiftsCard: View {
     var body: some View {
         // Без своего заголовка (34b): карточка живёт на странице «Смены»
         // «Итогов», и «Смены» под навбаром «Смены» было бы повтором.
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Theme.Space.tight) {
             ForEach(Array(shifts.prefix(AppConfig.workShiftsShown).enumerated()), id: \.element.id) { index, shift in
                 if index > 0 { Divider().overlay(Theme.stroke) }
                 row(shift)
@@ -38,7 +38,7 @@ struct WorkShiftsCard: View {
         let length = Text(Formatting.duration(shift.duration))
             .font(.ui(15, .bold).monospacedDigit())
             .foregroundStyle(Theme.textPrimary)
-        return VStack(alignment: .leading, spacing: 4) {
+        return VStack(alignment: .leading, spacing: Theme.Space.tight) {
             // День, часы и длина — строкой, пока влезают. Крупный шрифт и
             // узбекские «Sesh, 20-okt» / «12 soat 15 daq» строку не держат:
             // день ломался на две строки рядом с часами (снимок 14.6) — тогда
@@ -50,15 +50,15 @@ struct WorkShiftsCard: View {
                     Spacer(minLength: 0)
                     length
                 }
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: Theme.Space.tight) {
                     HStack(alignment: .firstTextBaseline) {
                         day
-                        Spacer(minLength: 8)
+                        Spacer(minLength: Theme.Space.gap)
                         length
                     }
                     hours
                 }
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: Theme.Space.tight) {
                     day.fixedSize(horizontal: false, vertical: true)
                     hours
                     length
@@ -69,7 +69,7 @@ struct WorkShiftsCard: View {
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.vertical, 8)
+        .padding(.vertical, Theme.Space.gap)
         // Одна смена — одна мысль, и голосом словами: «вторник, 20 октября,
         // с 7:30 до 19:45, 12 часов 15 минут…», а не «вт, 20 окт., 12 ч 15 мин».
         .accessibilityElement(children: .ignore)

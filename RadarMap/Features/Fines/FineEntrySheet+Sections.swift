@@ -23,8 +23,8 @@ extension FineEntrySheet {
                         Text("Вставьте сюда текст СМС или уведомления о штрафе")
                             .font(.ui(15))
                             .foregroundStyle(Theme.textTertiary)
-                            .padding(.top, 8)
-                            .padding(.leading, 4)
+                            .padding(.top, Theme.Space.gap)
+                            .padding(.leading, Theme.Space.tight)
                             .allowsHitTesting(false)
                     }
                 }
@@ -65,7 +65,7 @@ extension FineEntrySheet {
                 .font(.ui(12))
                 .foregroundStyle(Theme.warning)
         case .found(let fields, let unsure):
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: Theme.Space.tight) {
                 Label(String(format: String(localized: "Нашли: %@"), Self.names(fields)),
                       systemImage: "checkmark.circle")
                     .foregroundStyle(Theme.success)
@@ -123,7 +123,7 @@ extension FineEntrySheet {
                     Label("Указать дату нарушения", systemImage: "calendar")
                 }
             }
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: Theme.Space.tight) {
                 fieldLabel(String(localized: "Место"), .place)
                     .font(.ui(12))
                 TextField("Как в уведомлении: улица, перекрёсток", text: text(\.place, .place), axis: .vertical)
@@ -222,7 +222,7 @@ extension FineEntrySheet {
 
     /// Подпись поля; найденное разбором без уверенности — «проверьте».
     func fieldLabel(_ title: String, _ name: FineDraft.Name) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Theme.Space.tight) {
             Text(title)
             if form.unsure.contains(name) {
                 Label("проверьте", systemImage: "exclamationmark.triangle.fill")

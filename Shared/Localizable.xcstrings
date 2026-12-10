@@ -19806,38 +19806,6 @@
         }
       }
     },
-    "без риска штрафов": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "без риска штрафов"
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "jarima xavfisiz"
-          }
-        }
-      }
-    },
-    "без штрафов": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "без штрафов"
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "jarimalarsiz"
-          }
-        }
-      }
-    },
     "больше %lld баллов за камеры не снимаем": {
       "localizations": {
         "ru": {
@@ -22567,38 +22535,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "reyting %lld"
-          }
-        }
-      }
-    },
-    "риск штрафов %@": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "риск штрафов %@"
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "jarima xavfi %@"
-          }
-        }
-      }
-    },
-    "риск ≈ %@": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "риск ≈ %@"
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "xavf ≈ %@"
           }
         }
       }
@@ -52889,6 +52825,294 @@
           "stringUnit": {
             "state": "translated",
             "value": "Atrofdagi kameralar — xaritada"
+          }
+        }
+      }
+    },
+    "Суммы — оценка, а не постановления. Штрафы хранятся на телефоне и в вашем iCloud.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Суммы — оценка, а не постановления. Штрафы хранятся на телефоне и в вашем iCloud."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Summalar — taxmin, qaror emas. Jarimalar telefonda va iCloudʼingizda saqlanadi."
+          }
+        }
+      }
+    },
+    "Суммы — оценка, а не постановления. Штрафы хранятся только на телефоне.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Суммы — оценка, а не постановления. Штрафы хранятся только на телефоне."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Summalar — taxmin, qaror emas. Jarimalar faqat telefonda saqlanadi."
+          }
+        }
+      }
+    },
+    "Балл поездки": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Балл поездки"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Safar bali"
+          }
+        }
+      }
+    },
+    "Все разделы": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Все разделы"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Barcha boʻlimlar"
+          }
+        }
+      }
+    },
+    "Деньги в этот день": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Деньги в этот день"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shu kungi pul"
+          }
+        }
+      }
+    },
+    "У камер в лимите": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "У камер в лимите"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kameralarda limit ichida"
+          }
+        }
+      }
+    },
+    "обо всех заранее": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "обо всех заранее"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "hammasi haqida oldindan"
+          }
+        }
+      }
+    },
+    "Штрафов нет": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Штрафов нет"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jarima yoʻq"
+          }
+        }
+      }
+    },
+    "В пробках": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В пробках"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tirbandlikda"
+          }
+        }
+      }
+    },
+    "в пробках из %@ за рулём": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "в пробках из %@ за рулём"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "rulda oʻtgan %@ ichidan tirbandlikda"
+          }
+        }
+      }
+    },
+    "Без превышений у камер": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Без превышений у камер"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kameralarda tezlik oshirilmagan"
+          }
+        }
+      }
+    },
+    "пока держится": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "пока держится"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "hozircha saqlanmoqda"
+          }
+        }
+      }
+    },
+    "Неделя за рулём: километры, превышения у камер и дни. На экране блокировки — старт поездки": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Неделя за рулём: километры, превышения у камер и дни. На экране блокировки — старт поездки"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rul ortidagi hafta: kilometrlar, kameralardagi tezlik oshirishlari va kunlar. Qulf ekranida — safarni boshlash"
+          }
+        }
+      }
+    },
+    "Километры недели и превышения у камер на экране блокировки": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Километры недели и превышения у камер на экране блокировки"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Haftalik kilometrlar va kameralardagi tezlik oshirishlari qulf ekranida"
+          }
+        }
+      }
+    },
+    "проезд в лимите": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "проезд в лимите"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "limit ichidagi oʻtish"
+          }
+        }
+      }
+    },
+    "проезда в лимите": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "проезда в лимите"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "limit ichidagi oʻtish"
+          }
+        }
+      }
+    },
+    "поездка подряд без штрафа": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "поездка подряд без штрафа"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ketma-ket jarimasiz safar"
+          }
+        }
+      }
+    },
+    "поездки подряд без штрафа": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "поездки подряд без штрафа"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ketma-ket jarimasiz safar"
           }
         }
       }

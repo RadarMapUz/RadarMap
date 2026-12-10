@@ -16,9 +16,6 @@
 //  периода. Двенадцать строк «поездка такая-то» не говорят, что делать;
 //  «Юнусабад, 4 проезда, −18» говорит.
 //
-//  Третий — `ratingIfClean`: каким был бы рейтинг, проедь водитель конкретную
-//  камеру в лимите. Считается по той же лестнице баллов, а не «на глазок».
-//
 //  Форматирование (даты, километры, суммы) — в вью: здесь только числа.
 //
 
@@ -52,18 +49,6 @@ nonisolated struct RatingDayPoint: Identifiable, Equatable {
     let rating: Int
 
     var id: Date { day }
-}
-
-/// Камера, на которой набрался риск штрафа.
-nonisolated struct FineSource: Identifiable, Equatable {
-    let id: Int
-    let location: String
-    /// Сколько штрафуемых проездов этой камеры за период.
-    let times: Int
-    /// Сумма по ступеням, сум.
-    let sum: Double
-    let lat: Double?
-    let lon: Double?
 }
 
 /// Камера, которая съела баллы рейтинга ЗА ПЕРИОД.
@@ -365,54 +350,6 @@ nonisolated enum RatingBreakdown {
         return whole
     }
 
-    // MARK: - «А если бы в лимите»
-
-    /// Сколько баллов вернул бы этот проезд, пройди он ровно по лимиту.
-    /// Считаем по лестнице баллов и с учётом потолка за камеры: если поездка
-    /// и так упёрлась в потолок, один исправленный проезд ничего не вернёт.
-    /// nil — лимит неизвестен, проезд и так чистый или у поездки нет балла.
-    private static func relief(pass: PassedCamera, record: TripRecord) -> Double? {
-        guard pass.limitKmh != nil, record.score != nil else { return nil }
-        var before = 0.0
-        var after = 0.0
-        for item in record.passed {
-            guard let limit = item.limitKmh else { continue }
-            let points = DrivingScore.penaltyPoints(overKmh: item.speedKmh - Double(limit))
-            before += points
-            // Тот самый проезд — как будто прошёл ровно по лимиту.
-            after += item.id == pass.id ? 0 : points
-        }
-        let gain = min(before, DrivingScore.cameraPenaltyCap)
-            - min(after, DrivingScore.cameraPenaltyCap)
-        return gain > 0 ? gain : nil
-    }
-
-    /// Каким был бы балл ПОЕЗДКИ, пройди этот проезд в лимите.
-    ///
-    /// Разницу прибавляем к СОХРАНЁННОМУ баллу, а не пересчитываем всё заново:
-    /// трек живёт неделю, и после чистки полный пересчёт потерял бы штраф за
-    /// рваную езду и завысил бы результат.
-    static func tripScoreIfClean(pass: PassedCamera, record: TripRecord) -> Int? {
-        guard let score = record.score, let gain = relief(pass: pass, record: record) else {
-            return nil
-        }
-        return Int(min(100, score + gain).rounded())
-    }
-
-    /// Каким стал бы рейтинг периода, проедь водитель эту камеру в лимите.
-    /// nil — считать нечего или окно пустое.
-    static func ratingIfClean(pass: PassedCamera, record: TripRecord,
-                              days: [TripDay], in interval: DateInterval) -> Int? {
-        guard let score = record.score, let gain = relief(pass: pass, record: record) else {
-            return nil
-        }
-        let totals = TripDayBook.weightedScore(days, in: interval)
-        guard totals.weight > 0 else { return nil }
-        let w = weight(of: record)
-        let newSum = totals.sum - score * w + min(100, score + gain) * w
-        return Int((newSum / totals.weight).rounded())
-    }
-
     // MARK: - Ваша норма
 
     /// Медиана и обычный диапазон рейтинга по предыдущим таким же окнам.
@@ -462,36 +399,6 @@ nonisolated enum RatingBreakdown {
             unrated: unratedTrips(records: records, in: interval))
     }
 
-    // MARK: - Штрафы
-
-    /// Камеры, на которых набрался риск, от дорогих к дешёвым. Сумма всех строк
-    /// равна `PeriodSummary.fineRisk` за то же окно.
-    static func fineSources(records: [TripRecord], in interval: DateInterval) -> [FineSource] {
-        var byCamera: [Int: FineSource] = [:]
-        for record in records where interval.contains(record.startedAt) {
-            for pass in record.passed {
-                // Те же правила, что у дневных сводок (TripDay): лимит
-                // достоверный, штраф не отмечен «пришёл / не пришёл». Без них
-                // «Откуда сумма» показывала деньги, которых в шапке уже нет.
-                guard pass.limitIsCertain, pass.countsTowardFines,
-                      let limit = pass.limitKmh else { continue }
-                let fine = FineSchedule.fine(overKmh: pass.speedKmh - Double(limit))
-                guard fine > 0 else { continue }
-                if let existing = byCamera[pass.cameraID] {
-                    byCamera[pass.cameraID] = FineSource(
-                        id: existing.id, location: existing.location,
-                        times: existing.times + 1, sum: existing.sum + fine,
-                        lat: existing.lat ?? pass.lat, lon: existing.lon ?? pass.lon)
-                } else {
-                    byCamera[pass.cameraID] = FineSource(
-                        id: pass.cameraID,
-                        location: pass.location.isEmpty ? pass.kind.displayName : pass.location,
-                        times: 1, sum: fine, lat: pass.lat, lon: pass.lon)
-                }
-            }
-        }
-        return byCamera.values.sorted { $0.sum > $1.sum }
-    }
 }
 
 extension DrivingScore {

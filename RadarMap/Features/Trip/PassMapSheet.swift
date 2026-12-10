@@ -27,10 +27,6 @@ struct PassDetailView: View {
     var track: [TrackPoint] = []
     /// Поездка, в которой был проезд: из неё считаются снятые баллы.
     var record: TripRecord? = nil
-    /// Контекст периода. Без него «а если бы» отвечает только про поездку.
-    var days: [TripDay] = []
-    var interval: DateInterval? = nil
-    var period: StatsPeriod? = nil
 
     @Environment(AppEnvironment.self) private var env
     /// Уже второй лист подряд (разбор рейтинга): форма — уровнем стека.
@@ -40,25 +36,17 @@ struct PassDetailView: View {
     @State private var noted = false
     @State private var isSendingMissed = false
     @State private var missedSent = false
-    /// «А если бы» — из .task, не из body: пересчёт рейтинга периода не должен
-    /// попадать в кадры анимации появления.
-    @State private var whatIf: (tripScore: Int, periodRating: Int?, currentRating: Int?)?
     /// Развёрнутая карта проезда.
     @State private var showsFullMap = false
-    @State private var showsMethod = false
     /// «Пришёл» — форма постановления, сверенная с этим проездом: листом или,
     /// во втором листе подряд, уровнем стека (`pushedEntry`).
     @State private var entry: FineEntryRequest?
     @State private var pushedEntry: FineEntryRequest?
 
-    init(pass: PassedCamera, track: [TrackPoint] = [], record: TripRecord? = nil,
-         days: [TripDay] = [], interval: DateInterval? = nil, period: StatsPeriod? = nil) {
+    init(pass: PassedCamera, track: [TrackPoint] = [], record: TripRecord? = nil) {
         self.pass = pass
         self.track = track
         self.record = record
-        self.days = days
-        self.interval = interval
-        self.period = period
     }
 
     /// Проезд как он сейчас в истории: `pass` — слепок, а отметки штрафа
@@ -85,28 +73,22 @@ struct PassDetailView: View {
     var body: some View {
         let current = live
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: Theme.Space.edge) {
                 // Промолчали — главный факт экрана (7б): первой строкой.
                 if pass.silent == true { silentCard }
                 map
                 answerCard
                 costSection(current)
-                // «А если бы в лимите» — когда проезд снял баллы: это и есть
-                // ответ на «за что −8», а не справка.
-                if penalty > 0 { whatIfCard }
-                RowGroup(items: [ListRowItem(
-                    id: "method", symbol: "info.circle.fill",
-                    title: String(localized: "Как мы считаем скорость"),
-                    action: { showsMethod = true })])
+                // «А если бы» — одно, в разборе рейтинга; здесь — факт и цена.
+                ItogiMethodLink()
                 if pass.silent != true { complaint }
             }
-            .padding(16)
+            .padding(Theme.Space.edge)
         }
         .backport.scrollEdgeEffectStyle(.hard, for: .top)
         .background(Theme.background)
         .navigationTitle("Проезд камеры")
         .navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(isPresented: $showsMethod) { methodPage }
         .navigationDestination(item: $pushedEntry) { FineEntrySheet(request: $0, pushed: true) }
         .onAppear {
             guard !noted else { return }
@@ -120,17 +102,6 @@ struct PassDetailView: View {
             PeriodMapSheet(data: fullMapData, focus: fullMapMarker)
         }
         .sheet(item: $entry) { FineEntrySheet(request: $0) }
-        .task {
-            guard let record, pass.limitKmh != nil,
-                  let tripScore = RatingBreakdown.tripScoreIfClean(pass: pass, record: record)
-            else { return }
-            let periodRating = interval.flatMap { window in
-                RatingBreakdown.ratingIfClean(pass: pass, record: record,
-                                              days: days, in: window)
-            }
-            let current = interval.map { TripDayBook.summary(days, in: $0).rating } ?? nil
-            whatIf = (tripScore, periodRating, current)
-        }
         .onAppear {
             withMotion(.spring(duration: 0.6, bounce: 0.2).delay(0.5)) {
                 appeared = true
@@ -159,7 +130,7 @@ struct PassDetailView: View {
                     .font(.ui(15, .bold))
                     .foregroundStyle(Theme.textPrimary)
                     .controlCircle(size: 36)
-                    .padding(12)
+                    .padding(Theme.Space.inset)
                     .allowsHitTesting(false)
             }
     }
@@ -223,7 +194,7 @@ struct PassDetailView: View {
     /// Молчание о настоящей камере — худшая из наших ошибок. Здесь весь
     /// контекст уже известен — остаётся одно касание.
     private var silentCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: Theme.Space.inset) {
             CardHeader(symbol: "speaker.slash.fill",
                        title: String(localized: "Приложение промолчало об этой камере"),
                        caption: missedSent ? nil
@@ -236,12 +207,12 @@ struct PassDetailView: View {
     /// Жалоба для проезда без пометки «промолчало»: тихо, внизу — знать
     /// наверняка, что промолчали, мы не можем.
     private var complaint: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Theme.Space.gap) {
             if !missedSent {
                 Text("Что-то не так с этим проездом?")
                     .font(.ui(12))
                     .foregroundStyle(Theme.textSecondary)
-                    .padding(.horizontal, 4)
+                    .padding(.horizontal, Theme.Space.tight)
             }
             missedAction(style: .quiet)
         }
@@ -252,7 +223,7 @@ struct PassDetailView: View {
             Label(String(localized: "Спасибо — разберёмся"), systemImage: "checkmark.circle.fill")
                 .font(.ui(15, .semibold))
                 .foregroundStyle(Theme.textSecondary)
-                .padding(.horizontal, 4)
+                .padding(.horizontal, Theme.Space.tight)
         } else {
             PillButton(title: isSendingMissed ? String(localized: "Отправляем…")
                                               : String(localized: "Не предупредила о камере"),
@@ -262,7 +233,7 @@ struct PassDetailView: View {
             }
             .overlay(alignment: .leading) {
                 if isSendingMissed {
-                    ProgressView().controlSize(.small).padding(.leading, 16)
+                    ProgressView().controlSize(.small).padding(.leading, Theme.Space.edge)
                 }
             }
         }
@@ -286,8 +257,8 @@ struct PassDetailView: View {
     /// Место, когда, и ряд «знак · скорость · тег». Цвет вердикта — у самой
     /// цифры, без покрашенной панели внутри карточки (аудит, окно 7).
     private var answerCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: Theme.Space.inset) {
+            VStack(alignment: .leading, spacing: Theme.Space.tight) {
                 Text(pass.location.isEmpty ? pass.kind.displayName : pass.location)
                     .font(.ui(19, .semibold))
                     .foregroundStyle(Theme.textPrimary)
@@ -296,7 +267,7 @@ struct PassDetailView: View {
                     .font(.ui(12))
                     .foregroundStyle(Theme.textTertiary)
             }
-            HStack(spacing: 12) {
+            HStack(spacing: Theme.Space.inset) {
                 if let limit = pass.limitKmh {
                     SpeedLimitSign(limit: limit, diameter: 36)
                 }
@@ -361,7 +332,7 @@ struct PassDetailView: View {
     /// Две цены одного проезда — баллы и деньги — строками одной группы.
     @ViewBuilder private func costSection(_ current: PassedCamera) -> some View {
         if pass.verdict != .unknown {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: Theme.Space.inset) {
                 GroupTitle(title: String(localized: "Чего стоило"))
                 VStack(spacing: 0) {
                     if penalty > 0 {
@@ -454,7 +425,7 @@ struct PassDetailView: View {
         switch outcome {
         case .pending:
             // Две равные кнопки: ни одна не выглядит уже выбранной.
-            HStack(spacing: 8) {
+            HStack(spacing: Theme.Space.gap) {
                 PillButton(title: String(localized: "Пришёл"), fill: true) {
                     openEntry(tripID: tripID)
                 }
@@ -466,7 +437,7 @@ struct PassDetailView: View {
             }
         case .paid:
             // «Пришёл» кнопкой без постановления (старые отметки) — внести.
-            HStack(spacing: 8) {
+            HStack(spacing: Theme.Space.gap) {
                 PillButton(title: String(localized: "Внести постановление"), fill: true) {
                     openEntry(tripID: tripID)
                 }
@@ -494,73 +465,6 @@ struct PassDetailView: View {
         withMotion(Motion.standard) {
             env.trip.setFineOutcome(outcome, passID: pass.id, tripID: tripID)
         }
-    }
-
-    // MARK: А если бы в лимите
-
-    /// Цена вопроса в тех же единицах, что и весь разбор. Считается по той же
-    /// лестнице баллов, что и сам рейтинг, — это не «прогноз», а проверяемая
-    /// арифметика на уже случившихся данных. Числа готовит .task.
-    @ViewBuilder private var whatIfCard: some View {
-        if let record, let limit = pass.limitKmh, let whatIf {
-            VStack(alignment: .leading, spacing: 12) {
-                CardHeader(title: String(localized: "А если бы в лимите"),
-                           caption: String(format: String(localized: "Пройди вы эту камеру на %lld км/ч:"), limit))
-                if let score = record.score {
-                    whatIfRow(title: String(localized: "балл поездки"),
-                              from: Int(score.rounded()), to: whatIf.tripScore)
-                }
-                if let periodRating = whatIf.periodRating, let period {
-                    whatIfRow(title: String(format: String(localized: "рейтинг %@"),
-                                            period.caption),
-                              from: whatIf.currentRating ?? periodRating, to: periodRating)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .statCard()
-        }
-    }
-
-    private func whatIfRow(title: String, from: Int, to: Int) -> some View {
-        HStack(spacing: 12) {
-            Text(title)
-                .font(.ui(15))
-                .foregroundStyle(Theme.textSecondary)
-            Spacer(minLength: 8)
-            Text("\(from)")
-                .font(.ui(15, .bold).monospacedDigit())
-                .foregroundStyle(Theme.textTertiary)
-            Image(systemName: "arrow.right")
-                .font(.ui(12, .bold))
-                .foregroundStyle(Theme.textTertiary)
-            Text("\(to)")
-                .font(.numeral(19, .bold).monospacedDigit())
-                .foregroundStyle(Theme.textPrimary)
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    // MARK: Как считаем
-
-    private var methodPage: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Берём минимальную скорость в зоне 80 м перед камерой — так же, как измеряет она сама. Разгон сразу после проезда в расчёт не идёт.")
-                    .font(.ui(15))
-                    .foregroundStyle(Theme.textPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text("Лимит дороги — из OpenStreetMap, но ниже 60 км/ч мы по нему не судим: камеры в городе с меньшей скорости не фиксируют. Штраф — оценка первой фиксации: повторность нарушений и допуски конкретной камеры нам неизвестны.")
-                    .font(.ui(15))
-                    .foregroundStyle(Theme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .statCard()
-            .padding(16)
-        }
-        .background(Theme.background)
-        .navigationTitle("Как мы считаем скорость")
-        .navigationBarTitleDisplayMode(.inline)
     }
 }
 

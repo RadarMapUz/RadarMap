@@ -12,8 +12,6 @@
 //  пришлось бы поддерживать две карточки на каждую тему и они бы разъехались.
 //
 
-// lint:allow-file карточка шеринга рисуется вне окружения приложения
-
 import CoreImage
 import CoreImage.CIFilterBuiltins
 import os
@@ -52,51 +50,43 @@ struct ShareCardShell<Content: View>: View {
     /// Подпись справа в шапке («дата» / «Мои итоги»).
     let subtitle: String
     var format: ShareFormat = .feed
-    /// Шапка лежит поверх первого элемента: карта идёт под ней во всю ширину.
-    var headerOverHero = false
     @ViewBuilder let content: Content
 
     private var header: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: Theme.Space.gap) {
             Image(systemName: "dot.radiowaves.left.and.right")
-                .font(.system(size: 22, weight: .bold))
-                .foregroundStyle(headerOverHero ? Color.white : Theme.accent)
-            Text("RadarMap")
-                .font(.system(size: 26, weight: .bold))
-                .foregroundStyle(.white)
-            Spacer()
+                .font(.uiFree(19, .semibold))
+                .foregroundStyle(Theme.accent)
+            Text(verbatim: "RadarMap")
+                .font(.uiFree(TypeRole.sheetTitle, .bold))
+                .foregroundStyle(Theme.textPrimary)
+            Spacer(minLength: Theme.Space.gap)
             Text(subtitle)
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(.white.opacity(headerOverHero ? 0.8 : 0.55))
+                .font(.uiFree(15, .semibold))
+                .foregroundStyle(Theme.textSecondary)
         }
-        .padding(.horizontal, 32)
-        .padding(.top, 32)
+        .padding(.horizontal, Theme.Space.section)
+        .padding(.top, Theme.Space.section)
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            if headerOverHero {
-                ZStack(alignment: .top) {
-                    VStack(spacing: 0) { content }
-                    header
-                }
-            } else {
-                header
-                content
-            }
-
+            header
+            content
             ShareInstallFooter()
                 // В сторис нижняя треть перекрыта интерфейсом соцсети —
                 // поднимаем подвал, иначе он уедет под кнопку «Отправить».
                 .padding(.bottom, format == .story ? 96 : 0)
         }
         .frame(width: format.size.width, height: format.size.height)
-        // Ровный фон без синего свечения в центре (31D: ни одного градиента).
+        // Ровный фон: ни градиента, ни свечения (docs/design_language.md, 2.4).
         .background(Theme.background)
-        // Карточка — картинка для чужих лент, и она ТЁМНАЯ всегда: белый
-        // текст в ней местами задан прямо, а ImageRenderer рисует вне
-        // окружения приложения (по умолчанию в светлой схеме), и адаптивные
-        // токены Theme дали бы тёмный текст на тёмной карточке.
+        // Рамка жёсткая (540×675/960): системный размер текста не должен
+        // раздувать кегли — и кольцо балла с его числом тоже.
+        .environment(\.dynamicTypeSize, .large)
+        // Карточка — картинка для чужих лент, и она ТЁМНАЯ всегда:
+        // ImageRenderer рисует вне окружения приложения (по умолчанию в
+        // светлой схеме), а токены Theme адаптивные.
         .environment(\.colorScheme, .dark)
     }
 }
@@ -107,24 +97,26 @@ struct ShareCardShell<Content: View>: View {
 /// интерфейса соцсети.
 struct ShareInstallFooter: View {
     var body: some View {
-        HStack(alignment: .center, spacing: 14) {
-            VStack(alignment: .leading, spacing: 3) {
+        HStack(alignment: .center, spacing: Theme.Space.inset) {
+            VStack(alignment: .leading, spacing: Theme.Space.tight) {
                 // Бренд и адрес не переводятся — это имя и домен.
                 Text(verbatim: "RadarMap · \(ShareInstallLink.caption)")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.62))
+                    .font(.uiFree(15, .semibold))
+                    .foregroundStyle(Theme.textSecondary)
                 Text("Карта камер и навигатор Узбекистана")
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.4))
+                    .font(.uiFree(12, .semibold))
+                    .foregroundStyle(Theme.textTertiary)
             }
+            // Картинка фиксированного размера: подвал не переносится и не
+            // выталкивает QR, а ужимается.
             .lineLimit(1)
             .minimumScaleFactor(0.7)
-            Spacer(minLength: 8)
+            Spacer(minLength: Theme.Space.gap)
             ShareInstallQR()
         }
-        .padding(.horizontal, 32)
-        .padding(.top, 12)
-        .padding(.bottom, 16)
+        .padding(.horizontal, Theme.Space.section)
+        .padding(.top, Theme.Space.inset)
+        .padding(.bottom, Theme.Space.edge)
     }
 }
 
@@ -148,9 +140,11 @@ struct ShareInstallQR: View {
             }
         }
         // Поле вокруг кода — тихая зона: без неё сканер не находит углы.
-        .padding(5)
+        // Плитка белая в любой теме: инвертированный код читает не всякий сканер.
+        .padding(Theme.Space.tight)
         .frame(width: Self.side, height: Self.side)
-        .background(.white, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(Color(uiColor: Theme.rgb(0xFFFFFF)),
+                    in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
     }
 }
 
@@ -185,19 +179,6 @@ enum ShareInstallLink {
     }
 }
 
-extension View {
-    /// Метрики скруглённой плиткой в полях карточки (материалы в ImageRenderer
-    /// не рендерятся — только простые заливки).
-    func shareMetricsTile() -> some View {
-        self.padding(.vertical, 16)
-            .background(.white.opacity(0.06),
-                        in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .stroke(.white.opacity(0.08), lineWidth: 1))
-            .padding(.horizontal, 16)
-    }
-}
-
 /// Карта на шеринг-карточке: размер задаёт КОНТЕЙНЕР, картинка живёт в
 /// `overlay` и обрезается по нему.
 ///
@@ -209,7 +190,6 @@ extension View {
 struct ShareMapFrame: View {
     let image: UIImage
     let height: CGFloat
-    var corner: CGFloat = 18
 
     var body: some View {
         Color.clear
@@ -220,8 +200,58 @@ struct ShareMapFrame: View {
                     .resizable()
                     .aspectRatio(contentMode: .fill)
             }
-            .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: corner, style: .continuous)
-                .stroke(.white.opacity(0.08), lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous)
+                .strokeBorder(Theme.stroke, lineWidth: 1))
+    }
+}
+
+/// Итог на карточке — тот же герой, что в «Итогах»: километры 46, «за рулём ·
+/// поездки», вердикт у камер одной строкой и балл кольцом справа (кольцо —
+/// только здесь и в разборе рейтинга).
+struct ShareHero: View {
+    let distanceMeters: Double
+    let facts: String
+    let verdict: CameraVerdict?
+    let score: Int?
+
+    var body: some View {
+        let parts = ItogiPeriodHero<EmptyView>.split(Formatting.distance(distanceMeters))
+        HStack(alignment: .center, spacing: Theme.Space.edge) {
+            VStack(alignment: .leading, spacing: Theme.Space.tight) {
+                HStack(alignment: .firstTextBaseline, spacing: Theme.Space.tight) {
+                    Text(verbatim: parts.number)
+                        .font(.numeralFree(TypeRole.hero, .bold))
+                        .foregroundStyle(Theme.textPrimary)
+                    Text(verbatim: parts.unit)
+                        .font(.uiFree(15, .semibold))
+                        .foregroundStyle(Theme.textSecondary)
+                }
+                Text(facts)
+                    .font(.uiFree(15))
+                    .foregroundStyle(Theme.textSecondary)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
+                if let verdict {
+                    Label {
+                        Text(verdict.title)
+                            .foregroundStyle(Theme.textPrimary)
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.8)
+                    } icon: {
+                        Image(systemName: verdict.symbol)
+                            .foregroundStyle(verdict.isClean ? Theme.success : Theme.danger)
+                    }
+                    .font(.uiFree(19, .semibold))
+                    .padding(.top, Theme.Space.tight)
+                }
+            }
+            Spacer(minLength: 0)
+            if let score {
+                RatingRing(rating: score, animated: false)
+                    .frame(width: 104, height: 104)
+            }
+        }
+        .padding(.horizontal, Theme.Space.section)
     }
 }

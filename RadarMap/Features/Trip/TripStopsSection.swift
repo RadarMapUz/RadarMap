@@ -28,7 +28,7 @@ struct TripStopsSection: View {
     var body: some View {
         if !stops.isEmpty {
             // `.statCard()`: поля и фон общие с соседними карточками «Итогов».
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: Theme.Space.inset) {
                 header
                 ForEach(stops) { stop in
                     row(stop)
@@ -70,7 +70,7 @@ struct TripStopsSection: View {
     }
 
     private func row(_ stop: TripStop) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Theme.Space.gap) {
             RowContent(title: Formatting.duration(stop.duration), caption: subtitle(for: stop))
             Button {
                 splitCandidate = stop

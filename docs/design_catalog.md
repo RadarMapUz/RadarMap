@@ -90,6 +90,11 @@
   короткая справка — `MapShortSheet`; страницы внутри листа — push в том же
   `NavigationStack`.
 - Графики — только `ChartStyle` (`ChartLegend`, `ChartCallout`, `MeterBar`).
+- «Итоги»: вердикт у камер — `CameraVerdict` (Shared) и `ItogiVerdictLine`, одна
+  формулировка в листе, «Поездка сохранена», виджете и Live Activity; балл —
+  `ScoreWord` («86 · хорошо»), кольцо `RatingRing` — только в разборе рейтинга и
+  на шеринге; «Как считаем» — одна страница `ItogiMethodPage` (вход `ItogiMethodLink`).
+- Шеринг — `ShareCardShell` + `ShareHero` (тот же герой, что в «Итогах»).
 - Вопрос на ходу — `RoadPromptCard` через очередь `RoadPromptPolicy`.
 
 ## Над картой
@@ -115,6 +120,9 @@
 
 - `Font.widget` / `widgetNumeral` / `widgetFigure` (`Shared/WidgetType.swift`) — шкала
   12 / 15 / 19 / 24 / 30 / 38.
+- Сетка и радиусы в расширениях — зеркало `Theme` (`Theme.Space`, `cornerPanel/Inner/Small`)
+  в `RadarMapWidgets/WidgetStyle.swift` и `RadarWatch/WatchTheme.swift`.
+- Столбики виджета — `WidgetDayBars`, кодировка графика героя «Итогов».
 - `AlertLadder` — один тон тревоги для Live Activity, острова и часов.
 - `WatchLink` — без связи расстояние и «Радар!» гаснут.
 - `VoiceMode.title` — «Обо всех» / «При превышении» / «Без голоса».

@@ -77,7 +77,7 @@ struct PeriodMapSheet: View {
     /// навбара не показывала, включена ли она.
     @ViewBuilder private var filterRow: some View {
         if periodTitle != nil || showsFilter {
-            HStack(spacing: 8) {
+            HStack(spacing: Theme.Space.gap) {
                 if let periodTitle {
                     Text(periodTitle)
                         .font(.ui(12))
@@ -93,8 +93,8 @@ struct PeriodMapSheet: View {
                     }
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, showsFilter ? 0 : 8)
+            .padding(.horizontal, Theme.Space.edge)
+            .padding(.vertical, showsFilter ? 0 : Theme.Space.gap)
         }
     }
 
@@ -105,7 +105,7 @@ struct PeriodMapSheet: View {
         let verdicts = Set(shown.map(\.verdict))
         let order: [PassVerdict] = onlyViolations ? [.over] : [.clean, .edge, .over, .unknown]
         let items = order.filter { verdicts.contains($0) }.map { ChartLegendItem.dot($0.mark, $0.word) }
-        return VStack(alignment: .leading, spacing: 6) {
+        return VStack(alignment: .leading, spacing: Theme.Space.tight) {
             ChartLegend(items: items)
             if shown.contains(where: { $0.times > 1 }) {
                 Text("цифра — сколько раз проехали")
@@ -114,8 +114,8 @@ struct PeriodMapSheet: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
+        .padding(.horizontal, Theme.Space.edge)
+        .padding(.vertical, Theme.Space.gap)
     }
 
     private var map: some View {
@@ -217,9 +217,9 @@ struct PeriodMapSheet: View {
     /// Карточка выбранной камеры: место, «до 88 при лимите 60 · проездов: 4»
     /// и тег состояния. Сплошная подложка, общий крестик.
     private func markerCard(_ marker: PassMarker) -> some View {
-        HStack(alignment: .top, spacing: 8) {
-            VStack(alignment: .leading, spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
+        HStack(alignment: .top, spacing: Theme.Space.gap) {
+            VStack(alignment: .leading, spacing: Theme.Space.gap) {
+                VStack(alignment: .leading, spacing: Theme.Space.tight) {
                     Text(marker.location.isEmpty ? String(localized: "Камера") : marker.location)
                         .font(.ui(15, .semibold))
                         .foregroundStyle(Theme.textPrimary)
@@ -234,10 +234,10 @@ struct PeriodMapSheet: View {
             Spacer(minLength: 0)
             CloseButton { selected = nil }
         }
-        .padding(16)
+        .padding(Theme.Space.edge)
         .mapSurface(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
-        .padding(.horizontal, 16)
-        .padding(.bottom, 12)
+        .padding(.horizontal, Theme.Space.edge)
+        .padding(.bottom, Theme.Space.inset)
     }
 
     /// «до 88 при лимите 60 · проездов: 4» — худший проезд и сколько их было.

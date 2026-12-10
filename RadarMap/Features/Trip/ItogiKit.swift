@@ -62,3 +62,30 @@ struct ItogiLegendDot: View {
         ChartLegendItem.dot(color, title)
     }
 }
+
+// MARK: - Балл одной записью
+
+/// «86 · хорошо» — балл поездки и рейтинг периода записываются одинаково:
+/// число цветом ступени (`Theme.score`) и слово уровня тише.
+struct ScoreWord: View {
+    let score: Int
+    var size: CGFloat = TypeRole.body
+
+    var body: some View {
+        (Text(verbatim: "\(score)")
+            .font(.ui(size, .bold).monospacedDigit())
+            .foregroundStyle(Theme.score(score))
+         + Text(verbatim: " · " + ItogiRating.Level(rating: score).title)
+            .font(.ui(size))
+            .foregroundStyle(Theme.textSecondary))
+            .accessibilityLabel(Text(String(format: String(localized: "Балл поездки: %lld"), score)))
+    }
+}
+
+extension TripRecord {
+    /// Вердикт поездки у камер той же формулировкой, что в «Итогах» и виджете.
+    var cameraVerdict: CameraVerdict? {
+        let tally = cameraTally
+        return CameraVerdict.of(judged: tally.judged, over: tally.over)
+    }
+}

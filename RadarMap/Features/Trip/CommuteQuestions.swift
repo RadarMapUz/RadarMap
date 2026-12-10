@@ -16,10 +16,10 @@ struct ArrivalTargetQuestion: View {
     let onAnswer: (Bool) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 12) {
+        VStack(alignment: .leading, spacing: Theme.Space.inset) {
+            HStack(alignment: .top, spacing: Theme.Space.inset) {
                 IconBadge(symbol: "clock.fill", tint: Theme.textSecondary, size: 30)
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: Theme.Space.tight) {
                     Text(String(format: String(localized: "Вам нужно быть на работе к %@?"),
                                 Formatting.clock(minuteOfDay: minute)))
                         .font(.ui(15, .bold))
@@ -31,7 +31,7 @@ struct ArrivalTargetQuestion: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            HStack(spacing: 10) {
+            HStack(spacing: Theme.Space.gap) {
                 SecondaryButton(title: "Нет", touch: .cancel) { onAnswer(false) }
                 SecondaryButton(title: "Да", systemImage: "checkmark") { onAnswer(true) }
             }
@@ -46,10 +46,10 @@ struct DepartureReminderOffer: View {
     let onAnswer: (Bool) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 12) {
+        VStack(alignment: .leading, spacing: Theme.Space.inset) {
+            HStack(alignment: .top, spacing: Theme.Space.inset) {
                 IconBadge(symbol: "bell.fill", tint: Theme.textSecondary, size: 30)
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: Theme.Space.tight) {
                     Text("Напоминать, когда выезжать?")
                         .font(.ui(15, .bold))
                         .foregroundStyle(Theme.textPrimary)
@@ -60,7 +60,7 @@ struct DepartureReminderOffer: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            HStack(spacing: 10) {
+            HStack(spacing: Theme.Space.gap) {
                 SecondaryButton(title: "Не нужно") { onAnswer(false) }
                 SecondaryButton(title: "Напоминать", systemImage: "bell") { onAnswer(true) }
             }

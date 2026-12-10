@@ -2092,25 +2092,18 @@ final class AppEnvironment {
             return SharedDefaults.Snapshot(weekStart: start, updatedAt: Date())
         case "few":
             return SharedDefaults.Snapshot(
-                weekStart: start, weekDistance: 12_400, weekTrips: 1, weekRating: 55,
-                weekFineRisk: 2_200_000,
+                weekStart: start, weekDistance: 12_400, weekTrips: 1,
                 dayDistances: [12_400, 0, 0, 0, 0, 0, 0],
                 dayOverspeed: [true, false, false, false, false, false, false],
-                topRiskPlace: "Юнусабад", topRiskPasses: 1,
-                monthDistance: 12_400, lifetimeDistance: 12_400,
                 weekMovingDuration: 18 * 60,
-                lastTripDistance: 12_400,
-                lastTripAt: Date().addingTimeInterval(-4 * 3600), updatedAt: Date())
+                lastTripAt: Date().addingTimeInterval(-4 * 3600), updatedAt: Date(),
+                weekOverPasses: 1, weekCameraPasses: 4)
         default:   // full — богатая неделя; weather — она же с гололёдом (3.7)
             return SharedDefaults.Snapshot(
-                weekStart: start, weekDistance: 128_400, weekTrips: 9, weekRating: 67,
-                weekFineRisk: 2_200_000,
+                weekStart: start, weekDistance: 128_400, weekTrips: 9,
                 dayDistances: [14_000, 22_000, 31_000, 9_000, 27_000, 0, 25_400],
                 dayOverspeed: [false, false, true, false, true, false, false],
-                topRiskPlace: "Юнусабад, Амира Темура", topRiskPasses: 4,
-                usualWeekDistance: 115_000, monthDistance: 486_000,
-                lifetimeDistance: 12_400_000, weekMovingDuration: 4.5 * 3600,
-                lastTripDistance: 25_400,
+                usualWeekDistance: 115_000, weekMovingDuration: 4.5 * 3600,
                 lastTripAt: Date().addingTimeInterval(-3600), updatedAt: Date(),
                 weather: args[index + 1] == "weather"
                     ? .init(symbol: WeatherToday.symbol(.ice),
@@ -2118,7 +2111,7 @@ final class AppEnvironment {
                                 + String(format: String(localized: "до %@"), Formatting.clock(Date().addingTimeInterval(3 * 3600))),
                             cold: true, until: Date().addingTimeInterval(3 * 3600))
                     : nil,
-                weekOverPasses: 3)
+                weekOverPasses: 3, weekCameraPasses: 38)
         }
     }
     #endif
@@ -2164,39 +2157,22 @@ final class AppEnvironment {
         // выпадает: иначе неделя на виджете выглядела бы короче, чем была.
         var distances = [Double](repeating: 0, count: 7)
         var overspeed = [Bool](repeating: false, count: 7)
-        var dayScores = [Int](repeating: -1, count: 7)
-        var dayRoad = [Double](repeating: 0, count: 7)
-        var dayPerfect = [Bool](repeating: false, count: 7)
         if let weekStart {
-            let usualDay = ItogiCalendar.usualKm(trip.days)
             for day in trip.days {
                 guard let index = calendar.dateComponents([.day], from: weekStart,
                                                           to: calendar.startOfDay(for: day.day)).day,
                       (0...6).contains(index) else { continue }
                 distances[index] = day.distanceMeters
                 overspeed[index] = day.overPasses > 0
-                let ring = ItogiCalendar.ring(day, usualKm: usualDay)
-                dayScores[index] = ring.score ?? -1
-                dayRoad[index] = ring.road
-                dayPerfect[index] = ring.perfect
             }
         }
         // Прошлая неделя — чем сказать «Новая неделя» в понедельник.
-        var previous = (distance: 0.0, sum: 0.0, weight: 0.0)
+        var previousDistance = 0.0
         if let weekStart, let interval = calendar.dateInterval(of: .weekOfYear,
                                                                for: weekStart.addingTimeInterval(-7 * 86400)) {
             for day in trip.days where day.day >= interval.start && day.day < interval.end {
-                previous.distance += day.distanceMeters
-                previous.sum += day.scoreSum
-                previous.weight += day.scoreWeight
+                previousDistance += day.distanceMeters
             }
-        }
-        // Дом–работа внутри недели — суммой; какие именно поездки, виджету знать незачем.
-        var commuteMeters = 0.0
-        if let ends = commuteEnds, let weekStart {
-            let thisWeek = trip.history.filter { $0.startedAt >= weekStart && $0.work != true }
-            commuteMeters = Commute.trips(history: thisWeek, home: ends.home, work: ends.work)
-                .reduce(0) { $0 + $1.distanceMeters }
         }
         // «Обычная неделя» — медиана километров за предыдущие восемь, без
         // текущей: она ещё не кончилась и занижала бы норму каждый понедельник.
@@ -2214,34 +2190,19 @@ final class AppEnvironment {
                 if sum > 0 { previousWeeks.append(sum) }
             }
         }
-        let month = TripHistory.summary(days: trip.days, history: trip.history, period: .month)
         let snapshot = SharedDefaults.Snapshot(
             weekStart: weekStart,
             weekDistance: week.distance,
             weekTrips: week.trips,
-            weekRating: week.rating ?? -1,
-            weekFineRisk: week.fineRisk,
             dayDistances: distances,
             dayOverspeed: overspeed,
-            dayScores: dayScores,
-            dayRoad: dayRoad,
-            dayPerfect: dayPerfect,
-            topRiskPlace: week.topOverLocation,
-            topRiskPasses: week.topOverCount,
             usualWeekDistance: WidgetWeek.median(previousWeeks),
-            previousWeekDistance: previous.distance,
-            previousWeekRating: previous.weight > 0 ? Int((previous.sum / previous.weight).rounded()) : -1,
-            monthDistance: month.distance,
-            // «За всё время» ещё не перенесено (старт до разблокировки) —
-            // прошлое значение, а не журнал одного процесса (ревью S9).
-            lifetimeDistance: trip.isLifetimeTrusted ? trip.lifetime.distanceMeters
-                                                     : SharedDefaults.read().lifetimeDistance,
+            previousWeekDistance: previousDistance,
             weekMovingDuration: week.movingDuration,
-            weekCommuteDistance: commuteMeters,
-            lastTripDistance: trip.history.first?.distanceMeters ?? 0,
             lastTripAt: trip.history.first?.startedAt,
             weather: widgetWeather(now: now),
-            weekOverPasses: week.overPasses
+            weekOverPasses: week.overPasses,
+            weekCameraPasses: week.cleanPasses + week.overPasses
         )
         // Сравниваем с тем, что виджет уже видит: перезагрузка без новых цифр
         // тратит дневной бюджет WidgetKit (см. WidgetWeek.needsRefresh).

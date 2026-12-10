@@ -4399,6 +4399,20 @@ def _joins_cluster(legs):
     return True
 
 
+def _node_level(legs):
+    """«мост» — все ноги узла на мосту, «земля» — ни одной, None — торец моста."""
+    flags = {bool(getattr(leg, "bridge", False)) for leg in legs}
+    return None if len(flags) > 1 else ("мост" if flags == {True} else "земля")
+
+
+def _other_levels(one, other):
+    """Узел на эстакаде и узел на земле под ней — разные уровни: сведённые по
+    расстоянию, они давали ложный перекрёсток с площадью под эстакадой
+    (Бабура над Малой кольцевой, 41.26922, 69.26110)."""
+    a, b = _node_level(one), _node_level(other)
+    return a is not None and b is not None and a != b
+
+
 def cluster_junctions(arms):
     """Свести узлы одного перекрёстка вместе. Возвращает список списков ног."""
     # Берём и узлы с ДВУМЯ концами, а не только перекрёстки.
@@ -4463,7 +4477,8 @@ def cluster_junctions(arms):
                 # перекрёстка затягивалось в его кластер, и площадь узла
                 # растягивалась треугольником вдоль жилой улицы (Каратош ×
                 # Бешёгоч, 05.10.2026). Двор остаётся своим маленьким узлом.
-                if _is_major_node(spots[one][1]) and _is_major_node(spots[other][1]):
+                if _is_major_node(spots[one][1]) and _is_major_node(spots[other][1]) \
+                        and not _other_levels(spots[one][1], spots[other][1]):
                     unite(one, other)
     for one, other in _twin_links(spots):
         unite(one, other)

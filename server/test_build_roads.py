@@ -3265,6 +3265,39 @@ class JunctionOutlineTests(unittest.TestCase):
             self.assertLess(max(xs) - min(xs), 25.0, "фигура тянется вдоль улицы через соседний узел")
             self.assertGreater(max(self.xy(q)[1] for q in ring), 6.0, "примыкание не вошло в фигуру")
 
+    def overpass_over_street(self, upper_bridge):
+        """Улица 14 м по оси x на земле и узел съезда на эстакаде над ней в 10 м:
+        upper_bridge — ноги верхнего узла на мосту (False — торец моста)."""
+        key = build_roads._node_key
+        low, high = self.p(0, 0), self.p(2, 10)
+        arms = {
+            key(low): [
+                build_roads.Leg(low, self.p(5, 0), 14.0, 3, far=key(self.p(150, 0)), length=150),
+                build_roads.Leg(low, self.p(-5, 0), 14.0, 3, far=key(self.p(-150, 0)), length=150),
+                build_roads.Leg(low, self.p(0, -5), 7.0, 4, far=key(self.p(0, -90)), length=90)],
+            key(high): [
+                build_roads.Leg(high, self.p(2, 15), 11.0, 3, bridge=upper_bridge, far=key(self.p(2, 150)), length=140),
+                build_roads.Leg(high, self.p(2, 5), 11.0, 3, bridge=upper_bridge, far=key(self.p(2, -150)), length=160),
+                build_roads.Leg(high, self.p(7, 12), 4.0, 2, bridge=True, far=key(self.p(80, 40)), length=80)],
+        }
+        for legs in arms.values():
+            for leg in legs:
+                leg.far_arms = len(arms.get(leg.far, ()))
+        return arms
+
+    def test_overpass_node_is_not_one_junction_with_the_street_below(self):
+        # Узел эстакады над перекрёстком на земле в 10 м сводился с ним по
+        # расстоянию: площадь узла ложилась поверх моста и резала его
+        # (Бабура над Малой кольцевой, 41.26922, 69.26110).
+        groups = build_roads.cluster_junctions(self.overpass_over_street(True))
+        self.assertEqual(sorted(len(g) for g in groups), [3, 3])
+
+    def test_bridge_end_still_joins_the_junction_on_the_ground(self):
+        # Торец моста (ноги и на мосту, и на земле) — на уровне земли.
+        arms = self.overpass_over_street(False)
+        groups = build_roads.cluster_junctions(arms)
+        self.assertEqual([len(g) for g in groups], [6])
+
     def median_locked_by_a_u_turn(self, apart):
         """Две ленты проспекта (оси в apart м) от перекрёстка с улицей до
         разворота в 50 м западнее: разделительная между ними заперта."""

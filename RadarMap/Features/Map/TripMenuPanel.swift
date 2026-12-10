@@ -13,6 +13,7 @@
 //
 
 import SwiftUI
+import UIKit
 
 struct TripMenuPanel: View {
     let tiles: [TripMenuSlots.Tile]
@@ -23,6 +24,9 @@ struct TripMenuPanel: View {
 
     /// Открыт короткий выбор «Поделиться»: прибытием или «Еду домой».
     @State private var shareChoice: (arrivalEnabled: Bool, sharing: Bool, watching: Bool)?
+    /// «Я пассажир» на ходу взведён — ждёт второго касания (PassengerTap).
+    @State private var passengerArmedAt: Date?
+    @State private var disarmTask: Task<Void, Never>?
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous)
@@ -41,7 +45,9 @@ struct TripMenuPanel: View {
         // Сплошная, как все панели над живой картой: стекло пересчитывало бы
         // размытие каждый кадр.
         .mapSurface(shape)
-        .mapPopoverCard(activity: ActivityKey(tiles: tiles.count, choosing: shareChoice != nil), onClose: onClose)
+        .mapPopoverCard(activity: ActivityKey(tiles: tiles.count, choosing: shareChoice != nil,
+                                              armed: passengerArmedAt != nil), onClose: onClose)
+        .onDisappear { disarmTask?.cancel() }
         // Предел снаружи подложки: панель облегает строки и стоит низом над
         // нижними панелями (рамка внутри растягивала подложку до предела).
         .frame(maxHeight: maxHeight, alignment: .bottom)
@@ -62,6 +68,7 @@ struct TripMenuPanel: View {
     private struct ActivityKey: Equatable {
         let tiles: Int
         let choosing: Bool
+        let armed: Bool
     }
 
     /// Строки на экране: строки меню или короткий выбор «Поделиться» —
@@ -76,9 +83,10 @@ struct TripMenuPanel: View {
     }
 
     private func row(_ tile: TripMenuSlots.Tile) -> some View {
-        let title = Self.title(tile.action)
-        let note = tile.note.map(Self.noteText)
-        return Button { pick(tile.action) } label: {
+        let armed = tile.action == .passenger && passengerArmedAt != nil
+        let title = armed ? Text("Точно? Нажмите ещё раз") : Self.title(tile.action)
+        let note = armed ? Text("Оповещения выключатся, поездка не сохранится") : tile.note.map(Self.noteText)
+        return Button { pick(tile) } label: {
             VStack(alignment: .leading, spacing: 0) {
                 title
                     .font(.dense(15, .semibold))
@@ -101,7 +109,26 @@ struct TripMenuPanel: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func pick(_ action: TripMenuSlots.Action) {
+    private func pick(_ tile: TripMenuSlots.Tile) {
+        let action = tile.action
+        if action == .passenger {
+            switch PassengerTap.decide(twoStep: tile.twoStep, armedAt: passengerArmedAt, now: Date()) {
+            case .arm:
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                withMotion(Motion.quick) { passengerArmedAt = Date() }
+                disarmTask?.cancel()
+                disarmTask = Task {
+                    await Task.pause(seconds: AppConfig.passengerConfirmSeconds)
+                    guard !Task.isCancelled else { return }
+                    withMotion(Motion.quick) { passengerArmedAt = nil }
+                }
+            case .confirm:
+                disarmTask?.cancel()
+                passengerArmedAt = nil
+                onPick(.passenger)
+            }
+            return
+        }
         switch action {
         case .shareChoice(let arrivalEnabled, let sharing, let watching):
             withMotion(Motion.standard) { shareChoice = (arrivalEnabled, sharing, watching) }

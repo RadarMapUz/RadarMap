@@ -6,8 +6,9 @@
 //
 //  В покое (док на экране) — только то, чего на экране нет: Слои, Мои места,
 //  Добавить камеру, «Начать поездку» (если её нет ни в доке, ни в подсказке
-//  «Похоже, вы едете») и Настройки. В поездке — По пути, Поделиться
-//  прибытием, Весь маршрут, Звук и сигнал, Настройки и Я пассажир (стоя).
+//  «Похоже, вы едете»), Звук и сигнал и Настройки. В поездке — По пути,
+//  Поделиться прибытием, Весь маршрут, Звук и сигнал, Настройки (стоя) и
+//  Я пассажир (на ходу — двумя касаниями).
 //  Строка не меняет смысл по ситуации: неприменимое скрывается, а не
 //  бледнеет и не подменяется другим пунктом.
 //
@@ -18,7 +19,7 @@ import Foundation
 
 nonisolated enum TripMenuSlots {
 
-    /// Место строки — по порядку на экране сверху вниз; оно же её id.
+    /// Место строки — её id (порядок на экране задают наборы ниже).
     enum Slot: Int, CaseIterable, Sendable {
         case layers, along, share, overview, sound, settings, passenger
         case myPlaces, addCamera, startTrip
@@ -64,6 +65,8 @@ nonisolated enum TripMenuSlots {
         let enabled: Bool
         /// Подпись под строкой — только если она меняет решение.
         var note: Note? = nil
+        /// Двумя касаниями, как «Стоп»: первое спрашивает (PassengerTap).
+        var twoStep = false
         var id: Slot { slot }
     }
 
@@ -151,6 +154,8 @@ nonisolated enum TripMenuSlots {
             tiles.append(Tile(slot: .startTrip, action: .startTrip, enabled: true,
                               note: dock.tripStartsItself ? .startsItself : nil))
         }
+        // Вне поездки тумблеры звука иначе только через Настройки.
+        tiles.append(Tile(slot: .sound, action: .soundToggles, enabled: true))
         tiles.append(Tile(slot: .settings, action: .settings, enabled: true))
         return tiles
     }
@@ -164,15 +169,16 @@ nonisolated enum TripMenuSlots {
         tiles.append(Tile(slot: .myPlaces, action: .myPlaces, enabled: true, note: .places))
         tiles.append(Tile(slot: .addCamera, action: .addCamera, enabled: true))
         if s.canStartTrip, !s.hasRoute { tiles.append(Tile(slot: .startTrip, action: .startTrip, enabled: true)) }
+        tiles.append(Tile(slot: .sound, action: .soundToggles, enabled: true))
         tiles.append(Tile(slot: .settings, action: .settings, enabled: true))
         return tiles
     }
 
     /// Поездка (4.4): По пути, Поделиться прибытием, Весь маршрут, Звук и
-    /// сигнал, Настройки, Я пассажир — последние две только стоя. «Я пассажир»
-    /// глушит оповещения и обрывает запись одним касанием: на ходу промах
-    /// мимо «Звук и сигнал» стоил бы молчания у камер, поэтому строка —
-    /// последней и только стоя (пассажир понимает это на посадке).
+    /// сигнал, Настройки (стоя), Я пассажир — всегда последней. Это
+    /// единственный вход для пассажира в едущей машине, но он глушит
+    /// оповещения и обрывает запись: на ходу — двумя касаниями, как «Стоп»
+    /// (PassengerTap), чтобы промах мимо «Звук и сигнал» не стоил молчания у камер.
     private static func tripTiles(_ s: Situation) -> [Tile] {
         var tiles: [Tile] = []
         // Без маршрута «По пути» и «Весь маршрут» не значат ничего:
@@ -181,10 +187,9 @@ nonisolated enum TripMenuSlots {
         if let share = shareTile(s) { tiles.append(share) }
         if s.hasRoute { tiles.append(Tile(slot: .overview, action: .routeOverview, enabled: true)) }
         tiles.append(Tile(slot: .sound, action: .soundToggles, enabled: true))
-        if s.parked {
-            tiles.append(Tile(slot: .settings, action: .settings, enabled: true))
-            tiles.append(Tile(slot: .passenger, action: .passenger, enabled: true, note: .notSaved))
-        }
+        if s.parked { tiles.append(Tile(slot: .settings, action: .settings, enabled: true)) }
+        tiles.append(Tile(slot: .passenger, action: .passenger, enabled: true, note: .notSaved,
+                          twoStep: !s.parked))
         return tiles
     }
 
@@ -204,5 +209,23 @@ nonisolated enum TripMenuSlots {
         }
         // Без маршрута прибытием делиться нечем (дубль 8) — строки нет.
         return family.map { Tile(slot: .share, action: $0, enabled: true) }
+    }
+}
+
+/// «Я пассажир» на ходу — двумя касаниями, как «Стоп»: первое касание
+/// спрашивает «Точно? Оповещения выключатся, поездка не сохранится», второе в
+/// течение `window` — выполняет. Опоздал — снова вопрос. Стоя — сразу.
+/// Чистая логика — TripMenuSlotsTests.
+nonisolated enum PassengerTap: Equatable, Sendable {
+    /// Спросить подтверждение.
+    case arm
+    /// Выполнить (markPassenger).
+    case confirm
+
+    static func decide(twoStep: Bool, armedAt: Date?, now: Date,
+                       window: TimeInterval = AppConfig.passengerConfirmSeconds) -> PassengerTap {
+        guard twoStep else { return .confirm }
+        if let armedAt, now >= armedAt, now.timeIntervalSince(armedAt) <= window { return .confirm }
+        return .arm
     }
 }

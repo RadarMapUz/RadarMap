@@ -20,11 +20,11 @@ final class TripMenuSlotsTests: XCTestCase {
     /// старт с подписью, Настройки — и ничего из дока, поиска или карты.
     func testIdleShowsOnlyWhatIsNotOnScreen() {
         let tiles = Slots.tiles(.init(dock: .init(tripStartsItself: true), canStartTrip: true))
-        XCTAssertEqual(tiles.map(\.action), [.layers, .myPlaces, .addCamera, .startTrip, .settings])
+        XCTAssertEqual(tiles.map(\.action), [.layers, .myPlaces, .addCamera, .startTrip, .soundToggles, .settings])
         XCTAssertEqual(tiles.first { $0.action == .myPlaces }?.note, .places)
         XCTAssertEqual(tiles.first { $0.action == .startTrip }?.note, .startsItself)
         XCTAssertTrue(tiles.allSatisfy(\.enabled), "в покое бледных строк нет")
-        for gone: Slots.Action in [.shareArrival, .alongRoute, .routeOverview, .soundToggles, .passenger] {
+        for gone: Slots.Action in [.shareArrival, .alongRoute, .routeOverview, .passenger] {
             XCTAssertFalse(tiles.contains { $0.action == gone }, "\(gone) — уже на экране или без смысла в покое")
         }
     }
@@ -46,7 +46,7 @@ final class TripMenuSlotsTests: XCTestCase {
     /// если флаг пришёл.
     func testIdleHasNoGoingHome() {
         let tiles = Slots.tiles(.init(dock: .init(startButton: true), offersGoingHome: true))
-        XCTAssertEqual(tiles.map(\.action), [.layers, .myPlaces, .addCamera, .settings])
+        XCTAssertEqual(tiles.map(\.action), [.layers, .myPlaces, .addCamera, .soundToggles, .settings])
     }
 
     /// Подсказка «Похоже, вы едете» с кнопкой старта на экране — строки
@@ -67,11 +67,12 @@ final class TripMenuSlotsTests: XCTestCase {
 
     // MARK: - Поездка
 
-    /// Поездка без маршрута — звук; без «По пути», «Весь маршрут» и мёртвого
-    /// «Поделиться» (дубли 5, 7, 8). Ни поиска, ни мест, ни слоёв.
+    /// Поездка без маршрута — звук и «Я пассажир»; без «По пути», «Весь
+    /// маршрут» и мёртвого «Поделиться» (дубли 5, 7, 8). Ни поиска, ни мест.
     func testTripWithoutRouteHidesRouteRows() {
-        XCTAssertEqual(Slots.tiles(.init()).map(\.action), [.soundToggles])
-        XCTAssertEqual(Slots.tiles(.init(offersGoingHome: true)).map(\.action), [.goingHome, .soundToggles])
+        XCTAssertEqual(Slots.tiles(.init()).map(\.action), [.soundToggles, .passenger])
+        XCTAssertEqual(Slots.tiles(.init(offersGoingHome: true)).map(\.action),
+                       [.goingHome, .soundToggles, .passenger])
         let parked = Slots.tiles(.init(parked: true))
         XCTAssertEqual(parked.map(\.action), [.soundToggles, .settings, .passenger])
         XCTAssertEqual(parked.last?.note, .notSaved)
@@ -81,18 +82,35 @@ final class TripMenuSlotsTests: XCTestCase {
     /// сигнал, Я пассажир (4.4).
     func testTripWithRouteRows() {
         let tiles = Slots.tiles(.init(hasRoute: true, canShareArrival: true))
-        XCTAssertEqual(tiles.map(\.action), [.alongRoute, .shareArrival, .routeOverview, .soundToggles])
+        XCTAssertEqual(tiles.map(\.action), [.alongRoute, .shareArrival, .routeOverview, .soundToggles, .passenger])
     }
 
-    /// «Настройки» и «Я пассажир» в поездке — только стоя и снизу: верхние
-    /// не сдвигаются, а разрушающий «Я пассажир» на ходу не стоит рядом со
-    /// звуком.
-    func testParkedAddsSettingsAndPassengerBelow() {
+    /// «Я пассажир» — всегда последней строкой: единственный вход пассажира в
+    /// едущей машине. На ходу — двумя касаниями, стоя — одним; «Настройки» —
+    /// только стоя, над ним.
+    func testPassengerIsLastAndTwoStepOnTheMove() {
         let moving = Slots.tiles(.init(hasRoute: true))
         let parked = Slots.tiles(.init(hasRoute: true, parked: true))
-        XCTAssertEqual(Array(parked.prefix(moving.count)), moving)
+        XCTAssertEqual(moving.last?.action, .passenger)
+        XCTAssertEqual(moving.last?.twoStep, true)
+        XCTAssertFalse(moving.contains { $0.action == .settings })
         XCTAssertEqual(parked.suffix(2).map(\.action), [.settings, .passenger])
-        XCTAssertFalse(moving.contains { $0.action == .settings || $0.action == .passenger })
+        XCTAssertEqual(parked.last?.twoStep, false)
+        XCTAssertEqual(Array(parked.prefix(moving.count - 1)), Array(moving.dropLast()), "верхние строки на местах")
+    }
+
+    /// Двухшаговое «Я пассажир»: первое касание спрашивает, второе в течение
+    /// 3 с выполняет, опоздавшее — снова спрашивает; стоя — сразу.
+    func testPassengerTapNeedsASecondTouchWithinTheWindow() {
+        let t0 = Date(timeIntervalSince1970: 1_000_000)
+        XCTAssertEqual(PassengerTap.decide(twoStep: false, armedAt: nil, now: t0, window: 3), .confirm)
+        XCTAssertEqual(PassengerTap.decide(twoStep: true, armedAt: nil, now: t0, window: 3), .arm)
+        XCTAssertEqual(PassengerTap.decide(twoStep: true, armedAt: t0, now: t0.addingTimeInterval(2.9), window: 3),
+                       .confirm)
+        XCTAssertEqual(PassengerTap.decide(twoStep: true, armedAt: t0, now: t0.addingTimeInterval(3.5), window: 3),
+                       .arm, "опоздал — снова вопрос")
+        XCTAssertEqual(PassengerTap.decide(twoStep: true, armedAt: t0, now: t0.addingTimeInterval(-1), window: 3),
+                       .arm, "часы назад — не подтверждение")
     }
 
     /// Строки не меняют смысл по ситуации: у каждого места одно действие
@@ -190,7 +208,8 @@ final class TripMenuSlotsTests: XCTestCase {
     func testChoosingAndStartTrip() {
         let choosing = Slots.tiles(.init(isTripActive: false, hasRoute: true, canShareArrival: true,
                                          canStartTrip: true))
-        XCTAssertEqual(choosing.map(\.action), [.layers, .alongRoute, .shareArrival, .myPlaces, .addCamera, .settings])
+        XCTAssertEqual(choosing.map(\.action),
+                       [.layers, .alongRoute, .shareArrival, .myPlaces, .addCamera, .soundToggles, .settings])
         let point = Slots.tiles(.init(isTripActive: false, canStartTrip: true))
         XCTAssertEqual(point.filter { $0.action == .startTrip }.count, 1)
         XCTAssertFalse(Slots.tiles(.init(parked: true)).contains { $0.action == .startTrip })

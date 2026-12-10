@@ -36,7 +36,7 @@ extension MapScreen {
     /// Листы открываются кнопками, которые меню и так закрывает ловушкой;
     /// остаются диплинки (виджет, уведомление) и ключи запуска.
     var isSheetShown: Bool {
-        map.selectedCamera != nil || map.showNearbySheet || map.showSearch || map.showSettings || showLayers
+        map.selectedCamera != nil || map.showSearch || map.showSettings || showLayers
             || map.showStats || showRouteCameras || showAlongRoute || showLongTrip || showMyPlaces || showsWhatsNew
             || showFines || tripEndDetail != nil || etaSharePayload != nil || lateSharePayload != nil
             || map.showCameraNews
@@ -111,7 +111,7 @@ extension MapScreen {
             // Не выше зазора до верхней стопки: девять строк на SE над
             // панелью маршрута уходили под статус-бар — дальше прокрутка.
             let tripRow = tripDestinationsOnScreen
-            TripMenuHost(dockSearchOnScreen: mode.showsActionBar && !map.corridorCardShown && !env.route.isActive,
+            TripMenuHost(dock: menuDock,
                          rowOnScreen: tripRow,
                          parked: map.tripParked,
                          maxHeight: max(Theme.controlSize * 3, rect.minY - gap - (topEdge + gap)),
@@ -152,11 +152,7 @@ extension MapScreen {
         case .search:        map.showSearch = true
         case .myPlaces:      showMyPlaces = true
         case .alongRoute:    showAlongRoute = true
-        case .nearbyStops:
-            searchCategory = env.settings.vehicleEnergy.stops.first ?? .fuel
-            map.showSearch = true
         case .routeCameras:  showRouteCameras = true
-        case .nearbyCameras: map.showNearbySheet = true
         case .shareArrival:  shareArrival()
         case .stopSharing:   env.etaShare.stop()
         case .goingHome:     env.family.goingHome()

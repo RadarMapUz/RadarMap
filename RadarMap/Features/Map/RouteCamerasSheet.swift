@@ -15,9 +15,6 @@ struct RouteCamerasSheet: View {
     @Environment(AppEnvironment.self) private var env
     @Environment(\.dismiss) private var dismiss
     let onSelect: (Camera) -> Void
-    /// «Все камеры рядом» — ближайшие камеры вокруг. С маршрутом плитка меню ведёт
-    /// сюда, и без этой строки камер вокруг было не увидеть (аудит 07.12).
-    var onNearby: (() -> Void)? = nil
 
     /// Где мы на маршруте. Обновляется раз в `corridorListRefreshSeconds`:
     /// на каждом фиксе перерисовывать сотню строк незачем.
@@ -46,7 +43,6 @@ struct RouteCamerasSheet: View {
                             Formatting.distance(max(0, progress - item.distanceAlong))), true)
                 }
             }
-            if let onNearby { nearbyRow(onNearby) }
         }
         .task {
             progress = env.route.progressAlong
@@ -104,18 +100,4 @@ struct RouteCamerasSheet: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func nearbyRow(_ action: @escaping () -> Void) -> some View {
-        Button {
-            dismiss()
-            action()
-        } label: {
-            RowContent(title: String(localized: "Все камеры рядом"), chevron: true)
-                .padding(.horizontal, RowMetrics.horizontal)
-                .padding(.vertical, RowMetrics.vertical)
-                .frame(minHeight: Theme.controlSize)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(PressableStyle(.row))
-        .statCard(padding: 0)
-    }
 }

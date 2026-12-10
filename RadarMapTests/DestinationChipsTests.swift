@@ -2,9 +2,9 @@
 //  DestinationChipsTests.swift
 //  RadarMapTests
 //
-//  Чипы «Домой» / «На работу» главного экрана (этап 45): оба на своих
-//  местах всегда, синим — только уверенная догадка, ручной адрес старше
-//  выученного.
+//  Чипы «Домой» / «Работа» главного экрана (docs/design_language.md, 4.1):
+//  порядок постоянный, места, у которого стоим, нет, минуты — только у
+//  догадки, ручной адрес старше выученного.
 //
 
 import XCTest
@@ -22,7 +22,7 @@ final class DestinationChipsTests: XCTestCase {
         XCTAssertTrue(empty.allSatisfy { $0.place == nil && !$0.guessed && $0.minutes == nil })
     }
 
-    /// Синим и с минутами — только догадка; соседний чип — простой.
+    /// Минуты — только у догадки; соседний чип — простой.
     func testGuessHighlightsOneChipWithMinutes() {
         let chips = DestinationChips.make(manual: [:], learned: [learnedHome, learnedWork],
                                           guess: (.work, 25 * 60 + 20))
@@ -32,24 +32,28 @@ final class DestinationChipsTests: XCTestCase {
         XCTAssertEqual(chips[1].minutes, 25)
     }
 
-    /// Догадка без времени — синим, но без «· N мин».
+    /// Догадка без времени — без «· N мин».
     func testGuessWithoutTime() {
         let chips = DestinationChips.make(manual: [:], learned: [learnedHome], guess: (.home, nil))
         XCTAssertTrue(chips[0].guessed)
         XCTAssertNil(chips[0].minutes)
     }
 
-    /// Стоим у дома — чип «Домой» бледный, без догадки и минут: маршрут из
-    /// дома в дом не предлагаем.
-    func testChipAtThePlaceIsNotOffered() {
+    /// Стоим у дома — чипа «Домой» нет вовсе (дубль 15): ни «✓ Вы дома», ни
+    /// маршрута из дома в дом. Работа остаётся на своём месте.
+    func testChipAtThePlaceIsNotShown() {
         let chips = DestinationChips.make(manual: [:], learned: [learnedHome, learnedWork],
                                           guess: (.home, 600), here: (41.3001, 69.2001), atRadius: 150)
-        XCTAssertTrue(chips[0].isHere)
+        XCTAssertEqual(chips.map(\.kind), [.work])
         XCTAssertFalse(chips[0].guessed)
-        XCTAssertNil(chips[0].minutes)
-        XCTAssertFalse(chips[1].isHere)
-        XCTAssertFalse(DestinationChips.make(manual: [:], learned: [learnedHome], guess: nil)[0].isHere,
-                       "без своей точки «у места» не бывает")
+        let atWork = DestinationChips.make(manual: [:], learned: [learnedHome, learnedWork],
+                                           guess: (.home, 600), here: (41.3501, 69.3001), atRadius: 150)
+        XCTAssertEqual(atWork.map(\.kind), [.home], "у работы — только «Домой»")
+        XCTAssertEqual(atWork[0].minutes, 10)
+        XCTAssertEqual(DestinationChips.make(manual: [:], learned: [learnedHome], guess: nil).map(\.kind),
+                       [.home, .work], "без своей точки «у места» не бывает")
+        XCTAssertEqual(DestinationChips.make(manual: [:], learned: [], guess: nil, here: (41.3, 69.2)).count, 2,
+                       "места нет — нечему быть «здесь»")
     }
 
     /// Адрес, заданный рукой, старше выученного.

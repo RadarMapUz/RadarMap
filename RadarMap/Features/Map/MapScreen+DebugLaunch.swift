@@ -117,7 +117,7 @@ extension MapScreen {
             }
         }
         // Снимки экранов для обзора вёрстки: -openScreen settings|search|
-        // places|nearby|stats|camera|fines|commute — открыть экран сразу после
+        // places|stats|camera|fines|commute — открыть экран сразу после
         // запуска. commute — лист дороги (с -demoCommutes; -commuteToWork —
         // на работу, иначе домой).
         if let index = args.firstIndex(of: "-openScreen"), index + 1 < args.count {
@@ -128,7 +128,6 @@ extension MapScreen {
                 case "settings": map.showSettings = true
                 case "search": map.showSearch = true
                 case "places": showMyPlaces = true
-                case "nearby": map.showNearbySheet = true
                 case "stats": map.showStats = true
                 case "fines": showFines = true
                 case "commute":

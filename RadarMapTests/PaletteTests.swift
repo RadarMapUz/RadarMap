@@ -1120,19 +1120,6 @@ extension PaletteTests {
         XCTAssertEqual(used, Set(IconTone.allCases), "цвет без группы — украшение")
     }
 
-    /// Плитки «Ещё»: цветные только камеры, «Добавить камеру» и топливо/места
-    /// по виду; остальное нейтрально.
-    func testMenuTilesAreNeutralOutsideMeaningGroups() {
-        let neutral: [TripMenuSlots.Action] = [.layers, .startTrip, .stats, .search, .shareArrival, .myPlaces,
-                                               .settings]
-        for action in neutral {
-            XCTAssertEqual(TripMenuPanel.tone(action, stopKind: .fuel), .neutral, "\(action)")
-        }
-        for action in [TripMenuSlots.Action.routeCameras, .nearbyCameras, .addCamera] {
-            XCTAssertEqual(TripMenuPanel.tone(action, stopKind: .fuel), .red, "\(action)")
-        }
-    }
-
     /// Прежний облик вопроса на карте: глиф типа камеры — нашим рисунком
     /// («Новые камеры на ваших дорогах»), прочее — SF Symbol.
     func testGlyphStyleKeepsTheCameraArt() {
@@ -1142,12 +1129,11 @@ extension PaletteTests {
     }
 
     /// Один вид — один тон везде: чип «Рядом» и строка списка (`Venue.Kind.tone`),
-    /// плитка меню «… рядом», карточка машины (`VehicleEnergy.tone`).
+    /// карточка машины (`VehicleEnergy.tone`). В «Ещё» плиток нет вовсе (4.4).
     func testOneKindOneToneEverywhere() {
         let pairs: [(VehicleEnergy, Venue.Kind)] = [(.fuel, .fuel), (.cng, .cng), (.lpg, .lpg), (.electric, .charging)]
         for (energy, kind) in pairs {
             XCTAssertEqual(energy.tone, kind.tone, "машина \(energy) ≠ вид \(kind)")
-            XCTAssertEqual(TripMenuPanel.tone(.nearbyStops, stopKind: kind), kind.tone, "меню \(kind)")
         }
         XCTAssertEqual(AlongRouteText.tone(.electric), Venue.Kind.charging.tone)
         XCTAssertEqual(AlongRouteText.tone(.cng), Venue.Kind.fuel.tone, "«По пути» с колонкой — тон бензина")

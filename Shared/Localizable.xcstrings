@@ -52844,6 +52844,38 @@
           }
         }
       }
+    },
+    "Обычно начинается сама": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обычно начинается сама"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Odatda oʻzi boshlanadi"
+          }
+        }
+      }
+    },
+    "Дом, работа, избранное": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Дом, работа, избранное"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uy, ish, sevimlilar"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

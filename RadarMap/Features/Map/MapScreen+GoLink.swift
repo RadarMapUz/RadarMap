@@ -37,7 +37,6 @@ extension MapScreen {
     /// Те же листы закрывает камера на подходе в поездке.
     func closeSheetsForLink() {
         map.selectedCamera = nil
-        map.showNearbySheet = false
         map.showSearch = false
         map.showSettings = false
         showRouteCameras = false

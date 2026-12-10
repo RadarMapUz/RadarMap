@@ -2,22 +2,15 @@
 //  IdleDock.swift
 //  RadarMap
 //
-//  Низ главного экрана без поездки (этап 45, вариант A дизайнера, выбор
-//  владельца 05.11): поле «Куда едем?» 56 pt и квадрат «Итоги», под ними
-//  чипы «Домой · 25 мин», «На работу» и звезда «Мои места».
-//
-//  До 45 «куда» была одной из пяти равных кнопок дока, а строка «Домой»
-//  появлялась над ними только при уверенной догадке — главного на экране не
-//  было. У Яндекс Навигатора и Apple Maps главное одно: поле поиска внизу и
-//  Дом/Работа строкой с временем. «Итоги» — квадратом рядом: это экран-
-//  награда, прятать его в «…» нельзя. Остальное (Рядом, Добавить камеру,
-//  Настройки, слои карты) — плитки круга «…» в колонке справа, те же, что в
-//  поездке.
+//  Низ главного экрана без поездки (docs/design_language.md, 4.1): поле
+//  «Куда едем?» и плитка «Итоги» с подписью, под ними чипы мест «Домой ·
+//  54 мин» / «Работа». «Итоги» открывают каждый день — им место в доке;
+//  «Мои места» правят раз в месяц — они в «…». Место, у которого стоим,
+//  чипом не показывается. При ручном старте ниже — «Начать поездку».
 //
 //  Маршрута на догадку здесь нет: время по дорогам требует сходить в сеть за
-//  маршрутом, которого человек не просил. «Сейчас ~44 мин» — из своей истории
-//  этим путём в этот час и пробок now.json, скачанного целиком (DestinationGuess):
-//  дом и работа на сервер не уходят.
+//  маршрутом, которого человек не просил. Минуты — медиана своих поездок
+//  (Commute), без своей истории — по водителям; дом и работа на сервер не уходят.
 //
 
 import CoreLocation
@@ -29,9 +22,10 @@ struct IdleDock: View {
     let onStats: () -> Void
     /// Маршрут к месту — тот же путь, что у поиска.
     let onRoute: (CLLocationCoordinate2D, String) -> Void
+    /// Места нет ни заданного, ни выученного — чип ведёт его задать.
     let onMyPlaces: () -> Void
-    /// Запасной старт, когда поездка начинается сама (автостарт, «умный»);
-    /// nil — ручной старт: тогда над доком жёлтая «Начать поездку».
+    /// Ручной старт: без нажатия поездки не будет — кнопка в доке; nil —
+    /// поездка начнётся сама, запасной старт в «…».
     var onStartTrip: (() -> Void)? = nil
 
     var body: some View {
@@ -39,7 +33,7 @@ struct IdleDock: View {
         let guess = Self.guess(env)
         IdleDockContent(chips: chips(guess),
                         guessSpoken: guess.map { guess in
-                            [guess.kind.suggestionTitle, guess.spokenUsualText, guess.placeTitle]
+                            [guess.kind.suggestionTitle, guess.spokenCommuteText, guess.placeTitle]
                                 .compactMap { $0 }.joined(separator: ", ")
                         },
                         onSearch: onSearch, onStats: onStats,
@@ -48,29 +42,11 @@ struct IdleDock: View {
                                 onRoute(CLLocationCoordinate2D(latitude: place.lat, longitude: place.lon),
                                         place.title ?? chip.kind.title)
                             } else {
-                                // Места нет ни заданного, ни выученного — задать его, а не пустота.
                                 onMyPlaces()
                             }
                         },
-                        onMyPlaces: onMyPlaces, onStartTrip: onStartTrip,
+                        onStartTrip: onStartTrip,
                         onStopSuggesting: { env.settings.destinationSuggestions = false })
-            // «Сейчас ~44 мин»: при появлении догадки, на новых пробках и
-            // профиле и раз в 2 мин, пока она на экране. Пересчёт — только
-            // если ключ сменился (AppEnvironment.refreshDepartureEstimates).
-            .task(id: EstimateTrigger(traffic: env.traffic.revision, book: env.commuteProfiles.revision,
-                                      guessed: guess != nil)) {
-                guard guess != nil else { return }
-                while !Task.isCancelled {
-                    env.refreshDepartureEstimates()
-                    await Task.pause(seconds: AppConfig.commuteEstimateTickSeconds)
-                }
-            }
-    }
-
-    private struct EstimateTrigger: Equatable {
-        let traffic: Int
-        let book: Int
-        let guessed: Bool
     }
 
     private func chips(_ guess: DestinationGuess?) -> [DestinationChips.Chip] {
@@ -84,7 +60,7 @@ struct IdleDock: View {
         return DestinationChips.make(
             manual: manual,
             learned: settings.destinationSuggestions ? env.learnedPlaces : [],
-            guess: guess.map { ($0.kind, $0.estimate?.seconds ?? $0.usual ?? $0.crowdUsual) },
+            guess: guess.map { ($0.kind, $0.commuteSeconds) },
             here: env.location.coarseCoordinate.map { ($0.latitude, $0.longitude) })
     }
 
@@ -106,56 +82,61 @@ struct IdleDockContent: View {
     let onSearch: () -> Void
     let onStats: () -> Void
     let onChip: (DestinationChips.Chip) -> Void
-    let onMyPlaces: () -> Void
     var onStartTrip: (() -> Void)? = nil
     let onStopSuggesting: () -> Void
 
-    /// Высота поля и квадрата: главное действие экрана, по нему бьют не глядя.
+    /// Высота поля и плитки: по ним бьют не глядя.
     static let fieldHeight: CGFloat = 56
+    /// Ширина плитки «Итоги» (4.1); длинная подпись её раздвигает.
+    static let statsWidth: CGFloat = 64
+    /// Мини-плитка тона места в чипе.
+    static let chipTile: CGFloat = 22
 
     var body: some View {
-        VStack(spacing: 8) {
-            searchField
-            // Догадки — серыми чипами (это догадка, а не выбор), «Мои места»
-            // и «Итоги» — кругами 44 (каркас 1).
-            HStack(spacing: 8) {
-                ForEach(chips) { chip in chipButton(chip) }
-                Spacer(minLength: 0)
-                circleButton(Icon.myPlaces, tint: IconTone.neutral.ink, label: "Мои места", action: onMyPlaces)
-                circleButton("chart.bar.fill", tint: IconTone.neutral.ink, label: "Итоги", action: onStats)
+        VStack(spacing: Theme.Space.gap) {
+            HStack(spacing: Theme.Space.gap) {
+                searchField
+                statsTile
             }
-            // Ручной старт: без нажатия поездки не будет — второй кнопкой
-            // дока, не жёлтой (1в); где поездка начнётся сама, кнопки нет.
+            if !chips.isEmpty {
+                // Не влезли в строку (SE, крупный шрифт) — столбиком, без обрезки.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: Theme.Space.gap) {
+                        chipRow
+                        Spacer(minLength: 0)
+                    }
+                    VStack(alignment: .leading, spacing: Theme.Space.gap) { chipRow }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
             if let onStartTrip {
                 SecondaryButton(title: "Начать поездку", systemImage: "play.fill",
                                 touch: .primary, action: onStartTrip)
                     .typeDensity(.dense)
             }
         }
-        .padding(8)
+        .padding(Theme.Space.gap)
         // Сплошная панель, а не стекло (решение 13.10): карта под доком в
         // покое всё равно живёт, и стекло пересчитывало бы размытие на
-        // каждом её кадре; к тому же сквозь него просвечивали подписи улиц.
+        // каждом её кадре.
         .mapSurface(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
     }
 
-    // MARK: - Поле
+    // MARK: - Поле и «Итоги»
 
     private var searchField: some View {
         let shape = RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous)
         return Button(action: onSearch) {
-            HStack(spacing: 10) {
+            HStack(spacing: Theme.Space.gap) {
                 Image(systemName: "magnifyingglass")
                     .font(.dense(19, .semibold))
                     .foregroundStyle(Theme.accent)
                 Text("Куда едем?")
                     .font(.dense(19, .semibold))
                     .foregroundStyle(Theme.textSecondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 14)
+            .padding(.horizontal, Theme.Space.inset)
             .frame(maxWidth: .infinity, minHeight: Self.fieldHeight)
             .background(Theme.quietFill, in: shape)
             .contentShape(shape)
@@ -164,71 +145,67 @@ struct IdleDockContent: View {
         .accessibilityHint(Text("Поиск адреса и мест"))
     }
 
-    // MARK: - Чипы «Домой» / «На работу»
-
-    @ViewBuilder
-    private func chipButton(_ chip: DestinationChips.Chip) -> some View {
-        if chip.isHere {
-            // Уже здесь — словами и в полную яркость, без касания: бледный
-            // «Домой» читался как «не работает» (снимок 08.12).
-            chipFace(symbol: "checkmark", tone: chip.kind.tone, title: Self.hereTitle(chip.kind))
-                .accessibilityElement(children: .combine)
-        } else {
-            let title = [chip.kind.suggestionTitle,
-                         chip.minutes.map { Formatting.unbreakable(Formatting.duration(Double($0) * 60)) }]
-                .compactMap { $0 }.joined(separator: " · ")
-            Button { onChip(chip) } label: {
-                chipFace(symbol: chip.kind.symbol, tone: chip.kind.tone, title: title)
-                    .contentShape(Capsule())  // lint:allow чип выбора
+    /// «Итоги» — нейтральная плитка с подписью: столбики без слова угадать нельзя.
+    private var statsTile: some View {
+        let shape = RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous)
+        return Button(action: onStats) {
+            VStack(spacing: Theme.Space.tight) {
+                Image(systemName: "chart.bar.fill")
+                    .font(.dense(19, .semibold))
+                    .foregroundStyle(IconTone.neutral.ink)
+                    .accessibilityHidden(true)
+                Text("Итоги")
+                    .font(.dense(15, .semibold))
+                    .foregroundStyle(Theme.textPrimary)
+                    .fixedSize()
             }
-            .buttonStyle(PressableStyle())
-            .layoutPriority(chip.guessed ? 1 : 0)
-            // Голосом — словами: «Домой, сейчас около 44 минут», а не «тильда 44 мин».
-            .accessibilityLabel(Text(verbatim: chip.guessed ? (guessSpoken ?? title) : title))
-            .accessibilityHint(chip.place == nil ? Text("Задать место") : Text("Маршрут сюда"))
-            .modifier(GuessMenu(isGuess: chip.guessed, onStopSuggesting: onStopSuggesting))
+            .padding(.horizontal, Theme.Space.gap)
+            .frame(minWidth: Self.statsWidth, minHeight: Self.fieldHeight)
+            .background(Theme.quietFill, in: shape)
+            .contentShape(shape)
         }
+        .buttonStyle(PressableStyle())
     }
 
-    static func hereTitle(_ kind: FrequentPlaces.Kind) -> String {
-        kind == .home ? String(localized: "Вы дома") : String(localized: "Вы на работе")
+    // MARK: - Чипы «Домой» / «Работа»
+
+    private var chipRow: some View {
+        ForEach(chips) { chip in chipButton(chip) }
     }
 
-    private func chipFace(symbol: String, tone: IconTone, title: String) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: symbol)
-                .font(.dense(12, .bold))
-                .foregroundStyle(tone.ink)
-                .accessibilityHidden(true)
-            Text(verbatim: title)
-                .font(.dense(15, .semibold))
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-        }
-        .foregroundStyle(Theme.textPrimary)
-        .padding(.horizontal, 14)
-        .frame(minHeight: Theme.controlSize)
-        .background(Theme.quietFill, in: Capsule())  // lint:allow чип выбора
+    static func chipTitle(_ chip: DestinationChips.Chip) -> String {
+        let name = chip.kind == .home ? String(localized: "Домой") : String(localized: "Работа")
+        return [name, chip.minutes.map { Formatting.unbreakable(Formatting.duration(Double($0) * 60)) }]
+            .compactMap { $0 }.joined(separator: " · ")
     }
 
-    private func circleButton(_ symbol: String, tint: Color, label: LocalizedStringKey,
-                              touch: TouchRole = .regular, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.dense(19, .bold))
-                .foregroundStyle(tint)
-                .frame(width: Theme.controlSize, height: Theme.controlSize)
-                .background(Theme.quietFill, in: Circle())
-                .contentShape(Circle())
+    private func chipButton(_ chip: DestinationChips.Chip) -> some View {
+        let title = Self.chipTitle(chip)
+        return Button { onChip(chip) } label: {
+            HStack(spacing: Theme.Space.gap) {
+                IconTile(symbol: chip.kind.symbol, tone: chip.kind.tone, size: Self.chipTile)
+                    .accessibilityHidden(true)
+                Text(verbatim: title)
+                    .font(.dense(15, .semibold))
+                    .foregroundStyle(Theme.textPrimary)
+                    .fixedSize()
+            }
+            .padding(.leading, Theme.Space.gap)
+            .padding(.trailing, Theme.Space.inset)
+            .frame(minHeight: Theme.controlSize)
+            .background(Theme.quietFill, in: Capsule())  // lint:allow чип выбора
+            .contentShape(Capsule())  // lint:allow чип выбора
         }
-        .buttonStyle(PressableStyle(touch))
-        .accessibilityLabel(Text(label))
+        .buttonStyle(PressableStyle())
+        // Голосом — словами: «Домой, обычно 39 минут», а не «39 мин».
+        .accessibilityLabel(Text(verbatim: chip.guessed ? (guessSpoken ?? title) : title))
+        .accessibilityHint(chip.place == nil ? Text("Задать место") : Text("Маршрут сюда"))
+        .modifier(GuessMenu(isGuess: chip.guessed, onStopSuggesting: onStopSuggesting))
     }
 }
 
-/// «Не предлагать» у синего чипа догадки — долгим нажатием и действием
-/// VoiceOver; вернуть можно в Настройках, там же объяснено, откуда
-/// приложение это знает.
+/// «Не предлагать» у чипа догадки — долгим нажатием и действием VoiceOver;
+/// вернуть можно в Настройках, там же объяснено, откуда приложение это знает.
 private struct GuessMenu: ViewModifier {
     let isGuess: Bool
     let onStopSuggesting: () -> Void
@@ -256,18 +233,16 @@ private struct IdleDockPreview: View {
 
     var body: some View {
         let place = DestinationChips.Place(lat: 41.3, lon: 69.2, title: nil)
-        VStack(spacing: 16) {
+        VStack(spacing: Theme.Space.edge) {
             Spacer()
-            IdleDockContent(chips: [.init(kind: .home, place: place, guessed: true, minutes: 25),
+            IdleDockContent(chips: [.init(kind: .home, place: place, guessed: true, minutes: 54),
                                     .init(kind: .work, place: place, guessed: false, minutes: nil)],
-                            onSearch: {}, onStats: {}, onChip: { _ in }, onMyPlaces: {},
+                            onSearch: {}, onStats: {}, onChip: { _ in },
                             onStartTrip: {}, onStopSuggesting: {})
-            IdleDockContent(chips: [.init(kind: .home, place: nil, guessed: false, minutes: nil),
-                                    .init(kind: .work, place: nil, guessed: false, minutes: nil)],
-                            onSearch: {}, onStats: {}, onChip: { _ in }, onMyPlaces: {},
-                            onStopSuggesting: {})
+            IdleDockContent(chips: [.init(kind: .home, place: place, guessed: true, minutes: 54)],
+                            onSearch: {}, onStats: {}, onChip: { _ in }, onStopSuggesting: {})
         }
-        .padding(16)
+        .padding(Theme.Space.edge)
         .frame(width: 375, height: 420)
         .background(Theme.background)
         .environment(\.locale, Locale(identifier: locale))

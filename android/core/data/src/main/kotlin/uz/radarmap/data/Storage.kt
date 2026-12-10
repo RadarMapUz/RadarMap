@@ -33,17 +33,17 @@ class Storage(context: Context) {
         val OVERRIDES_VERSION = intPreferencesKey("overrides_version")
 
         val SPEED_LIMITS_SIGNED_SEEN = booleanPreferencesKey("speed_limits_signed_seen")
-        val SPEED_LIMITS_SIGNED_VERSION = intPreferencesKey("speed_limits_signed_version")
+        val SPEED_LIMITS_SIGNED_VERSION = longPreferencesKey("speed_limits_signed_version_v2")
         val SPEED_LIMITS_LAST_CHECK = longPreferencesKey("speed_limits_last_check")
 
-        val LANE_OVERLAY_VERSION = intPreferencesKey("lane_overlay_version")
+        val LANE_OVERLAY_VERSION = longPreferencesKey("lane_overlay_version_v2")
         val LANE_OVERLAY_LAST_CHECK = longPreferencesKey("lane_overlay_last_check")
 
-        val ROUTE_GRAPH_VERSION = intPreferencesKey("route_graph_version")
+        val ROUTE_GRAPH_VERSION = longPreferencesKey("route_graph_version_v2")
         val ROUTE_GRAPH_LAST_CHECK = longPreferencesKey("route_graph_last_check")
 
         val ROADS_INDEX_LAST_CHECK = longPreferencesKey("roads_index_last_check")
-        val TILE_RELEASE_VERSION = intPreferencesKey("tile_release_version")
+        val TILE_RELEASE_VERSION = longPreferencesKey("tile_release_version_v2")
         val TILE_RELEASE_LAST_CHECK = longPreferencesKey("tile_release_last_check")
 
         val REMOTE_CONFIG_LAST_CHECK = longPreferencesKey("remote_config_last_check")

@@ -38,6 +38,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -172,6 +173,7 @@ class RadarMapController {
     // Внутренний корутинный scope контроллера для IO/Default подготовки стиля и GeoJSON
     private var controllerScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var styleLoadJob: Job? = null
+    private var pendingStyleReloadJob: Job? = null
     private var asphaltDiffJob: Job? = null
     private var cameraBuildJob: Job? = null
     private var trafficBuildJob: Job? = null
@@ -308,6 +310,8 @@ class RadarMapController {
     internal fun detach() {
         styleLoadJob?.cancel()
         styleLoadJob = null
+        pendingStyleReloadJob?.cancel()
+        pendingStyleReloadJob = null
         asphaltDiffJob?.cancel()
         asphaltDiffJob = null
         cameraBuildJob?.cancel()
@@ -505,15 +509,33 @@ class RadarMapController {
 
         val desiredKey = config.styleReloadKey()
         val nowSec = System.nanoTime() / 1_000_000_000.0
-        val needsFullReload = currentStyleKey != desiredKey && (
-            allowImmediateStyleReload ||
-                (nowSec - lastStyleReloadSec) >= styleReloadMinGapSec ||
-                StyleReloadPolicy.shouldReload(currentStyleKey, desiredKey, lastStyleReloadSec, nowSec)
-            )
+        val keyChanged = currentStyleKey != desiredKey
+        val urgentUpgrade = (prev.release == null && config.release != null) ||
+            (prev.useSeedOnly && !config.useSeedOnly) ||
+            (prev.offlineOmtFile != config.offlineOmtFile) ||
+            (prev.offlineMvtFile != config.offlineMvtFile)
+        val canReloadNow = allowImmediateStyleReload ||
+            urgentUpgrade ||
+            (nowSec - lastStyleReloadSec) >= styleReloadMinGapSec ||
+            StyleReloadPolicy.shouldReload(currentStyleKey, desiredKey, lastStyleReloadSec, nowSec)
 
-        if (needsFullReload) {
+        if (keyChanged && canReloadNow) {
+            pendingStyleReloadJob?.cancel()
+            pendingStyleReloadJob = null
             loadStyleNow(force = false)
+        } else if (keyChanged) {
+            // Не теряем смену стиля внутри MIN_RELOAD_GAP_SECONDS — догружаем сразу по истечении окна!
+            val waitMs = ((styleReloadMinGapSec - (nowSec - lastStyleReloadSec)).coerceAtLeast(0.05) * 1000.0).toLong()
+            pendingStyleReloadJob?.cancel()
+            pendingStyleReloadJob = controllerScope.launch {
+                delay(waitMs)
+                if (styleConfig.styleReloadKey() != currentStyleKey) {
+                    loadStyleNow(force = false)
+                }
+            }
         } else {
+            pendingStyleReloadJob?.cancel()
+            pendingStyleReloadJob = null
             // Смена driveMode / drive3d / carMode — живой мутатор без перезагрузки стиля!
             val st = style
             val ctx = appContext
@@ -916,6 +938,8 @@ class RadarMapController {
         _isStyleLoaded.value = false
 
         val cursorForPreload = cachedCursorStyle
+        pendingStyleReloadJob?.cancel()
+        pendingStyleReloadJob = null
         styleLoadJob?.cancel()
         styleLoadJob = controllerScope.launch {
             val styleJson = withContext(Dispatchers.IO) {

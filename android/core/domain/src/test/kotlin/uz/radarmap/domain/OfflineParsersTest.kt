@@ -124,12 +124,25 @@ class OfflineParsersTest {
 
     @Test
     fun `TileRelease parses v-path and computes z10 bucket names matching server`() {
-        val ref = TileRelease.parsePath("/radarmap/v/12/mvt/15/22686/12247.mvt")
+        val ref = TileRelease.parsePath("/radarmap/v/2612040452/mvt/15/22686/12247.mvt")
         assertNotNull(ref)
-        assertEquals(12, ref!!.version)
+        assertEquals(2612040452L, ref!!.version)
         assertEquals("mvt", ref.set)
         assertEquals("15/22686/12247", ref.key)
         assertEquals("708_382", TileRelease.bucketName(15, 22686, 12247, bucketZoom = 10))
         assertEquals(TileRelease.LOW_BUCKET, TileRelease.bucketName(9, 100, 200, bucketZoom = 10))
+
+        val decodedRelease = kotlinx.serialization.json.Json.decodeFromString(
+            TileRelease.serializer(),
+            """{"version":2612040452,"bucketZoom":10,"sets":{"omt":{"path":"omt","ext":"pbf","buckets":{"709_382":"abcd"}}}}""",
+        )
+        assertEquals(2612040452L, decodedRelease.version)
+        assertNotNull(decodedRelease.tileAtPath("/radarmap/v/2612040452/omt/12/2836/1531.pbf"))
+
+        val decodedRegions = kotlinx.serialization.json.Json.decodeFromString(
+            RegionCatalog.serializer(),
+            """{"version":2610071033,"cellZoom":12,"regions":[]}""",
+        )
+        assertEquals(2610071033L, decodedRegions.version)
     }
 }

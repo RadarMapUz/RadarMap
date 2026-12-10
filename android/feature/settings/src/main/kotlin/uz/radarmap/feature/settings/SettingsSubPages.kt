@@ -1459,7 +1459,7 @@ private fun OfflineMapsPage(
         isLoading = false
     }
 
-    fun startDownload(region: RegionCatalog.Region, version: Int) {
+    fun startDownload(region: RegionCatalog.Region, version: Long) {
         if (activeJobs[region.id]?.isActive == true) return
         failedRegions = failedRegions - region.id
         activeJobs[region.id] = scope.launch {

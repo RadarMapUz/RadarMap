@@ -143,7 +143,7 @@ sealed interface DbVersionDecision {
 
 @Serializable
 data class TileRelease(
-    val version: Int,
+    val version: Long,
     val bucketZoom: Int,
     val sets: Map<String, TileSet>,
 ) {
@@ -155,7 +155,7 @@ data class TileRelease(
     )
 
     data class TileRef(
-        val version: Int,
+        val version: Long,
         val set: String,
         val z: Int,
         val x: Int,
@@ -203,7 +203,7 @@ data class TileRelease(
             val parts = clean.split('/').filter { it.isNotEmpty() }
             val vIdx = parts.lastIndexOf("v")
             if (vIdx < 0 || parts.size - vIdx != 6) return null
-            val ver = parts[vIdx + 1].toIntOrNull() ?: return null
+            val ver = parts[vIdx + 1].toLongOrNull() ?: return null
             val set = parts[vIdx + 2]
             val z = parts[vIdx + 3].toIntOrNull() ?: return null
             val x = parts[vIdx + 4].toIntOrNull() ?: return null
@@ -227,7 +227,7 @@ data class TileRelease(
 @Serializable
 data class LimitsManifest(
     val format: Int,
-    val version: Int,
+    val version: Long,
     val files: List<FileEntry>,
 ) {
     @Serializable
@@ -284,7 +284,7 @@ object LimitsTrust {
     fun decide(
         signedIndex: IndexState,
         ratchetSet: Boolean,
-        lastSignedVersion: Int? = null,
+        lastSignedVersion: Long? = null,
         acceptUnsigned: Boolean = AppConfig.SPEED_LIMITS_ACCEPT_UNSIGNED,
     ): Decision {
         if (signedIndex is IndexState.Valid) {
@@ -302,7 +302,7 @@ object LimitsTrust {
 @Serializable
 data class LanesManifest(
     val format: Int,
-    val version: Int,
+    val version: Long,
     val files: List<FileEntry>,
 ) {
     @Serializable
@@ -336,7 +336,7 @@ data class LanesManifest(
 @Serializable
 data class RouteGraphManifest(
     val format: Int,
-    val version: Int,
+    val version: Long,
     val files: List<FileEntry>,
 ) {
     @Serializable
@@ -387,7 +387,7 @@ data class RoadTilesIndex(
 
 @Serializable
 data class RegionCatalog(
-    val version: Int,
+    val version: Long,
     val cellZoom: Int,
     val regions: List<Region>,
 ) {

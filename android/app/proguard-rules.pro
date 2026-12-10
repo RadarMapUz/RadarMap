@@ -8,14 +8,17 @@
     kotlinx.serialization.KSerializer serializer(...);
 }
 -keep @kotlinx.serialization.Serializable class uz.radarmap.** { *; }
--keep,includedescriptorclasses class uz.radarmap.domain.**$$serializer { *; }
--keep,includedescriptorclasses class uz.radarmap.data.**$$serializer { *; }
+-keep,includedescriptorclasses class uz.radarmap.**$$serializer { *; }
+-keepclassmembers class uz.radarmap.** {
+    *** Companion;
+}
 
-# Tink Ed25519 / AEAD (keep keyset protos, AEAD, Ed25519 signature, and Android Keystore integration)
+# Tink Ed25519 / AEAD (keep keyset protos, AEAD, Ed25519 signature, internals, and Android Keystore integration)
 -keep class com.google.crypto.tink.proto.** { *; }
 -keep class com.google.crypto.tink.shaded.protobuf.** { *; }
 -keep class com.google.crypto.tink.aead.** { *; }
 -keep class com.google.crypto.tink.signature.** { *; }
+-keep class com.google.crypto.tink.internal.** { *; }
 -keep class com.google.crypto.tink.integration.android.** { *; }
 -keep class com.google.crypto.tink.subtle.Ed25519* { *; }
 -keep class com.google.crypto.tink.KeyTemplates { *; }

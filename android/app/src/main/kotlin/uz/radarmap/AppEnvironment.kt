@@ -135,7 +135,12 @@ class AppEnvironment(context: Context) {
             // tripStore, fineStore и userStore уже запускают loadInitial() в своих init-блоках.
             launch { voicePackManager.loadPacks() }
             launch { remoteConfigService.loadCached() }
-            launch { tileReleaseStore.loadCachedRoot() }
+            launch {
+                tileReleaseStore.loadCachedRoot()
+                if (tileReleaseStore.release.value == null) {
+                    tileReleaseStore.refreshRootIfDue()
+                }
+            }
             launch { speedLimitService.loadCached() }
             launch { laneOverlayService.loadCached() }
             launch { offlineRouteService.loadCached() }
@@ -264,6 +269,9 @@ class AppEnvironment(context: Context) {
     fun onForegroundChanged(foreground: Boolean) {
         isForeground = foreground
         locationEngine.setAppForeground(foreground)
+        if (foreground && tileReleaseStore.release.value == null) {
+            appScope.launch { tileReleaseStore.refreshRootIfDue() }
+        }
         netScheduler.triggerAsync(if (foreground) SyncPlan.Trigger.ACTIVATION else SyncPlan.Trigger.BACKGROUND)
     }
 }

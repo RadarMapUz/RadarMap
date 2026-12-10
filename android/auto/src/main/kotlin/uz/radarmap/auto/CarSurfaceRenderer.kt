@@ -30,6 +30,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.coroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -145,6 +146,7 @@ class CarSurfaceRenderer(
 
     private val collectorJobs = ArrayList<Job>()
     private var styleLoadJob: Job? = null
+    private var pendingStyleReloadJob: Job? = null
     private var asphaltDiffJob: Job? = null
     private var cameraBuildJob: Job? = null
     private var trafficBuildJob: Job? = null
@@ -502,6 +504,8 @@ class CarSurfaceRenderer(
     private fun teardownSurfaceOnly() {
         styleLoadJob?.cancel()
         styleLoadJob = null
+        pendingStyleReloadJob?.cancel()
+        pendingStyleReloadJob = null
         asphaltDiffJob?.cancel()
         asphaltDiffJob = null
         cameraBuildJob?.cancel()
@@ -564,16 +568,33 @@ class CarSurfaceRenderer(
 
         val desiredKey = next.styleReloadKey()
         val nowSec = System.nanoTime() / 1_000_000_000.0
-        val shouldReload = !styleLoadedOnce || StyleReloadPolicy.shouldReload(
+        val keyChanged = !styleLoadedOnce || currentStyleKey != desiredKey
+        val urgentUpgrade = !styleLoadedOnce ||
+            (prev.release == null && next.release != null) ||
+            (prev.useSeedOnly && !next.useSeedOnly)
+        val canReloadNow = urgentUpgrade || StyleReloadPolicy.shouldReload(
             currentKey = currentStyleKey,
             desiredKey = desiredKey,
             lastReloadAtSec = lastStyleReloadSec,
             nowSec = nowSec,
         )
 
-        if (shouldReload) {
+        if (keyChanged && canReloadNow) {
+            pendingStyleReloadJob?.cancel()
+            pendingStyleReloadJob = null
             loadStyle(force = false)
+        } else if (keyChanged) {
+            val waitMs = ((StyleReloadPolicy.MIN_RELOAD_GAP_SECONDS - (nowSec - lastStyleReloadSec)).coerceAtLeast(0.05) * 1000.0).toLong()
+            pendingStyleReloadJob?.cancel()
+            pendingStyleReloadJob = lifecycle.coroutineScope.launch(Dispatchers.Main.immediate) {
+                delay(waitMs)
+                if (styleConfig.styleReloadKey() != currentStyleKey) {
+                    loadStyle(force = false)
+                }
+            }
         } else {
+            pendingStyleReloadJob?.cancel()
+            pendingStyleReloadJob = null
             val st = mapStyle?.takeIf { it.isFullyLoaded } ?: return
             if (prev.driveMode != next.driveMode ||
                 prev.drive3d != next.drive3d ||

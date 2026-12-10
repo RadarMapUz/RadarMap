@@ -88,7 +88,7 @@ class TileReleaseStore(
         val bytes = JsonFile.readBytesOrNull(rootEnvelopeFile) ?: return@withContext
         val verified = SignedPayloadVerifier.verifiedOrNull(bytes, TileRelease.serializer()) ?: return@withContext
         mutex.withLock {
-            if (_release.value == null || verified.version >= (_release.value?.version ?: 0)) {
+            if (_release.value == null || verified.version >= (_release.value?.version ?: 0L)) {
                 _release.value = verified
             }
         }
@@ -103,7 +103,7 @@ class TileReleaseStore(
             val bytes = api.getBytes(AppConfig.TILES_ROOT_PATH)
             val fresh = SignedPayloadVerifier.verifiedOrNull(bytes, TileRelease.serializer())
                 ?: return@withContext false
-            val currentVer = _release.value?.version ?: (storage.get(Storage.Keys.TILE_RELEASE_VERSION) ?: 0)
+            val currentVer = _release.value?.version ?: (storage.get(Storage.Keys.TILE_RELEASE_VERSION) ?: 0L)
             if (fresh.version < currentVer) return@withContext false
 
             JsonFile.writeAtomic(rootEnvelopeFile, bytes)

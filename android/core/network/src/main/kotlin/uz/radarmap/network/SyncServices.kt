@@ -573,7 +573,7 @@ class SpeedLimitSyncService(
                 val built = LimitIndex.build(dataBytes) ?: return@withContext false
                 JsonFile.writeAtomic(dataFile, dataBytes)
                 JsonFile.writeAtomic(indexFile, idxBytes!!)
-                storage.set(Storage.Keys.SPEED_LIMITS_SIGNED_VERSION, maxOf(manifest.version, lastVer ?: 0))
+                storage.set(Storage.Keys.SPEED_LIMITS_SIGNED_VERSION, maxOf(manifest.version, lastVer ?: 0L))
                 storage.set(Storage.Keys.SPEED_LIMITS_LAST_CHECK, now)
                 _limitIndex.value = built
                 true
@@ -615,7 +615,7 @@ class LaneOverlaySyncService(
         try {
             val idxBytes = api.getBytes(AppConfig.LANES_INDEX_PATH)
             val manifest = SignedPayloadVerifier.verifiedOrNull(idxBytes, LanesManifest.serializer()) ?: return@withContext false
-            val curVer = storage.get(Storage.Keys.LANE_OVERLAY_VERSION) ?: 0
+            val curVer = storage.get(Storage.Keys.LANE_OVERLAY_VERSION) ?: 0L
             if (manifest.version < curVer) return@withContext false
             val fileSpec = manifest.usableFile ?: return@withContext false
             val dataBytes = api.getBytes("lanes/${fileSpec.name}")
@@ -675,7 +675,7 @@ class OfflineRouteSyncService(
         try {
             val idxBytes = api.getBytes(AppConfig.ROUTE_GRAPH_INDEX_PATH)
             val manifest = SignedPayloadVerifier.verifiedOrNull(idxBytes, RouteGraphManifest.serializer()) ?: return@withContext false
-            val curVer = storage.get(Storage.Keys.ROUTE_GRAPH_VERSION) ?: 0
+            val curVer = storage.get(Storage.Keys.ROUTE_GRAPH_VERSION) ?: 0L
             if (manifest.version < curVer) return@withContext false
             val gSpec = manifest.graphFile ?: return@withContext false
             val gBytes = api.withTimeouts(60, 180).getBytes(gSpec.name)
@@ -886,7 +886,7 @@ class OfflineRegionService(
         }
     }
 
-    fun localPmtilesFiles(region: RegionCatalog.Region, version: Int): Pair<File, File>? {
+    fun localPmtilesFiles(region: RegionCatalog.Region, version: Long): Pair<File, File>? {
         val omt = region.files["omt"] ?: return null
         val mvt = region.files["mvt"] ?: return null
         val omtFile = File(dir, "$version-${omt.file}")
@@ -894,10 +894,10 @@ class OfflineRegionService(
         return if (omtFile.isFile && mvtFile.isFile) omtFile to mvtFile else null
     }
 
-    fun isRegionDownloaded(region: RegionCatalog.Region, version: Int): Boolean =
+    fun isRegionDownloaded(region: RegionCatalog.Region, version: Long): Boolean =
         localPmtilesFiles(region, version) != null
 
-    suspend fun downloadRegion(region: RegionCatalog.Region, version: Int): Boolean = withContext(Dispatchers.IO) {
+    suspend fun downloadRegion(region: RegionCatalog.Region, version: Long): Boolean = withContext(Dispatchers.IO) {
         val omt = region.files["omt"] ?: return@withContext false
         val mvt = region.files["mvt"] ?: return@withContext false
         val longApi = api.withTimeouts(60, 1800)
@@ -936,7 +936,7 @@ class OfflineRegionService(
         }
     }
 
-    fun deleteRegion(region: RegionCatalog.Region, version: Int) {
+    fun deleteRegion(region: RegionCatalog.Region, version: Long) {
         region.files.values.forEach { spec -> File(dir, "$version-${spec.file}").delete() }
         if (_catalog.value != null) {
             refreshDownloadedIds()

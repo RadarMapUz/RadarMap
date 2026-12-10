@@ -52,6 +52,15 @@ enum Formatting {
         text.replacingOccurrences(of: " ", with: "\u{00A0}")
     }
 
+    /// «8 км/ч» не рвётся на «8 км/» и «ч» в середине фразы: склеивает число с единицей
+    /// скорости (ru «км/ч», uz «km/soat…») только там, где она есть в тексте.
+    nonisolated static func glueSpeedUnits(_ text: String) -> String {
+        // U+2060 после «/» — иначе строка рвётся между «км/» и «ч».
+        text.replacingOccurrences(of: #"(\d) (км/ч|km/soat)"#, with: "$1\u{00A0}$2",
+                                  options: .regularExpression)
+            .replacingOccurrences(of: "км/ч", with: "км/\u{2060}ч")
+    }
+
     /// «850 м» / «1.4 км» (uz: m/km — единицы тоже локализуются)
     /// До сотни километров — с десятой (12,4 км читается точнее, чем 12),
     /// дальше без неё и с разделителем разрядов: «129,5 км» лезло из плитки, а

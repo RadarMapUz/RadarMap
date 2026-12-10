@@ -146,8 +146,9 @@ enum DrivingScore {
                 id: pass.id.uuidString, icon: pass.kind.symbolName, title: place,
                 // Округление, а не усечение: та же скорость печатается на
                 // экране проезда, и расхождение в километр читается как ошибка.
-                detail: String(format: String(localized: "%1$lld км/ч при лимите %2$lld"),
-                               Int(pass.speedKmh.rounded()), limit),
+                detail: Formatting.glueSpeedUnits(
+                    String(format: String(localized: "%1$lld км/ч при лимите %2$lld"),
+                           Int(pass.speedKmh.rounded()), limit)),
                 points: Int(points), passID: pass.id))
         }
         // Штраф за камеры ограничен потолком: одна ужасная поездка не должна
@@ -194,8 +195,8 @@ enum DrivingScore {
                 items.append(Penalty(
                     id: "smooth", icon: "waveform.path.ecg",
                     title: String(localized: "Резкие разгоны и торможения"),
-                    detail: String(format: format, Int(meanChange.rounded()),
-                                   Int(smoothBaselineKmh)),
+                    detail: Formatting.glueSpeedUnits(
+                        String(format: format, Int(meanChange.rounded()), Int(smoothBaselineKmh))),
                     points: points))
             }
         } else if limitedPasses == 0 {

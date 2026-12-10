@@ -49,7 +49,8 @@ enum Formatting {
     /// Заголовок поездки внутри фразы: «вчера, 16:23», «11 октября, 11:39».
     static func tripTitleInSentence(_ date: Date, calendar: Calendar = .current, now: Date = .now) -> String {
         let title = tripTitle(date, calendar: calendar, now: now)
-        guard calendar.isDateInToday(date) || calendar.isDateInYesterday(date) else { return title }
+        let yesterday = calendar.date(byAdding: .day, value: -1, to: now) ?? now
+        guard calendar.isDate(date, inSameDayAs: now) || calendar.isDate(date, inSameDayAs: yesterday) else { return title }
         return title.prefix(1).lowercased() + title.dropFirst()
     }
 
@@ -66,6 +67,7 @@ enum Formatting {
         text.replacingOccurrences(of: #"(\d) (км/ч|km/soat)"#, with: "$1\u{00A0}$2",
                                   options: .regularExpression)
             .replacingOccurrences(of: "км/ч", with: "км/\u{2060}ч")
+            .replacingOccurrences(of: "km/soat", with: "km/\u{2060}soat")
     }
 
     /// «850 м» / «1.4 км» (uz: m/km — единицы тоже локализуются)

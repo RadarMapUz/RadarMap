@@ -17,7 +17,9 @@ struct MapCardWantsReporter: View {
 
     var body: some View {
         let parked = env.location.parkedCarHint != nil && env.location.parkedCarOnMap != nil
-        let offline = OfflineOfferCard.offer(env: env, map: map, ownMap: true) != nil
+        let offer = OfflineOfferCard.offer(env: env, map: map, ownMap: true)
+        let offline = offer != nil
+        let busy: Bool = { if case .ask = offer { return false }; return offer != nil }()
         Color.clear
             .allowsHitTesting(false)
             .accessibilityHidden(true)
@@ -27,10 +29,14 @@ struct MapCardWantsReporter: View {
             .onChange(of: offline, initial: true) { _, wanted in
                 if map.offlineOfferWanted != wanted { map.offlineOfferWanted = wanted }
             }
+            .onChange(of: busy, initial: true) { _, busy in
+                if map.offlineOfferBusy != busy { map.offlineOfferBusy = busy }
+            }
             // Место заняли панели (маршрут, поездка, прицел) — не хотят и они.
             .onDisappear {
                 map.parkedCarWanted = false
                 map.offlineOfferWanted = false
+                map.offlineOfferBusy = false
             }
     }
 }

@@ -139,7 +139,13 @@ struct PeriodMapSheet: View {
 
     @ViewBuilder private var map: some View {
         #if canImport(MapLibre)
-        engineMap
+        // До onAppear кадра нет: карта с центром по умолчанию сменила бы
+        // офлайн-файлы на втором применении и перезагрузила стиль.
+        if content.frame != nil || data.isEmpty {
+            engineMap
+        } else {
+            Theme.background
+        }
         #else
         appleMap
         #endif

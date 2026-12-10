@@ -121,6 +121,15 @@ enum MapPictureRenderer {
         return await Self.compose(picture, base: base, size: size, scale: scale, traits: traits, project: project)
     }
 
+    /// Те же линии и точки без подложки — сразу, пока снимок движка грузится
+    /// (на первом открытии это 5–15 с, и карточка стояла пустым прямоугольником).
+    static func sketch(_ picture: MapPicture, size: CGSize, dark: Bool, scale: CGFloat) async -> UIImage? {
+        guard let rect = picture.frameRect, size.width > 1, size.height > 1 else { return nil }
+        let traits = UITraitCollection(userInterfaceStyle: dark ? .dark : .light)
+        return await compose(picture, base: nil, size: size, scale: scale, traits: traits,
+                             project: fitProjection(rect, into: size))
+    }
+
     @concurrent
     private static func compose(_ picture: MapPicture, base: UIImage?, size: CGSize, scale: CGFloat,
                                 traits: UITraitCollection,
@@ -240,6 +249,11 @@ struct MapPictureView: View {
             if let cached = Self.cache.object(forKey: name) {
                 image = cached
                 return
+            }
+            let size = CGSize(width: width, height: height)
+            if image == nil, let sketch = await MapPictureRenderer.sketch(
+                picture, size: size, dark: scheme == .dark, scale: displayScale), !Task.isCancelled {
+                image = sketch
             }
             guard let rendered = await MapPictureRenderer.render(
                 picture, size: CGSize(width: width, height: height),

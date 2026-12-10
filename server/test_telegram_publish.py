@@ -350,6 +350,16 @@ class GoneTests(Stand):
         self.assertNotIn(tg.GONE_MARK, text)
         self.assertEqual(text.count("📍"), 1)
 
+    def test_post_of_merged_reports_only_is_left_alone(self):
+        rid = self.add(41.3111, 69.2797)
+        self.confirm(rid)
+        self.assertEqual(self.run_once(), 1)
+        self.set_report(rid, active=0, closed="merged")
+        self.run_once(now=NOW + 60)
+        self.assertEqual(self.calls, [], "влитая отметка — засада жива, пост не удаляем")
+        self.run_once(now=NOW + 120)
+        self.assertEqual(self.calls, [])
+
     def test_old_posts_and_old_rows_are_left_alone(self):
         first, _ = self.post_two()
         journal = sqlite3.connect(self.journal)

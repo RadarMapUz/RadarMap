@@ -383,7 +383,9 @@ def close_gone(reports, journal, config, *, now, caller=telegram_call, dry_run=F
             print(f"--- погасли {fresh} в сообщении {message_id}", file=out)
             continue
         try:
-            if all(states[rid] != "live" for rid, _ in kept):
+            if not kept:
+                pass    # все строки влиты в соседние точки: засады живы, пост не трогаем
+            elif all(states[rid] != "live" for rid, _ in kept):
                 try:
                     caller(config["token"], "deleteMessage", {"chat_id": chat_id, "message_id": message_id})
                 except TelegramError as error:

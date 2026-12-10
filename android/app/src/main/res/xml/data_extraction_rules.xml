@@ -1,13 +1,36 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Приватность RadarMap: личные поездки, места и ключи семьи никогда не выгружаются в незашифрованный облачный бэкап. -->
+<!--
+    Приватный allowlist бэкапа RadarMap (Android 12–16):
+    - В облачную копию попадают ТОЛЬКО поездки, статистика, штрафы, места, журнал авто,
+      свои/скрытые камеры и настройки — и ТОЛЬКО при клиентском шифровании блокировкой экрана.
+    - Секретные ключи семьи (radarmap_secrets.xml), токен диплинков (radarmap_storage),
+      кэши OTA/тайлов/карт/голоса НИКОГДА не выгружаются.
+-->
 <data-extraction-rules>
-    <cloud-backup>
-        <exclude domain="root" path="." />
-        <exclude domain="file" path="." />
-        <exclude domain="database" path="." />
-        <exclude domain="sharedpref" path="." />
+    <cloud-backup disableIfNoEncryptionCapabilities="true">
+        <include domain="file" path="trips" />
+        <include domain="file" path="trip_days.json" />
+        <include domain="file" path="lifetime_stats.json" />
+        <include domain="file" path="received_fines.json" />
+        <include domain="file" path="saved_places.json" />
+        <include domain="file" path="energy_journal.json" />
+        <include domain="file" path="maintenance.json" />
+        <include domain="file" path="custom_cameras.json" />
+        <include domain="file" path="hidden_cameras.json" />
+        <include domain="file" path="datastore/radarmap_settings.preferences_pb" />
     </cloud-backup>
     <device-transfer>
-        <exclude domain="sharedpref" path="radarmap_secrets.xml" />
+        <include domain="file" path="trips" />
+        <include domain="file" path="trip_days.json" />
+        <include domain="file" path="lifetime_stats.json" />
+        <include domain="file" path="parked_car.json" />
+        <include domain="file" path="received_fines.json" />
+        <include domain="file" path="saved_places.json" />
+        <include domain="file" path="energy_journal.json" />
+        <include domain="file" path="maintenance.json" />
+        <include domain="file" path="recent_searches.json" />
+        <include domain="file" path="custom_cameras.json" />
+        <include domain="file" path="hidden_cameras.json" />
+        <include domain="file" path="datastore/radarmap_settings.preferences_pb" />
     </device-transfer>
 </data-extraction-rules>

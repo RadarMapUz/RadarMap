@@ -237,6 +237,8 @@ internal fun SettingsSubPageRouter(
             )
             SettingsPage.HISTORY_BACKUP -> TripHistorySettingsPage(
                 isUz = isUz,
+                appState = appState,
+                settings = settings,
                 tripStore = tripStore,
                 cameraStore = cameraStore,
                 onBack = onBack,

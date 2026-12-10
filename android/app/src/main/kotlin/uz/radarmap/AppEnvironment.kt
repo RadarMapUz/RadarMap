@@ -27,6 +27,7 @@ import uz.radarmap.data.AppSettings
 import uz.radarmap.data.AppSettingsState
 import uz.radarmap.data.CameraStore
 import uz.radarmap.data.FineStore
+import uz.radarmap.data.LocalAutoBackup
 import uz.radarmap.data.SecretStore
 import uz.radarmap.data.Storage
 import uz.radarmap.data.TripStore
@@ -250,6 +251,7 @@ class AppEnvironment(context: Context) {
         EngineTileGuard.setOnlineProvider { networkMonitor.isOnline.value }
         locationEngine.onTripEndedCallback = {
             RadarWidgets.refreshAll(appContext)
+            triggerLocalAutoBackup()
         }
         // Немедленно поднимаем наблюдатель LocationEngine (идемпотентно), чтобы холодный старт
         // фоновых BroadcastReceiver / Services / Quick Settings сразу имел активного потребителя DrivingServiceBridge.
@@ -283,6 +285,7 @@ class AppEnvironment(context: Context) {
             }
         }
         observeSettingsForWidgetsAndShortcuts()
+        observeTripsForAutoBackup()
         observeFamilySharing()
         appScope.launch {
             CarSessionBridge.isCarConnected.collect { connected ->
@@ -301,12 +304,57 @@ class AppEnvironment(context: Context) {
                 .drop(1)
                 .collect {
                     RadarWidgets.refreshAll(appContext)
+                    LocalAutoBackup.notifySystemBackup(appContext)
                     val secret = runCatching { storage.internalLinkSecret() }.getOrNull()
                     if (!secret.isNullOrBlank()) {
                         NotificationController.primeInternalSecret(secret)
                         AppShortcuts.publish(appContext, secret, settings.current)
                     }
                 }
+        }
+    }
+
+    private fun observeTripsForAutoBackup() {
+        appScope.launch {
+            tripStore.history
+                .map { trips -> trips.size to trips.firstOrNull()?.endedAtEpochSec }
+                .distinctUntilChanged()
+                .collect { (count, _) ->
+                    if (count > 0) {
+                        triggerLocalAutoBackup()
+                    }
+                }
+        }
+    }
+
+    fun triggerLocalAutoBackup() {
+        appScope.launch(Dispatchers.IO) {
+            val enabled = runCatching { settings.snapshot().autoLocalBackupEnabled }
+                .getOrElse { settings.current.autoLocalBackupEnabled }
+            val trips = tripStore.history.value
+            val days = tripStore.days.value
+            val customCams = cameraStore.cameras.value.filter { it.id < 0 }
+            val hiddenIds = cameraStore.hiddenCameraIds()
+            if (!LocalAutoBackup.shouldWriteAutoBackup(enabled, trips.size, days.size, customCams.size)) {
+                LocalAutoBackup.notifySystemBackup(appContext)
+                return@launch
+            }
+            val json = runCatching {
+                tripStore.exportBackup(
+                    appVersion = BuildConfig.VERSION_NAME,
+                    customCameras = customCams,
+                    hiddenIds = hiddenIds,
+                )
+            }.getOrNull() ?: return@launch
+            LocalAutoBackup.saveSnapshot(
+                context = appContext,
+                jsonContent = json,
+                storage = storage,
+                tripCount = trips.size,
+                dayCount = days.size,
+                customCameraCount = customCams.size,
+                enabled = enabled,
+            )
         }
     }
 

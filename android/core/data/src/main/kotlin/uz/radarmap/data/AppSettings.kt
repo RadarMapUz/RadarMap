@@ -133,6 +133,7 @@ data class AppSettingsState(
     val driverName: String = "",
     val muteUntilTripEnd: Boolean = false,
     val audioOutputRoute: AudioOutputRoute = AudioOutputRoute.AUTO,
+    val autoLocalBackupEnabled: Boolean = true,
 ) {
     val usesMotion: Boolean
         get() = tripStartMode == TripStartMode.AUTO || tripStartMode == TripStartMode.SMART
@@ -251,6 +252,7 @@ class AppSettings internal constructor(
     suspend fun setLockScreenPrivate(v: Boolean) = ds.edit { it[K.LOCK_PRIVATE] = v }
     suspend fun setTrafficProbesEnabled(v: Boolean) = ds.edit { it[K.TRAFFIC_PROBES] = v }
     suspend fun setUsageStatsEnabled(v: Boolean) = ds.edit { it[K.USAGE_STATS] = v }
+    suspend fun setAutoLocalBackupEnabled(v: Boolean) = ds.edit { it[K.AUTO_LOCAL_BACKUP] = v }
     suspend fun setDriverName(name: String) = ds.edit { it[K.DRIVER_NAME] = name.trim() }
 
     suspend fun setPlaceSlot(slot: PlaceSlot, place: SavedPlace?) = ds.edit { p ->
@@ -366,6 +368,7 @@ class AppSettings internal constructor(
         driverName = p[K.DRIVER_NAME].orEmpty(),
         muteUntilTripEnd = p[K.MUTE_TRIP] ?: false,
         audioOutputRoute = decodeAudioOutputRoute(p[K.KEY_AUDIO_OUTPUT_ROUTE]),
+        autoLocalBackupEnabled = p[K.AUTO_LOCAL_BACKUP] ?: true,
     )
 
     private object K {
@@ -415,6 +418,7 @@ class AppSettings internal constructor(
         val PARKED_CAR = booleanPreferencesKey("parked_car")
         val TIMED_TRACK = booleanPreferencesKey("timed_track")
         val USAGE_STATS = booleanPreferencesKey("usage_stats")
+        val AUTO_LOCAL_BACKUP = booleanPreferencesKey("auto_local_backup")
         val TRAFFIC_PROBES = booleanPreferencesKey("traffic_probes")
         val LOCK_PRIVATE = booleanPreferencesKey("lock_private")
         val HOME_PLACE = stringPreferencesKey("home_place")

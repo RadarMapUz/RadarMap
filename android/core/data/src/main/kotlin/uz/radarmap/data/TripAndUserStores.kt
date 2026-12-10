@@ -71,11 +71,12 @@ private fun <T> decodeLossyList(bytes: ByteArray, elementSerializer: KSerializer
 class TripStore internal constructor(
     baseDir: File,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    private val appContext: Context? = null,
 ) {
     constructor(
         context: Context,
         scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
-    ) : this(context.applicationContext.filesDir, scope)
+    ) : this(context.applicationContext.filesDir, scope, context.applicationContext)
 
     private val mutex = Mutex()
 
@@ -169,6 +170,7 @@ class TripStore internal constructor(
             _history.value = nextHistory
             _days.value = nextDays
             _lifetime.value = nextLifetime
+            LocalAutoBackup.notifySystemBackup(appContext)
         }
     }
 
@@ -185,6 +187,7 @@ class TripStore internal constructor(
 
             _history.value = nextHistory
             _days.value = nextDays
+            LocalAutoBackup.notifySystemBackup(appContext)
         }
     }
 
@@ -219,6 +222,7 @@ class TripStore internal constructor(
 
             _history.value = nextHistory
             _days.value = nextDays
+            LocalAutoBackup.notifySystemBackup(appContext)
             merged
         }
     }
@@ -256,6 +260,7 @@ class TripStore internal constructor(
 
             _history.value = nextHistory
             _days.value = nextDays
+            LocalAutoBackup.notifySystemBackup(appContext)
         }
     }
 
@@ -328,6 +333,7 @@ class TripStore internal constructor(
             _history.value = merged.history
             _days.value = merged.days
             _lifetime.value = merged.lifetime
+            LocalAutoBackup.notifySystemBackup(appContext)
             merged
         }
     }

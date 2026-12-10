@@ -433,4 +433,40 @@ class SecretStoreAndTripMergeTest {
             }
         }
     }
+
+    @Test
+    fun localAutoBackupNeverOverwritesWithEmptyHistoryAfterReinstall() {
+        assertFalse(
+            LocalAutoBackup.shouldWriteAutoBackup(
+                enabled = true,
+                tripCount = 0,
+                dayCount = 0,
+                customCameraCount = 0,
+            ),
+        )
+        assertFalse(
+            LocalAutoBackup.shouldWriteAutoBackup(
+                enabled = false,
+                tripCount = 5,
+                dayCount = 3,
+                customCameraCount = 1,
+            ),
+        )
+        assertTrue(
+            LocalAutoBackup.shouldWriteAutoBackup(
+                enabled = true,
+                tripCount = 1,
+                dayCount = 0,
+                customCameraCount = 0,
+            ),
+        )
+        assertTrue(
+            LocalAutoBackup.shouldWriteAutoBackup(
+                enabled = true,
+                tripCount = 0,
+                dayCount = 2,
+                customCameraCount = 0,
+            ),
+        )
+    }
 }

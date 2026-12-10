@@ -133,6 +133,8 @@ private const val URL_CC_BY_SA_4 = "https://creativecommons.org/licenses/by-sa/4
 @Composable
 internal fun TripHistorySettingsPage(
     isUz: Boolean,
+    appState: AppSettingsState,
+    settings: AppSettings,
     tripStore: TripStore,
     cameraStore: CameraStore,
     onBack: () -> Unit,
@@ -229,9 +231,23 @@ internal fun TripHistorySettingsPage(
     ) {
         SettingsSection(
             header = if (isUz) "Nusxa va koʻchirish" else "Копия и перенос",
-            footer = if (isUz) "Hammasi telefonda saqlanadi; boshqa telefonga koʻchirish uchun nusxani faylga saqlang."
-            else "Всё хранится только на телефоне; для переноса на другой телефон сохраните копию в файл.",
+            footer = if (isUz) {
+                "Safarlar avtomatik ravishda Android shifrlangan nusxasida va Yuklamalar/RadarMap papkasida saqlanadi. Ilova oʻchirilsa ham fayldan bir bosishda tiklash mumkin."
+            } else {
+                "Поездки автоматически сохраняются в зашифрованную системную копию Android и в Загрузки/RadarMap. Даже после удаления приложения их можно вернуть из файла в одно нажатие."
+            },
         ) {
+            SettingsToggleRow(
+                title = if (isUz) "Qurilmada avtonusxa" else "Автокопия поездок на устройстве",
+                subtitle = if (isUz) {
+                    "har safardan keyin Yuklamalar/RadarMap faylini yangilaydi"
+                } else {
+                    "обновляет файл в Загрузки/RadarMap после каждой поездки"
+                },
+                checked = appState.autoLocalBackupEnabled,
+                onCheckedChange = { v -> scope.launch { settings.setAutoLocalBackupEnabled(v) } },
+            )
+            RowDivider(insetStart = RadarSpace.edge)
             SettingsActionRow(
                 title = if (isUz) "Nusxani faylga saqlash" else "Сохранить копию в файл",
                 enabled = isLoaded,

@@ -68,6 +68,7 @@ class Storage(context: Context) {
         val CLEAN_TRIPS_FOR_REVIEW = intPreferencesKey("clean_trips_for_review")
         val REVIEW_PROMPTED_VERSION = stringPreferencesKey("review_prompted_version")
         val LEARNED_CAR_AUDIO_NAMES = stringSetPreferencesKey("learned_car_audio_names")
+        val AUTO_BACKUP_MEDIA_URI = stringPreferencesKey("auto_backup_media_uri")
     }
 
     enum class AnonScope(val idKey: Preferences.Key<String>, val rotatedKey: Preferences.Key<Long>) {

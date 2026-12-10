@@ -143,24 +143,20 @@ final class AppEnvironment {
     /// рисовать MapKit на двух экранах разом значит греть телефон вдвое.
     private(set) var isCarPlayConnected = false
     /// «Впереди пробка» (27.E): последняя объявленная пробка без маршрута;
-    /// CarPlay показывает её баннером, телефон — строкой очереди под верхней
-    /// карточкой (MapTopQueue.jamAhead), пока не истекла.
+    /// CarPlay показывает её баннером до `until`, телефон — строкой очереди
+    /// под верхней карточкой (MapTopQueue.jamAhead), чей срок идёт, только
+    /// пока строка на экране (JamLineClock).
     private(set) var jamNotice: JamAhead.Notice?
     @ObservationIgnored private var jamNoticeCounter = 0
 
     /// Пробку объявили (голосом или нет) — машине баннер, телефону строка;
     /// без экранов не пишем: наблюдать некому, а запись будила бы зрителей на
-    /// каждой пробке. Истекла — снимается сама.
+    /// каждой пробке.
     func noteJamAhead(_ jam: JamAhead.Jam, now: Date = Date()) {
         guard isCarPlayConnected || isPhoneSceneActive else { return }
         jamNoticeCounter += 1
-        let id = jamNoticeCounter
-        let seconds = AppConfig.carPlayJamBannerSeconds
-        jamNotice = JamAhead.Notice(id: id, jam: jam, until: now.addingTimeInterval(seconds))
-        Task { [weak self] in
-            await Task.pause(seconds: seconds)
-            if self?.jamNotice?.id == id { self?.jamNotice = nil }
-        }
+        jamNotice = JamAhead.Notice(id: jamNoticeCounter, jam: jam,
+                                    until: now.addingTimeInterval(AppConfig.carPlayJamBannerSeconds))
     }
     /// Телефонная сцена активна (ставит RootView). Вместе с isCarPlayConnected
     /// отвечает на вопрос «смотрит ли кто-нибудь на экран»: опрос передвижных

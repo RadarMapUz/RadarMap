@@ -50,13 +50,18 @@ nonisolated enum MapTopQueue {
         case passenger
         /// «Мама увидит, что вы едете домой» — раз в день, несколько секунд.
         case family
+        /// «Пробка впереди: задержка 6 мин» — поездка без маршрута (JamAhead).
+        /// Старше поиска и батареи: в пробке её иначе не увидеть, а срок её
+        /// строки идёт, только пока она на экране (JamLineClock).
+        case jamAhead
+        /// «Куда едем?» — поездка без маршрута, стоим (начало поездки). Поиска
+        /// в поездке больше нигде нет, а адреса ищутся и без сети (AddressBook),
+        /// поэтому строка старше «нет сети» и сервера карты.
+        case whereTo
         /// «Нет сети — камеры предупреждают».
         case offline
         /// «Сервер карты не отвечает» — только когда сеть есть.
         case serverDown
-        /// «Куда едем?» — поездка без маршрута, стоим (начало поездки). Поиска
-        /// в поездке больше нигде нет, поэтому строка старше батареи и пробки.
-        case whereTo
         /// Мягкая просьба «Всегда» (доступ «При использовании»): приложение
         /// работает, молчит только свёрнутое до поездки. С крестиком и ниже
         /// сети и камер — иначе она навсегда заняла бы единственное место.
@@ -73,8 +78,6 @@ nonisolated enum MapTopQueue {
         case savingBattery
         /// Ограничения скорости не загрузились.
         case noLimits
-        /// «Пробка впереди: задержка 6 мин» — поездка без маршрута (JamAhead).
-        case jamAhead
         /// Разовые подсказки — по одной.
         case hint
 
@@ -95,4 +98,34 @@ nonisolated enum MapTopQueue {
 
     /// В поездке плашка — одна строка: пояснение и кнопка ждут остановки.
     static func isCompact(inTrip: Bool) -> Bool { inTrip }
+}
+
+/// Срок строки «Пробка впереди» на телефоне идёт, только пока строка на
+/// экране: вытесненная старшей (пассажир, семья) она не «сгорает» за спиной —
+/// в пробке её иначе не увидеть. Чистая логика — MapTopQueueTests.
+nonisolated struct JamLineClock: Equatable, Sendable {
+    /// Какая пробка (JamAhead.Notice.id): новая — новый отсчёт.
+    let id: Int
+    private(set) var shown: TimeInterval = 0
+    private(set) var since: Date?
+
+    init(id: Int) { self.id = id }
+
+    /// Сколько строке ещё стоять на экране.
+    func remaining(total: TimeInterval, now: Date) -> TimeInterval {
+        total - shown - (since.map { max(0, now.timeIntervalSince($0)) } ?? 0)
+    }
+
+    /// Полсекунды запаса: таймер сна просыпается не секунда в секунду.
+    func isExpired(total: TimeInterval, now: Date) -> Bool { remaining(total: total, now: now) < 0.5 }
+
+    /// Строка встала на экран.
+    mutating func start(now: Date) { if since == nil { since = now } }
+
+    /// Строка ушла с экрана (вытеснена или срок вышел).
+    mutating func stop(now: Date) {
+        guard let since else { return }
+        shown += max(0, now.timeIntervalSince(since))
+        self.since = nil
+    }
 }

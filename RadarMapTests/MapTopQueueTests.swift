@@ -15,9 +15,9 @@ final class MapTopQueueTests: XCTestCase {
     /// Порядок из каркаса 26а.
     func testOrderMatchesTheBoard() {
         XCTAssertEqual(Queue.Item.allCases.sorted(),
-                       [.update, .access, .camerasFailed, .passenger, .family, .offline, .serverDown, .whereTo,
-                        .accessAlways, .announcement, .notifications, .iceToday, .overheated, .savingBattery,
-                        .noLimits, .jamAhead, .hint])
+                       [.update, .access, .camerasFailed, .passenger, .family, .jamAhead, .whereTo, .offline,
+                        .serverDown, .accessAlways, .announcement, .notifications, .iceToday, .overheated,
+                        .savingBattery, .noLimits, .hint])
     }
 
     /// Никогда две сразу: из всех желающих — одна, старшая.
@@ -89,15 +89,32 @@ final class MapTopQueueTests: XCTestCase {
     }
 
     /// Объявления поездки — в той же очереди, одной строкой (дубль 18):
-    /// пассажир и семья старше сети; «Куда едем?» — после сети, но раньше
-    /// батареи и пробки: другого поиска в поездке нет.
+    /// пассажир и семья старше всего, кроме доступа и базы; пробка старше
+    /// поиска (в пробке её иначе не увидеть); «Куда едем?» старше сети —
+    /// адреса ищутся и офлайн, а другого поиска в поездке нет.
     func testTripNoticesShareTheQueue() {
         XCTAssertEqual(Queue.pick([.offline, .passenger, .whereTo], inTrip: true), .passenger)
         XCTAssertEqual(Queue.pick([.offline, .family, .jamAhead], inTrip: true), .family)
-        XCTAssertEqual(Queue.pick([.offline, .whereTo], inTrip: true), .offline)
-        XCTAssertEqual(Queue.pick([.savingBattery, .jamAhead, .whereTo, .hint], inTrip: true), .whereTo)
-        XCTAssertEqual(Queue.pick([.jamAhead, .hint], inTrip: true), .jamAhead)
+        XCTAssertEqual(Queue.pick([.offline, .serverDown, .whereTo], inTrip: true), .whereTo)
+        XCTAssertEqual(Queue.pick([.savingBattery, .jamAhead, .whereTo, .hint], inTrip: true), .jamAhead)
+        XCTAssertEqual(Queue.pick([.savingBattery, .whereTo], inTrip: true), .whereTo)
         XCTAssertEqual(Queue.pick([.access, .passenger], inTrip: true), .access,
                        "без доступа к геопозиции оповещений нет и у водителя")
+    }
+
+    /// Срок строки пробки идёт только на экране: вытесненная не сгорает.
+    func testJamLineCountsOnlyWhileShown() {
+        let t0 = Date(timeIntervalSince1970: 1_000_000)
+        var clock = JamLineClock(id: 7)
+        XCTAssertEqual(clock.remaining(total: 30, now: t0.addingTimeInterval(100)), 30, "не показана — срок стоит")
+        clock.start(now: t0)
+        XCTAssertEqual(clock.remaining(total: 30, now: t0.addingTimeInterval(10)), 20)
+        clock.stop(now: t0.addingTimeInterval(10))
+        XCTAssertEqual(clock.remaining(total: 30, now: t0.addingTimeInterval(500)), 20, "вытеснена — срок стоит")
+        clock.start(now: t0.addingTimeInterval(500))
+        XCTAssertFalse(clock.isExpired(total: 30, now: t0.addingTimeInterval(519)))
+        XCTAssertTrue(clock.isExpired(total: 30, now: t0.addingTimeInterval(520)))
+        clock.start(now: t0.addingTimeInterval(510))
+        XCTAssertTrue(clock.isExpired(total: 30, now: t0.addingTimeInterval(520)), "повторный старт не сбрасывает")
     }
 }

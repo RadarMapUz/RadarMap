@@ -55,6 +55,8 @@ struct MapStatusBanner: View {
     /// Что уже закрыли руками. В памяти сцены, а не в Storage: состояния
     /// недолгие, а лишний ключ в настройках — навсегда.
     @State private var dismissed: Set<String> = []
+    /// Сколько строка «Пробка впереди» уже простояла на экране (JamLineClock).
+    @State private var jamClock: JamLineClock?
     @State private var isRetrying = false
 
     private var inTrip: Bool { env.location.isTripActive }
@@ -246,6 +248,10 @@ struct MapStatusBanner: View {
         case .jamAhead:
             if let jam = jamNotice {
                 NoticeLine(symbol: "car.2.fill", tint: Theme.warning, title: jam.jam.bannerTitle)
+                    // Срок идёт, только пока строка на экране: вытеснили —
+                    // задача отменится, отсчёт встанет до возвращения.
+                    .task(id: jam.id) { await showJam(jam.id) }
+                    .onDisappear { jamClock?.stop(now: Date()) }
             }
         case .whereTo:
             if let whereTo { WhereToLine(actions: whereTo) }
@@ -265,11 +271,23 @@ struct MapStatusBanner: View {
         return nil
     }
 
-    /// Пробка впереди — поездка без маршрута (с маршрутом её несёт объезд);
-    /// истёкшую AppEnvironment снимает сам.
+    /// Пробка впереди — поездка без маршрута (с маршрутом её несёт объезд),
+    /// пока её строка не простояла на экране свой срок.
     private var jamNotice: JamAhead.Notice? {
-        guard inTrip, !env.route.isActive else { return nil }
-        return env.jamNotice
+        guard inTrip, !env.route.isActive, let notice = env.jamNotice else { return nil }
+        if let clock = jamClock, clock.id == notice.id,
+           clock.isExpired(total: AppConfig.carPlayJamBannerSeconds, now: Date()) { return nil }
+        return notice
+    }
+
+    /// Строка пробки на экране: отсчёт идёт, по сроку — уходит.
+    private func showJam(_ id: Int) async {
+        if jamClock?.id != id { jamClock = JamLineClock(id: id) }
+        jamClock?.start(now: Date())
+        let left = jamClock?.remaining(total: AppConfig.carPlayJamBannerSeconds, now: Date()) ?? 0
+        await Task.pause(seconds: max(0, left))
+        guard !Task.isCancelled else { return }
+        withMotion(Motion.standard) { jamClock?.stop(now: Date()) }
     }
 
     @ViewBuilder

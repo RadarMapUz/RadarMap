@@ -108,16 +108,19 @@ struct EngineBaseLayer: View {
                                                 clearBottom: clearBottom,
                                                 cursorHalf: env.settings.cursorStyle.screenHalfHeight)
                     : insets.meY
+                let liveCourse = map.cameraDirector.parking.course(env.location.displayCourse)
+                let cameraCourse: Double? = env.location.isTripActive
+                    ? RouteHeading.course(live: liveCourse, route: env.route.headingAhead(from: me)) : nil
                 let camera = camera(me: me, size: geo.size, insets: insets, carY: carY, clearBottom: clearBottom,
                                     maneuverDistance: maneuverDistance, keepPoints: detail.keepPoints)
                 let inRange = distance.map { $0 <= camera.visibleAhead * AppConfig.engineCameraInRangeShare } ?? false
                 ZStack {
                     EngineMapView(
                         coordinate: me,
-                        // Курса нет — по маршруту впереди; нет и маршрута —
-                        // движок держит последний поворот (RouteHeading).
-                        courseDegrees: RouteHeading.course(live: map.cameraDirector.parking.course(env.location.displayCourse),
-                                                           route: env.route.headingAhead(from: me)),
+                        courseDegrees: liveCourse,
+                        // Камера: курса нет — по маршруту впереди (только в
+                        // поездке); стрелка «я» — живой курс (RouteHeading).
+                        cameraCourseDegrees: cameraCourse,
                         spanMeters: camera.spanMeters,
                         anchorY: carY,
                         pitchDegrees: camera.pitchDegrees,
@@ -316,6 +319,7 @@ struct EngineBaseLayer: View {
         let course = map.cameraDirector.observe(speedKmh: env.location.speedKmh,
                                                 course: env.location.displayCourse, at: now, standsAtStart: true)
         map.noteFrameParked(map.cameraDirector.standing)
+        // Курс по маршруту — только поворот кадра (поездка; здесь она всегда).
         let heading = RouteHeading.course(live: course, route: env.route.headingAhead(from: me))
         let bearing: Double = map.orientation == .following ? 0
             : (heading >= 0 ? heading : map.displayedDirection)

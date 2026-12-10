@@ -24,7 +24,7 @@ final class TripMenuSlotsTests: XCTestCase {
         XCTAssertEqual(tiles.first { $0.action == .myPlaces }?.note, .places)
         XCTAssertEqual(tiles.first { $0.action == .startTrip }?.note, .startsItself)
         XCTAssertTrue(tiles.allSatisfy(\.enabled), "в покое бледных строк нет")
-        for gone: Slots.Action in [.stats, .search, .shareArrival, .alongRoute, .routeCameras] {
+        for gone: Slots.Action in [.shareArrival, .alongRoute, .routeOverview, .soundToggles, .passenger] {
             XCTAssertFalse(tiles.contains { $0.action == gone }, "\(gone) — уже на экране или без смысла в покое")
         }
     }

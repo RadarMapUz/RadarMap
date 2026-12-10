@@ -145,9 +145,9 @@ final class RouteCorridorTests: XCTestCase {
         XCTAssertTrue(CorridorOfferPlacement.fits(room: 280, cardHeight: 120, shown: false, freed: 70))
         // SE, обычный шрифт: просвет 242 — на месте бара теперь встаёт (кругом меньше)…
         XCTAssertTrue(CorridorOfferPlacement.fits(room: 242, cardHeight: 120, shown: false, freed: 70))
-        // …а в навигации, где обязательных четыре («Весь маршрут»), — нет.
-        XCTAssertFalse(CorridorOfferPlacement.fits(room: 242, cardHeight: 120, shown: false, freed: 70,
-                                                   fixed: AppConfig.mapColumnFixedButtons))
+        // …и в навигации так же: «Весь маршрут» с 10.12 — строка «…», не круг.
+        XCTAssertTrue(CorridorOfferPlacement.fits(room: 242, cardHeight: 120, shown: false, freed: 70,
+                                                  fixed: AppConfig.mapColumnFixedButtons))
         // SE, крупный шрифт: просвет 182, карточка 150, бар 97 — не встаёт и
         // на месте бара: ждёт «Поехали».
         XCTAssertFalse(CorridorOfferPlacement.fits(room: 182, cardHeight: 150, shown: false, freed: 97))

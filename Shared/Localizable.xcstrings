@@ -53773,6 +53773,22 @@
           }
         }
       }
+    },
+    "Схема развязки": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Схема развязки"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chorraha sxemasi"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

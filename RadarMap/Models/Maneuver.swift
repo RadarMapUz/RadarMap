@@ -201,6 +201,12 @@ nonisolated struct RouteStep: Equatable, Sendable {
     /// Улица после манёвра — имя OSM, как его отдал OSRM (не для голоса):
     /// по нему подпись этой улицы в машине ставится первой (Р5). nil — нет.
     var street: String? = nil
+    /// Что известно об узле манёвра — для врезки развязки (JunctionInset).
+    /// nil — движок узла не описал (MKDirections, прибытие).
+    var junction: JunctionInset.Facts? = nil
+
+    /// Сложный ли узел для врезки; nil — врезки нет.
+    var junctionReason: JunctionInset.Reason? { JunctionInset.reason(facts: junction, kind: kind) }
 
     /// Улица для `street`: имя шага OSRM без крайних пробелов; у прибытия и
     /// пустого имени — nil.

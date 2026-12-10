@@ -489,6 +489,10 @@ final class RouteService {
     /// спрашивали сеть, не найдя дороги: тайлы могли ещё не приехать.
     @ObservationIgnored private var approachLanesByStep: [Int: Int] = [:]
     @ObservationIgnored private var approachMissedAt: [Int: Date] = [:]
+    /// Уровни дорог у узла шага (JunctionInset.multiLevel): ответ своей сети
+    /// и когда сеть не знала — спросим снова, как с полосами.
+    @ObservationIgnored private var junctionLevelsByStep: [Int: Bool] = [:]
+    @ObservationIgnored private var junctionLevelsMissedAt: [Int: Date] = [:]
     @ObservationIgnored private var segmentHint = 0                    // ускоряет проекцию точки на маршрут
     /// Кумулятивная длина выбранного варианта (см. Self.cumulative).
     @ObservationIgnored private var selectedCumulative: [CLLocationDistance] = []
@@ -1479,6 +1483,8 @@ final class RouteService {
         thenSaid = []
         approachLanesByStep = [:]
         approachMissedAt = [:]
+        junctionLevelsByStep = [:]
+        junctionLevelsMissedAt = [:]
         segmentHint = 0
         adoptionTracker.reset()
         // Задержка пробками — с варианта (посчитана при построении); дальше
@@ -1785,6 +1791,7 @@ final class RouteService {
         }
         var step = variant.steps[index]
         step.approachLanes = approachLanes(step: index, of: variant)
+        if step.junction != nil { step.junction?.multiLevel = junctionLevels(step: index, of: variant) }
         let distance = step.distanceAlong - along
         // Присваиваем только смену: свойство наблюдаемое, а тик — раз в секунду.
         if nextStep != step { nextStep = step }
@@ -1855,6 +1862,40 @@ final class RouteService {
         }
         approachMissedAt[index] = Date()
         return nil
+    }
+
+    /// Разные ли уровни у дорог узла шага — по своей сети, один раз на шаг.
+    /// Только для поворота: проезд прямо под эстакадой врезки не просит.
+    private func junctionLevels(step index: Int, of variant: Variant) -> Bool? {
+        let step = variant.steps[index]
+        guard let kind = step.kind, kind != .straight, kind != .arrive, let approachRoads else { return nil }
+        if let known = junctionLevelsByStep[index] { return known }
+        if let missed = junctionLevelsMissedAt[index],
+           Date().timeIntervalSince(missed) < AppConfig.laneApproachRetrySeconds { return nil }
+        if selectedCumulative.count != variant.points.count {
+            selectedCumulative = Self.cumulative(of: variant.points)
+        }
+        guard let node = Self.pointAndCourse(along: step.distanceAlong, pts: variant.points,
+                                             cum: selectedCumulative)?.coordinate,
+              let levels = JunctionInset.multiLevel(roads: approachRoads(node, AppConfig.junctionInsetLevelRadiusMeters))
+        else {
+            junctionLevelsMissedAt[index] = Date()
+            return nil
+        }
+        junctionLevelsByStep[index] = levels
+        junctionLevelsMissedAt[index] = nil
+        return levels
+    }
+
+    /// Линия маршрута у манёвра в `along` — для врезки развязки (JunctionInset).
+    /// nil — маршрута нет или узла на линии нет.
+    func junctionGeometry(along: CLLocationDistance, reason: JunctionInset.Reason?) -> JunctionInset.Geometry? {
+        guard let variant = selected else { return nil }
+        if selectedCumulative.count != variant.points.count {
+            selectedCumulative = Self.cumulative(of: variant.points)
+        }
+        return JunctionInset.geometry(along: along, reason: reason, points: variant.points,
+                                      cumulative: selectedCumulative)
     }
 
     /// Голос манёвров старой линии во время перестроения — только если мы
@@ -2751,7 +2792,19 @@ final class RouteService {
                          shortText: result == phrase ? nil : phrase,
                          voiceAction: voiceAction,
                          edge: LaneAdvice.edge(osrmType: type, modifier: modifier),
-                         street: RouteStep.street(osrmName: step.name, type: osrmType))
+                         street: RouteStep.street(osrmName: step.name, type: osrmType),
+                         junction: junctionFacts(step, type: type))
+    }
+
+    /// Узел шага для врезки развязки: тип (после правила узла), геометрия,
+    /// число дорог и нижняя граница съездов с кольца. Узла в ответе нет —
+    /// только тип: съезд и развилка узнаются и по нему.
+    nonisolated static func junctionFacts(_ step: OSRMResponse.Step, type: String) -> JunctionInset.Facts {
+        let ring = type == "roundabout" || type == "rotary"
+        let nodes = step.intersections ?? []
+        return JunctionInset.Facts(type: type, node: maneuverNode(step), roads: nodes.first?.bearings?.count,
+                                   ringExits: ring ? JunctionInset.ringExits(exit: step.maneuver.exit,
+                                                                             ringNodes: max(0, nodes.count - 1)) : nil)
     }
 
     /// Тип OSRM, как его говорим: малое кольцо (`roundabout turn`) OSRM

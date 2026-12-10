@@ -4,7 +4,9 @@ import android.content.Context
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -20,6 +22,7 @@ import uz.radarmap.data.AppSettings
 import uz.radarmap.data.CameraFilter
 import uz.radarmap.data.CameraStore
 import uz.radarmap.data.OverspeedVoice
+import uz.radarmap.data.Storage
 import uz.radarmap.data.TripStartMode
 import uz.radarmap.data.TripStore
 import uz.radarmap.data.VoiceMode
@@ -32,6 +35,7 @@ import uz.radarmap.domain.AngleSmoother
 import uz.radarmap.domain.AppConfig
 import uz.radarmap.domain.ArrivalClock
 import uz.radarmap.domain.ArrivalFinish
+import uz.radarmap.domain.AutoStartPolicy
 import uz.radarmap.domain.Camera
 import uz.radarmap.domain.CameraDirection
 import uz.radarmap.domain.CameraType
@@ -65,6 +69,7 @@ import uz.radarmap.domain.RoadSnapper
 import uz.radarmap.domain.RouteCut
 import uz.radarmap.domain.RouteHeading
 import uz.radarmap.domain.RouteProjection
+import uz.radarmap.domain.SpeedAutoStartDetector
 import uz.radarmap.domain.SpeedBound
 import uz.radarmap.domain.SpeedRingGate
 import uz.radarmap.domain.SpeedSmoother
@@ -195,6 +200,16 @@ data class ReportFlowState(
 }
 
 /**
+ * Состояние активного вопроса «Едете за рулём?» / обратного отсчёта автостарта /
+ * окна отказа «Я пассажир» для баннера в UI.
+ */
+data class PendingDriverCheck(
+    val autoStartAtEpochSec: Double?,
+    val remainingSeconds: Int?,
+    val isAutoStartedOptOut: Boolean = false,
+)
+
+/**
  * Центральный MV-координатор геолокации, камер, оповещений, поездок и ведения маршрута
  * (зеркало `LocationService.swift` + `RouteService.swift`, чистый state-holder на `StateFlow`).
  */
@@ -217,8 +232,10 @@ class LocationEngine(
     private val cngService: CngService? = null,
     private val laneOverlayService: LaneOverlaySyncService? = null,
     private val shareService: TelemetryAndShareService? = null,
+    val motionActivityService: MotionActivityService = MotionActivityService(context),
 ) {
     private val appContext = context.applicationContext
+    private val storage = Storage(appContext)
     private val motionLogStore = MotionLogStore(appContext)
     private val engineMutex = Mutex()
     private val reportMutex = Mutex()
@@ -238,6 +255,9 @@ class LocationEngine(
 
     private val _reportFlowState = MutableStateFlow(ReportFlowState())
     val reportFlowState: StateFlow<ReportFlowState> = _reportFlowState.asStateFlow()
+
+    private val _pendingDriverCheck = MutableStateFlow<PendingDriverCheck?>(null)
+    val pendingDriverCheck: StateFlow<PendingDriverCheck?> = _pendingDriverCheck.asStateFlow()
 
     private val _familySharingActive = MutableStateFlow(false)
     val familySharingActive: StateFlow<Boolean> =
@@ -262,6 +282,7 @@ class LocationEngine(
     private val limitAnnouncer = LimitAhead.Announcer()
     private val jamAnnouncer = JamAhead.Announcer()
     private val rerouteGate = RerouteGate()
+    private val speedAutoStartDetector = SpeedAutoStartDetector()
 
     // --- Рабочее состояние ---
     @Volatile
@@ -270,15 +291,27 @@ class LocationEngine(
     private var isAppForeground = true
     @Volatile
     private var isCarSessionConnected = false
+    @Volatile
+    private var motionInVehicle = false
+    @Volatile
+    private var motionWalking = false
+    @Volatile
+    private var motionStill = false
     private var gpsRunning = false
     private var fixJob: Job? = null
     private var commandJob: Job? = null
     private var tickJob: Job? = null
+    private var settingsSyncJob: Job? = null
+    private var driverCheckJob: Job? = null
     private var routeBuildJob: Job? = null
     private var routeCameraPrecomputeJob: Job? = null
     private var undoReportJob: Job? = null
     private var reportChoiceJob: Job? = null
     private var reportNoticeJob: Job? = null
+    private var passengerUntilEpochSec: Double? = null
+    private var autoStopStationarySinceSec: Double? = null
+    private var autoStopWalkingSinceSec: Double? = null
+    private var autoStopTriggered: Boolean = false
 
     private val reportTrack = ReportTrack()
     private val reportDraft = ReportDraft()
@@ -365,16 +398,29 @@ class LocationEngine(
     fun startObserving() {
         if (observing) return
         observing = true
+        DrivingServiceBridge.setEngineActive(true)
+
+        val savedPassengerUntil = CarLinkStateCache.passengerUntilSec(appContext)
+        val startNowSec = nowEpochSec()
+        if (savedPassengerUntil != null && savedPassengerUntil > startNowSec) {
+            passengerUntilEpochSec = savedPassengerUntil
+            _tripState.value = _tripState.value.copy(isPassengerMode = true)
+        } else if (savedPassengerUntil != null) {
+            CarLinkStateCache.clearPassengerSession(appContext)
+        }
 
         notificationController.ensureChannels()
         thermalMonitor.start()
-        carLinkService.start()
 
         carLinkService.onCarConnected = { _, _ ->
             scope.launch(Dispatchers.Default) {
-                engineMutex.withLock { reconcileActiveTrackingLocked() }
+                engineMutex.withLock {
+                    expirePassengerIfNeededLocked(nowEpochSec())
+                    reconcileActiveTrackingLocked()
+                }
                 val mode = settings.current.tripStartMode
                 if (mode != TripStartMode.MANUAL && !_tripState.value.isActive && !_tripState.value.isPassengerMode) {
+                    cancelPendingDriverCheck()
                     startTripInternal(manual = false, byCarLink = true)
                 }
             }
@@ -386,6 +432,14 @@ class LocationEngine(
                     stopTripInternal(NavigationFlow.TripEnd.AUTO)
                 }
                 engineMutex.withLock { reconcileActiveTrackingLocked() }
+            }
+        }
+        carLinkService.start()
+
+        motionActivityService.syncEnabled(settings.current.usesMotion)
+        settingsSyncJob = scope.launch(Dispatchers.Default) {
+            settings.state.collect { st ->
+                motionActivityService.syncEnabled(st.usesMotion)
             }
         }
 
@@ -548,9 +602,12 @@ class LocationEngine(
     fun stopObserving() {
         if (!observing) return
         observing = false
+        DrivingServiceBridge.setEngineActive(false)
         fixJob?.cancel()
         commandJob?.cancel()
         tickJob?.cancel()
+        settingsSyncJob?.cancel()
+        driverCheckJob?.cancel()
         routeBuildJob?.cancel()
         routeCameraPrecomputeJob?.cancel()
         undoReportJob?.cancel()
@@ -559,13 +616,18 @@ class LocationEngine(
         fixJob = null
         commandJob = null
         tickJob = null
+        settingsSyncJob = null
+        driverCheckJob = null
+        _pendingDriverCheck.value = null
         routeCameraPrecomputeJob = null
         undoReportJob = null
         reportChoiceJob = null
         reportNoticeJob = null
         cameraAlongRouteCache = null
         gpsRunning = false
+        speedAutoStartDetector.reset()
         locationProvider.stop()
+        motionActivityService.stop()
         carLinkService.stop()
         thermalMonitor.stop()
         motionLogStore.flush()
@@ -608,12 +670,32 @@ class LocationEngine(
 
     fun setPassengerMode(enabled: Boolean) {
         scope.launch(Dispatchers.Default) {
-            engineMutex.withLock {
-                _tripState.value = _tripState.value.copy(isPassengerMode = enabled)
+            if (enabled) {
+                confirmPassengerFromPromptInternal()
+            } else {
+                engineMutex.withLock {
+                    passengerUntilEpochSec = null
+                    _tripState.value = _tripState.value.copy(isPassengerMode = false)
+                }
+                CarLinkStateCache.clearPassengerSession(appContext)
+                scope.launch(Dispatchers.IO) {
+                    runCatching { storage.remove(Storage.Keys.PASSENGER_SESSION_UNTIL) }
+                }
             }
-            if (enabled && _tripState.value.isActive) {
-                stopTripInternal(NavigationFlow.TripEnd.PASSENGER)
-            }
+        }
+    }
+
+    /** Подтверждение из баннера/уведомления «Я за рулём»: отменяет отсчёт, учит Bluetooth-магнитолу и начинает поездку. */
+    fun confirmDriverFromPrompt() {
+        scope.launch(Dispatchers.Default) {
+            confirmDriverFromPromptInternal()
+        }
+    }
+
+    /** Подтверждение из баннера/уведомления «Я пассажир»: включает 2-часовой режим пассажира и отбрасывает ложный автостарт (< 500 м). */
+    fun confirmPassengerFromPrompt() {
+        scope.launch(Dispatchers.Default) {
+            confirmPassengerFromPromptInternal()
         }
     }
 
@@ -1299,11 +1381,15 @@ class LocationEngine(
 
     // ==================== Внутренняя логика поездки ====================
 
-    private suspend fun startTripInternal(manual: Boolean, byCarLink: Boolean) {
+    private suspend fun startTripInternal(manual: Boolean, byCarLink: Boolean): Boolean {
+        if (manual) {
+            cancelPendingDriverCheck()
+        }
         val startedNow = engineMutex.withLock {
             if (_tripState.value.isActive) return@withLock false
             val nowSec = nowEpochSec()
             if (manual) {
+                passengerUntilEpochSec = null
                 _tripState.value = _tripState.value.copy(isPassengerMode = false)
             }
             tripStartedByCarLink = byCarLink || carLinkService.state.value.isLinked
@@ -1321,6 +1407,10 @@ class LocationEngine(
             activeJamCoord = null
             tripOverLimit = OverLimitTally()
             pendingArrival = null
+            autoStopStationarySinceSec = null
+            autoStopWalkingSinceSec = null
+            autoStopTriggered = false
+            speedAutoStartDetector.reset()
             alertRecall.reset()
             passTracker.reset()
             alertEngine.reset()
@@ -1353,18 +1443,44 @@ class LocationEngine(
             true
         }
 
-        if (!startedNow) return
+        if (!startedNow) return false
+
+        if (manual) {
+            CarLinkStateCache.clearPassengerSession(appContext)
+            scope.launch(Dispatchers.IO) {
+                runCatching { storage.remove(Storage.Keys.PASSENGER_SESSION_UNTIL) }
+                val learned = runCatching { carLinkService.learnCurrentAudioDeviceIfCar() }.getOrDefault(false)
+                if (learned) {
+                    engineMutex.withLock {
+                        if (_tripState.value.isActive) {
+                            tripStartedByCarLink = true
+                        }
+                    }
+                }
+            }
+        }
 
         settings.setMuteUntilTripEnd(false)
         tripStore.setParkedCar(null)
         alertPlayer.warmUp(activeVoiceLanguage())
-        DrivingForegroundService.start(appContext, DrivingForegroundService.ACTION_START_TRIP)
+        val fgsStarted = DrivingForegroundService.start(appContext, DrivingForegroundService.ACTION_START_TRIP)
+        if (!manual && !isAppForeground && !fgsStarted) {
+            // Android 12-15 ограничил фоновый запуск FGS (например, без ACCESS_BACKGROUND_LOCATION):
+            // откатываем незащищённую фоновую поездку и оставляем уведомление с подтверждением.
+            stopTripInternal(NavigationFlow.TripEnd.PASSENGER, discardIfTiny = true)
+            notificationController.showDriverCheckPrompt(autoStartSeconds = null, startedOptOut = false)
+            return false
+        }
         if (manual) {
             speakPhrase(VoiceEvent.Phrase.TRIP_STARTED, urgent = false)
         }
+        return true
     }
 
-    private suspend fun stopTripInternal(end: NavigationFlow.TripEnd) {
+    private suspend fun stopTripInternal(
+        end: NavigationFlow.TripEnd,
+        discardIfTiny: Boolean = false,
+    ) {
         val finishedRecord: TripRecord?
         val endCoord: GeoPoint?
         engineMutex.withLock {
@@ -1393,8 +1509,11 @@ class LocationEngine(
             )
 
             endCoord = lastKnownCoord
-            val shouldSave = end != NavigationFlow.TripEnd.PASSENGER &&
-                (curTrip.distanceMeters >= MIN_RECORDED_TRIP_METERS || durationSec >= MIN_RECORDED_TRIP_SECONDS)
+            val shouldSave = when {
+                discardIfTiny && curTrip.distanceMeters < PASSENGER_DISCARD_MAX_METERS -> false
+                end == NavigationFlow.TripEnd.PASSENGER -> false
+                else -> curTrip.distanceMeters >= MIN_RECORDED_TRIP_METERS || durationSec >= MIN_RECORDED_TRIP_SECONDS
+            }
 
             finishedRecord = if (shouldSave) {
                 TripRecord(
@@ -1438,6 +1557,10 @@ class LocationEngine(
             }
 
             pendingArrival = null
+            autoStopStationarySinceSec = null
+            autoStopWalkingSinceSec = null
+            autoStopTriggered = false
+            speedAutoStartDetector.reset()
             _familySharingActive.value = false
             shareService?.setFamilySharingActive(false)
             DrivingServiceBridge.setTripActive(false)
@@ -1462,7 +1585,7 @@ class LocationEngine(
             }
         }
 
-        if (end != NavigationFlow.TripEnd.PASSENGER && endCoord != null && settings.current.parkedCarHintEnabled) {
+        if (!discardIfTiny && end != NavigationFlow.TripEnd.PASSENGER && endCoord != null && settings.current.parkedCarHintEnabled) {
             tripStore.setParkedCar(
                 ParkedCar(
                     lat = endCoord.lat,
@@ -1485,6 +1608,267 @@ class LocationEngine(
         }
     }
 
+    private suspend fun confirmDriverFromPromptInternal() {
+        cancelPendingDriverCheck()
+        engineMutex.withLock {
+            passengerUntilEpochSec = null
+            _tripState.value = _tripState.value.copy(isPassengerMode = false)
+        }
+        CarLinkStateCache.clearPassengerSession(appContext)
+        scope.launch(Dispatchers.IO) {
+            runCatching { storage.remove(Storage.Keys.PASSENGER_SESSION_UNTIL) }
+        }
+        val learned = runCatching { carLinkService.learnCurrentAudioDeviceIfCar() }.getOrDefault(false)
+        if (!_tripState.value.isActive) {
+            startTripInternal(manual = true, byCarLink = learned || isCarLinked)
+        }
+    }
+
+    private suspend fun confirmPassengerFromPromptInternal() {
+        cancelPendingDriverCheck()
+        val nowSec = nowEpochSec()
+        val untilSec = nowSec + AutoStartPolicy.PASSENGER_SESSION_SECONDS
+        val (shouldStopActive, discardIfTiny) = engineMutex.withLock {
+            passengerUntilEpochSec = untilSec
+            speedAutoStartDetector.reset()
+            _tripState.value = _tripState.value.copy(isPassengerMode = true)
+            val active = _tripState.value.isActive
+            val tiny = active && tripStartedAutomatically && _tripState.value.distanceMeters < PASSENGER_DISCARD_MAX_METERS
+            active to tiny
+        }
+        CarLinkStateCache.savePassengerUntil(appContext, untilSec)
+        scope.launch(Dispatchers.IO) {
+            runCatching { storage.set(Storage.Keys.PASSENGER_SESSION_UNTIL, untilSec.toLong()) }
+        }
+        if (shouldStopActive) {
+            stopTripInternal(NavigationFlow.TripEnd.PASSENGER, discardIfTiny = discardIfTiny)
+        }
+    }
+
+    private suspend fun handleMotionOrSpeedDrivingDetected(fromActivity: Boolean) {
+        val decision = engineMutex.withLock {
+            val nowSec = nowEpochSec()
+            expirePassengerIfNeededLocked(nowSec)
+            if (_tripState.value.isActive) return@withLock AutoStartPolicy.Decision.Ignore
+
+            val st = settings.current
+            val mode = mapAutoStartMode(st.tripStartMode)
+            val ownCarConfigured = st.knownCarDevices.isNotEmpty() || st.learnedCarAudioNames.isNotEmpty()
+            AutoStartPolicy.evaluateMotionStart(
+                mode = mode,
+                recognizedCar = isCarLinked,
+                isPassenger = _tripState.value.isPassengerMode,
+                ownCarConfigured = ownCarConfigured,
+            )
+        }
+
+        when (decision) {
+            AutoStartPolicy.Decision.Ignore -> Unit
+
+            AutoStartPolicy.Decision.StartImmediately -> {
+                cancelPendingDriverCheck()
+                startTripInternal(manual = false, byCarLink = isCarLinked)
+            }
+
+            AutoStartPolicy.Decision.StartWithPassengerOption -> {
+                cancelPendingDriverCheck()
+                val started = startTripInternal(manual = false, byCarLink = false)
+                if (started) {
+                    notificationController.showDriverCheckPrompt(
+                        autoStartSeconds = null,
+                        startedOptOut = true,
+                    )
+                    showTimedPendingDriverCheck(
+                        initial = PendingDriverCheck(
+                            autoStartAtEpochSec = null,
+                            remainingSeconds = null,
+                            isAutoStartedOptOut = true,
+                        ),
+                        durationSeconds = AUTO_STARTED_OPT_OUT_BANNER_SECONDS,
+                    )
+                }
+            }
+
+            is AutoStartPolicy.Decision.CountdownThenAutoStart -> {
+                startDriverCheckCountdown(decision.delaySeconds)
+            }
+
+            AutoStartPolicy.Decision.AskOnly -> {
+                val alreadyPending = engineMutex.withLock { driverCheckJob?.isActive == true }
+                if (alreadyPending) return
+                notificationController.showDriverCheckPrompt(
+                    autoStartSeconds = null,
+                    startedOptOut = false,
+                )
+                showTimedPendingDriverCheck(
+                    initial = PendingDriverCheck(
+                        autoStartAtEpochSec = null,
+                        remainingSeconds = null,
+                        isAutoStartedOptOut = false,
+                    ),
+                    durationSeconds = ASK_ONLY_BANNER_SECONDS,
+                )
+            }
+        }
+    }
+
+    private suspend fun startDriverCheckCountdown(delaySeconds: Int) {
+        val totalSec = delaySeconds.coerceAtLeast(1)
+        engineMutex.withLock {
+            if (_tripState.value.isActive || driverCheckJob?.isActive == true) return
+            val autoStartAt = nowEpochSec() + totalSec
+            _pendingDriverCheck.value = PendingDriverCheck(
+                autoStartAtEpochSec = autoStartAt,
+                remainingSeconds = totalSec,
+                isAutoStartedOptOut = false,
+            )
+            notificationController.showDriverCheckPrompt(
+                autoStartSeconds = totalSec,
+                startedOptOut = false,
+            )
+            driverCheckJob = scope.launch(Dispatchers.Default) {
+                runDriverCheckCountdownLoop(totalSec, autoStartAt)
+            }
+        }
+    }
+
+    private suspend fun runDriverCheckCountdownLoop(totalSec: Int, autoStartAt: Double) {
+        val thisJob = currentCoroutineContext()[Job]
+        for (remaining in totalSec downTo 1) {
+            currentCoroutineContext().ensureActive()
+            _pendingDriverCheck.value = PendingDriverCheck(
+                autoStartAtEpochSec = autoStartAt,
+                remainingSeconds = remaining,
+                isAutoStartedOptOut = false,
+            )
+            delay(1_000L)
+        }
+        currentCoroutineContext().ensureActive()
+
+        val (stillOwner, shouldCommit) = engineMutex.withLock {
+            if (driverCheckJob !== thisJob) return@withLock (false to false)
+            val nowSec = nowEpochSec()
+            expirePassengerIfNeededLocked(nowSec)
+            driverCheckJob = null
+            _pendingDriverCheck.value = null
+            val commit = if (_tripState.value.isActive) {
+                false
+            } else {
+                val recentSpeedKmh = if (lastFixEpochSec > 0.0 && (nowSec - lastFixEpochSec) <= RECENT_SPEED_MAX_AGE_SEC) {
+                    _telemetry.value.speedKmh
+                } else {
+                    0.0
+                }
+                AutoStartPolicy.shouldCommitAfterCountdown(
+                    inVehicle = motionInVehicle,
+                    walking = motionWalking,
+                    recentSpeedKmh = recentSpeedKmh,
+                    isPassenger = _tripState.value.isPassengerMode,
+                )
+            }
+            true to commit
+        }
+
+        if (!stillOwner) return
+        notificationController.clearDriverCheckPrompt()
+
+        if (shouldCommit) {
+            startTripInternal(manual = false, byCarLink = isCarLinked)
+        }
+    }
+
+    private suspend fun showTimedPendingDriverCheck(
+        initial: PendingDriverCheck,
+        durationSeconds: Int,
+    ) {
+        engineMutex.withLock {
+            driverCheckJob?.cancel()
+            _pendingDriverCheck.value = initial
+            driverCheckJob = scope.launch(Dispatchers.Default) {
+                val thisJob = currentCoroutineContext()[Job]
+                delay(durationSeconds * 1_000L)
+                currentCoroutineContext().ensureActive()
+                val cleared = engineMutex.withLock {
+                    if (driverCheckJob !== thisJob) {
+                        false
+                    } else {
+                        if (_pendingDriverCheck.value == initial) {
+                            _pendingDriverCheck.value = null
+                        }
+                        driverCheckJob = null
+                        true
+                    }
+                }
+                if (cleared && initial.isAutoStartedOptOut) {
+                    notificationController.clearDriverCheckPrompt()
+                }
+            }
+        }
+    }
+
+    private suspend fun cancelPendingDriverCheck() {
+        engineMutex.withLock {
+            driverCheckJob?.cancel()
+            driverCheckJob = null
+            _pendingDriverCheck.value = null
+        }
+        notificationController.clearDriverCheckPrompt()
+    }
+
+    private fun expirePassengerIfNeededLocked(nowSec: Double) {
+        val until = passengerUntilEpochSec ?: return
+        if (nowSec >= until) {
+            passengerUntilEpochSec = null
+            CarLinkStateCache.clearPassengerSession(appContext)
+            scope.launch(Dispatchers.IO) {
+                runCatching { storage.remove(Storage.Keys.PASSENGER_SESSION_UNTIL) }
+            }
+            if (_tripState.value.isPassengerMode) {
+                _tripState.value = _tripState.value.copy(isPassengerMode = false)
+            }
+        }
+    }
+
+    private fun checkAutoStopLocked(speedKmh: Double, nowSec: Double) {
+        if (!_tripState.value.isActive || !tripStartedAutomatically || tripStartedByCarLink || autoStopTriggered) {
+            autoStopStationarySinceSec = null
+            autoStopWalkingSinceSec = null
+            return
+        }
+
+        if (motionWalking && speedKmh < AUTO_STOP_WALKING_MAX_SPEED_KMH) {
+            val since = autoStopWalkingSinceSec ?: nowSec.also { autoStopWalkingSinceSec = it }
+            if ((nowSec - since) >= AutoStartPolicy.AUTO_STOP_WALKING_SECONDS) {
+                autoStopTriggered = true
+                scope.launch(Dispatchers.Default) {
+                    stopTripInternal(NavigationFlow.TripEnd.AUTO)
+                }
+                return
+            }
+        } else {
+            autoStopWalkingSinceSec = null
+        }
+
+        if (speedKmh < AUTO_STOP_STATIONARY_MAX_SPEED_KMH) {
+            val since = autoStopStationarySinceSec ?: nowSec.also { autoStopStationarySinceSec = it }
+            if ((nowSec - since) >= AutoStartPolicy.AUTO_STOP_STATIONARY_SECONDS) {
+                autoStopTriggered = true
+                scope.launch(Dispatchers.Default) {
+                    stopTripInternal(NavigationFlow.TripEnd.AUTO)
+                }
+            }
+        } else {
+            autoStopStationarySinceSec = null
+        }
+    }
+
+    private fun mapAutoStartMode(mode: TripStartMode): AutoStartPolicy.Mode = when (mode) {
+        TripStartMode.AUTO -> AutoStartPolicy.Mode.AUTO
+        TripStartMode.SMART -> AutoStartPolicy.Mode.SMART
+        TripStartMode.CAR_ONLY -> AutoStartPolicy.Mode.CAR_ONLY
+        TripStartMode.MANUAL -> AutoStartPolicy.Mode.MANUAL
+    }
+
     private suspend fun handleServiceCommand(cmd: DrivingServiceBridge.Command) {
         when (cmd) {
             DrivingServiceBridge.Command.StartTrip -> startTripInternal(manual = true, byCarLink = false)
@@ -1496,11 +1880,33 @@ class LocationEngine(
             )
             DrivingServiceBridge.Command.UndoReport -> undoLastReport()
             DrivingServiceBridge.Command.ToggleSound -> toggleMuteThisTrip()
-            DrivingServiceBridge.Command.ConfirmDriver -> {
-                engineMutex.withLock { _tripState.value = _tripState.value.copy(isPassengerMode = false) }
-                if (!_tripState.value.isActive) startTripInternal(manual = true, byCarLink = false)
+            DrivingServiceBridge.Command.ConfirmDriver -> confirmDriverFromPromptInternal()
+            DrivingServiceBridge.Command.ConfirmPassenger -> confirmPassengerFromPromptInternal()
+            is DrivingServiceBridge.Command.MotionTransition -> {
+                motionInVehicle = cmd.inVehicle
+                motionWalking = cmd.walking
+                motionStill = cmd.still
+                if (cmd.inVehicle) {
+                    engineMutex.withLock {
+                        autoStopStationarySinceSec = null
+                        autoStopWalkingSinceSec = null
+                    }
+                    handleMotionOrSpeedDrivingDetected(fromActivity = true)
+                } else if (cmd.walking) {
+                    val pending = _pendingDriverCheck.value
+                    if (pending != null && !pending.isAutoStartedOptOut) {
+                        cancelPendingDriverCheck()
+                    }
+                }
             }
-            DrivingServiceBridge.Command.ConfirmPassenger -> setPassengerMode(true)
+            is DrivingServiceBridge.Command.BluetoothAclChanged -> {
+                carLinkService.handleExternalAclEvent(
+                    connected = cmd.connected,
+                    deviceName = cmd.name,
+                    deviceAddress = cmd.address,
+                    isCarAudioClass = cmd.isCarClass,
+                )
+            }
             is DrivingServiceBridge.Command.CngAnswer -> {
                 scope.launch(Dispatchers.IO) {
                     cngService?.reportStatus(cmd.lat, cmd.lon, cmd.kind)
@@ -1598,8 +2004,23 @@ class LocationEngine(
         val avgSpeedKmh = if (speedSamples.isEmpty()) 0.0 else speedSamples.average()
 
         // Сохраняем фикс в журнал для тихого фона (не чаще чем раз в ~5 с)
+        expirePassengerIfNeededLocked(nowSec)
         if (!_tripState.value.isActive) {
             motionLogStore.recordFix(fix)
+            val speedTriggered = speedAutoStartDetector.update(
+                lat = coord.lat,
+                lon = coord.lon,
+                speedKmh = smoothedKmh,
+                accuracyMeters = fix.horizontalAccuracy,
+                timestampSec = fix.timestampSec,
+            )
+            if (speedTriggered) {
+                scope.launch(Dispatchers.Default) {
+                    handleMotionOrSpeedDrivingDetected(fromActivity = false)
+                }
+            }
+        } else if (tripStartedAutomatically && !tripStartedByCarLink) {
+            checkAutoStopLocked(smoothedKmh, nowSec)
         }
 
         // 1. Поиск лимита дороги и прижим к геометрии (RoadSnapper)
@@ -1844,6 +2265,10 @@ class LocationEngine(
 
     private fun housekeepingTickLocked() {
         val nowSec = nowEpochSec()
+        expirePassengerIfNeededLocked(nowSec)
+        if (_tripState.value.isActive && tripStartedAutomatically && !tripStartedByCarLink) {
+            checkAutoStopLocked(_telemetry.value.speedKmh, nowSec)
+        }
         if (lastFixEpochSec <= 0.0) return
 
         val sinceFix = max(0.0, nowSec - lastFixEpochSec)
@@ -2663,6 +3088,12 @@ class LocationEngine(
         private const val ARRIVAL_REMAINING_METERS = 40.0
         private const val ARRIVAL_DIRECT_METERS = 45.0
         private const val OVERSPEED_SPEECH_COOLDOWN_SEC = 30.0
+        private const val AUTO_STARTED_OPT_OUT_BANNER_SECONDS = 20
+        private const val ASK_ONLY_BANNER_SECONDS = 30
+        private const val PASSENGER_DISCARD_MAX_METERS = 500.0
+        private const val AUTO_STOP_STATIONARY_MAX_SPEED_KMH = 3.0
+        private const val AUTO_STOP_WALKING_MAX_SPEED_KMH = 8.0
+        private const val RECENT_SPEED_MAX_AGE_SEC = 20.0
 
         private val etaFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.US)
     }

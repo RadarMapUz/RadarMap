@@ -1338,6 +1338,12 @@ fun MapScreen(
                             )
                         }
 
+                        // Подтверждение автостарта без Bluetooth (15 с обратный отсчёт -> автостарт)
+                        DriverCheckPromptLeaf(
+                            locationEngine = locationEngine,
+                            isUz = isUz,
+                        )
+
                         // Единая поверхность погоды: либо карточка опасности, либо компактный чип (НИКОГДА оба!)
                         val weatherCardHazard = if (showWeatherCard) activeWeatherHazard else null
                         if (weatherCardHazard != null) {

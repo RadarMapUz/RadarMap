@@ -98,6 +98,7 @@ import uz.radarmap.domain.TripRecord
 import uz.radarmap.domain.VoiceLanguage
 import uz.radarmap.domain.WeatherTodayFeed
 import uz.radarmap.location.LocationEngine
+import uz.radarmap.location.PendingDriverCheck
 import uz.radarmap.location.ReportFlowState
 import uz.radarmap.map.RadarMapController
 import uz.radarmap.network.RouteOption
@@ -806,8 +807,19 @@ internal fun TripAnnouncementRowLeaf(
     val jamAhead by remember(locationEngine) {
         locationEngine.alertState.map { it.jamAhead }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = locationEngine.alertState.value.jamAhead)
+    val driverCheck by locationEngine.pendingDriverCheck.collectAsStateWithLifecycle()
 
     when {
+        driverCheck != null -> {
+            DriverCheckPromptCard(
+                prompt = driverCheck!!,
+                isUz = isUz,
+                onConfirmDriver = { locationEngine.confirmDriverFromPrompt() },
+                onConfirmPassenger = { locationEngine.confirmPassengerFromPrompt() },
+                modifier = modifier,
+            )
+        }
+
         systemBannerItem != null -> {
             SystemStatusBannerCard(
                 item = systemBannerItem,
@@ -2662,6 +2674,136 @@ private fun MapZoomCapsule(
             contentAlignment = Alignment.Center,
         ) {
             RadarUiIcon(name = "minus", tint = colors.textPrimary, size = 18.dp)
+        }
+    }
+}
+
+/**
+ * Изолированный лист карточки подтверждения автостарта без Bluetooth/Android Auto:
+ * 1-секундный обратный отсчёт перерисовывает только этот лист, не затрагивая `MapScreen`.
+ */
+@Composable
+internal fun DriverCheckPromptLeaf(
+    locationEngine: LocationEngine,
+    isUz: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val prompt by locationEngine.pendingDriverCheck.collectAsStateWithLifecycle()
+    val active = prompt ?: return
+    DriverCheckPromptCard(
+        prompt = active,
+        isUz = isUz,
+        onConfirmDriver = { locationEngine.confirmDriverFromPrompt() },
+        onConfirmPassenger = { locationEngine.confirmPassengerFromPrompt() },
+        modifier = modifier,
+    )
+}
+
+/**
+ * Карточка подтверждения автостарта поездки (`cornerPanel = 20.dp`, `edgeOverMap`, 0 теней):
+ * - При обратном отсчёте показывает оставшиеся секунды до автостарта и кнопки «Да» / «Пассажир».
+ * - При мгновенном автостарте («Авто») показывает опцию отказа «Я пассажир».
+ */
+@Composable
+internal fun DriverCheckPromptCard(
+    prompt: PendingDriverCheck,
+    isUz: Boolean,
+    onConfirmDriver: () -> Unit,
+    onConfirmPassenger: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalRadarColors.current
+    val haptic = LocalHapticFeedback.current
+    val title = when {
+        prompt.isAutoStartedOptOut -> if (isUz) "Safar boshlandi" else "Поездка началась"
+        prompt.remainingSeconds != null -> if (isUz) "Ruldamisiz?" else "Едете за рулём?"
+        else -> if (isUz) "Ruldamisiz?" else "Вы за рулём?"
+    }
+    val subtitle = when {
+        prompt.isAutoStartedOptOut ->
+            if (isUz) "Taksida boʻlsangiz, bosing" else "Если не за рулём — отмените"
+        prompt.remainingSeconds != null -> {
+            val sec = prompt.remainingSeconds!!.coerceAtLeast(1)
+            if (isUz) "$sec soniyada oʻzi boshlanadi" else "Автостарт через $sec с"
+        }
+        else ->
+            if (isUz) "Kameralarni yoqish uchun bosing" else "Включить предупреждения о камерах"
+    }
+
+    MapSurface(
+        modifier = modifier.fillMaxWidth(),
+        cornerRadius = RadarRadius.cornerPanel,
+        borderColor = colors.edgeOverMap,
+        contentPadding = PaddingValues(RadarSpace.inset),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(RadarSpace.gap)) {
+            Column(verticalArrangement = Arrangement.spacedBy(RadarSpace.tight)) {
+                Text(
+                    text = title,
+                    style = RadarTypography.bodyMedium,
+                    color = colors.textPrimary,
+                    maxLines = 1,
+                )
+                Text(
+                    text = subtitle,
+                    style = RadarTypography.body,
+                    color = colors.textSecondary,
+                    maxLines = 2,
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap),
+            ) {
+                if (!prompt.isAutoStartedOptOut) {
+                    Surface(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onConfirmDriver()
+                        },
+                        shape = RoundedCornerShape(RadarRadius.cornerInner),
+                        color = colors.accentFill,
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = RadarRadius.controlSize),
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = RadarSpace.inset, vertical = RadarSpace.gap),
+                        ) {
+                            Text(
+                                text = if (isUz) "Ha, ruldaman" else "Да, за рулём",
+                                style = RadarTypography.bodyMedium,
+                                color = colors.onAccentFill,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+                Surface(
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onConfirmPassenger()
+                    },
+                    shape = RoundedCornerShape(RadarRadius.cornerInner),
+                    color = colors.quietFill,
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = RadarRadius.controlSize),
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.padding(horizontal = RadarSpace.inset, vertical = RadarSpace.gap),
+                    ) {
+                        Text(
+                            text = if (isUz) "Yoʻlovchiman" else "Я пассажир",
+                            style = RadarTypography.bodyMedium,
+                            color = colors.textPrimary,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
         }
     }
 }

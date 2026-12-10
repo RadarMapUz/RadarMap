@@ -29,6 +29,12 @@
 
     <string name="loc_driver_check_title">Похоже, вы в пути</string>
     <string name="loc_driver_check_body">Поездка включилась сама. Если вы пассажир, нажмите — сбережём заряд.</string>
+    <string name="loc_driver_check_countdown_title">Едете за рулём?</string>
+    <string name="loc_driver_check_countdown_body">Если не нажать «Я пассажир», поездка начнётся сама через %1$d с.</string>
+    <string name="loc_driver_check_started_title">Поездка началась</string>
+    <string name="loc_driver_check_started_body">Если вы в такси или не за рулём, нажмите «Я пассажир».</string>
+    <string name="loc_driver_check_ask_title">Вы за рулём?</string>
+    <string name="loc_driver_check_ask_body">Похоже, вы в пути. Нажмите «Я за рулём», чтобы начать поездку, или «Я пассажир».</string>
     <string name="loc_action_driver">Я за рулём</string>
     <string name="loc_action_passenger">Я пассажир</string>
 

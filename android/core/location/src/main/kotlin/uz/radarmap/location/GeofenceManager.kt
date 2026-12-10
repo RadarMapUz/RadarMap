@@ -751,15 +751,24 @@ class QuietAlertWorker(
     }
 }
 
-/** Перепостановка геозон после перезагрузки телефона или обновления приложения. */
+/** Перепостановка геозон и датчика движения после перезагрузки телефона или обновления приложения. */
 class BootAndPackageReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         val action = intent?.action ?: return
         if (action != Intent.ACTION_BOOT_COMPLETED && action != Intent.ACTION_MY_PACKAGE_REPLACED) return
 
+        val appContext = context.applicationContext
         val req = OneTimeWorkRequestBuilder<QuietAlertWorker>()
             .setInputData(workDataOf(QuietAlertWorker.KEY_ACTION to QuietAlertWorker.ACTION_REARM))
             .build()
-        runCatching { WorkManager.getInstance(context.applicationContext).enqueue(req) }
+        runCatching { WorkManager.getInstance(appContext).enqueue(req) }
+
+        val modeName = CarLinkStateCache.tripStartModeName(appContext)
+        val usesMotion = modeName == null ||
+            modeName == TripStartMode.AUTO.name ||
+            modeName == TripStartMode.SMART.name
+        if (usesMotion) {
+            runCatching { MotionActivityService(appContext).start() }
+        }
     }
 }

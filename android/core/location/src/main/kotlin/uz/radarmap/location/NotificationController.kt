@@ -310,33 +310,60 @@ class NotificationController(context: Context) {
         runCatching { compatManager.cancel(ID_CAMERA_APPROACHING) }
     }
 
-    fun showDriverCheckPrompt() {
+    @JvmOverloads
+    fun showDriverCheckPrompt(
+        autoStartSeconds: Int? = null,
+        startedOptOut: Boolean = false,
+    ) {
         if (!hasNotificationPermission()) return
         ensureChannels()
 
-        val notification = NotificationCompat.Builder(appContext, CHANNEL_INTERACTIVE_PROMPTS)
+        val title: String
+        val body: String
+        when {
+            autoStartSeconds != null -> {
+                title = appContext.getString(R.string.loc_driver_check_countdown_title)
+                body = appContext.getString(
+                    R.string.loc_driver_check_countdown_body,
+                    autoStartSeconds.coerceAtLeast(1),
+                )
+            }
+            startedOptOut -> {
+                title = appContext.getString(R.string.loc_driver_check_started_title)
+                body = appContext.getString(R.string.loc_driver_check_started_body)
+            }
+            else -> {
+                title = appContext.getString(R.string.loc_driver_check_ask_title)
+                body = appContext.getString(R.string.loc_driver_check_ask_body)
+            }
+        }
+
+        val builder = NotificationCompat.Builder(appContext, CHANNEL_INTERACTIVE_PROMPTS)
             .setSmallIcon(R.drawable.ic_notification_radar)
-            .setContentTitle(appContext.getString(R.string.loc_driver_check_title))
-            .setContentText(appContext.getString(R.string.loc_driver_check_body))
-            .setStyle(NotificationCompat.BigTextStyle().bigText(appContext.getString(R.string.loc_driver_check_body)))
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_STATUS)
             .setAutoCancel(true)
             .setTimeoutAfter(DRIVER_CHECK_TIMEOUT_MS)
-            .addAction(
-                0,
-                appContext.getString(R.string.loc_action_driver),
-                confirmDriverIntent,
-            )
-            .addAction(
-                0,
-                appContext.getString(R.string.loc_action_passenger),
-                confirmPassengerIntent,
-            )
-            .apply { openAppIntent?.let { setContentIntent(it) } }
-            .build()
+            .apply {
+                if (!startedOptOut) {
+                    addAction(
+                        0,
+                        appContext.getString(R.string.loc_action_driver),
+                        confirmDriverIntent,
+                    )
+                }
+                addAction(
+                    0,
+                    appContext.getString(R.string.loc_action_passenger),
+                    confirmPassengerIntent,
+                )
+                openAppIntent?.let { setContentIntent(it) }
+            }
 
-        notifySafely(ID_DRIVER_CHECK, notification)
+        notifySafely(ID_DRIVER_CHECK, builder.build())
     }
 
     fun clearDriverCheckPrompt() {

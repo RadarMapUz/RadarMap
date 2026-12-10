@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -66,6 +67,7 @@ class Storage(context: Context) {
         val INTERNAL_LINK_SECRET = stringPreferencesKey("internal_link_secret")
         val CLEAN_TRIPS_FOR_REVIEW = intPreferencesKey("clean_trips_for_review")
         val REVIEW_PROMPTED_VERSION = stringPreferencesKey("review_prompted_version")
+        val LEARNED_CAR_AUDIO_NAMES = stringSetPreferencesKey("learned_car_audio_names")
     }
 
     enum class AnonScope(val idKey: Preferences.Key<String>, val rotatedKey: Preferences.Key<Long>) {

@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import uz.radarmap.domain.AutoStartPolicy
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
@@ -43,6 +44,17 @@ object DrivingServiceBridge {
         data object ConfirmDriver : Command
         data object ConfirmPassenger : Command
         data class CngAnswer(val kind: String, val lat: Double, val lon: Double) : Command
+        data class MotionTransition(
+            val inVehicle: Boolean,
+            val walking: Boolean,
+            val still: Boolean,
+        ) : Command
+        data class BluetoothAclChanged(
+            val connected: Boolean,
+            val name: String?,
+            val address: String?,
+            val isCarClass: Boolean,
+        ) : Command
         data object StaleTimeout : Command
     }
 
@@ -61,6 +73,7 @@ object DrivingServiceBridge {
 
     private val lastFixElapsedMs = AtomicLong(0L)
     private val tripActive = AtomicBoolean(false)
+    private val engineActive = AtomicBoolean(false)
 
     fun emitCommand(command: Command) {
         _commands.tryEmit(command)
@@ -93,6 +106,12 @@ object DrivingServiceBridge {
 
     fun isTripActive(): Boolean = tripActive.get()
 
+    fun setEngineActive(active: Boolean) {
+        engineActive.set(active)
+    }
+
+    fun isEngineActive(): Boolean = engineActive.get()
+
     internal fun setServiceRunning(running: Boolean) {
         _isServiceRunning.value = running
     }
@@ -124,10 +143,16 @@ class DrivingNotificationReceiver : BroadcastReceiver() {
             }
             DrivingForegroundService.ACTION_CONFIRM_DRIVER -> {
                 notifier.clearDriverCheckPrompt()
+                CarLinkStateCache.clearPassengerSession(context)
                 DrivingServiceBridge.emitCommand(DrivingServiceBridge.Command.ConfirmDriver)
+                if (!DrivingServiceBridge.isEngineActive()) {
+                    DrivingForegroundService.start(context, DrivingForegroundService.ACTION_START_TRIP)
+                }
             }
             DrivingForegroundService.ACTION_CONFIRM_PASSENGER -> {
                 notifier.clearDriverCheckPrompt()
+                val untilSec = (System.currentTimeMillis() / 1000.0) + AutoStartPolicy.PASSENGER_SESSION_SECONDS
+                CarLinkStateCache.savePassengerUntil(context, untilSec)
                 DrivingServiceBridge.emitCommand(DrivingServiceBridge.Command.ConfirmPassenger)
                 DrivingForegroundService.stop(context)
             }
@@ -331,10 +356,17 @@ class DrivingForegroundService : Service() {
             val intent = Intent(context.applicationContext, DrivingForegroundService::class.java).apply {
                 this.action = action
             }
-            return runCatching {
+            return try {
                 ContextCompat.startForegroundService(context.applicationContext, intent)
                 true
-            }.getOrDefault(false)
+            } catch (_: SecurityException) {
+                false
+            } catch (_: IllegalStateException) {
+                // Включает ForegroundServiceStartNotAllowedException на Android 12-15 (API 31+).
+                false
+            } catch (_: Throwable) {
+                false
+            }
         }
 
         fun stop(context: Context) {

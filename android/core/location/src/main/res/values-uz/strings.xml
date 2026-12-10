@@ -29,6 +29,12 @@
 
     <string name="loc_driver_check_title">Yo‘ldasiz shekilli</string>
     <string name="loc_driver_check_body">Safar avtomatik boshlandi. Yo‘lovchi bo‘lsangiz bosing — quvvat tejaladi.</string>
+    <string name="loc_driver_check_countdown_title">Ruldamisiz?</string>
+    <string name="loc_driver_check_countdown_body">«Yo‘lovchiman» bosilmasa, safar %1$d soniyada o‘zi boshlanadi.</string>
+    <string name="loc_driver_check_started_title">Safar boshlandi</string>
+    <string name="loc_driver_check_started_body">Agar taksida yoki rulda bo‘lmasangiz, «Yo‘lovchiman»ni bosing.</string>
+    <string name="loc_driver_check_ask_title">Ruldamisiz?</string>
+    <string name="loc_driver_check_ask_body">Yo‘ldasiz shekilli. Safarni boshlash uchun «Ruldaman»ni yoki «Yo‘lovchiman»ni bosing.</string>
     <string name="loc_action_driver">Ruldaman</string>
     <string name="loc_action_passenger">Yo‘lovchiman</string>
 

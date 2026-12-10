@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -122,6 +123,7 @@ data class AppSettingsState(
     val favorites: List<SavedPlace> = emptyList(),
     val recents: List<SavedPlace> = emptyList(),
     val knownCarDevices: List<CarAudioDevice> = emptyList(),
+    val learnedCarAudioNames: Set<String> = emptySet(),
     val driverName: String = "",
     val muteUntilTripEnd: Boolean = false,
 ) {
@@ -243,6 +245,30 @@ class AppSettings(
         it[K.CAR_DEVICES] = json.encodeToString(devices)
     }
 
+    /** Запоминает имя Bluetooth-аудиоустройства автомобиля (не наушников) для мгновенного автостарта. */
+    suspend fun addLearnedCarAudioName(name: String) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        ds.edit { p ->
+            val current = p[K.LEARNED_CAR_AUDIO_NAMES].orEmpty()
+            if (current.any { it.equals(trimmed, ignoreCase = true) }) return@edit
+            p[K.LEARNED_CAR_AUDIO_NAMES] = current + trimmed
+        }
+    }
+
+    /** Удаляет ранее выученное имя Bluetooth-аудиоустройства автомобиля. */
+    suspend fun removeLearnedCarAudioName(name: String) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        ds.edit { p ->
+            val current = p[K.LEARNED_CAR_AUDIO_NAMES].orEmpty()
+            val updated = current.filterNot { it.equals(trimmed, ignoreCase = true) }.toSet()
+            if (updated.size != current.size) {
+                p[K.LEARNED_CAR_AUDIO_NAMES] = updated
+            }
+        }
+    }
+
     private inline fun <reified T : Enum<T>> enumOr(raw: String?, default: T): T =
         raw?.let { runCatching { enumValueOf<T>(it) }.getOrNull() } ?: default
 
@@ -302,6 +328,7 @@ class AppSettings(
         favorites = favoritesCache.get(p[K.FAVORITES]),
         recents = recentsCache.get(p[K.RECENTS]),
         knownCarDevices = carDevicesCache.get(p[K.CAR_DEVICES]),
+        learnedCarAudioNames = p[K.LEARNED_CAR_AUDIO_NAMES].orEmpty(),
         driverName = p[K.DRIVER_NAME].orEmpty(),
         muteUntilTripEnd = p[K.MUTE_TRIP] ?: false,
     )
@@ -359,6 +386,7 @@ class AppSettings(
         val FAVORITES = stringPreferencesKey("favorites")
         val RECENTS = stringPreferencesKey("recents")
         val CAR_DEVICES = stringPreferencesKey("car_devices")
+        val LEARNED_CAR_AUDIO_NAMES = stringSetPreferencesKey("learned_car_audio_names")
         val DRIVER_NAME = stringPreferencesKey("driver_name")
         val MUTE_TRIP = booleanPreferencesKey("mute_trip")
         val RESERVED_DOUBLE = doublePreferencesKey("_reserved")

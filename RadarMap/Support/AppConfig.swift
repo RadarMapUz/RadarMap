@@ -2925,6 +2925,10 @@ nonisolated enum AppConfig {
     static let interfaceThemeRefreshSeconds: TimeInterval = 300
     /// Где стоит «я» по высоте вида: ниже середины, впереди видно больше.
     static let mapMeY: Double = 0.78
+    /// Курса нет — карта поворачивается по линии маршрута на столько метров
+    /// впереди машины (RouteHeading): ближе — шум излома под машиной, дальше —
+    /// поворот карты до поворота дороги.
+    static let routeHeadingAheadMeters: Double = 20
     /// Долгий тап по карте — точка с баром действий.
     static let mapLongPressSeconds: TimeInterval = 0.45
     /// Зум, к которому карта подъезжает по команде «в точку» (крестик камеры).
@@ -4280,7 +4284,7 @@ nonisolated enum AppConfig {
     /// Строка над нижней панелью — круг скорости (62 pt и поля) и плашка
     /// улицы 29.F: выноска её не закрывает, высота строки, pt.
     static let maneuverCalloutSpeedBlockHeight = 84.0
-    /// Над значком «я», камерами и кольцом компаса — но под знаком лимита
+    /// Над значком «я» и камерами — но под знаком лимита
     /// (zPosition: engineCursorZPosition − 30).
     static let maneuverCalloutZPosition: CGFloat = 370
     /// Камеры пути, которые выноска обходит: не дальше стольких метров от
@@ -4353,14 +4357,9 @@ nonisolated enum AppConfig {
     /// Отдалились от точки смены больше чем на это от ближайшего — проехали
     /// (шум GPS у знака в пару метров знак не гасит), м.
     static let limitBadgePassedSlackMeters: Double = 25
-    /// Знак у машины: от центра значка «я» до края знака по горизонтали, pt.
-    /// Больше радиуса кольца компаса (compassRadiusPoints) с запасом: знак
-    /// закрывал букву W.
+    /// Знак у машины: от центра значка «я» до края знака по горизонтали, pt —
+    /// шире значка машины с тенью (до 44 pt в длину).
     static let limitBadgeGapPoints: CGFloat = 44
-    /// Кольцо компаса вокруг машины: радиус и кегль букв, pt. Шире значка
-    /// машины с тенью (до 44 pt в длину) — кольцо обводит её, а не режет.
-    static let compassRadiusPoints: CGFloat = 34
-    static let compassLetterSize: CGFloat = 10
 
     /// Ореол точности GPS у значка «я»: показывать при погрешности хуже порога, м.
     static let accuracyHaloThresholdMeters: Double = 25
@@ -4498,9 +4497,6 @@ nonisolated enum AppConfig {
     static let carPlayLabelScale: Double = 1.4
     static let carPlaySmallLabelScale: Double = 1.25
     static let carPlayRouteWidthScale: Double = 1.35
-    /// Световое пятно под машиной в кольце компаса — плотность в центре
-    /// (29.F): заметно на тёмном асфальте, не спорит со значком и камерами.
-    static let compassPoolAlpha: CGFloat = 0.34
 
     // MARK: - Стиль карты в машине (CarMapStyle, 40J)
 

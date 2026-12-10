@@ -127,6 +127,33 @@ final class ThemePaletteTests: XCTestCase {
                                                         chosenByHand: true), .following)
     }
 
+    /// Характеризация поездки 10.12: поездку начали из машины (или Siri,
+    /// автостарт в кармане), экран открыли потом — смены `isTripActive` он не
+    /// видел, и карта всю дорогу ехала севером вверх.
+    func testTripAlreadyRunningOnAppearTurnsCourseUp() {
+        XCTAssertEqual(MapState.orientationOnAppear(isTripActive: true, current: .following,
+                                                    chosenByHand: false), .heading)
+        XCTAssertNil(MapState.orientationOnAppear(isTripActive: false, current: .following,
+                                                  chosenByHand: false), "без поездки — обзор как был")
+        XCTAssertNil(MapState.orientationOnAppear(isTripActive: true, current: .following,
+                                                  chosenByHand: true), "выбранный рукой север держится")
+        XCTAssertNil(MapState.orientationOnAppear(isTripActive: true, current: .free,
+                                                  chosenByHand: false), "карту отодвинули — возврат в приложение её не дёргает")
+        XCTAssertNil(MapState.orientationOnAppear(isTripActive: true, current: .heading,
+                                                  chosenByHand: false))
+    }
+
+    /// Ручной выбор живёт до конца поездки: следующая поездка снова «по ходу».
+    func testHandChoiceIsResetWhenTheTripEnds() {
+        XCTAssertTrue(MapState.handChoiceSurvives(tripActive: true, chosenByHand: true), "в поездке держится")
+        XCTAssertFalse(MapState.handChoiceSurvives(tripActive: false, chosenByHand: true), "конец поездки — сброс")
+        XCTAssertFalse(MapState.handChoiceSurvives(tripActive: true, chosenByHand: false))
+        // Следующая поездка после сброса — снова по ходу.
+        let chosen = MapState.handChoiceSurvives(tripActive: false, chosenByHand: true)
+        XCTAssertEqual(MapState.orientationOnTripChange(active: true, current: .following, chosenByHand: chosen),
+                       .heading)
+    }
+
     // MARK: - Кнопка «Начать поездку» (У3)
 
     /// Приложение умеет начать поездку само — значит не спрашивает.

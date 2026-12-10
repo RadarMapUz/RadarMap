@@ -78,8 +78,12 @@ struct CarPlayEngineLayer: View {
         // 12.10). Без курса карта держит прежний поворот, которого мы не
         // знаем, — тогда камера обязана влезть в любую сторону.
         let now = Date()
-        let course = model.cameraDirector.observe(speedKmh: env.location.speedKmh,
-                                                  course: env.location.displayCourse, at: now)
+        // Курса нет — по маршруту впереди (RouteHeading, как на телефоне);
+        // нет и маршрута — движок держит последний поворот.
+        let course = RouteHeading.course(live: model.cameraDirector.observe(speedKmh: env.location.speedKmh,
+                                                                           course: env.location.displayCourse,
+                                                                           at: now),
+                                         route: env.route.headingAhead())
         let bearing = model.mapDirection ?? (course >= 0 ? course : nil)
         // Своя камера («без голоса») — не цель: водитель её знает, и ради неё
         // кадр уходил в район (снимок 63, 21.10).

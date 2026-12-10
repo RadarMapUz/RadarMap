@@ -93,7 +93,6 @@ final class UnifiedPaletteTests: XCTestCase {
     /// того же источника — а не свои почти такие же.
     func testEngineAndModelColoursComeFromTheTokens() {
         XCTAssertEqual(EngineMapStyle.hotspotHex, RouteColors.hex(hex(Theme.warning, .dark)), "зона треноги — warning")
-        XCTAssertEqual(CompassRing.northRGB, hex(Theme.accent, .dark), "север — accent")
         XCTAssertEqual(Drive3D.day.fill, hex(Theme.route, .light), "лента 3D днём — маршрут")
         XCTAssertEqual(Drive3D.night.fill, hex(Theme.accentFill, .dark), "лента 3D ночью — accentFill")
         XCTAssertEqual(CameraZone.Colors.day.hex, hex(Theme.Types.camera, .light), "зона камеры — красный камеры")

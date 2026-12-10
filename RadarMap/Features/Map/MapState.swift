@@ -31,7 +31,7 @@ final class MapState {
     /// не синтезировать isolated deinit вовсе.
     nonisolated deinit {}
     /// Улица под значком «я» в поездке (29.F, EngineStreetProbe) — для
-    /// плашки внизу; читает только PhoneStreetNamePill.
+    /// строки в панели поездки; читает только TripStreetLine.
     var streetName: String?
     var selectedCamera: Camera?          // открытый попап детали
     /// Касание линии пробок — лист о ней (33H).
@@ -238,6 +238,27 @@ final class MapState {
                                                     chosenByHand: Bool) -> Orientation? {
         if chosenByHand, current != .free { return nil }
         return active ? .heading : .following
+    }
+
+    /// Экран появился или сцена ожила, а поездка УЖЕ идёт (старт из машины,
+    /// Siri, автостарт в кармане, перезапуск): смены `isTripActive` экран не
+    /// видел, и карта оставалась на севере всю поездку (поездка 10.12).
+    /// Только из «север вверху» и только без ручного выбора: отодвинутую
+    /// рукой карту возвращение в приложение не дёргает.
+    nonisolated static func orientationOnAppear(isTripActive: Bool, current: Orientation,
+                                                chosenByHand: Bool) -> Orientation? {
+        guard isTripActive, current == .following, !chosenByHand else { return nil }
+        return .heading
+    }
+
+    /// Ручной выбор живёт до конца поездки: следующая поездка снова встаёт
+    /// «по ходу». Без сброса однажды нажатый «север» держался до перезапуска.
+    nonisolated static func handChoiceSurvives(tripActive: Bool, chosenByHand: Bool) -> Bool {
+        tripActive && chosenByHand
+    }
+
+    func noteTripChangeForOrientation(active: Bool) {
+        orientationChosenByHand = Self.handChoiceSurvives(tripActive: active, chosenByHand: orientationChosenByHand)
     }
 
     /// Куда повёрнут «верх экрана» карты, градусы от севера; nil — неизвестно

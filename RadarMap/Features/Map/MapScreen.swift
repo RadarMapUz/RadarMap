@@ -174,6 +174,7 @@ struct MapScreen: View {
             if let coordinate = env.location.currentCoordinate {
                 map.snapToUserOnce(coordinate)   // геопозиция уже известна — сразу к своим камерам
             }
+            followTripOnAppear()
             #if DEBUG
             openScreenFromLaunchArguments()
             // Скриншот-хук: `-demoGhost [late|tight|ok]` — строка «Работа · 9:12 ·
@@ -414,6 +415,7 @@ struct MapScreen: View {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { send(.background) }
+            if phase == .active { followTripOnAppear() }
         }
         // Встал вопрос на ходу — меню уходит, первое касание достаётся вопросу.
         .onChange(of: map.roadPrompt) { _, prompt in
@@ -438,6 +440,7 @@ struct MapScreen: View {
                           coordinate: env.location.currentCoordinate,
                           course: env.location.currentCourse, inTrip: active)
             }
+            map.noteTripChangeForOrientation(active: active)
             if active {
                 withMotion { tripEndRecord = nil }   // поехали снова — старый итог не актуален
                 // Старт поездки — время для подсказок: про жёлтую кнопку (она
@@ -453,6 +456,16 @@ struct MapScreen: View {
     }
 
     // MARK: - Карта
+
+    /// Поездка уже шла, когда экран появился или сцена ожила: смены
+    /// `isTripActive` не было, и без этого карта ехала севером вверх.
+    func followTripOnAppear() {
+        guard let next = MapState.orientationOnAppear(isTripActive: env.location.isTripActive,
+                                                      current: map.orientation,
+                                                      chosenByHand: map.orientationChosenByHand) else { return }
+        map.apply(orientation: next, coordinate: env.location.currentCoordinate,
+                  course: env.location.currentCourse, inTrip: true)
+    }
 
     /// Тема подложки: авто — по СОЛНЦУ в точке пользователя, не по будильнику.
     /// Прежние часы 6–19 врали дважды в год по часу: в декабре в 18:30 темно,

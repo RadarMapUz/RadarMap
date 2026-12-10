@@ -105,7 +105,10 @@ struct EngineBaseLayer: View {
                 ZStack {
                     EngineMapView(
                         coordinate: me,
-                        courseDegrees: map.cameraDirector.parking.course(env.location.displayCourse),
+                        // Курса нет — по маршруту впереди; нет и маршрута —
+                        // движок держит последний поворот (RouteHeading).
+                        courseDegrees: RouteHeading.course(live: map.cameraDirector.parking.course(env.location.displayCourse),
+                                                           route: env.route.headingAhead()),
                         spanMeters: camera.spanMeters,
                         anchorY: insets.meY,
                         pitchDegrees: camera.pitchDegrees,
@@ -170,8 +173,8 @@ struct EngineBaseLayer: View {
                         trafficSnapshot: env.traffic.isShown ? env.traffic.snapshot : nil,
                         labelLanguage: env.settings.appLanguage.mapCode,
                         cursorStyle: env.settings.cursorStyle,
-                        // Компас вокруг машины и знак смены лимита (29.B) — в поездке.
-                        compass: env.location.isTripActive,
+                        // Знак смены лимита (29.B) — в поездке. Кольца компаса
+                        // вокруг машины нет с 10.12: как в машине, карта по ходу.
                         limitAhead: env.location.isTripActive ? env.speedLimits.limitAheadCue : nil,
                         overviewCommand: map.overviewCommand,
                         // Кадр «весь маршрут» — между НАСТОЯЩИМИ панелями (27.D).
@@ -308,8 +311,9 @@ struct EngineBaseLayer: View {
         let course = map.cameraDirector.observe(speedKmh: env.location.speedKmh,
                                                 course: env.location.displayCourse, at: now, standsAtStart: true)
         map.noteFrameParked(map.cameraDirector.standing)
+        let heading = RouteHeading.course(live: course, route: env.route.headingAhead())
         let bearing: Double = map.orientation == .following ? 0
-            : (course >= 0 ? course : map.displayedDirection)
+            : (heading >= 0 ? heading : map.displayedDirection)
         // Своя камера («без голоса») — не цель (снимок 63, 21.10).
         let keep = env.location.displayNearestCamera.flatMap {
             DriveCamera.keep(camera: $0.id, at: CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon),

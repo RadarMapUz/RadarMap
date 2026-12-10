@@ -427,6 +427,29 @@ class GoneTests(Stand):
         self.run_once(now=NOW + (tg.TRACK_HOURS + 1) * 3600)
         self.assertEqual(self.calls, [], "суточный пост и строки без текста не трогаем")
 
+    def test_column_added_by_a_neighbour_run_is_not_an_error(self):
+        journal = sqlite3.connect(self.journal)
+        tg.ensure_posted_table(journal)
+        real = journal.execute
+
+        class Racing:
+            """PRAGMA видит старую таблицу, а колонки уже добавил соседний прогон."""
+            def execute(self, sql, *args):
+                if sql.startswith("PRAGMA"):
+                    return iter([(0, "report_id"), (1, "posted_at"), (2, "chat_id"), (3, "message_id")])
+                return real(sql, *args)
+
+            def commit(self):
+                journal.commit()
+        tg.ensure_posted_table(Racing())
+        journal.close()
+
+    def test_cron_line_is_locked(self):
+        with open(os.path.join(os.path.dirname(os.path.abspath(tg.__file__)), "crontab.txt"),
+                  encoding="utf-8") as handle:
+            line = next(l for l in handle if "telegram_publish.py" in l and "*/5" in l)
+        self.assertIn("flock -n", line, "два прогона разом — двойная отправка и гонка миграции")
+
     def test_journal_from_an_old_version_is_migrated(self):
         journal = sqlite3.connect(self.journal)
         journal.execute("CREATE TABLE telegram_posted(report_id INTEGER PRIMARY KEY, posted_at REAL NOT NULL, "

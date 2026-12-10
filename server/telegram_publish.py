@@ -284,7 +284,12 @@ def ensure_posted_table(conn):
     have = {row[1] for row in conn.execute("PRAGMA table_info(telegram_posted)")}
     for column, kind in (("line", "TEXT"), ("pos", "INTEGER"), ("gone_at", "REAL")):
         if column not in have:
-            conn.execute(f"ALTER TABLE telegram_posted ADD COLUMN {column} {kind}")
+            try:
+                conn.execute(f"ALTER TABLE telegram_posted ADD COLUMN {column} {kind}")
+            except sqlite3.OperationalError as error:
+                # Соседний прогон успел добавить колонку между PRAGMA и ALTER.
+                if "duplicate column" not in str(error):
+                    raise
     conn.commit()
 
 

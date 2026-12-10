@@ -149,6 +149,8 @@ private struct TileMapStatus: View {
 /// дважды; а место правее машины нужно скорости, знаку и камере.
 private struct CarPlayDashboardGauge: View {
     @Environment(AppEnvironment.self) private var env
+    /// Заливка была на прошлом кадре — гистерезис (TripScreenLayout.speedIsOver).
+    @State private var wasOver = false
     /// Низ плитки (CarPlaySurface.tileLayout): не хватает места — сначала
     /// уходят подпись и счётчик камер впереди, затем камера (TileGauge).
     let layout: CarPlaySurface.TileLayout
@@ -235,12 +237,15 @@ private struct CarPlayDashboardGauge: View {
         .padding(.vertical, Theme.Space.tight)
         .carPanel(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
         .allowsHitTesting(false)
+        .onChange(of: isOver, initial: true) { _, now in if now != wasOver { wasOver = now } }
     }
 
     private var isOver: Bool {
         TripScreenLayout.speedIsOver(
+            speedKmh: env.location.speedKmh, line: env.speedLimits.overspeedLine,
             limitShown: env.settings.speedLimitsEnabled ? env.speedLimits.currentLimit : nil,
-            isOverspeeding: env.speedLimits.isOverspeeding, isSignalStale: env.location.isSignalStale)
+            isOverspeeding: env.speedLimits.isOverspeeding, wasOver: wasOver,
+            isSignalStale: env.location.isSignalStale)
     }
 
     @ViewBuilder private var cameraCell: some View {

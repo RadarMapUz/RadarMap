@@ -57,6 +57,10 @@ final class SpeedLimitService {
     /// решает, кричать ли о камере: иначе один шумный фикс на «превысил на 1 км»
     /// поднимал спокойный анонс до сирены.
     private(set) var isOverspeedingSustained = false
+    /// Порог превышения на последнем тике (OverspeedThreshold.line); nil — лимита
+    /// нет. Только для гистерезиса заливки прибора (TripScreenLayout.speedIsOver):
+    /// без наблюдения — читают его те же вью, что уже перерисовывает скорость.
+    @ObservationIgnored private(set) var overspeedLine: Double?
 
     /// Голос «Превышение скорости» — подключается в AppEnvironment.
     @ObservationIgnored var onOverspeed: (() -> Void)? {
@@ -393,6 +397,7 @@ final class SpeedLimitService {
         let line = OverspeedThreshold.line(limitKmh: limit, cameraAhead: cameraAhead,
                                            userTolerance: settings.overspeedTolerance)
         let over = speedKmh > line
+        overspeedLine = line
         if over != isOverspeeding { isOverspeeding = over }
         overspeedRun.note(kmh: speedKmh, over: over, at: now)
 
@@ -520,6 +525,7 @@ final class SpeedLimitService {
     /// Флаги — только на изменение: @Observable будит подписчиков на каждую
     /// запись, а тик без лимита на дороге без maxspeed — почти каждый тик.
     private func clearOverspeed() {
+        overspeedLine = nil
         if isOverspeeding { isOverspeeding = false }
         if isOverspeedingSustained { isOverspeedingSustained = false }
     }

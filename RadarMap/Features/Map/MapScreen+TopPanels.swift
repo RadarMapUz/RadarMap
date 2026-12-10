@@ -72,6 +72,7 @@ extension MapScreen {
         guard edge != alertCardEdge else { return }
         if alertCardEdge == nil, edge != nil { send(.alertCardShown) }
         alertCardEdge = edge
+        if (edge != nil) != alertCardShown { alertCardShown = edge != nil }
         applySketchInsets()
     }
 
@@ -104,7 +105,7 @@ extension MapScreen {
     var topPanels: some View {
         VStack(spacing: Theme.Space.gap) {
             if mode.speedPlacement == .tripRow {
-                TripTopCard()
+                TripTopCard(alertCardShown: alertCardShown)
             }
             // Вне поездки — прибор сверху, пока «похоже, едем».
             if mode.speedPlacement == .top, !Self.screenshotHidesIdleHUD {

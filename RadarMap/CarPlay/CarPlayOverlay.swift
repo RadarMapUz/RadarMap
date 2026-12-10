@@ -302,6 +302,8 @@ private struct CarStreetSlot: View {
 /// Прибор скорости со знаком ограничения.
 private struct CarSpeedBadge: View {
     @Environment(AppEnvironment.self) private var env
+    /// Заливка была на прошлом кадре — гистерезис (TripScreenLayout.speedIsOver).
+    @State private var wasOver = false
 
     /// Прибор скорости — квадрат r20 со знаком ограничения на углу:
     /// сравнение «еду / можно» одним взглядом, как на приборке. Превышение —
@@ -313,19 +315,23 @@ private struct CarSpeedBadge: View {
         let shape = RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous)
         return ZStack(alignment: .topTrailing) {
             VStack(spacing: 0) {
+                // Прибор ровно 78: по нему док отмеряет место
+                // (carPlaySpeedBadgeWidth) — трёхзначная скорость сжимается
+                // в нём, а не раздвигает док на машину.
                 Text("\(Int(env.location.speedKmh.rounded()))")
                     .font(.denseNumeral(46, .bold).monospacedDigit())
                     .foregroundStyle(over ? Theme.onAccentFill : Theme.textPrimary)
                     .lineLimit(1)
-                    .fixedSize()
+                    .minimumScaleFactor(0.6)
                     .liveNumber()
                 Text("км/ч")
                     .font(.dense(15, .semibold))
                     .foregroundStyle(over ? Theme.onAccentFill : Theme.textSecondary)
-                    .fixedSize()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
             }
             .padding(.horizontal, Theme.Space.tight)
-            .frame(minWidth: 78, minHeight: 78)
+            .frame(width: 78, height: 78)
             // Подъём — без размытия (аудит 05.11, №4): тень CA без пути — проход
             // вне экрана на каждом кадре карты машины под HUD (до 30 к/с).
             .carPanel(shape, fill: over ? Theme.dangerFill : Theme.surface)
@@ -347,15 +353,18 @@ private struct CarSpeedBadge: View {
         .padding(.trailing, limit == nil ? 0 : Theme.Space.edge)
         .padding(.top, limit == nil ? 0 : Theme.Space.inset)
         .motionAnimation(Motion.standard, value: env.speedLimits.currentLimit)
+        .onChange(of: over, initial: true) { _, now in if now != wasOver { wasOver = now } }
     }
 
-    /// Превышение — то же правило, что у знака рядом, плитки и телефона
+    /// Превышение — то же правило с гистерезисом, что у телефона и плитки
     /// (TripScreenLayout.speedIsOver): до 22.10 цифра здесь красилась по
     /// штрафной шкале, и при 64 в зоне 60 знак был красным, а цифра белой.
     private var isOver: Bool {
         TripScreenLayout.speedIsOver(
+            speedKmh: env.location.speedKmh, line: env.speedLimits.overspeedLine,
             limitShown: env.settings.speedLimitsEnabled ? env.speedLimits.currentLimit : nil,
-            isOverspeeding: env.speedLimits.isOverspeeding, isSignalStale: env.location.isSignalStale)
+            isOverspeeding: env.speedLimits.isOverspeeding, wasOver: wasOver,
+            isSignalStale: env.location.isSignalStale)
     }
 }
 

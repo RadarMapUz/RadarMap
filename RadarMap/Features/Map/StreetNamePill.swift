@@ -39,8 +39,9 @@ struct StreetNamePill: View {
         Text(verbatim: name)
             .font(.dense(large ? 19 : 15, .semibold))
             .foregroundStyle(Theme.textPrimary)
-            .lineLimit(2)
-            .fixedSize(horizontal: false, vertical: true)
+            // Одна строка: резерв кадра машины (carPlayStreetRowPoints) и
+            // раскладка низа плитки считают ровно её.
+            .lineLimit(1)
             .padding(.horizontal, large ? Theme.Space.edge : Theme.Space.inset)
             .padding(.vertical, Theme.Space.gap)
             .carPanel(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))

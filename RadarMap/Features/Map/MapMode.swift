@@ -242,18 +242,32 @@ nonisolated enum TripScreenLayout {
     /// всегда, как чип на стоянке; в навигации — только на подходе или пока
     /// камера говорит (весь список — «Камеры на маршруте» у панели выбора).
     /// Потеря сигнала — тоже повод: «нет GPS» говорит только эта строка.
+    /// Карточка камеры внизу (навигация) с той же дистанцией на экране —
+    /// сверху её не повторяем; закрыли её «Скрыть» — камера снова сверху:
+    /// хотя бы в одном месте она видна всегда.
     static func showsTripCamera(mode: MapMode, distance: Double?, isAlerting: Bool,
-                                isSignalStale: Bool) -> Bool {
-        if isSignalStale || isAlerting { return true }
+                                isSignalStale: Bool, alertCardShown: Bool = false) -> Bool {
+        if isSignalStale { return true }
+        if alertCardShown { return false }
+        if isAlerting { return true }
         guard let distance else { return false }
         return mode != .navigating || distance <= AppConfig.tripCameraChipMeters
     }
 
-    /// Заливать ли прибор скорости красным (4.2, 4.3): превышение при
-    /// показанном знаке и живом сигнале — одно правило на телефоне, в машине
-    /// и на плитке. Без знака цифра не краснеет (аудит C15): сравнивать не с чем.
-    static func speedIsOver(limitShown: Int?, isOverspeeding: Bool, isSignalStale: Bool) -> Bool {
-        !isSignalStale && OverspeedThreshold.showsOverspeed(limitShown: limitShown, isOverspeeding: isOverspeeding)
+    /// Заливать ли прибор скорости красным (4.2, 4.3): одно правило на
+    /// телефоне, в машине и на плитке. Включается выше порога (`isOverspeeding`
+    /// — SpeedLimitService, скорость выше `line`), гаснет только ниже `line −
+    /// release`: GPS шумит 60↔61, и заливка без гистерезиса мигала бы целой
+    /// панелью. Без показанного знака не краснеет (аудит C15), без сигнала —
+    /// тоже: старая цифра не живая. Решение только о заливке — порог, голос
+    /// и оповещения о превышении живут в SpeedLimitService.
+    static func speedIsOver(speedKmh: Double, line: Double?, limitShown: Int?, isOverspeeding: Bool,
+                            wasOver: Bool, isSignalStale: Bool,
+                            release: Double = AppConfig.overspeedFillReleaseKmh) -> Bool {
+        guard !isSignalStale, limitShown != nil else { return false }
+        if isOverspeeding { return true }
+        guard wasOver, let line else { return false }
+        return speedKmh >= line - release
     }
 
     /// Долгий тап по карте (точка «поеду сюда / радар здесь») — только стоя

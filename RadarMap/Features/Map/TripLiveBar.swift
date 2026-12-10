@@ -97,6 +97,9 @@ private struct TripArrivalSummary: View {
             Text(verbatim: "\(Formatting.duration(route.remainingTime)) · \(Formatting.distance(route.remainingDistance))")
                 .font(.dense(15, .regular).monospacedDigit())
                 .foregroundStyle(Theme.textSecondary)
+                // «1 soat 20 daqiqa · 128 km» рядом с узбекским «Toʻxtatish» на
+                // SE: строка чуть сжимается, но километры не теряет.
+                .minimumScaleFactor(0.85)
                 .liveNumber()
         }
         .lineLimit(1)

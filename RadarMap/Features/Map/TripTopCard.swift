@@ -7,8 +7,8 @@
 //  ряд полос. Нейтральная часть в той же карточке — скорость 46 с «км/ч»,
 //  знак ограничения, разделитель, монета и «302 м» до камеры (30). При
 //  превышении часть со скоростью заливается красным с белыми цифрами — тем же
-//  правилом, что прибор в машине (TripScreenLayout.speedIsOver). Без маршрута
-//  остаётся только нейтральная строка.
+//  правилом с гистерезисом, что прибор в машине (TripScreenLayout.speedIsOver).
+//  Без маршрута остаётся только нейтральная строка.
 //
 //  Карточка не прячет и не двигает ничего по ситуации: постоянное место у
 //  скорости и камеры (принцип 7). Скорость, дистанции и камера меняются
@@ -20,6 +20,8 @@ import SwiftUI
 
 struct TripTopCard: View {
     @Environment(AppEnvironment.self) private var env
+    /// Карточка камеры внизу на экране — дистанцию сверху не повторяем.
+    var alertCardShown = false
 
     var body: some View {
         let mode = MapMode.current(isTripActive: env.location.isTripActive, hasRoute: env.route.isActive)
@@ -27,11 +29,14 @@ struct TripTopCard: View {
         VStack(spacing: 0) {
             // Синяя часть — только в навигации и только когда есть что сказать.
             ManeuverBannerGate()
-            // Не влезает на SE с трёхзначной скоростью и крупным шрифтом —
-            // знак и дистанция ступенью меньше, ничего не сжимается и не режется.
-            ViewThatFits(in: .horizontal) {
-                TripSpeedRow(mode: mode, compact: false)
-                TripSpeedRow(mode: mode, compact: true)
+            // Скорость и камера одной строкой, а не влезают (SE, узбекский,
+            // трёхзначная скорость, крупный шрифт) — камера второй строкой под
+            // скоростью: цифра до камеры не режется никогда. Раскладка сама
+            // меряет обе части по разу — без второй копии листов тика.
+            TripSpeedRowLayout {
+                TripSpeedBlock()
+                Rectangle().fill(Theme.stroke)
+                TripCameraBlock(mode: mode, alertCardShown: alertCardShown)
             }
         }
         // Сплошная, не стекло: под карточкой едет карта (аудит 11.10).
@@ -41,16 +46,53 @@ struct TripTopCard: View {
     }
 }
 
-/// Нейтральная строка: скорость со знаком слева, камера справа от разделителя.
-private struct TripSpeedRow: View {
-    let mode: MapMode
-    let compact: Bool
+/// Строка скорости: [скорость | разделитель | камера] в ряд, если влезают,
+/// иначе камера под скоростью через линию. Подвиды — ровно три в этом
+/// порядке; камера без содержимого (не на подходе) — нулевой ширины, тогда и
+/// разделителя нет. Скорость получает всю высоту ряда: красная заливка
+/// превышения закрывает её целиком.
+private struct TripSpeedRowLayout: Layout {
+    private func measure(_ subviews: Subviews) -> (speed: CGSize, camera: CGSize) {
+        (subviews[0].sizeThatFits(.unspecified), subviews[2].sizeThatFits(.unspecified))
+    }
 
-    var body: some View {
-        HStack(spacing: 0) {
-            TripSpeedBlock(compact: compact)
-            TripCameraBlock(mode: mode, compact: compact)
-            Spacer(minLength: 0)
+    private func fitsInRow(_ sizes: (speed: CGSize, camera: CGSize), width: CGFloat?) -> Bool {
+        guard let width, sizes.camera.width > 0 else { return true }
+        return sizes.speed.width + 1 + sizes.camera.width <= width
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let sizes = measure(subviews)
+        let hasCamera = sizes.camera.width > 0
+        if fitsInRow(sizes, width: proposal.width) {
+            let width = sizes.speed.width + (hasCamera ? 1 + sizes.camera.width : 0)
+            return CGSize(width: proposal.width ?? width, height: max(sizes.speed.height, sizes.camera.height))
+        }
+        return CGSize(width: proposal.width ?? max(sizes.speed.width, sizes.camera.width),
+                      height: sizes.speed.height + 1 + sizes.camera.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let sizes = measure(subviews)
+        let hasCamera = sizes.camera.width > 0
+        if fitsInRow(sizes, width: bounds.width) {
+            let height = bounds.height
+            subviews[0].place(at: CGPoint(x: bounds.minX, y: bounds.minY), anchor: .topLeading,
+                              proposal: ProposedViewSize(width: sizes.speed.width, height: height))
+            let divider = CGPoint(x: bounds.minX + sizes.speed.width, y: bounds.midY)
+            subviews[1].place(at: divider, anchor: .leading,
+                              proposal: ProposedViewSize(width: hasCamera ? 1 : 0,
+                                                         height: hasCamera ? Theme.controlSize : 0))
+            subviews[2].place(at: CGPoint(x: divider.x + 1, y: bounds.midY), anchor: .leading,
+                              proposal: ProposedViewSize(sizes.camera))
+        } else {
+            subviews[0].place(at: CGPoint(x: bounds.minX, y: bounds.minY), anchor: .topLeading,
+                              proposal: ProposedViewSize(width: bounds.width, height: sizes.speed.height))
+            let line = bounds.minY + sizes.speed.height
+            subviews[1].place(at: CGPoint(x: bounds.minX, y: line), anchor: .topLeading,
+                              proposal: ProposedViewSize(width: bounds.width, height: 1))
+            subviews[2].place(at: CGPoint(x: bounds.minX, y: line + 1), anchor: .topLeading,
+                              proposal: ProposedViewSize(width: bounds.width, height: sizes.camera.height))
         }
     }
 }
@@ -62,8 +104,8 @@ private struct TripSpeedRow: View {
 /// не отличается, а заливка меняет светлоту всей части (PaletteTests).
 struct TripSpeedBlock: View {
     @Environment(AppEnvironment.self) private var env
-    /// Знак ступенью меньше — когда строка не влезает (TripTopCard).
-    var compact = false
+    /// Заливка была на прошлом кадре — гистерезис (TripScreenLayout.speedIsOver).
+    @State private var wasOver = false
 
     /// Скорость и знак — только когда едем (поездка или «похоже, едем»).
     /// Стоя «0 км/ч» — не факт, а пустое место в самом заметном углу (5.7).
@@ -76,8 +118,9 @@ struct TripSpeedBlock: View {
         let location = env.location
         let stale = location.isSignalStale
         let limit = env.settings.speedLimitsEnabled ? env.speedLimits.currentLimit : nil
-        let over = TripScreenLayout.speedIsOver(limitShown: limit, isOverspeeding: env.speedLimits.isOverspeeding,
-                                                isSignalStale: stale)
+        let over = TripScreenLayout.speedIsOver(speedKmh: location.speedKmh, line: env.speedLimits.overspeedLine,
+                                                limitShown: limit, isOverspeeding: env.speedLimits.isOverspeeding,
+                                                wasOver: wasOver, isSignalStale: stale)
         let ink = over ? Theme.onAccentFill : Theme.textPrimary
         HStack(spacing: Theme.Space.gap) {
             HStack(alignment: .firstTextBaseline, spacing: Theme.Space.tight) {
@@ -90,10 +133,12 @@ struct TripSpeedBlock: View {
                     .fixedSize()
                     .foregroundStyle(ink)
                     .liveNumber()
+                // Единица уступает первой: цифра скорости не сжимается.
                 Text("км/ч")
                     .font(.dense(15, .semibold))
                     .foregroundStyle(over ? Theme.onAccentFill : Theme.textSecondary)
-                    .fixedSize()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                 // Энергосбережение iOS: точность GPS снижена — янтарный глиф без
                 // кольца и заливки (2.4); голос о камерах — как всегда.
                 if location.isLowPowerMode, !stale {
@@ -106,14 +151,17 @@ struct TripSpeedBlock: View {
             // Знак лимита дороги, по которой едем. Без фиксов знака нет:
             // лимит прошлой дороги рядом с «—» — догадка.
             if !stale, let limit {
-                SpeedLimitSign(limit: limit, diameter: compact ? 38 : 46,
+                SpeedLimitSign(limit: limit, diameter: 46,
                                isAssumed: env.speedLimits.isCurrentLimitAssumed)
                     .transition(.scale.combined(with: .opacity))
             }
         }
         .padding(.horizontal, Theme.Space.inset)
         .padding(.vertical, Theme.Space.gap)
+        // Вся высота, что дал ряд (TripSpeedRowLayout), — заливка без щели.
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .background { if over { Theme.dangerFill } }
+        .onChange(of: over, initial: true) { _, now in if now != wasOver { wasOver = now } }
         .motionAnimation(Motion.standard, value: limit)
         // VoiceOver: прибор — одна связная фраза, а не россыпь цифр.
         .accessibilityElement(children: .ignore)
@@ -138,7 +186,7 @@ struct TripSpeedBlock: View {
 private struct TripCameraBlock: View {
     @Environment(AppEnvironment.self) private var env
     let mode: MapMode
-    let compact: Bool
+    var alertCardShown = false
 
     var body: some View {
         let _ = Perf.event(Perf.Name.cameraChip)
@@ -147,12 +195,10 @@ private struct TripCameraBlock: View {
         let distance = camera == nil ? nil : location.displayDistanceToNearest
         let shown = TripScreenLayout.showsTripCamera(mode: mode, distance: distance,
                                                      isAlerting: location.alertLevel >= 1,
-                                                     isSignalStale: location.isSignalStale)
-        HStack(spacing: 0) {
+                                                     isSignalStale: location.isSignalStale,
+                                                     alertCardShown: alertCardShown)
+        ZStack(alignment: .leading) {
             if shown {
-                Rectangle()
-                    .fill(Theme.stroke)
-                    .frame(width: 1, height: Theme.controlSize)
                 Group {
                     if location.isSignalStale {
                         stale(authorized: location.isAuthorized)
@@ -161,6 +207,7 @@ private struct TripCameraBlock: View {
                     }
                 }
                 .padding(.horizontal, Theme.Space.inset)
+                .padding(.vertical, Theme.Space.gap)
                 .transition(.opacity)
             }
         }
@@ -176,7 +223,7 @@ private struct TripCameraBlock: View {
         // Отметка погасла стоя, без фикса, — значок перекрашивается и тогда.
         _ = env.cameras.liveLookRevision
         let now = Date()
-        let side: CGFloat = compact ? 24 : 30
+        let side: CGFloat = 30
         return HStack(spacing: Theme.Space.gap) {
             CameraCoinView(glyph: camera.kind.glyph,
                            fill: SpeedHUDView.proximityTint(distance, camera, radius: radius, alerting: alerting,
@@ -187,7 +234,7 @@ private struct TripCameraBlock: View {
                                                           now: now),
                            side: side)
             Text(Formatting.distance(distance))
-                .font(.denseNumeral(compact ? 24 : 30, .bold))
+                .font(.denseNumeral(30, .bold))
                 .monospacedDigit()
                 .lineLimit(1)
                 .fixedSize()

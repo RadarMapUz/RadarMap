@@ -83,7 +83,7 @@ struct CarPlayEngineLayer: View {
         let course = RouteHeading.course(live: model.cameraDirector.observe(speedKmh: env.location.speedKmh,
                                                                            course: env.location.displayCourse,
                                                                            at: now),
-                                         route: env.route.headingAhead())
+                                         route: env.route.headingAhead(from: me))
         let bearing = model.mapDirection ?? (course >= 0 ? course : nil)
         // Своя камера («без голоса») — не цель: водитель её знает, и ради неё
         // кадр уходил в район (снимок 63, 21.10).

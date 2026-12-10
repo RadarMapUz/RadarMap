@@ -117,7 +117,7 @@ struct EngineBaseLayer: View {
                         // Курса нет — по маршруту впереди; нет и маршрута —
                         // движок держит последний поворот (RouteHeading).
                         courseDegrees: RouteHeading.course(live: map.cameraDirector.parking.course(env.location.displayCourse),
-                                                           route: env.route.headingAhead()),
+                                                           route: env.route.headingAhead(from: me)),
                         spanMeters: camera.spanMeters,
                         anchorY: carY,
                         pitchDegrees: camera.pitchDegrees,
@@ -316,7 +316,7 @@ struct EngineBaseLayer: View {
         let course = map.cameraDirector.observe(speedKmh: env.location.speedKmh,
                                                 course: env.location.displayCourse, at: now, standsAtStart: true)
         map.noteFrameParked(map.cameraDirector.standing)
-        let heading = RouteHeading.course(live: course, route: env.route.headingAhead())
+        let heading = RouteHeading.course(live: course, route: env.route.headingAhead(from: me))
         let bearing: Double = map.orientation == .following ? 0
             : (heading >= 0 ? heading : map.displayedDirection)
         // Своя камера («без голоса») — не цель (снимок 63, 21.10).

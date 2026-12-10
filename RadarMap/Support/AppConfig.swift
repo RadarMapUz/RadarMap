@@ -2930,6 +2930,11 @@ nonisolated enum AppConfig {
     /// впереди машины (RouteHeading): ближе — шум излома под машиной, дальше —
     /// поворот карты до поворота дороги.
     static let routeHeadingAheadMeters: Double = 20
+    /// …и только пока машина не дальше этого от линии в точке прогресса:
+    /// съехали с маршрута — его направление уже не про нашу дорогу.
+    static let routeHeadingMaxOffsetMeters: Double = 30
+    /// Излом круче этого в окне (разворот) — направления по маршруту нет.
+    static let routeHeadingMaxTurnDegrees: Double = 120
     /// Телефон в поездке: низ значка «я» на столько выше верха панели поездки
     /// (TripScreenLayout.phoneMeY) — как зазор над полем HUD в машине.
     static let phoneCarGapPoints: Double = 12

@@ -52,6 +52,31 @@ final class RouteHeadingTests: XCTestCase {
         XCTAssertNil(RouteHeading.bearing(points: route.points, cumulative: [0], along: 0), "разные длины массивов")
     }
 
+    /// Ревью 10.12: машина съехала с линии — направление маршрута не про
+    /// нашу дорогу; рядом с линией — как прежде.
+    func testCarFarFromTheLineGivesNothing() {
+        let route = line([point(east: 0, north: 0), point(east: 300, north: 0)])
+        let near = point(east: 50, north: 10).coordinate
+        let far = point(east: 50, north: AppConfig.routeHeadingMaxOffsetMeters + 20).coordinate
+        XCTAssertEqual(RouteHeading.bearing(points: route.points, cumulative: route.cumulative, along: 50,
+                                            car: near) ?? -1, 90, accuracy: 1)
+        XCTAssertNil(RouteHeading.bearing(points: route.points, cumulative: route.cumulative, along: 50, car: far))
+    }
+
+    /// Разворот в окне (отрезки расходятся круче 120°, шпилька из двух прямых
+    /// углов — тоже) — направления нет: середина между
+    /// «туда» и «обратно» повернула бы карту поперёк дороги.
+    func testUTurnInTheWindowGivesNothing() {
+        let uTurn = line([point(east: 0, north: 0), point(east: 100, north: 0), point(east: 100, north: 4),
+                          point(east: 0, north: 4)])
+        XCTAssertNil(RouteHeading.bearing(points: uTurn.points, cumulative: uTurn.cumulative, along: 92))
+        XCTAssertEqual(RouteHeading.bearing(points: uTurn.points, cumulative: uTurn.cumulative, along: 40) ?? -1,
+                       90, accuracy: 1, "до разворота — как обычно")
+        // Прямой угол (90°) — ещё поворот, а не разворот.
+        let corner = line([point(east: 0, north: 0), point(east: 100, north: 0), point(east: 100, north: 100)])
+        XCTAssertNotNil(RouteHeading.bearing(points: corner.points, cumulative: corner.cumulative, along: 90))
+    }
+
     /// Живой курс главнее маршрута; без обоих — −1 (движок держит последний поворот).
     func testLiveCourseWinsAndUnknownStaysUnknown() {
         XCTAssertEqual(RouteHeading.course(live: 200, route: 90), 200)

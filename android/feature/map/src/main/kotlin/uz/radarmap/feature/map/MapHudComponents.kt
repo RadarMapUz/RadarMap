@@ -198,12 +198,14 @@ fun IdleCameraChipLeaf(
     liveLookRevision: Int = 0,
     familiarCameraIds: Set<Int> = emptySet(),
     isMuted: Boolean = false,
+    showNextCameraInPanel: Boolean = true,
 ) {
     val colors = LocalRadarColors.current
     val alert by locationEngine.alertState.collectAsStateWithLifecycle()
     val hasFix by remember(locationEngine) {
         locationEngine.telemetry.map { it.coordinate != null }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = locationEngine.telemetry.value.coordinate != null)
+    if (!showNextCameraInPanel && !alert.isApproaching && hasLocationPermission && hasFix) return
     val lang = if (isUz) "uz" else "ru"
 
     val cam = alert.displayCamera
@@ -482,6 +484,7 @@ internal fun TripTopCardLeaf(
     liveLookRevision: Int = 0,
     familiarCameraIds: Set<Int> = emptySet(),
     isMuted: Boolean = false,
+    showNextCameraInPanel: Boolean = true,
 ) {
     val colors = LocalRadarColors.current
     MapSurface(
@@ -503,6 +506,7 @@ internal fun TripTopCardLeaf(
             liveLookRevision = liveLookRevision,
             familiarCameraIds = familiarCameraIds,
             isMuted = isMuted,
+            showNextCameraInPanel = showNextCameraInPanel,
             onTapCamera = onTapCamera,
         )
     }
@@ -597,6 +601,7 @@ private fun TripSpeedAndCameraRowLeaf(
     liveLookRevision: Int,
     familiarCameraIds: Set<Int>,
     isMuted: Boolean,
+    showNextCameraInPanel: Boolean,
     onTapCamera: (Camera) -> Unit,
 ) {
     val colors = LocalRadarColors.current
@@ -614,6 +619,7 @@ private fun TripSpeedAndCameraRowLeaf(
     val cam = alert.displayCamera
     val dist = alert.distanceMeters
     val visibleCam = cam?.takeIf { dist.isFinite() && dist <= NEAREST_CHIP_VISIBLE_METERS }
+    val showCameraPanel = showNextCameraInPanel || alert.isApproaching
 
     Row(
         modifier = Modifier
@@ -659,84 +665,86 @@ private fun TripSpeedAndCameraRowLeaf(
             }
         }
 
-        // Вертикальный 1dp разделитель
-        Box(
-            modifier = Modifier
-                .width(1.dp)
-                .fillMaxHeight()
-                .background(colors.stroke),
-        )
-
-        // Правая половина: монетка камеры + 30sp Bold расстояние
-        val camModifier = Modifier
-            .weight(1f)
-            .fillMaxHeight()
-            .then(
-                if (visibleCam != null) {
-                    Modifier.clickable(role = Role.Button) { onTapCamera(visibleCam) }
-                } else {
-                    Modifier
-                },
+        if (showCameraPanel) {
+            // Вертикальный 1dp разделитель
+            Box(
+                modifier = Modifier
+                    .width(1.dp)
+                    .fillMaxHeight()
+                    .background(colors.stroke),
             )
-            .padding(horizontal = RadarSpace.inset, vertical = RadarSpace.inset)
 
-        Row(
-            modifier = camModifier,
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap),
-        ) {
-            if (visibleCam != null) {
-                val silentBadge = isMuted || visibleCam.id in familiarCameraIds
-                CameraCoinIcon(
-                    type = visibleCam.kind,
-                    size = 30.dp,
-                    alert = alert.isApproaching,
-                    dashedRim = visibleCam.isUnconfirmedLiveMark,
-                    active = liveLookRevision >= 0 && visibleCam.isActiveLiveMark(),
+            // Правая половина: монетка камеры + 30sp Bold расстояние
+            val camModifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .then(
+                    if (visibleCam != null) {
+                        Modifier.clickable(role = Role.Button) { onTapCamera(visibleCam) }
+                    } else {
+                        Modifier
+                    },
                 )
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(RadarSpace.tight),
-                ) {
-                    Text(
-                        text = RadarFormatting.distance(dist, lang),
-                        style = RadarTypography.metric,
-                        color = if (alert.isApproaching) colors.danger else colors.textPrimary,
-                        maxLines = 1,
+                .padding(horizontal = RadarSpace.inset, vertical = RadarSpace.inset)
+
+            Row(
+                modifier = camModifier,
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap),
+            ) {
+                if (visibleCam != null) {
+                    val silentBadge = isMuted || visibleCam.id in familiarCameraIds
+                    CameraCoinIcon(
+                        type = visibleCam.kind,
+                        size = 30.dp,
+                        alert = alert.isApproaching,
+                        dashedRim = visibleCam.isUnconfirmedLiveMark,
+                        active = liveLookRevision >= 0 && visibleCam.isActiveLiveMark(),
                     )
-                    if (silentBadge) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(RadarSpace.tight),
-                        ) {
-                            RadarUiIcon(name = "speakerOff", tint = colors.textSecondary, size = 12.dp)
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(RadarSpace.tight),
+                    ) {
+                        Text(
+                            text = RadarFormatting.distance(dist, lang),
+                            style = RadarTypography.metric,
+                            color = if (alert.isApproaching) colors.danger else colors.textPrimary,
+                            maxLines = 1,
+                        )
+                        if (silentBadge) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(RadarSpace.tight),
+                            ) {
+                                RadarUiIcon(name = "speakerOff", tint = colors.textSecondary, size = 12.dp)
+                                Text(
+                                    text = if (isUz) "ovozsiz" else "без голоса",
+                                    style = RadarTypography.caption,
+                                    color = colors.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        } else {
                             Text(
-                                text = if (isUz) "ovozsiz" else "без голоса",
+                                text = cameraGenitiveCaption(visibleCam.kind, isUz),
                                 style = RadarTypography.caption,
                                 color = colors.textSecondary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                    } else {
-                        Text(
-                            text = cameraGenitiveCaption(visibleCam.kind, isUz),
-                            style = RadarTypography.caption,
-                            color = colors.textSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
                     }
+                } else {
+                    RadarUiIcon(name = "shieldCheck", tint = colors.textSecondary, size = 20.dp)
+                    Text(
+                        text = if (isUz) "Oldinda tinch" else "Камер нет",
+                        style = RadarTypography.bodyMedium,
+                        color = colors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
-            } else {
-                RadarUiIcon(name = "shieldCheck", tint = colors.textSecondary, size = 20.dp)
-                Text(
-                    text = if (isUz) "Oldinda tinch" else "Камер нет",
-                    style = RadarTypography.bodyMedium,
-                    color = colors.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
             }
         }
     }
@@ -801,6 +809,8 @@ internal fun TripAnnouncementRowLeaf(
     onDismissDestinationGuess: () -> Unit,
     onPauseFamily: () -> Unit,
     modifier: Modifier = Modifier,
+    showZeroVolumeHint: Boolean = false,
+    onDismissZeroVolumeHint: () -> Unit = {},
 ) {
     val colors = LocalRadarColors.current
     val lang = if (isUz) "uz" else "ru"
@@ -816,6 +826,14 @@ internal fun TripAnnouncementRowLeaf(
                 isUz = isUz,
                 onConfirmDriver = { locationEngine.confirmDriverFromPrompt() },
                 onConfirmPassenger = { locationEngine.confirmPassengerFromPrompt() },
+                modifier = modifier,
+            )
+        }
+
+        showZeroVolumeHint -> {
+            ZeroVolumeHintBanner(
+                isUz = isUz,
+                onDismiss = onDismissZeroVolumeHint,
                 modifier = modifier,
             )
         }
@@ -970,6 +988,22 @@ private fun AnnouncementBarSurface(
             content = content,
         )
     }
+}
+
+@Composable
+internal fun ZeroVolumeHintBanner(
+    isUz: Boolean,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalRadarColors.current
+    StatusBanner(
+        text = if (isUz) "Telefon ovozi oʻchiq" else "Громкость телефона на нуле",
+        icon = "speakerOff",
+        accentColor = colors.warning,
+        onDismiss = onDismiss,
+        modifier = modifier,
+    )
 }
 
 @Composable

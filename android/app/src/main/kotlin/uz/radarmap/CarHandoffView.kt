@@ -32,7 +32,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
-import uz.radarmap.data.AppLanguage
 import uz.radarmap.designsystem.CameraCoinIcon
 import uz.radarmap.designsystem.LocalRadarColors
 import uz.radarmap.designsystem.RadarFormatting
@@ -63,7 +62,7 @@ fun CarHandoffView(
     }.collectAsStateWithLifecycle(
         initialValue = env.locationEngine.routeState.value.phase == NavigationFlow.Phase.GUIDING,
     )
-    val isUz = settings.language == AppLanguage.UZ
+    val isUz = resolveIsUz(settings.language)
     val lang = if (isUz) "uz" else "ru"
 
     // Всегда тёмная тема на чистом чёрном OLED-фоне

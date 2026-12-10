@@ -2,8 +2,10 @@ package uz.radarmap.feature.settings
 
 import android.Manifest
 import android.os.Build
+import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.app.ActivityCompat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -40,6 +42,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -69,6 +72,7 @@ import uz.radarmap.audio.VoicePackManager
 import uz.radarmap.data.AlertMode
 import uz.radarmap.data.AppSettings
 import uz.radarmap.data.AppSettingsState
+import uz.radarmap.data.AudioOutputRoute
 import uz.radarmap.data.BackgroundAlertMode
 import uz.radarmap.data.CameraFilter
 import uz.radarmap.data.CameraStore
@@ -86,6 +90,7 @@ import uz.radarmap.data.VoiceGender
 import uz.radarmap.data.VoiceMode
 import uz.radarmap.designsystem.CloseButton
 import uz.radarmap.designsystem.FormHeader
+import uz.radarmap.designsystem.FormNote
 import uz.radarmap.designsystem.IconTile
 import uz.radarmap.designsystem.IconTone
 import uz.radarmap.designsystem.LocalRadarColors
@@ -105,7 +110,9 @@ import uz.radarmap.designsystem.SettingsToggleRow
 import uz.radarmap.designsystem.StatCard
 import uz.radarmap.domain.RegionCatalog
 import uz.radarmap.domain.VoiceLanguage
+import uz.radarmap.location.GeofenceManager
 import uz.radarmap.location.LocationEngine
+import uz.radarmap.location.MotionActivityService
 import uz.radarmap.map.R as MapR
 import uz.radarmap.network.OfflineRegionService
 import uz.radarmap.network.RemoteSyncService
@@ -225,14 +232,11 @@ internal fun SettingsSubPageRouter(
                 appState = appState,
                 settings = settings,
                 tripStore = tripStore,
-                resumeTick = resumeTick,
                 onBack = onBack,
                 onClose = onClose,
             )
             SettingsPage.HISTORY_BACKUP -> TripHistorySettingsPage(
                 isUz = isUz,
-                appState = appState,
-                settings = settings,
                 tripStore = tripStore,
                 cameraStore = cameraStore,
                 onBack = onBack,
@@ -367,6 +371,15 @@ private fun CamerasSoundPage(
     val cameras by cameraStore.cameras.collectAsStateWithLifecycle()
     val voiceLang = if (isUz) VoiceLanguage.UZ else VoiceLanguage.RU
     val permSnap = remember(resumeTick) { readPermissionSnapshot(context) }
+    val hasRecordedVoicePack = remember(voiceLang) {
+        alertPlayer.voicePackManager.hasPackForLanguage(voiceLang)
+    }
+    val isPhoneVolumeMuted = remember(resumeTick, appState.audioOutputRoute) {
+        alertPlayer.isOutputVolumeMuted()
+    }
+    val gmsSupported = remember(context) {
+        GeofenceManager(context).isSupported && MotionActivityService(context).isSupported
+    }
 
     val hiddenCount = remember(cameras) { cameraStore.hiddenCameraIds().size }
 
@@ -468,36 +481,45 @@ private fun CamerasSoundPage(
                     checked = appState.nightVoiceEnabled,
                     onCheckedChange = { v -> scope.launch { settings.setNightVoiceEnabled(v) } },
                 )
-                RowDivider(insetStart = RadarSpace.edge)
-                SettingsSegmentRow(
-                    title = if (isUz) "Diktor ovozi" else "Голос диктора",
-                    options = listOf(
-                        if (isUz) "Yozilgan" else "Записанный",
-                        if (isUz) "Tizimli" else "Системный",
-                    ),
-                    selectedIndex = if (appState.recordedVoiceEnabled) 0 else 1,
-                    onSelect = { idx -> scope.launch { settings.setRecordedVoiceEnabled(idx == 0) } },
-                )
-                if (appState.recordedVoiceEnabled) {
+                if (hasRecordedVoicePack) {
                     RowDivider(insetStart = RadarSpace.edge)
                     SettingsSegmentRow(
-                        title = if (isUz) "Ovoz" else "Голос",
+                        title = if (isUz) "Diktor ovozi" else "Голос диктора",
                         options = listOf(
-                            if (isUz) "Ayol" else "Женский",
-                            if (isUz) "Erkak" else "Мужской",
+                            if (isUz) "Yozilgan" else "Записанный",
+                            if (isUz) "Tizimli" else "Системный",
                         ),
-                        selectedIndex = if (appState.voiceGender == VoiceGender.FEMALE) 0 else 1,
-                        onSelect = { idx ->
-                            val g = if (idx == 0) VoiceGender.FEMALE else VoiceGender.MALE
-                            scope.launch { settings.setVoiceGender(g) }
-                        },
+                        selectedIndex = if (appState.recordedVoiceEnabled) 0 else 1,
+                        onSelect = { idx -> scope.launch { settings.setRecordedVoiceEnabled(idx == 0) } },
                     )
+                    if (appState.recordedVoiceEnabled) {
+                        RowDivider(insetStart = RadarSpace.edge)
+                        SettingsSegmentRow(
+                            title = if (isUz) "Ovoz" else "Голос",
+                            options = listOf(
+                                if (isUz) "Ayol" else "Женский",
+                                if (isUz) "Erkak" else "Мужской",
+                            ),
+                            selectedIndex = if (appState.voiceGender == VoiceGender.FEMALE) 0 else 1,
+                            onSelect = { idx ->
+                                val g = if (idx == 0) VoiceGender.FEMALE else VoiceGender.MALE
+                                scope.launch { settings.setVoiceGender(g) }
+                            },
+                        )
+                    }
                 }
             }
         }
 
         // Секция «Звук»
-        SettingsSection(header = if (isUz) "Tovush" else "Звук") {
+        SettingsSection(
+            header = if (isUz) "Tovush" else "Звук",
+            footer = if (isUz) {
+                "Mashinada radio yoqilganida ovoz eshitilmasa — BT HFP yoki Dinamikni tanlang."
+            } else {
+                "Если в машине играет радио и голос не слышен — выберите BT HFP или Динамик."
+            },
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -544,6 +566,19 @@ private fun CamerasSoundPage(
                     RadarUiIcon(name = "speakerOn", tint = colors.textSecondary, size = 16.dp)
                 }
             }
+            if (isPhoneVolumeMuted) {
+                RowDivider(insetStart = RadarSpace.edge)
+                FormNote(
+                    text = if (isUz) {
+                        "Telefonda ovoz 0 ga tushirilgan — balandroq qiling"
+                    } else {
+                        "Громкость на телефоне на нуле — прибавьте кнопками громкости"
+                    },
+                    icon = "warningTriangle",
+                    iconTint = colors.warning,
+                    modifier = Modifier.padding(horizontal = RadarSpace.edge, vertical = RadarSpace.inset),
+                )
+            }
             RowDivider(insetStart = RadarSpace.edge)
             SettingsToggleRow(
                 title = if (isUz) "Kamera oldida signal" else "Сигнал у камеры",
@@ -562,6 +597,22 @@ private fun CamerasSoundPage(
                 title = if (isUz) "Kamera oldida tebranish" else "Вибрация у камеры",
                 checked = appState.hapticsEnabled,
                 onCheckedChange = { v -> scope.launch { settings.setHapticsEnabled(v) } },
+            )
+            RowDivider(insetStart = RadarSpace.edge)
+            val outputRoutes = listOf(
+                AudioOutputRoute.AUTO,
+                AudioOutputRoute.BLUETOOTH_HFP,
+                AudioOutputRoute.PHONE_SPEAKER,
+            )
+            SettingsSegmentRow(
+                title = if (isUz) "Tovush chiqishi" else "Вывод звука",
+                options = listOf(
+                    if (isUz) "Avto" else "Авто",
+                    "BT HFP",
+                    if (isUz) "Dinamik" else "Динамик",
+                ),
+                selectedIndex = outputRoutes.indexOf(appState.audioOutputRoute).coerceAtLeast(0),
+                onSelect = { idx -> scope.launch { settings.setAudioOutputRoute(outputRoutes[idx]) } },
             )
             RowDivider(insetStart = RadarSpace.edge)
             val sampleAllowed = !tripState.isActive && !alertState.isApproaching
@@ -611,14 +662,26 @@ private fun CamerasSoundPage(
                         if (isUz) "Kameralarda" else "У камер",
                         if (isUz) "Oʻchiq" else "Выкл.",
                     ),
-                    selectedIndex = overModes.indexOf(appState.overspeedVoice).coerceAtLeast(1),
+                    selectedIndex = overModes.indexOf(appState.overspeedVoice).coerceAtLeast(0),
                     onSelect = { idx -> scope.launch { settings.setOverspeedVoice(overModes[idx]) } },
                 )
             }
         }
 
         // Секция «Когда поездка не идёт»
-        SettingsSection(header = if (isUz) "Safar ketmayotganda" else "Когда поездка не идёт") {
+        val backgroundGmsFooter = if (!gmsSupported) {
+            if (isUz) {
+                "GPS va kamera ogohlantirishlari Google xizmatlarisiz ham ishlaydi. Harakatni avtomatik aniqlash va safardan tashqaridagi fon geozonalari Google Play Services talab qiladi."
+            } else {
+                "GPS и предупреждения о камерах работают без сервисов Google. Автоматическое определение движения и фоновые геозоны требуют Google Play Services."
+            }
+        } else {
+            null
+        }
+        SettingsSection(
+            header = if (isUz) "Safar ketmayotganda" else "Когда поездка не идёт",
+            footer = backgroundGmsFooter,
+        ) {
             val bgModes = listOf(BackgroundAlertMode.ALL, BackgroundAlertMode.RADARS_ONLY, BackgroundAlertMode.OFF)
             SettingsSegmentRow(
                 title = if (isUz) "Kameralar haqida bildirishnomalar" else "Уведомления о камерах",
@@ -667,16 +730,32 @@ private fun TripSettingsPage(
 ) {
     val colors = LocalRadarColors.current
     val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
     val scope = rememberCoroutineScope()
     val carLink by locationEngine.carLinkState.collectAsStateWithLifecycle()
     val batteryExempt = remember(resumeTick) { SettingsOemBatteryHelper.isIgnoringBatteryOptimizations(context) }
     val hasBtPerm = remember(resumeTick) { locationEngine.carLinkService.hasBluetoothConnectPermission() }
+    val gmsSupported = remember(context) {
+        GeofenceManager(context).isSupported && MotionActivityService(context).isSupported
+    }
+
+    var btAttempted by remember { mutableStateOf(false) }
+    var btHadRationale by remember { mutableStateOf(false) }
+    var btStartElapsedMs by remember { mutableLongStateOf(0L) }
 
     val btPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
         if (granted) {
+            btAttempted = false
             locationEngine.carLinkService.refreshBondedDevices()
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val elapsedMs = SystemClock.elapsedRealtime() - btStartElapsedMs
+            val hasRationaleAfter = activity != null &&
+                ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.BLUETOOTH_CONNECT)
+            if (!btHadRationale && !hasRationaleAfter && elapsedMs < 350L) {
+                SettingsOemBatteryHelper.openAppDetailsSettings(context)
+            }
         }
         onRefreshPermissions()
     }
@@ -685,13 +764,26 @@ private fun TripSettingsPage(
         locationEngine.carLinkService.refreshBondedDevices()
     }
 
+    val autoStartGmsFooter = if (!gmsSupported) {
+        if (isUz) {
+            "Bu qurilmada Google Play Services yoʻq: GPS va kamera ogohlantirishlari bevosita ishlaydi, harakat boʻyicha avtostart va fon geozonalari esa Google Play Services talab qiladi."
+        } else {
+            "На этом устройстве нет Google Play Services: GPS и предупреждения о камерах работают напрямую, а автостарт по движению и фоновые геозоны требуют Google Play Services."
+        }
+    } else {
+        null
+    }
+
     SettingsSubPageScaffold(
         title = if (isUz) "Safar" else "Поездка",
         onBack = onBack,
         onClose = onClose,
     ) {
         // Старт поездки
-        SettingsSection(header = if (isUz) "Safar boshlanishi" else "Старт поездки") {
+        SettingsSection(
+            header = if (isUz) "Safar boshlanishi" else "Старт поездки",
+            footer = autoStartGmsFooter,
+        ) {
             val modes = listOf(
                 Triple(
                     TripStartMode.AUTO,
@@ -743,7 +835,20 @@ private fun TripSettingsPage(
                     RowDivider(insetStart = RadarSpace.edge)
                     SettingsActionRow(
                         title = if (isUz) "Bluetooth ruxsatini berish" else "Разрешить доступ к Bluetooth",
-                        onClick = { btPermissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT) },
+                        onClick = {
+                            if (btAttempted) {
+                                SettingsOemBatteryHelper.openAppDetailsSettings(context)
+                            } else {
+                                btAttempted = true
+                                btHadRationale = activity != null &&
+                                    ActivityCompat.shouldShowRequestPermissionRationale(
+                                        activity,
+                                        Manifest.permission.BLUETOOTH_CONNECT,
+                                    )
+                                btStartElapsedMs = SystemClock.elapsedRealtime()
+                                btPermissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+                            }
+                        },
                     )
                 } else {
                     for (dev in appState.knownCarDevices) {
@@ -848,7 +953,7 @@ private fun TripSettingsPage(
                 showChevron = !batteryExempt,
                 onClick = if (!batteryExempt) {
                     {
-                        SettingsOemBatteryHelper.requestIgnoreBatteryOptimizations(context)
+                        SettingsOemBatteryHelper.openBatterySettings(context)
                         onRefreshPermissions()
                     }
                 } else null,
@@ -878,7 +983,6 @@ private fun RouteSettingsPage(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val permSnap = remember(resumeTick) { readPermissionSnapshot(context) }
-    var confirmForgetPace by remember { mutableStateOf(false) }
 
     SettingsSubPageScaffold(
         title = if (isUz) "Marshrut va ob-havo" else "Маршрут и погода",
@@ -896,31 +1000,6 @@ private fun RouteSettingsPage(
                 title = if (isUz) "Variantlarni taklif qilish" else "Предлагать варианты",
                 checked = appState.routeAlternativesEnabled,
                 onCheckedChange = { v -> scope.launch { settings.update { it[SettingsPrefKeys.ROUTE_ALTS] = v } } },
-            )
-            RowDivider(insetStart = RadarSpace.edge)
-            SettingsToggleRow(
-                title = if (isUz) "Mening safarlarimni hisobga olish" else "Учитывать мои поездки",
-                subtitle = if (appState.routeAlternativesEnabled) {
-                    if (isUz) "tanish yoʻllar — yuqorida" else "знакомые дороги — выше"
-                } else {
-                    if (isUz) "variantlar yoqilganda ishlaydi" else "работает, когда предлагаются варианты"
-                },
-                checked = appState.personalRoutesEnabled,
-                enabled = appState.routeAlternativesEnabled,
-                onCheckedChange = { v -> scope.launch { settings.update { it[SettingsPrefKeys.PERSONAL_ROUTES] = v } } },
-            )
-            RowDivider(insetStart = RadarSpace.edge)
-            SettingsToggleRow(
-                title = if (isUz) "Yetib borish vaqti mening tempim boʻyicha" else "Время прибытия по моей езде",
-                subtitle = if (isUz) "telefonda hisoblanadi" else "считается на телефоне",
-                checked = appState.personalPaceEnabled,
-                onCheckedChange = { v ->
-                    if (v) {
-                        scope.launch { settings.update { it[SettingsPrefKeys.PERSONAL_PACE] = true } }
-                    } else {
-                        confirmForgetPace = true
-                    }
-                },
             )
         }
 
@@ -963,22 +1042,6 @@ private fun RouteSettingsPage(
             )
         }
     }
-
-    if (confirmForgetPace) {
-        SettingsConfirmDialog(
-            title = if (isUz) "Oʻchirib unutaylikmi?" else "Выключить и забыть?",
-            message = if (isUz) "Sizning tempingiz boʻyicha hisoblangan yetib borish vaqtini unutamiz. Qayta yoqsangiz — noldan boshlanadi."
-            else "Забудем расчёт прибытия по вашей езде. Включите снова — начнём с нуля.",
-            confirmLabel = if (isUz) "Oʻchirish va unutish" else "Выключить и забыть",
-            cancelLabel = if (isUz) "Bekor qilish" else "Отмена",
-            destructive = true,
-            onConfirm = {
-                confirmForgetPace = false
-                scope.launch { settings.update { it[SettingsPrefKeys.PERSONAL_PACE] = false } }
-            },
-            onDismiss = { confirmForgetPace = false },
-        )
-    }
 }
 
 // ============================================================================
@@ -1010,7 +1073,7 @@ private fun MapSettingsPage(
             ) {
                 RadarSegmentedControl(
                     options = appearanceOrder.map { mapAppearanceLabel(it, isUz) },
-                    selectedIndex = appearanceOrder.indexOf(appState.mapAppearance).coerceAtLeast(1),
+                    selectedIndex = appearanceOrder.indexOf(appState.mapAppearance).coerceAtLeast(0),
                     onSelect = { idx -> scope.launch { settings.setMapAppearance(appearanceOrder[idx]) } },
                 )
             }

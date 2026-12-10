@@ -69,6 +69,14 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
+internal fun supportsMapActionStrip(apiLevel: Int): Boolean = apiLevel >= 2
+
+internal fun isSoundEffectivelyMuted(
+    soundEnabled: Boolean,
+    isMutedThisTrip: Boolean,
+    muteUntilTripEnd: Boolean,
+): Boolean = !soundEnabled || isMutedThisTrip || muteUntilTripEnd
+
 /**
  * Корневой экран Android Auto (`NavigationTemplate`).
  *
@@ -207,10 +215,13 @@ class CarNavigationScreen(
     override fun onGetTemplate(): Template {
         val builder = NavigationTemplate.Builder()
             .setActionStrip(buildActionStrip())
-            .setMapActionStrip(buildMapActionStrip())
-            .setPanModeListener { inPan ->
-                surfaceRenderer.setPanMode(inPan)
-            }
+        if (supportsMapActionStrip(carContext.carAppApiLevel)) {
+            builder
+                .setMapActionStrip(buildMapActionStrip())
+                .setPanModeListener { inPan ->
+                    surfaceRenderer.setPanMode(inPan)
+                }
+        }
 
         val nowSec = nowEpochSec()
         val route = routeState
@@ -276,11 +287,15 @@ class CarNavigationScreen(
     private fun buildActionStrip(): ActionStrip {
         val whereTitle = CarUiSupport.string(carContext, settingsState, R.string.car_action_where)
         val radarTitle = CarUiSupport.string(carContext, settingsState, R.string.car_action_radar)
-        val muted = tripState.isMutedThisTrip || !settingsState.soundEnabled
+        val soundMuted = isSoundEffectivelyMuted(
+            soundEnabled = settingsState.soundEnabled,
+            isMutedThisTrip = tripState.isMutedThisTrip,
+            muteUntilTripEnd = settingsState.muteUntilTripEnd,
+        )
         val soundTitle = CarUiSupport.string(
             carContext,
             settingsState,
-            if (muted) R.string.car_action_muted else R.string.car_action_sound,
+            if (soundMuted) R.string.car_action_muted else R.string.car_action_sound,
         )
         val tripActive = tripState.isActive
         val tripTitle = CarUiSupport.string(
@@ -316,12 +331,12 @@ class CarNavigationScreen(
                             context = carContext,
                             voiceMode = settingsState.voiceMode,
                             beepEnabled = settingsState.beepEnabled,
-                            muted = muted,
+                            muted = soundMuted,
                         ),
                     )
                     .setOnClickListener {
-                        env?.locationEngine?.toggleMuteThisTrip()
-                        val msgRes = if (muted) R.string.car_sound_on else R.string.car_sound_off
+                        env?.locationEngine?.toggleTripSound()
+                        val msgRes = if (soundMuted) R.string.car_sound_on else R.string.car_sound_off
                         pushInfoBanner(CarUiSupport.string(carContext, settingsState, msgRes))
                     }
                     .build(),
@@ -482,6 +497,7 @@ class CarNavigationScreen(
                 val smartSilenceChanged = next.smartSilenceEnabled != settingsState.smartSilenceEnabled
                 val changed = next.language != settingsState.language ||
                     next.soundEnabled != settingsState.soundEnabled ||
+                    next.muteUntilTripEnd != settingsState.muteUntilTripEnd ||
                     next.voiceMode != settingsState.voiceMode ||
                     next.beepEnabled != settingsState.beepEnabled
                 settingsState = next

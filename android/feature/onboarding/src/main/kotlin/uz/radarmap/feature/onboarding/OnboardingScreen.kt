@@ -74,6 +74,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import uz.radarmap.data.AppLanguage
 import uz.radarmap.data.AppSettings
+import uz.radarmap.data.TripStartMode
 import uz.radarmap.designsystem.IconBadge
 import uz.radarmap.designsystem.IconTone
 import uz.radarmap.designsystem.LocalRadarColors
@@ -113,6 +114,7 @@ fun OnboardingScreen(
     var bgAsked by remember { mutableStateOf(false) }
     var notificationsAsked by remember { mutableStateOf(false) }
     var activityAsked by remember { mutableStateOf(false) }
+    var bluetoothAsked by remember { mutableStateOf(false) }
     var batteryAsked by remember { mutableStateOf(false) }
     var pendingBatteryReturn by remember { mutableStateOf(false) }
     var permissionUserInteracted by remember { mutableStateOf(false) }
@@ -176,6 +178,15 @@ fun OnboardingScreen(
         permissionRefreshTick++
     }
 
+    val bluetoothConnectLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) {
+        asking = false
+        permissionUserInteracted = true
+        bluetoothAsked = true
+        permissionRefreshTick++
+    }
+
     val hasFineLocation = remember(permissionRefreshTick) {
         ContextCompat.checkSelfPermission(
             context,
@@ -203,6 +214,13 @@ fun OnboardingScreen(
                 Manifest.permission.ACTIVITY_RECOGNITION,
             ) == PackageManager.PERMISSION_GRANTED
     }
+    val hasBluetoothConnect = remember(permissionRefreshTick) {
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.BLUETOOTH_CONNECT,
+            ) == PackageManager.PERMISSION_GRANTED
+    }
     val batteryExempt = remember(permissionRefreshTick) {
         OemBatteryGuide.isIgnoringBatteryOptimizations(context)
     }
@@ -212,8 +230,10 @@ fun OnboardingScreen(
         hasBgLocation,
         hasNotifications,
         hasActivity,
+        hasBluetoothConnect,
         batteryExempt,
         state.usesMotion,
+        state.tripStartMode,
     ) {
         PermissionSnapshot(
             hasFineLocation = hasFineLocation,
@@ -222,6 +242,8 @@ fun OnboardingScreen(
             hasActivityRecognition = hasActivity,
             batteryExempt = batteryExempt,
             usesMotion = state.usesMotion,
+            hasBluetoothConnect = hasBluetoothConnect,
+            usesBluetoothCarLink = state.tripStartMode != TripStartMode.MANUAL,
         )
     }
 
@@ -232,6 +254,7 @@ fun OnboardingScreen(
         bgAsked,
         notificationsAsked,
         activityAsked,
+        bluetoothAsked,
         batteryAsked,
     ) {
         OnboardingPermissionLogic.currentStep(
@@ -242,6 +265,7 @@ fun OnboardingScreen(
             notificationsAsked = notificationsAsked,
             activityAsked = activityAsked,
             batteryAsked = batteryAsked,
+            bluetoothAsked = bluetoothAsked,
         )
     }
 
@@ -298,19 +322,20 @@ fun OnboardingScreen(
                     activityAsked = true
                 }
             }
+            OnboardingStep.BluetoothConnect -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    asking = true
+                    bluetoothConnectLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+                } else {
+                    bluetoothAsked = true
+                }
+            }
             OnboardingStep.BatteryOptimization -> {
                 pendingBatteryReturn = true
-                val launched = runCatching {
-                    context.startActivity(OemBatteryGuide.requestIgnoreBatteryOptimizationsIntent(context))
-                }.isSuccess
+                val launched = OemBatteryGuide.openBatterySettings(context)
                 if (!launched) {
-                    val oemLaunched = runCatching {
-                        OemBatteryGuide.openVendorAutostartOrAppSettings(context)
-                    }.isSuccess
-                    if (!oemLaunched) {
-                        pendingBatteryReturn = false
-                        batteryAsked = true
-                    }
+                    pendingBatteryReturn = false
+                    batteryAsked = true
                 }
             }
             is OnboardingStep.Settings -> {
@@ -740,6 +765,7 @@ private fun PermissionBottomActions(
             OnboardingStep.BackgroundLocation,
             OnboardingStep.Notifications,
             OnboardingStep.ActivityRecognition,
+            OnboardingStep.BluetoothConnect,
             OnboardingStep.BatteryOptimization,
             -> {
                 PrimaryButton(

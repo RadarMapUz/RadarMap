@@ -781,6 +781,8 @@ class BluetoothCarReceiver : BroadcastReceiver() {
             return
         }
 
+        DrivingServiceBridge.ensureHeadlessRuntime(appContext)
+
         DrivingServiceBridge.emitCommand(
             DrivingServiceBridge.Command.BluetoothAclChanged(
                 connected = connected,
@@ -804,8 +806,12 @@ class BluetoothCarReceiver : BroadcastReceiver() {
             val modeName = CarLinkStateCache.tripStartModeName(appContext)
             val isManual = modeName == TripStartMode.MANUAL.name
             if (!isManual && !CarLinkStateCache.isPassengerActive(appContext) && !DrivingServiceBridge.isEngineActive()) {
-                val started = DrivingForegroundService.start(appContext, DrivingForegroundService.ACTION_START_TRIP)
-                if (!started) {
+                val started = DrivingForegroundService.start(
+                    appContext,
+                    DrivingForegroundService.ACTION_START_TRIP,
+                    fromBackground = true,
+                )
+                if (!started && HybridLocationProvider.hasBackgroundLocationPermission(appContext)) {
                     NotificationController(appContext).showDriverCheckPrompt(autoStartSeconds = null)
                 }
             }

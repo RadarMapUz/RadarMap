@@ -1,6 +1,7 @@
 package uz.radarmap.audio
 
 import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.media.MediaCodec
@@ -9,6 +10,7 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.os.SystemClock
 import android.util.LruCache
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -19,8 +21,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import uz.radarmap.domain.SegmentId
 import java.nio.ByteOrder
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.coroutineContext
 import kotlin.math.PI
 import kotlin.math.cos
@@ -75,8 +76,14 @@ class SegmentPlayer(
         override fun sizeOf(key: String, value: PcmBuffer): Int = value.byteSize.coerceAtLeast(1)
     }
 
-    private val currentTrack = AtomicReference<AudioTrack?>(null)
-    private val stopRequested = AtomicBoolean(false)
+    private val trackLock = Any()
+    private var activeTrack: AudioTrack? = null
+    private var activeTrackReleased: Boolean = false
+    private val playGeneration = AtomicLong(0L)
+    private val cancelledThroughGen = AtomicLong(0L)
+
+    private fun isCancelled(gen: Long): Boolean =
+        cancelledThroughGen.get() >= gen || playGeneration.get() != gen
 
     /** Прогревает аппаратный AAC-декодер на одном коротком сегменте, чтобы первый алерт стартовал без задержки. */
     suspend fun warmUp(pack: VoicePack) = withContext(Dispatchers.IO) {
@@ -176,10 +183,12 @@ class SegmentPlayer(
         ids: List<SegmentId>,
         pack: VoicePack,
         volume: Float = 1.0f,
+        audioAttributes: AudioAttributes? = null,
+        preferredDevice: AudioDeviceInfo? = null,
     ): Boolean = withContext(Dispatchers.IO) {
-        stopRequested.set(false)
+        val myGen = playGeneration.incrementAndGet()
         val pcm = prepare(ids, pack) ?: return@withContext false
-        if (stopRequested.get() || !isActive) return@withContext true
+        if (isCancelled(myGen) || !isActive) return@withContext true
 
         val channelMask = if (pcm.channelCount == 1) {
             AudioFormat.CHANNEL_OUT_MONO
@@ -195,7 +204,7 @@ class SegmentPlayer(
         if (minBufBytes <= 0) return@withContext false
 
         val bufferBytes = maxOf(minBufBytes * 2, STREAM_BUFFER_MIN_BYTES)
-        val attributes = AudioAttributes.Builder()
+        val attributes = audioAttributes ?: AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
             .build()
@@ -219,40 +228,150 @@ class SegmentPlayer(
             return@withContext false
         }
 
-        currentTrack.getAndSet(track)?.let { old -> abortTrack(old) }
+        val installState = synchronized(trackLock) {
+            if (isCancelled(myGen) || !isActive) {
+                runCatching { track.release() }
+                INSTALL_CANCELLED
+            } else {
+                activeTrack?.let { old ->
+                    if (!activeTrackReleased) abortTrackLocked(old)
+                }
+                activeTrack = track
+                activeTrackReleased = false
+                if (preferredDevice != null) {
+                    runCatching { track.preferredDevice = preferredDevice }
+                }
+                val started = runCatching {
+                    track.setVolume(volume.coerceIn(0f, 1f))
+                    track.play()
+                }.isSuccess
+                if (!started) {
+                    activeTrack = null
+                    activeTrackReleased = true
+                    runCatching { track.release() }
+                    INSTALL_FAILED
+                } else {
+                    INSTALL_OK
+                }
+            }
+        }
+        when (installState) {
+            INSTALL_CANCELLED -> return@withContext true
+            INSTALL_FAILED -> return@withContext false
+        }
+
+        // Считаем дедлайн до блокирующего track.write(...), т.к. воспроизведение уже идёт во время write.
+        val (expectedEndMs, deadlineMs) = computeDrainDeadlines(
+            playbackStartMs = SystemClock.elapsedRealtime(),
+            durationSec = pcm.durationSec,
+        )
 
         try {
-            track.setVolume(volume.coerceIn(0f, 1f))
-            track.play()
-
             val samples = pcm.samples
             var offset = 0
-            while (offset < samples.size && !stopRequested.get() && isActive) {
+            while (offset < samples.size && !isCancelled(myGen) && isActive) {
                 val count = min(WRITE_CHUNK_SHORTS, samples.size - offset)
                 val written = track.write(samples, offset, count, AudioTrack.WRITE_BLOCKING)
-                if (written < 0) return@withContext false
+                if (written < 0) return@withContext isCancelled(myGen)
+                if (written == 0) {
+                    if (isCancelled(myGen) || !isActive) break
+                    delay(DRAIN_POLL_MS)
+                    continue
+                }
                 offset += written
             }
 
-            if (!stopRequested.get() && isActive) {
+            if (!isCancelled(myGen) && isActive) {
                 // В MODE_STREAM stop() позволяет доиграть оставшийся в буфере хвост.
-                runCatching { track.stop() }
+                synchronized(trackLock) {
+                    if (activeTrack === track && !activeTrackReleased && !isCancelled(myGen)) {
+                        runCatching { track.stop() }
+                    }
+                }
                 val totalFrames = pcm.frameCount
-                val deadlineMs = SystemClock.elapsedRealtime() +
-                    (pcm.durationSec * 1000.0).toLong().coerceAtLeast(300L) + DRAIN_GRACE_MS
-                while (!stopRequested.get() && isActive && SystemClock.elapsedRealtime() < deadlineMs) {
-                    val head = runCatching { track.playbackHeadPosition }.getOrDefault(totalFrames)
-                    if (head >= totalFrames) break
+                var lastHead = Int.MIN_VALUE
+                var lastAdvanceMs = SystemClock.elapsedRealtime()
+                var stagnantPolls = 0
+
+                while (!isCancelled(myGen) && isActive) {
+                    val now = SystemClock.elapsedRealtime()
+                    if (now >= deadlineMs) break
+
+                    val head = synchronized(trackLock) {
+                        if (activeTrack === track && !activeTrackReleased) {
+                            runCatching { track.playbackHeadPosition }.getOrDefault(totalFrames)
+                        } else {
+                            totalFrames
+                        }
+                    }
+                    if (head < 0 || head >= totalFrames) break
+
+                    if (head != lastHead) {
+                        lastHead = head
+                        lastAdvanceMs = now
+                        stagnantPolls = 0
+                    } else {
+                        stagnantPolls++
+                        if (shouldBreakDrainOnStall(
+                                headPosition = head,
+                                stagnantPolls = stagnantPolls,
+                                stalledDurationMs = now - lastAdvanceMs,
+                                nowMs = now,
+                                expectedEndMs = expectedEndMs,
+                            )
+                        ) {
+                            break
+                        }
+                    }
                     delay(DRAIN_POLL_MS)
                 }
             } else {
-                abortTrack(track)
+                synchronized(trackLock) {
+                    if (activeTrack === track && !activeTrackReleased) {
+                        abortTrackLocked(track)
+                    }
+                }
             }
             true
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (_: Exception) {
-            false
+            isCancelled(myGen)
         } finally {
-            currentTrack.compareAndSet(track, null)
+            releaseTrackLocked(track)
+        }
+    }
+
+    /** Немедленно обрывает воспроизведение текущей записанной фразы. */
+    fun stop() {
+        val currentGen = playGeneration.get()
+        cancelledThroughGen.accumulateAndGet(currentGen, ::maxOf)
+        synchronized(trackLock) {
+            val track = activeTrack ?: return
+            if (!activeTrackReleased) {
+                abortTrackLocked(track)
+            }
+        }
+    }
+
+    fun clearCache() {
+        cache.evictAll()
+    }
+
+    private fun abortTrackLocked(track: AudioTrack) {
+        runCatching {
+            track.pause()
+            track.flush()
+            track.stop()
+        }
+    }
+
+    private fun releaseTrackLocked(track: AudioTrack) {
+        synchronized(trackLock) {
+            if (activeTrack === track) {
+                activeTrack = null
+                activeTrackReleased = true
+            }
             runCatching {
                 if (track.playState == AudioTrack.PLAYSTATE_PLAYING) {
                     track.pause()
@@ -261,24 +380,6 @@ class SegmentPlayer(
                 }
             }
             runCatching { track.release() }
-        }
-    }
-
-    /** Немедленно обрывает воспроизведение текущей записанной фразы. */
-    fun stop() {
-        stopRequested.set(true)
-        currentTrack.getAndSet(null)?.let { abortTrack(it) }
-    }
-
-    fun clearCache() {
-        cache.evictAll()
-    }
-
-    private fun abortTrack(track: AudioTrack) {
-        runCatching {
-            track.pause()
-            track.flush()
-            track.stop()
         }
     }
 
@@ -455,8 +556,47 @@ class SegmentPlayer(
         private const val MAX_EOS_TRY_AGAIN_LOOPS: Int = 150
         private const val STREAM_BUFFER_MIN_BYTES: Int = 8192
         private const val WRITE_CHUNK_SHORTS: Int = 2048
+        private const val INSTALL_OK: Int = 0
+        private const val INSTALL_CANCELLED: Int = 1
+        private const val INSTALL_FAILED: Int = 2
         private const val DRAIN_POLL_MS: Long = 15L
-        private const val DRAIN_GRACE_MS: Long = 500L
+        internal const val DRAIN_GRACE_MS: Long = 500L
+        internal const val DRAIN_STALL_TIMEOUT_MS: Long = 250L
+        internal const val MAX_STAGNANT_DRAIN_POLLS: Int = 12
+
+        /**
+         * Вычисляет ожидаемое время окончания воспроизведения и предельный дедлайн дренажа
+         * относительно момента старта [playbackStartMs] (до блокирующего `AudioTrack.write`).
+         */
+        internal fun computeDrainDeadlines(
+            playbackStartMs: Long,
+            durationSec: Double,
+            graceMs: Long = DRAIN_GRACE_MS,
+        ): Pair<Long, Long> {
+            val durationMs = (durationSec * 1000.0).toLong().coerceAtLeast(0L)
+            val expectedEndMs = playbackStartMs + durationMs
+            val deadlineMs = expectedEndMs + graceMs
+            return expectedEndMs to deadlineMs
+        }
+
+        /**
+         * Определяет, зависла ли позиция воспроизведения (`playbackHeadPosition`) на проблемных
+         * аудио-HAL (Samsung/MediaTek/Xiaomi), чтобы цикл дренажа не блокировал очередь алертов.
+         */
+        internal fun shouldBreakDrainOnStall(
+            headPosition: Int,
+            stagnantPolls: Int,
+            stalledDurationMs: Long,
+            nowMs: Long,
+            expectedEndMs: Long,
+        ): Boolean {
+            if (headPosition > 0) {
+                return stagnantPolls >= MAX_STAGNANT_DRAIN_POLLS ||
+                    stalledDurationMs >= DRAIN_STALL_TIMEOUT_MS
+            }
+            return nowMs >= expectedEndMs &&
+                (stagnantPolls >= MAX_STAGNANT_DRAIN_POLLS || stalledDurationMs >= DRAIN_STALL_TIMEOUT_MS)
+        }
 
         /**
          * Косинусное сглаживание краёв (4 мс fade-in / fade-out) для бесшовной стыковки клипов без щелчков.

@@ -1,6 +1,7 @@
 package uz.radarmap.network
 
 import android.content.Context
+import android.os.Build
 import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -76,8 +77,11 @@ import uz.radarmap.domain.VoiceText
 import uz.radarmap.domain.VoteResponse
 import uz.radarmap.domain.WeatherTodayFeed
 import java.io.File
+import java.time.LocalDate
+import java.time.ZoneOffset
 import kotlin.math.max
 import kotlin.math.round
+import kotlin.math.roundToInt
 
 /** Пульт управления (`config.json`, Ed25519 fail-closed, правило 19 и 20). */
 class RemoteConfigService(
@@ -1659,10 +1663,26 @@ class OfflineRegionService(
 }
 
 /** ETA-шаринг, обратная связь и анонимная дневная статистика. */
-class TelemetryAndShareService(
-    private val storage: Storage,
+class TelemetryAndShareService private constructor(
+    private val storage: Storage?,
     private val api: ApiClient,
+    private val anonIdProvider: suspend (Storage.AnonScope) -> String,
 ) {
+    constructor(storage: Storage, api: ApiClient) : this(
+        storage = storage,
+        api = api,
+        anonIdProvider = { scope -> storage.anonymousId(scope) },
+    )
+
+    internal constructor(
+        api: ApiClient,
+        anonIdProvider: suspend (Storage.AnonScope) -> String,
+    ) : this(
+        storage = null,
+        api = api,
+        anonIdProvider = anonIdProvider,
+    )
+
     private val _familySharingActive = MutableStateFlow(false)
     val familySharingActive: StateFlow<Boolean> = _familySharingActive.asStateFlow()
 
@@ -1693,6 +1713,7 @@ class TelemetryAndShareService(
     fun markGoingHome() {
         _isHeadingHome.value = true
     }
+
     suspend fun pushEta(
         writeKey: String,
         publicToken: String,
@@ -1703,29 +1724,86 @@ class TelemetryAndShareService(
         goingHome: Boolean,
         revoke: Boolean = false,
     ): Boolean {
-        val body = buildJsonObject {
-            put("key", writeKey)
-            put("token", publicToken)
-            if (etaEpochSec != null) put("eta", etaEpochSec)
-            put("left_m", leftMeters)
-            put("status", status)
-            if (!driverName.isNullOrEmpty()) put("name", driverName)
-            if (goingHome) put("home", true)
-            if (revoke) put("revoke", true)
-        }.toString()
+        val body = buildEtaPayload(
+            writeKey = writeKey.takeIf { it.isNotBlank() },
+            publicToken = publicToken.takeIf { it.isNotBlank() },
+            etaEpochSec = etaEpochSec,
+            leftMeters = leftMeters,
+            status = status,
+            driverName = driverName,
+            goingHome = goingHome,
+            revoke = revoke,
+        )
         return api.postOutcome("api/eta", body) == ApiClient.PostOutcome.ACCEPTED
+    }
+
+    /**
+     * Отправка обновления живого ETA на `/radarmap/api/eta` для планировщика [SyncPlan.Job.ETA_SHARE].
+     * Возвращает `true`, если сервер принял обновление (2xx).
+     */
+    suspend fun pushEta(
+        token: String,
+        etaEpochSec: Long?,
+        remainingKm: Double,
+        driverName: String? = null,
+        active: Boolean = true,
+        revoke: Boolean = false,
+        writeKey: String? = null,
+        goingHome: Boolean = false,
+        arrived: Boolean = false,
+    ): Boolean {
+        val status = when {
+            revoke -> "ended"
+            arrived -> "arrived"
+            active -> "driving"
+            else -> "ended"
+        }
+        val leftMeters = (remainingKm * 1000.0)
+            .takeIf { it.isFinite() }
+            ?.roundToInt()
+            ?.coerceIn(0, MAX_ETA_LEFT_METERS)
+            ?: 0
+        val body = buildEtaPayload(
+            writeKey = writeKey?.takeIf { it.isNotBlank() },
+            publicToken = token.takeIf { it.isNotBlank() },
+            etaEpochSec = etaEpochSec,
+            leftMeters = leftMeters,
+            status = status,
+            driverName = driverName,
+            goingHome = goingHome,
+            revoke = revoke,
+        )
+        return api.postOutcome("api/eta", body) == ApiClient.PostOutcome.ACCEPTED
+    }
+
+    /**
+     * Анонимная суточная статистика (`POST api/stat`, отдельный 30-дневный UUID из [Storage.AnonScope.METRICS]).
+     * Никаких координат или персональных полей — только разрешённые сервером счётчики и версии.
+     */
+    suspend fun sendUsageStat(
+        event: String,
+        payload: Map<String, Any?> = emptyMap(),
+    ): Boolean {
+        val device = anonIdProvider(Storage.AnonScope.METRICS)
+        if (device.isBlank()) return false
+        val body = buildUsageStatPayload(
+            device = device,
+            event = event,
+            payload = payload,
+        )
+        return api.postOutcome("api/stat", body) == ApiClient.PostOutcome.ACCEPTED
     }
 
     suspend fun probeEtaBot(): String? {
         val res = runCatching { api.getRaw("api/eta/AAAAAAAAAAAAAAAAAAAAAA", extractHeader = "X-Eta-Bot") }.getOrNull()
         val bot = res?.headerValue?.takeIf { it.length in 5..32 }
-        if (bot != null) storage.set(Storage.Keys.ETA_BOT_USERNAME, bot)
-        storage.set(Storage.Keys.ETA_PROBE_AT, System.currentTimeMillis() / 1000L)
-        return bot ?: storage.get(Storage.Keys.ETA_BOT_USERNAME)
+        if (bot != null) storage?.set(Storage.Keys.ETA_BOT_USERNAME, bot)
+        storage?.set(Storage.Keys.ETA_PROBE_AT, System.currentTimeMillis() / 1000L)
+        return bot ?: storage?.get(Storage.Keys.ETA_BOT_USERNAME)
     }
 
     suspend fun sendFeedback(message: String, contact: String?, appVersion: String): Boolean {
-        val device = storage.anonymousId(Storage.AnonScope.FEEDBACK)
+        val device = anonIdProvider(Storage.AnonScope.FEEDBACK)
         val body = buildJsonObject {
             put("message", message.take(2000))
             if (!contact.isNullOrBlank()) put("contact", contact.take(200))
@@ -1736,7 +1814,7 @@ class TelemetryAndShareService(
     }
 
     suspend fun reportCameraIssue(cameraId: Int, reason: String, lat: Double, lon: Double, dbVersion: Int): Boolean {
-        val device = storage.anonymousId(Storage.AnonScope.FEEDBACK)
+        val device = anonIdProvider(Storage.AnonScope.FEEDBACK)
         val body = buildJsonObject {
             put("camera_id", cameraId)
             put("reason", reason)
@@ -1746,5 +1824,171 @@ class TelemetryAndShareService(
             put("device", device)
         }.toString()
         return api.postOutcome("api/camera_report", body) == ApiClient.PostOutcome.ACCEPTED
+    }
+
+    companion object {
+        private const val MAX_ETA_LEFT_METERS = 2_000_000
+        private const val MAX_ETA_NAME_LEN = 32
+        private const val MAX_STAT_COUNT = 100_000
+        private const val MAX_STAT_KM = 20_000.0
+        private const val MAX_STAT_MAP_ENTRIES = 20
+        private const val MAX_STAT_KEY_LEN = 24
+        private val VALID_ETA_STATUSES = setOf("driving", "arrived", "ended")
+        private val DAY_REGEX = Regex("^\\d{4}-\\d{2}-\\d{2}$")
+        private val VALID_LOCATION_AUTH = setOf(
+            "", "always", "whenInUse", "denied", "restricted", "notDetermined", "unknown",
+        )
+        private val QUALITY_COUNTER_FIELDS = listOf(
+            "limitSource", "maneuvers", "tripsDropped", "alertRecall",
+            "memoryWarnings", "voiced", "androidAuto",
+        )
+        private val DATA_VERSION_KEYS = setOf(
+            "cameras", "limits", "roads", "mvt", "overrides", "hotspots",
+        )
+
+        internal fun buildEtaPayload(
+            writeKey: String?,
+            publicToken: String?,
+            etaEpochSec: Long?,
+            leftMeters: Int,
+            status: String,
+            driverName: String?,
+            goingHome: Boolean,
+            revoke: Boolean = false,
+        ): String {
+            val normalizedStatus = when {
+                revoke -> "ended"
+                status in VALID_ETA_STATUSES -> status
+                else -> "ended"
+            }
+            val cleanName = driverName
+                ?.map { ch -> if (ch.isISOControl()) ' ' else ch }
+                ?.joinToString("")
+                ?.trim()
+                ?.replace(Regex("\\s+"), " ")
+                ?.take(MAX_ETA_NAME_LEN)
+                ?.takeIf { it.isNotEmpty() }
+
+            return buildJsonObject {
+                if (!writeKey.isNullOrBlank()) put("key", writeKey.trim())
+                if (!publicToken.isNullOrBlank()) put("token", publicToken.trim())
+                if (etaEpochSec != null) put("eta", etaEpochSec)
+                put("left_m", leftMeters.coerceIn(0, MAX_ETA_LEFT_METERS))
+                put("status", normalizedStatus)
+                if (cleanName != null) put("name", cleanName)
+                if (goingHome) put("home", true)
+                if (revoke) put("revoke", true)
+            }.toString()
+        }
+
+        internal fun buildUsageStatPayload(
+            device: String,
+            event: String,
+            payload: Map<String, Any?> = emptyMap(),
+            todayUtc: String = LocalDate.now(ZoneOffset.UTC).toString(),
+        ): String {
+            val day = (payload["day"] as? String)?.trim()?.takeIf { DAY_REGEX.matches(it) } ?: todayUtc
+            val app = (payload["app"] as? String)?.trim()?.take(16).orEmpty()
+            val osVersion = (payload["os"] as? String)?.trim()?.take(16)
+                ?: safeAndroidOsVersion()
+            val model = (payload["model"] as? String)?.trim()?.take(32)
+                ?: safeDeviceModel()
+            val locationAuth = (payload["location_auth"] as? String)?.trim()
+                ?.takeIf { it in VALID_LOCATION_AUTH }
+                ?: ""
+
+            val screens = LinkedHashMap<String, Int>()
+            (payload["screens"] as? Map<*, *>)?.forEach { (k, v) ->
+                if (screens.size < MAX_STAT_MAP_ENTRIES) {
+                    val key = k?.toString()?.trim()?.take(MAX_STAT_KEY_LEN).orEmpty()
+                    if (key.isNotEmpty()) {
+                        screens[key] = clampCount(v)
+                    }
+                }
+            }
+            val cleanEvent = event.trim().take(MAX_STAT_KEY_LEN)
+            if (cleanEvent.isNotEmpty() && cleanEvent != "daily_summary") {
+                val cur = screens[cleanEvent] ?: 0
+                if (cleanEvent in screens || screens.size < MAX_STAT_MAP_ENTRIES) {
+                    screens[cleanEvent] = (cur + 1).coerceAtMost(MAX_STAT_COUNT)
+                }
+            }
+
+            return buildJsonObject {
+                put("device", device.trim().take(64))
+                put("day", day)
+                put("platform", "android")
+                if (app.isNotEmpty()) put("app", app)
+                if (osVersion.isNotEmpty()) put("os", osVersion)
+                if (model.isNotEmpty()) put("model", model)
+                if (locationAuth.isNotEmpty()) put("location_auth", locationAuth)
+                (payload["onboarded"] as? Boolean)?.let { put("onboarded", it) }
+                payload["trips"]?.let { put("trips", clampCount(it)) }
+                payload["alerts"]?.let { put("alerts", clampCount(it)) }
+                payload["passes"]?.let { put("passes", clampCount(it)) }
+                payload["reports"]?.let { put("reports", clampCount(it)) }
+                payload["km"]?.let { rawKm ->
+                    val km = (rawKm as? Number)?.toDouble()
+                    if (km != null && km.isFinite() && km in 0.0..MAX_STAT_KM) {
+                        put("km", km)
+                    }
+                }
+                if (screens.isNotEmpty()) {
+                    put("screens", buildJsonObject {
+                        screens.forEach { (k, v) -> put(k, v) }
+                    })
+                }
+                for (field in QUALITY_COUNTER_FIELDS) {
+                    val map = payload[field] as? Map<*, *> ?: continue
+                    val cleaned = sanitizeCounterMap(map, allowedKeys = null)
+                    if (cleaned.isNotEmpty()) {
+                        put(field, buildJsonObject {
+                            cleaned.forEach { (k, v) -> put(k, v) }
+                        })
+                    }
+                }
+                (payload["dataVersions"] as? Map<*, *>)?.let { rawVersions ->
+                    val cleaned = sanitizeCounterMap(rawVersions, allowedKeys = DATA_VERSION_KEYS, maxVal = Int.MAX_VALUE)
+                    if (cleaned.isNotEmpty()) {
+                        put("dataVersions", buildJsonObject {
+                            cleaned.forEach { (k, v) -> put(k, v) }
+                        })
+                    }
+                }
+            }.toString()
+        }
+
+        private fun clampCount(value: Any?, maxVal: Int = MAX_STAT_COUNT): Int = when (value) {
+            is Int -> value.coerceIn(0, maxVal)
+            is Long -> value.coerceIn(0L, maxVal.toLong()).toInt()
+            is Number -> value.toDouble().takeIf { it.isFinite() }?.toInt()?.coerceIn(0, maxVal) ?: 0
+            else -> 0
+        }
+
+        private fun sanitizeCounterMap(
+            raw: Map<*, *>,
+            allowedKeys: Set<String>?,
+            maxVal: Int = MAX_STAT_COUNT,
+        ): Map<String, Int> {
+            val out = LinkedHashMap<String, Int>()
+            for ((k, v) in raw) {
+                if (out.size >= MAX_STAT_MAP_ENTRIES) break
+                val key = k?.toString()?.trim()?.take(MAX_STAT_KEY_LEN).orEmpty()
+                if (key.isEmpty()) continue
+                if (allowedKeys != null && key !in allowedKeys) continue
+                out[key] = clampCount(v, maxVal)
+            }
+            return out
+        }
+
+        private fun safeAndroidOsVersion(): String =
+            runCatching { Build.VERSION.RELEASE }.getOrNull()?.trim()?.take(16).orEmpty()
+
+        private fun safeDeviceModel(): String =
+            runCatching {
+                val mfg = Build.MANUFACTURER?.trim().orEmpty()
+                val mdl = Build.MODEL?.trim().orEmpty()
+                if (mfg.isNotEmpty() && !mdl.startsWith(mfg, ignoreCase = true)) "$mfg $mdl".trim() else mdl
+            }.getOrNull()?.take(32).orEmpty()
     }
 }

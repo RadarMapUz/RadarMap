@@ -46,6 +46,7 @@ import uz.radarmap.domain.DayBar
 import uz.radarmap.domain.PeriodSummary
 import uz.radarmap.domain.StatsPeriod
 import uz.radarmap.domain.TripHistory
+import uz.radarmap.location.HeadlessRuntimeProvider
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -89,10 +90,12 @@ class RadarStatsWidget : GlanceAppWidget() {
     }
 
     private suspend fun loadWeekSnapshot(context: Context, lang: String): WeekWidgetSnapshot {
-        val job = SupervisorJob()
-        val scope = CoroutineScope(job + Dispatchers.IO)
+        val appCtx = context.applicationContext
+        val runtime = appCtx as? HeadlessRuntimeProvider
+        val tempJob = if (runtime == null) SupervisorJob() else null
+        val tempScope = tempJob?.let { CoroutineScope(it + Dispatchers.IO) }
         return try {
-            val store = TripStore(context.applicationContext, scope)
+            val store = runtime?.sharedTripStore ?: TripStore(appCtx, tempScope!!)
             store.loadInitial()
             val zone = ZoneId.systemDefault()
             val nowSec = System.currentTimeMillis() / 1000.0
@@ -121,7 +124,7 @@ class RadarStatsWidget : GlanceAppWidget() {
         } catch (_: Exception) {
             WeekWidgetSnapshot()
         } finally {
-            job.cancel()
+            tempJob?.cancel()
         }
     }
 

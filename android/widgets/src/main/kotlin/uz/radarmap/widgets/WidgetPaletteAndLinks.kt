@@ -4,17 +4,20 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.ui.graphics.Color
+import androidx.glance.appwidget.updateAll
 import androidx.glance.color.ColorProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import uz.radarmap.data.AppLanguage
 import uz.radarmap.data.AppSettings
 import uz.radarmap.data.AppSettingsState
 import uz.radarmap.data.Storage
 import uz.radarmap.domain.CameraType
 import uz.radarmap.domain.PeriodSummary
+import uz.radarmap.location.HeadlessRuntimeProvider
+import java.net.URLEncoder
 import java.util.Locale
 
 /**
@@ -145,18 +148,64 @@ internal sealed interface WidgetCameraVerdict {
     }
 }
 
+/**
+ * Единая точка принудительного обновления всех Glance-виджетов RadarMap
+ * (вызывается при завершении поездки, смене языка или адресов Дом / Работа).
+ */
+object RadarWidgets {
+    private val refreshScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    fun refreshAll(context: Context) {
+        val appContext = context.applicationContext
+        refreshScope.launch {
+            refreshAllNow(appContext)
+        }
+    }
+
+    suspend fun refreshAllNow(context: Context) {
+        val appContext = context.applicationContext
+        runCatching {
+            val snapshot = CommuteRefreshWorker.computeCommuteSnapshot(appContext)
+            CommuteCache.save(appContext, snapshot)
+        }
+        runCatching { StartTripWidget().updateAll(appContext) }
+        runCatching { RadarCommuteWidget().updateAll(appContext) }
+        runCatching { RadarStatsWidget().updateAll(appContext) }
+    }
+}
+
 internal object WidgetSupport {
-    private const val SETTINGS_SETTLE_MS = 25L
+    @Volatile
+    private var cachedInternalSecret: String? = null
+
+    private fun resolveStorage(context: Context): Storage =
+        (context.applicationContext as? HeadlessRuntimeProvider)?.sharedStorage
+            ?: Storage(context.applicationContext)
+
+    /** Прогревает кэш внутреннего секрета диплинков без блокировки главного потока. */
+    suspend fun primeInternalSecret(context: Context): String? {
+        val secret = runCatching { resolveStorage(context).internalLinkSecret() }.getOrNull()
+        if (!secret.isNullOrBlank()) {
+            cachedInternalSecret = secret
+        }
+        return secret
+    }
+
+    /** Возвращает готовый доверенный Intent синхронно, если секрет уже прогрет в памяти. */
+    fun cachedTrustedDeepLinkIntentOrNull(context: Context, host: String): Intent? {
+        val secret = cachedInternalSecret?.takeIf { it.isNotBlank() } ?: return null
+        return deepLinkIntent(context, host, secret)
+    }
 
     /** Создаёт Intent для открытия внутреннего диплинка `radarmap://<host>` с доверенным токеном. */
     suspend fun trustedDeepLinkIntent(context: Context, host: String): Intent {
-        val secret = runCatching { Storage(context.applicationContext).internalLinkSecret() }.getOrNull()
+        val secret = cachedInternalSecret?.takeIf { it.isNotBlank() } ?: primeInternalSecret(context)
         return deepLinkIntent(context, host, secret)
     }
 
     fun deepLinkIntent(context: Context, host: String, token: String? = null): Intent {
         val uri = if (!token.isNullOrBlank()) {
-            "radarmap://$host?t=$token"
+            "radarmap://$host?t=${URLEncoder.encode(token, "UTF-8")}"
         } else {
             "radarmap://$host"
         }
@@ -170,16 +219,16 @@ internal object WidgetSupport {
         }
     }
 
-    /** Безопасно читает снимок `AppSettings` без утечки фоновых корутин. */
+    /** Безопасно читает актуальный снимок `AppSettings` напрямую через `snapshot()` без искусственных задержек. */
     suspend fun loadSettingsSnapshot(context: Context): AppSettingsState {
+        val shared = (context.applicationContext as? HeadlessRuntimeProvider)?.sharedSettings
+        if (shared != null) {
+            return runCatching { shared.snapshot() }.getOrElse { shared.current }
+        }
         val job = SupervisorJob()
         val scope = CoroutineScope(job + Dispatchers.IO)
         return try {
-            val settings = AppSettings(context.applicationContext, scope)
-            // Барьер гарантирует, что DataStore завершил начальное чтение с диска
-            settings.update { /* no-op */ }
-            delay(SETTINGS_SETTLE_MS)
-            settings.current
+            AppSettings(context.applicationContext, scope).snapshot()
         } catch (_: Exception) {
             AppSettingsState()
         } finally {

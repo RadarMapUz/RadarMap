@@ -7,7 +7,12 @@ import com.google.crypto.tink.KeyTemplates
 import com.google.crypto.tink.RegistryConfiguration
 import com.google.crypto.tink.aead.AeadConfig
 import com.google.crypto.tink.integration.android.AndroidKeysetManager
+import java.io.IOException
+import java.security.GeneralSecurityException
+import java.security.KeyStore
+import java.security.KeyStoreException
 import java.security.MessageDigest
+import java.security.ProviderException
 import java.security.SecureRandom
 import java.util.Base64
 
@@ -16,35 +21,117 @@ import java.util.Base64
  * (зеркало `RadarMap/Support/SecretStore.swift` на Android Keystore + Tink AEAD).
  *
  * Ключи `W` никогда не покидают устройство и исключены из облачного бэкапа (`data_extraction_rules.xml`).
+ *
+ * При повреждении Android Keystore / keyset (частая проблема на Xiaomi/Samsung после смены блокировки
+ * экрана) автоматически очищает битый keyset и мастер-ключ и один раз пересоздаёт Tink AEAD.
  */
-class SecretStore(context: Context) {
-    private val appContext = context.applicationContext
-    private val prefs: SharedPreferences by lazy {
-        appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    }
-    private val aead: Aead? by lazy { initAead() }
+class SecretStore internal constructor(
+    private val prefsProvider: () -> SharedPreferences,
+    private val keysetInitializer: KeysetInitializer,
+) {
+    internal interface KeysetInitializer {
+        /** Инициализирует и возвращает Tink AEAD-примитив. */
+        fun createAead(): Aead
 
-    private fun initAead(): Aead? = try {
-        AeadConfig.register()
-        val handle = AndroidKeysetManager.Builder()
-            .withSharedPref(appContext, KEYSET_NAME, PREFS_NAME)
-            .withKeyTemplate(KeyTemplates.get("AES256_GCM"))
-            .withMasterKeyUri("android-keystore://radarmap_secret_master_key")
-            .build()
-            .keysetHandle
-        handle.getPrimitive(RegistryConfiguration.get(), Aead::class.java)
-    } catch (_: Exception) {
-        null
+        /** Удаляет повреждённый keyset из SharedPreferences и мастер-ключ из AndroidKeyStore. */
+        fun purgeCorruptedKeyset()
     }
+
+    private class AndroidKeysetInitializer(
+        private val appContext: Context,
+    ) : KeysetInitializer {
+        override fun createAead(): Aead {
+            AeadConfig.register()
+            val handle = AndroidKeysetManager.Builder()
+                .withSharedPref(appContext, KEYSET_NAME, PREFS_NAME)
+                .withKeyTemplate(KeyTemplates.get("AES256_GCM"))
+                .withMasterKeyUri(MASTER_KEY_URI)
+                .build()
+                .keysetHandle
+            return handle.getPrimitive(RegistryConfiguration.get(), Aead::class.java)
+        }
+
+        override fun purgeCorruptedKeyset() {
+            runCatching {
+                appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit()
+                    .remove(KEYSET_NAME)
+                    .commit()
+            }
+            runCatching {
+                KeyStore.getInstance(ANDROID_KEYSTORE).apply {
+                    load(null)
+                    deleteEntry(MASTER_KEY_ALIAS)
+                }
+            }
+        }
+    }
+
+    constructor(context: Context) : this(
+        prefsProvider = {
+            context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        },
+        keysetInitializer = AndroidKeysetInitializer(context.applicationContext),
+    )
+
+    private val prefs: SharedPreferences by lazy { prefsProvider() }
+
+    private val aeadLock = Any()
+
+    @Volatile
+    private var aeadInitialized: Boolean = false
+
+    @Volatile
+    private var cachedAead: Aead? = null
+
+    private fun getOrInitAead(): Aead? {
+        if (aeadInitialized) return cachedAead
+        synchronized(aeadLock) {
+            if (aeadInitialized) return cachedAead
+            val initialized = initAeadWithRecovery()
+            cachedAead = initialized
+            aeadInitialized = true
+            return initialized
+        }
+    }
+
+    private fun initAeadWithRecovery(): Aead? = try {
+        keysetInitializer.createAead()
+    } catch (first: Exception) {
+        if (!isRecoverableKeystoreFailure(first)) {
+            null
+        } else {
+            runCatching { keysetInitializer.purgeCorruptedKeyset() }
+            try {
+                keysetInitializer.createAead()
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
+
+    private fun isRecoverableKeystoreFailure(error: Throwable): Boolean =
+        error is GeneralSecurityException ||
+            error is KeyStoreException ||
+            error is IOException ||
+            error is ProviderException ||
+            error.javaClass.simpleName == "InvalidProtocolBufferException"
 
     fun putSecret(id: String, secret: String) {
-        val cipher = aead
+        val plaintext = secret.toByteArray(Charsets.UTF_8)
+        val aad = id.toByteArray(Charsets.UTF_8)
+        val cipher = getOrInitAead()
         val stored = if (cipher != null) {
-            val enc = cipher.encrypt(secret.toByteArray(Charsets.UTF_8), id.toByteArray(Charsets.UTF_8))
-            "enc:" + Base64.getEncoder().encodeToString(enc)
+            val enc = runCatching { cipher.encrypt(plaintext, aad) }.getOrNull()
+            if (enc != null) {
+                "enc:" + Base64.getEncoder().encodeToString(enc)
+            } else {
+                // Аварийный фолбэк только на битых OEM Keystore (никогда не роняем приложение)
+                "raw:" + Base64.getEncoder().encodeToString(plaintext)
+            }
         } else {
             // Аварийный фолбэк только на битых OEM Keystore (никогда не роняем приложение)
-            "raw:" + Base64.getEncoder().encodeToString(secret.toByteArray(Charsets.UTF_8))
+            "raw:" + Base64.getEncoder().encodeToString(plaintext)
         }
         prefs.edit().putString(KEY_PREFIX + id, stored).apply()
     }
@@ -54,7 +141,7 @@ class SecretStore(context: Context) {
         return try {
             when {
                 raw.startsWith("enc:") -> {
-                    val cipher = aead ?: return null
+                    val cipher = getOrInitAead() ?: return null
                     val bytes = Base64.getDecoder().decode(raw.removePrefix("enc:"))
                     cipher.decrypt(bytes, id.toByteArray(Charsets.UTF_8)).toString(Charsets.UTF_8)
                 }
@@ -74,8 +161,11 @@ class SecretStore(context: Context) {
 
     companion object {
         private const val PREFS_NAME = "radarmap_secrets"
-        private const val KEYSET_NAME = "radarmap_aead_keyset"
-        private const val KEY_PREFIX = "secret_"
+        internal const val KEYSET_NAME = "radarmap_aead_keyset"
+        internal const val MASTER_KEY_ALIAS = "radarmap_secret_master_key"
+        private const val MASTER_KEY_URI = "android-keystore://$MASTER_KEY_ALIAS"
+        private const val ANDROID_KEYSTORE = "AndroidKeyStore"
+        internal const val KEY_PREFIX = "secret_"
         private val rng = SecureRandom()
 
         /** Генерирует 128-битный случайный ключ записи `W` (22 символа base64url без `=`). */

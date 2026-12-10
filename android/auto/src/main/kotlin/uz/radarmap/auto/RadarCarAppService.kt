@@ -19,6 +19,83 @@ import kotlinx.coroutines.launch
 import uz.radarmap.domain.AppConfig
 import uz.radarmap.domain.GeoPoint
 import uz.radarmap.domain.SearchIndex
+import java.net.URLDecoder
+import java.nio.charset.StandardCharsets
+
+/** Результат разбора `geo:` URI для голосовой/системной навигации Android Auto. */
+internal data class ParsedGeoNavigation(
+    val point: GeoPoint? = null,
+    val label: String? = null,
+    val searchQuery: String? = null,
+)
+
+private val GEO_QUERY_COORDS_REGEX =
+    Regex("""^\s*([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)(?:\s*\((.*)\))?\s*$""")
+
+internal fun parseGeoNavigationUri(rawUri: String?): ParsedGeoNavigation? {
+    val uri = rawUri?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    if (!uri.startsWith("geo:", ignoreCase = true)) return null
+    val ssp = uri.substring(4)
+    val coordsSection = ssp.substringBefore('?').substringBefore(';')
+    val querySection = ssp.substringAfter('?', "")
+    val rawQuery = extractGeoQueryParam(querySection, "q")
+
+    val queryCoordMatch = rawQuery?.let { GEO_QUERY_COORDS_REGEX.matchEntire(it) }
+    val queryParsed: Pair<GeoPoint, String?>? = queryCoordMatch?.let { m ->
+        val lat = m.groupValues[1].toDoubleOrNull() ?: return@let null
+        val lon = m.groupValues[2].toDoubleOrNull() ?: return@let null
+        if (lat == 0.0 && lon == 0.0) return@let null
+        val pt = GeoPoint(lat, lon)
+        if (!pt.isValid) return@let null
+        val lbl = m.groupValues[3].trim().takeIf { it.isNotEmpty() }
+        pt to lbl
+    }
+
+    val pathPoint = parseGeoLatLon(coordsSection)
+    val resolvedPoint = pathPoint ?: queryParsed?.first
+    if (resolvedPoint != null) {
+        val label = when {
+            queryParsed != null -> queryParsed.second
+            !rawQuery.isNullOrBlank() -> rawQuery
+            else -> null
+        }
+        return ParsedGeoNavigation(point = resolvedPoint, label = label)
+    }
+
+    // Если параметр `q` явно содержит координаты, но они невалидны (напр. 999,999 или 0,0),
+    // не передаём строку координат в текстовый поиск.
+    if (queryCoordMatch != null) return null
+
+    val searchText = rawQuery?.takeIf { it.isNotBlank() } ?: return null
+    return ParsedGeoNavigation(searchQuery = searchText)
+}
+
+private fun parseGeoLatLon(coordsSection: String): GeoPoint? {
+    val parts = coordsSection.split(',')
+    if (parts.size !in 2..3) return null
+    val lat = parts[0].trim().toDoubleOrNull() ?: return null
+    val lon = parts[1].trim().toDoubleOrNull() ?: return null
+    if (parts.size == 3 && parts[2].trim().toDoubleOrNull() == null) return null
+    if (lat == 0.0 && lon == 0.0) return null
+    val pt = GeoPoint(lat, lon)
+    return pt.takeIf { it.isValid }
+}
+
+private fun extractGeoQueryParam(queryString: String, key: String): String? {
+    if (queryString.isEmpty()) return null
+    for (pair in queryString.split('&')) {
+        val idx = pair.indexOf('=')
+        if (idx <= 0) continue
+        if (pair.substring(0, idx) == key) {
+            val raw = pair.substring(idx + 1)
+            val decoded = runCatching {
+                URLDecoder.decode(raw, StandardCharsets.UTF_8.name())
+            }.getOrNull() ?: return null
+            return decoded.trim().takeIf { it.isNotEmpty() }
+        }
+    }
+    return null
+}
 
 /**
  * Точка входа Android Auto (`androidx.car.app.CarAppService`, категория `NAVIGATION`).
@@ -122,30 +199,20 @@ class RadarCarSession : Session() {
         if (!data.scheme.equals("geo", ignoreCase = true)) return
 
         val e = env ?: return
-        val ssp = data.schemeSpecificPart.orEmpty()
-        val coordsPart = ssp.substringBefore('?')
-        val queryPart = ssp.substringAfter('?', "")
-        val queryLabel = extractQueryParam(queryPart, "q")
+        val parsed = parseGeoNavigationUri(data.toString()) ?: return
 
-        val parts = coordsPart.split(',')
-        if (parts.size >= 2) {
-            val lat = parts[0].trim().toDoubleOrNull()
-            val lon = parts[1].trim().toDoubleOrNull()
-            if (lat != null && lon != null && (lat != 0.0 || lon != 0.0)) {
-                val pt = GeoPoint(lat, lon)
-                if (pt.isValid) {
-                    e.locationEngine.buildRoute(pt, label = queryLabel)
-                    return
-                }
-            }
+        if (parsed.point != null) {
+            e.locationEngine.buildRoute(parsed.point, label = parsed.label)
+            return
         }
 
-        if (!queryLabel.isNullOrBlank()) {
+        val searchQuery = parsed.searchQuery
+        if (!searchQuery.isNullOrBlank()) {
             lifecycle.coroutineScope.launch(Dispatchers.Default) {
                 val near = e.locationEngine.telemetry.value.coordinate ?: AppConfig.MAP_FALLBACK_CENTER
                 e.searchIndexStore.ensureIndexFor(near)
                 val idx = e.searchIndexStore.searchIndex.value ?: return@launch
-                val ans = idx.search(queryLabel, near = near, streetLimit = 1, venueLimit = 1)
+                val ans = idx.search(searchQuery, near = near, streetLimit = 1, venueLimit = 1)
                 when (val first = ans.rows.firstOrNull()) {
                     is SearchIndex.Row.Addr -> e.locationEngine.buildRoute(first.address.point, label = first.address.title)
                     is SearchIndex.Row.Place -> e.locationEngine.buildRoute(first.venue.point, label = first.venue.name)
@@ -153,18 +220,6 @@ class RadarCarSession : Session() {
                 }
             }
         }
-    }
-
-    private fun extractQueryParam(queryString: String, key: String): String? {
-        if (queryString.isEmpty()) return null
-        for (pair in queryString.split('&')) {
-            val idx = pair.indexOf('=')
-            if (idx <= 0) continue
-            if (pair.substring(0, idx) == key) {
-                return Uri.decode(pair.substring(idx + 1)).takeIf { it.isNotBlank() }
-            }
-        }
-        return null
     }
 
     companion object {

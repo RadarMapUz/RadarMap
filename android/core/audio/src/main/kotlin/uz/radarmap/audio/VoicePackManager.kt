@@ -19,7 +19,7 @@ import uz.radarmap.data.VoiceGender
 import uz.radarmap.domain.SegmentId
 import uz.radarmap.domain.VoiceLanguage
 import java.io.File
-import java.util.concurrent.ConcurrentHashMap
+import java.util.Collections
 
 /** Метаданные одного аудиосегмента в `manifest.json` голосового пакета. */
 data class VoiceSegmentMeta(
@@ -96,10 +96,45 @@ sealed interface SegmentSource {
  * - подхватывает любые догруженные пакеты из `filesDir/voice_packs/`,
  * - проверяет целостность SHA-256 и открывает `AssetFileDescriptor` / `File` для любого `SegmentId`.
  */
-class VoicePackManager(context: Context) {
-    private val appContext = context.applicationContext
-    private val packCache = ConcurrentHashMap<String, VoicePack>()
-    private val downloadedRoot = File(appContext.filesDir, DOWNLOADED_VOICE_DIR)
+class VoicePackManager private constructor(
+    private val appContext: Context?,
+    private val downloadedRoot: File,
+    private val assetLister: (String) -> List<String>?,
+    private val assetOpener: (String) -> ByteArray?,
+) {
+    constructor(context: Context) : this(
+        appContext = context.applicationContext,
+        downloadedRoot = File(context.applicationContext.filesDir, DOWNLOADED_VOICE_DIR),
+        assetLister = { path ->
+            try {
+                context.applicationContext.assets.list(path)?.toList()
+            } catch (_: Exception) {
+                null
+            }
+        },
+        assetOpener = { path ->
+            try {
+                context.applicationContext.assets.open(path).use { it.readBytes() }
+            } catch (_: Exception) {
+                null
+            }
+        },
+    )
+
+    internal constructor(
+        downloadedRoot: File,
+        assetLister: (String) -> List<String>? = { null },
+        assetOpener: (String) -> ByteArray? = { null },
+    ) : this(
+        appContext = null,
+        downloadedRoot = downloadedRoot,
+        assetLister = assetLister,
+        assetOpener = assetOpener,
+    )
+
+    @Volatile
+    private var packCache: Map<String, VoicePack> = emptyMap()
+    private val cacheWriteLock = Any()
 
     private val _packs = MutableStateFlow<Map<String, VoicePack>>(emptyMap())
     val packs: StateFlow<Map<String, VoicePack>> = _packs.asStateFlow()
@@ -112,8 +147,7 @@ class VoicePackManager(context: Context) {
         val loaded = LinkedHashMap<String, VoicePack>()
 
         // 1. Встроенные пакеты в assets/Voice/
-        val bundledDirs = runCatching { appContext.assets.list(ASSETS_VOICE_ROOT)?.toList() }
-            .getOrNull()
+        val bundledDirs = assetLister(ASSETS_VOICE_ROOT)
             .orEmpty()
             .ifEmpty { BUNDLED_PACK_IDS }
 
@@ -128,11 +162,13 @@ class VoicePackManager(context: Context) {
             }
         }
 
-        packCache.clear()
-        packCache.putAll(loaded)
-        _packs.value = loaded.toMap()
-        _isReady.value = true
-        loaded
+        val snapshot = Collections.unmodifiableMap(LinkedHashMap(loaded))
+        synchronized(cacheWriteLock) {
+            packCache = snapshot
+            _packs.value = snapshot
+            _isReady.value = true
+        }
+        snapshot
     }
 
     fun isPackReady(packId: String): Boolean = pack(packId)?.availableSegments?.isNotEmpty() == true
@@ -140,13 +176,45 @@ class VoicePackManager(context: Context) {
     fun availablePackIds(language: VoiceLanguage): List<String> =
         packCache.values.filter { it.language == language }.map { it.id }.sorted()
 
+    /**
+     * Возвращает `true`, если для [language] доступен хотя бы один записанный голосовой пакет
+     * (загруженный в кэш либо присутствующий среди встроенных/скачанных до завершения `loadPacks()`).
+     */
+    fun hasPackForLanguage(language: VoiceLanguage): Boolean {
+        val snapshot = packCache
+        val ready = _isReady.value
+        val bundled = if (ready) {
+            emptyList()
+        } else {
+            assetLister(ASSETS_VOICE_ROOT).orEmpty().ifEmpty { BUNDLED_PACK_IDS }
+        }
+        val downloaded = if (ready || !downloadedRoot.isDirectory) {
+            emptyList()
+        } else {
+            runCatching {
+                downloadedRoot.listFiles { f -> f.isDirectory }?.map { it.name }.orEmpty()
+            }.getOrDefault(emptyList())
+        }
+        return hasPackForLanguage(
+            language = language,
+            loadedPacks = snapshot,
+            bundledPackIds = bundled,
+            downloadedPackIds = downloaded,
+        )
+    }
+
     fun pack(packId: String): VoicePack? {
         if (packId.isBlank()) return null
         packCache[packId]?.let { return it }
         val loaded = loadDiskPack(packId, File(downloadedRoot, packId)) ?: loadAssetPack(packId)
         if (loaded != null) {
-            packCache[packId] = loaded
-            _packs.value = packCache.toMap()
+            synchronized(cacheWriteLock) {
+                val updated = LinkedHashMap(packCache)
+                updated[packId] = loaded
+                val snapshot = Collections.unmodifiableMap(updated)
+                packCache = snapshot
+                _packs.value = snapshot
+            }
         }
         return loaded
     }
@@ -177,7 +245,7 @@ class VoicePackManager(context: Context) {
         return when (val src = pack.source) {
             is VoicePackSource.Asset -> {
                 val assetPath = "${src.assetFolder}/${meta.fileName}"
-                val afd = runCatching { appContext.assets.openFd(assetPath) }.getOrNull() ?: return null
+                val afd = runCatching { appContext?.assets?.openFd(assetPath) }.getOrNull() ?: return null
                 SegmentSource.AssetFd(afd, meta.sha256Hex, assetPath)
             }
             is VoicePackSource.Disk -> {
@@ -193,9 +261,7 @@ class VoicePackManager(context: Context) {
         if (segmentId.isPause || segmentId !in pack.availableSegments) return null
         val meta = pack.meta(segmentId) ?: return null
         return when (val src = pack.source) {
-            is VoicePackSource.Asset -> runCatching {
-                appContext.assets.open("${src.assetFolder}/${meta.fileName}").use { it.readBytes() }
-            }.getOrNull()
+            is VoicePackSource.Asset -> assetOpener("${src.assetFolder}/${meta.fileName}")
             is VoicePackSource.Disk -> runCatching {
                 val file = File(src.directory, meta.fileName)
                 if (file.isFile) file.readBytes() else null
@@ -222,8 +288,13 @@ class VoicePackManager(context: Context) {
         }
         if (corrupt.isNotEmpty()) {
             val cleaned = p.copy(availableSegments = p.availableSegments - corrupt)
-            packCache[packId] = cleaned
-            _packs.value = packCache.toMap()
+            synchronized(cacheWriteLock) {
+                val updated = LinkedHashMap(packCache)
+                updated[packId] = cleaned
+                val snapshot = Collections.unmodifiableMap(updated)
+                packCache = snapshot
+                _packs.value = snapshot
+            }
         }
         corrupt
     }
@@ -231,12 +302,10 @@ class VoicePackManager(context: Context) {
     private fun loadAssetPack(packId: String): VoicePack? {
         if (!isSafePackId(packId)) return null
         val folder = "$ASSETS_VOICE_ROOT/$packId"
-        val manifestBytes = runCatching {
-            appContext.assets.open("$folder/$MANIFEST_FILE").use { it.readBytes() }
-        }.getOrNull() ?: return null
+        val manifestBytes = assetOpener("$folder/$MANIFEST_FILE") ?: return null
 
         val manifest = parseManifest(manifestBytes) ?: return null
-        val presentFiles = runCatching { appContext.assets.list(folder)?.toSet() }.getOrNull().orEmpty()
+        val presentFiles = assetLister(folder)?.toSet().orEmpty()
         val available = manifest.segments.values
             .filter { it.fileName in presentFiles }
             .map { it.id }
@@ -282,8 +351,28 @@ class VoicePackManager(context: Context) {
 
         val BUNDLED_PACK_IDS: List<String> = listOf(PACK_UZ_FEMALE, PACK_UZ_MALE)
 
+        fun packPrefix(language: VoiceLanguage): String = "voice-${language.code}-"
+
         fun defaultPackId(language: VoiceLanguage, gender: VoiceGender): String =
-            "voice-${language.code}-${gender.name.lowercase()}"
+            "${packPrefix(language)}${gender.name.lowercase()}"
+
+        fun hasPackForLanguage(
+            language: VoiceLanguage,
+            loadedPacks: Map<String, VoicePack>,
+            bundledPackIds: Collection<String> = BUNDLED_PACK_IDS,
+            downloadedPackIds: Collection<String> = emptyList(),
+        ): Boolean {
+            val prefix = packPrefix(language)
+            if (loadedPacks.values.any { pack ->
+                    pack.availableSegments.isNotEmpty() &&
+                        (pack.language == language || pack.id.startsWith(prefix))
+                }
+            ) {
+                return true
+            }
+            return bundledPackIds.any { it.startsWith(prefix) } ||
+                downloadedPackIds.any { it.startsWith(prefix) }
+        }
 
         private fun isSafePackId(id: String): Boolean =
             id.isNotEmpty() && !id.contains('/') && !id.contains('\\') && !id.contains("..")

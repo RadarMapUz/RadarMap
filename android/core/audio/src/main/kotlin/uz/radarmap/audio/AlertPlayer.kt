@@ -2,6 +2,7 @@ package uz.radarmap.audio
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.SoundPool
@@ -28,6 +29,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import uz.radarmap.data.AppLanguage
 import uz.radarmap.data.AppSettings
 import uz.radarmap.data.AppSettingsState
+import uz.radarmap.data.AudioOutputRoute
 import uz.radarmap.data.VoiceGender
 import uz.radarmap.data.VoiceMode
 import uz.radarmap.domain.UzbekSpeech
@@ -67,16 +69,23 @@ enum class SoundMode {
     }
 }
 
+/** Результат подбора локали системного TTS с учётом реально доступных языковых пакетов. */
+data class TtsLocaleChoice(
+    val locale: Locale?,
+    val useTurkishTranslit: Boolean = false,
+)
+
 /**
  * Единый координатор звука, записанной узбекской речи (`SegmentPlayer`), системного TTS
  * (`ru-RU` / `uz` / `tr-TR` + `UzbekSpeech`) и тактильной отдачи (зеркало `AlertPlayer.swift`).
  *
  * Гарантии:
  * - взаимное исключение в одной корутинной очереди (запись и TTS никогда не звучат хором),
- * - `AudioFocusRequest` (`AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK`, `USAGE_ASSISTANCE_NAVIGATION_GUIDANCE`)
- *   с задержкой отпускания 0.4 с (чтобы Bluetooth-магнитола не щёлкала между подряд идущими сигналами),
- * - тишина во время звонка (`MODE_IN_CALL` / `MODE_IN_COMMUNICATION` / `MODE_RINGTONE`)
- *   и при активном голосовом ассистенте/диктовке (`activeRecordingConfigurations`),
+ * - маршрутизация вывода по [AudioOutputRoute] (`AUTO`, `BLUETOOTH_HFP` через SCO/HFP для FM-магнитол,
+ *   `PHONE_SPEAKER` через встроенный динамик телефона),
+ * - `AudioFocusRequest` с задержкой отпускания 0.4 с (чтобы Bluetooth-магнитола не щёлкала между подряд идущими сигналами),
+ * - тишина только во время реального звонка (`MODE_IN_CALL` / `MODE_RINGTONE` / сторонний `MODE_IN_COMMUNICATION`),
+ *   без заглушения при фоновой записи видеорегистратора,
  * - 15-секундный сторож очереди, исключающий вечный deadlock при зависании TTS/аудиотракта.
  */
 class AlertPlayer(
@@ -102,7 +111,17 @@ class AlertPlayer(
         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
         .build()
 
-    private val focusRequest: AudioFocusRequest =
+    private val hfpAudioAttributes: AudioAttributes = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+        .build()
+
+    private val hfpSonificationAttributes: AudioAttributes = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+        .build()
+
+    private val navFocusRequest: AudioFocusRequest =
         AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
             .setAudioAttributes(navAudioAttributes)
             .setAcceptsDelayedFocusGain(false)
@@ -110,9 +129,32 @@ class AlertPlayer(
             .setOnAudioFocusChangeListener { /* краткая подсказка — без длительной паузы */ }
             .build()
 
+    private val hfpFocusRequest: AudioFocusRequest =
+        AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+            .setAudioAttributes(hfpAudioAttributes)
+            .setAcceptsDelayedFocusGain(false)
+            .setWillPauseWhenDucked(false)
+            .setOnAudioFocusChangeListener { /* краткая HFP-подсказка поверх FM-радио */ }
+            .build()
+
     private val focusLock = Any()
     private var hasAudioFocus = false
+    private var activeFocusRequest: AudioFocusRequest? = null
     private var releaseFocusJob: Job? = null
+
+    @Volatile
+    private var ownScoRoutingActive = false
+
+    @Volatile
+    private var activePreferredDevice: AudioDeviceInfo? = null
+
+    private var appliedRoute: AudioOutputRoute = AudioOutputRoute.AUTO
+    private var routeSessionActive = false
+    private var communicationDeviceActive = false
+    private var legacyScoActive = false
+    private var legacySpeakerphoneActive = false
+    private var previousSpeakerphoneOn = false
+    private var savedAudioMode: Int? = null
 
     // Ленивая инициализация SoundPool для сигналов L1/L2/L3 (не блокирует Application.onCreate).
     @Volatile
@@ -127,6 +169,19 @@ class AlertPlayer(
     private val soundPoolInitStarted = AtomicBoolean(false)
     private val soundPoolReady = CompletableDeferred<Boolean>()
 
+    // Отдельный ленивый SoundPool с USAGE_VOICE_COMMUNICATION для сигналов поверх Bluetooth HFP.
+    @Volatile
+    private var hfpSoundPool: SoundPool? = null
+
+    @Volatile
+    private var hfpAlertSoundId: Int = 0
+
+    @Volatile
+    private var hfpAlertSoundLoaded: Boolean = false
+
+    private val hfpSoundPoolInitStarted = AtomicBoolean(false)
+    private val hfpSoundPoolReady = CompletableDeferred<Boolean>()
+
     private val beepEndsAtMs = AtomicLong(0L)
     private var beepJob: Job? = null
 
@@ -138,13 +193,19 @@ class AlertPlayer(
     private var ttsReady: Boolean = false
 
     @Volatile
-    private var hasNativeUzbekTts: Boolean = false
+    private var lastTtsAttributes: AudioAttributes? = null
 
     private val ttsInitStarted = AtomicBoolean(false)
     private val ttsReadyDeferred = CompletableDeferred<Boolean>()
     private val warmedUpPackKey = AtomicReference<String?>(null)
 
     private val ttsCompletions = ConcurrentHashMap<String, CompletableDeferred<Unit>>()
+
+    private data class FocusAcquireResult(
+        val focusGranted: Boolean,
+        val hfpActive: Boolean,
+        val scoJustActivated: Boolean,
+    )
 
     // Однополосная очередь речи
     private data class SpeechRequest(
@@ -187,6 +248,18 @@ class AlertPlayer(
     private val currentVoiceGender: VoiceGender
         get() = settings?.current?.voiceGender ?: VoiceGender.FEMALE
 
+    private val currentOutputRoute: AudioOutputRoute
+        get() = settings?.current?.audioOutputRoute ?: AudioOutputRoute.AUTO
+
+    /**
+     * Возвращает `true`, если системная громкость активного аудиопотока
+     * (`STREAM_VOICE_CALL` для Bluetooth HFP, `STREAM_MUSIC` для остальных режимов) равна `0`.
+     */
+    fun isOutputVolumeMuted(): Boolean = runCatching {
+        val stream = activeVolumeStream(currentOutputRoute)
+        audioManager.getStreamVolume(stream) <= 0
+    }.getOrDefault(false)
+
     init {
         // Не инициализируем TTS/MediaCodec/SoundPool в Application.onCreate —
         // прогрев запускается лениво при старте поездки (warmUp) или первом оповещении.
@@ -206,6 +279,9 @@ class AlertPlayer(
 
         if (mode.allowsBeep) {
             ensureSoundPoolLoaded()
+            if (currentOutputRoute == AudioOutputRoute.BLUETOOTH_HFP) {
+                ensureHfpSoundPoolLoaded()
+            }
         }
         if (!mode.allowsVoice) return
 
@@ -247,8 +323,8 @@ class AlertPlayer(
         if (!mode.allowsVoice) return
         if (fallbackText.isBlank() && event == null) return
 
-        // Проверка безопасности: диктовка/ассистент — молчим полностью; звонок — пропускаем речь.
-        if (isVoiceAssistantOrRecordingActive()) return
+        // Проверка безопасности: во время реального звонка пропускаем речь (срочный L1-бип допустим).
+        // Фоновая запись видеорегистратора (`activeRecordingConfigurations`) НЕ должна глушить алерты.
         if (isPhoneCallActive()) {
             if (urgent && mode.allowsBeep) beep(level = 1)
             return
@@ -315,7 +391,6 @@ class AlertPlayer(
     fun beep(level: Int) {
         if (released.get()) return
         if (!effectiveSoundMode.allowsBeep) return
-        if (isVoiceAssistantOrRecordingActive()) return
 
         val clamped = level.coerceIn(1, 3)
         val gapMs = when (clamped) {
@@ -328,17 +403,15 @@ class AlertPlayer(
 
         beepJob?.cancel()
         beepJob = scope.launch(Dispatchers.Default) {
-            ensureSoundPoolLoaded()
-            if (!alertSoundLoaded) {
-                withTimeoutOrNull(SOUND_LOAD_WAIT_MS) { soundPoolReady.await() }
-            }
-            val pool = soundPool ?: return@launch
-            val soundId = alertSoundId
-            if (!alertSoundLoaded || soundId == 0) return@launch
-            acquireFocus()
-            val totalDurationMs = BEEP_SINGLE_DURATION_MS + (clamped - 1) * gapMs
-            beepEndsAtMs.set(SystemClock.elapsedRealtime() + totalDurationMs)
+            val acquire = acquireFocusAndRoute()
             try {
+                val (pool, soundId) = resolveBeepSound(useHfpPool = acquire.hfpActive)
+                    ?: return@launch
+                if (acquire.scoJustActivated) {
+                    delay(HFP_SCO_WARMUP_MS)
+                }
+                val totalDurationMs = BEEP_SINGLE_DURATION_MS + (clamped - 1) * gapMs
+                beepEndsAtMs.set(SystemClock.elapsedRealtime() + totalDurationMs)
                 for (i in 0 until clamped) {
                     if (i > 0) delay(gapMs)
                     pool.play(soundId, vol, vol, 1, 0, rate)
@@ -422,10 +495,11 @@ class AlertPlayer(
         }
     }
 
-    /** Освобождает `SoundPool`, `TextToSpeech`, `AudioTrack` и отпускает аудиофокус. */
+    /** Освобождает `SoundPool`, `TextToSpeech`, `AudioTrack`, сбрасывает маршрут и отпускает аудиофокус. */
     fun release() {
         if (!released.compareAndSet(false, true)) return
         soundPoolReady.complete(false)
+        hfpSoundPoolReady.complete(false)
         ttsReadyDeferred.complete(false)
         beepJob?.cancel()
         stopActiveSpeechOnly()
@@ -433,9 +507,13 @@ class AlertPlayer(
         runCatching { soundPool?.release() }
         soundPool = null
         alertSoundLoaded = false
+        runCatching { hfpSoundPool?.release() }
+        hfpSoundPool = null
+        hfpAlertSoundLoaded = false
         runCatching { tts?.shutdown() }
         tts = null
         ttsReady = false
+        lastTtsAttributes = null
         abandonFocusNow()
         if (ownsScope) {
             scope.cancel()
@@ -455,22 +533,34 @@ class AlertPlayer(
 
     private suspend fun processSpeechRequest(req: SpeechRequest) {
         if (released.get() || !effectiveSoundMode.allowsVoice) return
-        if (isVoiceAssistantOrRecordingActive() || isPhoneCallActive()) return
+        if (isPhoneCallActive()) return
 
         isSpeakingNow = true
         currentUrgent = req.urgent
-        acquireFocus()
+        val acquire = acquireFocusAndRoute()
 
         try {
+            if (acquire.scoJustActivated) {
+                delay(HFP_SCO_WARMUP_MS)
+            }
+
             // Дожидаемся короткого сигнала сирены, чтобы первое слово записанного голоса не ложилось на бип.
             val waitMs = (beepEndsAtMs.get() - SystemClock.elapsedRealtime()).coerceIn(0L, MAX_BEEP_WAIT_MS)
             if (waitMs > 0L) delay(waitMs)
 
+            val speechAttrs = if (acquire.hfpActive) hfpAudioAttributes else navAudioAttributes
+            val preferredDevice = activePreferredDevice
+
             // Сторож 15 с: гарантирует, что ни один сбой кодека/TTS не повесит очередь навсегда.
             val completed = withTimeoutOrNull(WATCHDOG_TIMEOUT_MS) {
-                val playedRecorded = tryPlayRecorded(req)
+                val playedRecorded = tryPlayRecorded(req, speechAttrs, preferredDevice)
                 if (!playedRecorded && req.fallbackText.isNotEmpty()) {
-                    speakWithTts(req.fallbackText, req.language)
+                    speakWithTts(
+                        text = req.fallbackText,
+                        language = req.language,
+                        audioAttributes = speechAttrs,
+                        useVoiceCommStream = acquire.hfpActive,
+                    )
                 }
                 true
             }
@@ -484,7 +574,11 @@ class AlertPlayer(
         }
     }
 
-    private suspend fun tryPlayRecorded(req: SpeechRequest): Boolean {
+    private suspend fun tryPlayRecorded(
+        req: SpeechRequest,
+        audioAttributes: AudioAttributes,
+        preferredDevice: AudioDeviceInfo?,
+    ): Boolean {
         if (!isRecordedVoiceEnabled) return false
         val event = req.event ?: return false
         val segments = VoiceComposer.segments(event, req.language) ?: return false
@@ -500,26 +594,37 @@ class AlertPlayer(
         ) ?: return false
 
         if (!pack.hasAll(segments)) return false
-        return segmentPlayer.play(segments, pack, currentVolume)
+        return segmentPlayer.play(
+            ids = segments,
+            pack = pack,
+            volume = currentVolume,
+            audioAttributes = audioAttributes,
+            preferredDevice = preferredDevice,
+        )
     }
 
-    private suspend fun speakWithTts(text: String, language: VoiceLanguage) {
+    private suspend fun speakWithTts(
+        text: String,
+        language: VoiceLanguage,
+        audioAttributes: AudioAttributes = navAudioAttributes,
+        useVoiceCommStream: Boolean = false,
+    ): Boolean {
         ensureTtsInitialized()
         if (!ttsReady) {
             withTimeoutOrNull(TTS_INIT_WAIT_MS) { ttsReadyDeferred.await() }
         }
-        val engine = tts ?: return
-        if (!ttsReady) return
+        val engine = tts ?: return false
+        if (!ttsReady) return false
 
-        val (locale, spokenText) = when (language) {
-            VoiceLanguage.RU -> LOCALE_RU to text
-            VoiceLanguage.UZ -> {
-                if (hasNativeUzbekTts) {
-                    LOCALE_UZ to text
-                } else {
-                    LOCALE_TR to UzbekSpeech.spoken(text)
-                }
-            }
+        val choice = chooseTtsLocale(language) { loc ->
+            runCatching { engine.isLanguageAvailable(loc) }
+                .getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED)
+        }
+        val locale = choice.locale ?: return false
+        val spokenText = if (choice.useTurkishTranslit) {
+            UzbekSpeech.spoken(text)
+        } else {
+            text
         }
 
         val utteranceId = UUID.randomUUID().toString()
@@ -529,22 +634,93 @@ class AlertPlayer(
         val params = Bundle().apply {
             putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, currentVolume)
             putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, utteranceId)
+            if (useVoiceCommStream) {
+                putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_VOICE_CALL)
+            }
         }
 
         val queuedOk = runCatching {
-            engine.language = locale
-            engine.speak(spokenText, TextToSpeech.QUEUE_FLUSH, params, utteranceId) == TextToSpeech.SUCCESS
+            if (lastTtsAttributes !== audioAttributes) {
+                engine.setAudioAttributes(audioAttributes)
+                lastTtsAttributes = audioAttributes
+            }
+            val langResult = engine.setLanguage(locale)
+            if (langResult < TextToSpeech.LANG_AVAILABLE) {
+                false
+            } else {
+                engine.speak(spokenText, TextToSpeech.QUEUE_FLUSH, params, utteranceId) == TextToSpeech.SUCCESS
+            }
         }.getOrDefault(false)
 
         if (!queuedOk) {
             ttsCompletions.remove(utteranceId)
-            return
+            return false
         }
 
         try {
             deferred.await()
         } finally {
             ttsCompletions.remove(utteranceId)
+        }
+        return true
+    }
+
+    private suspend fun resolveBeepSound(useHfpPool: Boolean): Pair<SoundPool, Int>? {
+        if (useHfpPool) {
+            ensureHfpSoundPoolLoaded()
+            if (!hfpAlertSoundLoaded) {
+                withTimeoutOrNull(SOUND_LOAD_WAIT_MS) { hfpSoundPoolReady.await() }
+            }
+            val hp = hfpSoundPool
+            val hid = hfpAlertSoundId
+            if (hp != null && hfpAlertSoundLoaded && hid != 0) {
+                return hp to hid
+            }
+        }
+        ensureSoundPoolLoaded()
+        if (!alertSoundLoaded) {
+            withTimeoutOrNull(SOUND_LOAD_WAIT_MS) { soundPoolReady.await() }
+        }
+        val pool = soundPool ?: return null
+        val soundId = alertSoundId
+        if (!alertSoundLoaded || soundId == 0) return null
+        return pool to soundId
+    }
+
+    private fun ensureHfpSoundPoolLoaded() {
+        if (released.get()) return
+        if (!hfpSoundPoolInitStarted.compareAndSet(false, true)) return
+        scope.launch(Dispatchers.IO) {
+            if (released.get()) {
+                hfpSoundPoolReady.complete(false)
+                return@launch
+            }
+            val created = runCatching {
+                SoundPool.Builder()
+                    .setMaxStreams(2)
+                    .setAudioAttributes(hfpSonificationAttributes)
+                    .build()
+            }.getOrNull()
+            if (created == null) {
+                hfpSoundPoolReady.complete(false)
+                return@launch
+            }
+            created.setOnLoadCompleteListener { _, sampleId, status ->
+                if (status == 0 && sampleId != 0) {
+                    hfpAlertSoundId = sampleId
+                    hfpAlertSoundLoaded = true
+                    hfpSoundPoolReady.complete(true)
+                } else {
+                    hfpSoundPoolReady.complete(false)
+                }
+            }
+            hfpSoundPool = created
+            val loadedId = runCatching { created.load(appContext, R.raw.alert, 1) }.getOrDefault(0)
+            if (loadedId != 0) {
+                hfpAlertSoundId = loadedId
+            } else {
+                hfpSoundPoolReady.complete(false)
+            }
         }
     }
 
@@ -619,14 +795,10 @@ class AlertPlayer(
                         return@launch
                     }
                     if (status == TextToSpeech.SUCCESS) {
-                        runCatching { engine.setAudioAttributes(navAudioAttributes) }
-                        val uzAvail = runCatching { engine.isLanguageAvailable(LOCALE_UZ) }
-                            .getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED)
-                        val uzBaseAvail = runCatching {
-                            engine.isLanguageAvailable(Locale.Builder().setLanguage("uz").build())
-                        }.getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED)
-                        hasNativeUzbekTts = uzAvail >= TextToSpeech.LANG_AVAILABLE ||
-                            uzBaseAvail >= TextToSpeech.LANG_AVAILABLE
+                        runCatching {
+                            engine.setAudioAttributes(navAudioAttributes)
+                            lastTtsAttributes = navAudioAttributes
+                        }
 
                         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                             override fun onStart(utteranceId: String?) = Unit
@@ -674,29 +846,232 @@ class AlertPlayer(
     }
 
     private fun isPhoneCallActive(): Boolean = runCatching {
-        when (audioManager.mode) {
-            AudioManager.MODE_IN_CALL,
-            AudioManager.MODE_IN_COMMUNICATION,
-            AudioManager.MODE_RINGTONE,
-            -> true
-            else -> false
-        }
+        shouldSuppressForCall(audioManager.mode, ownScoRoutingActive)
     }.getOrDefault(false)
 
-    private fun isVoiceAssistantOrRecordingActive(): Boolean = runCatching {
-        audioManager.activeRecordingConfigurations.isNotEmpty()
-    }.getOrDefault(false)
-
-    private fun acquireFocus() {
-        synchronized(focusLock) {
+    private fun acquireFocusAndRoute(): FocusAcquireResult {
+        val requestedRoute = currentOutputRoute
+        return synchronized(focusLock) {
             releaseFocusJob?.cancel()
             releaseFocusJob = null
-            if (!hasAudioFocus) {
-                val res = runCatching { audioManager.requestAudioFocus(focusRequest) }
-                    .getOrDefault(AudioManager.AUDIOFOCUS_REQUEST_FAILED)
-                hasAudioFocus = (res == AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
+
+            // Если пользователь сменил маршрут вывода, пока держался фокус — пересобираем сессию.
+            if (routeSessionActive && appliedRoute != requestedRoute) {
+                teardownFocusAndRouteLocked()
             }
+
+            val (hfpActive, scoJustActivated) = applyAudioRouteLocked(requestedRoute)
+            val req = if (hfpActive) hfpFocusRequest else navFocusRequest
+
+            if (hasAudioFocus && activeFocusRequest !== req) {
+                activeFocusRequest?.let { old -> runCatching { audioManager.abandonAudioFocusRequest(old) } }
+                hasAudioFocus = false
+                activeFocusRequest = null
+            }
+
+            if (!hasAudioFocus) {
+                val res = runCatching { audioManager.requestAudioFocus(req) }
+                    .getOrDefault(AudioManager.AUDIOFOCUS_REQUEST_FAILED)
+                if (res == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+                    hasAudioFocus = true
+                    activeFocusRequest = req
+                } else {
+                    hasAudioFocus = false
+                    activeFocusRequest = null
+                }
+            }
+
+            FocusAcquireResult(
+                focusGranted = hasAudioFocus,
+                hfpActive = hfpActive,
+                scoJustActivated = scoJustActivated,
+            )
         }
+    }
+
+    private fun applyAudioRouteLocked(route: AudioOutputRoute): Pair<Boolean, Boolean> {
+        val currentMode = runCatching { audioManager.mode }.getOrDefault(AudioManager.MODE_NORMAL)
+        if (shouldSuppressForCall(currentMode, ownScoRoutingActive)) {
+            return false to false
+        }
+
+        if (routeSessionActive && appliedRoute == route) {
+            return (route == AudioOutputRoute.BLUETOOTH_HFP && ownScoRoutingActive) to false
+        }
+
+        return when (route) {
+            AudioOutputRoute.AUTO -> {
+                appliedRoute = AudioOutputRoute.AUTO
+                routeSessionActive = true
+                activePreferredDevice = null
+                false to false
+            }
+            AudioOutputRoute.BLUETOOTH_HFP -> activateBluetoothHfpLocked(currentMode)
+            AudioOutputRoute.PHONE_SPEAKER -> activatePhoneSpeakerLocked()
+        }
+    }
+
+    private fun activateBluetoothHfpLocked(currentMode: Int): Pair<Boolean, Boolean> {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val scoDevice = runCatching {
+                audioManager.availableCommunicationDevices.firstOrNull {
+                    it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+                }
+            }.getOrNull()
+            if (scoDevice == null) {
+                appliedRoute = AudioOutputRoute.BLUETOOTH_HFP
+                routeSessionActive = true
+                activePreferredDevice = null
+                return false to false
+            }
+            if (savedAudioMode == null) {
+                savedAudioMode = currentMode
+            }
+            ownScoRoutingActive = true
+            val routed = runCatching {
+                audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+                audioManager.setCommunicationDevice(scoDevice)
+            }.getOrDefault(false)
+            if (routed) {
+                communicationDeviceActive = true
+                activePreferredDevice = scoDevice
+                appliedRoute = AudioOutputRoute.BLUETOOTH_HFP
+                routeSessionActive = true
+                return true to true
+            }
+            runCatching { audioManager.clearCommunicationDevice() }
+            restoreSavedAudioModeLocked()
+            ownScoRoutingActive = false
+            activePreferredDevice = null
+            appliedRoute = AudioOutputRoute.BLUETOOTH_HFP
+            routeSessionActive = true
+            return false to false
+        } else {
+            val scoDevice = runCatching {
+                audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull {
+                    it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+                }
+            }.getOrNull()
+            val scoAvailable = scoDevice != null && runCatching {
+                audioManager.isBluetoothScoAvailableOffCall
+            }.getOrDefault(false)
+            if (!scoAvailable) {
+                appliedRoute = AudioOutputRoute.BLUETOOTH_HFP
+                routeSessionActive = true
+                activePreferredDevice = null
+                return false to false
+            }
+            if (savedAudioMode == null) {
+                savedAudioMode = currentMode
+            }
+            ownScoRoutingActive = true
+            val routed = runCatching {
+                audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+                @Suppress("DEPRECATION")
+                audioManager.startBluetoothSco()
+                @Suppress("DEPRECATION")
+                audioManager.isBluetoothScoOn = true
+                true
+            }.getOrDefault(false)
+            if (routed) {
+                legacyScoActive = true
+                activePreferredDevice = scoDevice
+                appliedRoute = AudioOutputRoute.BLUETOOTH_HFP
+                routeSessionActive = true
+                return true to true
+            }
+            runCatching {
+                @Suppress("DEPRECATION")
+                audioManager.isBluetoothScoOn = false
+                @Suppress("DEPRECATION")
+                audioManager.stopBluetoothSco()
+            }
+            restoreSavedAudioModeLocked()
+            ownScoRoutingActive = false
+            activePreferredDevice = null
+            appliedRoute = AudioOutputRoute.BLUETOOTH_HFP
+            routeSessionActive = true
+            return false to false
+        }
+    }
+
+    private fun activatePhoneSpeakerLocked(): Pair<Boolean, Boolean> {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val speaker = runCatching {
+                audioManager.availableCommunicationDevices.firstOrNull {
+                    it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+                } ?: audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull {
+                    it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+                }
+            }.getOrNull()
+            if (speaker != null) {
+                communicationDeviceActive = runCatching {
+                    audioManager.setCommunicationDevice(speaker)
+                }.getOrDefault(false)
+            }
+            activePreferredDevice = speaker
+        } else {
+            val speaker = runCatching {
+                audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull {
+                    it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+                }
+            }.getOrNull()
+            runCatching {
+                @Suppress("DEPRECATION")
+                previousSpeakerphoneOn = audioManager.isSpeakerphoneOn
+                @Suppress("DEPRECATION")
+                audioManager.isSpeakerphoneOn = true
+                legacySpeakerphoneActive = true
+            }
+            activePreferredDevice = speaker
+        }
+        appliedRoute = AudioOutputRoute.PHONE_SPEAKER
+        routeSessionActive = true
+        return false to false
+    }
+
+    private fun restoreSavedAudioModeLocked() {
+        val prevMode = savedAudioMode ?: return
+        val nowMode = runCatching { audioManager.mode }.getOrDefault(AudioManager.MODE_NORMAL)
+        if (nowMode == AudioManager.MODE_IN_COMMUNICATION) {
+            runCatching { audioManager.mode = prevMode }
+        }
+        savedAudioMode = null
+    }
+
+    private fun teardownFocusAndRouteLocked() {
+        if (hasAudioFocus) {
+            activeFocusRequest?.let { req ->
+                runCatching { audioManager.abandonAudioFocusRequest(req) }
+            }
+            hasAudioFocus = false
+            activeFocusRequest = null
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && communicationDeviceActive) {
+            runCatching { audioManager.clearCommunicationDevice() }
+            communicationDeviceActive = false
+        }
+        if (legacyScoActive) {
+            runCatching {
+                @Suppress("DEPRECATION")
+                audioManager.isBluetoothScoOn = false
+                @Suppress("DEPRECATION")
+                audioManager.stopBluetoothSco()
+            }
+            legacyScoActive = false
+        }
+        if (legacySpeakerphoneActive) {
+            runCatching {
+                @Suppress("DEPRECATION")
+                audioManager.isSpeakerphoneOn = previousSpeakerphoneOn
+            }
+            legacySpeakerphoneActive = false
+        }
+        restoreSavedAudioModeLocked()
+        ownScoRoutingActive = false
+        activePreferredDevice = null
+        appliedRoute = AudioOutputRoute.AUTO
+        routeSessionActive = false
     }
 
     private fun scheduleReleaseFocus() {
@@ -717,10 +1092,7 @@ class AlertPlayer(
         synchronized(focusLock) {
             releaseFocusJob?.cancel()
             releaseFocusJob = null
-            if (hasAudioFocus) {
-                runCatching { audioManager.abandonAudioFocusRequest(focusRequest) }
-                hasAudioFocus = false
-            }
+            teardownFocusAndRouteLocked()
         }
     }
 
@@ -744,9 +1116,74 @@ class AlertPlayer(
         private const val SAMPLE_DISTANCE_METERS: Int = 300
         private const val SOUND_LOAD_WAIT_MS: Long = 500L
         private const val TTS_INIT_WAIT_MS: Long = 3_000L
+        private const val HFP_SCO_WARMUP_MS: Long = 250L
 
-        private val LOCALE_RU: Locale = Locale.Builder().setLanguage("ru").setRegion("RU").build()
-        private val LOCALE_UZ: Locale = Locale.Builder().setLanguage("uz").setRegion("UZ").build()
-        private val LOCALE_TR: Locale = Locale.Builder().setLanguage("tr").setRegion("TR").build()
+        internal val LOCALE_RU: Locale = Locale.Builder().setLanguage("ru").setRegion("RU").build()
+        internal val LOCALE_RU_BASE: Locale = Locale.Builder().setLanguage("ru").build()
+        internal val LOCALE_UZ: Locale = Locale.Builder().setLanguage("uz").setRegion("UZ").build()
+        internal val LOCALE_UZ_BASE: Locale = Locale.Builder().setLanguage("uz").build()
+        internal val LOCALE_TR: Locale = Locale.Builder().setLanguage("tr").setRegion("TR").build()
+        internal val LOCALE_TR_BASE: Locale = Locale.Builder().setLanguage("tr").build()
+
+        /**
+         * Определяет, следует ли подавлять голосовое оповещение из-за активного звонка.
+         *
+         * Фоновая запись видеорегистратора (`activeRecordingConfigurations`) НЕ учитывается;
+         * собственный HFP/SCO-канал (`ownScoActive = true`) не подавляет собственные оповещения.
+         */
+        fun shouldSuppressForCall(audioMode: Int, ownScoActive: Boolean): Boolean = when (audioMode) {
+            AudioManager.MODE_IN_CALL,
+            AudioManager.MODE_RINGTONE,
+            -> true
+            AudioManager.MODE_IN_COMMUNICATION -> !ownScoActive
+            else -> false
+        }
+
+        /** Системный аудиопоток для проверки нулевой громкости в UI. */
+        internal fun activeVolumeStream(route: AudioOutputRoute): Int = when (route) {
+            AudioOutputRoute.BLUETOOTH_HFP -> AudioManager.STREAM_VOICE_CALL
+            AudioOutputRoute.AUTO, AudioOutputRoute.PHONE_SPEAKER -> AudioManager.STREAM_MUSIC
+        }
+
+        /**
+         * Подбирает фактически доступную локаль TTS без слепого переключения на `tr-TR` или искажённый английский.
+         */
+        fun chooseTtsLocale(
+            language: VoiceLanguage,
+            availability: (Locale) -> Int,
+        ): TtsLocaleChoice = chooseTtsLocale(
+            language = language,
+            defaultLocale = Locale.getDefault(),
+            availability = availability,
+        )
+
+        internal fun chooseTtsLocale(
+            language: VoiceLanguage,
+            defaultLocale: Locale,
+            availability: (Locale) -> Int,
+        ): TtsLocaleChoice {
+            fun isAvailable(locale: Locale): Boolean =
+                runCatching { availability(locale) }.getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED) >=
+                    TextToSpeech.LANG_AVAILABLE
+
+            return when (language) {
+                VoiceLanguage.RU -> when {
+                    isAvailable(LOCALE_RU) -> TtsLocaleChoice(LOCALE_RU, useTurkishTranslit = false)
+                    isAvailable(LOCALE_RU_BASE) -> TtsLocaleChoice(LOCALE_RU_BASE, useTurkishTranslit = false)
+                    else -> TtsLocaleChoice(null, useTurkishTranslit = false)
+                }
+                VoiceLanguage.UZ -> when {
+                    isAvailable(LOCALE_UZ) -> TtsLocaleChoice(LOCALE_UZ, useTurkishTranslit = false)
+                    isAvailable(LOCALE_UZ_BASE) -> TtsLocaleChoice(LOCALE_UZ_BASE, useTurkishTranslit = false)
+                    isAvailable(LOCALE_TR) -> TtsLocaleChoice(LOCALE_TR, useTurkishTranslit = true)
+                    isAvailable(LOCALE_TR_BASE) -> TtsLocaleChoice(LOCALE_TR_BASE, useTurkishTranslit = true)
+                    isAvailable(LOCALE_RU) -> TtsLocaleChoice(LOCALE_RU, useTurkishTranslit = false)
+                    isAvailable(LOCALE_RU_BASE) -> TtsLocaleChoice(LOCALE_RU_BASE, useTurkishTranslit = false)
+                    !defaultLocale.language.equals("en", ignoreCase = true) && isAvailable(defaultLocale) ->
+                        TtsLocaleChoice(defaultLocale, useTurkishTranslit = false)
+                    else -> TtsLocaleChoice(null, useTurkishTranslit = false)
+                }
+            }
+        }
     }
 }

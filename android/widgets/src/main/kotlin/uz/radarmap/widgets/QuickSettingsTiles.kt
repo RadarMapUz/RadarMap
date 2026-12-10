@@ -1,7 +1,6 @@
 package uz.radarmap.widgets
 
 import android.app.PendingIntent
-import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.service.quicksettings.Tile
@@ -10,23 +9,20 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import uz.radarmap.data.AppSettings
 import uz.radarmap.location.DrivingForegroundService
 import uz.radarmap.location.DrivingServiceBridge
+import uz.radarmap.location.HeadlessRuntimeProvider
 
 private const val REQ_TILE_TRIP = 7001
 private const val REQ_TILE_REPORT = 7002
 private const val REQ_TILE_HOME = 7003
 private const val REQ_TILE_WORK = 7004
-private const val SOUND_TILE_PREFS = "radarmap_sound_tile_state"
-private const val KEY_TILE_MUTED = "muted"
 
-/**
- * Кросс-версионный запуск диплинка `radarmap://<host>` из плитки быстрых настроек
- * с закрытием шторки (API 26–36: `PendingIntent` на Android 14+ / `Intent` на API < 34).
- */
-private fun TileService.openDeepLinkAndCollapse(host: String, requestCode: Int) {
-    val intent = WidgetSupport.deepLinkIntent(this, host)
+private val quickTileScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+private fun TileService.launchIntentAndCollapse(intent: Intent, requestCode: Int) {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
         val pendingIntent = PendingIntent.getActivity(
             this,
@@ -38,6 +34,25 @@ private fun TileService.openDeepLinkAndCollapse(host: String, requestCode: Int) 
     } else {
         @Suppress("DEPRECATION")
         runCatching { startActivityAndCollapse(intent) }
+    }
+}
+
+/**
+ * Кросс-версионный запуск доверенного диплинка `radarmap://<host>?t=<secret>` из плитки быстрых
+ * настроек с закрытием шторки (API 26–36: `PendingIntent` на Android 14+ / `Intent` на API < 34).
+ */
+private fun TileService.openDeepLinkAndCollapse(host: String, requestCode: Int) {
+    val fastIntent = WidgetSupport.cachedTrustedDeepLinkIntentOrNull(this, host)
+    if (fastIntent != null) {
+        launchIntentAndCollapse(fastIntent, requestCode)
+        return
+    }
+    val service = this
+    quickTileScope.launch {
+        val intent = WidgetSupport.trustedDeepLinkIntent(service, host)
+        withContext(Dispatchers.Main.immediate) {
+            service.launchIntentAndCollapse(intent, requestCode)
+        }
     }
 }
 
@@ -54,22 +69,28 @@ class TripTileService : TileService() {
 
     override fun onStartListening() {
         super.onStartListening()
+        quickTileScope.launch { WidgetSupport.primeInternalSecret(applicationContext) }
         refreshTile()
     }
 
     override fun onClick() {
         super.onClick()
+        DrivingServiceBridge.ensureHeadlessRuntime(applicationContext)
         val running = DrivingServiceBridge.isServiceRunning.value || DrivingServiceBridge.isTripActive()
         if (running) {
             DrivingServiceBridge.emitCommand(DrivingServiceBridge.Command.StopTrip)
             DrivingForegroundService.stop(this)
             updateVisual(active = false)
         } else {
-            val started = DrivingForegroundService.start(this, DrivingForegroundService.ACTION_START_TRIP)
+            val started = DrivingForegroundService.start(
+                this,
+                DrivingForegroundService.ACTION_START_TRIP,
+                fromBackground = true,
+            )
             if (started) {
                 updateVisual(active = true)
             } else {
-                // Если нет разрешения на геолокацию или ОС ограничила FGS — открываем приложение
+                // Если нет разрешения на геолокацию / фоновую геолокацию или ОС ограничила FGS — открываем приложение
                 openDeepLinkAndCollapse("trip", REQ_TILE_TRIP)
             }
         }
@@ -99,6 +120,7 @@ class RadarReportTileService : TileService() {
 
     override fun onStartListening() {
         super.onStartListening()
+        quickTileScope.launch { WidgetSupport.primeInternalSecret(applicationContext) }
         val tile = qsTile ?: return
         val active = DrivingServiceBridge.isServiceRunning.value || DrivingServiceBridge.isTripActive()
         tile.label = getString(R.string.tile_radar_label)
@@ -111,6 +133,7 @@ class RadarReportTileService : TileService() {
         super.onClick()
         val running = DrivingServiceBridge.isServiceRunning.value || DrivingServiceBridge.isTripActive()
         if (running) {
+            DrivingServiceBridge.ensureHeadlessRuntime(applicationContext)
             sendBroadcast(
                 Intent(this, uz.radarmap.location.DrivingNotificationReceiver::class.java).apply {
                     action = DrivingForegroundService.ACTION_REPORT_RADAR
@@ -123,60 +146,71 @@ class RadarReportTileService : TileService() {
 }
 
 /**
- * 3. Плитка быстрых настроек «Звук»: переключение звука/тишины оповещений.
+ * 3. Плитка быстрых настроек «Звук»: переключение звука/тишины оповещений
+ * напрямую через общий `AppSettings` (или текущее состояние поездки).
  */
 class SoundTileService : TileService() {
 
     override fun onStartListening() {
         super.onStartListening()
-        val muted = isCurrentlyMuted()
-        updateVisual(soundOn = !muted)
+        val running = DrivingServiceBridge.isServiceRunning.value || DrivingServiceBridge.isTripActive()
+        if (running) {
+            updateVisual(soundOn = !DrivingServiceBridge.notificationState.value.isMuted)
+            return
+        }
+        val shared = (applicationContext as? HeadlessRuntimeProvider)?.sharedSettings
+        if (shared != null) {
+            updateVisual(soundOn = shared.current.soundEnabled)
+        }
+        quickTileScope.launch {
+            val snap = WidgetSupport.loadSettingsSnapshot(applicationContext)
+            withContext(Dispatchers.Main.immediate) {
+                if (!DrivingServiceBridge.isServiceRunning.value && !DrivingServiceBridge.isTripActive()) {
+                    updateVisual(soundOn = snap.soundEnabled)
+                }
+            }
+        }
     }
 
     override fun onClick() {
         super.onClick()
-        val nextMuted = !isCurrentlyMuted()
-        saveMutedMirror(nextMuted)
-
+        DrivingServiceBridge.ensureHeadlessRuntime(applicationContext)
         val running = DrivingServiceBridge.isServiceRunning.value || DrivingServiceBridge.isTripActive()
         if (running) {
+            val currentlyMuted = DrivingServiceBridge.notificationState.value.isMuted
             sendBroadcast(
                 Intent(this, uz.radarmap.location.DrivingNotificationReceiver::class.java).apply {
                     action = DrivingForegroundService.ACTION_TOGGLE_SOUND
                 },
             )
+            updateVisual(soundOn = currentlyMuted)
         } else {
             val appCtx = applicationContext
-            val job = SupervisorJob()
-            val scope = CoroutineScope(job + Dispatchers.IO)
-            scope.launch {
-                try {
-                    AppSettings(appCtx, scope).setSoundEnabled(!nextMuted)
-                } finally {
-                    job.cancel()
+            quickTileScope.launch {
+                val shared = (appCtx as? HeadlessRuntimeProvider)?.sharedSettings
+                val nextSoundEnabled = if (shared != null) {
+                    val snap = runCatching { shared.snapshot() }.getOrElse { shared.current }
+                    val next = !snap.soundEnabled
+                    runCatching { shared.setSoundEnabled(next) }
+                    next
+                } else {
+                    val job = SupervisorJob()
+                    val tempScope = CoroutineScope(job + Dispatchers.IO)
+                    try {
+                        val fallbackSettings = AppSettings(appCtx, tempScope)
+                        val snap = runCatching { fallbackSettings.snapshot() }.getOrElse { fallbackSettings.current }
+                        val next = !snap.soundEnabled
+                        runCatching { fallbackSettings.setSoundEnabled(next) }
+                        next
+                    } finally {
+                        job.cancel()
+                    }
+                }
+                withContext(Dispatchers.Main.immediate) {
+                    updateVisual(soundOn = nextSoundEnabled)
                 }
             }
         }
-        updateVisual(soundOn = !nextMuted)
-    }
-
-    private fun isCurrentlyMuted(): Boolean {
-        val running = DrivingServiceBridge.isServiceRunning.value || DrivingServiceBridge.isTripActive()
-        return if (running) {
-            DrivingServiceBridge.notificationState.value.isMuted
-        } else {
-            applicationContext
-                .getSharedPreferences(SOUND_TILE_PREFS, Context.MODE_PRIVATE)
-                .getBoolean(KEY_TILE_MUTED, false)
-        }
-    }
-
-    private fun saveMutedMirror(muted: Boolean) {
-        applicationContext
-            .getSharedPreferences(SOUND_TILE_PREFS, Context.MODE_PRIVATE)
-            .edit()
-            .putBoolean(KEY_TILE_MUTED, muted)
-            .apply()
     }
 
     private fun updateVisual(soundOn: Boolean) {
@@ -197,6 +231,7 @@ class GoHomeTileService : TileService() {
 
     override fun onStartListening() {
         super.onStartListening()
+        quickTileScope.launch { WidgetSupport.primeInternalSecret(applicationContext) }
         val tile = qsTile ?: return
         tile.label = getString(R.string.tile_go_home_label)
         tile.state = Tile.STATE_INACTIVE
@@ -217,6 +252,7 @@ class GoWorkTileService : TileService() {
 
     override fun onStartListening() {
         super.onStartListening()
+        quickTileScope.launch { WidgetSupport.primeInternalSecret(applicationContext) }
         val tile = qsTile ?: return
         tile.label = getString(R.string.tile_go_work_label)
         tile.state = Tile.STATE_INACTIVE

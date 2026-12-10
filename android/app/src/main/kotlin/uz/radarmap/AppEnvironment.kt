@@ -1,13 +1,22 @@
 package uz.radarmap
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.core.content.pm.ShortcutInfoCompat
+import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.graphics.drawable.IconCompat
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -15,6 +24,7 @@ import uz.radarmap.audio.AlertPlayer
 import uz.radarmap.audio.VoicePackManager
 import uz.radarmap.auto.CarSessionBridge
 import uz.radarmap.data.AppSettings
+import uz.radarmap.data.AppSettingsState
 import uz.radarmap.data.CameraStore
 import uz.radarmap.data.FineStore
 import uz.radarmap.data.SecretStore
@@ -30,6 +40,8 @@ import uz.radarmap.domain.NavigationFlow
 import uz.radarmap.domain.PerformanceMode
 import uz.radarmap.domain.SyncPlan
 import uz.radarmap.location.LocationEngine
+import uz.radarmap.location.NotificationController
+import uz.radarmap.location.ReminderWorker
 import uz.radarmap.map.EngineModernStyle
 import uz.radarmap.map.EngineTileGuard
 import uz.radarmap.network.ApiClient
@@ -50,7 +62,110 @@ import uz.radarmap.network.TelemetryAndShareService
 import uz.radarmap.network.TileReleaseStore
 import uz.radarmap.network.TrafficService
 import uz.radarmap.network.WeatherService
-import java.util.UUID
+import uz.radarmap.widgets.RadarWidgets
+import java.net.URLEncoder
+import java.time.LocalDate
+import java.time.ZoneOffset
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.roundToLong
+
+internal fun isFamilyPauseActive(
+    pauseUntilEpochSec: Long?,
+    nowEpochSec: Long = System.currentTimeMillis() / 1000L,
+): Boolean = pauseUntilEpochSec != null && pauseUntilEpochSec > nowEpochSec
+
+internal fun shouldShareFamilyEta(
+    isTripActive: Boolean,
+    etaEnabled: Boolean,
+    pausedThisTrip: Boolean,
+    pauseUntilEpochSec: Long?,
+    nowEpochSec: Long,
+    recipients: List<FamilyRecipient>,
+    goingHome: Boolean,
+): Boolean {
+    if (!isTripActive || !etaEnabled || pausedThisTrip) return false
+    if (isFamilyPauseActive(pauseUntilEpochSec, nowEpochSec)) return false
+    return recipients.any { it.enabled && (it.everyTrip || goingHome) }
+}
+
+/**
+ * Динамические ярлыки лаунчера с подписью `?t=<secret>` и динамическим `packageName`,
+ * чтобы и `.debug`, и release открывались мгновенно без диалога внешней ссылки.
+ */
+internal object AppShortcuts {
+    fun buildSignedShortcutUri(host: String, internalSecret: String?): String {
+        val cleanHost = host.trim().lowercase()
+        val secret = internalSecret?.trim()
+        return if (!secret.isNullOrEmpty()) {
+            "radarmap://$cleanHost?t=${URLEncoder.encode(secret, "UTF-8")}"
+        } else {
+            "radarmap://$cleanHost"
+        }
+    }
+
+    fun publish(context: Context, secret: String, settings: AppSettingsState) {
+        val appCtx = context.applicationContext
+        val isUz = resolveIsUz(settings.language)
+        val icon = IconCompat.createWithResource(appCtx, R.mipmap.ic_launcher)
+
+        fun buildShortcut(
+            id: String,
+            host: String,
+            shortLabel: String,
+            longLabel: String,
+        ): ShortcutInfoCompat {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(buildSignedShortcutUri(host, secret))).apply {
+                setPackage(appCtx.packageName)
+                setClass(appCtx, MainActivity::class.java)
+            }
+            return ShortcutInfoCompat.Builder(appCtx, id)
+                .setShortLabel(shortLabel)
+                .setLongLabel(longLabel)
+                .setIcon(icon)
+                .setIntent(intent)
+                .build()
+        }
+
+        val homeName = settings.homePlace?.name?.trim()?.takeIf { it.isNotEmpty() }
+        val workName = settings.workPlace?.name?.trim()?.takeIf { it.isNotEmpty() }
+
+        val shortcuts = listOf(
+            buildShortcut(
+                id = "start_trip",
+                host = "trip",
+                shortLabel = if (isUz) "Safar" else "Поехать",
+                longLabel = if (isUz) "Radar bilan safarni boshlash" else "Начать поездку с радаром",
+            ),
+            buildShortcut(
+                id = "report_radar",
+                host = "report",
+                shortLabel = if (isUz) "Radar!" else "Радар!",
+                longLabel = if (isUz) "Ko‘chma radarni belgilash" else "Отметить мобильный радар",
+            ),
+            buildShortcut(
+                id = "go_home",
+                host = "home",
+                shortLabel = if (isUz) "Uyga" else "Домой",
+                longLabel = if (homeName != null) {
+                    if (isUz) "Uyga · $homeName" else "Домой · $homeName"
+                } else {
+                    if (isUz) "Uyga yo‘nalish" else "Маршрут домой"
+                },
+            ),
+            buildShortcut(
+                id = "go_work",
+                host = "work",
+                shortLabel = if (isUz) "Ishga" else "На работу",
+                longLabel = if (workName != null) {
+                    if (isUz) "Ishga · $workName" else "На работу · $workName"
+                } else {
+                    if (isUz) "Ishga yo‘nalish" else "Маршрут на работу"
+                },
+            ),
+        )
+        runCatching { ShortcutManagerCompat.setDynamicShortcuts(appCtx, shortcuts) }
+    }
+}
 
 /**
  * Единый композиционный корень RadarMap Android (зеркало `Wiring.swift`).
@@ -114,15 +229,32 @@ class AppEnvironment(context: Context) {
     @Volatile
     var isForeground: Boolean = false
 
+    private val familyPauseWindowActive = MutableStateFlow(false)
+    private val sharedRecipientsThisTrip = ConcurrentHashMap.newKeySet<String>()
+
+    @Volatile
+    private var sharedGoingHomeThisTrip: Boolean = false
+
+    @Volatile
+    private var lastEtaPushEpochSec: Double = 0.0
+
     val netScheduler = NetScheduler(
         scope = appScope,
         situationProvider = { buildSyncSituation() },
     )
 
     init {
-        // КРИТИЧНО: регистрируем TileReleaseStore ДО любого MapView / MapSnapshotter / CarSurfaceRenderer;
+        // КРИТИЧНО: регистрируем TileReleaseStore и провайдер сети ДО любого MapView / MapSnapshotter / CarSurfaceRenderer;
         // сам MapLibre.getInstance + OkHttp-сторож лениво поднимаются при первом создании карты (EngineTileGuard.ensureInstalled).
         EngineTileGuard.registerStore(tileReleaseStore)
+        EngineTileGuard.setOnlineProvider { networkMonitor.isOnline.value }
+        locationEngine.onTripEndedCallback = {
+            RadarWidgets.refreshAll(appContext)
+        }
+        // Немедленно поднимаем наблюдатель LocationEngine (идемпотентно), чтобы холодный старт
+        // фоновых BroadcastReceiver / Services / Quick Settings сразу имел активного потребителя DrivingServiceBridge.
+        locationEngine.startObserving()
+
         mobileCameraService.isOnlineProvider = { networkMonitor.isOnline.value }
         mobileCameraService.isEnabledProvider = { remoteConfigService.config.value.areMobileReportsEnabled }
         mobileCameraService.onLiveMarksFaded = {
@@ -135,6 +267,7 @@ class AppEnvironment(context: Context) {
             if (mobileCameraService.isQueueDue()) {
                 appScope.launch { mobileCameraService.flushPending() }
             }
+            appScope.launch { maybeSendDailyUsageStat() }
             netScheduler.triggerAsync(SyncPlan.Trigger.ONLINE)
         }
         networkMonitor.start()
@@ -149,6 +282,7 @@ class AppEnvironment(context: Context) {
                 }
             }
         }
+        observeSettingsForWidgetsAndShortcuts()
         observeFamilySharing()
         appScope.launch {
             CarSessionBridge.isCarConnected.collect { connected ->
@@ -159,14 +293,59 @@ class AppEnvironment(context: Context) {
         bootstrapAsync()
     }
 
+    private fun observeSettingsForWidgetsAndShortcuts() {
+        appScope.launch {
+            settings.state
+                .map { Triple(it.homePlace, it.workPlace, it.language) }
+                .distinctUntilChanged()
+                .drop(1)
+                .collect {
+                    RadarWidgets.refreshAll(appContext)
+                    val secret = runCatching { storage.internalLinkSecret() }.getOrNull()
+                    if (!secret.isNullOrBlank()) {
+                        NotificationController.primeInternalSecret(secret)
+                        AppShortcuts.publish(appContext, secret, settings.current)
+                    }
+                }
+        }
+    }
+
     private data class FamilySyncSnap(
         val recipients: List<FamilyRecipient>,
         val home: GeoPoint?,
-        val paused: Boolean,
+        val pausedThisTrip: Boolean,
         val headingHome: Boolean,
     )
 
+    private data class FamilySharingEval(
+        val isTripActive: Boolean,
+        val active: Boolean,
+        val home: GeoPoint?,
+    )
+
+    private suspend fun refreshFamilyPauseWindow(): Boolean {
+        val pauseUntil = runCatching { storage.getOrDefault(KEY_FAMILY_PAUSE_UNTIL, 0L) }.getOrDefault(0L)
+        val paused = isFamilyPauseActive(pauseUntil)
+        familyPauseWindowActive.value = paused
+        return paused
+    }
+
     private fun observeFamilySharing() {
+        appScope.launch {
+            locationEngine.tripState
+                .map { it.isActive }
+                .distinctUntilChanged()
+                .collectLatest { isActive ->
+                    refreshFamilyPauseWindow()
+                    if (!isActive) return@collectLatest
+                    lastEtaPushEpochSec = 0.0
+                    while (isActive && this.isActive) {
+                        delay(FAMILY_PAUSE_POLL_INTERVAL_MS)
+                        refreshFamilyPauseWindow()
+                    }
+                }
+        }
+
         appScope.launch {
             val tripAndRoute = combine(
                 locationEngine.tripState.map { it.isActive }.distinctUntilChanged(),
@@ -185,26 +364,191 @@ class AppEnvironment(context: Context) {
                 FamilySyncSnap(recipients, home, paused, headingHome)
             }
 
-            combine(tripAndRoute, familyFlags) { (isTripActive, routeDest, etaEnabled), fam ->
-                if (!isTripActive || !etaEnabled || fam.paused) {
-                    false
-                } else {
-                    val goingHome = fam.headingHome ||
-                        (fam.home != null && routeDest != null &&
-                            GeoMath.fastDistance(fam.home, routeDest) <= AppConfig.PLACE_AT_RADIUS_METERS)
-                    fam.recipients.any { it.enabled && (it.everyTrip || goingHome) }
+            var wasTripActive = false
+            var wasSharingActive = false
+
+            combine(tripAndRoute, familyFlags, familyPauseWindowActive) { (isTripActive, routeDest, etaEnabled), fam, pauseWindowActive ->
+                val goingHome = fam.headingHome ||
+                    (fam.home != null && routeDest != null &&
+                        GeoMath.fastDistance(fam.home, routeDest) <= AppConfig.PLACE_AT_RADIUS_METERS)
+                val nowSec = System.currentTimeMillis() / 1000L
+                val pauseUntilSynthetic = if (pauseWindowActive) nowSec + 60L else 0L
+                val active = shouldShareFamilyEta(
+                    isTripActive = isTripActive,
+                    etaEnabled = etaEnabled,
+                    pausedThisTrip = fam.pausedThisTrip,
+                    pauseUntilEpochSec = pauseUntilSynthetic,
+                    nowEpochSec = nowSec,
+                    recipients = fam.recipients,
+                    goingHome = goingHome,
+                )
+                FamilySharingEval(isTripActive = isTripActive, active = active, home = fam.home)
+            }.distinctUntilChanged().collect { eval ->
+                shareService.setFamilySharingActive(eval.active)
+
+                if (!wasSharingActive && eval.active) {
+                    lastEtaPushEpochSec = 0.0
+                    netScheduler.triggerAsync(SyncPlan.Trigger.TRIP_START)
                 }
-            }.distinctUntilChanged().collect { active ->
-                shareService.setFamilySharingActive(active)
+
+                if (wasTripActive && !eval.isTripActive) {
+                    val finishedAtDest = locationEngine.tripState.value.lastFinishedTrip?.endedAtDestination == true
+                    val routeArrived = locationEngine.routeState.value.hasArrived
+                    val pos = locationEngine.telemetry.value.snappedCoordinate
+                        ?: locationEngine.telemetry.value.coordinate
+                    val arrivedHome = sharedGoingHomeThisTrip && eval.home != null && pos != null &&
+                        GeoMath.fastDistance(pos, eval.home) <= AppConfig.PLACE_AT_RADIUS_METERS
+                    val arrived = finishedAtDest || routeArrived || arrivedHome
+                    val goingHome = sharedGoingHomeThisTrip
+                    appScope.launch { pushFamilySessionEnded(arrived = arrived, goingHome = goingHome) }
+                } else if (wasSharingActive && !eval.active && eval.isTripActive) {
+                    val goingHome = sharedGoingHomeThisTrip
+                    appScope.launch { pushFamilySessionEnded(arrived = false, goingHome = goingHome) }
+                }
+
+                wasTripActive = eval.isTripActive
+                wasSharingActive = eval.active
             }
         }
     }
 
+    private suspend fun pushLiveFamilyEta(): Boolean {
+        val trip = locationEngine.tripState.value
+        val route = locationEngine.routeState.value
+        val tel = locationEngine.telemetry.value
+        val cfg = remoteConfigService.config.value
+
+        if (!trip.isActive || !cfg.isEtaShareEnabled || shareService.familyPausedThisTrip.value) {
+            return true
+        }
+        val nowSec = System.currentTimeMillis() / 1000.0
+        val pauseUntil = runCatching { storage.getOrDefault(KEY_FAMILY_PAUSE_UNTIL, 0L) }.getOrDefault(0L)
+        val pauseActive = isFamilyPauseActive(pauseUntil, nowSec.toLong())
+        familyPauseWindowActive.value = pauseActive
+        if (pauseActive) {
+            shareService.setFamilySharingActive(false)
+            pushFamilySessionEnded(arrived = false, goingHome = sharedGoingHomeThisTrip)
+            return true
+        }
+
+        val home = userStore.places.value.firstOrNull { it.kind == UserPlacesAndCarStore.KIND_HOME }?.coordinate
+            ?: settings.current.homePlace?.coordinate
+        val routeDest = route.destination
+        val goingHome = shareService.isHeadingHome.value ||
+            (home != null && routeDest != null &&
+                GeoMath.fastDistance(home, routeDest) <= AppConfig.PLACE_AT_RADIUS_METERS)
+        val eligible = userStore.familyRecipients.value.filter { it.enabled && (it.everyTrip || goingHome) }
+        if (eligible.isEmpty()) return true
+
+        val (etaEpochSec, remainingKm) = computeLiveFamilyEta(
+            nowSec = nowSec,
+            route = route,
+            position = tel.snappedCoordinate ?: tel.coordinate,
+            speedKmh = tel.speedKmh,
+            home = home,
+            goingHome = goingHome,
+        )
+        val driverName = settings.current.driverName.trim().takeIf { it.isNotEmpty() }
+
+        var attempted = 0
+        var succeeded = 0
+        for (recipient in eligible) {
+            val writeKey = secretStore.getSecret(FAMILY_SECRET_PREFIX + recipient.id)
+                ?.takeIf { it.isNotBlank() }
+                ?: continue
+            val publicToken = SecretStore.derivePublicToken(writeKey)
+            attempted++
+            val ok = runCatching {
+                shareService.pushEta(
+                    token = publicToken,
+                    etaEpochSec = etaEpochSec,
+                    remainingKm = remainingKm,
+                    driverName = driverName,
+                    active = true,
+                    revoke = false,
+                    writeKey = writeKey,
+                    goingHome = goingHome,
+                    arrived = false,
+                )
+            }.getOrDefault(false)
+            if (ok) {
+                succeeded++
+                sharedRecipientsThisTrip.add(recipient.id)
+                sharedGoingHomeThisTrip = goingHome
+            }
+        }
+        if (succeeded > 0) {
+            lastEtaPushEpochSec = nowSec
+        }
+        return attempted == 0 || succeeded > 0
+    }
+
+    private suspend fun pushFamilySessionEnded(arrived: Boolean, goingHome: Boolean) {
+        if (sharedRecipientsThisTrip.isEmpty()) return
+        val recipientIds = ArrayList<String>()
+        val iter = sharedRecipientsThisTrip.iterator()
+        while (iter.hasNext()) {
+            recipientIds.add(iter.next())
+            iter.remove()
+        }
+        sharedGoingHomeThisTrip = false
+        val driverName = settings.current.driverName.trim().takeIf { it.isNotEmpty() }
+        for (recipientId in recipientIds) {
+            val writeKey = secretStore.getSecret(FAMILY_SECRET_PREFIX + recipientId)
+                ?.takeIf { it.isNotBlank() }
+                ?: continue
+            val publicToken = SecretStore.derivePublicToken(writeKey)
+            runCatching {
+                shareService.pushEta(
+                    token = publicToken,
+                    etaEpochSec = null,
+                    remainingKm = 0.0,
+                    driverName = driverName,
+                    active = false,
+                    revoke = false,
+                    writeKey = writeKey,
+                    goingHome = goingHome,
+                    arrived = arrived,
+                )
+            }
+        }
+    }
+
+    private fun computeLiveFamilyEta(
+        nowSec: Double,
+        route: uz.radarmap.location.LiveRouteState,
+        position: GeoPoint?,
+        speedKmh: Double,
+        home: GeoPoint?,
+        goingHome: Boolean,
+    ): Pair<Long?, Double> {
+        if (route.phase != NavigationFlow.Phase.FREE &&
+            (route.arrivalEpochSec != null || route.remainingMeters > 0.0)
+        ) {
+            val remainingKm = (route.remainingMeters / 1000.0).coerceAtLeast(0.0)
+            val eta = route.arrivalEpochSec?.roundToLong()
+                ?: route.remainingSeconds.takeIf { it > 0.0 }?.let { (nowSec + it).roundToLong() }
+            return eta to remainingKm
+        }
+        if (goingHome && home != null && position != null) {
+            val estMeters = GeoMath.fastDistance(position, home) * FAMILY_HOME_DETOUR_FACTOR
+            val remainingKm = (estMeters / 1000.0).coerceAtLeast(0.0)
+            val estSpeedMps = maxOf(speedKmh, FAMILY_FALLBACK_SPEED_KMH) / 3.6
+            val eta = (nowSec + estMeters / estSpeedMps).roundToLong()
+            return eta to remainingKm
+        }
+        return null to 0.0
+    }
+
     private fun bootstrapAsync() {
         appScope.launch {
-            if (storage.get(Storage.Keys.INTERNAL_LINK_SECRET).isNullOrEmpty()) {
-                storage.set(Storage.Keys.INTERNAL_LINK_SECRET, UUID.randomUUID().toString())
-            }
+            val secret = storage.internalLinkSecret()
+            NotificationController.primeInternalSecret(secret)
+            val currentSettings = runCatching { settings.snapshot() }.getOrElse { settings.current }
+            AppShortcuts.publish(appContext, secret, currentSettings)
+            ReminderWorker.schedule(appContext)
+            refreshFamilyPauseWindow()
+
             launch { EngineModernStyle.ensureSeedPmtilesExtracted(appContext) }
             launch { cameraStore.loadInitial() }
             // tripStore, fineStore и userStore уже запускают loadInitial() в своих init-блоках.
@@ -222,8 +566,30 @@ class AppEnvironment(context: Context) {
             launch { hotspotService.loadCached() }
             launch { offlineRegionService.loadCatalog(forceRefresh = false) }
             launch { mobileCameraService.loadQueue() }
+            launch { maybeSendDailyUsageStat() }
             netScheduler.start()
             netScheduler.triggerAsync(SyncPlan.Trigger.ACTIVATION)
+        }
+    }
+
+    private suspend fun maybeSendDailyUsageStat() {
+        val currentSettings = runCatching { settings.snapshot() }.getOrElse { settings.current }
+        if (!currentSettings.anonymousUsageStatsEnabled) return
+        val today = LocalDate.now(ZoneOffset.UTC).toString()
+        val lastSentDay = runCatching { storage.get(KEY_USAGE_STAT_LAST_DAY) }.getOrNull()
+        if (lastSentDay == today) return
+        val sent = runCatching {
+            shareService.sendUsageStat(
+                event = "daily_active",
+                payload = mapOf(
+                    "os" to "android",
+                    "platform" to "android",
+                    "app" to BuildConfig.VERSION_NAME,
+                ),
+            )
+        }.getOrDefault(false)
+        if (sent) {
+            runCatching { storage.set(KEY_USAGE_STAT_LAST_DAY, today) }
         }
     }
 
@@ -269,6 +635,19 @@ class AppEnvironment(context: Context) {
             SyncPlan.Job.WEATHER_TODAY,
             object : NetScheduler.JobHandler {
                 override suspend fun run() = weatherService.refreshWeatherToday()
+            },
+        )
+        netScheduler.register(
+            SyncPlan.Job.ETA_SHARE,
+            object : NetScheduler.JobHandler {
+                override fun isDue(): Boolean {
+                    if (!shareService.familySharingActive.value) return false
+                    if (!locationEngine.tripState.value.isActive) return false
+                    val nowSec = System.currentTimeMillis() / 1000.0
+                    return (nowSec - lastEtaPushEpochSec) >= ETA_PUSH_MIN_INTERVAL_SECONDS
+                }
+
+                override suspend fun run(): Boolean = pushLiveFamilyEta()
             },
         )
         netScheduler.register(
@@ -357,6 +736,7 @@ class AppEnvironment(context: Context) {
         isForeground = foreground
         locationEngine.setAppForeground(foreground)
         if (foreground) {
+            appScope.launch { refreshFamilyPauseWindow() }
             if (tileReleaseStore.health.isDown.value) {
                 appScope.launch { tileReleaseStore.probeServerHealth() }
             }
@@ -396,5 +776,14 @@ class AppEnvironment(context: Context) {
 
     companion object {
         private const val TILE_HEALTH_PROBE_INTERVAL_MS: Long = 30_000L
+        private const val FAMILY_PAUSE_POLL_INTERVAL_MS: Long = 5_000L
+        private const val ETA_PUSH_MIN_INTERVAL_SECONDS: Double = 30.0
+        private const val FAMILY_HOME_DETOUR_FACTOR: Double = 1.25
+        private const val FAMILY_FALLBACK_SPEED_KMH: Double = 30.0
+        private const val FAMILY_SECRET_PREFIX: String = "family_w_"
+
+        // Точное совпадение с SettingsStorageKeys.FAMILY_PAUSE_UNTIL в :feature:settings
+        private val KEY_FAMILY_PAUSE_UNTIL = longPreferencesKey("family_pause_until_sec")
+        private val KEY_USAGE_STAT_LAST_DAY = stringPreferencesKey("usage_stat_last_day")
     }
 }

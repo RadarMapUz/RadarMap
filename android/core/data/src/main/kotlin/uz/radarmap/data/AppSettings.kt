@@ -16,6 +16,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.serialization.Serializable
@@ -35,6 +36,11 @@ enum class TripStartMode { AUTO, SMART, CAR_ONLY, MANUAL }
 enum class BackgroundAlertMode { ALL, RADARS_ONLY, OFF }
 enum class VehicleEnergy { FUEL, CNG, LPG, HEV, HYBRID, ELECTRIC }
 enum class VoiceGender { FEMALE, MALE }
+enum class AudioOutputRoute(val wire: String) {
+    AUTO("auto"),
+    BLUETOOTH_HFP("hfp"),
+    PHONE_SPEAKER("speaker"),
+}
 enum class CursorStyle(val drawableName: String?) {
     ARROW(null),
     PREMIUM("cursor_premium"),
@@ -75,7 +81,7 @@ data class AppSettingsState(
     val mapAppearance: MapAppearance = MapAppearance.AUTO,
     val cameraFilter: CameraFilter = CameraFilter.ALL,
     val alertMode: AlertMode = AlertMode.AUTO,
-    val voiceMode: VoiceMode = VoiceMode.SMART,
+    val voiceMode: VoiceMode = VoiceMode.ALWAYS,
     val overspeedVoice: OverspeedVoice = OverspeedVoice.NEAR_CAMERAS,
     val overspeedToleranceKmh: Int = 5,
     val speedLimitsEnabled: Boolean = true,
@@ -126,16 +132,21 @@ data class AppSettingsState(
     val learnedCarAudioNames: Set<String> = emptySet(),
     val driverName: String = "",
     val muteUntilTripEnd: Boolean = false,
+    val audioOutputRoute: AudioOutputRoute = AudioOutputRoute.AUTO,
 ) {
     val usesMotion: Boolean
         get() = tripStartMode == TripStartMode.AUTO || tripStartMode == TripStartMode.SMART
 }
 
-class AppSettings(
-    context: Context,
+class AppSettings internal constructor(
+    private val ds: DataStore<Preferences>,
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) {
-    private val ds = context.applicationContext.radarSettingsDataStore
+    constructor(
+        context: Context,
+        scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    ) : this(context.applicationContext.radarSettingsDataStore, scope)
+
     private val json = Json { ignoreUnknownKeys = true }
 
     private class JsonCache<T>(
@@ -187,8 +198,23 @@ class AppSettings(
 
     val current: AppSettingsState get() = state.value
 
+    /**
+     * Читает актуальный снимок настроек напрямую с диска DataStore без гонок с `StateFlow`.
+     * Используется в виджетах и фоновых `Worker`-ах вместо искусственных задержек.
+     */
+    suspend fun snapshot(): AppSettingsState = ds.data.first().toState()
+
     suspend fun update(block: suspend (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
         ds.edit { block(it) }
+    }
+
+    /** Атомарно включает звук и снимает временное отключение до конца поездки за одну транзакцию DataStore. */
+    suspend fun enableSoundForTrip(voiceMode: VoiceMode? = null) = ds.edit { p ->
+        p[K.MUTE_TRIP] = false
+        p[K.SOUND] = true
+        if (voiceMode != null) {
+            p[K.VOICE_MODE] = voiceMode.name
+        }
     }
 
     suspend fun setLanguage(lang: AppLanguage) = ds.edit { it[K.LANGUAGE] = lang.name }
@@ -206,6 +232,7 @@ class AppSettings(
     suspend fun setNightVoiceEnabled(v: Boolean) = ds.edit { it[K.NIGHT_VOICE] = v }
     suspend fun setRecordedVoiceEnabled(v: Boolean) = ds.edit { it[K.RECORDED_VOICE] = v }
     suspend fun setVoiceGender(g: VoiceGender) = ds.edit { it[K.VOICE_GENDER] = g.name }
+    suspend fun setAudioOutputRoute(route: AudioOutputRoute) = ds.edit { it[K.KEY_AUDIO_OUTPUT_ROUTE] = route.name }
     suspend fun setBackgroundAlertMode(m: BackgroundAlertMode) = ds.edit { it[K.BG_ALERT_MODE] = m.name }
     suspend fun setTripStartMode(m: TripStartMode) = ds.edit { it[K.TRIP_START_MODE] = m.name }
     suspend fun setKeepScreenOn(v: Boolean) = ds.edit { it[K.KEEP_SCREEN_ON] = v }
@@ -275,12 +302,19 @@ class AppSettings(
     private inline fun <reified T> decodeList(raw: String?): List<T> =
         raw?.let { runCatching { json.decodeFromString<List<T>>(it) }.getOrNull() } ?: emptyList()
 
+    private fun decodeAudioOutputRoute(raw: String?): AudioOutputRoute {
+        if (raw == null) return AudioOutputRoute.AUTO
+        return AudioOutputRoute.entries.firstOrNull { it.name == raw || it.wire == raw } ?: AudioOutputRoute.AUTO
+    }
+
+    private fun Preferences.toState(): AppSettingsState = decode(this)
+
     private fun decode(p: Preferences): AppSettingsState = AppSettingsState(
         language = enumOr(p[K.LANGUAGE], AppLanguage.SYSTEM),
         mapAppearance = enumOr(p[K.APPEARANCE], MapAppearance.AUTO),
         cameraFilter = enumOr(p[K.CAMERA_FILTER], CameraFilter.ALL),
         alertMode = enumOr(p[K.ALERT_MODE], AlertMode.AUTO),
-        voiceMode = enumOr(p[K.VOICE_MODE], VoiceMode.SMART),
+        voiceMode = enumOr(p[K.VOICE_MODE], VoiceMode.ALWAYS),
         overspeedVoice = enumOr(p[K.OVERSPEED_VOICE], OverspeedVoice.NEAR_CAMERAS),
         overspeedToleranceKmh = p[K.OVERSPEED_TOL] ?: 5,
         speedLimitsEnabled = p[K.SPEED_LIMITS] ?: true,
@@ -331,6 +365,7 @@ class AppSettings(
         learnedCarAudioNames = p[K.LEARNED_CAR_AUDIO_NAMES].orEmpty(),
         driverName = p[K.DRIVER_NAME].orEmpty(),
         muteUntilTripEnd = p[K.MUTE_TRIP] ?: false,
+        audioOutputRoute = decodeAudioOutputRoute(p[K.KEY_AUDIO_OUTPUT_ROUTE]),
     )
 
     private object K {
@@ -349,6 +384,7 @@ class AppSettings(
         val NIGHT_VOICE = booleanPreferencesKey("night_voice")
         val RECORDED_VOICE = booleanPreferencesKey("recorded_voice")
         val VOICE_GENDER = stringPreferencesKey("voice_gender")
+        val KEY_AUDIO_OUTPUT_ROUTE = stringPreferencesKey("audio_output_route")
         val BG_ALERT_MODE = stringPreferencesKey("bg_alert_mode")
         val TRIP_START_MODE = stringPreferencesKey("trip_start_mode")
         val KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")

@@ -1,6 +1,8 @@
 package uz.radarmap.map
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
@@ -42,10 +44,33 @@ object EngineTileGuard {
     private val registeredStoreRef = AtomicReference<TileReleaseStore?>(null)
     private val installedStoreRef = AtomicReference<TileReleaseStore?>(null)
     private val legacyIndexRef = AtomicReference<TileDigestIndex?>(null)
+    private val appContextRef = AtomicReference<Context?>(null)
+    private val isOnlineProviderRef = AtomicReference<(() -> Boolean)?>(null)
     private val cacheConfigured = AtomicBoolean(false)
 
     val isInstalled: Boolean
         get() = installedStoreRef.get() != null
+
+    /**
+     * Задаёт источник статуса сети (например, `{ networkMonitor.isOnline.value }`),
+     * чтобы сетевые ошибки при отсутствии интернета не помечали тайловый сервер упавшим.
+     */
+    fun setOnlineProvider(provider: (() -> Boolean)?) {
+        isOnlineProviderRef.set(provider)
+    }
+
+    private fun checkNetworkOnline(): Boolean {
+        isOnlineProviderRef.get()?.let { return it.invoke() }
+        val ctx = appContextRef.get() ?: return true
+        return runCatching {
+            val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                ?: return@runCatching true
+            val net = cm.activeNetwork ?: return@runCatching false
+            val caps = cm.getNetworkCapabilities(net) ?: return@runCatching false
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        }.getOrDefault(true)
+    }
 
     /**
      * Регистрирует [TileReleaseStore] для отложенной установки сторожа без загрузки MapLibre или OkHttp.
@@ -59,12 +84,13 @@ object EngineTileGuard {
      * или [org.maplibre.android.snapshotter.MapSnapshotter].
      */
     fun ensureInstalled(context: Context) {
+        val appContext = context.applicationContext
+        appContextRef.compareAndSet(null, appContext)
         if (isInstalled) return
         val store = registeredStoreRef.get()
         if (store != null) {
-            install(context, store)
+            install(appContext, store)
         } else {
-            val appContext = context.applicationContext
             if (!MapLibre.hasInstance()) {
                 MapLibre.getInstance(appContext)
             }
@@ -105,6 +131,7 @@ object EngineTileGuard {
         baseOkHttpClient: OkHttpClient,
     ) {
         val appContext = context.applicationContext
+        appContextRef.compareAndSet(null, appContext)
         if (!MapLibre.hasInstance()) {
             MapLibre.getInstance(appContext)
         }
@@ -166,7 +193,7 @@ object EngineTileGuard {
         baseOkHttpClient: OkHttpClient = ApiClient.sharedClient,
     ): OkHttpClient = baseOkHttpClient.newBuilder()
         .cache(null)
-        .addInterceptor(TileGuardInterceptor(StoreProvider(tileReleaseStore), legacyIndexRef))
+        .addInterceptor(TileGuardInterceptor(StoreProvider(tileReleaseStore), legacyIndexRef, ::checkNetworkOnline))
         .build()
 
     /**
@@ -176,6 +203,7 @@ object EngineTileGuard {
     internal class TileGuardInterceptor(
         private val tileReleaseStore: TileReleaseProvider,
         private val legacyIndexRef: AtomicReference<TileDigestIndex?>,
+        private val isOnlineProvider: () -> Boolean = { true },
     ) : Interceptor {
 
         private val syncHost: String? = try {
@@ -200,12 +228,13 @@ object EngineTileGuard {
                 return interceptLegacyTile(chain, request, path, legacyKey)
             }
 
-            // 3. Остальные ресурсы стиля (glyphs, sprites) — пропускаем, учитывая здоровье нашего сервера.
-            val tracksHealth = isRadarMapHost(request.url.host)
+            // 3. Остальные ресурсы стиля (glyphs, sprites) — пропускаем БЕЗ учёта в TileServerHealth,
+            //    чтобы оффлайн-рендеринг PMTiles не вызывал ложный каскад "сервер тайлов недоступен".
+            val tracksHealth = isRadarMapHost(request.url.host) && !isStyleAssetPath(path)
             val response = try {
                 chain.proceed(request)
             } catch (ioe: IOException) {
-                if (tracksHealth && !chain.call().isCanceled()) {
+                if (tracksHealth && shouldRecordNetworkFailure(chain)) {
                     tileReleaseStore.health.recordFailure()
                 }
                 throw ioe
@@ -241,7 +270,9 @@ object EngineTileGuard {
                     return syntheticNoContent(originalRequest)
                 }
                 TileReleaseStore.BucketLookup.Unavailable -> {
-                    tileReleaseStore.health.recordFailure()
+                    if (isOnlineProvider()) {
+                        tileReleaseStore.health.recordFailure()
+                    }
                     throw IOException("Tile digest bucket unavailable: ${tile.key}")
                 }
                 is TileReleaseStore.BucketLookup.Ready -> lookup.index
@@ -284,7 +315,7 @@ object EngineTileGuard {
             val response = try {
                 chain.proceed(cleanRequest)
             } catch (ioe: IOException) {
-                if (!chain.call().isCanceled()) {
+                if (shouldRecordNetworkFailure(chain)) {
                     tileReleaseStore.health.recordFailure()
                 }
                 throw ioe
@@ -307,7 +338,7 @@ object EngineTileGuard {
             val bytes = try {
                 body?.bytes() ?: ByteArray(0)
             } catch (ioe: IOException) {
-                if (!chain.call().isCanceled()) {
+                if (shouldRecordNetworkFailure(chain)) {
                     tileReleaseStore.health.recordFailure()
                 }
                 throw ioe
@@ -328,6 +359,12 @@ object EngineTileGuard {
                 .build()
         }
 
+        private fun shouldRecordNetworkFailure(chain: Interceptor.Chain): Boolean {
+            if (chain.call().isCanceled()) return false
+            if (!isOnlineProvider()) return false
+            return true
+        }
+
         private fun isRadarMapHost(host: String): Boolean {
             val expected = syncHost ?: return false
             return host.equals(expected, ignoreCase = true)
@@ -343,6 +380,11 @@ object EngineTileGuard {
             fun isTileExtension(path: String): Boolean {
                 val lower = path.substringBefore('?').lowercase()
                 return lower.endsWith(".pbf") || lower.endsWith(".mvt")
+            }
+
+            fun isStyleAssetPath(rawPath: String): Boolean {
+                val clean = rawPath.substringBefore('?').lowercase()
+                return clean.contains("/glyphs/") || clean.contains("/sprite/")
             }
 
             /** Извлекает `"z/x/y"` из legacy-путей `.../mvt/z/x/y.mvt` или `.../tiles/z/x/y.(pbf|mvt)`. */

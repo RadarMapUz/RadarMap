@@ -169,12 +169,22 @@ class DomainEnginesTest {
         assertFalse(VoiceDirector.announcesOverspeedAlone(cameraAhead = true, plan = urgent))
 
         val nightHighway = VoiceDirector.decide(
-            VoiceDirector.Situation(context = AlertContext.HIGHWAY, isNight = true, limitKmh = 90),
+            VoiceDirector.Situation(
+                mode = AlertPolicy.VoiceMode.ALWAYS,
+                context = AlertContext.HIGHWAY,
+                isNight = true,
+                limitKmh = 90,
+            ),
         )
         assertEquals(VoiceDirector.Voice.BRIEF, nightHighway.voice)
 
         val dayHighway = VoiceDirector.decide(
-            VoiceDirector.Situation(context = AlertContext.HIGHWAY, isNight = false, limitKmh = 90),
+            VoiceDirector.Situation(
+                mode = AlertPolicy.VoiceMode.ALWAYS,
+                context = AlertContext.HIGHWAY,
+                isNight = false,
+                limitKmh = 90,
+            ),
         )
         assertEquals(VoiceDirector.Voice.CALM, dayHighway.voice)
     }

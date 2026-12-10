@@ -104,6 +104,7 @@ object VoiceDirector {
         val isCrawling: Boolean = false,
         val isFirst: Boolean = true,
         val isNight: Boolean = false,
+        val toleranceKmh: Double = FineSchedule.TOLERANCE_KMH,
     )
 
     enum class Voice(val counterName: String) {
@@ -130,11 +131,12 @@ object VoiceDirector {
     fun decide(s: Situation): Plan {
         if (s.mode == AlertPolicy.VoiceMode.OFF) return Plan.SILENT
         if (s.isSudden) return Plan(voice = Voice.URGENT, speaksLimit = s.limitKmh != null)
-        if (s.overKmh != null && s.overKmh > FineSchedule.TOLERANCE_KMH) {
+        if (s.overKmh != null && s.overKmh > s.toleranceKmh) {
             return Plan(voice = Voice.URGENT, speaksLimit = s.limitKmh != null)
         }
+        if (s.mode == AlertPolicy.VoiceMode.SMART) return Plan.SILENT
         if (s.isCrawling) return Plan(voice = Voice.NONE, postpone = true)
-        if (s.isFamiliar && s.mode != AlertPolicy.VoiceMode.ALWAYS) return Plan.SILENT
+        if (s.isFamiliar) return Plan.SILENT
         return if (s.context == AlertContext.HIGHWAY && !s.isNight) {
             Plan(voice = Voice.CALM, speaksLimit = s.limitKmh != null)
         } else {

@@ -180,6 +180,12 @@ internal object SettingsSearchIndex {
         ),
         entry(
             SettingsPage.CAMERAS_AND_SOUND,
+            "Вывод звука", "Tovush chiqishi",
+            "Камеры и звук", "Kameralar va ovoz",
+            listOf("вывод", "звук", "динамик", "bluetooth", "hfp", "радио", "магнитола", "tovush", "chiqish", "dinamik", "radio"),
+        ),
+        entry(
+            SettingsPage.CAMERAS_AND_SOUND,
             "Допуск к лимиту, км/ч", "Cheklovga qoʻshimcha, km/s",
             "Камеры и звук", "Kameralar va ovoz",
             listOf("лимит", "скорость", "превышение", "допуск", "штраф", "limit", "tezlik", "jarima"),
@@ -318,7 +324,7 @@ internal object SettingsSearchIndex {
             SettingsPage.LEARNING,
             "Приложение учится", "Ilova oʻrganadi",
             "Настройки", "Sozlamalar",
-            listOf("тишина", "знакомые камеры", "треноги", "подсказки", "парковка", "выезд", "учится", "jimjitlik", "uchoyoq", "parkovka", "maslahat"),
+            listOf("тишина", "знакомые камеры", "треноги", "подсказки", "парковка", "учится", "jimjitlik", "uchoyoq", "parkovka", "maslahat"),
         ),
 
         // 9. История поездок
@@ -498,16 +504,26 @@ internal object SettingsOemBatteryHelper {
         return pm.isIgnoringBatteryOptimizations(context.packageName)
     }
 
-    fun requestIgnoreBatteryOptimizations(context: Context) {
-        val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-            data = Uri.parse("package:${context.packageName}")
+    /**
+     * Открывает системный экран настроек оптимизации батареи (Play-compliant:
+     * через `ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS`), с безопасным откатом
+     * к экрану сведений о приложении.
+     */
+    fun openBatterySettings(context: Context): Boolean {
+        val batteryIntent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        runCatching { context.startActivity(intent) }
-            .onFailure { openAppDetailsSettings(context) }
+        if (runCatching { context.startActivity(batteryIntent) }.isSuccess) return true
+        return openAppDetailsSettings(context)
     }
 
-    fun openVendorAutostartOrBattery(context: Context) {
+    /**
+     * Пробует напрямую запустить экран автозапуска/батареи производителя (без предварительной
+     * фильтрации через `resolveActivity`, которая на Android 11–16 часто возвращает `null` из-за
+     * package visibility), затем откатывается к `ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS`
+     * и `ACTION_APPLICATION_DETAILS_SETTINGS`.
+     */
+    fun openVendorAutostartOrBattery(context: Context): Boolean {
         val candidates = when (detectVendor()) {
             Vendor.XIAOMI -> listOf(
                 ComponentName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"),
@@ -533,19 +549,17 @@ internal object SettingsOemBatteryHelper {
         }
         for (cn in candidates) {
             val intent = Intent().setComponent(cn).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            if (intent.resolveActivity(context.packageManager) != null) {
-                if (runCatching { context.startActivity(intent) }.isSuccess) return
-            }
+            if (runCatching { context.startActivity(intent) }.isSuccess) return true
         }
-        openAppDetailsSettings(context)
+        return openBatterySettings(context)
     }
 
-    fun openAppDetailsSettings(context: Context) {
+    fun openAppDetailsSettings(context: Context): Boolean {
         val fallback = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-            data = Uri.parse("package:${context.packageName}")
+            data = Uri.fromParts("package", context.packageName, null)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        runCatching { context.startActivity(fallback) }
+        return runCatching { context.startActivity(fallback) }.isSuccess
     }
 
     fun hint(isUz: Boolean): String = when (detectVendor()) {
@@ -621,9 +635,12 @@ internal data class PermissionSnapshot(
     val activityRecognition: Boolean,
     val bluetoothConnect: Boolean,
     val batteryExempt: Boolean,
+    val activityRecognitionApplicable: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q,
+    val bluetoothConnectApplicable: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
 ) {
-    /** Единое правило для корня Настроек и страницы «Разрешения». */
+    /** Единое правило для корня Настроек и страницы «Разрешения» (ядро навигации и оповещений). */
     val essentialOk: Boolean get() = fineLocation && backgroundLocation && notifications && batteryExempt
+    val allOk: Boolean get() = essentialOk && activityRecognition && bluetoothConnect
 }
 
 internal fun readPermissionSnapshot(context: Context): PermissionSnapshot {
@@ -638,14 +655,25 @@ internal fun readPermissionSnapshot(context: Context): PermissionSnapshot {
     } else {
         NotificationManagerCompat.from(context).areNotificationsEnabled()
     }
-    val activity = Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+    val activityApplicable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+    val activity = !activityApplicable ||
         ContextCompat.checkSelfPermission(context, Manifest.permission.ACTIVITY_RECOGNITION) ==
         PackageManager.PERMISSION_GRANTED
-    val bt = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+    val btApplicable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val bt = !btApplicable ||
         ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) ==
         PackageManager.PERMISSION_GRANTED
     val battery = SettingsOemBatteryHelper.isIgnoringBatteryOptimizations(context)
-    return PermissionSnapshot(fine, bg, notif, activity, bt, battery)
+    return PermissionSnapshot(
+        fineLocation = fine,
+        backgroundLocation = bg,
+        notifications = notif,
+        activityRecognition = activity,
+        bluetoothConnect = bt,
+        batteryExempt = battery,
+        activityRecognitionApplicable = activityApplicable,
+        bluetoothConnectApplicable = btApplicable,
+    )
 }
 
 /**
@@ -822,7 +850,6 @@ fun SettingsScreen(
         appState.backgroundAlertMode,
         appState.weatherTodayEnabled,
         appState.weatherMorningAlertEnabled,
-        appState.departureRemindersEnabled,
         weeklyDigest,
         maintenanceReminders,
         isUz,
@@ -834,7 +861,6 @@ fun SettingsScreen(
                 appState.backgroundAlertMode != BackgroundAlertMode.OFF,
                 weeklyDigest,
                 appState.weatherTodayEnabled && appState.weatherMorningAlertEnabled,
-                appState.departureRemindersEnabled,
                 maintenanceReminders,
             )
             val onCount = kinds.count { it }

@@ -68,17 +68,21 @@ private fun <T> decodeLossyList(bytes: ByteArray, elementSerializer: KSerializer
  * Инвариант: `trip_days.json` обновляется ТОЛЬКО хирургически (`TripDayBook.folded` / `unfolded` /
  * `replaced`) и НИКОГДА не пересобирается из обрезанной 30-дневной истории поездок.
  */
-class TripStore(
-    context: Context,
+class TripStore internal constructor(
+    baseDir: File,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) {
-    private val appContext = context.applicationContext
+    constructor(
+        context: Context,
+        scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    ) : this(context.applicationContext.filesDir, scope)
+
     private val mutex = Mutex()
 
-    private val tripsDir = File(appContext.filesDir, "trips")
-    private val daysFile = File(appContext.filesDir, "trip_days.json")
-    private val lifetimeFile = File(appContext.filesDir, "lifetime_stats.json")
-    private val parkedCarFile = File(appContext.filesDir, "parked_car.json")
+    private val tripsDir = File(baseDir, "trips")
+    private val daysFile = File(baseDir, "trip_days.json")
+    private val lifetimeFile = File(baseDir, "lifetime_stats.json")
+    private val parkedCarFile = File(baseDir, "parked_car.json")
 
     private val _history = MutableStateFlow<List<TripRecord>>(emptyList())
     val history: StateFlow<List<TripRecord>> = _history.asStateFlow()
@@ -110,15 +114,53 @@ class TripStore(
     suspend fun recordTrip(
         trip: TripRecord,
         nowEpochSec: Double = System.currentTimeMillis() / 1000.0,
+        endedManually: Boolean = false,
+        stopNearSavedPlace: Boolean = false,
+        stopAtDestination: Boolean = false,
+        stopId: String = UUID.randomUUID().toString(),
+        zone: ZoneId = ZoneId.systemDefault(),
     ) = withContext(Dispatchers.IO) {
         mutex.withLock {
             ensureLoadedLocked()
             val existing = _history.value
             if (existing.any { it.id == trip.id }) return@withLock
 
-            val nextHistory = TripHistory.pruned(listOf(trip) + existing, nowEpochSec)
-            val nextDays = TripDayBook.folded(trip, _days.value)
-            val nextLifetime = _lifetime.value.recording(trip)
+            val mergeTarget = existing.firstOrNull()?.takeIf { last ->
+                TripMerge.shouldMerge(
+                    previous = last,
+                    next = trip,
+                    endedManually = endedManually,
+                    stopNearSavedPlace = stopNearSavedPlace,
+                    stopAtDestination = stopAtDestination,
+                    zone = zone,
+                )
+            }
+
+            val (nextHistory, nextDays, nextLifetime) = if (mergeTarget != null) {
+                val merged = TripMerge.merged(mergeTarget, trip, stopId)
+                val mergedHistory = TripHistory.pruned(
+                    listOf(merged) + existing.filterNot { it.id == mergeTarget.id },
+                    nowEpochSec,
+                )
+                val mergedDays = if (TripDayBook.rowKey(mergeTarget, _days.value, zone) != null) {
+                    TripDayBook.replaced(
+                        olds = listOf(mergeTarget),
+                        news = listOf(merged),
+                        inDays = _days.value,
+                        zone = zone,
+                    )
+                } else {
+                    TripDayBook.folded(trip, _days.value, zone)
+                }
+                val mergedLifetime = _lifetime.value.recordingContinuation(trip)
+                Triple(mergedHistory, mergedDays, mergedLifetime)
+            } else {
+                Triple(
+                    TripHistory.pruned(listOf(trip) + existing, nowEpochSec),
+                    TripDayBook.folded(trip, _days.value, zone),
+                    _lifetime.value.recording(trip),
+                )
+            }
 
             persistMonthlyHistoryLocked(nextHistory)
             persistDaysLocked(nextDays)
@@ -256,7 +298,7 @@ class TripStore(
                 customCameras = customCameras,
                 hiddenCameraIds = hiddenIds.sorted(),
             )
-            storeJson.encodeToString(TripBackup.serializer(), backup)
+            backup.toIosCompatibleJson(storeJson)
         }
     }
 
@@ -265,7 +307,7 @@ class TripStore(
         customCameras: List<Camera> = emptyList(),
         hiddenIds: Set<Int> = emptySet(),
     ): TripBackupMerge.Result? = withContext(Dispatchers.IO) {
-        val backup = runCatching { storeJson.decodeFromString(TripBackup.serializer(), json) }.getOrNull()
+        val backup = runCatching { TripBackup.fromJson(json, storeJson) }.getOrNull()
             ?: return@withContext null
         if (!backup.isReadable) return@withContext null
 

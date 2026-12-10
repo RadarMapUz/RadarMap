@@ -12,13 +12,17 @@ import android.media.AudioAttributes
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Looper
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import uz.radarmap.audio.R as AudioR
+import uz.radarmap.data.Storage
 import uz.radarmap.domain.Camera
-import java.lang.reflect.Method
+import java.net.URLEncoder
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.roundToInt
 
@@ -224,12 +228,28 @@ class NotificationController(context: Context) {
             stopTripIntent,
         )
 
-        // Android 16 (API 36+) Promoted Ongoing / Live Updates — безопасная обёртка без жёсткой привязки к скрытым API.
+        // Android 16 (API 36+) Promoted Ongoing / Live Updates — только публичный Bundle extra без рефлексии.
         if (Build.VERSION.SDK_INT >= 36) {
-            applyApi36PromotedOngoing(builder, state)
+            applyApi36PromotedOngoing(builder)
         }
 
         return builder.build()
+    }
+
+    /** Лёгкое тихое уведомление для кратковременной фоновой работы WorkManager (`SHORT_SERVICE`). */
+    fun buildBackgroundWorkNotification(): Notification {
+        ensureChannels()
+        return NotificationCompat.Builder(appContext, CHANNEL_TRIP_ONGOING)
+            .setSmallIcon(R.drawable.ic_notification_radar)
+            .setContentTitle(appContext.getString(R.string.loc_trip_public_title))
+            .setContentText(appContext.getString(R.string.loc_trip_public_body))
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setOngoing(false)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .apply { openAppIntent?.let { setContentIntent(it) } }
+            .build()
     }
 
     fun updateOngoingTripNotification(state: OngoingTripNotificationState) {
@@ -370,6 +390,47 @@ class NotificationController(context: Context) {
         runCatching { compatManager.cancel(ID_DRIVER_CHECK) }
     }
 
+    /**
+     * Мягкое кликабельное уведомление при фоновом автостарте без разрешения `ACCESS_BACKGROUND_LOCATION`:
+     * не запускает FGS из фона (исключает краш Android 14/15/16), а открывает приложение по нажатию.
+     */
+    fun showBackgroundStartPrompt(isUz: Boolean) {
+        if (!hasNotificationPermission()) return
+        ensureChannels()
+
+        val title = if (isUz) "Safar boshlandimi?" else "Поездка началась?"
+        val body = if (isUz) {
+            "RadarMap’ni ishga tushirish uchun bosing"
+        } else {
+            "Нажмите, чтобы запустить RadarMap"
+        }
+
+        val secret = resolveInternalSecret(null)
+        val contentPi = if (!secret.isNullOrBlank()) {
+            launchDeepLinkPendingIntent("radarmap://trip", REQ_BG_START_PROMPT, secret)
+        } else {
+            openAppIntent
+        }
+
+        val notification = NotificationCompat.Builder(appContext, CHANNEL_INTERACTIVE_PROMPTS)
+            .setSmallIcon(R.drawable.ic_notification_radar)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setAutoCancel(true)
+            .setTimeoutAfter(DRIVER_CHECK_TIMEOUT_MS)
+            .apply { contentPi?.let { setContentIntent(it) } }
+            .build()
+
+        notifySafely(ID_BACKGROUND_START_PROMPT, notification)
+    }
+
+    fun clearBackgroundStartPrompt() {
+        runCatching { compatManager.cancel(ID_BACKGROUND_START_PROMPT) }
+    }
+
     fun showCngPrompt(stationName: String, lat: Double, lon: Double) {
         if (!hasNotificationPermission()) return
         ensureChannels()
@@ -409,11 +470,13 @@ class NotificationController(context: Context) {
         runCatching { compatManager.cancel(ID_CNG_PROMPT) }
     }
 
+    @JvmOverloads
     fun showTripSummary(
         tripId: Double,
         distanceMeters: Double,
         rating: Int?,
         fineRisk: Double,
+        internalSecret: String? = null,
     ) {
         if (!hasNotificationPermission()) return
         ensureChannels()
@@ -432,6 +495,7 @@ class NotificationController(context: Context) {
             },
         )
         val body = parts.joinToString(" · ")
+        val secret = resolveInternalSecret(internalSecret)
 
         val notification = NotificationCompat.Builder(appContext, CHANNEL_REMINDERS)
             .setSmallIcon(R.drawable.ic_notification_radar)
@@ -440,7 +504,7 @@ class NotificationController(context: Context) {
             .setSilent(true)
             .setAutoCancel(true)
             .apply {
-                launchDeepLinkPendingIntent("radarmap://stats?trip=$tripId", REQ_TRIP_SUMMARY)
+                launchDeepLinkPendingIntent("radarmap://stats?trip=$tripId", REQ_TRIP_SUMMARY, secret)
                     ?.let { setContentIntent(it) }
                     ?: openAppIntent?.let { setContentIntent(it) }
             }
@@ -449,10 +513,18 @@ class NotificationController(context: Context) {
         notifySafely(ID_TRIP_SUMMARY, notification)
     }
 
-    fun showReminder(id: Int, title: String, body: String, deepLinkUri: String? = null) {
+    @JvmOverloads
+    fun showReminder(
+        id: Int,
+        title: String,
+        body: String,
+        deepLinkUri: String? = null,
+        internalSecret: String? = null,
+    ) {
         if (!hasNotificationPermission()) return
         ensureChannels()
 
+        val secret = if (deepLinkUri != null) resolveInternalSecret(internalSecret) else null
         val notification = NotificationCompat.Builder(appContext, CHANNEL_REMINDERS)
             .setSmallIcon(R.drawable.ic_notification_radar)
             .setContentTitle(title)
@@ -460,7 +532,7 @@ class NotificationController(context: Context) {
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setAutoCancel(true)
             .apply {
-                val pi = deepLinkUri?.let { launchDeepLinkPendingIntent(it, ID_REMINDER_BASE + id) }
+                val pi = deepLinkUri?.let { launchDeepLinkPendingIntent(it, ID_REMINDER_BASE + id, secret) }
                     ?: openAppIntent
                 pi?.let { setContentIntent(it) }
             }
@@ -469,22 +541,32 @@ class NotificationController(context: Context) {
         notifySafely(ID_REMINDER_BASE + id, notification)
     }
 
-    private fun applyApi36PromotedOngoing(
-        builder: NotificationCompat.Builder,
-        state: OngoingTripNotificationState,
-    ) {
+    private fun applyApi36PromotedOngoing(builder: NotificationCompat.Builder) {
         val extras = Bundle().apply {
             putBoolean("android.requestPromotedOngoing", true)
         }
         builder.addExtras(extras)
-        val shortChip = state.nearestCameraDistanceMeters?.let { "${it}м" }
-            ?: "${state.speedKmh.coerceAtLeast(0)}"
-        setRequestPromotedOngoingMethod?.let { method ->
-            runCatching { method.invoke(builder, true) }
+    }
+
+    private fun resolveInternalSecret(provided: String?): String? {
+        if (!provided.isNullOrBlank()) {
+            cachedInternalSecret = provided
+            return provided
         }
-        setShortCriticalTextMethod?.let { method ->
-            runCatching { method.invoke(builder, shortChip) }
+        cachedInternalSecret?.takeIf { it.isNotBlank() }?.let { return it }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            return cachedInternalSecret
         }
+        val storage = (appContext as? HeadlessRuntimeProvider)?.sharedStorage ?: Storage(appContext)
+        val loaded = runCatching {
+            runBlocking(Dispatchers.IO) {
+                storage.get(Storage.Keys.INTERNAL_LINK_SECRET)
+            }
+        }.getOrNull()?.takeIf { it.isNotBlank() }
+        if (loaded != null) {
+            cachedInternalSecret = loaded
+        }
+        return loaded
     }
 
     private fun notifySafely(id: Int, notification: Notification) {
@@ -533,8 +615,13 @@ class NotificationController(context: Context) {
         )
     }
 
-    private fun launchDeepLinkPendingIntent(uri: String, requestCode: Int): PendingIntent? {
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(uri)).apply {
+    private fun launchDeepLinkPendingIntent(
+        uri: String,
+        requestCode: Int,
+        internalSecret: String? = null,
+    ): PendingIntent? {
+        val signedUri = appendInternalLinkSecret(uri, internalSecret)
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(signedUri)).apply {
             setPackage(appContext.packageName)
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
@@ -557,6 +644,8 @@ class NotificationController(context: Context) {
         const val ID_DRIVER_CHECK = 1003
         const val ID_CNG_PROMPT = 1004
         const val ID_TRIP_SUMMARY = 1005
+        const val ID_BACKGROUND_START_PROMPT = 1006
+        const val ID_BACKGROUND_WORK = 1007
         const val ID_REMINDER_BASE = 2000
 
         private const val CAMERA_ALERT_TIMEOUT_MS = 30_000L
@@ -566,22 +655,24 @@ class NotificationController(context: Context) {
 
         private val channelsCreated = AtomicBoolean(false)
 
-        private val setRequestPromotedOngoingMethod: Method? by lazy {
-            runCatching {
-                NotificationCompat.Builder::class.java.getMethod(
-                    "setRequestPromotedOngoing",
-                    Boolean::class.javaPrimitiveType,
-                )
-            }.getOrNull()
+        @Volatile
+        private var cachedInternalSecret: String? = null
+
+        fun primeInternalSecret(secret: String?) {
+            if (!secret.isNullOrBlank()) {
+                cachedInternalSecret = secret
+            }
         }
 
-        private val setShortCriticalTextMethod: Method? by lazy {
-            runCatching {
-                NotificationCompat.Builder::class.java.getMethod(
-                    "setShortCriticalText",
-                    String::class.java,
-                )
-            }.getOrNull()
+        /** Подписывает внутренний `radarmap://` диплинк секретом `t=` для открытия без диалога подтверждения. */
+        internal fun appendInternalLinkSecret(uri: String, secret: String?): String {
+            if (secret.isNullOrBlank()) return uri
+            if (!uri.startsWith("radarmap://", ignoreCase = true)) return uri
+            val query = uri.substringAfter('?', "")
+            if (query.split('&').any { it.startsWith("t=") }) return uri
+            val encoded = URLEncoder.encode(secret, "UTF-8")
+            val sep = if (uri.contains('?')) '&' else '?'
+            return "$uri${sep}t=$encoded"
         }
 
         private const val REQ_OPEN_APP = 100
@@ -595,5 +686,6 @@ class NotificationController(context: Context) {
         private const val REQ_CNG_NOGAS = 108
         private const val REQ_CNG_QUEUE15 = 109
         private const val REQ_TRIP_SUMMARY = 110
+        private const val REQ_BG_START_PROMPT = 111
     }
 }

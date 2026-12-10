@@ -1,8 +1,37 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
 }
+
+val signingProps = Properties().apply {
+    listOf("local.properties", "keystore.properties").forEach { fileName ->
+        val propsFile = rootProject.file(fileName)
+        if (propsFile.isFile) {
+            propsFile.inputStream().use { load(it) }
+        }
+    }
+}
+
+fun signingValue(propKey: String, envKey: String): String? =
+    System.getenv(envKey)?.takeIf { it.isNotBlank() }
+        ?: signingProps.getProperty(propKey)?.takeIf { it.isNotBlank() }
+        ?: signingProps.getProperty(envKey)?.takeIf { it.isNotBlank() }
+
+val releaseKeystorePath = signingValue("radarmap.keystore.path", "RADARMAP_KEYSTORE_PATH")
+val releaseKeystorePassword = signingValue("radarmap.keystore.password", "RADARMAP_KEYSTORE_PASSWORD")
+val releaseKeyAlias = signingValue("radarmap.key.alias", "RADARMAP_KEY_ALIAS")
+val releaseKeyPassword = signingValue("radarmap.key.password", "RADARMAP_KEY_PASSWORD")
+val releaseKeystoreFile = releaseKeystorePath?.let { raw ->
+    val candidate = file(raw)
+    if (candidate.isAbsolute) candidate else rootProject.file(raw)
+}?.takeIf { it.isFile }
+val hasReleaseSigning = releaseKeystoreFile != null &&
+    !releaseKeystorePassword.isNullOrBlank() &&
+    !releaseKeyAlias.isNullOrBlank() &&
+    !releaseKeyPassword.isNullOrBlank()
 
 android {
     namespace = "uz.radarmap"
@@ -13,7 +42,7 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = 1
-        versionName = "1.0.0-alpha01"
+        versionName = "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -24,12 +53,26 @@ android {
         localeFilters += listOf("ru", "uz")
     }
 
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = releaseKeystoreFile
+                storePassword = releaseKeystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
         }
         release {
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             isMinifyEnabled = true
             isShrinkResources = true
             ndk {

@@ -612,8 +612,7 @@ class CarSurfaceRenderer(
         val isDark = resolveIsDark()
         val s = latestSettings
         val coord = latestTelemetry.snappedCoordinate ?: latestTelemetry.coordinate
-        val useOfflineTiles = !latestIsOnline || latestTileServerDown || latestRelease == null
-        val localFiles = if (useOfflineTiles) offlineRegions().localPmtilesFiles(coord) else null
+        val localFiles = offlineRegions().localPmtilesFiles(coord ?: AppConfig.MAP_FALLBACK_CENTER)
         latestOfflineFiles = localFiles
         return MapStyleConfig(
             isDark = isDark,
@@ -625,9 +624,10 @@ class CarSurfaceRenderer(
             showPlaces = s.placesLayerEnabled,
             labelLanguage = CarUiSupport.languageCode(s),
             release = latestRelease,
-            useSeedOnly = !latestIsOnline || latestTileServerDown,
+            useSeedOnly = (!latestIsOnline || latestTileServerDown) && localFiles == null,
             offlineOmtFile = localFiles?.first,
             offlineMvtFile = localFiles?.second,
+            isOffline = !latestIsOnline,
         )
     }
 
@@ -642,6 +642,7 @@ class CarSurfaceRenderer(
         val urgentUpgrade = !styleLoadedOnce ||
             (prev.release == null && next.release != null) ||
             (prev.useSeedOnly && !next.useSeedOnly) ||
+            prev.isOffline != next.isOffline ||
             prev.offlineOmtFile != next.offlineOmtFile ||
             prev.offlineMvtFile != next.offlineMvtFile
         val canReloadNow = urgentUpgrade || StyleReloadPolicy.shouldReload(
@@ -750,6 +751,7 @@ class CarSurfaceRenderer(
                     showBuildings3d = cfg.showBuildings3d,
                     showPlaces = cfg.showPlaces,
                     driving = false,
+                    isOffline = cfg.isOffline,
                 )
             }
             if (mapLibreMap !== m || currentStyleKey != key) return@launch
@@ -1309,12 +1311,10 @@ class CarSurfaceRenderer(
         collectorJobs += scope.launch(Dispatchers.Main) {
             e.locationEngine.telemetry.collect { tel ->
                 latestTelemetry = tel
-                if (!latestIsOnline || latestTileServerDown || latestRelease == null) {
-                    val coord = tel.snappedCoordinate ?: tel.coordinate
-                    val nextOffline = offlineSvc.localPmtilesFiles(coord)
-                    if (nextOffline != latestOfflineFiles) {
-                        syncStyleIfNeeded()
-                    }
+                val coord = tel.snappedCoordinate ?: tel.coordinate
+                val nextOffline = offlineSvc.localPmtilesFiles(coord ?: AppConfig.MAP_FALLBACK_CENTER)
+                if (nextOffline != latestOfflineFiles) {
+                    syncStyleIfNeeded()
                 }
                 pushHudStateToOverlay()
                 followTelemetryOnMap(tel)
@@ -1451,6 +1451,11 @@ class CarSurfaceRenderer(
         }
         collectorJobs += scope.launch(Dispatchers.Main) {
             offlineSvc.downloadedRegionIds.collect {
+                syncStyleIfNeeded()
+            }
+        }
+        collectorJobs += scope.launch(Dispatchers.Main) {
+            offlineSvc.catalog.collect {
                 syncStyleIfNeeded()
             }
         }

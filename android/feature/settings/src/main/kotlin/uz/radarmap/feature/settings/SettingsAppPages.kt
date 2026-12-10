@@ -1,9 +1,12 @@
 package uz.radarmap.feature.settings
 
 import android.Manifest
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.os.Build
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -47,6 +50,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -62,6 +66,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.app.ActivityCompat
 import androidx.core.os.LocaleListCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
@@ -98,6 +103,8 @@ import uz.radarmap.designsystem.SettingsToggleRow
 import uz.radarmap.designsystem.SheetHeader
 import uz.radarmap.domain.AppConfig
 import uz.radarmap.domain.FineSchedule
+import uz.radarmap.location.GeofenceManager
+import uz.radarmap.location.MotionActivityService
 import uz.radarmap.location.NotificationController
 import uz.radarmap.network.RemoteSyncService
 import uz.radarmap.network.TelemetryAndShareService
@@ -126,8 +133,6 @@ private const val URL_CC_BY_SA_4 = "https://creativecommons.org/licenses/by-sa/4
 @Composable
 internal fun TripHistorySettingsPage(
     isUz: Boolean,
-    appState: AppSettingsState,
-    settings: AppSettings,
     tripStore: TripStore,
     cameraStore: CameraStore,
     onBack: () -> Unit,
@@ -222,16 +227,6 @@ internal fun TripHistorySettingsPage(
         onBack = onBack,
         onClose = onClose,
     ) {
-        SettingsSection(header = if (isUz) "Yozish va saqlash" else "Запись и хранение") {
-            SettingsToggleRow(
-                title = if (isUz) "Batafsil trek" else "Подробный трек",
-                subtitle = if (isUz) "soniyasiga bir nuqta — videoregistrator uchun, 30 kun saqlanadi"
-                else "точка в секунду — для видеорегистратора, хранится 30 дней",
-                checked = appState.timedTrackEnabled,
-                onCheckedChange = { v -> scope.launch { settings.update { it[SettingsPrefKeys.TIMED_TRACK] = v } } },
-            )
-        }
-
         SettingsSection(
             header = if (isUz) "Nusxa va koʻchirish" else "Копия и перенос",
             footer = if (isUz) "Hammasi telefonda saqlanadi; boshqa telefonga koʻchirish uchun nusxani faylga saqlang."
@@ -557,15 +552,6 @@ internal fun NotificationsSettingsPage(
             )
             RowDivider(insetStart = RadarSpace.edge)
             RowItem(
-                title = if (isUz) "Ishga qachon chiqish" else "Когда выезжать на работу",
-                titleRegular = true,
-                trailingValue = onOff(appState.departureRemindersEnabled),
-                showChevron = true,
-                onClick = if (enabled) ({ onNavigateTo(SettingsDestination.Page(SettingsPage.LEARNING)) }) else null,
-                modifier = Modifier.alpha(if (enabled) 1f else 0.45f),
-            )
-            RowDivider(insetStart = RadarSpace.edge)
-            RowItem(
                 title = if (isUz) "Mashina texnik xizmati" else "Обслуживание машины",
                 titleRegular = true,
                 trailingValue = onOff(maintenanceReminders),
@@ -624,15 +610,140 @@ internal fun PermissionsSettingsPage(
 ) {
     val colors = LocalRadarColors.current
     val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
     val snap = remember(resumeTick) { readPermissionSnapshot(context) }
+    val gmsSupported = remember(context) {
+        GeofenceManager(context).isSupported && MotionActivityService(context).isSupported
+    }
+
+    var attemptedPermissions by remember { mutableStateOf(emptySet<String>()) }
+    var pendingPermission by remember { mutableStateOf<String?>(null) }
+    var pendingHadRationale by remember { mutableStateOf(false) }
+    var pendingStartElapsedMs by remember { mutableLongStateOf(0L) }
+    var pendingFallback by remember { mutableStateOf<(() -> Unit)?>(null) }
+
+    LaunchedEffect(snap) {
+        val granted = buildSet {
+            if (snap.fineLocation) add(Manifest.permission.ACCESS_FINE_LOCATION)
+            if (snap.backgroundLocation && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                add(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+            }
+            if (snap.notifications && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                add(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            if (snap.activityRecognition && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                add(Manifest.permission.ACTIVITY_RECOGNITION)
+            }
+            if (snap.bluetoothConnect && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                add(Manifest.permission.BLUETOOTH_CONNECT)
+            }
+        }
+        if (granted.isNotEmpty()) {
+            attemptedPermissions = attemptedPermissions - granted
+        }
+    }
+
+    fun handleRuntimePermissionResult(granted: Boolean) {
+        val perm = pendingPermission
+        val hadRationale = pendingHadRationale
+        val elapsedMs = SystemClock.elapsedRealtime() - pendingStartElapsedMs
+        val fallback = pendingFallback
+        pendingPermission = null
+        pendingFallback = null
+        onRefreshPermissions()
+
+        if (!granted && perm != null) {
+            val hasRationaleAfter = activity != null &&
+                ActivityCompat.shouldShowRequestPermissionRationale(activity, perm)
+            // Если Android молча отклонил запрос без показа диалога (постоянный отказ ранее),
+            // сразу открываем экран системных настроек, чтобы не было тупика.
+            if (!hadRationale && !hasRationaleAfter && elapsedMs < 350L) {
+                (fallback ?: { SettingsOemBatteryHelper.openAppDetailsSettings(context) }).invoke()
+            }
+        }
+    }
 
     val fineLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
-    ) { onRefreshPermissions() }
+    ) { results ->
+        val granted = results[Manifest.permission.ACCESS_FINE_LOCATION] == true
+        handleRuntimePermissionResult(granted)
+    }
 
     val singlePermLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
-    ) { onRefreshPermissions() }
+    ) { granted ->
+        handleRuntimePermissionResult(granted)
+    }
+
+    fun requestRuntimePermission(
+        permission: String,
+        fallbackToSettings: () -> Unit = { SettingsOemBatteryHelper.openAppDetailsSettings(context) },
+        launch: () -> Unit,
+    ) {
+        val alreadyAttempted = permission in attemptedPermissions
+        val showRationale = activity != null &&
+            ActivityCompat.shouldShowRequestPermissionRationale(activity, permission)
+        if (alreadyAttempted) {
+            fallbackToSettings()
+            return
+        }
+        attemptedPermissions = attemptedPermissions + permission
+        pendingPermission = permission
+        pendingHadRationale = showRationale
+        pendingStartElapsedMs = SystemClock.elapsedRealtime()
+        pendingFallback = fallbackToSettings
+        launch()
+    }
+
+    fun requestLocationPermission() {
+        when {
+            !snap.fineLocation -> requestRuntimePermission(
+                permission = Manifest.permission.ACCESS_FINE_LOCATION,
+                launch = {
+                    fineLauncher.launch(
+                        arrayOf(
+                            Manifest.permission.ACCESS_FINE_LOCATION,
+                            Manifest.permission.ACCESS_COARSE_LOCATION,
+                        ),
+                    )
+                },
+            )
+            !snap.backgroundLocation -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    requestRuntimePermission(
+                        permission = Manifest.permission.ACCESS_BACKGROUND_LOCATION,
+                        launch = { singlePermLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION) },
+                    )
+                } else {
+                    SettingsOemBatteryHelper.openAppDetailsSettings(context)
+                }
+            }
+            else -> SettingsOemBatteryHelper.openAppDetailsSettings(context)
+        }
+    }
+
+    fun requestActivityPermission() {
+        if (!snap.activityRecognition && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            requestRuntimePermission(
+                permission = Manifest.permission.ACTIVITY_RECOGNITION,
+                launch = { singlePermLauncher.launch(Manifest.permission.ACTIVITY_RECOGNITION) },
+            )
+        } else {
+            SettingsOemBatteryHelper.openAppDetailsSettings(context)
+        }
+    }
+
+    fun requestBluetoothPermission() {
+        if (!snap.bluetoothConnect && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            requestRuntimePermission(
+                permission = Manifest.permission.BLUETOOTH_CONNECT,
+                launch = { singlePermLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT) },
+            )
+        } else {
+            SettingsOemBatteryHelper.openAppDetailsSettings(context)
+        }
+    }
 
     val locationOk = snap.fineLocation && snap.backgroundLocation
     val locationValue = when {
@@ -646,42 +757,44 @@ internal fun PermissionsSettingsPage(
         else -> if (isUz) "geolokatsiyasiz kameralar ishlamaydi" else "без геолокации камеры не работают"
     }
 
-    val allOk = snap.essentialOk && snap.activityRecognition && snap.bluetoothConnect
+    val allOk = snap.allOk
 
     fun fixNextMissing() {
         when {
-            !snap.fineLocation -> fineLauncher.launch(
-                arrayOf(
-                    Manifest.permission.ACCESS_FINE_LOCATION,
-                    Manifest.permission.ACCESS_COARSE_LOCATION,
-                ),
-            )
-            !snap.backgroundLocation -> {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    singlePermLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
-                } else {
-                    SettingsOemBatteryHelper.openAppDetailsSettings(context)
-                }
-            }
+            !snap.fineLocation || !snap.backgroundLocation -> requestLocationPermission()
             !snap.notifications -> {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    singlePermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    requestRuntimePermission(
+                        permission = Manifest.permission.POST_NOTIFICATIONS,
+                        fallbackToSettings = { openAppNotificationSettings(context) },
+                        launch = { singlePermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) },
+                    )
                 } else {
                     openAppNotificationSettings(context)
                 }
             }
             !snap.batteryExempt -> {
-                SettingsOemBatteryHelper.requestIgnoreBatteryOptimizations(context)
+                SettingsOemBatteryHelper.openBatterySettings(context)
                 onRefreshPermissions()
             }
             !snap.activityRecognition && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> {
-                singlePermLauncher.launch(Manifest.permission.ACTIVITY_RECOGNITION)
+                requestActivityPermission()
             }
             !snap.bluetoothConnect && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-                singlePermLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+                requestBluetoothPermission()
             }
             else -> SettingsOemBatteryHelper.openAppDetailsSettings(context)
         }
+    }
+
+    val gmsFooter = if (!gmsSupported) {
+        if (isUz) {
+            "Bu qurilmada Google Play Services yoʻq: GPS va kamera ogohlantirishlari bevosita ishlaydi, harakat boʻyicha avtostart va fon geozonalari esa Google Play Services talab qiladi."
+        } else {
+            "На этом устройстве нет Google Play Services: GPS и предупреждения о камерах работают напрямую, а автостарт по движению и фоновые геозоны требуют Google Play Services."
+        }
+    } else {
+        null
     }
 
     SettingsSubPageScaffold(
@@ -689,13 +802,14 @@ internal fun PermissionsSettingsPage(
         onBack = onBack,
         onClose = onClose,
     ) {
-        SettingsSection {
+        SettingsSection(footer = gmsFooter) {
             PermissionStatusRow(
                 icon = "locationFill",
                 title = if (isUz) "Geolokatsiya" else "Геолокация",
                 value = locationValue,
                 ok = locationOk,
                 caption = locationCaption,
+                onClick = { requestLocationPermission() },
             )
             RowDivider(insetStart = RowMetrics.dividerLeading)
             PermissionStatusRow(
@@ -711,33 +825,41 @@ internal fun PermissionsSettingsPage(
                     if (isUz) "ularsiz safardan tashqarida kameralar bildirishnomasi yoʻq"
                     else "без них нет уведомлений о камерах вне поездки"
                 },
+                onClick = { openAppNotificationSettings(context) },
             )
-            RowDivider(insetStart = RowMetrics.dividerLeading)
-            PermissionStatusRow(
-                icon = "car",
-                title = if (isUz) "Harakatni aniqlash" else "Движение",
-                value = if (snap.activityRecognition) {
-                    if (isUz) "Yoqilgan" else "Включено"
-                } else {
-                    if (isUz) "Oʻchirilgan" else "Выключено"
-                },
-                ok = snap.activityRecognition,
-                caption = if (isUz) "safar oʻzi boshlanishi uchun" else "чтобы поездка начиналась сама",
-            )
-            RowDivider(insetStart = RowMetrics.dividerLeading)
-            PermissionStatusRow(
-                icon = "steeringWheel",
-                title = "Bluetooth",
-                value = if (snap.bluetoothConnect) {
-                    if (isUz) "Yoqilgan" else "Включён"
-                } else {
-                    if (isUz) "Oʻchirilgan" else "Выключен"
-                },
-                ok = snap.bluetoothConnect,
-                caption = if (snap.bluetoothConnect) null else {
-                    if (isUz) "mashina magnitolasini tanish uchun" else "для распознавания магнитолы авто"
-                },
-            )
+            if (snap.activityRecognitionApplicable) {
+                RowDivider(insetStart = RowMetrics.dividerLeading)
+                PermissionStatusRow(
+                    icon = "car",
+                    title = if (isUz) "Harakatni aniqlash" else "Движение",
+                    value = if (snap.activityRecognition) {
+                        if (isUz) "Yoqilgan" else "Включено"
+                    } else {
+                        if (isUz) "Oʻchirilgan" else "Выключено"
+                    },
+                    ok = snap.activityRecognition,
+                    caption = if (isUz) "avtostart uchun (ixtiyoriy)" else "для автостарта поездки (необязательно)",
+                    onClick = { requestActivityPermission() },
+                )
+            }
+            if (snap.bluetoothConnectApplicable) {
+                RowDivider(insetStart = RowMetrics.dividerLeading)
+                PermissionStatusRow(
+                    icon = "steeringWheel",
+                    title = "Bluetooth",
+                    value = if (snap.bluetoothConnect) {
+                        if (isUz) "Yoqilgan" else "Включён"
+                    } else {
+                        if (isUz) "Oʻchirilgan" else "Выключен"
+                    },
+                    ok = snap.bluetoothConnect,
+                    caption = if (snap.bluetoothConnect) null else {
+                        if (isUz) "mashina magnitolasi orqali avtostart uchun (ixtiyoriy)"
+                        else "для автостарта по магнитоле авто (необязательно)"
+                    },
+                    onClick = { requestBluetoothPermission() },
+                )
+            }
             RowDivider(insetStart = RowMetrics.dividerLeading)
             PermissionStatusRow(
                 icon = "shieldCheck",
@@ -749,6 +871,10 @@ internal fun PermissionsSettingsPage(
                 },
                 ok = snap.batteryExempt,
                 caption = if (snap.batteryExempt) null else SettingsOemBatteryHelper.hint(isUz),
+                onClick = {
+                    SettingsOemBatteryHelper.openBatterySettings(context)
+                    onRefreshPermissions()
+                },
             )
         }
 
@@ -784,6 +910,7 @@ private fun PermissionStatusRow(
     value: String,
     ok: Boolean,
     caption: String?,
+    onClick: () -> Unit,
 ) {
     val colors = LocalRadarColors.current
     RowItem(
@@ -795,8 +922,15 @@ private fun PermissionStatusRow(
         titleRegular = true,
         trailingValue = value,
         trailingValueColor = if (ok) colors.textSecondary else colors.warning,
-        showChevron = false,
+        showChevron = true,
+        onClick = onClick,
     )
+}
+
+internal tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
 
 // ============================================================================
@@ -1800,7 +1934,7 @@ private val THIRD_PARTY_LICENSES = listOf(
         name = "MapLibre Native",
         licenseName = "BSD 2-Clause",
         url = URL_MAPLIBRE,
-        assetFiles = listOf("license-maplibre-native.txt", "license-maplibre-native-ios.txt"),
+        assetFiles = listOf("license-maplibre-native.txt", "license-maplibre-native-android.txt"),
     ),
     ThirdPartyComponent(
         id = "osm_bright",

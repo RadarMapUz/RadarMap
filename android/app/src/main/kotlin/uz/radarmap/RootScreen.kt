@@ -18,6 +18,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import uz.radarmap.auto.CarSessionBridge
 import uz.radarmap.data.AppLanguage
@@ -42,7 +44,14 @@ import uz.radarmap.feature.search.SearchSelection
 import uz.radarmap.feature.settings.SettingsScreen
 import uz.radarmap.feature.trip.TripStatsScreen
 import uz.radarmap.map.RadarMapController
+import java.util.Locale
 import java.util.UUID
+
+internal fun resolveIsUz(lang: AppLanguage, locale: Locale = Locale.getDefault()): Boolean = when (lang) {
+    AppLanguage.UZ -> true
+    AppLanguage.RU -> false
+    AppLanguage.SYSTEM -> locale.language.equals("uz", ignoreCase = true)
+}
 
 private sealed interface RootOverlay {
     data object None : RootOverlay
@@ -102,7 +111,7 @@ fun RootScreen(
         env.locationEngine.startObserving()
     }
 
-    val isUz = appSettings.language == AppLanguage.UZ
+    val isUz = resolveIsUz(appSettings.language)
     val daylight = remember(appSettings.mapAppearance, sunTickMin) {
         when (appSettings.mapAppearance) {
             MapAppearance.LIGHT -> true
@@ -225,7 +234,7 @@ fun RootScreen(
                 OnboardingScreen(
                     settings = env.settings,
                     onPlayVoiceSample = {
-                        val voiceLang = if (appSettings.language == AppLanguage.UZ) VoiceLanguage.UZ else VoiceLanguage.RU
+                        val voiceLang = if (isUz) VoiceLanguage.UZ else VoiceLanguage.RU
                         env.alertPlayer.playSample(voiceLang)
                     },
                     onComplete = {
@@ -281,6 +290,7 @@ fun RootScreen(
                             searchIndexStore = env.searchIndexStore,
                             speedLimitService = env.speedLimitService,
                             shareService = env.shareService,
+                            alertPlayer = env.alertPlayer,
                             familySharingActive = familySharingActive,
                             hasFamilyRecipients = familyRecipients.any { it.enabled },
                             onGoingHome = {
@@ -295,131 +305,14 @@ fun RootScreen(
                             onPauseFamily = { env.locationEngine.pauseFamilySharing() },
                         )
 
-                        val currentPos = env.locationEngine.telemetry.value.coordinate
-                        val hasActiveRoute = env.locationEngine.routeState.value.phase != NavigationFlow.Phase.FREE
-
-                        when (val active = overlay) {
-                            RootOverlay.None -> Unit
-                            is RootOverlay.Search -> {
-                                SearchScreen(
-                                    settings = env.settings,
-                                    searchIndexStore = env.searchIndexStore,
-                                    cngService = env.cngService,
-                                    userPosition = currentPos,
-                                    pickingSlot = active.pickingSlot,
-                                    hasActiveRoute = hasActiveRoute,
-                                    userStore = env.userStore,
-                                    tileReleaseStore = env.tileReleaseStore,
-                                    tripStore = env.tripStore,
-                                    onSelect = { sel ->
-                                        val slot = active.pickingSlot
-                                        if (slot != null) {
-                                            saveSlotPlace(slot, sel)
-                                            overlay = RootOverlay.MyPlaces
-                                        } else {
-                                            overlay = RootOverlay.None
-                                            mapController.moveTo(sel.coordinate, zoom = 16.0)
-                                        }
-                                    },
-                                    onRouteTo = { sel ->
-                                        overlay = RootOverlay.None
-                                        env.locationEngine.buildRoute(sel.coordinate, sel.title)
-                                    },
-                                    onPickOnMap = {
-                                        overlay = RootOverlay.PlacePicker(active.pickingSlot)
-                                    },
-                                    onClose = {
-                                        overlay = if (active.pickingSlot != null) RootOverlay.MyPlaces else RootOverlay.None
-                                    },
-                                )
-                            }
-                            RootOverlay.MyPlaces -> {
-                                MyPlacesSheet(
-                                    settings = env.settings,
-                                    searchIndexStore = env.searchIndexStore,
-                                    cngService = env.cngService,
-                                    userPosition = currentPos,
-                                    hasActiveRoute = hasActiveRoute,
-                                    userStore = env.userStore,
-                                    tileReleaseStore = env.tileReleaseStore,
-                                    tripStore = env.tripStore,
-                                    onSelect = { sel ->
-                                        overlay = RootOverlay.None
-                                        mapController.moveTo(sel.coordinate, zoom = 16.0)
-                                    },
-                                    onRouteTo = { sel ->
-                                        overlay = RootOverlay.None
-                                        env.locationEngine.buildRoute(sel.coordinate, sel.title)
-                                    },
-                                    onClose = { overlay = RootOverlay.None },
-                                )
-                            }
-                            is RootOverlay.PlacePicker -> {
-                                PlacePickerMap(
-                                    settings = env.settings,
-                                    searchIndexStore = env.searchIndexStore,
-                                    userPosition = currentPos,
-                                    tileReleaseStore = env.tileReleaseStore,
-                                    slot = active.slot,
-                                    userStore = env.userStore,
-                                    onConfirm = { sel ->
-                                        val slot = active.slot
-                                        if (slot != null) {
-                                            saveSlotPlace(slot, sel)
-                                            overlay = RootOverlay.MyPlaces
-                                        } else {
-                                            overlay = RootOverlay.None
-                                            env.locationEngine.buildRoute(sel.coordinate, sel.title)
-                                        }
-                                    },
-                                    onCancel = {
-                                        overlay = if (active.slot != null) RootOverlay.MyPlaces else RootOverlay.Search()
-                                    },
-                                )
-                            }
-                            RootOverlay.Itogi -> {
-                                TripStatsScreen(
-                                    tripStore = env.tripStore,
-                                    userStore = env.userStore,
-                                    settings = env.settings,
-                                    fineStore = env.fineStore,
-                                    onOpenFines = { overlay = RootOverlay.Fines },
-                                    onRepeatRoute = { coord, label ->
-                                        overlay = RootOverlay.None
-                                        env.locationEngine.buildRoute(coord, label)
-                                    },
-                                    onClose = { overlay = RootOverlay.None },
-                                )
-                            }
-                            RootOverlay.Fines -> {
-                                FinesScreen(
-                                    tripStore = env.tripStore,
-                                    fineStore = env.fineStore,
-                                    settings = env.settings,
-                                    onClose = { overlay = RootOverlay.None },
-                                )
-                            }
-                            RootOverlay.Settings -> {
-                                SettingsScreen(
-                                    settings = env.settings,
-                                    storage = env.storage,
-                                    secretStore = env.secretStore,
-                                    cameraStore = env.cameraStore,
-                                    tripStore = env.tripStore,
-                                    fineStore = env.fineStore,
-                                    userStore = env.userStore,
-                                    offlineRegionService = env.offlineRegionService,
-                                    shareService = env.shareService,
-                                    remoteSyncService = env.remoteSyncService,
-                                    alertPlayer = env.alertPlayer,
-                                    locationEngine = env.locationEngine,
-                                    onOpenPlacePicker = { slot ->
-                                        overlay = RootOverlay.Search(slot)
-                                    },
-                                    onOpenFines = { overlay = RootOverlay.Fines },
-                                    onClose = { overlay = RootOverlay.None },
-                                )
-                            }
+                        if (overlay != RootOverlay.None) {
+                            RootOverlayLayer(
+                                env = env,
+                                active = overlay,
+                                mapController = mapController,
+                                onSaveSlotPlace = ::saveSlotPlace,
+                                onChangeOverlay = { overlay = it },
+                            )
                         }
 
                         // Диалог подтверждения для внешних (неподписанных) radarmap:// ссылок
@@ -464,6 +357,163 @@ fun RootScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * Изолированный слой оверлеев поверх `MapScreen`: подписывается на живую позицию и наличие маршрута
+ * только когда открыт оверлей, которому они нужны (`Search`, `MyPlaces`, `PlacePicker`),
+ * не вызывая 1 Гц перерисовок корня `RootScreen` и самой карты.
+ */
+@Composable
+private fun RootOverlayLayer(
+    env: AppEnvironment,
+    active: RootOverlay,
+    mapController: RadarMapController,
+    onSaveSlotPlace: (PlaceSlot, SearchSelection) -> Unit,
+    onChangeOverlay: (RootOverlay) -> Unit,
+) {
+    when (active) {
+        RootOverlay.None -> Unit
+        is RootOverlay.Search -> {
+            val currentPos by remember(env) {
+                env.locationEngine.telemetry.map { it.coordinate }.distinctUntilChanged()
+            }.collectAsStateWithLifecycle(initialValue = env.locationEngine.telemetry.value.coordinate)
+            val hasActiveRoute by remember(env) {
+                env.locationEngine.routeState.map { it.phase != NavigationFlow.Phase.FREE }.distinctUntilChanged()
+            }.collectAsStateWithLifecycle(
+                initialValue = env.locationEngine.routeState.value.phase != NavigationFlow.Phase.FREE,
+            )
+            SearchScreen(
+                settings = env.settings,
+                searchIndexStore = env.searchIndexStore,
+                cngService = env.cngService,
+                userPosition = currentPos,
+                pickingSlot = active.pickingSlot,
+                hasActiveRoute = hasActiveRoute,
+                userStore = env.userStore,
+                tileReleaseStore = env.tileReleaseStore,
+                tripStore = env.tripStore,
+                onSelect = { sel ->
+                    val slot = active.pickingSlot
+                    if (slot != null) {
+                        onSaveSlotPlace(slot, sel)
+                        onChangeOverlay(RootOverlay.MyPlaces)
+                    } else {
+                        onChangeOverlay(RootOverlay.None)
+                        mapController.moveTo(sel.coordinate, zoom = 16.0)
+                    }
+                },
+                onRouteTo = { sel ->
+                    onChangeOverlay(RootOverlay.None)
+                    env.locationEngine.buildRoute(sel.coordinate, sel.title)
+                },
+                onPickOnMap = {
+                    onChangeOverlay(RootOverlay.PlacePicker(active.pickingSlot))
+                },
+                onClose = {
+                    onChangeOverlay(if (active.pickingSlot != null) RootOverlay.MyPlaces else RootOverlay.None)
+                },
+            )
+        }
+        RootOverlay.MyPlaces -> {
+            val currentPos by remember(env) {
+                env.locationEngine.telemetry.map { it.coordinate }.distinctUntilChanged()
+            }.collectAsStateWithLifecycle(initialValue = env.locationEngine.telemetry.value.coordinate)
+            val hasActiveRoute by remember(env) {
+                env.locationEngine.routeState.map { it.phase != NavigationFlow.Phase.FREE }.distinctUntilChanged()
+            }.collectAsStateWithLifecycle(
+                initialValue = env.locationEngine.routeState.value.phase != NavigationFlow.Phase.FREE,
+            )
+            MyPlacesSheet(
+                settings = env.settings,
+                searchIndexStore = env.searchIndexStore,
+                cngService = env.cngService,
+                userPosition = currentPos,
+                hasActiveRoute = hasActiveRoute,
+                userStore = env.userStore,
+                tileReleaseStore = env.tileReleaseStore,
+                tripStore = env.tripStore,
+                onSelect = { sel ->
+                    onChangeOverlay(RootOverlay.None)
+                    mapController.moveTo(sel.coordinate, zoom = 16.0)
+                },
+                onRouteTo = { sel ->
+                    onChangeOverlay(RootOverlay.None)
+                    env.locationEngine.buildRoute(sel.coordinate, sel.title)
+                },
+                onClose = { onChangeOverlay(RootOverlay.None) },
+            )
+        }
+        is RootOverlay.PlacePicker -> {
+            val currentPos by remember(env) {
+                env.locationEngine.telemetry.map { it.coordinate }.distinctUntilChanged()
+            }.collectAsStateWithLifecycle(initialValue = env.locationEngine.telemetry.value.coordinate)
+            PlacePickerMap(
+                settings = env.settings,
+                searchIndexStore = env.searchIndexStore,
+                userPosition = currentPos,
+                tileReleaseStore = env.tileReleaseStore,
+                slot = active.slot,
+                userStore = env.userStore,
+                onConfirm = { sel ->
+                    val slot = active.slot
+                    if (slot != null) {
+                        onSaveSlotPlace(slot, sel)
+                        onChangeOverlay(RootOverlay.MyPlaces)
+                    } else {
+                        onChangeOverlay(RootOverlay.None)
+                        env.locationEngine.buildRoute(sel.coordinate, sel.title)
+                    }
+                },
+                onCancel = {
+                    onChangeOverlay(if (active.slot != null) RootOverlay.MyPlaces else RootOverlay.Search())
+                },
+            )
+        }
+        RootOverlay.Itogi -> {
+            TripStatsScreen(
+                tripStore = env.tripStore,
+                userStore = env.userStore,
+                settings = env.settings,
+                fineStore = env.fineStore,
+                onOpenFines = { onChangeOverlay(RootOverlay.Fines) },
+                onRepeatRoute = { coord, label ->
+                    onChangeOverlay(RootOverlay.None)
+                    env.locationEngine.buildRoute(coord, label)
+                },
+                onClose = { onChangeOverlay(RootOverlay.None) },
+            )
+        }
+        RootOverlay.Fines -> {
+            FinesScreen(
+                tripStore = env.tripStore,
+                fineStore = env.fineStore,
+                settings = env.settings,
+                onClose = { onChangeOverlay(RootOverlay.None) },
+            )
+        }
+        RootOverlay.Settings -> {
+            SettingsScreen(
+                settings = env.settings,
+                storage = env.storage,
+                secretStore = env.secretStore,
+                cameraStore = env.cameraStore,
+                tripStore = env.tripStore,
+                fineStore = env.fineStore,
+                userStore = env.userStore,
+                offlineRegionService = env.offlineRegionService,
+                shareService = env.shareService,
+                remoteSyncService = env.remoteSyncService,
+                alertPlayer = env.alertPlayer,
+                locationEngine = env.locationEngine,
+                onOpenPlacePicker = { slot ->
+                    onChangeOverlay(RootOverlay.Search(slot))
+                },
+                onOpenFines = { onChangeOverlay(RootOverlay.Fines) },
+                onClose = { onChangeOverlay(RootOverlay.None) },
+            )
         }
     }
 }

@@ -160,6 +160,8 @@ class ApiClient(
             client.newCall(req).execute().use { resp ->
                 outcomeForStatus(resp.code)
             }
+        } catch (_: IllegalArgumentException) {
+            PostOutcome.REJECTED
         } catch (_: Exception) {
             PostOutcome.RETRY
         }
@@ -194,15 +196,32 @@ class ApiClient(
     }
 
     fun resolveUrl(path: String): String {
-        if (path.startsWith("http://") || path.startsWith("https://")) return path
-        val root = if (baseUrl.endsWith("/")) baseUrl.dropLast(1) else baseUrl
-        val clean = if (path.startsWith("/")) path.drop(1) else path
-        return "$root/$clean"
+        val trimmed = path.trim()
+        val resolved = if (
+            trimmed.startsWith("http://", ignoreCase = true) ||
+            trimmed.startsWith("https://", ignoreCase = true)
+        ) {
+            trimmed
+        } else {
+            val root = if (baseUrl.endsWith("/")) baseUrl.dropLast(1) else baseUrl
+            val clean = if (trimmed.startsWith("/")) trimmed.drop(1) else trimmed
+            "$root/$clean"
+        }
+        val parsed = resolved.toHttpUrl()
+        require(parsed.scheme == "https" || isAllowedCleartextHost(parsed.host)) {
+            "Cleartext HTTP is forbidden for remote host: ${parsed.host}"
+        }
+        return resolved
     }
 
     companion object {
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
         private const val MAX_ERROR_BODY_BYTES: Long = 16L * 1024L
+
+        internal fun isAllowedCleartextHost(host: String): Boolean {
+            val lower = host.lowercase()
+            return lower == "127.0.0.1" || lower == "localhost" || lower == "::1"
+        }
 
         val defaultJson: Json = Json {
             ignoreUnknownKeys = true
@@ -217,6 +236,14 @@ class ApiClient(
             .writeTimeout(15, TimeUnit.SECONDS)
             .callTimeout(60, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
+            .followSslRedirects(false)
+            .addNetworkInterceptor { chain ->
+                val url = chain.request().url
+                if (url.scheme != "https" && !isAllowedCleartextHost(url.host)) {
+                    throw IOException("Cleartext HTTP is forbidden for remote host: ${url.host}")
+                }
+                chain.proceed(chain.request())
+            }
             .build()
 
         fun outcomeForStatus(code: Int): PostOutcome = when (code) {

@@ -1,8 +1,10 @@
 package uz.radarmap.feature.map
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioManager
 import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
@@ -60,8 +62,10 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import uz.radarmap.audio.AlertPlayer
 import uz.radarmap.data.AppLanguage
 import uz.radarmap.data.AppSettings
+import uz.radarmap.data.AudioOutputRoute
 import uz.radarmap.data.CameraFilter
 import uz.radarmap.data.CameraStore
 import uz.radarmap.data.CursorStyle as DataCursorStyle
@@ -226,6 +230,7 @@ fun MapScreen(
     hasFamilyRecipients: Boolean = false,
     onGoingHome: (() -> Unit)? = null,
     onPauseFamily: (() -> Unit)? = null,
+    alertPlayer: AlertPlayer? = null,
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -414,6 +419,8 @@ fun MapScreen(
     var pressedPoint by remember { mutableStateOf<PressedMapPoint?>(null) }
     var reportPickerPoint by remember { mutableStateOf<PressedMapPoint?>(null) }
     var showMuteNotice by remember { mutableStateOf(false) }
+    var showZeroVolumeHint by remember { mutableStateOf(false) }
+    var zeroVolumeHintTick by remember { mutableIntStateOf(0) }
     var isAddingCustomCamera by remember { mutableStateOf(false) }
     var dismissedBanners by remember { mutableStateOf(emptySet<MapTopQueue.Item>()) }
     var dismissedWeatherKey by remember { mutableStateOf<String?>(null) }
@@ -528,6 +535,17 @@ fun MapScreen(
             orientationChosenInTrip = false
             orientation = MapOrientation.HEADING
             mapController.setFollowing(true)
+            val curSettings = settings.current
+            val curTrip = locationEngine.tripState.value
+            val mutedNow = isMapSoundEffectivelyMuted(
+                soundEnabled = curSettings.soundEnabled,
+                isMutedThisTrip = curTrip.isMutedThisTrip,
+                muteUntilTripEnd = curSettings.muteUntilTripEnd,
+            )
+            if (!mutedNow && isDeviceOutputVolumeMuted(context, alertPlayer, curSettings.audioOutputRoute)) {
+                showZeroVolumeHint = true
+                zeroVolumeHintTick++
+            }
         } else {
             showMuteNotice = false
             familyPausedLocally = false
@@ -787,7 +805,7 @@ fun MapScreen(
 
     // ==================== Императивные привязки к RadarMapController ====================
 
-    // 1. Стиль карты + оффлайн PMTiles при !isOnline || tileServerDown (Phase 1)
+    // 1. Стиль карты: предпочитаем скачанные оффлайн PMTiles региона даже при наличии сети
     LaunchedEffect(
         isDark,
         isTripActive,
@@ -800,13 +818,12 @@ fun MapScreen(
         tileServerDown,
         isOnline,
         downloadedRegionIds,
+        offlineCatalog,
         coarseUserCoord,
     ) {
-        val offlineFiles = if (!isOnline || tileServerDown) {
-            offlineRegionService?.localPmtilesFiles(coarseUserCoord ?: AppConfig.MAP_FALLBACK_CENTER)
-        } else {
-            null
-        }
+        val offlineFiles = offlineRegionService?.localPmtilesFiles(
+            coarseUserCoord ?: AppConfig.MAP_FALLBACK_CENTER,
+        )
         mapController.setStyleConfig(
             MapStyleConfig(
                 isDark = isDark,
@@ -819,6 +836,7 @@ fun MapScreen(
                 useSeedOnly = (tileServerDown || !isOnline) && offlineFiles == null,
                 offlineOmtFile = offlineFiles?.first,
                 offlineMvtFile = offlineFiles?.second,
+                isOffline = !isOnline,
             ),
         )
     }
@@ -1174,15 +1192,36 @@ fun MapScreen(
         )
     }
 
-    val effectiveMuted = if (isTripActive) isMutedThisTrip else !appState.soundEnabled
+    val effectiveMuted = isMapSoundEffectivelyMuted(
+        soundEnabled = appState.soundEnabled,
+        isMutedThisTrip = isMutedThisTrip,
+        muteUntilTripEnd = appState.muteUntilTripEnd,
+    )
+
+    LaunchedEffect(effectiveMuted) {
+        if (effectiveMuted) showZeroVolumeHint = false
+    }
+
+    LaunchedEffect(showZeroVolumeHint, zeroVolumeHintTick) {
+        if (showZeroVolumeHint) {
+            delay(4_500L)
+            showZeroVolumeHint = false
+        }
+    }
+
+    fun maybeShowZeroVolumeHint() {
+        if (isDeviceOutputVolumeMuted(context, alertPlayer, appState.audioOutputRoute)) {
+            showZeroVolumeHint = true
+            zeroVolumeHintTick++
+        }
+    }
 
     fun toggleMuteWithNotice() {
-        if (isTripActive) {
-            val willMute = !isMutedThisTrip
-            locationEngine.toggleMuteThisTrip()
-            showMuteNotice = willMute
-        } else {
-            scope.launch { settings.setSoundEnabled(!appState.soundEnabled) }
+        val willMute = !effectiveMuted
+        locationEngine.toggleTripSound()
+        showMuteNotice = isTripActive && willMute
+        if (!willMute) {
+            maybeShowZeroVolumeHint()
         }
     }
 
@@ -1287,6 +1326,7 @@ fun MapScreen(
                             liveLookRevision = liveLookRevision,
                             familiarCameraIds = familiarCameraIds,
                             isMuted = effectiveMuted,
+                            showNextCameraInPanel = appState.showNextCameraInPanel,
                             onTapCamera = { cam -> activeSheet = MapSheet.CameraDetail(cam) },
                         )
 
@@ -1307,6 +1347,8 @@ fun MapScreen(
                                 familyPausedLocally = true
                                 onPauseFamily?.invoke()
                             },
+                            showZeroVolumeHint = showZeroVolumeHint,
+                            onDismissZeroVolumeHint = { showZeroVolumeHint = false },
                         )
                     } else {
                         // Stage 1: Покой / Выбор маршрута — чип ближайшей камеры + взаимоисключающая погода
@@ -1320,6 +1362,7 @@ fun MapScreen(
                                 hasLocationPermission = hasLocationPermission,
                                 familiarCameraIds = familiarCameraIds,
                                 isMuted = effectiveMuted,
+                                showNextCameraInPanel = appState.showNextCameraInPanel,
                                 isUz = isUz,
                                 liveLookRevision = liveLookRevision,
                                 onTapCamera = { cam -> activeSheet = MapSheet.CameraDetail(cam) },
@@ -1346,7 +1389,12 @@ fun MapScreen(
 
                         // Единая поверхность погоды: либо карточка опасности, либо компактный чип (НИКОГДА оба!)
                         val weatherCardHazard = if (showWeatherCard) activeWeatherHazard else null
-                        if (weatherCardHazard != null) {
+                        if (showZeroVolumeHint) {
+                            ZeroVolumeHintBanner(
+                                isUz = isUz,
+                                onDismiss = { showZeroVolumeHint = false },
+                            )
+                        } else if (weatherCardHazard != null) {
                             WeatherTodayCard(
                                 hazard = weatherCardHazard,
                                 isUz = isUz,
@@ -1624,7 +1672,10 @@ fun MapScreen(
                             },
                             onRestoreSound = {
                                 showMuteNotice = false
-                                if (isMutedThisTrip) locationEngine.toggleMuteThisTrip()
+                                if (effectiveMuted) {
+                                    locationEngine.toggleTripSound()
+                                    maybeShowZeroVolumeHint()
+                                }
                             },
                             onDismissMuteNotice = { showMuteNotice = false },
                         )
@@ -2057,6 +2108,28 @@ fun MapScreen(
 }
 
 // ==================== Чистые помощники экрана карты ====================
+
+internal fun isMapSoundEffectivelyMuted(
+    soundEnabled: Boolean,
+    isMutedThisTrip: Boolean,
+    muteUntilTripEnd: Boolean,
+): Boolean = !soundEnabled || isMutedThisTrip || muteUntilTripEnd
+
+private fun isDeviceOutputVolumeMuted(
+    context: Context,
+    alertPlayer: AlertPlayer?,
+    route: AudioOutputRoute,
+): Boolean {
+    if (alertPlayer != null) return alertPlayer.isOutputVolumeMuted()
+    return runCatching {
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
+        val stream = when (route) {
+            AudioOutputRoute.BLUETOOTH_HFP -> AudioManager.STREAM_VOICE_CALL
+            AudioOutputRoute.AUTO, AudioOutputRoute.PHONE_SPEAKER -> AudioManager.STREAM_MUSIC
+        }
+        am.getStreamVolume(stream) <= 0
+    }.getOrDefault(false)
+}
 
 private fun toMobileCameraId(serverId: Int): Int =
     if (serverId >= AppConfig.MOBILE_CAMERA_ID_OFFSET) serverId

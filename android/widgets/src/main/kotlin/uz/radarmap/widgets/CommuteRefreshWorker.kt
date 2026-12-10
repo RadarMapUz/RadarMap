@@ -18,6 +18,7 @@ import uz.radarmap.data.UserPlacesAndCarStore
 import uz.radarmap.domain.CommuteStats
 import uz.radarmap.domain.GeoMath
 import uz.radarmap.domain.GeoPoint
+import uz.radarmap.location.HeadlessRuntimeProvider
 import java.time.ZonedDateTime
 import java.util.concurrent.TimeUnit
 
@@ -91,6 +92,7 @@ class CommuteRefreshWorker(
         val snapshot = computeCommuteSnapshot(applicationContext)
         CommuteCache.save(applicationContext, snapshot)
 
+        runCatching { StartTripWidget().updateAll(applicationContext) }
         runCatching { RadarCommuteWidget().updateAll(applicationContext) }
         runCatching { RadarStatsWidget().updateAll(applicationContext) }
         return Result.success()
@@ -146,12 +148,14 @@ class CommuteRefreshWorker(
             val preferToWork = hour < AFTERNOON_SWITCH_HOUR
             val defaultDir = if (preferToWork) CommuteSnapshot.DIR_TO_WORK else CommuteSnapshot.DIR_TO_HOME
 
-            val settingsSnap = WidgetSupport.loadSettingsSnapshot(context)
-            val job = SupervisorJob()
-            val scope = CoroutineScope(job + Dispatchers.IO)
+            val appCtx = context.applicationContext
+            val settingsSnap = WidgetSupport.loadSettingsSnapshot(appCtx)
+            val runtime = appCtx as? HeadlessRuntimeProvider
+            val tempJob = if (runtime == null) SupervisorJob() else null
+            val tempScope = tempJob?.let { CoroutineScope(it + Dispatchers.IO) }
             return try {
-                val userStore = UserPlacesAndCarStore(context.applicationContext, scope)
-                val tripStore = TripStore(context.applicationContext, scope)
+                val userStore = runtime?.sharedUserStore ?: UserPlacesAndCarStore(appCtx, tempScope!!)
+                val tripStore = runtime?.sharedTripStore ?: TripStore(appCtx, tempScope!!)
                 userStore.loadInitial()
                 tripStore.loadInitial()
 
@@ -205,7 +209,7 @@ class CommuteRefreshWorker(
                     updatedAtEpochSec = nowSec,
                 )
             } finally {
-                job.cancel()
+                tempJob?.cancel()
             }
         }
     }

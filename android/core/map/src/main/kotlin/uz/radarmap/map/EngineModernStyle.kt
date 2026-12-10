@@ -244,6 +244,7 @@ object EngineModernStyle {
         showBuildings3d: Boolean = true,
         showPlaces: Boolean = true,
         driving: Boolean = false,
+        isOffline: Boolean = false,
     ): String {
         val normalizedLang = normalizeLanguage(labelLanguage)
         val rootUrl = TileRelease.trimSlash(baseUrl)
@@ -258,7 +259,8 @@ object EngineModernStyle {
             append(showHouses).append('|')
             append(showBuildings3d).append('|')
             append(showPlaces).append('|')
-            append(driving)
+            append(driving).append('|')
+            append(isOffline)
         }
         synchronized(styleCacheLock) {
             styleCache[cacheKey]?.let { return it }
@@ -278,6 +280,12 @@ object EngineModernStyle {
         styleObj.remove("zoom")
         styleObj.remove("bearing")
         styleObj.remove("pitch")
+        if (isOffline) {
+            // В явном оффлайне снимаем удалённый sprite, чтобы MapLibre не блокировал onStyleLoaded
+            // при холодном кэше (все ключевые иконки регистрируются в EngineRuntimeIcons.registerAll).
+            // Поле glyphs оставляем: оно обязательно для text-field и позволяет читать кэш шрифтов.
+            styleObj.remove("sprite")
+        }
 
         val seedFile = try {
             ensureSeedPmtilesExtracted(context)
@@ -296,11 +304,15 @@ object EngineModernStyle {
             offlineOmtFile != null -> {
                 sources.optJSONObject("openmaptiles")?.apply {
                     remove("tiles")
+                    remove("minzoom")
+                    remove("maxzoom")
                     put("url", pmtilesUri(offlineOmtFile))
                 }
                 if (offlineMvtFile != null) {
                     sources.optJSONObject("radar")?.apply {
                         remove("tiles")
+                        remove("minzoom")
+                        remove("maxzoom")
                         put("url", pmtilesUri(offlineMvtFile))
                     }
                 } else {

@@ -1,15 +1,12 @@
 package uz.radarmap.location
 
-import android.Manifest
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.SystemClock
-import androidx.core.content.ContextCompat
 import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
 import androidx.work.OneTimeWorkRequestBuilder
@@ -25,11 +22,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -40,7 +35,6 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.put
 import uz.radarmap.data.AppSettings
-import uz.radarmap.data.AppSettingsState
 import uz.radarmap.data.BackgroundAlertMode
 import uz.radarmap.data.CameraStore
 import uz.radarmap.data.JsonFile
@@ -359,17 +353,9 @@ class GeofenceManager(context: Context) {
         HybridLocationProvider.checkGmsAvailable(appContext)
     }
 
-    fun hasGeofencePermissions(): Boolean {
-        val fine = ContextCompat.checkSelfPermission(appContext, Manifest.permission.ACCESS_FINE_LOCATION) ==
-            PackageManager.PERMISSION_GRANTED
-        if (!fine) return false
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            ContextCompat.checkSelfPermission(appContext, Manifest.permission.ACCESS_BACKGROUND_LOCATION) ==
-                PackageManager.PERMISSION_GRANTED
-        } else {
-            true
-        }
-    }
+    fun hasGeofencePermissions(): Boolean =
+        HybridLocationProvider.hasFineLocationPermission(appContext) &&
+            HybridLocationProvider.hasBackgroundLocationPermission(appContext)
 
     /**
      * Обновляет набор геозон вокруг [center], только если изменился состав камер или радиус
@@ -461,6 +447,8 @@ class GeofenceManager(context: Context) {
         }
         added
     }
+
+    suspend fun clearAll() = removeAll()
 
     suspend fun removeAll() = withContext(Dispatchers.IO) {
         plan.disarm()
@@ -582,7 +570,6 @@ class GeofenceBroadcastReceiver : BroadcastReceiver() {
                     )
                     val req = OneTimeWorkRequestBuilder<QuietAlertWorker>()
                         .setInputData(data)
-                        .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
                         .build()
                     workManager.enqueue(req)
                 }
@@ -610,15 +597,15 @@ class QuietAlertWorker(
 
     override suspend fun getForegroundInfo(): ForegroundInfo {
         val notifier = NotificationController(applicationContext)
-        val notification = notifier.buildOngoingTripNotification(DrivingServiceBridge.notificationState.value)
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        val notification = notifier.buildBackgroundWorkNotification()
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             ForegroundInfo(
-                NotificationController.ID_TRIP_ONGOING,
+                NotificationController.ID_BACKGROUND_WORK,
                 notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE,
             )
         } else {
-            ForegroundInfo(NotificationController.ID_TRIP_ONGOING, notification)
+            ForegroundInfo(NotificationController.ID_BACKGROUND_WORK, notification)
         }
     }
 
@@ -627,20 +614,28 @@ class QuietAlertWorker(
         val workerScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         return try {
             when (action) {
-                ACTION_REARM -> handleRearm()
+                ACTION_REARM -> handleRearm(workerScope)
                 ACTION_CAMERA_ENTER -> handleCameraEnter(workerScope)
                 else -> Unit
             }
             Result.success()
         } catch (_: Exception) {
-            Result.success()
+            if (runAttemptCount < MAX_RETRY_ATTEMPTS) Result.retry() else Result.failure()
         } finally {
             workerScope.cancel()
         }
     }
 
-    private suspend fun handleRearm() {
+    private suspend fun handleRearm(workerScope: CoroutineScope) {
+        val runtime = applicationContext as? HeadlessRuntimeProvider
+        val settings = runtime?.sharedSettings ?: AppSettings(applicationContext, workerScope)
+        val currentSettings = settings.snapshot()
+
         val geofenceManager = GeofenceManager(applicationContext)
+        if (currentSettings.backgroundAlertMode == BackgroundAlertMode.OFF) {
+            geofenceManager.clearAll()
+            return
+        }
         if (!geofenceManager.isSupported || !geofenceManager.hasGeofencePermissions()) return
 
         val lat = inputData.getDouble(KEY_LAT, Double.NaN)
@@ -652,8 +647,11 @@ class QuietAlertWorker(
         } ?: return
 
         val radius = saved?.second ?: AppConfig.ALERT_RADIUS_METERS
-        val cameraStore = CameraStore(applicationContext, Storage(applicationContext))
-        cameraStore.loadInitial()
+        val storage = runtime?.sharedStorage ?: Storage(applicationContext)
+        val cameraStore = runtime?.sharedCameraStore ?: CameraStore(applicationContext, storage)
+        if (!cameraStore.isLoaded.value) {
+            cameraStore.loadInitial()
+        }
         val nearest = cameraStore.nearestCameras(center, AppConfig.MAX_MONITORED_CAMERA_GEOFENCES)
         geofenceManager.syncGeofences(center, nearest, radius)
     }
@@ -662,21 +660,23 @@ class QuietAlertWorker(
         // Если активная поездка уже идёт — голос и экран обрабатывает LocationEngine.
         if (DrivingServiceBridge.isTripActive()) return
 
-        val settings = AppSettings(applicationContext, workerScope)
-        val currentSettings = withTimeoutOrNull(SETTINGS_LOAD_TIMEOUT_MS) {
-            settings.state.first { it != AppSettingsState() }
-        } ?: settings.current
+        val runtime = applicationContext as? HeadlessRuntimeProvider
+        val settings = runtime?.sharedSettings ?: AppSettings(applicationContext, workerScope)
+        val currentSettings = settings.snapshot()
 
         if (currentSettings.backgroundAlertMode == BackgroundAlertMode.OFF) return
 
         val cameraIds = inputData.getIntArray(KEY_CAMERA_IDS) ?: return
         if (cameraIds.isEmpty()) return
 
-        val cameraStore = CameraStore(applicationContext, Storage(applicationContext))
-        cameraStore.loadInitial()
+        val storage = runtime?.sharedStorage ?: Storage(applicationContext)
+        val cameraStore = runtime?.sharedCameraStore ?: CameraStore(applicationContext, storage)
+        if (!cameraStore.isLoaded.value) {
+            cameraStore.loadInitial()
+        }
         val byId = cameraStore.cameras.value.associateBy { it.id }
 
-        val placesStore = UserPlacesAndCarStore(applicationContext, workerScope)
+        val placesStore = runtime?.sharedUserStore ?: UserPlacesAndCarStore(applicationContext, workerScope)
         placesStore.loadInitial()
         val quietZones = buildList {
             addAll(placesStore.quietZones())
@@ -747,7 +747,7 @@ class QuietAlertWorker(
 
         const val ACTION_CAMERA_ENTER = "camera_enter"
         const val ACTION_REARM = "rearm"
-        private const val SETTINGS_LOAD_TIMEOUT_MS = 250L
+        private const val MAX_RETRY_ATTEMPTS = 3
     }
 }
 
@@ -770,5 +770,6 @@ class BootAndPackageReceiver : BroadcastReceiver() {
         if (usesMotion) {
             runCatching { MotionActivityService(appContext).start() }
         }
+        ReminderWorker.schedule(appContext)
     }
 }

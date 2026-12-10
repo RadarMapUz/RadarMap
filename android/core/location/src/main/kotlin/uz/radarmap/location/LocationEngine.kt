@@ -10,6 +10,10 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -19,6 +23,7 @@ import uz.radarmap.audio.VoicePackManager
 import uz.radarmap.data.AlertMode
 import uz.radarmap.data.AppLanguage
 import uz.radarmap.data.AppSettings
+import uz.radarmap.data.BackgroundAlertMode
 import uz.radarmap.data.CameraFilter
 import uz.radarmap.data.CameraStore
 import uz.radarmap.data.OverspeedVoice
@@ -77,6 +82,7 @@ import uz.radarmap.domain.Standstill
 import uz.radarmap.domain.Sun
 import uz.radarmap.domain.TripHistory
 import uz.radarmap.domain.TripJam
+import uz.radarmap.domain.TripMerge
 import uz.radarmap.domain.TripRecord
 import uz.radarmap.domain.VoiceDirector
 import uz.radarmap.domain.VoiceEvent
@@ -98,6 +104,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
@@ -285,8 +292,12 @@ class LocationEngine(
     private val speedAutoStartDetector = SpeedAutoStartDetector()
 
     // --- Рабочее состояние ---
+    private val observingFlag = AtomicBoolean(false)
+    private val observing: Boolean get() = observingFlag.get()
     @Volatile
-    private var observing = false
+    var onTripEndedCallback: (() -> Unit)? = null
+    @Volatile
+    private var familiarCameraIds: Set<Int> = emptySet()
     @Volatile
     private var isAppForeground = true
     @Volatile
@@ -302,6 +313,7 @@ class LocationEngine(
     private var commandJob: Job? = null
     private var tickJob: Job? = null
     private var settingsSyncJob: Job? = null
+    private var familiarCamerasJob: Job? = null
     private var driverCheckJob: Job? = null
     private var routeBuildJob: Job? = null
     private var routeCameraPrecomputeJob: Job? = null
@@ -367,6 +379,17 @@ class LocationEngine(
     private var activeJamCoord: GeoPoint? = null
     private var tripOverLimit = OverLimitTally()
 
+    // --- Буфер анонимных трек-проб для TrafficService.sendProbes (без user/device ID) ---
+    private data class TrafficProbePoint(
+        val lat: Double,
+        val lon: Double,
+        val speedKmh: Double,
+        val epochSec: Long,
+    )
+
+    private val trafficProbeBuffer = ArrayDeque<TrafficProbePoint>(TRAFFIC_PROBE_MAX_POINTS + 1)
+    private var trafficProbeBatchStartSec: Double = 0.0
+
     // --- Состояние маршрута ---
     @Volatile
     private var activeRouteLine: RouteCut.Line? = null
@@ -396,8 +419,7 @@ class LocationEngine(
     // ==================== Публичное управление ====================
 
     fun startObserving() {
-        if (observing) return
-        observing = true
+        if (!observingFlag.compareAndSet(false, true)) return
         DrivingServiceBridge.setEngineActive(true)
 
         val savedPassengerUntil = CarLinkStateCache.passengerUntilSec(appContext)
@@ -410,6 +432,10 @@ class LocationEngine(
         }
 
         notificationController.ensureChannels()
+        scope.launch(Dispatchers.IO) {
+            val secret = runCatching { storage.internalLinkSecret() }.getOrNull()
+            NotificationController.primeInternalSecret(secret)
+        }
         thermalMonitor.start()
 
         carLinkService.onCarConnected = { _, _ ->
@@ -440,6 +466,24 @@ class LocationEngine(
         settingsSyncJob = scope.launch(Dispatchers.Default) {
             settings.state.collect { st ->
                 motionActivityService.syncEnabled(st.usesMotion)
+                if (_tripState.value.isActive) {
+                    engineMutex.withLock {
+                        if (_tripState.value.isActive) {
+                            pushOngoingNotificationLocked()
+                        }
+                    }
+                }
+            }
+        }
+
+        familiarCamerasJob = scope.launch(Dispatchers.Default) {
+            combine(
+                tripStore.history,
+                settings.state.map { it.smartSilenceEnabled }.distinctUntilChanged(),
+            ) { history, smartSilence ->
+                computeFamiliarCameraIds(history, smartSilence)
+            }.collect { ids ->
+                familiarCameraIds = ids
             }
         }
 
@@ -470,9 +514,16 @@ class LocationEngine(
         }
 
         commandJob = scope.launch(Dispatchers.Default) {
-            DrivingServiceBridge.commands.collect { cmd ->
-                handleServiceCommand(cmd)
-            }
+            DrivingServiceBridge.commands
+                .onSubscription {
+                    val pending = DrivingServiceBridge.attachConsumerAndDrain()
+                    for (cmd in pending) {
+                        handleServiceCommand(cmd)
+                    }
+                }
+                .collect { cmd ->
+                    handleServiceCommand(cmd)
+                }
         }
     }
 
@@ -589,7 +640,12 @@ class LocationEngine(
             }
             motionLogStore.flush()
             val center = lastKnownCoord
-            if (observing && center != null && lastGeofenceSyncCoord == null && !_tripState.value.isActive) {
+            if (observing &&
+                center != null &&
+                lastGeofenceSyncCoord == null &&
+                !_tripState.value.isActive &&
+                settings.current.backgroundAlertMode != BackgroundAlertMode.OFF
+            ) {
                 lastGeofenceSyncCoord = center
                 scope.launch(Dispatchers.IO) {
                     val cams = cameraStore.nearestCameras(center, AppConfig.MAX_MONITORED_CAMERA_GEOFENCES)
@@ -600,13 +656,14 @@ class LocationEngine(
     }
 
     fun stopObserving() {
-        if (!observing) return
-        observing = false
+        if (!observingFlag.compareAndSet(true, false)) return
+        DrivingServiceBridge.markConsumerDetached()
         DrivingServiceBridge.setEngineActive(false)
         fixJob?.cancel()
         commandJob?.cancel()
         tickJob?.cancel()
         settingsSyncJob?.cancel()
+        familiarCamerasJob?.cancel()
         driverCheckJob?.cancel()
         routeBuildJob?.cancel()
         routeCameraPrecomputeJob?.cancel()
@@ -617,6 +674,7 @@ class LocationEngine(
         commandJob = null
         tickJob = null
         settingsSyncJob = null
+        familiarCamerasJob = null
         driverCheckJob = null
         _pendingDriverCheck.value = null
         routeCameraPrecomputeJob = null
@@ -632,9 +690,9 @@ class LocationEngine(
         thermalMonitor.stop()
         motionLogStore.flush()
 
-        // При остановке наблюдения в фоне держим геозоны взведёнными вокруг последней точки.
+        // При остановке наблюдения в фоне держим геозоны взведёнными вокруг последней точки (если фон включён).
         val center = lastKnownCoord
-        if (center != null && !_tripState.value.isActive) {
+        if (center != null && !_tripState.value.isActive && settings.current.backgroundAlertMode != BackgroundAlertMode.OFF) {
             scope.launch(Dispatchers.IO) {
                 val cams = cameraStore.nearestCameras(center, AppConfig.MAX_MONITORED_CAMERA_GEOFENCES)
                 geofenceManager.syncGeofences(center, cams, AppConfig.ALERT_RADIUS_METERS)
@@ -654,16 +712,35 @@ class LocationEngine(
         }
     }
 
+    fun toggleTripSound() = toggleMuteThisTrip()
+
     fun toggleMuteThisTrip() {
         scope.launch(Dispatchers.Default) {
             engineMutex.withLock {
-                val nextMuted = !_tripState.value.isMutedThisTrip
-                _tripState.value = _tripState.value.copy(isMutedThisTrip = nextMuted)
-                if (nextMuted) {
-                    alertPlayer.hush()
+                val st = settings.current
+                val action = resolveSoundToggleAction(
+                    soundEnabled = st.soundEnabled,
+                    isMutedThisTrip = _tripState.value.isMutedThisTrip || st.muteUntilTripEnd,
+                )
+                val nextMuted = when (action) {
+                    SoundToggleAction.ENABLE_GLOBAL_AND_UNMUTE -> {
+                        _tripState.value = _tripState.value.copy(isMutedThisTrip = false)
+                        settings.enableSoundForTrip()
+                        false
+                    }
+                    SoundToggleAction.MUTE_THIS_TRIP -> {
+                        _tripState.value = _tripState.value.copy(isMutedThisTrip = true)
+                        alertPlayer.hush()
+                        settings.setMuteUntilTripEnd(true)
+                        true
+                    }
+                    SoundToggleAction.UNMUTE_THIS_TRIP -> {
+                        _tripState.value = _tripState.value.copy(isMutedThisTrip = false)
+                        settings.setMuteUntilTripEnd(false)
+                        false
+                    }
                 }
-                settings.setMuteUntilTripEnd(nextMuted)
-                pushOngoingNotificationLocked()
+                pushOngoingNotificationLocked(mutedOverride = nextMuted)
             }
         }
     }
@@ -1406,6 +1483,8 @@ class LocationEngine(
             activeJamStartSec = null
             activeJamCoord = null
             tripOverLimit = OverLimitTally()
+            trafficProbeBuffer.clear()
+            trafficProbeBatchStartSec = 0.0
             pendingArrival = null
             autoStopStationarySinceSec = null
             autoStopWalkingSinceSec = null
@@ -1437,7 +1516,7 @@ class LocationEngine(
                 )
             }
 
-            DrivingServiceBridge.setTripActive(true)
+            DrivingServiceBridge.setTripActive(true, manual = manual)
             reconcileActiveTrackingLocked()
             pushOngoingNotificationLocked()
             true
@@ -1463,12 +1542,19 @@ class LocationEngine(
         settings.setMuteUntilTripEnd(false)
         tripStore.setParkedCar(null)
         alertPlayer.warmUp(activeVoiceLanguage())
-        val fgsStarted = DrivingForegroundService.start(appContext, DrivingForegroundService.ACTION_START_TRIP)
-        if (!manual && !isAppForeground && !fgsStarted) {
-            // Android 12-15 ограничил фоновый запуск FGS (например, без ACCESS_BACKGROUND_LOCATION):
-            // откатываем незащищённую фоновую поездку и оставляем уведомление с подтверждением.
+        val fromBg = !isAppForeground && !isCarSessionConnected
+        val fgsStarted = DrivingForegroundService.start(
+            appContext,
+            DrivingForegroundService.ACTION_START_TRIP,
+            fromBackground = fromBg,
+        )
+        if (!manual && fromBg && !fgsStarted) {
+            // Android 12-16 ограничил фоновый запуск FGS (например, без ACCESS_BACKGROUND_LOCATION):
+            // откатываем незащищённую фоновую поездку; уведомление-подсказка уже показано при отсутствии разрешения.
             stopTripInternal(NavigationFlow.TripEnd.PASSENGER, discardIfTiny = true)
-            notificationController.showDriverCheckPrompt(autoStartSeconds = null, startedOptOut = false)
+            if (HybridLocationProvider.hasBackgroundLocationPermission(appContext)) {
+                notificationController.showDriverCheckPrompt(autoStartSeconds = null, startedOptOut = false)
+            }
             return false
         }
         if (manual) {
@@ -1561,9 +1647,11 @@ class LocationEngine(
             autoStopWalkingSinceSec = null
             autoStopTriggered = false
             speedAutoStartDetector.reset()
+            trafficProbeBuffer.clear()
+            trafficProbeBatchStartSec = 0.0
             _familySharingActive.value = false
             shareService?.setFamilySharingActive(false)
-            DrivingServiceBridge.setTripActive(false)
+            DrivingServiceBridge.setTripActive(false, manual = false)
             notificationController.clearCameraApproaching()
             notificationController.clearDriverCheckPrompt()
             reconcileActiveTrackingLocked()
@@ -1574,13 +1662,38 @@ class LocationEngine(
         DrivingForegroundService.stop(appContext)
 
         if (finishedRecord != null) {
-            tripStore.recordTrip(finishedRecord)
+            val prevTrip = tripStore.history.value.firstOrNull()
+            val stopCoord = prevTrip?.endCoordinate ?: finishedRecord.startCoordinate
+            val savedPlaceCoords = buildList {
+                val st = settings.current
+                st.homePlace?.coordinate?.let { add(it) }
+                st.workPlace?.coordinate?.let { add(it) }
+                st.favorites.forEach { add(it.coordinate) }
+                (appContext as? HeadlessRuntimeProvider)?.sharedUserStore?.places?.value?.forEach {
+                    add(it.coordinate)
+                }
+            }
+            val stopNearSavedPlace = stopCoord != null &&
+                savedPlaceCoords.isNotEmpty() &&
+                TripMerge.isNearSavedPlace(stopCoord, savedPlaceCoords)
+            val stopAtDestination = prevTrip?.endedAtDestination == true
+
+            tripStore.recordTrip(
+                trip = finishedRecord,
+                endedManually = (end == NavigationFlow.TripEnd.MANUAL),
+                stopNearSavedPlace = stopNearSavedPlace,
+                stopAtDestination = stopAtDestination,
+            )
+            runCatching { onTripEndedCallback?.invoke() }
             if (end == NavigationFlow.TripEnd.AUTO) {
+                val secret = runCatching { storage.internalLinkSecret() }.getOrNull()
+                NotificationController.primeInternalSecret(secret)
                 notificationController.showTripSummary(
                     tripId = finishedRecord.id,
                     distanceMeters = finishedRecord.distanceMeters,
                     rating = finishedRecord.score?.roundToInt(),
                     fineRisk = TripHistory.fineRisk(finishedRecord.passed),
+                    internalSecret = secret,
                 )
             }
         }
@@ -1599,8 +1712,8 @@ class LocationEngine(
             speakPhrase(VoiceEvent.Phrase.TRIP_ENDED, urgent = false)
         }
 
-        // Перенарезаем фоновые геозоны вокруг точки остановки.
-        if (endCoord != null) {
+        // Перенарезаем фоновые геозоны вокруг точки остановки (если фон включён).
+        if (endCoord != null && settings.current.backgroundAlertMode != BackgroundAlertMode.OFF) {
             scope.launch(Dispatchers.IO) {
                 val cams = cameraStore.nearestCameras(endCoord, AppConfig.MAX_MONITORED_CAMERA_GEOFENCES)
                 geofenceManager.syncGeofences(endCoord, cams, AppConfig.ALERT_RADIUS_METERS)
@@ -1836,29 +1949,33 @@ class LocationEngine(
             return
         }
 
-        if (motionWalking && speedKmh < AUTO_STOP_WALKING_MAX_SPEED_KMH) {
+        val walkingSec = if (motionWalking && speedKmh < AUTO_STOP_WALKING_MAX_SPEED_KMH) {
             val since = autoStopWalkingSinceSec ?: nowSec.also { autoStopWalkingSinceSec = it }
-            if ((nowSec - since) >= AutoStartPolicy.AUTO_STOP_WALKING_SECONDS) {
-                autoStopTriggered = true
-                scope.launch(Dispatchers.Default) {
-                    stopTripInternal(NavigationFlow.TripEnd.AUTO)
-                }
-                return
-            }
+            max(0.0, nowSec - since)
         } else {
             autoStopWalkingSinceSec = null
+            0.0
         }
 
-        if (speedKmh < AUTO_STOP_STATIONARY_MAX_SPEED_KMH) {
+        val stationarySec = if (speedKmh < AUTO_STOP_STATIONARY_MAX_SPEED_KMH) {
             val since = autoStopStationarySinceSec ?: nowSec.also { autoStopStationarySinceSec = it }
-            if ((nowSec - since) >= AutoStartPolicy.AUTO_STOP_STATIONARY_SECONDS) {
-                autoStopTriggered = true
-                scope.launch(Dispatchers.Default) {
-                    stopTripInternal(NavigationFlow.TripEnd.AUTO)
-                }
-            }
+            max(0.0, nowSec - since)
         } else {
             autoStopStationarySinceSec = null
+            0.0
+        }
+
+        if (shouldAutoStopTrip(
+                startedAutomatically = tripStartedAutomatically,
+                stationarySec = stationarySec,
+                walkingSec = walkingSec,
+                startedByCarLink = tripStartedByCarLink,
+            )
+        ) {
+            autoStopTriggered = true
+            scope.launch(Dispatchers.Default) {
+                stopTripInternal(NavigationFlow.TripEnd.AUTO)
+            }
         }
     }
 
@@ -1913,7 +2030,26 @@ class LocationEngine(
                 }
             }
             DrivingServiceBridge.Command.StaleTimeout -> {
-                if (_tripState.value.isActive) {
+                val shouldStop = engineMutex.withLock {
+                    if (!_tripState.value.isActive) {
+                        false
+                    } else {
+                        // Стоячие GPS-фиксы в пробке постоянно обновляют noteMovementOrFix();
+                        // StaleTimeout останавливает поездку только при реальном отсутствии фиксов от GPS.
+                        val fixAgeSec = if (lastFixEpochSec > 0.0) {
+                            max(0.0, nowEpochSec() - lastFixEpochSec)
+                        } else {
+                            Double.POSITIVE_INFINITY
+                        }
+                        val blackoutThresholdSec = if (tripStartedAutomatically) {
+                            DrivingForegroundService.GPS_STALE_WATCHDOG_MS / 1000.0
+                        } else {
+                            DrivingForegroundService.MANUAL_GPS_BLACKOUT_WATCHDOG_MS / 1000.0
+                        }
+                        fixAgeSec >= blackoutThresholdSec
+                    }
+                }
+                if (shouldStop) {
                     stopTripInternal(NavigationFlow.TripEnd.AUTO)
                 }
             }
@@ -1980,13 +2116,14 @@ class LocationEngine(
         lastFixEpochSec = nowSec
         lastKnownCoord = coord
         lastSmoothedSpeedKmh = smoothedKmh
+        // Любой принятый валидный GPS-фикс (включая стояние 0 км/ч в пробке / на АГНКС) сбрасывает сторож GPS.
+        DrivingServiceBridge.noteMovementOrFix()
         if (rawKmh >= 0.0) {
             lastSpeedEpochSec = nowSec
             lastSpeedCoord = coord
         }
         if (smoothedKmh >= AppConfig.MOVEMENT_SEEN_SPEED_KMH) {
             lastMovementEpochSec = nowSec
-            DrivingServiceBridge.noteMovementOrFix()
         }
 
         val effectiveCourse = when {
@@ -2121,6 +2258,7 @@ class LocationEngine(
         val firedLevel = alertOut.firedLevel
         val approachingCam = alertOut.approachingCamera
         var voicePlan = VoiceDirector.Plan.SILENT
+        val tolKmh = settings.current.overspeedToleranceKmh.toDouble()
 
         if (approachingCam != null && firedLevel != null) {
             alertRecall.noteAlert(approachingCam.id, alertOut.distanceMeters)
@@ -2133,12 +2271,20 @@ class LocationEngine(
                         mode = mapVoiceMode(settings.current.voiceMode),
                         context = detectedContext,
                         isSudden = approachingCam.kind.isSudden,
-                        isFamiliar = false,
+                        isFamiliar = isCameraFamiliarForVoice(
+                            cameraId = approachingCam.id,
+                            smartSilenceEnabled = settings.current.smartSilenceEnabled,
+                            familiarCameraIds = familiarCameraIds,
+                        ),
                         overKmh = over,
                         limitKmh = enforcedLimit,
                         isCrawling = smoothedKmh < AppConfig.VOICE_MIN_SPEED_KMH && !approachingCam.kind.isSudden,
                         isFirst = alertOut.isFirstAlertForCamera,
-                        isNight = isNight && !settings.current.nightVoiceEnabled,
+                        isNight = effectiveNightVoiceFlag(
+                            isNightTime = isNight,
+                            nightVoiceEnabled = settings.current.nightVoiceEnabled,
+                        ),
+                        toleranceKmh = tolKmh,
                     ),
                 )
 
@@ -2156,6 +2302,7 @@ class LocationEngine(
                         speedKmh = smoothedKmh,
                         limitKmh = enforcedLimit,
                         plan = voicePlan,
+                        toleranceKmh = tolKmh,
                     )
                 }
                 notificationController.showCameraApproaching(
@@ -2169,7 +2316,6 @@ class LocationEngine(
         }
 
         // 5. Устойчивое превышение скорости (OverspeedRun)
-        val tolKmh = settings.current.overspeedToleranceKmh.toDouble()
         val limitThreshold = enforcedLimit?.let { it + tolKmh }
         val isOverspeeding = limitThreshold != null && smoothedKmh > limitThreshold
         overspeedRun.note(smoothedKmh, isOverspeeding, nowSec)
@@ -2746,6 +2892,80 @@ class LocationEngine(
             passedCameras = tripPassed.toList(),
             alertRecall = alertRecall.tally(),
         )
+
+        recordTrafficProbeLocked(coord, speedKmh, nowSec)
+    }
+
+    /**
+     * Накапливает анонимные трек-пробы (без user/device ID) при движении ≥ 5 км/ч и отправляет
+     * пачкой через `TrafficService.sendProbes` каждые ~60 с или по достижении 20 точек.
+     * Формат точки совпадает с `server/api.py` (`clean_traffic_piece`): `[lat, lon, relSec, speedKmh]`.
+     */
+    private fun recordTrafficProbeLocked(coord: GeoPoint, speedKmh: Double, nowSec: Double) {
+        if (!settings.current.trafficProbesEnabled) {
+            if (trafficProbeBuffer.isNotEmpty()) {
+                trafficProbeBuffer.clear()
+                trafficProbeBatchStartSec = 0.0
+            }
+            return
+        }
+        if (speedKmh < TRAFFIC_PROBE_MIN_SPEED_KMH || !coord.isValid || !speedKmh.isFinite()) return
+
+        val epochSec = nowSec.toLong()
+        val prev = trafficProbeBuffer.lastOrNull()
+        if (prev != null) {
+            val dtSec = epochSec - prev.epochSec
+            if (dtSec < TRAFFIC_PROBE_MIN_INTERVAL_SEC) return
+            val stepM = GeoMath.fastDistance(prev.lat, prev.lon, coord.lat, coord.lon)
+            val spanSec = epochSec - trafficProbeBuffer.first().epochSec
+            if (stepM / dtSec > TRAFFIC_PROBE_MAX_STEP_MPS || spanSec > TRAFFIC_PROBE_MAX_SPAN_SEC) {
+                flushTrafficProbeBatchLocked()
+            }
+        }
+
+        if (trafficProbeBuffer.isEmpty()) {
+            trafficProbeBatchStartSec = nowSec
+        }
+        if (trafficProbeBuffer.size >= TRAFFIC_PROBE_MAX_POINTS) {
+            trafficProbeBuffer.removeFirst()
+        }
+        trafficProbeBuffer.addLast(
+            TrafficProbePoint(
+                lat = coord.lat,
+                lon = coord.lon,
+                speedKmh = speedKmh.coerceIn(0.0, 250.0),
+                epochSec = epochSec,
+            ),
+        )
+
+        val batchAgeSec = nowSec - trafficProbeBatchStartSec
+        if (trafficProbeBuffer.size >= TRAFFIC_PROBE_BATCH_SIZE ||
+            (trafficProbeBuffer.size >= TRAFFIC_PROBE_MIN_POINTS && batchAgeSec >= TRAFFIC_PROBE_FLUSH_INTERVAL_SEC)
+        ) {
+            flushTrafficProbeBatchLocked()
+        }
+    }
+
+    private fun flushTrafficProbeBatchLocked() {
+        if (trafficProbeBuffer.size < TRAFFIC_PROBE_MIN_POINTS) {
+            trafficProbeBuffer.clear()
+            trafficProbeBatchStartSec = 0.0
+            return
+        }
+        val baseSec = trafficProbeBuffer.first().epochSec
+        val piece = trafficProbeBuffer.map { pt ->
+            doubleArrayOf(
+                pt.lat,
+                pt.lon,
+                (pt.epochSec - baseSec).coerceAtLeast(0L).toDouble(),
+                pt.speedKmh,
+            )
+        }
+        trafficProbeBuffer.clear()
+        trafficProbeBatchStartSec = 0.0
+        scope.launch(Dispatchers.IO) {
+            runCatching { trafficService.sendProbes(listOf(piece)) }
+        }
     }
 
     private fun closeActiveJamLocked(nowSec: Double) {
@@ -2888,6 +3108,7 @@ class LocationEngine(
     }
 
     private fun maybeSyncGeofencesInBackgroundLocked(coord: GeoPoint, cameras: List<Camera>) {
+        if (settings.current.backgroundAlertMode == BackgroundAlertMode.OFF) return
         val prev = lastGeofenceSyncCoord
         if (prev != null && GeoMath.fastDistance(prev, coord) < AppConfig.RETILE_MIN_DISTANCE_METERS) return
         lastGeofenceSyncCoord = coord
@@ -2897,7 +3118,7 @@ class LocationEngine(
         }
     }
 
-    private fun pushOngoingNotificationLocked() {
+    private fun pushOngoingNotificationLocked(mutedOverride: Boolean? = null) {
         val tel = _telemetry.value
         val alert = _alertState.value
         val trip = _tripState.value
@@ -2907,6 +3128,7 @@ class LocationEngine(
             Instant.ofEpochSecond(epoch.toLong()).atZone(ZoneId.systemDefault()).format(etaFormatter)
         }
         val shownCamera = alert.displayCamera
+        val effectiveMuted = mutedOverride ?: (trip.isMutedThisTrip || !settings.current.soundEnabled)
         DrivingServiceBridge.updateNotificationState(
             OngoingTripNotificationState(
                 speedKmh = tel.speedKmh.roundToInt(),
@@ -2914,7 +3136,7 @@ class LocationEngine(
                 nearestCameraTitle = shownCamera?.type,
                 nearestCameraDistanceMeters = alert.distanceMeters.takeIf { it.isFinite() && it <= 2000.0 }?.roundToInt(),
                 etaText = etaStr,
-                isMuted = trip.isMutedThisTrip,
+                isMuted = effectiveMuted,
                 canUndoReport = trip.canUndoLastReport,
                 isLockScreenPrivate = settings.current.lockScreenPrivate,
                 nearestCameraId = shownCamera?.id,
@@ -2974,6 +3196,7 @@ class LocationEngine(
         speedKmh: Double,
         limitKmh: Int?,
         plan: VoiceDirector.Plan,
+        toleranceKmh: Double = FineSchedule.TOLERANCE_KMH,
     ) {
         val kind = VoiceEvent.Kind.fromCameraType(camera.kind) ?: VoiceEvent.Kind.STATIONARY_CAMERA
         val spokenDist = AlertPolicy.spokenDistanceMeters(distanceMeters)
@@ -2988,7 +3211,7 @@ class LocationEngine(
             else -> VoiceEvent.CameraForm.Full(side)
         }
         val tail = when {
-            plan.voice == VoiceDirector.Voice.URGENT && limitKmh != null && speedKmh > limitKmh + FineSchedule.TOLERANCE_KMH ->
+            plan.voice == VoiceDirector.Voice.URGENT && limitKmh != null && speedKmh > limitKmh + toleranceKmh ->
                 VoiceEvent.CameraTail.SpeedAndLimit(speedKmh.roundToInt(), limitKmh)
             plan.speaksLimit && limitKmh != null ->
                 VoiceEvent.CameraTail.Limit(limitKmh)
@@ -3075,6 +3298,12 @@ class LocationEngine(
 
     private fun nowEpochSec(): Double = System.currentTimeMillis() / 1000.0
 
+    internal enum class SoundToggleAction {
+        ENABLE_GLOBAL_AND_UNMUTE,
+        MUTE_THIS_TRIP,
+        UNMUTE_THIS_TRIP,
+    }
+
     companion object {
         private const val HOUSEKEEPING_TICK_MS = 1_000L
         private const val AVG_SPEED_WINDOW = 20
@@ -3095,7 +3324,93 @@ class LocationEngine(
         private const val AUTO_STOP_WALKING_MAX_SPEED_KMH = 8.0
         private const val RECENT_SPEED_MAX_AGE_SEC = 20.0
 
+        private const val FAMILIAR_WINDOW_DAYS = 30
+        private const val FAMILIAR_MIN_PASSES = 6
+
+        private const val TRAFFIC_PROBE_MIN_SPEED_KMH = 5.0
+        private const val TRAFFIC_PROBE_MIN_INTERVAL_SEC = 2L
+        private const val TRAFFIC_PROBE_MIN_POINTS = 3
+        private const val TRAFFIC_PROBE_BATCH_SIZE = 20
+        private const val TRAFFIC_PROBE_MAX_POINTS = 60
+        private const val TRAFFIC_PROBE_FLUSH_INTERVAL_SEC = 60.0
+        private const val TRAFFIC_PROBE_MAX_SPAN_SEC = 600L
+        private const val TRAFFIC_PROBE_MAX_STEP_MPS = 65.0
+
         private val etaFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.US)
+
+        /**
+         * Политика автозавершения поездки при простое/ходьбе:
+         * - ручные поездки (`startedAutomatically == false`) и поездки по CarLink (`startedByCarLink == true`)
+         *   НИКОГДА не завершаются автоматически из-за пробки или очереди АГНКС;
+         * - автозапущенные поездки завершаются после 45 с ходьбы или 5 мин полной неподвижности.
+         */
+        internal fun shouldAutoStopTrip(
+            startedAutomatically: Boolean,
+            stationarySec: Double,
+            walkingSec: Double,
+            startedByCarLink: Boolean = false,
+        ): Boolean {
+            if (!startedAutomatically || startedByCarLink) return false
+            if (walkingSec.isFinite() && walkingSec >= AutoStartPolicy.AUTO_STOP_WALKING_SECONDS) return true
+            if (stationarySec.isFinite() && stationarySec >= AutoStartPolicy.AUTO_STOP_STATIONARY_SECONDS) return true
+            return false
+        }
+
+        /** Флаг тихого ночного голоса для `VoiceDirector.Situation`: включён только ночью при `nightVoiceEnabled = true`. */
+        internal fun effectiveNightVoiceFlag(
+            isNightTime: Boolean,
+            nightVoiceEnabled: Boolean,
+        ): Boolean = isNightTime && nightVoiceEnabled
+
+        /**
+         * «Свои» (знакомые) камеры по истории поездок (1:1 с `MapScreen` и `CarSessionBridge`):
+         * >= 6 спокойных проездов за 30 дней без штрафуемых превышений.
+         */
+        internal fun computeFamiliarCameraIds(
+            history: List<TripRecord>,
+            smartSilenceEnabled: Boolean,
+            nowEpochSec: Double = System.currentTimeMillis() / 1000.0,
+        ): Set<Int> {
+            if (!smartSilenceEnabled || history.isEmpty()) return emptySet()
+            val since = nowEpochSec - FAMILIAR_WINDOW_DAYS * 86_400.0
+            val calm = HashMap<Int, Int>()
+            val violated = HashSet<Int>()
+            for (record in history) {
+                if (record.endedAtEpochSec < since) continue
+                for (pass in record.passed) {
+                    if (pass.dateEpochSec < since) continue
+                    val enforced = EnforcedLimit.applied(pass.limitKmh)
+                    val over = enforced?.let { pass.speedKmh - it.toDouble() }
+                    if (over != null && over > FineSchedule.TOLERANCE_KMH) {
+                        violated.add(pass.cameraId)
+                    } else {
+                        calm[pass.cameraId] = (calm[pass.cameraId] ?: 0) + 1
+                    }
+                }
+            }
+            val out = HashSet<Int>()
+            for ((camId, count) in calm) {
+                if (count >= FAMILIAR_MIN_PASSES && camId !in violated) {
+                    out.add(camId)
+                }
+            }
+            return out
+        }
+
+        internal fun isCameraFamiliarForVoice(
+            cameraId: Int,
+            smartSilenceEnabled: Boolean,
+            familiarCameraIds: Set<Int>,
+        ): Boolean = smartSilenceEnabled && cameraId in familiarCameraIds
+
+        internal fun resolveSoundToggleAction(
+            soundEnabled: Boolean,
+            isMutedThisTrip: Boolean,
+        ): SoundToggleAction = when {
+            !soundEnabled -> SoundToggleAction.ENABLE_GLOBAL_AND_UNMUTE
+            !isMutedThisTrip -> SoundToggleAction.MUTE_THIS_TRIP
+            else -> SoundToggleAction.UNMUTE_THIS_TRIP
+        }
     }
 }
 

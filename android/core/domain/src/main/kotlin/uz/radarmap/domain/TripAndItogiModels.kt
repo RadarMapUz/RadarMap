@@ -1,13 +1,17 @@
 package uz.radarmap.domain
 
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNames
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.temporal.WeekFields
 import java.util.Locale
+import java.util.UUID
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.max
@@ -133,10 +137,40 @@ data class LifetimeStats(
             bestStreak = max(bestStreak, nextStreak),
         )
     }
+
+    /** Учёт продолжения уже записанной поездки после автосклейки остановки (без двойного счёта поездки). */
+    fun recordingContinuation(leg: TripRecord): LifetimeStats {
+        var inLimit = 0
+        var saved = 0.0
+        var risk = 0.0
+        for (p in leg.passed) {
+            val lim = p.limitKmh ?: continue
+            val fine = FineSchedule.fine(p.speedKmh - lim)
+            if (fine > 0.0) {
+                if (p.limitIsCertain && p.countsTowardFines) risk += fine
+            } else {
+                inLimit++
+                if (p.limitIsCertain) saved += FineSchedule.BRV * 0.25
+            }
+        }
+        val nextStreak = if (leg.isClean) cleanStreak else 0
+        return copy(
+            distanceMeters = distanceMeters + leg.distanceMeters,
+            camerasPassed = camerasPassed + leg.camerasPassed,
+            camerasInLimit = camerasInLimit + inLimit,
+            savedFinesSum = savedFinesSum + saved,
+            riskFinesSum = riskFinesSum + risk,
+            cleanStreak = nextStreak,
+            bestStreak = max(bestStreak, nextStreak),
+        )
+    }
 }
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class TripJam(
+    @SerialName("at")
+    @JsonNames("startSec")
     val startSec: Double = 0.0,
     val seconds: Double = 0.0,
     val lat: Double? = null,
@@ -875,7 +909,43 @@ object TripMerge {
     fun isNearSavedPlace(coordinate: GeoPoint, places: List<GeoPoint>): Boolean =
         places.any { GeoMath.fastDistance(coordinate.lat, coordinate.lon, it.lat, it.lon) <= AppConfig.TRIP_MERGE_SAVED_PLACE_METERS }
 
-    fun merged(previous: TripRecord, next: TripRecord, stopId: String): TripRecord {
+    fun shouldMerge(
+        previous: TripRecord,
+        next: TripRecord,
+        endedManually: Boolean = false,
+        stopNearSavedPlace: Boolean = false,
+        stopAtDestination: Boolean = false,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): Boolean {
+        val gap = next.startedAtEpochSec - previous.endedAtEpochSec
+        if (!gap.isFinite() || gap < 0.0) return false
+        val crossesDay = !CalendarBounds.isSameDay(previous.endedAtEpochSec, next.startedAtEpochSec, zone)
+        val prevEnd = previous.endCoordinate ?: previous.trackPoints.lastOrNull()?.let { GeoPoint(it.lat, it.lon) }
+        val nextStart = next.startCoordinate
+        val meters = if (prevEnd != null && nextStart != null) {
+            GeoMath.fastDistance(prevEnd.lat, prevEnd.lon, nextStart.lat, nextStart.lon)
+        } else {
+            Double.POSITIVE_INFINITY
+        }
+        return shouldMerge(
+            Context(
+                stopDuration = gap,
+                metersFromPreviousEnd = meters,
+                endedManually = (previous.endedManually == true) || endedManually,
+                stopNearSavedPlace = stopNearSavedPlace,
+                crossesDay = crossesDay,
+                existingStops = (previous.stops?.size ?: 0) + (next.stops?.size ?: 0),
+                previousDuration = previous.duration,
+                stopAtDestination = (previous.endedAtDestination == true) || stopAtDestination,
+            ),
+        )
+    }
+
+    fun merged(
+        previous: TripRecord,
+        next: TripRecord,
+        stopId: String = UUID.randomUUID().toString(),
+    ): TripRecord {
         val gapStop = TripStop(
             id = stopId,
             lat = previous.endLat ?: previous.trackPoints.lastOrNull()?.lat ?: 0.0,
@@ -938,9 +1008,115 @@ data class TripBackup(
         get() = history.isEmpty() && days.isEmpty() && lifetime.isEmpty &&
             customCameras.isEmpty() && hiddenCameraIds.isEmpty()
 
+    /**
+     * Нормализует временные метки из Apple 2001 epoch (iOS Foundation `Date`) в Unix 1970 epoch.
+     * Для уже нормализованных Unix-меток (`>= 2008`) операция идемпотентна.
+     */
+    fun normalizedToUnixEpoch(): TripBackup = copy(
+        createdAt = normalizeToUnixEpoch(createdAt),
+        history = history.map { rec ->
+            rec.copy(
+                id = normalizeToUnixEpoch(rec.id),
+                startedAtEpochSec = normalizeToUnixEpoch(rec.startedAtEpochSec),
+                endedAtEpochSec = normalizeToUnixEpoch(rec.endedAtEpochSec),
+                passed = rec.passed.map { pass ->
+                    pass.copy(dateEpochSec = normalizeToUnixEpoch(pass.dateEpochSec))
+                },
+                stops = rec.stops?.map { stop ->
+                    stop.copy(
+                        fromEpochSec = normalizeToUnixEpoch(stop.fromEpochSec),
+                        toEpochSec = normalizeToUnixEpoch(stop.toEpochSec),
+                    )
+                },
+                jams = rec.jams?.map { jam ->
+                    jam.copy(startSec = normalizeToUnixEpoch(jam.startSec))
+                },
+            )
+        },
+        days = days.map { d ->
+            d.copy(dayEpochSec = normalizeToUnixEpoch(d.dayEpochSec))
+        },
+    )
+
+    /**
+     * Преобразует копию в формат, 1:1 совместимый с iOS `JSONDecoder`:
+     * все `Date`-поля переводятся в Apple 2001 epoch (`Unix - 978_307_200.0`),
+     * `TripRecord.id` остаётся Unix epoch (`timeIntervalSince1970`),
+     * а `TripJam` гарантированно содержит непустые `at, lat, lon, seconds`.
+     */
+    fun toIosCompatible(): TripBackup = copy(
+        createdAt = toAppleEpoch(createdAt),
+        history = history.map { rec ->
+            rec.copy(
+                id = normalizeToUnixEpoch(rec.id),
+                startedAtEpochSec = toAppleEpoch(rec.startedAtEpochSec),
+                endedAtEpochSec = toAppleEpoch(rec.endedAtEpochSec),
+                passed = rec.passed.map { pass ->
+                    pass.copy(dateEpochSec = toAppleEpoch(pass.dateEpochSec))
+                },
+                stops = rec.stops?.map { stop ->
+                    stop.copy(
+                        fromEpochSec = toAppleEpoch(stop.fromEpochSec),
+                        toEpochSec = toAppleEpoch(stop.toEpochSec),
+                    )
+                },
+                jams = rec.jams?.map { jam ->
+                    jam.copy(
+                        startSec = toAppleEpoch(jam.startSec),
+                        lat = jam.lat ?: 0.0,
+                        lon = jam.lon ?: 0.0,
+                    )
+                },
+            )
+        },
+        days = days.map { d ->
+            d.copy(dayEpochSec = toAppleEpoch(d.dayEpochSec))
+        },
+    )
+
+    /** Сериализует копию в JSON, совместимый с iOS RadarMap. */
+    fun toIosCompatibleJson(json: Json = backupJson): String =
+        json.encodeToString(serializer(), toIosCompatible())
+
     companion object {
         const val MARKER: String = "radarmap.backup"
         const val CURRENT_SCHEMA: Int = 1
+
+        /** Разница между Apple Reference Date (2001-01-01T00:00:00Z) и Unix Epoch (1970-01-01T00:00:00Z). */
+        const val APPLE_EPOCH_OFFSET_SEC: Double = 978_307_200.0
+
+        /**
+         * Порог автоопределения эпохи: положительные значения меньше `1_200_000_000.0` (2008 год в Unix)
+         * трактуются как Apple 2001 epoch (охватывает 2001–2039 годы на iOS).
+         */
+        const val APPLE_EPOCH_THRESHOLD_SEC: Double = 1_200_000_000.0
+
+        private val backupJson: Json = Json {
+            ignoreUnknownKeys = true
+            explicitNulls = false
+            encodeDefaults = true
+        }
+
+        fun normalizeToUnixEpoch(timestampSec: Double): Double =
+            if (timestampSec.isFinite() && timestampSec > 0.0 && timestampSec < APPLE_EPOCH_THRESHOLD_SEC) {
+                timestampSec + APPLE_EPOCH_OFFSET_SEC
+            } else {
+                timestampSec
+            }
+
+        fun toAppleEpoch(timestampSec: Double): Double =
+            if (timestampSec.isFinite() && timestampSec >= APPLE_EPOCH_THRESHOLD_SEC) {
+                timestampSec - APPLE_EPOCH_OFFSET_SEC
+            } else {
+                timestampSec
+            }
+
+        /**
+         * Декодирует JSON-копию (как iOS с Apple 2001 epoch и `TripJam.at`,
+         * так и legacy Android с Unix epoch и `TripJam.startSec`) с нормализацией дат в Unix epoch.
+         */
+        fun fromJson(raw: String, json: Json = backupJson): TripBackup =
+            json.decodeFromString(serializer(), raw).normalizedToUnixEpoch()
     }
 }
 
@@ -964,13 +1140,14 @@ object TripBackupMerge {
         hiddenCameraIds: Set<Int>,
         zone: ZoneId = ZoneId.systemDefault(),
     ): Result {
+        val normalized = backup.normalizedToUnixEpoch()
         val byId = HashMap<Double, TripRecord>()
-        for (r in backup.history) byId[r.id] = r
+        for (r in normalized.history) byId[r.id] = r
         for (r in history) byId[r.id] = r // локальные новее
         val mergedHistory = byId.values.sortedByDescending { it.startedAtEpochSec }
 
         val byDay = HashMap<Double, TripDay>()
-        for (d in backup.days) byDay[d.dayEpochSec] = d
+        for (d in normalized.days) byDay[d.dayEpochSec] = d
         for (d in days) {
             val existing = byDay[d.dayEpochSec]
             if (existing != null && existing.trips > d.trips) continue
@@ -985,15 +1162,15 @@ object TripBackupMerge {
         val mergedDays = byDay.values.sortedByDescending { it.dayEpochSec }
 
         val mergedCams = HashMap<Int, Camera>()
-        for (c in backup.customCameras) mergedCams[c.id] = c
+        for (c in normalized.customCameras) mergedCams[c.id] = c
         for (c in customCameras) mergedCams[c.id] = c
 
         return Result(
             history = mergedHistory,
             days = mergedDays,
-            lifetime = maxed(lifetime, backup.lifetime),
+            lifetime = maxed(lifetime, normalized.lifetime),
             customCameras = mergedCams.values.sortedBy { it.id },
-            hiddenCameraIds = hiddenCameraIds + backup.hiddenCameraIds,
+            hiddenCameraIds = hiddenCameraIds + normalized.hiddenCameraIds,
             addedTrips = max(0, mergedHistory.size - history.size),
             addedDays = max(0, mergedDays.size - days.size),
         )

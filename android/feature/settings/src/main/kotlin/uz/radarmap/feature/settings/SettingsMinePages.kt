@@ -1282,13 +1282,10 @@ internal fun LearningSettingsPage(
     appState: AppSettingsState,
     settings: AppSettings,
     tripStore: TripStore,
-    resumeTick: Int,
     onBack: () -> Unit,
     onClose: () -> Unit,
 ) {
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val permSnap = remember(resumeTick) { readPermissionSnapshot(context) }
 
     var pendingForgetTitle by remember { mutableStateOf<String?>(null) }
     var pendingForgetAction by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -1338,39 +1335,6 @@ internal fun LearningSettingsPage(
                 checked = appState.destinationSuggestionsEnabled,
                 onCheckedChange = { v -> scope.launch { settings.update { it[SettingsPrefKeys.DEST_SUGGESTIONS] = v } } },
             )
-            RowDivider(insetStart = RadarSpace.edge)
-            SettingsToggleRow(
-                title = if (isUz) "Yoʻl vaqtini eslab qolish" else "Запоминать время дороги",
-                subtitle = if (isUz) "«9:12 da yetib boraman» uchun" else "для «приеду в 9:12»",
-                checked = appState.commuteLearningEnabled,
-                onCheckedChange = { v ->
-                    if (v) {
-                        scope.launch { settings.update { it[SettingsPrefKeys.COMMUTE_LEARNING] = true } }
-                    } else {
-                        pendingForgetTitle = if (isUz) {
-                            "Uy — ish yoʻli vaqtini unutamiz. Qayta yoqsangiz — noldan boshlanadi."
-                        } else {
-                            "Забудем время дороги дом — работа. Включите снова — начнём с нуля."
-                        }
-                        pendingForgetAction = {
-                            scope.launch { settings.update { it[SettingsPrefKeys.COMMUTE_LEARNING] = false } }
-                        }
-                    }
-                },
-            )
-            RowDivider(insetStart = RadarSpace.edge)
-            SettingsToggleRow(
-                title = if (isUz) "Qachon chiqishni eslatish" else "Напоминать, когда выезжать",
-                subtitle = if (isUz) "ish kunlari, ertaroq chiqish foydaliroq boʻlsa" else "по будням, если выгоднее раньше",
-                checked = appState.departureRemindersEnabled,
-                onCheckedChange = { v -> scope.launch { settings.update { it[SettingsPrefKeys.DEPARTURE_REMINDERS] = v } } },
-            )
-            if (appState.departureRemindersEnabled && !permSnap.notifications) {
-                NotificationsOffNoteRow(
-                    isUz = isUz,
-                    onOpenSettings = { openAppNotificationSettings(context) },
-                )
-            }
             RowDivider(insetStart = RadarSpace.edge)
             SettingsToggleRow(
                 title = if (isUz) "Mashina qayerda qolganini eslab qolish" else "Запоминать, где машина",

@@ -162,6 +162,7 @@ class ActivityTransitionReceiver : BroadcastReceiver() {
         if (events.isEmpty()) return
 
         val appContext = context.applicationContext
+        DrivingServiceBridge.ensureHeadlessRuntime(appContext)
         val sorted = events.sortedBy { it.elapsedRealTimeNanos }
         val nowEpochSec = System.currentTimeMillis() / 1000.0
         val nowElapsedNanos = SystemClock.elapsedRealtimeNanos()

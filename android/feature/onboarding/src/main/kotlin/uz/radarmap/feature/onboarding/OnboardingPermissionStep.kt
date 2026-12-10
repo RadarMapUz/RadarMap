@@ -64,6 +64,7 @@ internal sealed interface OnboardingStep {
     data object BackgroundLocation : OnboardingStep
     data object Notifications : OnboardingStep
     data object ActivityRecognition : OnboardingStep
+    data object BluetoothConnect : OnboardingStep
     data object BatteryOptimization : OnboardingStep
     data class Settings(val reason: SettingsReason) : OnboardingStep
     data object Done : OnboardingStep
@@ -77,10 +78,13 @@ internal data class PermissionSnapshot(
     val batteryExempt: Boolean,
     val sdkInt: Int = Build.VERSION.SDK_INT,
     val usesMotion: Boolean = true,
+    val hasBluetoothConnect: Boolean = true,
+    val usesBluetoothCarLink: Boolean = true,
 ) {
     val backgroundRelevant: Boolean get() = sdkInt >= Build.VERSION_CODES.Q
     val notificationsRelevant: Boolean get() = sdkInt >= Build.VERSION_CODES.TIRAMISU
     val activityRelevant: Boolean get() = sdkInt >= Build.VERSION_CODES.Q && usesMotion
+    val bluetoothRelevant: Boolean get() = sdkInt >= Build.VERSION_CODES.S && usesBluetoothCarLink
 }
 
 internal data class PermissionSummaryItem(
@@ -97,6 +101,7 @@ internal object OnboardingPermissionLogic {
         if (snapshot.backgroundRelevant) add(OnboardingStep.BackgroundLocation)
         if (snapshot.notificationsRelevant) add(OnboardingStep.Notifications)
         if (snapshot.activityRelevant) add(OnboardingStep.ActivityRecognition)
+        if (snapshot.bluetoothRelevant) add(OnboardingStep.BluetoothConnect)
         add(OnboardingStep.BatteryOptimization)
     }
 
@@ -117,6 +122,7 @@ internal object OnboardingPermissionLogic {
         notificationsAsked: Boolean,
         activityAsked: Boolean,
         batteryAsked: Boolean,
+        bluetoothAsked: Boolean = false,
     ): OnboardingStep {
         if (!snapshot.hasFineLocation) {
             if (fineDenied) {
@@ -158,6 +164,15 @@ internal object OnboardingPermissionLogic {
         }
 
         if (
+            snapshot.bluetoothRelevant &&
+            !snapshot.hasBluetoothConnect &&
+            !bluetoothAsked &&
+            OnboardingStep.BluetoothConnect !in skipped
+        ) {
+            return OnboardingStep.BluetoothConnect
+        }
+
+        if (
             !snapshot.batteryExempt &&
             !batteryAsked &&
             OnboardingStep.BatteryOptimization !in skipped
@@ -195,6 +210,16 @@ internal object OnboardingPermissionLogic {
                 ),
             )
         }
+        if (snapshot.bluetoothRelevant) {
+            add(
+                PermissionSummaryItem(
+                    icon = "car",
+                    tone = IconTone.NEUTRAL,
+                    title = "Bluetooth",
+                    granted = snapshot.hasBluetoothConnect,
+                ),
+            )
+        }
         add(
             PermissionSummaryItem(
                 icon = "shieldCheck",
@@ -220,7 +245,9 @@ internal data class SystemDialogWords(
     val alwaysPick: Int,
     val notificationsTitle: String,
     val activityTitle: String,
+    val bluetoothTitle: String,
     val batteryTitle: String,
+    val batteryButtons: List<String>,
     val pairButtons: List<String>,
     val settingsApp: String,
     val settingsPermissions: String,
@@ -261,7 +288,9 @@ internal data class SystemDialogWords(
             alwaysPick = 0,
             notificationsTitle = "Разрешить приложению «$app» отправлять вам уведомления?",
             activityTitle = "Разрешить приложению «$app» доступ к данным о физической активности?",
-            batteryTitle = "Разрешить приложению «$app» всегда работать в фоновом режиме?",
+            bluetoothTitle = "Разрешить приложению «$app» находить и подключаться к устройствам поблизости?",
+            batteryTitle = "Оптимизация батареи для «$app»",
+            batteryButtons = listOf("Без ограничений", "Оптимизация"),
             pairButtons = listOf("Запретить", "Разрешить"),
             settingsApp = "Настройки → Приложения → $app",
             settingsPermissions = "Разрешения → Местоположение",
@@ -289,7 +318,9 @@ internal data class SystemDialogWords(
             alwaysPick = 0,
             notificationsTitle = "«$app» ilovasiga bildirishnomalar yuborishga ruxsat berilsinmi?",
             activityTitle = "«$app» ilovasiga jismoniy faollikni aniqlashga ruxsat berilsinmi?",
-            batteryTitle = "«$app» ilovasiga fonda doimiy ishlashga ruxsat berilsinmi?",
+            bluetoothTitle = "«$app» ilovasiga yaqin atrofdagi qurilmalarni topish va ulanishga ruxsat berilsinmi?",
+            batteryTitle = "«$app» uchun batareya sozlamalari",
+            batteryButtons = listOf("Cheklovlarsiz", "Tejamkorlik"),
             pairButtons = listOf("Ruxsat bermaslik", "Ruxsat berish"),
             settingsApp = "Sozlamalar → Ilovalar → $app",
             settingsPermissions = "Ruxsatlar → Joylashuv",
@@ -317,7 +348,9 @@ internal data class SystemDialogWords(
             alwaysPick = 0,
             notificationsTitle = "Allow $app to send you notifications?",
             activityTitle = "Allow $app to access your physical activity?",
-            batteryTitle = "Let $app always run in the background?",
+            bluetoothTitle = "Allow $app to find, connect to, and determine the relative position of nearby devices?",
+            batteryTitle = "Battery optimization for $app",
+            batteryButtons = listOf("Unrestricted", "Optimized"),
             pairButtons = listOf("Don’t allow", "Allow"),
             settingsApp = "Settings → Apps → $app",
             settingsPermissions = "Permissions → Location",
@@ -398,15 +431,17 @@ internal fun OnboardingPermissionStepView(
                     SystemDialogPicture(
                         title = words.alwaysTitle,
                         message = if (isUz) {
-                            "Ekran oʻchiq boʻlganda ham kameralar haqida ogohlantirish uchun"
+                            "Ilova yopiq yoki ishlatilmayotgan paytda ham kameralar haqida ogohlantirish uchun"
                         } else {
-                            "Чтобы предупреждать о камерах, даже когда экран выключен"
+                            "Чтобы предупреждать о камерах, даже когда приложение закрыто или не используется"
                         },
                         buttons = words.alwaysButtons,
                         pickedIndex = words.alwaysPick,
                         horizontal = false,
                     )
                 }
+                Spacer(Modifier.height(RadarSpace.inset))
+                PrivacyLockNote(isUz = isUz)
             }
 
             OnboardingStep.Notifications -> {
@@ -436,13 +471,29 @@ internal fun OnboardingPermissionStepView(
                 }
             }
 
+            OnboardingStep.BluetoothConnect -> {
+                DialogMockupBlock(isUz = isUz) {
+                    SystemDialogPicture(
+                        title = words.bluetoothTitle,
+                        message = if (isUz) {
+                            "Mashina magnitolasiga ulanganda safarni avtomatik boshlash uchun (ixtiyoriy)"
+                        } else {
+                            "Чтобы узнавать магнитолу вашей машины для автостарта (необязательно)"
+                        },
+                        buttons = words.pairButtons,
+                        pickedIndex = 1,
+                        horizontal = true,
+                    )
+                }
+            }
+
             OnboardingStep.BatteryOptimization -> {
                 DialogMockupBlock(isUz = isUz) {
                     SystemDialogPicture(
                         title = words.batteryTitle,
-                        buttons = words.pairButtons,
-                        pickedIndex = 1,
-                        horizontal = true,
+                        buttons = words.batteryButtons,
+                        pickedIndex = 0,
+                        horizontal = false,
                     )
                 }
                 if (vendor != OemBatteryGuide.Vendor.GENERIC) {
@@ -487,6 +538,9 @@ private fun stepTitle(step: OnboardingStep, isUz: Boolean): String = when (step)
     OnboardingStep.ActivityRecognition ->
         if (isUz) "Safar oʻzi boshlanishi uchun"
         else "Чтобы поездка начиналась сама"
+    OnboardingStep.BluetoothConnect ->
+        if (isUz) "Mashinangizni Bluetooth orqali tanish uchun"
+        else "Чтобы узнавать вашу машину по Bluetooth"
     OnboardingStep.BatteryOptimization ->
         if (isUz) "Fonda ishlash uzilib qolmasligi uchun"
         else "Чтобы экран и фон не засыпали"
@@ -507,11 +561,20 @@ private fun stepLead(step: OnboardingStep, words: SystemDialogWords, isUz: Boole
         if (isUz) "Hozir Android soʻraydi. «${words.whileUsing}» ni tanlang."
         else "Сейчас Android спросит. Выберите «${words.whileUsing}»."
     OnboardingStep.BackgroundLocation ->
-        if (isUz) "Android joylashuv sozlamalarini ochadi. «${words.allowAllTheTime}» ni tanlang."
-        else "Android откроет доступ к геопозиции. Выберите «${words.allowAllTheTime}»."
+        if (isUz) {
+            "RadarMap fonda tezlik kameralari haqida ogohlantirish uchun ilova yopiq yoki ishlatilmayotgan paytda ham joylashuv maʼlumotlarini yigʻadi. Android sozlamalarni ochadi — «${words.allowAllTheTime}» ni tanlang."
+        } else {
+            "RadarMap собирает данные о местоположении, даже когда приложение закрыто или не используется, чтобы предупреждать о камерах в фоне. Android откроет настройки — выберите «${words.allowAllTheTime}»."
+        }
     OnboardingStep.Notifications, OnboardingStep.ActivityRecognition ->
         if (isUz) "Hozir Android soʻraydi. «${words.allowWord}» ni tanlang."
         else "Сейчас Android спросит. Выберите «${words.allowWord}»."
+    OnboardingStep.BluetoothConnect ->
+        if (isUz) {
+            "Ixtiyoriy: faqat mashina magnitolasi orqali avtostart uchun. «${words.allowWord}» ni tanlang yoki oʻtkazib yuboring."
+        } else {
+            "Необязательно: нужно только для автостарта по Bluetooth-магнитоле. Выберите «${words.allowWord}» или пропустите."
+        }
     OnboardingStep.BatteryOptimization ->
         OemBatteryGuide.vendorHint(isUz)
     is OnboardingStep.Settings -> when (step.reason) {

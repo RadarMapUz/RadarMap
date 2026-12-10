@@ -69,6 +69,7 @@ import uz.radarmap.domain.TripScreenLayout
 import uz.radarmap.domain.TripodHotspot
 import uz.radarmap.network.TileReleaseStore
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
 import kotlin.math.cos
@@ -112,6 +113,7 @@ data class MapStyleConfig(
     val useSeedOnly: Boolean = false,
     val offlineOmtFile: File? = null,
     val offlineMvtFile: File? = null,
+    val isOffline: Boolean = false,
 ) {
     /** Ключ полной перезагрузки JSON-стиля (смена driveMode/drive3d НЕ перезагружает стиль!). */
     fun styleReloadKey(): String = buildString {
@@ -123,7 +125,8 @@ data class MapStyleConfig(
         append(release?.version ?: -1).append('|')
         append(useSeedOnly).append('|')
         append(offlineOmtFile?.absolutePath ?: "-").append('|')
-        append(offlineMvtFile?.absolutePath ?: "-")
+        append(offlineMvtFile?.absolutePath ?: "-").append('|')
+        append(isOffline)
     }
 }
 
@@ -267,7 +270,8 @@ class RadarMapController {
         if (!controllerScope.isActive) {
             controllerScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         }
-        appContext = context.applicationContext
+        val appCtx = context.applicationContext
+        appContext = appCtx
         mapView = view
         map = mapLibreMap
         if (!hasExplicitStyleConfig) {
@@ -312,7 +316,7 @@ class RadarMapController {
             publishCameraSnapshot(mapLibreMap, force = true)
         }
         mapLibreMap.addOnMapClickListener { latLng ->
-            val result = resolveTap(mapLibreMap, context, latLng)
+            val result = resolveTap(mapLibreMap, appCtx, latLng)
             onTap().invoke(result)
             true
         }
@@ -1149,6 +1153,7 @@ class RadarMapController {
                     showBuildings3d = cfg.showBuildings3d,
                     showPlaces = cfg.showPlaces,
                     driving = false,
+                    isOffline = cfg.isOffline,
                 )
             }
             if (map !== m || currentStyleKey != key) return@launch
@@ -1371,7 +1376,8 @@ fun RadarMapView(
     val onUserGestureState = rememberUpdatedState(onUserGesture)
     val onMapReadyState = rememberUpdatedState(onMapReady)
 
-    val mapView = remember(context) {
+    val (mapView, destroyed) = remember(context) {
+        val destroyedFlag = AtomicBoolean(false)
         val appCtx = context.applicationContext
         if (tileReleaseStore != null && !EngineTileGuard.isInstalled) {
             EngineTileGuard.registerStore(tileReleaseStore)
@@ -1380,11 +1386,12 @@ fun RadarMapView(
         EngineTileGuard.configureCacheOnce(appCtx)
         // textureMode(true) исключает рассинхрон кадров SurfaceView с Compose-оверлеями
         val options = MapLibreMapOptions.createFromAttributes(context).textureMode(true)
-        MapView(context, options).apply {
+        val view = MapView(context, options).apply {
             onCreate(null)
             getMapAsync { mapLibreMap ->
+                if (destroyedFlag.get()) return@getMapAsync
                 controller.attach(
-                    context = context,
+                    context = appCtx,
                     view = this,
                     mapLibreMap = mapLibreMap,
                     initialCenter = initialCenter,
@@ -1398,15 +1405,15 @@ fun RadarMapView(
                 onMapReadyState.value(controller)
             }
         }
+        view to destroyedFlag
     }
 
     DisposableEffect(lifecycleOwner, mapView) {
         var started = false
         var resumed = false
-        var destroyed = false
 
         val observer = LifecycleEventObserver { _, event ->
-            if (destroyed) return@LifecycleEventObserver
+            if (destroyed.get()) return@LifecycleEventObserver
             when (event) {
                 Lifecycle.Event.ON_START -> {
                     if (!started) {
@@ -1441,17 +1448,18 @@ fun RadarMapView(
                     }
                 }
                 Lifecycle.Event.ON_DESTROY -> {
-                    if (resumed) {
-                        mapView.onPause()
-                        resumed = false
+                    if (destroyed.compareAndSet(false, true)) {
+                        if (resumed) {
+                            mapView.onPause()
+                            resumed = false
+                        }
+                        if (started) {
+                            mapView.onStop()
+                            started = false
+                        }
+                        controller.detach()
+                        mapView.onDestroy()
                     }
-                    if (started) {
-                        mapView.onStop()
-                        started = false
-                    }
-                    controller.detach()
-                    mapView.onDestroy()
-                    destroyed = true
                 }
                 else -> Unit
             }
@@ -1460,11 +1468,11 @@ fun RadarMapView(
         val memCallbacks = object : ComponentCallbacks2 {
             override fun onConfigurationChanged(newConfig: Configuration) = Unit
             override fun onLowMemory() {
-                if (!destroyed) mapView.onLowMemory()
+                if (!destroyed.get()) mapView.onLowMemory()
             }
 
             override fun onTrimMemory(level: Int) {
-                if (!destroyed && level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+                if (!destroyed.get() && level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
                     mapView.onLowMemory()
                 }
             }
@@ -1477,12 +1485,11 @@ fun RadarMapView(
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
             appCtx.unregisterComponentCallbacks(memCallbacks)
-            if (!destroyed) {
+            if (destroyed.compareAndSet(false, true)) {
                 if (resumed) mapView.onPause()
                 if (started) mapView.onStop()
                 controller.detach()
                 mapView.onDestroy()
-                destroyed = true
             }
         }
     }

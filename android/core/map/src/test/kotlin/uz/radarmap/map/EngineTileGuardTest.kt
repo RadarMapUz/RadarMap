@@ -24,6 +24,8 @@ import uz.radarmap.domain.TileRelease
 import uz.radarmap.network.TileReleaseStore
 import uz.radarmap.network.TileServerHealth
 import java.io.IOException
+import java.net.ConnectException
+import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
@@ -199,5 +201,83 @@ class EngineTileGuardTest {
 
         health.recordSuccess()
         assertFalse(health.isDown.value)
+    }
+
+    @Test
+    fun glyphAndSpriteNetworkErrorsNeverTripTileServerHealth() {
+        val provider = FakeProvider()
+        val interceptor = EngineTileGuard.TileGuardInterceptor(provider, AtomicReference(null))
+        val urls = listOf(
+            "https://soulmed.uz/radarmap/glyphs/Noto%20Sans%20Regular/0-255.pbf",
+            "https://soulmed.uz/radarmap/glyphs/Noto%20Sans%20Regular/1024-1279.pbf",
+            "https://soulmed.uz/radarmap/sprite/sprite@2x.json",
+            "https://soulmed.uz/radarmap/sprite/sprite@2x.png",
+            "https://soulmed.uz/radarmap/glyphs/Noto%20Sans%20Bold/0-255.pbf",
+        )
+        for (url in urls) {
+            val req = Request.Builder().url(url).build()
+            val chain = FakeChain(req) { throw UnknownHostException("offline") }
+            try {
+                interceptor.intercept(chain)
+                fail("Expected UnknownHostException to propagate")
+            } catch (_: UnknownHostException) {
+                // expected
+            }
+        }
+        assertFalse("Glyph/sprite offline failures must not mark tile server down", provider.health.isDown.value)
+    }
+
+    @Test
+    fun offlineVectorTileConnectErrorsDoNotTripTileServerHealth() {
+        val goodPayload = byteArrayOf(1, 2, 3, 4)
+        val index = TileDigestIndex.fromMap(1L, mapOf("14/11339/6102" to OtaSignature.sha256Hex(goodPayload)))
+        val provider = FakeProvider()
+        val interceptor = EngineTileGuard.TileGuardInterceptor(
+            tileReleaseStore = provider,
+            legacyIndexRef = AtomicReference(index),
+            isOnlineProvider = { false },
+        )
+        val req = Request.Builder().url("https://soulmed.uz/radarmap/mvt/14/11339/6102.mvt").build()
+        repeat(6) {
+            val chain = FakeChain(req) { throw ConnectException("Network is unreachable") }
+            try {
+                interceptor.intercept(chain)
+                fail("Expected ConnectException")
+            } catch (_: ConnectException) {
+                // expected
+            }
+        }
+        assertFalse("Offline connectivity loss must not mark tile server down", provider.health.isDown.value)
+    }
+
+    @Test
+    fun onlineVectorTileFailuresDoTripTileServerHealth() {
+        val goodPayload = byteArrayOf(1, 2, 3, 4)
+        val index = TileDigestIndex.fromMap(1L, mapOf("14/11339/6102" to OtaSignature.sha256Hex(goodPayload)))
+        val provider = FakeProvider()
+        val interceptor = EngineTileGuard.TileGuardInterceptor(
+            tileReleaseStore = provider,
+            legacyIndexRef = AtomicReference(index),
+            isOnlineProvider = { true },
+        )
+        val req = Request.Builder().url("https://soulmed.uz/radarmap/mvt/14/11339/6102.mvt").build()
+        repeat(4) {
+            val chain = FakeChain(req) { throw ConnectException("Connection refused") }
+            try {
+                interceptor.intercept(chain)
+                fail("Expected ConnectException")
+            } catch (_: ConnectException) {
+                // expected
+            }
+        }
+        assertTrue("Online vector tile server failures must trip TileServerHealth", provider.health.isDown.value)
+    }
+
+    @Test
+    fun isStyleAssetPathMatchesGlyphsAndSpritesOnly() {
+        assertTrue(EngineTileGuard.TileGuardInterceptor.isStyleAssetPath("/radarmap/glyphs/Noto/0-255.pbf"))
+        assertTrue(EngineTileGuard.TileGuardInterceptor.isStyleAssetPath("/radarmap/sprite/sprite@2x.png?v=1"))
+        assertFalse(EngineTileGuard.TileGuardInterceptor.isStyleAssetPath("/radarmap/v/7/omt/14/11339/6102.pbf"))
+        assertFalse(EngineTileGuard.TileGuardInterceptor.isStyleAssetPath("/radarmap/mvt/14/11339/6102.mvt"))
     }
 }

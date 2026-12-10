@@ -33,12 +33,34 @@ object OemBatteryGuide {
         return pm.isIgnoringBatteryOptimizations(context.packageName)
     }
 
-    fun requestIgnoreBatteryOptimizationsIntent(context: Context): Intent =
-        Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-            data = Uri.parse("package:${context.packageName}")
+    /**
+     * Открывает системный экран настроек оптимизации батареи (Play-compliant:
+     * через `ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS`), с безопасным откатом
+     * к экрану сведений о приложении.
+     */
+    fun openBatterySettings(context: Context): Boolean {
+        val batteryIntent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
+        if (runCatching { context.startActivity(batteryIntent) }.isSuccess) return true
+        return openAppDetailsSettings(context)
+    }
 
-    fun openVendorAutostartOrAppSettings(context: Context) {
+    fun openAppDetailsSettings(context: Context): Boolean {
+        val fallback = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            data = Uri.fromParts("package", context.packageName, null)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return runCatching { context.startActivity(fallback) }.isSuccess
+    }
+
+    /**
+     * Пробует напрямую запустить экран автозапуска/батареи производителя (без предварительной
+     * фильтрации через `resolveActivity`, которая на Android 11–16 часто возвращает `null` из-за
+     * package visibility), затем откатывается к `ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS`
+     * и `ACTION_APPLICATION_DETAILS_SETTINGS`.
+     */
+    fun openVendorAutostartOrAppSettings(context: Context): Boolean {
         val candidates = when (detectVendor()) {
             Vendor.XIAOMI -> listOf(
                 ComponentName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"),
@@ -65,15 +87,9 @@ object OemBatteryGuide {
 
         for (cn in candidates) {
             val intent = Intent().setComponent(cn).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            if (intent.resolveActivity(context.packageManager) != null) {
-                runCatching { context.startActivity(intent); return }
-            }
+            if (runCatching { context.startActivity(intent) }.isSuccess) return true
         }
-        val fallback = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-            data = Uri.parse("package:${context.packageName}")
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        runCatching { context.startActivity(fallback) }
+        return openBatterySettings(context)
     }
 
     fun vendorHint(uz: Boolean): String = when (detectVendor()) {

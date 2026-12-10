@@ -46,10 +46,10 @@ struct TripEnergyCard: View {
                                       : EnergyText.dayLine(use))
         let formula = EnergyText.formula(use, model: model)
         let notes = EnergyText.notes(use, model: model)
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top, spacing: 12) {
+        return VStack(alignment: .leading, spacing: Theme.Space.gap) {
+            HStack(alignment: .top, spacing: Theme.Space.inset) {
                 IconBadge(symbol: model.usesBattery ? Icon.charge : Icon.fuel, tint: Theme.textSecondary, size: 30)
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: Theme.Space.tight) {
                     Text(headline)
                         .font(.numeral(19, .bold).monospacedDigit())
                         .foregroundStyle(Theme.textPrimary)
@@ -80,7 +80,7 @@ struct TripEnergyCard: View {
                 Button {
                     withMotion(Motion.standard) { expanded.toggle() }
                 } label: {
-                    HStack(spacing: 6) {
+                    HStack(spacing: Theme.Space.tight) {
                         Label("Как посчитано", systemImage: "function")
                         Spacer(minLength: 0)
                         Image(systemName: "chevron.down")
@@ -94,7 +94,7 @@ struct TripEnergyCard: View {
                 .buttonStyle(PressableStyle(.row))
                 .accessibilityValue(expanded ? Text("раскрыто") : Text("свёрнуто"))
                 if expanded {
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: Theme.Space.tight) {
                         ForEach(Array((formula + notes).enumerated()), id: \.offset) { _, line in
                             Text(line)
                                 .font(.ui(12))
@@ -134,9 +134,9 @@ struct PeriodEnergyRow: View {
 
     var body: some View {
         let lines = Self.lines(use, model: model, current: atCurrentPrice, journal: journal)
-        HStack(spacing: 12) {
+        HStack(spacing: Theme.Space.inset) {
             IconBadge(symbol: model.usesBattery ? Icon.charge : Icon.fuel, tint: Theme.textSecondary, size: 30)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Theme.Space.tight) {
                 Text(lines.title)
                     .font(.ui(15, .semibold))
                     .foregroundStyle(Theme.textPrimary)

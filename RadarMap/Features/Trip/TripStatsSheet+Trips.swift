@@ -31,10 +31,10 @@ extension TripStatsSheet {
 
     func mergeSuggestionCard(_ pair: (previous: TripRecord, next: TripRecord)) -> some View {
         let gap = pair.next.startedAt.timeIntervalSince(pair.previous.endedAt)
-        return VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 12) {
+        return VStack(alignment: .leading, spacing: Theme.Space.inset) {
+            HStack(spacing: Theme.Space.inset) {
                 IconBadge(symbol: "arrow.triangle.merge", tint: Theme.textSecondary, size: 30)
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: Theme.Space.tight) {
                     Text("Похоже, это одна поездка")
                         .font(.ui(15, .bold))
                         .foregroundStyle(Theme.textPrimary)
@@ -47,7 +47,7 @@ extension TripStatsSheet {
                 }
                 Spacer(minLength: 0)
             }
-            HStack(spacing: 10) {
+            HStack(spacing: Theme.Space.gap) {
                 // Средняя вибрация — в merge(): тот же путь у контекстного меню.
                 PillButton(title: String(localized: "Объединить"), fill: true, touch: .ownFeedback) {
                     merge(next: pair.next)

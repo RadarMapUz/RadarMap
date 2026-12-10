@@ -6,8 +6,9 @@
 //
 //  Километрами и рейтингом делятся редко, а вот взятой планкой — охотно:
 //  это про человека, а не про цифру. Карточка живёт на общем каркасе
-//  (ShareCardShell), поэтому шапка, футер и оба формата у неё те же, что у
-//  поездки и периода, — три темы, один визуальный язык.
+//  (ShareCardShell): шапка, подвал и оба формата те же, что у поездки и
+//  периода. Значок — плоский круг без ореола; пожизненные цифры — одной
+//  строкой, а не плитками.
 //
 //  Делиться можно только ВЗЯТЫМ достижением: картинка «осталось 170 км»
 //  никому не интересна, а полоса прогресса наружу выглядит как жалоба.
@@ -23,52 +24,43 @@ struct AchievementShareCard: View {
 
     var body: some View {
         ShareCardShell(subtitle: String(localized: "Достижение"), format: format) {
-            Spacer(minLength: 24)
-
+            Spacer(minLength: Theme.Space.section)
             ZStack {
                 Circle()
-                    .fill(Theme.quietFill)
-                    .frame(width: 210, height: 210)
-                Circle()
-                    .fill(Theme.accent)
+                    .fill(Theme.accentFill)
                     .frame(width: 150, height: 150)
                 Image(systemName: badge.icon)
-                    .font(.system(size: 66, weight: .semibold))
-                    .foregroundStyle(Theme.background)
+                    .font(.uiFree(64, .semibold))
+                    .foregroundStyle(Theme.onAccentFill)
             }
-
+            .accessibilityHidden(true)
             Text(badge.title)
-                .font(.system(size: 40, weight: .bold))
-                .foregroundStyle(.white)
+                .font(.ui(TypeRole.figure, .bold))
+                .foregroundStyle(Theme.textPrimary)
                 .multilineTextAlignment(.center)
-                .lineLimit(2)
-                .minimumScaleFactor(0.6)
-                .padding(.top, 24)
-                .padding(.horizontal, 32)
-
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, Theme.Space.section)
+                .padding(.horizontal, Theme.Space.section)
             Text("Достижение получено")
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(Theme.accent)
-                .padding(.top, 6)
-
-            Spacer(minLength: 20)
-
-            HStack(spacing: 0) {
-                ShareMetric(value: Formatting.distance(lifetime.distanceMeters),
-                            label: String(localized: "всего"),
-                            icon: "point.topleft.down.to.point.bottomright.curvepath",
-                            tint: Theme.success)
-                ShareMetricDivider()
-                ShareMetric(value: "\(lifetime.camerasInLimit)",
-                            label: String(localized: "проездов в лимите"),
-                            icon: "checkmark.shield.fill", tint: Theme.accent)
-                ShareMetricDivider()
-                ShareMetric(value: "\(lifetime.bestStreak)",
-                            label: String(localized: "поездок подряд без штрафа"),
-                            icon: Icon.record, tint: Theme.warning)
-            }
-            .shareMetricsTile()
-            .padding(.bottom, 4)
+                .font(.ui(19, .semibold))
+                .foregroundStyle(Theme.textSecondary)
+                .padding(.top, Theme.Space.gap)
+            Spacer(minLength: Theme.Space.edge)
+            Text(facts)
+                .font(.ui(15))
+                .foregroundStyle(Theme.textSecondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, Theme.Space.section)
+                .padding(.bottom, Theme.Space.edge)
         }
+    }
+
+    /// «12 400 км всего · 350 проездов в лимите · 18 поездок подряд без штрафа».
+    private var facts: String {
+        [Formatting.distance(lifetime.distanceMeters) + " " + String(localized: "всего"),
+         "\(lifetime.camerasInLimit) " + String(localized: "проездов в лимите"),
+         "\(lifetime.bestStreak) " + String(localized: "поездок подряд без штрафа")]
+            .joined(separator: " · ")
     }
 }

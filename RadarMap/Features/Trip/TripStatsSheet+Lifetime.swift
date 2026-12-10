@@ -37,12 +37,12 @@ extension TripStatsSheet {
         let parts = ItogiPeriodHero<EmptyView>.split(Formatting.distance(facts.distanceMeters))
         let moving = facts.movingDuration
         let rest = " " + String(localized: "за рулём") + " · \(facts.trips)\u{00A0}" + Formatting.tripsLabel(facts.trips)
-        return VStack(alignment: .leading, spacing: 4) {
+        return VStack(alignment: .leading, spacing: Theme.Space.tight) {
             Text("Пробег")
                 .font(.ui(15, .semibold))
                 .foregroundStyle(Theme.textSecondary)
                 .accessibilityAddTraits(.isHeader)
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: Theme.Space.tight) {
                 Text(parts.number)
                     .font(.numeral(38, .bold))
                     .foregroundStyle(Theme.textPrimary)
@@ -94,7 +94,7 @@ extension TripStatsSheet {
                   })
         }
         if !ahead.isEmpty {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: Theme.Space.inset) {
                 ItogiGroupTitle(title: String(localized: "Впереди"))
                 VStack(spacing: 0) {
                     ForEach(Array(ahead.prefix(AppConfig.itogiAchievementsAhead).enumerated()), id: \.element.id) { index, badge in
@@ -114,7 +114,7 @@ extension TripStatsSheet {
         Button {
             selectedBadge = badge
         } label: {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: Theme.Space.gap) {
                 RowContent(symbol: badge.icon, title: badge.title,
                            caption: badge.progressText,
                            value: Formatting.decimal(badge.fraction * 100, digits: 0) + "\u{00A0}%",

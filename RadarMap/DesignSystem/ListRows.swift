@@ -197,18 +197,17 @@ struct ListRow: View {
     }
 }
 
-/// Заголовок группы на листе — подпись раздела, не крупнее заголовка строки.
+/// Заголовок группы на листе — 19 semibold (docs/design_language.md, 2.3):
+/// один вид у всех групп; над ним 24 до предыдущей карточки, под ним 8.
 struct GroupTitle: View {
     let title: String
 
     var body: some View {
         Text(title)
-            .font(.ui(12, .semibold))
-            .foregroundStyle(Theme.textSecondary)
+            .font(.ui(TypeRole.heading, .semibold))
+            .foregroundStyle(Theme.textPrimary)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, Theme.Space.tight)
             .padding(.top, Theme.Space.gap)
-            .padding(.bottom, -Theme.Space.tight)
             .accessibilityAddTraits(.isHeader)
     }
 }

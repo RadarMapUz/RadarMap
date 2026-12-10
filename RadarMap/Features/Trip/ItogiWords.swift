@@ -134,8 +134,8 @@ struct ItogiPreviewFrame<Content: View>: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 16) { content }
-                .padding(16)
+            VStack(spacing: Theme.Space.edge) { content }
+                .padding(Theme.Space.edge)
         }
         .frame(width: 375, height: 812)
         .background(Theme.background)
@@ -150,7 +150,7 @@ struct ItogiPreviewFrame<Content: View>: View {
     ItogiPreviewFrame(locale: "ru", scheme: .dark) {
         ItogiPeriodHero(period: .week, distanceMeters: screen.summary.distance,
                         movingDuration: screen.summary.movingDuration, trips: screen.summary.trips,
-                        comparison: "на 18 км больше обычной недели", jamSeconds: 7_800, onJams: {},
+                        verdict: TripStatsSheet.verdict(screen.summary),
                         bars: screen.bars, unit: screen.barUnit,
                         selectedDay: $day,
                         dayFacts: { TripStatsSheet.dayFacts($0, days: TripDayBook.rebuilt(from: ItogiPreviewData.records)) }) {

@@ -16,10 +16,10 @@ extension TripStatsSheet {
     /// «‹ 30 ноя – 6 дек ▾ ›»: дата синяя — она нажимается и открывает
     /// календарь; стрелки листают окна.
     var periodNavigator: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Theme.Space.gap) {
             navArrow("chevron.left", enabled: true) { step(-1) }
             Button { path.append(.calendar) } label: {
-                HStack(spacing: 4) {
+                HStack(spacing: Theme.Space.tight) {
                     Text(period.rangeTitle(containing: anchor))
                         .font(.ui(15, .semibold))
                         .contentTransition(.numericText())
@@ -37,7 +37,7 @@ extension TripStatsSheet {
             // Вперёд из текущего периода некуда: будущего в статистике нет.
             navArrow("chevron.right", enabled: period.canGoForward(from: anchor)) { step(1) }
         }
-        .padding(.horizontal, 4)
+        .padding(.horizontal, Theme.Space.tight)
     }
 
     func navArrow(_ symbol: String, enabled: Bool,
@@ -73,11 +73,11 @@ extension TripStatsSheet {
     @ViewBuilder var windowNotice: some View {
         if autoShifted, let text = ItogiWindow.notice(period: period, shown: anchor, now: Date()) {
             Text(text)
-                .font(.ui(12, .regular))
+                .font(.ui(15))
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .center)
-                .padding(.horizontal, 4)
+                .padding(.horizontal, Theme.Space.tight)
         }
     }
 

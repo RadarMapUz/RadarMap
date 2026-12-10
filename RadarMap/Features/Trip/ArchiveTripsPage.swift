@@ -26,7 +26,7 @@ struct ArchiveTripsPage: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 10) {
+            LazyVStack(alignment: .leading, spacing: Theme.Space.gap) {
                 if env.trip.history.isEmpty {
                     EmptyState(symbol: Icon.trips,
                                title: String(localized: "Поездок пока нет"),
@@ -37,12 +37,12 @@ struct ArchiveTripsPage: View {
                         Text("С превышениями").tag(true)
                     }
                     .pickerStyle(.segmented)
-                    .padding(.bottom, 4)
+                    .padding(.bottom, Theme.Space.tight)
                     if months.isEmpty, onlyFined {
                         Text("Поездок с превышениями среди сохранённых нет")
                             .font(.ui(15))
                             .foregroundStyle(Theme.textSecondary)
-                            .padding(.top, 12)
+                            .padding(.top, Theme.Space.inset)
                     }
                 }
                 ForEach(months, id: \.start) { month in
@@ -51,18 +51,18 @@ struct ArchiveTripsPage: View {
                                                     .locale(NumberFormat.locale)))
                             .font(.ui(15, .semibold))
                             .foregroundStyle(Theme.textPrimary)
-                        Spacer(minLength: 8)
+                        Spacer(minLength: Theme.Space.gap)
                         Text(Formatting.distance(monthMeters[month.start] ?? 0))
                             .font(.ui(15).monospacedDigit())
                             .foregroundStyle(Theme.textSecondary)
                     }
-                    .padding(.horizontal, 4)
-                    .padding(.top, 8)
+                    .padding(.horizontal, Theme.Space.tight)
+                    .padding(.top, Theme.Space.gap)
                     .accessibilityElement(children: .combine)
                     .accessibilityAddTraits(.isHeader)
                     VStack(spacing: 0) {
                         ForEach(Array(month.records.enumerated()), id: \.element.id) { index, record in
-                            if index > 0 { Divider().overlay(Theme.stroke).padding(.leading, 70) }
+                            if index > 0 { Divider().overlay(Theme.stroke).padding(.leading, RowMetrics.horizontal) }
                             row(record)
                         }
                     }
@@ -74,7 +74,7 @@ struct ArchiveTripsPage: View {
                 if !env.trip.olderMonths.isEmpty {
                     ProgressView()
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
+                        .padding(.vertical, Theme.Space.inset)
                         .task(id: env.trip.olderMonths.first) { await env.trip.loadOlderMonth() }
                 }
                 if !months.isEmpty {
@@ -82,11 +82,11 @@ struct ArchiveTripsPage: View {
                         .font(.ui(12))
                         .foregroundStyle(Theme.textTertiary)
                         .fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal, 4)
-                        .padding(.top, 8)
+                        .padding(.horizontal, Theme.Space.tight)
+                        .padding(.top, Theme.Space.gap)
                 }
             }
-            .padding(16)
+            .padding(Theme.Space.edge)
         }
         .backport.scrollEdgeEffectStyle(.hard, for: .top)
         .background(Theme.background)

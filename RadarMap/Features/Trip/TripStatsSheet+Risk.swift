@@ -46,12 +46,12 @@ extension TripStatsSheet {
     var expensesPage: some View {
         let inputs = energyInputs()
         return ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: Theme.Space.edge) {
                 Text(period.rangeTitle(containing: anchor))
                     .font(.ui(12))
                     .foregroundStyle(Theme.textSecondary)
-                    .padding(.horizontal, 4)
-                HStack(spacing: 8) {
+                    .padding(.horizontal, Theme.Space.tight)
+                HStack(spacing: Theme.Space.gap) {
                     PeriodEnergyRow(use: inputs.use, model: inputs.model, atCurrentPrice: inputs.current,
                                     journal: inputs.journal, showsChevron: false)
                     JournalAddButton { journalRequest = $0 }
@@ -68,7 +68,7 @@ extension TripStatsSheet {
                                  action: { path.append(.expensesSettings) }),
                 ])
             }
-            .padding(16)
+            .padding(Theme.Space.edge)
         }
         .background(Theme.background)
         .navigationTitle("Расходы")

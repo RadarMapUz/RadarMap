@@ -41,12 +41,12 @@ struct SharePreviewSheet: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 16) {
+            VStack(spacing: Theme.Space.edge) {
                 preview
                 formatPicker
                 shareButton
             }
-            .padding(20)
+            .padding(Theme.Space.edge)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .background(Theme.background)
             .navigationTitle("Поделиться")

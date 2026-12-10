@@ -104,10 +104,10 @@ extension FineEntrySheet {
     }
 
     private func passRow(_ pass: PassedCamera, selected: Bool, title: String?) -> some View {
-        HStack(spacing: 10) {
+        HStack(spacing: Theme.Space.gap) {
             Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                 .foregroundStyle(selected ? Theme.success : Theme.textTertiary)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Theme.Space.tight) {
                 if let title {
                     Text(title)
                         .font(.ui(12, .regular))

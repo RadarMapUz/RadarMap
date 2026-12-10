@@ -49,16 +49,6 @@ extension FinesScreen {
             .sorted { $0.pass.date > $1.pass.date }
     }
 
-    /// Окно справки «откуда сумма»: тот же интервал, что у строк.
-    var explainerInterval: DateInterval {
-        switch request.window {
-        case .period(let period, let anchor): return period.interval(containing: anchor)
-        case .recent:
-            return DateInterval(start: Date().addingTimeInterval(-Double(AppConfig.fineExpiresDays) * 86_400),
-                                end: Date())
-        }
-    }
-
     @ViewBuilder func possibleTab(_ items: [FineItem], sum: Double) -> some View {
         if items.isEmpty {
             emptyPossible
@@ -70,7 +60,7 @@ extension FinesScreen {
                     .font(.ui(12))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 4)
+                    .padding(.horizontal, Theme.Space.tight)
             }
             ActionRowGroup(data: items) { possibleRow($0) }
         }
@@ -165,7 +155,7 @@ extension FinesScreen {
             switch outcome {
             case .pending:
                 // Две равные кнопки: ни одна не выглядит уже выбранной.
-                HStack(spacing: 8) {
+                HStack(spacing: Theme.Space.gap) {
                     PillButton(title: String(localized: "Пришёл"), fill: true) {
                         entry = FineEntryRequest(pass: item.pass, tripID: item.record.id)
                     }

@@ -25,7 +25,7 @@ struct CommuteDetailSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: Theme.Space.edge) {
                     CommuteCard(summary: summary, crowdUsual: env.crowdUsual(summary.direction))
                     // Вопросы о распорядке (быть к 9:00? напоминать?) — здесь,
                     // у самой дороги на работу, а не лентой в «Итогах» (34b).
@@ -51,9 +51,9 @@ struct CommuteDetailSheet: View {
                     Text("Считается на телефоне по вашим поездкам между домом и работой. Наружу эти данные не уходят.")
                         .font(.ui(12))
                         .foregroundStyle(Theme.textSecondary)
-                        .padding(.horizontal, 4)
+                        .padding(.horizontal, Theme.Space.tight)
                 }
-                .padding(16)
+                .padding(Theme.Space.edge)
             }
             .background(Theme.background)
             .navigationTitle(summary.direction.title)
@@ -118,7 +118,7 @@ struct CommuteDetailSheet: View {
     private var tripsCard: some View {
         VStack(alignment: .leading, spacing: 0) {
             CardHeader(title: String(localized: "Последние поездки"))
-                .padding(.bottom, summary.week?.isNoticeable == true ? 2 : 8)
+                .padding(.bottom, summary.week?.isNoticeable == true ? Theme.Space.tight : Theme.Space.gap)
             if let week = summary.week, week.isNoticeable {
                 // Неделя (8.8.15) — только когда она вне обычного разброса.
                 Text(Self.weekLine(week))
@@ -126,7 +126,7 @@ struct CommuteDetailSheet: View {
                     .foregroundStyle(CommuteCard.tint(week.delta > 0 ? .slower : .faster,
                                                       confident: summary.range != nil))
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.bottom, 8)
+                    .padding(.bottom, Theme.Space.gap)
             }
             ForEach(Array(summary.trips.prefix(AppConfig.commuteDetailTripRows).enumerated()),
                     id: \.element.id) { index, trip in
@@ -135,7 +135,7 @@ struct CommuteDetailSheet: View {
             }
             if env.showsCarLog(.expenses), let month = env.energyLedger.commuteMonth(summary.trips + summary.other, now: Date()) {
                 Divider().overlay(Theme.stroke)
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: Theme.Space.tight) {
                     Text(String(format: String(localized: "Поездок за 30 дней: %1$lld · %2$@ · топливо ≈ %3$@"),
                                 month.trips, Formatting.distance(month.meters), Formatting.money(month.cost)))
                         .font(.ui(12, .semibold))
@@ -146,7 +146,7 @@ struct CommuteDetailSheet: View {
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                .padding(.top, 12)
+                .padding(.top, Theme.Space.inset)
             }
         }
         .statCard()
@@ -158,7 +158,7 @@ struct CommuteDetailSheet: View {
         // весь список в карточке выше. Без минут: место меряется
         // медианой этого часа, а «+11 мин» справа — медианой месяца.
         let place = trip.id != summary.last.id ? losses[trip.id]?.first : nil
-        return VStack(alignment: .leading, spacing: 2) {
+        return VStack(alignment: .leading, spacing: Theme.Space.tight) {
             RowContent(title: CommuteCard.dayLine(trip.departure),
                        caption: "\(Formatting.clock(trip.departure)) → \(Formatting.clock(trip.arrival))",
                        value: Formatting.duration(trip.duration))
@@ -176,7 +176,7 @@ struct CommuteDetailSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(.vertical, 12)
+        .padding(.vertical, Theme.Space.inset)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
     }

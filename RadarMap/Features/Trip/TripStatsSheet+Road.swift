@@ -41,10 +41,8 @@ extension TripStatsSheet {
     }
 }
 
-/// «Пробки» и «Скорость вне камер» — две страницы стека «Итогов» (каркас
-/// 08.12, окна 15 и 15б): пробки открываются подписью героя «из них … в
-/// пробках ›», скорость — строкой группы «Дорога». Сегмента нет: у каждой
-/// темы своя страница.
+/// «Пробки» и «Скорость вне камер» — две страницы стека «Итогов»: обе
+/// открываются строками группы «Дорога». Как считаем — общая страница раздела.
 struct RoadHabitPage: View {
     @Environment(AppEnvironment.self) private var env
     let payload: RoadHabitPayload
@@ -57,13 +55,13 @@ struct RoadHabitPage: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: Theme.Space.edge) {
                 headline
                 placesCard
                 if kind == .jams { hoursCard }
-                explanation
+                ItogiMethodLink()
             }
-            .padding(16)
+            .padding(Theme.Space.edge)
         }
         .background(Theme.background)
         .navigationTitle(Text(kind == .jams ? String(localized: "Пробки")
@@ -76,15 +74,15 @@ struct RoadHabitPage: View {
     }
 
     private var headline: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Theme.Space.tight) {
             Text(payload.periodTitle)
-                .font(.ui(12))
+                .font(.ui(15))
                 .foregroundStyle(Theme.textSecondary)
             Text(headlineValue)
                 .font(.numeral(30, .bold))
                 .foregroundStyle(Theme.textPrimary)
             Text(headlineCaption)
-                .font(.ui(12))
+                .font(.ui(15))
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -105,10 +103,10 @@ struct RoadHabitPage: View {
     private var headlineCaption: String {
         switch kind {
         case .jams:
-            return String(format: String(localized: "в пробках из %@ за рулём · стояли и ползли медленнее 10 км/ч"),
+            return String(format: String(localized: "в пробках из %@ за рулём"),
                           Formatting.duration(payload.summary.movingDuration))
         case .overLimit:
-            return String(format: String(localized: "%1$@ из %2$@ пути с известным лимитом · заметные превышения — на 10 км/ч и больше; путь у камер не входит"),
+            return String(format: String(localized: "%1$@ из %2$@ пути с известным лимитом"),
                           Formatting.distance(payload.summary.overLimitMeters),
                           Formatting.distance(payload.summary.limitKnownMeters))
         }
@@ -118,9 +116,9 @@ struct RoadHabitPage: View {
     private var placesCard: some View {
         let rows = named ?? placeRows
         if !rows.isEmpty {
-            VStack(alignment: .leading, spacing: 10) {
-                SectionHeader(kind == .jams ? String(localized: "Где стояли дольше всего")
-                                                    : String(localized: "Где чаще"))
+            VStack(alignment: .leading, spacing: Theme.Space.gap) {
+                GroupTitle(title: kind == .jams ? String(localized: "Где стояли дольше всего")
+                                                : String(localized: "Где чаще"))
                 VStack(spacing: 0) {
                     ForEach(rows.indices, id: \.self) { index in
                         if index > 0 { Divider().overlay(Theme.stroke) }
@@ -129,16 +127,16 @@ struct RoadHabitPage: View {
                                 .font(.ui(15, .semibold))
                                 .foregroundStyle(Theme.textPrimary)
                                 .fixedSize(horizontal: false, vertical: true)
-                            Spacer(minLength: 8)
+                            Spacer(minLength: Theme.Space.gap)
                             Text(rows[index].value(kind))
                                 .font(.ui(15, .bold).monospacedDigit())
                                 .foregroundStyle(Theme.textPrimary)
                         }
-                        .padding(.vertical, 10)
+                        .padding(.vertical, Theme.Space.gap)
                         Text(rows[index].caption(kind))
-                            .font(.ui(12))
+                            .font(.ui(15))
                             .foregroundStyle(Theme.textSecondary)
-                            .padding(.bottom, 10)
+                            .padding(.bottom, Theme.Space.gap)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
@@ -194,7 +192,7 @@ struct RoadHabitPage: View {
     @ViewBuilder
     private var hoursCard: some View {
         if let peak = payload.jams.peakBlock {
-            HStack(spacing: 12) {
+            HStack(spacing: Theme.Space.inset) {
                 IconBadge(symbol: "clock.fill", tint: Theme.textSecondary, size: 30)
                 Text(String(format: String(localized: "Больше всего — %1$@: %2$@ всех пробок"),
                             PeakBlock(index: peak.index, count: 0, share: peak.share).title,
@@ -207,17 +205,6 @@ struct RoadHabitPage: View {
             .statCard(padding: 14)
             .accessibilityElement(children: .combine)
         }
-    }
-
-    /// «по поездкам этого периода», а не «последних 30 дней» (34): места и
-    /// часы строятся из записей выбранного окна (ItogiScreen.jams).
-    private var explanation: some View {
-        Text(kind == .jams
-             ? String(localized: "Считаем по вашим трекам на телефоне: три минуты подряд медленнее 10 км/ч — пробка, короткий светофор — нет. Заезды по пути (магазин, заправка) не входят. Места и часы — по поездкам этого периода.")
-             : String(localized: "Это не про штрафы: путь у камер сюда не входит, у них своя карточка. Считаем по лимиту дороги из OpenStreetMap, когда он известен, и только заметные превышения — на 10 км/ч и больше. С телефона ничего не уходит."))
-            .font(.ui(12))
-            .foregroundStyle(Theme.textSecondary)
-            .fixedSize(horizontal: false, vertical: true)
     }
 
     /// Улица ближайшего дома — свой адресник, один файл на клетку за проход.

@@ -9,12 +9,14 @@ import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.Typeface
 import androidx.annotation.DrawableRes
 import org.maplibre.android.maps.Style
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.Point
 import org.maplibre.geojson.Polygon
 import uz.radarmap.designsystem.IconPaths
+import uz.radarmap.designsystem.drawCameraSignGlyph
 import uz.radarmap.domain.AppConfig
 import uz.radarmap.domain.CameraType
 import uz.radarmap.domain.GeoMath
@@ -67,15 +69,19 @@ enum class CursorStyle(
  * чтобы MapLibre масштабировал иконки по DPI экрана точно 1:1 в dp.
  */
 object EngineRuntimeIcons {
-    // --- Имена иконок камер ---
+    // --- Имена иконок камер (вариант D «Яркие камеры» + свежие/погасшие/призраки) ---
     const val CAMERA_STATIONARY = "radar-cam-stationary"
     const val CAMERA_RADAR = CAMERA_STATIONARY
     const val CAMERA_INTELLIGENT = CAMERA_STATIONARY
     const val CAMERA_MOBILE = "radar-cam-mobile"
+    const val CAMERA_MOBILE_FRESH = "radar-cam-mobile-fresh"
     const val CAMERA_TRIPOD = "radar-cam-tripod"
+    const val CAMERA_TRIPOD_FRESH = "radar-cam-tripod-fresh"
     const val CAMERA_DPS = "radar-cam-dps"
     const val CAMERA_ACCIDENT = "radar-cam-accident"
     const val CAMERA_OTHER = "radar-cam-other"
+    const val BADGE_GHOST = "radar-badge-ghost"
+    const val BADGE_OWN = "radar-badge-own"
 
     // --- Имена иконок маршрута, мест и курсора ---
     const val DEST_PIN = "radar-dest-pin"
@@ -96,11 +102,17 @@ object EngineRuntimeIcons {
     const val CLOSURE = "radar-closure"
     const val STOP_SIGN = "radar-stop"
 
-    // --- Палитра А «Синий навигатор» (числовые цвета) ---
+    // --- Палитра А «Синий навигатор» и вариант D «Яркие камеры» (числовые цвета) ---
     private const val COLOR_ACCENT_DAY = 0xFF0B62D0.toInt()
     private const val COLOR_ACCENT_NIGHT = 0xFF5FA2FF.toInt()
     private const val COLOR_DANGER_DAY = 0xFFD93025.toInt()
-    private const val COLOR_DANGER_NIGHT = 0xFFFF6B5F.toInt()
+    private const val COLOR_DANGER_NIGHT = 0xFFFF5A4E.toInt()
+    private const val COLOR_CAMERA_RED = 0xFFD93025.toInt()
+    private const val COLOR_POST_PURPLE = 0xFF7A2FB0.toInt()
+    private const val COLOR_ACCIDENT_RED = 0xFFC62828.toInt()
+    private const val COLOR_OTHER_TEAL = 0xFF007C80.toInt()
+    private const val COLOR_LIVE_AMBER = 0xFFFFA000.toInt()
+    private const val COLOR_LIVE_INK = 0xFF1C1C1E.toInt()
     private const val COLOR_WARNING_AMBER = 0xFFFFB020.toInt()
     private const val COLOR_WARNING_DAY = 0xFF9A5800.toInt()
     private const val COLOR_SUCCESS_DAY = 0xFF177A41.toInt()
@@ -109,13 +121,17 @@ object EngineRuntimeIcons {
     private const val COLOR_GRAPHITE_CALM_DAY = 0xFF5E6773.toInt()
     private const val COLOR_GRAPHITE_NIGHT = 0xFFE3E7ED.toInt()
     private const val COLOR_GRAPHITE_CALM_NIGHT = 0xFFAEB6C2.toInt()
-    private const val COLOR_CALM_NIGHT_FILL = 0xFF2B323B.toInt()
-    private const val COLOR_CALM_NIGHT_RIM = 0x6BFFFFFF.toInt()
     private const val COLOR_POST_SLATE = 0xFF46525E.toInt()
     private const val COLOR_DARK_INK = 0xFF14181D.toInt()
     private const val COLOR_WHITE = 0xFFFFFFFF.toInt()
     private const val COLOR_ROUTE_CASING_DAY = 0xFF0A3F8F.toInt()
     private const val COLOR_ROUTE_CASING_NIGHT = 0xFF0E1A33.toInt()
+    private const val COLOR_SIGNAL_BODY = 0xFF2B323B.toInt()
+    private const val COLOR_SIGNAL_VISOR = 0xFF4A535F.toInt()
+    private const val COLOR_SIGNAL_STOP = 0xFFFF7A70.toInt()
+    private const val COLOR_SIGNAL_CAUTION = 0xFFFFB020.toInt()
+    private const val COLOR_SIGNAL_GO = 0xFF4CC27A.toInt()
+    private const val COLOR_SIGNAL_NIGHT_RIM = 0xFFE3E7ED.toInt()
 
     private const val MAX_ICON_CACHE_ENTRIES = 4
     private const val MAX_CURSOR_CACHE_ENTRIES = 8
@@ -141,8 +157,10 @@ object EngineRuntimeIcons {
     private const val CAMERA_ALERT_DP = 36f
     private const val DIAMOND_DP = 30f
     private const val DIAMOND_ALERT_DP = 38f
+    private const val TRIANGLE_CALM_DP = 24f
     private const val TRIANGLE_DP = 28f
     private const val TRIANGLE_ALERT_DP = 36f
+    private const val ALERT_RIM_SHARE = 0.14f
     private const val SHADOW_PAD_DP = 3.5f
     private const val PLACE_SIDE_DP = 22f
     private const val CURSOR_WIDTH_DP = 44f
@@ -151,12 +169,24 @@ object EngineRuntimeIcons {
     private const val DEFAULT_CONE_SEGMENTS = 16
     private const val DEFAULT_CIRCLE_SEGMENTS = 32
 
-    /** Имя зарегистрированной картинки для данного [CameraType] и состояния (обычная / на пути / тревога). */
+    /** Имя зарегистрированной картинки для данного [CameraType] и состояния (обычная / на пути / тревога / свежая / призрак). */
     fun iconNameFor(
         type: CameraType,
         isAlert: Boolean = false,
         onPath: Boolean = false,
+        active: Boolean = false,
+        ghost: Boolean = false,
     ): String {
+        if (type.isLiveMark) {
+            val base = if (type is CameraType.Tripod) CAMERA_TRIPOD else CAMERA_MOBILE
+            if (isAlert) return "$base-alert"
+            val freshBase = if (active) {
+                if (type is CameraType.Tripod) CAMERA_TRIPOD_FRESH else CAMERA_MOBILE_FRESH
+            } else {
+                base
+            }
+            return if (ghost) "$freshBase-ghost" else freshBase
+        }
         val base = when (type) {
             CameraType.StationaryCamera -> CAMERA_STATIONARY
             CameraType.StationaryRadar -> CAMERA_RADAR
@@ -181,14 +211,25 @@ object EngineRuntimeIcons {
             else -> isAlert || onPath
         }
 
-    /** Цвет мелкой точки камеры для дальнего масштаба (`camera-dots`). */
-    fun dotColorHex(type: CameraType, isAlert: Boolean, isDark: Boolean): String {
-        if (isAlert) return if (isDark) "#FF6B5F" else "#D93025"
+    /** Цвет мелкой точки камеры для дальнего масштаба (`camera-dots`, вариант D «Яркие камеры»). */
+    fun dotColorHex(
+        type: CameraType,
+        active: Boolean = false,
+        isDark: Boolean = false,
+        isAlert: Boolean = false,
+    ): String {
+        if (isAlert) return if (type is CameraType.Accident) "#C62828" else "#D93025"
         return when (type) {
-            CameraType.Accident -> "#D93025"
-            CameraType.Tripod, CameraType.MobileRadar -> "#FFB020"
-            CameraType.DpsPost -> "#46525E"
-            else -> if (isDark) "#AEB6C2" else "#5E6773"
+            CameraType.StationaryCamera,
+            CameraType.StationaryRadar,
+            CameraType.IntelligentRadar,
+            -> "#D93025"
+            CameraType.DpsPost -> "#7A2FB0"
+            CameraType.Accident -> "#C62828"
+            CameraType.Tripod,
+            CameraType.MobileRadar,
+            -> if (active) "#FFA000" else if (isDark) "#AEB6C2" else "#3D4652"
+            is CameraType.Other -> "#007C80"
         }
     }
 
@@ -373,112 +414,204 @@ object EngineRuntimeIcons {
         daylight: Boolean,
         put: (String, Bitmap) -> Unit,
     ) {
-        val alertFill = if (daylight) COLOR_DANGER_DAY else COLOR_DANGER_NIGHT
-        val alertInk = if (daylight) COLOR_WHITE else COLOR_DARK_INK
-        val calmFill = if (daylight) COLOR_GRAPHITE_CALM_DAY else COLOR_CALM_NIGHT_FILL
-        val calmInk = COLOR_WHITE
-        val calmRim = if (daylight) COLOR_WHITE else COLOR_CALM_NIGHT_RIM
-        val pathFill = if (daylight) COLOR_GRAPHITE_DAY else COLOR_GRAPHITE_NIGHT
-        val pathInk = if (daylight) COLOR_WHITE else COLOR_DARK_INK
-        val dpsFill = COLOR_POST_SLATE
-        val dpsInk = COLOR_WHITE
+        val alertRimPin = CAMERA_ALERT_DP * ALERT_RIM_SHARE
+        val alertRimDiamond = DIAMOND_ALERT_DP * ALERT_RIM_SHARE
+        val alertRimTriangle = TRIANGLE_ALERT_DP * ALERT_RIM_SHARE
 
-        // Стационарные камеры / радары / интеллектуальные (единый дедуплицированный растр) + прочие
-        val stationarySpecs = listOf(
-            CAMERA_STATIONARY to "camera",
-            CAMERA_OTHER to "other",
+        // 1. Стационарная камера / радар / интеллектуальная — яркий красный #D93025, белый глиф знака 6.21/8.23 и белый кант
+        put(
+            CAMERA_STATIONARY,
+            drawCarrierGlyph("disc", "camera", COLOR_CAMERA_RED, COLOR_WHITE, COLOR_WHITE, CAMERA_CALM_DP, daylight, density, dpi),
         )
-        for ((name, glyph) in stationarySpecs) {
-            put(
-                name,
-                drawCarrierGlyph("disc", glyph, calmFill, calmInk, calmRim, CAMERA_CALM_DP, daylight, density, dpi),
-            )
-            put(
-                "$name-path",
-                drawCarrierGlyph("pin", glyph, pathFill, pathInk, COLOR_WHITE, CAMERA_PATH_DP, daylight, density, dpi),
-            )
-            put(
-                "$name-alert",
-                drawCarrierGlyph("pin", glyph, alertFill, alertInk, COLOR_WHITE, CAMERA_ALERT_DP, daylight, density, dpi),
-            )
-        }
+        put(
+            "$CAMERA_STATIONARY-path",
+            drawCarrierGlyph("pin", "camera", COLOR_CAMERA_RED, COLOR_WHITE, COLOR_WHITE, CAMERA_PATH_DP, daylight, density, dpi),
+        )
+        put(
+            "$CAMERA_STATIONARY-alert",
+            drawCarrierGlyph(
+                "pin",
+                "camera",
+                COLOR_CAMERA_RED,
+                COLOR_WHITE,
+                COLOR_WHITE,
+                CAMERA_ALERT_DP,
+                daylight,
+                density,
+                dpi,
+                rimWidthOverrideDp = alertRimPin,
+            ),
+        )
 
-        // Пост ДПС — графитово-сизый щит (postSlate, не конфликтует с синим маршрутом)
+        // 2. Пост ДПС — фиолетовый #7A2FB0 (в тревоге красный #D93025), белый глиф и белый кант
         put(
             CAMERA_DPS,
-            drawCarrierGlyph("disc", "post", dpsFill, dpsInk, calmRim, CAMERA_CALM_DP, daylight, density, dpi),
+            drawCarrierGlyph("disc", "post", COLOR_POST_PURPLE, COLOR_WHITE, COLOR_WHITE, CAMERA_CALM_DP, daylight, density, dpi),
         )
         put(
             "$CAMERA_DPS-path",
-            drawCarrierGlyph("pin", "post", dpsFill, dpsInk, COLOR_WHITE, CAMERA_PATH_DP, daylight, density, dpi),
+            drawCarrierGlyph("pin", "post", COLOR_POST_PURPLE, COLOR_WHITE, COLOR_WHITE, CAMERA_PATH_DP, daylight, density, dpi),
         )
         put(
             "$CAMERA_DPS-alert",
-            drawCarrierGlyph("pin", "post", alertFill, alertInk, COLOR_WHITE, CAMERA_ALERT_DP, daylight, density, dpi),
+            drawCarrierGlyph(
+                "pin",
+                "post",
+                COLOR_CAMERA_RED,
+                COLOR_WHITE,
+                COLOR_WHITE,
+                CAMERA_ALERT_DP,
+                daylight,
+                density,
+                dpi,
+                rimWidthOverrideDp = alertRimPin,
+            ),
         )
 
-        // Тренога и передвижной радар — янтарный ромб (внезапные точки всегда заметны)
-        val diamondRim = if (daylight) COLOR_DARK_INK else COLOR_WHITE
-        val diamondOuter = if (daylight) COLOR_WHITE else null
-        for ((name, glyph) in listOf(CAMERA_TRIPOD to "tripod", CAMERA_MOBILE to "mobileRadar")) {
-            val normal = drawCarrierGlyph(
+        // 3. Прочее — бирюзовый #007C80 (в тревоге красный #D93025), белый глиф и белый кант
+        put(
+            CAMERA_OTHER,
+            drawCarrierGlyph("disc", "other", COLOR_OTHER_TEAL, COLOR_WHITE, COLOR_WHITE, CAMERA_CALM_DP, daylight, density, dpi),
+        )
+        put(
+            "$CAMERA_OTHER-path",
+            drawCarrierGlyph("pin", "other", COLOR_OTHER_TEAL, COLOR_WHITE, COLOR_WHITE, CAMERA_PATH_DP, daylight, density, dpi),
+        )
+        put(
+            "$CAMERA_OTHER-alert",
+            drawCarrierGlyph(
+                "pin",
+                "other",
+                COLOR_CAMERA_RED,
+                COLOR_WHITE,
+                COLOR_WHITE,
+                CAMERA_ALERT_DP,
+                daylight,
+                density,
+                dpi,
+                rimWidthOverrideDp = alertRimPin,
+            ),
+        )
+
+        // 4. Тренога и передвижной радар — ромб:
+        //    свежая (#FFA000 + #1C1C1E глиф + #1C1C1E/#FFFFFF кант),
+        //    погасшая (#3D4652 день / #AEB6C2 ночь),
+        //    призрак (двухцветный пунктир: сплошной белый + пунктир #1C1C1E),
+        //    тревога (#D93025 + белый глиф + толстый белый кант 0.14*side).
+        val freshRim = if (daylight) COLOR_LIVE_INK else COLOR_WHITE
+        val freshOuter = if (daylight) COLOR_WHITE else null
+        val fadedFill = if (daylight) COLOR_GRAPHITE_DAY else COLOR_GRAPHITE_CALM_NIGHT
+        val fadedInk = if (daylight) COLOR_WHITE else COLOR_DARK_INK
+
+        val livePairs = listOf(
+            Triple(CAMERA_TRIPOD, CAMERA_TRIPOD_FRESH, "tripod"),
+            Triple(CAMERA_MOBILE, CAMERA_MOBILE_FRESH, "mobileRadar"),
+        )
+        for ((fadedName, freshName, glyph) in livePairs) {
+            val fadedSolid = drawCarrierGlyph(
                 carrierKey = "diamond",
                 glyphKey = glyph,
-                fillColor = COLOR_WARNING_AMBER,
-                inkColor = COLOR_DARK_INK,
-                rimColor = diamondRim,
+                fillColor = fadedFill,
+                inkColor = fadedInk,
+                rimColor = COLOR_WHITE,
                 sideDp = DIAMOND_DP,
                 daylight = daylight,
                 density = density,
                 dpi = dpi,
-                outerRimColor = diamondOuter,
             )
-            put(name, normal)
-            put("$name-path", normal)
+            put(fadedName, fadedSolid)
+            put("$fadedName-path", fadedSolid)
             put(
-                "$name-alert",
+                "$fadedName-ghost",
                 drawCarrierGlyph(
                     carrierKey = "diamond",
                     glyphKey = glyph,
-                    fillColor = alertFill,
-                    inkColor = alertInk,
+                    fillColor = fadedFill,
+                    inkColor = fadedInk,
+                    rimColor = COLOR_LIVE_INK,
+                    sideDp = DIAMOND_DP,
+                    daylight = daylight,
+                    density = density,
+                    dpi = dpi,
+                    dashedRim = true,
+                    dashedAltRimColor = COLOR_WHITE,
+                ),
+            )
+            val freshSolid = drawCarrierGlyph(
+                carrierKey = "diamond",
+                glyphKey = glyph,
+                fillColor = COLOR_LIVE_AMBER,
+                inkColor = COLOR_LIVE_INK,
+                rimColor = freshRim,
+                sideDp = DIAMOND_DP,
+                daylight = daylight,
+                density = density,
+                dpi = dpi,
+                outerRimColor = freshOuter,
+            )
+            put(freshName, freshSolid)
+            put("$freshName-path", freshSolid)
+            put(
+                "$freshName-ghost",
+                drawCarrierGlyph(
+                    carrierKey = "diamond",
+                    glyphKey = glyph,
+                    fillColor = COLOR_LIVE_AMBER,
+                    inkColor = COLOR_LIVE_INK,
+                    rimColor = COLOR_LIVE_INK,
+                    sideDp = DIAMOND_DP,
+                    daylight = daylight,
+                    density = density,
+                    dpi = dpi,
+                    dashedRim = true,
+                    dashedAltRimColor = COLOR_WHITE,
+                ),
+            )
+            put(
+                "$fadedName-alert",
+                drawCarrierGlyph(
+                    carrierKey = "diamond",
+                    glyphKey = glyph,
+                    fillColor = COLOR_CAMERA_RED,
+                    inkColor = COLOR_WHITE,
                     rimColor = COLOR_WHITE,
                     sideDp = DIAMOND_ALERT_DP,
                     daylight = daylight,
                     density = density,
                     dpi = dpi,
+                    rimWidthOverrideDp = alertRimDiamond,
                 ),
             )
         }
 
-        // ДТП — красный треугольник
-        val accidentNormal = drawCarrierGlyph(
-            carrierKey = "triangle",
-            glyphKey = "accident",
-            fillColor = COLOR_DANGER_DAY,
-            inkColor = COLOR_WHITE,
-            rimColor = COLOR_WHITE,
-            sideDp = TRIANGLE_DP,
-            daylight = daylight,
-            density = density,
-            dpi = dpi,
+        // 5. ДТП — красный треугольник #C62828
+        put(
+            CAMERA_ACCIDENT,
+            drawCarrierGlyph("triangle", "accident", COLOR_ACCIDENT_RED, COLOR_WHITE, COLOR_WHITE, TRIANGLE_CALM_DP, daylight, density, dpi),
         )
-        put(CAMERA_ACCIDENT, accidentNormal)
-        put("$CAMERA_ACCIDENT-path", accidentNormal)
+        put(
+            "$CAMERA_ACCIDENT-path",
+            drawCarrierGlyph("triangle", "accident", COLOR_ACCIDENT_RED, COLOR_WHITE, COLOR_WHITE, TRIANGLE_DP, daylight, density, dpi),
+        )
         put(
             "$CAMERA_ACCIDENT-alert",
             drawCarrierGlyph(
                 carrierKey = "triangle",
                 glyphKey = "accident",
-                fillColor = alertFill,
-                inkColor = alertInk,
+                fillColor = COLOR_ACCIDENT_RED,
+                inkColor = COLOR_WHITE,
                 rimColor = COLOR_WHITE,
                 sideDp = TRIANGLE_ALERT_DP,
                 daylight = daylight,
                 density = density,
                 dpi = dpi,
+                rimWidthOverrideDp = alertRimTriangle,
             ),
         )
+
+        // 6. Пометки поверх значка: «?» для неподтверждённых и зелёная «✓» для знакомых камер
+        put(BADGE_GHOST, drawBadgeIcon(fillColor = COLOR_POST_SLATE, isQuestion = true, density = density, dpi = dpi))
+        put(BADGE_OWN, drawBadgeIcon(fillColor = COLOR_SUCCESS_DAY, isQuestion = false, density = density, dpi = dpi))
     }
 
     /** Рисует иконку из таблицы `IconPaths.icons` по стилю Б (плашка, кант, мягкая тень). */
@@ -512,6 +645,8 @@ object EngineRuntimeIcons {
         dpi: Int,
         outerRimColor: Int? = null,
         dashedRim: Boolean = false,
+        dashedAltRimColor: Int? = null,
+        rimWidthOverrideDp: Float? = null,
         strikeThrough: Boolean = false,
     ): Bitmap {
         val carrier = IconPaths.carriers[carrierKey] ?: IconPaths.carriers.getValue("disc")
@@ -520,7 +655,9 @@ object EngineRuntimeIcons {
         val unit = sideDp / refWidth
         val wDp = carrier.width.toFloat() * unit
         val hDp = carrier.height.toFloat() * unit
-        val pad = SHADOW_PAD_DP + if (outerRimColor != null) 1.5f else 0f
+        val rimWidth = rimWidthOverrideDp
+            ?: if (daylight) IconPaths.Plate.RIM_WIDTH_DAY.toFloat() else IconPaths.Plate.RIM_WIDTH_NIGHT.toFloat()
+        val pad = SHADOW_PAD_DP + rimWidth * 0.5f + if (outerRimColor != null) 1.5f else 0f
         val canvasW = ceil(wDp + 2f * pad)
         val canvasH = ceil(hDp + 2f * pad)
 
@@ -530,9 +667,9 @@ object EngineRuntimeIcons {
 
         val plate = RectF(
             (canvasW - wDp) / 2f,
-            if (carrier.anchorBottom) canvasH - hDp - 1.5f else (canvasH - hDp) / 2f,
+            if (carrier.anchorBottom) canvasH - hDp - max(1.5f, rimWidth * 0.55f) else (canvasH - hDp) / 2f,
             (canvasW + wDp) / 2f,
-            if (carrier.anchorBottom) canvasH - 1.5f else (canvasH + hDp) / 2f,
+            if (carrier.anchorBottom) canvasH - max(1.5f, rimWidth * 0.55f) else (canvasH + hDp) / 2f,
         )
         val carrierPath = IconPaths.path(carrier.d, plate, grid = carrier.width)
 
@@ -550,10 +687,7 @@ object EngineRuntimeIcons {
             )
         }
 
-        val rimWidth = if (daylight) IconPaths.Plate.RIM_WIDTH_DAY.toFloat()
-        else IconPaths.Plate.RIM_WIDTH_NIGHT.toFloat()
-
-        // Внешний контрастный ореол (для янтарного ромба днём)
+        // Внешний контрастный ореол (для свежей янтарной отметки днём)
         if (outerRimColor != null) {
             val outerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 style = Paint.Style.STROKE
@@ -567,10 +701,20 @@ object EngineRuntimeIcons {
 
         canvas.drawPath(carrierPath, fillPaint)
 
-        // Кант носителя
+        // Кант носителя (для призрака — двухцветный пунктир: сплошная подложка + пунктир сверху)
+        if (dashedRim && dashedAltRimColor != null) {
+            val altRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = max(1.8f, sideDp * 0.07f)
+                strokeJoin = Paint.Join.ROUND
+                strokeCap = Paint.Cap.ROUND
+                color = dashedAltRimColor
+            }
+            canvas.drawPath(carrierPath, altRimPaint)
+        }
         val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = rimWidth
+            strokeWidth = if (dashedRim) max(1.8f, sideDp * 0.07f) else rimWidth
             strokeJoin = Paint.Join.ROUND
             strokeCap = Paint.Cap.ROUND
             color = rimColor
@@ -580,38 +724,52 @@ object EngineRuntimeIcons {
         }
         canvas.drawPath(carrierPath, rimPaint)
 
-        // Векторный глиф внутри носителя
+        // Векторный глиф внутри носителя (для стационарных камер — дорожный знак 6.21/8.23)
         val glyphRect = RectF(
             plate.left + carrier.glyphX.toFloat() * unit,
             plate.top + carrier.glyphY.toFloat() * unit,
             plate.left + (carrier.glyphX + carrier.glyphSize).toFloat() * unit,
             plate.top + (carrier.glyphY + carrier.glyphSize).toFloat() * unit,
         )
-        val strokeScale = max(glyphRect.width() / 24f, IconPaths.Plate.MIN_LINE.toFloat() / 2f)
-        val parts = IconPaths.glyphs[glyphKey].orEmpty()
+        if (glyphKey == "camera") {
+            canvas.save()
+            canvas.scale(1f / density, 1f / density)
+            drawCameraSignGlyph(
+                canvas = canvas,
+                left = glyphRect.left * density,
+                top = glyphRect.top * density,
+                sidePx = glyphRect.width() * density,
+                colorInt = inkColor,
+                density = density,
+            )
+            canvas.restore()
+        } else {
+            val strokeScale = max(glyphRect.width() / 24f, IconPaths.Plate.MIN_LINE.toFloat() / 2f)
+            val parts = IconPaths.glyphs[glyphKey].orEmpty()
 
-        val glyphStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeCap = Paint.Cap.ROUND
-            strokeJoin = Paint.Join.ROUND
-            color = inkColor
-        }
-        val glyphFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-            color = inkColor
-        }
+            val glyphStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeCap = Paint.Cap.ROUND
+                strokeJoin = Paint.Join.ROUND
+                color = inkColor
+            }
+            val glyphFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.FILL
+                color = inkColor
+            }
 
-        for (part in parts) {
-            if (part.bareOnly) continue
-            val path = IconPaths.path(part.d, glyphRect, grid = 24.0)
-            if (part.evenOdd) path.fillType = Path.FillType.EVEN_ODD
-            when (part.role) {
-                IconPaths.Role.STROKE -> {
-                    glyphStroke.strokeWidth = part.width.toFloat() * strokeScale
-                    canvas.drawPath(path, glyphStroke)
-                }
-                IconPaths.Role.FILL -> {
-                    canvas.drawPath(path, glyphFill)
+            for (part in parts) {
+                if (part.bareOnly) continue
+                val path = IconPaths.path(part.d, glyphRect, grid = 24.0)
+                if (part.evenOdd) path.fillType = Path.FillType.EVEN_ODD
+                when (part.role) {
+                    IconPaths.Role.STROKE -> {
+                        glyphStroke.strokeWidth = part.width.toFloat() * strokeScale
+                        canvas.drawPath(path, glyphStroke)
+                    }
+                    IconPaths.Role.FILL -> {
+                        canvas.drawPath(path, glyphFill)
+                    }
                 }
             }
         }
@@ -632,6 +790,57 @@ object EngineRuntimeIcons {
             )
         }
 
+        return bmp
+    }
+
+    /** Малая пометка 16×16 dp поверх значка камеры: «?» (#46525E) или галочка «✓» (#177A41). */
+    private fun drawBadgeIcon(
+        fillColor: Int,
+        isQuestion: Boolean,
+        density: Float,
+        dpi: Int,
+    ): Bitmap {
+        val sideDp = 16f
+        val bmp = createScaledBitmap(sideDp, sideDp, density, dpi)
+        val canvas = Canvas(bmp)
+        canvas.scale(density, density)
+
+        val whitePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = COLOR_WHITE
+        }
+        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = fillColor
+        }
+        canvas.drawCircle(8f, 8f, 7.25f, whitePaint)
+        canvas.drawCircle(8f, 8f, 5.75f, bgPaint)
+
+        if (isQuestion) {
+            val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = COLOR_WHITE
+                textSize = 10f
+                textAlign = Paint.Align.CENTER
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            }
+            val fm = textPaint.fontMetrics
+            val baseline = 8f - (fm.ascent + fm.descent) * 0.5f
+            canvas.drawText("?", 8f, baseline, textPaint)
+        } else {
+            val checkPath = Path().apply {
+                moveTo(4.8f, 8.2f)
+                lineTo(7.0f, 10.4f)
+                lineTo(11.3f, 5.8f)
+            }
+            val checkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = 1.9f
+                strokeCap = Paint.Cap.ROUND
+                strokeJoin = Paint.Join.ROUND
+                color = COLOR_WHITE
+            }
+            canvas.drawPath(checkPath, checkPaint)
+        }
         return bmp
     }
 
@@ -689,41 +898,57 @@ object EngineRuntimeIcons {
         return bmp
     }
 
-    /** Капсула светофора для векторных слоёв `radar-signal-*`. */
+    /**
+     * Трёхламповый светофор 14×30 dp с козырьками (1:1 с `trafficLightIcon`, feat/glyph-signal-1209):
+     * корпус `#2B323B`, скруглённый прямоугольник `(1.0, 1.2, 12.0 × 27.6)` r=4.0, кант `1.4 dp`,
+     * три огня Ø `6.0 dp` (`#FF7A70`, `#FFB020`, `#4CC27A`) с козырьками `#4A535F` (`200°..340°`).
+     */
     private fun drawTrafficLight(daylight: Boolean, density: Float, dpi: Int): Bitmap {
-        val wDp = 16f
-        val hDp = 28f
+        val wDp = 14f
+        val hDp = 30f
         val bmp = createScaledBitmap(wDp, hDp, density, dpi)
         val canvas = Canvas(bmp)
         canvas.scale(density, density)
 
-        val body = RectF(2.5f, 2f, wDp - 2.5f, hDp - 2f)
-        val radius = body.width() / 2f
+        val housing = RectF(1.0f, 1.2f, 13.0f, 28.8f)
+        val cornerR = 4.0f
         val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
-            color = COLOR_DARK_INK
-            setShadowLayer(2f, 0f, 1f, Color.argb(90, 0, 0, 0))
+            color = COLOR_SIGNAL_BODY
         }
         val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             strokeWidth = 1.4f
-            color = if (daylight) COLOR_WHITE else COLOR_GRAPHITE_NIGHT
+            color = if (daylight) COLOR_WHITE else COLOR_SIGNAL_NIGHT_RIM
         }
-        canvas.drawRoundRect(body, radius, radius, fillPaint)
-        canvas.drawRoundRect(body, radius, radius, rimPaint)
+        canvas.drawRoundRect(housing, cornerR, cornerR, fillPaint)
+        canvas.drawRoundRect(housing, cornerR, cornerR, rimPaint)
 
-        val lensR = 2.6f
-        val cx = wDp / 2f
-        val redPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-            color = COLOR_DANGER_NIGHT
+        val visorPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 1.3f
+            strokeCap = Paint.Cap.ROUND
+            color = COLOR_SIGNAL_VISOR
         }
-        val greenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val lampPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
-            color = COLOR_SUCCESS_NIGHT
         }
-        canvas.drawCircle(cx, body.top + body.height() * 0.30f, lensR, redPaint)
-        canvas.drawCircle(cx, body.top + body.height() * 0.70f, lensR, greenPaint)
+
+        val cx = 7.0f
+        val lampR = 3.0f
+        val visorR = 4.05f
+        val lamps = listOf(
+            6.9f to COLOR_SIGNAL_STOP,
+            15.0f to COLOR_SIGNAL_CAUTION,
+            23.1f to COLOR_SIGNAL_GO,
+        )
+        val visorRect = RectF()
+        for ((cy, lampColor) in lamps) {
+            visorRect.set(cx - visorR, cy - visorR, cx + visorR, cy + visorR)
+            canvas.drawArc(visorRect, 200f, 140f, false, visorPaint)
+            lampPaint.color = lampColor
+            canvas.drawCircle(cx, cy, lampR, lampPaint)
+        }
         return bmp
     }
 

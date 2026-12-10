@@ -34,17 +34,24 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import uz.radarmap.data.AppSettingsState
+import uz.radarmap.data.SavedPlace
+import uz.radarmap.designsystem.IconTone
 import uz.radarmap.designsystem.RadarFormatting
 import uz.radarmap.domain.AppConfig
 import uz.radarmap.domain.ArrivalClock
 import uz.radarmap.domain.CameraType
 import uz.radarmap.domain.CarAlertQueue
-import uz.radarmap.domain.CarCameraCue
 import uz.radarmap.domain.CarReportChoice
+import uz.radarmap.domain.CommuteStats
+import uz.radarmap.domain.DestinationGuess
+import uz.radarmap.domain.GeoMath
+import uz.radarmap.domain.GeoPoint
 import uz.radarmap.domain.LaneArrow
 import uz.radarmap.domain.ManeuverKind
 import uz.radarmap.domain.NavigationFlow
+import uz.radarmap.domain.TripRecord
 import uz.radarmap.location.LiveAlertState
 import uz.radarmap.location.LiveRouteState
 import uz.radarmap.location.LiveTelemetry
@@ -52,6 +59,7 @@ import uz.radarmap.location.LiveTripState
 import uz.radarmap.network.RouteStep
 import java.time.Instant
 import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.util.Locale
 import kotlin.math.ceil
 import kotlin.math.max
@@ -83,13 +91,31 @@ class CarNavigationScreen(
     private val collectorJobs = ArrayList<Job>()
     private var reportCountdownJob: Job? = null
     private var reportUndoJob: Job? = null
+    private var familiarComputeJob: Job? = null
+    private var destinationOfferJob: Job? = null
 
     private var telemetry: LiveTelemetry = LiveTelemetry()
     private var alertState: LiveAlertState = LiveAlertState()
     private var tripState: LiveTripState = LiveTripState()
     private var routeState: LiveRouteState = LiveRouteState()
     private var settingsState: AppSettingsState = AppSettingsState()
+    private var tripHistory: List<TripRecord> = emptyList()
+    private var familiarCameraIds: Set<Int> = emptySet()
     private var isFollowingMap: Boolean = true
+
+    // Предложение пункта назначения при посадке (CarAlertQueue.Kind.OFFER)
+    private data class DestinationOffer(
+        val place: SavedPlace,
+        val isWork: Boolean,
+        val title: String,
+        val subtitle: String?,
+        val expiresAtSec: Double,
+    )
+
+    private var connectedAtSec: Double = 0.0
+    private var seatedAt: GeoPoint? = null
+    private var offeredDestination: Boolean = false
+    private var activeOffer: DestinationOffer? = null
 
     private var isCarNavigationStarted: Boolean = false
     private var previousPhase: NavigationFlow.Phase? = null
@@ -146,17 +172,24 @@ class CarNavigationScreen(
     // ==================== Lifecycle ====================
 
     override fun onCreate(owner: LifecycleOwner) {
+        connectedAtSec = nowEpochSec()
+        seatedAt = null
+        offeredDestination = false
+        activeOffer = null
         snapshotInitialState()
         navigationManager.setNavigationManagerCallback(
             ContextCompat.getMainExecutor(carContext),
             navigationCallback,
         )
         startObservingFlows()
+        startDestinationOfferWatch()
     }
 
     override fun onDestroy(owner: LifecycleOwner) {
         reportCountdownJob?.cancel()
         reportUndoJob?.cancel()
+        familiarComputeJob?.cancel()
+        destinationOfferJob?.cancel()
         pendingInvalidateJob?.cancel()
         for (job in collectorJobs) job.cancel()
         collectorJobs.clear()
@@ -278,7 +311,14 @@ class CarNavigationScreen(
             .addAction(
                 Action.Builder()
                     .setTitle(soundTitle)
-                    .setIcon(CarIconFactory.soundIcon(carContext, muted))
+                    .setIcon(
+                        CarIconFactory.soundIcon(
+                            context = carContext,
+                            voiceMode = settingsState.voiceMode,
+                            beepEnabled = settingsState.beepEnabled,
+                            muted = muted,
+                        ),
+                    )
                     .setOnClickListener {
                         env?.locationEngine?.toggleMuteThisTrip()
                         val msgRes = if (muted) R.string.car_sound_on else R.string.car_sound_off
@@ -341,6 +381,11 @@ class CarNavigationScreen(
         tripState = e.locationEngine.tripState.value
         routeState = e.locationEngine.routeState.value
         settingsState = e.settings.state.value
+        tripHistory = e.tripStore.history.value
+        familiarCameraIds = CarUiSupport.familiarCameraIds(
+            history = tripHistory,
+            smartSilenceEnabled = settingsState.smartSilenceEnabled,
+        )
         isFollowingMap = surfaceRenderer.isFollowing.value
         previousPhase = routeState.phase
         lastActiveRouteId = routeState.activeRoute?.id
@@ -355,7 +400,10 @@ class CarNavigationScreen(
                 val speedOrLimitChanged = next.currentLimitKmh != telemetry.currentLimitKmh ||
                     next.isOverspeeding != telemetry.isOverspeeding
                 telemetry = next
-                if (speedOrLimitChanged) {
+                if (activeOffer != null && next.speedKmh >= AppConfig.CAR_DESTINATION_OFFER_MAX_KMH) {
+                    activeOffer = null
+                    syncAlertQueue()
+                } else if (speedOrLimitChanged) {
                     syncAlertQueue()
                 }
             }
@@ -398,6 +446,10 @@ class CarNavigationScreen(
                     shownArrivalEpochSec = null
                 }
                 routeState = next
+                if (next.activeRoute != null && activeOffer != null) {
+                    activeOffer = null
+                    syncAlertQueue()
+                }
                 handleRoutePreviewTransition(next)
                 syncNavigationManager()
 
@@ -412,10 +464,22 @@ class CarNavigationScreen(
             }
         }
         collectorJobs += scope.launch(Dispatchers.Main) {
+            e.tripStore.history.collect { history ->
+                tripHistory = history
+                recomputeFamiliarCameras()
+            }
+        }
+        collectorJobs += scope.launch(Dispatchers.Main) {
             e.settings.state.collect { next ->
+                val smartSilenceChanged = next.smartSilenceEnabled != settingsState.smartSilenceEnabled
                 val changed = next.language != settingsState.language ||
-                    next.soundEnabled != settingsState.soundEnabled
+                    next.soundEnabled != settingsState.soundEnabled ||
+                    next.voiceMode != settingsState.voiceMode ||
+                    next.beepEnabled != settingsState.beepEnabled
                 settingsState = next
+                if (smartSilenceChanged) {
+                    recomputeFamiliarCameras()
+                }
                 if (changed) {
                     syncAlertQueue()
                     requestTemplateRefresh(immediate = true)
@@ -430,6 +494,125 @@ class CarNavigationScreen(
                 }
             }
         }
+    }
+
+    private fun recomputeFamiliarCameras() {
+        val history = tripHistory
+        val enabled = settingsState.smartSilenceEnabled
+        familiarComputeJob?.cancel()
+        if (!enabled || history.isEmpty()) {
+            if (familiarCameraIds.isNotEmpty()) {
+                familiarCameraIds = emptySet()
+                syncAlertQueue()
+                requestTemplateRefresh(immediate = true)
+            }
+            return
+        }
+        familiarComputeJob = lifecycle.coroutineScope.launch(Dispatchers.Main) {
+            val computed = withContext(Dispatchers.Default) {
+                CarUiSupport.familiarCameraIds(history, smartSilenceEnabled = true)
+            }
+            if (computed != familiarCameraIds) {
+                familiarCameraIds = computed
+                syncAlertQueue()
+                requestTemplateRefresh(immediate = true)
+            }
+        }
+    }
+
+    // ==================== Предложение пункта назначения при посадке ====================
+
+    private fun isDestinationOfferWindowOpen(nowSec: Double): Boolean =
+        !offeredDestination &&
+            settingsState.destinationSuggestionsEnabled &&
+            (nowSec - connectedAtSec) <= AppConfig.CAR_DESTINATION_OFFER_WINDOW_SECONDS
+
+    private fun startDestinationOfferWatch() {
+        destinationOfferJob?.cancel()
+        val retryMs = (AppConfig.CAR_DESTINATION_OFFER_RETRY_SECONDS * 1000.0).roundToLong().coerceAtLeast(1_000L)
+        destinationOfferJob = lifecycle.coroutineScope.launch(Dispatchers.Main) {
+            delay(OFFER_INITIAL_DELAY_MS)
+            while (isDestinationOfferWindowOpen(nowEpochSec())) {
+                tryPrepareDestinationOffer()
+                if (offeredDestination) break
+                delay(retryMs)
+            }
+        }
+    }
+
+    private fun tryPrepareDestinationOffer() {
+        val e = env ?: return
+        val engine = e.locationEngine
+        val nowSec = nowEpochSec()
+        if (!isDestinationOfferWindowOpen(nowSec)) return
+
+        if (seatedAt == null && DestinationGuess.seatFixUsable(
+                isCoarse = engine.isPositionCoarse,
+                lastAcceptedSec = engine.lastAcceptedFixEpochSec,
+                connectedSec = connectedAtSec,
+            )
+        ) {
+            seatedAt = telemetry.coordinate ?: telemetry.snappedCoordinate
+        }
+        val seat = seatedAt ?: return
+
+        if (activeOffer != null || isPreviewPushed || routeState.activeRoute != null || routeState.isBuildingRoute) return
+        if (telemetry.isGpsStale || telemetry.speedKmh >= AppConfig.CAR_DESTINATION_OFFER_MAX_KMH) return
+
+        val prevTripEnd = tripHistory.firstOrNull()?.endCoordinate
+        val boarding = DestinationGuess.Boarding(
+            isTripActive = tripState.isActive,
+            current = telemetry.coordinate ?: telemetry.snappedCoordinate,
+            seatedAt = seat,
+            connectedAtSec = connectedAtSec,
+            tripStartedAtSec = tripState.startedAtSec,
+            tripStart = engine.tripStartCoordinate,
+            lastStop = e.tripStore.parkedCar.value?.coordinate,
+            previousTripEnd = prevTripEnd,
+        )
+        val origin = DestinationGuess.origin(boarding) ?: return
+
+        val home = settingsState.homePlace
+        val work = settingsState.workPlace
+        val atHome = home != null && DestinationGuess.isReached(origin, home.coordinate, AppConfig.PLACE_AT_RADIUS_METERS)
+        val atWork = work != null && DestinationGuess.isReached(origin, work.coordinate, AppConfig.PLACE_AT_RADIUS_METERS)
+        val hour = ZonedDateTime.now().hour
+
+        val guess: Pair<SavedPlace, Boolean>? = when {
+            atHome && work != null && !atWork -> work to true
+            atWork && home != null && !atHome -> home to false
+            !atWork && work != null && hour in 6..11 -> work to true
+            !atHome && home != null && (hour >= 16 || hour <= 2) -> home to false
+            else -> null
+        }
+        val (target, isWork) = guess ?: return
+
+        val commuteSummary = if (home != null && work != null) {
+            CommuteStats.summarize(tripHistory, home.coordinate, work.coordinate, toWork = isWork)
+        } else {
+            null
+        }
+        val lang = CarUiSupport.languageCode(settingsState)
+        val subtitle = when {
+            commuteSummary != null -> CarUiSupport.offerEtaSubtitle(
+                minutes = max(1, (commuteSummary.medianSeconds / 60.0).roundToInt()),
+                settings = settingsState,
+            )
+            else -> {
+                val distStr = RadarFormatting.distance(GeoMath.fastDistance(origin, target.coordinate), lang)
+                val placeName = target.name.takeIf { it.isNotBlank() }
+                listOfNotNull(placeName, distStr).joinToString(" · ").takeIf { it.isNotEmpty() }
+            }
+        }
+
+        activeOffer = DestinationOffer(
+            place = target,
+            isWork = isWork,
+            title = CarUiSupport.offerDestinationQuestion(isWork, settingsState),
+            subtitle = subtitle,
+            expiresAtSec = nowSec + OFFER_BANNER_SECONDS,
+        )
+        syncAlertQueue()
     }
 
     private fun requestTemplateRefresh(immediate: Boolean) {
@@ -778,17 +961,19 @@ class CarNavigationScreen(
 
     private fun isCameraApproachingCue(): Boolean {
         val cam = alertState.displayCamera ?: alertState.nearestCamera
-        return CarCameraCue.decide(cam?.id, alertState.isApproaching, familiar = false).showBanner
+        val familiar = cam != null && cam.id in familiarCameraIds
+        return CarUiSupport.cameraCue(cam?.id, alertState.isApproaching, familiar = familiar).showBanner
     }
 
     private fun syncAlertQueue() {
         val nowSec = nowEpochSec()
         val lang = CarUiSupport.languageCode(settingsState)
-        val entries = ArrayList<CarAlertQueue.Entry>(4)
+        val entries = ArrayList<CarAlertQueue.Entry>(5)
 
-        // Приоритет 0: Камера впереди (никогда не вытесняется)
+        // Приоритет 0: Камера впереди (никогда не вытесняется; для «своей» камеры подавляется баннер, но не маркер на карте)
         val cam = alertState.displayCamera ?: alertState.nearestCamera
-        val camCue = CarCameraCue.decide(cam?.id, alertState.isApproaching, familiar = false)
+        val familiar = cam != null && cam.id in familiarCameraIds
+        val camCue = CarUiSupport.cameraCue(cam?.id, alertState.isApproaching, familiar = familiar)
         if (camCue.showBanner && cam != null) {
             val rawDist = max(0.0, alertState.distanceMeters)
             val bucket = if (rawDist >= CAMERA_ALERT_FAR_BUCKET_THRESHOLD_M) {
@@ -882,6 +1067,26 @@ class CarNavigationScreen(
             dismissedJamStartKey = null
         }
 
+        // Приоритет 6: Предложение маршрута при посадке (Дом / Работа)
+        val offer = activeOffer
+        if (offer != null) {
+            if (offer.expiresAtSec <= nowSec || routeState.activeRoute != null ||
+                telemetry.speedKmh >= AppConfig.CAR_DESTINATION_OFFER_MAX_KMH
+            ) {
+                activeOffer = null
+            } else {
+                entries.add(
+                    CarAlertQueue.Entry(
+                        id = "offer:${offer.place.id}:${if (offer.isWork) "work" else "home"}",
+                        kind = CarAlertQueue.Kind.OFFER,
+                        title = offer.title,
+                        subtitle = offer.subtitle,
+                        expiresAtSec = offer.expiresAtSec,
+                    ),
+                )
+            }
+        }
+
         // Приоритет 7: Короткое подтверждение
         infoBannerEntry?.let { entries.add(it) }
 
@@ -889,6 +1094,10 @@ class CarNavigationScreen(
         if (winner == null) {
             dismissCurrentHostAlert()
             return
+        }
+
+        if (winner.kind == CarAlertQueue.Kind.OFFER) {
+            offeredDestination = true
         }
 
         val fingerprint = "${winner.id}|${winner.title}|${winner.subtitle.orEmpty()}"
@@ -908,7 +1117,7 @@ class CarNavigationScreen(
         // (отсчёт 3→2→1, переход Countdown→Sent, шаг дистанции до камеры) выдаём новый ID —
         // хост плавно заменяет предыдущий алерт без мерцания.
         val alertId = allocateAlertId()
-        val hostAlert = buildHostAlert(alertId, winner, cam?.kind, cam?.id)
+        val hostAlert = buildHostAlert(alertId, winner, cam?.kind, cam?.id, activeOffer)
         activeAlertId = alertId
         runCatching { appManager.showAlert(hostAlert) }
             .onFailure { err ->
@@ -923,6 +1132,7 @@ class CarNavigationScreen(
         entry: CarAlertQueue.Entry,
         cameraType: CameraType?,
         cameraId: Int?,
+        offer: DestinationOffer?,
     ): Alert {
         val durationMs = when (entry.kind) {
             CarAlertQueue.Kind.CAMERA -> 30_000L
@@ -932,6 +1142,11 @@ class CarNavigationScreen(
                 ReportBannerState.Idle -> 4_000L
             }
             CarAlertQueue.Kind.JAM -> (AppConfig.CAR_JAM_MIN_SECONDS * 2000.0).roundToLong()
+            CarAlertQueue.Kind.OFFER -> if (offer != null) {
+                max(2_000L, ((offer.expiresAtSec - nowEpochSec()) * 1000.0).roundToLong())
+            } else {
+                (OFFER_BANNER_SECONDS * 1000.0).roundToLong()
+            }
             else -> (INFO_BANNER_SECONDS * 1000.0).roundToLong()
         }
 
@@ -947,6 +1162,17 @@ class CarNavigationScreen(
             )
             CarAlertQueue.Kind.REPORT -> CarIconFactory.reportTileIcon(carContext, "tripod")
             CarAlertQueue.Kind.JAM -> CarIconFactory.jamAlertIcon(carContext)
+            CarAlertQueue.Kind.OFFER -> if (offer != null) {
+                val isDark = CarThemeSource.isDark(carContext, settingsState, telemetry.coordinate)
+                CarIconFactory.movingTileIcon(
+                    context = carContext,
+                    iconName = if (offer.isWork) "work" else "home",
+                    tone = if (offer.isWork) IconTone.MONEY else IconTone.ROUTE,
+                    isDark = isDark,
+                )
+            } else {
+                null
+            }
             else -> null
         }
         if (icon != null) builder.setIcon(icon)
@@ -1017,12 +1243,39 @@ class CarNavigationScreen(
                         .build(),
                 )
             }
+            CarAlertQueue.Kind.OFFER -> {
+                if (offer != null) {
+                    builder.addAction(
+                        Action.Builder()
+                            .setTitle(CarUiSupport.string(carContext, settingsState, R.string.car_route_start_btn))
+                            .setOnClickListener {
+                                activeOffer = null
+                                dismissCurrentHostAlert()
+                                env?.locationEngine?.buildRoute(offer.place.coordinate, label = offer.place.name)
+                                surfaceRenderer.recenter()
+                            }
+                            .build(),
+                    )
+                    builder.addAction(
+                        Action.Builder()
+                            .setTitle(CarUiSupport.string(carContext, settingsState, R.string.car_alert_cancel))
+                            .setOnClickListener {
+                                activeOffer = null
+                                dismissCurrentHostAlert()
+                            }
+                            .build(),
+                    )
+                }
+            }
             else -> Unit
         }
 
         builder.setCallback(
             object : AlertCallback {
                 override fun onCancel(reason: Int) {
+                    if (entry.kind == CarAlertQueue.Kind.OFFER) {
+                        activeOffer = null
+                    }
                     if (activeAlertId == alertId) {
                         activeAlertId = null
                         activeAlertFingerprint = null
@@ -1030,6 +1283,9 @@ class CarNavigationScreen(
                 }
 
                 override fun onDismiss() {
+                    if (entry.kind == CarAlertQueue.Kind.OFFER) {
+                        activeOffer = null
+                    }
                     if (activeAlertId == alertId) {
                         activeAlertId = null
                         activeAlertFingerprint = null
@@ -1067,6 +1323,8 @@ class CarNavigationScreen(
         private const val CAMERA_ALERT_NEAR_BUCKET_M = 20.0
         private const val MIN_TEMPLATE_REFRESH_MS = 1_000L
         private const val INFO_BANNER_SECONDS = 4.0
+        private const val OFFER_INITIAL_DELAY_MS = 2_000L
+        private const val OFFER_BANNER_SECONDS = 12.0
         private const val ARRIVE_HINT_METERS = 50.0
         private const val MODERATE_JAM_DELAY_SEC = 180.0
         private const val HEAVY_JAM_DELAY_SEC = 600.0

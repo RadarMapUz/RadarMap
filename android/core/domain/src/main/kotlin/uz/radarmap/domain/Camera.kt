@@ -38,6 +38,10 @@ sealed class CameraType {
     val isSudden: Boolean
         get() = this is MobileRadar || this is Tripod || this is Accident
 
+    /** Отметка водителей на ромбе: тренога или передвижной радар (янтарь пока свежая, графит когда погасла). */
+    val isLiveMark: Boolean
+        get() = this is Tripod || this is MobileRadar
+
     val symbolName: String
         get() = when (this) {
             StationaryCamera -> "camera.fill"
@@ -68,9 +72,47 @@ sealed class CameraType {
 data class TripodFreshnessInfo(
     val confirmedEpochSec: Long? = null,
     val createdEpochSec: Long? = null,
-    val trust: Int = 0,
-    val doubted: Boolean = false,
+    val trust: Int? = null,
+    val doubted: Int = 0,
+    val confirmed: Boolean = true,
 )
+
+/**
+ * Свежесть и доверие отметки водителей (зеркало `TripodFreshness.swift`):
+ * - Активна (`isActive`): пока не прошло 40 мин с последнего «Стоит» (или создания) и `doubted == 0`.
+ * - Неподтверждённая (`isUnconfirmed`): строго по флагу `confirmed` сервера, не по `trust`.
+ * - Таймер погасания (`fadesAt` / `nextFade`): единый дедлайн перекраски без нового ответа сервера.
+ */
+object TripodFreshness {
+    const val STALE_SECONDS: Long = AppConfig.TRIPOD_STALE_MINUTES * 60L
+
+    fun lastEvent(info: TripodFreshnessInfo): Long? =
+        info.confirmedEpochSec?.takeIf { it > 0L } ?: info.createdEpochSec?.takeIf { it > 0L }
+
+    fun isActive(info: TripodFreshnessInfo, nowEpochSec: Long): Boolean {
+        val last = lastEvent(info)
+        if (info.trust == null || last == null) return info.confirmed
+        return info.doubted == 0 && nowEpochSec < last + STALE_SECONDS
+    }
+
+    fun isUnconfirmed(info: TripodFreshnessInfo): Boolean = !info.confirmed
+
+    fun fadesAt(info: TripodFreshnessInfo): Long? {
+        if (info.trust == null || info.doubted != 0) return null
+        return lastEvent(info)?.let { it + STALE_SECONDS }
+    }
+
+    fun nextFade(infos: Iterable<TripodFreshnessInfo>, nowEpochSec: Long): Long? {
+        var earliest: Long? = null
+        for (info in infos) {
+            val t = fadesAt(info) ?: continue
+            if (t > nowEpochSec && (earliest == null || t < earliest)) {
+                earliest = t
+            }
+        }
+        return earliest
+    }
+}
 
 /** Камера видеофиксации / радар / краудсорсинговая точка (зеркало `Camera` в `Camera.swift`). */
 @Serializable
@@ -112,6 +154,16 @@ data class Camera(
 
     val isApproximate: Boolean get() = needsReview == true
     val isUnconfirmedMobile: Boolean get() = mobileConfirmed == false
+
+    /** Свежая живая отметка водителей (тренога / передвижной радар -> янтарь, затем графит). */
+    fun isActiveLiveMark(nowEpochSec: Long = System.currentTimeMillis() / 1000L): Boolean {
+        if (!kind.isLiveMark || mobileConfirmed == null) return false
+        val f = mobileFresh
+        return if (f != null) TripodFreshness.isActive(f, nowEpochSec) else mobileConfirmed
+    }
+
+    /** Неподтверждённая живая отметка водителей (пунктир и «?»; доверие, не свежесть). */
+    val isUnconfirmedLiveMark: Boolean get() = kind.isLiveMark && mobileConfirmed == false
 
     fun isExpiredMobile(nowEpochSec: Long): Boolean =
         mobileExpiresEpochSec != null && mobileExpiresEpochSec <= nowEpochSec

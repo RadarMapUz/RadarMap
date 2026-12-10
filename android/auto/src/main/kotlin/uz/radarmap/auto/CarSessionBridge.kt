@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.res.Configuration
 import android.content.res.Resources
 import androidx.annotation.StringRes
+import androidx.car.app.CarContext
 import androidx.car.app.model.Distance
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -12,7 +13,15 @@ import uz.radarmap.data.AppLanguage
 import uz.radarmap.data.AppSettings
 import uz.radarmap.data.AppSettingsState
 import uz.radarmap.data.CameraStore
+import uz.radarmap.data.MapAppearance
 import uz.radarmap.data.TripStore
+import uz.radarmap.domain.AppConfig
+import uz.radarmap.domain.CarCameraCue
+import uz.radarmap.domain.EnforcedLimit
+import uz.radarmap.domain.FineSchedule
+import uz.radarmap.domain.GeoPoint
+import uz.radarmap.domain.Sun
+import uz.radarmap.domain.TripRecord
 import uz.radarmap.location.LocationEngine
 import uz.radarmap.network.CngService
 import uz.radarmap.network.HotspotService
@@ -50,10 +59,130 @@ object CarSessionBridge {
 
     fun setCarConnected(connected: Boolean) {
         _isCarConnected.value = connected
+        if (!connected) {
+            CarThemeSource.reset()
+        }
     }
 
     fun resolveEnvironment(context: Context): CarEnvironmentAccess? =
         context.applicationContext as? CarEnvironmentAccess
+}
+
+/**
+ * День или ночь на экране машины в режиме `MapAppearance.AUTO` (1:1 с `CarDaylight.swift`):
+ * основа — солнце ([Sun.isDaytime]); сигнал головного устройства (`carContext.isDarkMode`)
+ * переопределяет тему ТОЛЬКО если он реально переключился посреди подключения (фары / тоннель).
+ * Постоянно тёмный сигнал при подключении солнце не перебивает.
+ */
+class CarDaylight(initialCarDark: Boolean? = null) {
+
+    data class Decision(
+        val day: Boolean,
+        val reason: String,
+    )
+
+    private var lastCarDark: Boolean? = initialCarDark
+    private var lastSunDay: Boolean? = null
+    private var carOverrideDay: Boolean? = null
+
+    fun decide(appearance: MapAppearance, sunDay: Boolean, carDark: Boolean?): Decision {
+        val sunChanged = lastSunDay != null && lastSunDay != sunDay
+        lastSunDay = sunDay
+        if (sunChanged) carOverrideDay = null
+
+        if (carDark != null) {
+            val prev = lastCarDark
+            if (prev != null && prev != carDark) {
+                carOverrideDay = !carDark
+            }
+            lastCarDark = carDark
+        }
+
+        return when (appearance) {
+            MapAppearance.DARK -> {
+                carOverrideDay = null
+                Decision(day = false, reason = "manual dark")
+            }
+            MapAppearance.LIGHT -> {
+                carOverrideDay = null
+                Decision(day = true, reason = "manual light")
+            }
+            MapAppearance.AUTO -> {
+                val override = carOverrideDay
+                if (override != null) {
+                    Decision(day = override, reason = "head unit switched theme")
+                } else {
+                    Decision(day = sunDay, reason = "sun")
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Единый источник темы Android Auto на всё подключение (зеркало `CarThemeSource` в `CarDaylight.swift`):
+ * синхронизирует `CarSurfaceRenderer` и вторичные экраны, не позволяя постоянному тёмному
+ * флагу головного устройства перебить дневное солнце в режиме `AUTO`.
+ */
+object CarThemeSource {
+    private val lock = Any()
+    private var state = CarDaylight()
+    private var carDark: Boolean? = null
+    private var lastDecision: CarDaylight.Decision? = null
+
+    private val _revision = MutableStateFlow(0)
+    val revision: StateFlow<Int> = _revision.asStateFlow()
+
+    fun connect(initialCarDark: Boolean?) {
+        synchronized(lock) {
+            state = CarDaylight(initialCarDark)
+            carDark = initialCarDark
+            lastDecision = null
+        }
+    }
+
+    fun signal(dark: Boolean?) {
+        synchronized(lock) {
+            carDark = dark
+        }
+    }
+
+    fun decide(appearance: MapAppearance, sunDay: Boolean): CarDaylight.Decision {
+        val decision: CarDaylight.Decision
+        val changed: Boolean
+        synchronized(lock) {
+            decision = state.decide(appearance = appearance, sunDay = sunDay, carDark = carDark)
+            changed = decision != lastDecision
+            if (changed) {
+                lastDecision = decision
+            }
+        }
+        if (changed) {
+            _revision.value = _revision.value + 1
+        }
+        return decision
+    }
+
+    fun isDark(
+        carContext: CarContext,
+        settings: AppSettingsState?,
+        coordinate: GeoPoint?,
+        nowEpochSec: Double = System.currentTimeMillis() / 1000.0,
+    ): Boolean {
+        val appearance = settings?.mapAppearance ?: MapAppearance.AUTO
+        val sunDay = Sun.isDaytime(coordinate ?: AppConfig.MAP_FALLBACK_CENTER, nowEpochSec)
+        signal(carContext.isDarkMode)
+        return !decide(appearance = appearance, sunDay = sunDay).day
+    }
+
+    fun reset() {
+        synchronized(lock) {
+            state = CarDaylight()
+            carDark = null
+            lastDecision = null
+        }
+        _revision.value = _revision.value + 1
+    }
 }
 
 /** Вспомогательное локализованное форматирование для шаблонов Android Auto (RU/UZ). */
@@ -115,4 +244,75 @@ internal object CarUiSupport {
             Distance.create(oneDecimal, Distance.UNIT_KILOMETERS_P1)
         }
     }
+
+    /**
+     * Решение о показе приближающейся камеры в машине (зеркало `CarPlayCameraCue.decide` 09.12):
+     * для «своей» камеры (`familiar == true`) подавляем баннер и подпись расстояния,
+     * но СОХРАНЯЕМ тревожный облик на карте (`mapAlertId = cameraId`) и зону замера на линии.
+     */
+    fun cameraCue(cameraId: Int?, approaching: Boolean, familiar: Boolean): CarCameraCue.Cue {
+        if (!approaching || cameraId == null) return CarCameraCue.Cue.NONE
+        return CarCameraCue.Cue(
+            showBanner = !familiar,
+            mapAlertId = cameraId,
+            showDistanceLabel = !familiar,
+        )
+    }
+
+    /**
+     * «Свои» камеры по истории поездок (зеркало `CameraFamiliarity.swift`):
+     * камера становится своей при >= 6 спокойных проездах и 0 штрафуемых превышениях за 30 дней.
+     */
+    fun familiarCameraIds(
+        history: List<TripRecord>,
+        smartSilenceEnabled: Boolean,
+        nowEpochSec: Double = System.currentTimeMillis() / 1000.0,
+    ): Set<Int> {
+        if (!smartSilenceEnabled || history.isEmpty()) return emptySet()
+        val since = nowEpochSec - FAMILIAR_WINDOW_DAYS * 86_400.0
+        val calmCounts = HashMap<Int, Int>()
+        val violated = HashSet<Int>()
+
+        for (record in history) {
+            if (record.endedAtEpochSec < since) continue
+            for (pass in record.passed) {
+                if (pass.dateEpochSec < since) continue
+                val enforced = EnforcedLimit.applied(pass.limitKmh)
+                val over = enforced?.let { pass.speedKmh - it.toDouble() }
+                if (over != null && over > FineSchedule.TOLERANCE_KMH) {
+                    violated.add(pass.cameraId)
+                } else {
+                    calmCounts[pass.cameraId] = (calmCounts[pass.cameraId] ?: 0) + 1
+                }
+            }
+        }
+        val out = HashSet<Int>()
+        for ((id, count) in calmCounts) {
+            if (count >= FAMILIAR_MIN_PASSES && id !in violated) {
+                out.add(id)
+            }
+        }
+        return out
+    }
+
+    fun offerDestinationQuestion(isWork: Boolean, settings: AppSettingsState?): String {
+        val isUz = languageCode(settings) == "uz"
+        return if (isWork) {
+            if (isUz) "Ishga boramizmi?" else "На работу?"
+        } else {
+            if (isUz) "Uyga boramizmi?" else "Домой?"
+        }
+    }
+
+    fun offerEtaSubtitle(minutes: Int, settings: AppSettingsState?): String {
+        val safeMin = max(1, minutes)
+        return if (languageCode(settings) == "uz") {
+            "Odatda ~$safeMin daq"
+        } else {
+            "Обычно ~$safeMin мин"
+        }
+    }
+
+    private const val FAMILIAR_MIN_PASSES = 6
+    private const val FAMILIAR_WINDOW_DAYS = 30
 }

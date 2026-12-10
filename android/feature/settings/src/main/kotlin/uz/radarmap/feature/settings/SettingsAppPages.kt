@@ -76,6 +76,7 @@ import uz.radarmap.data.TripStore
 import uz.radarmap.designsystem.EmptyState
 import uz.radarmap.designsystem.FormNote
 import uz.radarmap.designsystem.IconBadge
+import uz.radarmap.designsystem.IconTone
 import uz.radarmap.designsystem.InlineNavBar
 import uz.radarmap.designsystem.LocalRadarColors
 import uz.radarmap.designsystem.PillButton
@@ -293,6 +294,7 @@ internal fun TripHistorySettingsPage(
             RowGroup(showBorder = false) {
                 SettingsDangerRow(
                     title = if (isUz) "Butun tarixni oʻchirish" else "Удалить всю историю",
+                    icon = "trash",
                     enabled = isLoaded,
                     onClick = { eraseConfirmStep = 1 },
                 )
@@ -533,6 +535,7 @@ internal fun NotificationsSettingsPage(
             RowItem(
                 icon = if (enabled) "bellBadge" else "bell",
                 iconTint = if (enabled) colors.textSecondary else colors.warning,
+                iconTone = if (enabled) IconTone.SOUND else IconTone.MONEY,
                 title = if (isUz) "Android bildirishnomalari" else "Уведомления Android",
                 titleRegular = true,
                 trailingValue = if (enabled) {
@@ -723,6 +726,7 @@ internal fun PermissionsSettingsPage(
         SettingsSection {
             PermissionStatusRow(
                 icon = "locationFill",
+                iconTone = IconTone.ROUTE,
                 title = if (isUz) "Geolokatsiya" else "Геолокация",
                 value = locationValue,
                 ok = locationOk,
@@ -731,6 +735,7 @@ internal fun PermissionsSettingsPage(
             RowDivider(insetStart = 58.dp)
             PermissionStatusRow(
                 icon = "bellBadge",
+                iconTone = IconTone.SOUND,
                 title = if (isUz) "Bildirishnomalar" else "Уведомления",
                 value = if (snap.notifications) {
                     if (isUz) "Yoqilgan" else "Включены"
@@ -746,6 +751,7 @@ internal fun PermissionsSettingsPage(
             RowDivider(insetStart = 58.dp)
             PermissionStatusRow(
                 icon = "car",
+                iconTone = IconTone.TRIP,
                 title = if (isUz) "Harakatni aniqlash" else "Движение",
                 value = if (snap.activityRecognition) {
                     if (isUz) "Yoqilgan" else "Включено"
@@ -758,6 +764,7 @@ internal fun PermissionsSettingsPage(
             RowDivider(insetStart = 58.dp)
             PermissionStatusRow(
                 icon = "steeringWheel",
+                iconTone = IconTone.TRIP,
                 title = "Bluetooth",
                 value = if (snap.bluetoothConnect) {
                     if (isUz) "Yoqilgan" else "Включён"
@@ -772,6 +779,7 @@ internal fun PermissionsSettingsPage(
             RowDivider(insetStart = 58.dp)
             PermissionStatusRow(
                 icon = "shieldCheck",
+                iconTone = IconTone.SYSTEM,
                 title = if (isUz) "Batareya (fon rejimi)" else "Работа в фоне (батарея)",
                 value = if (snap.batteryExempt) {
                     if (isUz) "Cheklovsiz" else "Без ограничений"
@@ -796,6 +804,7 @@ internal fun PermissionsSettingsPage(
                 RowItem(
                     icon = "settings",
                     iconTint = colors.textSecondary,
+                    iconTone = IconTone.SYSTEM,
                     title = SettingsOemBatteryHelper.vendorTitle(),
                     subtitle = SettingsOemBatteryHelper.hint(isUz),
                     titleRegular = true,
@@ -810,6 +819,7 @@ internal fun PermissionsSettingsPage(
 @Composable
 private fun PermissionStatusRow(
     icon: String,
+    iconTone: IconTone,
     title: String,
     value: String,
     ok: Boolean,
@@ -819,6 +829,7 @@ private fun PermissionStatusRow(
     RowItem(
         icon = icon,
         iconTint = if (ok) colors.textSecondary else colors.warning,
+        iconTone = if (ok) iconTone else IconTone.MONEY,
         title = title,
         subtitle = caption,
         titleRegular = true,
@@ -834,6 +845,7 @@ private fun PermissionStatusRow(
 
 private data class HelpFaqEntry(
     val icon: String,
+    val tone: IconTone,
     val questionRu: String,
     val questionUz: String,
     val answersRu: List<String>,
@@ -858,6 +870,7 @@ internal fun HelpSettingsPage(
         listOf(
             HelpFaqEntry(
                 icon = "speakerOff",
+                tone = IconTone.SOUND,
                 questionRu = "Почему не сказало о камере?",
                 questionUz = "Nega kamera haqida aytmadi?",
                 answersRu = listOf(
@@ -874,6 +887,7 @@ internal fun HelpSettingsPage(
             ),
             HelpFaqEntry(
                 icon = "speakerOn",
+                tone = IconTone.SOUND,
                 questionRu = "Как выключить голос",
                 questionUz = "Ovozni qanday oʻchirish mumkin?",
                 answersRu = listOf(
@@ -890,6 +904,7 @@ internal fun HelpSettingsPage(
             ),
             HelpFaqEntry(
                 icon = "layers",
+                tone = IconTone.MAP,
                 questionRu = "Можно ли пользоваться вместе с Яндекс Навигатором?",
                 questionUz = "Yandex Navigator bilan birga ishlatsa boʻladimi?",
                 answersRu = listOf(
@@ -902,7 +917,8 @@ internal fun HelpSettingsPage(
                 ),
             ),
             HelpFaqEntry(
-                icon = "warningTriangle",
+                icon = "tripod",
+                tone = IconTone.CAMERA,
                 questionRu = "Зачем отмечать треноги?",
                 questionUz = "Nima uchun uchoyoq radarlarni belgilash kerak?",
                 answersRu = listOf(
@@ -916,6 +932,7 @@ internal fun HelpSettingsPage(
             ),
             HelpFaqEntry(
                 icon = "creditCard",
+                tone = IconTone.MONEY,
                 questionRu = "Как считаются штрафы по БРВ?",
                 questionUz = "BHM boʻyicha jarimalar qanday hisoblanadi?",
                 answersRu = listOf(
@@ -929,6 +946,7 @@ internal fun HelpSettingsPage(
             ),
             HelpFaqEntry(
                 icon = "download",
+                tone = IconTone.MAP,
                 questionRu = "Работают ли камеры и карты без интернета?",
                 questionUz = "Kameralar va xaritalar internetsiz ishlaydimi?",
                 answersRu = listOf(
@@ -950,6 +968,7 @@ internal fun HelpSettingsPage(
         listOf(
             HelpFaqEntry(
                 icon = "car",
+                tone = IconTone.TRIP,
                 questionRu = "Начать поездку без Bluetooth",
                 questionUz = "Bluetoothʼsiz safarni boshlash",
                 answersRu = listOf(
@@ -966,6 +985,7 @@ internal fun HelpSettingsPage(
             ),
             HelpFaqEntry(
                 icon = "locationFill",
+                tone = IconTone.ROUTE,
                 questionRu = "Зачем доступ к геопозиции «Всегда»?",
                 questionUz = "Geolokatsiyaga «Har doim» ruxsati nimaga kerak?",
                 answersRu = listOf(
@@ -982,6 +1002,7 @@ internal fun HelpSettingsPage(
             ),
             HelpFaqEntry(
                 icon = "shieldCheck",
+                tone = IconTone.SYSTEM,
                 questionRu = "Как не терять GPS в фоне на Xiaomi, Samsung и Honor?",
                 questionUz = "Xiaomi, Samsung va Honorʼda fonda GPS uzilmasligi uchun nima qilish kerak?",
                 answersRu = listOf(
@@ -998,6 +1019,7 @@ internal fun HelpSettingsPage(
             ),
             HelpFaqEntry(
                 icon = "archive",
+                tone = IconTone.SYSTEM,
                 questionRu = "Как перенести поездки на другой телефон?",
                 questionUz = "Safarlarni boshqa telefonga qanday oʻtkazish mumkin?",
                 answersRu = listOf(
@@ -1085,7 +1107,13 @@ private fun HelpFaqDisclosureRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            IconBadge(icon = item.icon, tint = colors.textSecondary, size = 30.dp)
+            IconBadge(
+                icon = item.icon,
+                tint = colors.textSecondary,
+                size = 30.dp,
+                tone = item.tone,
+                cameraActive = item.icon == "tripod",
+            )
             Text(
                 text = if (isUz) item.questionUz else item.questionRu,
                 style = RadarTypography.bodyMedium,
@@ -1245,7 +1273,7 @@ internal fun FeedbackFormSheet(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    IconBadge(icon = "checkCircle", tint = colors.success, size = 44.dp)
+                    IconBadge(icon = "checkCircle", tint = colors.success, size = 44.dp, tone = IconTone.TRIP)
                     Text(
                         text = if (isUz) "Rahmat! Biz har bir xabarni oʻqiymiz."
                         else "Спасибо! Мы читаем каждое сообщение.",
@@ -1418,6 +1446,7 @@ internal fun AboutSettingsPage(
                 title = if (isUz) "Versiya" else "Версия",
                 icon = "infoCircle",
                 iconTint = LocalRadarColors.current.textSecondary,
+                iconTone = IconTone.SYSTEM,
                 trailingValue = appVersionFull,
                 showChevron = false,
                 onClick = null,
@@ -1426,6 +1455,7 @@ internal fun AboutSettingsPage(
             SettingsRow(
                 title = if (isUz) "Kameralar bazasi" else "База камер",
                 icon = "camera",
+                iconTone = IconTone.CAMERA,
                 trailingValue = "v$dbVersion",
                 onClick = onOpenDatabase,
             )
@@ -1433,18 +1463,21 @@ internal fun AboutSettingsPage(
             SettingsExternalRow(
                 title = if (isUz) "Loyiha sahifasi" else "Страница проекта",
                 icon = "globe",
+                iconTone = IconTone.SYSTEM,
                 onClick = { openExternalUrl(context, AppConfig.PUBLIC_WEB_URL) },
             )
             RowDivider(insetStart = 58.dp)
             SettingsRow(
                 title = if (isUz) "Maʼlumot manbalari" else "Источники данных",
                 icon = "doc",
+                iconTone = IconTone.SYSTEM,
                 onClick = onOpenDataSources,
             )
             RowDivider(insetStart = 58.dp)
             SettingsRow(
                 title = if (isUz) "Litsenziyalar" else "Лицензии",
                 icon = "checkSeal",
+                iconTone = IconTone.SYSTEM,
                 onClick = onOpenLicenses,
             )
         }
@@ -1610,6 +1643,7 @@ internal fun HiddenCamerasPage(
                 RowItem(
                     icon = "checkCircle",
                     iconTint = colors.success,
+                    iconTone = IconTone.TRIP,
                     title = if (isUz) "Qaytarildi: ${restoredIds.size}" else "Вернули: ${restoredIds.size}",
                     titleRegular = true,
                     showChevron = false,
@@ -1633,6 +1667,7 @@ internal fun HiddenCamerasPage(
         if (hiddenIds.isEmpty() && restoredIds.isEmpty()) {
             EmptyState(
                 icon = "eyeSlash",
+                iconTone = IconTone.SYSTEM,
                 title = if (isUz) "Yashirin kameralar yoʻq" else "Скрытых камер нет",
                 message = if (isUz) "Yashirilgan kameralar ogohlantirmaydi va shu yerda koʻrinadi."
                 else "Скрытые камеры не предупреждают и отображаются здесь.",
@@ -1647,6 +1682,7 @@ internal fun HiddenCamerasPage(
                     RowItem(
                         icon = "camera",
                         iconTint = colors.textSecondary,
+                        iconTone = IconTone.CAMERA,
                         title = if (isUz) "Kamera #$camId" else "Камера #$camId",
                         titleRegular = true,
                         showChevron = false,
@@ -1760,6 +1796,7 @@ internal fun DataSourcesPage(
             SettingsRow(
                 title = if (isUz) "Litsenziyalar" else "Лицензии",
                 icon = "checkSeal",
+                iconTone = IconTone.SYSTEM,
                 onClick = onOpenLicenses,
             )
         }

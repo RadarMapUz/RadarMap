@@ -49,6 +49,7 @@ object MapIds {
     const val SRC_ROUTE_REMAIN = "route-remain-src"
     const val SRC_ROUTE_NEAR = "route-near-src"
     const val SRC_ROUTE_TRAFFIC = "route-traffic-src"
+    const val SRC_ROUTE_CAMERA_ZONES = "route-camera-zones-src"
     const val SRC_ROUTE_ARROWS = "route-arrows-src"
     const val SRC_MANEUVER_ARROW = "maneuver-arrow-src"
     const val SRC_CAMERAS = "cameras-src"
@@ -77,12 +78,12 @@ object MapIds {
     const val LAYER_ROUTE_REMAIN_GLOW = "route-remain-glow"
     const val LAYER_ROUTE_REMAIN_CASE = "route-remain-case"
     const val LAYER_ROUTE_REMAIN_LINE = "route-remain-line"
-    const val LAYER_ROUTE_REMAIN_CORE = "route-remain-core"
     const val LAYER_ROUTE_NEAR_GLOW = "route-near-glow"
     const val LAYER_ROUTE_NEAR_CASE = "route-near-case"
     const val LAYER_ROUTE_NEAR_LINE = "route-near-line"
-    const val LAYER_ROUTE_NEAR_CORE = "route-near-core"
     const val LAYER_ROUTE_TRAFFIC = "route-traffic-line"
+    const val LAYER_ROUTE_ZONE_OTHER = "route-zone-other"
+    const val LAYER_ROUTE_ZONE_TARGET = "route-zone-target"
     const val LAYER_ROUTE_ARROWS = "route-arrows-symbol"
     const val LAYER_MANEUVER_CASE = "maneuver-arrow-case"
     const val LAYER_MANEUVER_BODY = "maneuver-arrow-body"
@@ -95,7 +96,9 @@ object MapIds {
     const val LAYER_CAMERA_HALO = "camera-halo"
     const val LAYER_CAMERA_HALO_PIN = "camera-halo-pin"
     const val LAYER_CAMERA_DOTS = "camera-dots"
+    const val LAYER_CAMERA_BADGES_CALM = "camera-badges-calm"
     const val LAYER_CAMERA_ICONS = "camera-icons"
+    const val LAYER_CAMERA_BADGES = "camera-badges"
     const val LAYER_DESTINATION = "destination-symbol"
     const val LAYER_PARKED_CAR = "parked-car-symbol"
     const val LAYER_USER_HALO = "user-accuracy-halo"
@@ -148,7 +151,7 @@ object EngineModernStyle {
     // --- Палитра маршрута и трафика (единый источник, зеркало RouteColors / TrafficPalette) ---
     internal object RoutePalette {
         const val BODY_DAY = "#0B62D0"
-        const val BODY_NIGHT = "#66A3FF"
+        const val BODY_NIGHT = "#709DFF"
         const val CASING_DAY = "#0A3F8F"
         const val CASING_NIGHT = "#0E1A33"
         const val TRAVELED_DAY = "#9AA6B8"
@@ -157,8 +160,6 @@ object EngineModernStyle {
         const val ALT_BODY_NIGHT = "#98ACD2"
         const val ALT_CASING_DAY = "#46679F"
         const val ALT_CASING_NIGHT = "#0E1A33"
-        const val CORE_DAY = "rgba(255,255,255,0.38)"
-        const val CORE_NIGHT = "rgba(255,255,255,0.32)"
         const val GLOW_OPACITY_DAY = 0.28f
         const val GLOW_OPACITY_NIGHT = 0.55f
         const val GLOW_BLUR = 9.0f
@@ -184,7 +185,7 @@ object EngineModernStyle {
         const val TRAFFIC_CASING_NIGHT = "#0B0D12"
 
         const val ZONE_CAMERA_DAY = "#D93025"
-        const val ZONE_CAMERA_NIGHT = "#FF6B5F"
+        const val ZONE_CAMERA_NIGHT = "#FF5A4E"
         const val ZONE_TRIPOD = "#FFB020"
     }
 
@@ -365,6 +366,7 @@ object EngineModernStyle {
             }
 
             rewriteOwnIcons(layer, isDark)
+            bumpPoiLevelMinZoom(layer)
             filteredLayers.add(layer)
         }
 
@@ -420,6 +422,7 @@ object EngineModernStyle {
         ensureGeoJsonSource(MapIds.SRC_ROUTE_REMAIN)
         ensureGeoJsonSource(MapIds.SRC_ROUTE_NEAR, GeoJsonOptions().withLineMetrics(true))
         ensureGeoJsonSource(MapIds.SRC_ROUTE_TRAFFIC)
+        ensureGeoJsonSource(MapIds.SRC_ROUTE_CAMERA_ZONES)
         ensureGeoJsonSource(MapIds.SRC_ROUTE_ARROWS)
         ensureGeoJsonSource(MapIds.SRC_MANEUVER_ARROW)
         ensureGeoJsonSource(MapIds.SRC_CAMERAS)
@@ -475,20 +478,26 @@ object EngineModernStyle {
         )
         addBelowLabels(
             FillLayer(MapIds.LAYER_CAMERA_ZONE_FILL, MapIds.SRC_CAMERA_ZONE).apply {
-                minZoom = 14f
+                minZoom = AppConfig.CAMERA_ZONE_MIN_ZOOM.toFloat()
                 setProperties(
+                    PropertyFactory.visibility(Property.NONE),
                     PropertyFactory.fillColor(camZoneColor),
-                    PropertyFactory.fillOpacity(if (daylight) 0.22f else 0.28f),
+                    PropertyFactory.fillOpacity(0f),
                 )
             },
         )
         addBelowLabels(
             LineLayer(MapIds.LAYER_CAMERA_ZONE_LINE, MapIds.SRC_CAMERA_ZONE).apply {
-                minZoom = 14f
+                minZoom = AppConfig.CAMERA_ZONE_MIN_ZOOM.toFloat()
                 setProperties(
+                    PropertyFactory.lineCap(Property.LINE_CAP_BUTT),
+                    PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
                     PropertyFactory.lineColor(camZoneColor),
-                    PropertyFactory.lineOpacity(0.65f),
-                    PropertyFactory.lineWidth(1.8f),
+                    PropertyFactory.lineOpacity(0.9f),
+                    PropertyFactory.lineDasharray(arrayOf(2.5f, 1.5f)),
+                    PropertyFactory.lineWidth(
+                        interpolate(linear(), zoom(), stop(15, 2.0f), stop(17, 3.0f), stop(20, 4.5f)),
+                    ),
                 )
             },
         )
@@ -565,11 +574,10 @@ object EngineModernStyle {
             },
         )
 
-        // 5. Активный маршрут: пройденное -> свечение -> кайма -> тело -> окно (near) -> пробки на маршруте -> жила -> стрелки
+        // 5. Активный маршрут: пройденное -> свечение -> кайма -> тело -> окно (near) -> пробки -> зоны камер -> стрелки
         val routeBodyColor = if (daylight) RoutePalette.BODY_DAY else RoutePalette.BODY_NIGHT
         val routeCasingColor = if (daylight) RoutePalette.CASING_DAY else RoutePalette.CASING_NIGHT
         val routeTraveledColor = if (daylight) RoutePalette.TRAVELED_DAY else RoutePalette.TRAVELED_NIGHT
-        val routeCoreColor = if (daylight) RoutePalette.CORE_DAY else RoutePalette.CORE_NIGHT
         val glowOpacity = if (daylight) RoutePalette.GLOW_OPACITY_DAY else RoutePalette.GLOW_OPACITY_NIGHT
 
         addBelowLabels(
@@ -657,29 +665,30 @@ object EngineModernStyle {
                 )
             },
         )
+        // Зоны замера камер на линии маршрута (feat/route-zone-1210): НАД телом/пробками маршрута, ПОД стрелками
         addBelowLabels(
-            LineLayer(MapIds.LAYER_ROUTE_REMAIN_CORE, MapIds.SRC_ROUTE_REMAIN).apply {
+            LineLayer(MapIds.LAYER_ROUTE_ZONE_OTHER, MapIds.SRC_ROUTE_CAMERA_ZONES).apply {
+                minZoom = AppConfig.CAMERA_ZONE_MIN_ZOOM.toFloat()
+                setFilter(eq(get("t"), literal(0)))
                 setProperties(
-                    PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                    PropertyFactory.lineCap(Property.LINE_CAP_BUTT),
                     PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
-                    PropertyFactory.lineColor(routeCoreColor),
-                    PropertyFactory.lineWidth(routeWidthExpr(extra = 0.0, share = 0.34)),
-                    PropertyFactory.lineBlur(
-                        interpolate(linear(), zoom(), stop(11, 1.2f), stop(17, 2.4f), stop(20, 4.0f)),
-                    ),
+                    PropertyFactory.lineColor(camZoneColor),
+                    PropertyFactory.lineWidth(routeWidthExpr(extra = 0.0, share = 0.4)),
+                    PropertyFactory.lineOpacity(1.0f),
                 )
             },
         )
         addBelowLabels(
-            LineLayer(MapIds.LAYER_ROUTE_NEAR_CORE, MapIds.SRC_ROUTE_NEAR).apply {
+            LineLayer(MapIds.LAYER_ROUTE_ZONE_TARGET, MapIds.SRC_ROUTE_CAMERA_ZONES).apply {
+                minZoom = AppConfig.CAMERA_ZONE_MIN_ZOOM.toFloat()
+                setFilter(eq(get("t"), literal(1)))
                 setProperties(
-                    PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                    PropertyFactory.lineCap(Property.LINE_CAP_BUTT),
                     PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
-                    PropertyFactory.lineColor(routeCoreColor),
-                    PropertyFactory.lineWidth(routeWidthExpr(extra = 0.0, share = 0.34)),
-                    PropertyFactory.lineBlur(
-                        interpolate(linear(), zoom(), stop(11, 1.2f), stop(17, 2.4f), stop(20, 4.0f)),
-                    ),
+                    PropertyFactory.lineColor(camZoneColor),
+                    PropertyFactory.lineWidth(routeWidthExpr(extra = 0.0, share = 0.6)),
+                    PropertyFactory.lineOpacity(1.0f),
                 )
             },
         )
@@ -793,8 +802,8 @@ object EngineModernStyle {
         )
 
         // Ореолы тревожной камеры: центрированный (ромб/треугольник/диск) и сдвинутый к голове булавки (anchor=bottom)
-        val haloColor = if (daylight) "#D93025" else "#FF6B5F"
-        val haloRadius = interpolate(linear(), zoom(), stop(13, 22f), stop(17, 28f), stop(19, 34f))
+        val haloColor = "#D93025"
+        val haloRadius = interpolate(linear(), zoom(), stop(17.0f, 26f), stop(18.5f, 30f))
         val anchorExpr = coalesce(get("anchor"), literal(Property.ICON_ANCHOR_CENTER))
         addOnTop(
             CircleLayer(MapIds.LAYER_CAMERA_HALO, MapIds.SRC_CAMERAS).apply {
@@ -807,7 +816,7 @@ object EngineModernStyle {
                 setProperties(
                     PropertyFactory.circleRadius(haloRadius),
                     PropertyFactory.circleColor(haloColor),
-                    PropertyFactory.circleOpacity(0.20f),
+                    PropertyFactory.circleOpacity(0.30f),
                     PropertyFactory.circlePitchAlignment(Property.CIRCLE_PITCH_ALIGNMENT_VIEWPORT),
                     PropertyFactory.circleTranslate(arrayOf(0f, 0f)),
                     PropertyFactory.circleTranslateAnchor(Property.CIRCLE_TRANSLATE_ANCHOR_VIEWPORT),
@@ -825,50 +834,97 @@ object EngineModernStyle {
                 setProperties(
                     PropertyFactory.circleRadius(haloRadius),
                     PropertyFactory.circleColor(haloColor),
-                    PropertyFactory.circleOpacity(0.20f),
+                    PropertyFactory.circleOpacity(0.30f),
                     PropertyFactory.circlePitchAlignment(Property.CIRCLE_PITCH_ALIGNMENT_VIEWPORT),
-                    PropertyFactory.circleTranslate(arrayOf(0f, -22f)),
+                    PropertyFactory.circleTranslate(arrayOf(0f, -24f)),
                     PropertyFactory.circleTranslateAnchor(Property.CIRCLE_TRANSLATE_ANCHOR_VIEWPORT),
                 )
             },
         )
 
-        // Точки камер на обзорном масштабе (< z14.0)
+        // Точки камер на обзорном масштабе (< z14.5, вариант D «Яркие камеры»)
         addOnTop(
             CircleLayer(MapIds.LAYER_CAMERA_DOTS, MapIds.SRC_CAMERAS).apply {
-                maxZoom = 14.0f
+                maxZoom = CAMERA_SEAM_ZOOM
                 setProperties(
                     PropertyFactory.circleRadius(
-                        interpolate(linear(), zoom(), stop(8, 3.0f), stop(11, 4.5f), stop(14, 6.0f)),
+                        interpolate(linear(), zoom(), stop(8, 3.0f), stop(11, 4.5f), stop(14.5f, 6.5f)),
                     ),
                     PropertyFactory.circleColor(
-                        coalesce(get("color"), literal(if (daylight) "#5E6773" else "#AEB6C2")),
+                        coalesce(get("color"), literal("#D93025")),
                     ),
                     PropertyFactory.circleStrokeWidth(1.5f),
-                    PropertyFactory.circleStrokeColor(if (daylight) "#FFFFFF" else "#14181D"),
-                    PropertyFactory.circleOpacity(0.92f),
+                    PropertyFactory.circleStrokeColor("#FFFFFF"),
+                    PropertyFactory.circleOpacity(0.96f),
                 )
             },
         )
 
-        // Иконки камер (всегда видны — iconAllowOverlap = true, занимают место в collision index)
+        val cameraIconSizeExpr = interpolate(linear(), zoom(), stop(17.0f, 1.0f), stop(18.5f, 1.15f))
+        val badgeOffsetExpr = cameraBadgeOffsetExpr()
+
+        // Нижние пометки (под значками камер): только спокойные знакомые зелёные «✓»
+        addOnTop(
+            SymbolLayer(MapIds.LAYER_CAMERA_BADGES_CALM, MapIds.SRC_CAMERAS).apply {
+                minZoom = CAMERA_SEAM_ZOOM
+                setFilter(
+                    all(
+                        neq(coalesce(get("badge"), literal("")), literal("")),
+                        eq(get("badgeCalm"), literal(true)),
+                    ),
+                )
+                setProperties(
+                    PropertyFactory.iconImage(get("badge")),
+                    PropertyFactory.iconSize(cameraIconSizeExpr),
+                    PropertyFactory.iconOffset(badgeOffsetExpr),
+                    PropertyFactory.iconAllowOverlap(true),
+                    PropertyFactory.iconIgnorePlacement(true),
+                    PropertyFactory.symbolSortKey(coalesce(get("sort"), literal(0))),
+                    PropertyFactory.iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_VIEWPORT),
+                    PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_VIEWPORT),
+                )
+            },
+        )
+
+        // Иконки камер (с z14.5, всегда видны — iconAllowOverlap = true, занимают место в collision index)
         addOnTop(
             SymbolLayer(MapIds.LAYER_CAMERA_ICONS, MapIds.SRC_CAMERAS).apply {
-                minZoom = 14.0f
+                minZoom = CAMERA_SEAM_ZOOM
                 setProperties(
                     PropertyFactory.iconImage(get("icon")),
                     PropertyFactory.iconAllowOverlap(true),
                     PropertyFactory.iconIgnorePlacement(false),
                     PropertyFactory.iconAnchor(coalesce(get("anchor"), literal(Property.ICON_ANCHOR_CENTER))),
                     PropertyFactory.symbolSortKey(coalesce(get("sort"), literal(0))),
-                    PropertyFactory.iconSize(
-                        interpolate(linear(), zoom(), stop(14, 0.85f), stop(16.5, 1.0f), stop(19, 1.15f)),
-                    ),
+                    PropertyFactory.iconSize(cameraIconSizeExpr),
                     PropertyFactory.iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_VIEWPORT),
                     PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_VIEWPORT),
                     PropertyFactory.iconOpacity(
-                        switchCase(eq(get("unconfirmed"), literal(true)), literal(0.6f), literal(1.0f)),
+                        switchCase(eq(get("ghost"), literal(true)), literal(0.85f), literal(1.0f)),
                     ),
+                )
+            },
+        )
+
+        // Верхние пометки (над значками камер): неподтверждённые «?» и «✓» на пути / в тревоге
+        addOnTop(
+            SymbolLayer(MapIds.LAYER_CAMERA_BADGES, MapIds.SRC_CAMERAS).apply {
+                minZoom = CAMERA_SEAM_ZOOM
+                setFilter(
+                    all(
+                        neq(coalesce(get("badge"), literal("")), literal("")),
+                        neq(get("badgeCalm"), literal(true)),
+                    ),
+                )
+                setProperties(
+                    PropertyFactory.iconImage(get("badge")),
+                    PropertyFactory.iconSize(cameraIconSizeExpr),
+                    PropertyFactory.iconOffset(badgeOffsetExpr),
+                    PropertyFactory.iconAllowOverlap(true),
+                    PropertyFactory.iconIgnorePlacement(true),
+                    PropertyFactory.symbolSortKey(coalesce(get("sort"), literal(0))),
+                    PropertyFactory.iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_VIEWPORT),
+                    PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_VIEWPORT),
                 )
             },
         )
@@ -1038,17 +1094,60 @@ object EngineModernStyle {
     private fun isHiddenWhileDriving(id: String): Boolean =
         id.startsWith("poi-level") || id == "housenumber" || id == "highway-name-path"
 
+    private const val CAMERA_SEAM_ZOOM = 14.5f
+
+    private fun cameraBadgeOffsetExpr(): Expression = Expression.raw(
+        """
+        [
+          "match", ["coalesce", ["get", "place"], ""],
+          "pin-calm", ["literal", [11.0, -11.0]],
+          "pin-path", ["literal", [11.8, -32.8]],
+          "pin-alert", ["literal", [15.1, -42.1]],
+          "diamond-calm", ["literal", [12.6, -12.6]],
+          "diamond-path", ["literal", [12.6, -12.6]],
+          "diamond-alert", ["literal", [16.0, -16.0]],
+          "triangle-calm", ["literal", [10.1, -10.1]],
+          "triangle-path", ["literal", [11.8, -11.8]],
+          "triangle-alert", ["literal", [15.1, -15.1]],
+          ["literal", [9.0, -9.0]]
+        ]
+        """.trimIndent(),
+    )
+
+    private fun bumpPoiLevelMinZoom(layer: JSONObject) {
+        val base = when (layer.optString("id")) {
+            "poi-level-1" -> 14
+            "poi-level-2" -> 15
+            "poi-level-3" -> 16
+            else -> return
+        }
+        val raised = (base + 1).toDouble()
+        val current = if (layer.has("minzoom")) layer.optDouble("minzoom", 0.0) else 0.0
+        layer.put("minzoom", maxOf(current, raised))
+    }
+
     private fun rewriteOwnIcons(layer: JSONObject, isDark: Boolean) {
         val layout = layer.optJSONObject("layout") ?: return
         val id = layer.optString("id")
         when {
-            layout.optString("icon-image") == "traffic-light" -> {
+            layout.optString("icon-image") == "traffic-light" ||
+                id == "radar-signal-icon" ||
+                id == "radar-signal-node" -> {
                 layout.put(
                     "icon-image",
                     if (isDark) EngineRuntimeIcons.TRAFFIC_LIGHT_NIGHT else EngineRuntimeIcons.TRAFFIC_LIGHT_DAY,
                 )
+                layout.put(
+                    "icon-size",
+                    JSONArray("""["interpolate",["linear"],["zoom"],16,1.0,18,1.2]"""),
+                )
                 layout.put("icon-allow-overlap", false)
                 layout.put("icon-ignore-placement", false)
+                if (id == "radar-signal-node") {
+                    layer.put("minzoom", AppConfig.SIGNAL_NODE_MIN_ZOOM)
+                    layout.put("icon-anchor", "bottom-left")
+                    layout.put("icon-offset", JSONArray().put(18).put(-6))
+                }
             }
             id == "radar-poi-fuel" -> {
                 layout.put("icon-image", EngineRuntimeIcons.POI_FUEL)

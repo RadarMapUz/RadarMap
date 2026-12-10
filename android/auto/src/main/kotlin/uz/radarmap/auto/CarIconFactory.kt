@@ -11,8 +11,14 @@ import android.graphics.Typeface
 import android.util.LruCache
 import androidx.car.app.model.CarColor
 import androidx.car.app.model.CarIcon
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.IconCompat
+import uz.radarmap.data.VoiceMode
 import uz.radarmap.designsystem.IconPaths
+import uz.radarmap.designsystem.IconTone
+import uz.radarmap.designsystem.cornerTile
+import uz.radarmap.designsystem.drawCameraSignGlyph
 import uz.radarmap.domain.CameraType
 import uz.radarmap.domain.LaneArrow
 import uz.radarmap.domain.LaneHint
@@ -20,6 +26,7 @@ import uz.radarmap.domain.ManeuverKind
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * Фабрика векторных `CarIcon` в палитре А «Синий навигатор» на базе `IconPaths.glyphs`
@@ -32,10 +39,16 @@ object CarIconFactory {
     const val COLOR_CARD_BLUE_DAY: Int = 0xFF0A4DA6.toInt()
     const val COLOR_CARD_BLUE_NIGHT: Int = 0xFF0E3E85.toInt()
     const val COLOR_DANGER: Int = 0xFFD93025.toInt()
+    const val COLOR_ACCIDENT: Int = 0xFFC62828.toInt()
+    const val COLOR_DPS_PURPLE: Int = 0xFF7A2FB0.toInt()
+    const val COLOR_OTHER_TEAL: Int = 0xFF007C80.toInt()
+    const val COLOR_FRESH_AMBER: Int = 0xFFFFA000.toInt()
     const val COLOR_WARNING_AMBER: Int = 0xFFFFB020.toInt()
     const val COLOR_SUCCESS: Int = 0xFF177A41.toInt()
     const val COLOR_DARK_INK: Int = 0xFF14181D.toInt()
+    const val COLOR_FRESH_INK: Int = 0xFF1C1C1E.toInt()
     const val COLOR_SLATE: Int = 0xFF3D4652.toInt()
+    const val COLOR_FADED_NIGHT: Int = 0xFFAEB6C2.toInt()
     const val COLOR_WHITE: Int = 0xFFFFFFFF.toInt()
     const val COLOR_JAM_BURGUNDY: Int = 0xFF993357.toInt()
 
@@ -47,11 +60,52 @@ object CarIconFactory {
     private const val MANEUVER_ICON_PX = 128
     private const val LANE_COL_PX = 48
     private const val LANE_HEIGHT_PX = 76
-    private const val MAX_CACHE_ENTRIES = 64
+    private const val MAX_CACHE_ENTRIES = 128
 
     private val bitmapCache = LruCache<String, Bitmap>(MAX_CACHE_ENTRIES)
 
     // ==================== Иконки из IconPaths.glyphs ====================
+
+    /**
+     * Тонированная плитка значка стиля D для строк списков Android Auto (1:1 с `IconTone` / `cornerTile`):
+     * сплошная Day/Night подложка [IconTone.fill], скруглённый квадрат `cornerTile(sizeDp)`
+     * и насыщенный глиф [IconTone.glyph] размером `0.46 * size`.
+     */
+    fun movingTileBitmap(
+        context: Context,
+        iconName: String,
+        tone: IconTone,
+        isDark: Boolean,
+        sizeDp: Int = 40,
+    ): Bitmap {
+        val dm = context.resources.displayMetrics
+        val density = max(1f, dm.density)
+        val dpi = dm.densityDpi
+        val sidePx = max(1, (sizeDp * density).roundToInt())
+        val cacheKey = "tileD:$iconName:${tone.name}:$isDark:$sizeDp:$dpi"
+        return cachedBitmap(cacheKey, sidePx, sidePx, dpi) { canvas, w, h ->
+            val cornerPx = cornerTile(sizeDp.dp).value * density
+            val plateRect = RectF(0f, 0f, w, h)
+            canvas.drawRoundRect(plateRect, cornerPx, cornerPx, fillPaint(tone.fill(isDark).toArgb()))
+
+            val glyphSide = min(w, h) * 0.46f
+            val gx = (w - glyphSide) * 0.5f
+            val gy = (h - glyphSide) * 0.5f
+            val glyphRect = RectF(gx, gy, gx + glyphSide, gy + glyphSide)
+            drawTileGlyph(canvas, iconName, glyphRect, tone.glyph(isDark).toArgb(), density)
+        }
+    }
+
+    /** `CarIcon`-обёртка над [movingTileBitmap] для строк `Row` в Android Auto. */
+    fun movingTileIcon(
+        context: Context,
+        iconName: String,
+        tone: IconTone,
+        isDark: Boolean,
+        sizeDp: Int = 40,
+    ): CarIcon = CarIcon.Builder(
+        IconCompat.createWithBitmap(movingTileBitmap(context, iconName, tone, isDark, sizeDp)),
+    ).build()
 
     /** Векторная иконка из `IconPaths.glyphs` на цветной скруглённой плашке. */
     fun badgeFromGlyph(
@@ -61,9 +115,13 @@ object CarIconFactory {
         inkColor: Int = COLOR_WHITE,
         sizePx: Int = GRID_ICON_PX,
         circle: Boolean = false,
+        rimColor: Int? = null,
+        rimWidthRatio: Float = 0.08f,
     ): CarIcon {
-        val dpi = context.resources.displayMetrics.densityDpi
-        val cacheKey = "badge:$glyphKey:$backgroundColor:$inkColor:$sizePx:$circle:$dpi"
+        val dm = context.resources.displayMetrics
+        val dpi = dm.densityDpi
+        val density = max(1f, dm.density)
+        val cacheKey = "badge:$glyphKey:$backgroundColor:$inkColor:$sizePx:$circle:${rimColor ?: 0}:$rimWidthRatio:$dpi"
         val bmp = cachedBitmap(cacheKey, sizePx, sizePx, dpi) { canvas, w, h ->
             val pad = w * 0.08f
             val rect = RectF(pad, pad, w - pad, h - pad)
@@ -73,19 +131,39 @@ object CarIconFactory {
             }
             if (circle) {
                 canvas.drawOval(rect, bgPaint)
+                if (rimColor != null) {
+                    val rimW = max(2f, rect.width() * rimWidthRatio)
+                    val rimRect = RectF(
+                        rect.left + rimW * 0.5f,
+                        rect.top + rimW * 0.5f,
+                        rect.right - rimW * 0.5f,
+                        rect.bottom - rimW * 0.5f,
+                    )
+                    canvas.drawOval(rimRect, strokePaint(rimColor, rimW))
+                }
             } else {
-                val radius = rect.width() * 0.24f
+                val radius = rect.width() * 0.27f
                 canvas.drawRoundRect(rect, radius, radius, bgPaint)
+                if (rimColor != null) {
+                    val rimW = max(2f, rect.width() * rimWidthRatio)
+                    val rimRect = RectF(
+                        rect.left + rimW * 0.5f,
+                        rect.top + rimW * 0.5f,
+                        rect.right - rimW * 0.5f,
+                        rect.bottom - rimW * 0.5f,
+                    )
+                    canvas.drawRoundRect(rimRect, radius, radius, strokePaint(rimColor, rimW))
+                }
             }
 
-            val inset = rect.width() * 0.20f
+            val inset = rect.width() * 0.22f
             val glyphRect = RectF(
                 rect.left + inset,
                 rect.top + inset,
                 rect.right - inset,
                 rect.bottom - inset,
             )
-            drawGlyph(canvas, glyphKey, glyphRect, inkColor)
+            drawGlyph(canvas, glyphKey, glyphRect, inkColor, density)
         }
         return CarIcon.Builder(IconCompat.createWithBitmap(bmp)).build()
     }
@@ -97,41 +175,95 @@ object CarIconFactory {
         inkColor: Int = COLOR_WHITE,
         sizePx: Int = ACTION_ICON_PX,
     ): CarIcon {
-        val dpi = context.resources.displayMetrics.densityDpi
+        val dm = context.resources.displayMetrics
+        val dpi = dm.densityDpi
+        val density = max(1f, dm.density)
         val cacheKey = "plain:$glyphKey:$inkColor:$sizePx:$dpi"
         val bmp = cachedBitmap(cacheKey, sizePx, sizePx, dpi) { canvas, w, h ->
             val pad = w * 0.14f
-            drawGlyph(canvas, glyphKey, RectF(pad, pad, w - pad, h - pad), inkColor)
+            drawGlyph(canvas, glyphKey, RectF(pad, pad, w - pad, h - pad), inkColor, density)
         }
         return CarIcon.Builder(IconCompat.createWithBitmap(bmp)).build()
     }
 
-    // ==================== Иконки камер и алертов ====================
+    // ==================== Иконки камер и алертов (Вариант D Bright Cameras) ====================
 
-    fun cameraAlertIcon(context: Context, type: CameraType): CarIcon {
-        val (glyph, bg, ink) = when (type) {
-            CameraType.Tripod -> Triple("tripod", COLOR_WARNING_AMBER, COLOR_DARK_INK)
-            CameraType.MobileRadar -> Triple("mobileRadar", COLOR_WARNING_AMBER, COLOR_DARK_INK)
-            CameraType.DpsPost -> Triple("post", COLOR_ACCENT_DAY, COLOR_WHITE)
-            CameraType.Accident -> Triple("accident", COLOR_DANGER, COLOR_WHITE)
+    fun cameraAlertIcon(
+        context: Context,
+        type: CameraType,
+        alert: Boolean = true,
+        active: Boolean = true,
+        isDark: Boolean = false,
+    ): CarIcon {
+        val glyph = when (type) {
+            CameraType.Tripod -> "tripod"
+            CameraType.MobileRadar -> "mobileRadar"
+            CameraType.DpsPost -> "post"
+            CameraType.Accident -> "accident"
             CameraType.StationaryCamera,
             CameraType.StationaryRadar,
             CameraType.IntelligentRadar,
-            -> Triple("camera", COLOR_DANGER, COLOR_WHITE)
-            is CameraType.Other -> Triple("other", COLOR_DANGER, COLOR_WHITE)
+            -> "camera"
+            is CameraType.Other -> "other"
         }
-        return badgeFromGlyph(context, glyph, bg, ink, sizePx = GRID_ICON_PX, circle = true)
+        if (alert) {
+            val bg = if (type is CameraType.Accident) COLOR_ACCIDENT else COLOR_DANGER
+            return badgeFromGlyph(
+                context = context,
+                glyphKey = glyph,
+                backgroundColor = bg,
+                inkColor = COLOR_WHITE,
+                sizePx = GRID_ICON_PX,
+                circle = true,
+                rimColor = COLOR_WHITE,
+                rimWidthRatio = 0.12f,
+            )
+        }
+        val (bg, ink, rim) = when (type) {
+            CameraType.StationaryCamera,
+            CameraType.StationaryRadar,
+            CameraType.IntelligentRadar,
+            -> Triple(COLOR_DANGER, COLOR_WHITE, COLOR_WHITE)
+            CameraType.DpsPost -> Triple(COLOR_DPS_PURPLE, COLOR_WHITE, COLOR_WHITE)
+            CameraType.Accident -> Triple(COLOR_ACCIDENT, COLOR_WHITE, COLOR_WHITE)
+            is CameraType.Other -> Triple(COLOR_OTHER_TEAL, COLOR_WHITE, COLOR_WHITE)
+            CameraType.Tripod,
+            CameraType.MobileRadar,
+            -> if (active) {
+                Triple(COLOR_FRESH_AMBER, COLOR_FRESH_INK, if (isDark) COLOR_WHITE else COLOR_FRESH_INK)
+            } else if (isDark) {
+                Triple(COLOR_FADED_NIGHT, COLOR_DARK_INK, COLOR_WHITE)
+            } else {
+                Triple(COLOR_SLATE, COLOR_WHITE, COLOR_WHITE)
+            }
+        }
+        return badgeFromGlyph(
+            context = context,
+            glyphKey = glyph,
+            backgroundColor = bg,
+            inkColor = ink,
+            sizePx = GRID_ICON_PX,
+            circle = true,
+            rimColor = rim,
+            rimWidthRatio = 0.08f,
+        )
     }
 
     fun jamAlertIcon(context: Context): CarIcon =
         badgeFromGlyph(context, "accident", COLOR_JAM_BURGUNDY, COLOR_WHITE, sizePx = GRID_ICON_PX, circle = true)
 
     fun reportTileIcon(context: Context, reportType: String): CarIcon = when (reportType) {
-        "tripod" -> badgeFromGlyph(context, "tripod", COLOR_WARNING_AMBER, COLOR_DARK_INK, GRID_ICON_PX)
-        "radar" -> badgeFromGlyph(context, "mobileRadar", COLOR_WARNING_AMBER, COLOR_DARK_INK, GRID_ICON_PX)
-        "post" -> badgeFromGlyph(context, "post", COLOR_ACCENT_DAY, COLOR_WHITE, GRID_ICON_PX)
-        "accident" -> badgeFromGlyph(context, "accident", COLOR_DANGER, COLOR_WHITE, GRID_ICON_PX)
-        else -> badgeFromGlyph(context, "camera", COLOR_ACCENT_DAY, COLOR_WHITE, GRID_ICON_PX)
+        "tripod" -> badgeFromGlyph(
+            context, "tripod", COLOR_FRESH_AMBER, COLOR_FRESH_INK, GRID_ICON_PX,
+            rimColor = COLOR_FRESH_INK, rimWidthRatio = 0.06f,
+        )
+        "radar" -> badgeFromGlyph(
+            context, "mobileRadar", COLOR_FRESH_AMBER, COLOR_FRESH_INK, GRID_ICON_PX,
+            rimColor = COLOR_FRESH_INK, rimWidthRatio = 0.06f,
+        )
+        "post" -> badgeFromGlyph(context, "post", COLOR_DPS_PURPLE, COLOR_WHITE, GRID_ICON_PX)
+        "accident" -> badgeFromGlyph(context, "accident", COLOR_ACCIDENT, COLOR_WHITE, GRID_ICON_PX)
+        else -> badgeFromGlyph(context, "camera", COLOR_DANGER, COLOR_WHITE, GRID_ICON_PX)
     }
 
     // ==================== ActionStrip & MapActionStrip ====================
@@ -146,12 +278,66 @@ object CarIconFactory {
         return CarIcon.Builder(IconCompat.createWithBitmap(bmp)).build()
     }
 
-    fun radarActionIcon(context: Context): CarIcon =
-        badgeFromGlyph(context, "tripod", COLOR_WARNING_AMBER, COLOR_DARK_INK, sizePx = ACTION_ICON_PX, circle = true)
+    fun radarActionIcon(context: Context): CarIcon = badgeFromGlyph(
+        context = context,
+        glyphKey = "tripod",
+        backgroundColor = COLOR_FRESH_AMBER,
+        inkColor = COLOR_FRESH_INK,
+        sizePx = ACTION_ICON_PX,
+        circle = true,
+        rimColor = COLOR_FRESH_INK,
+        rimWidthRatio = 0.07f,
+    )
 
-    fun soundIcon(context: Context, muted: Boolean, tint: Int = COLOR_WHITE): CarIcon {
+    fun soundIcon(context: Context, muted: Boolean, tint: Int = COLOR_WHITE): CarIcon =
+        soundIcon(
+            context = context,
+            voiceMode = if (muted) VoiceMode.OFF else VoiceMode.ALWAYS,
+            beepEnabled = !muted,
+            muted = muted,
+            tint = tint,
+        )
+
+    /**
+     * 4-состояний значок звука (зеркало `CarPlaySoundChoice`):
+     * - без звука (`muted` или `OFF && !beep`): динамик + красный крестик;
+     * - без голоса / только сигнал (`OFF && beep`): перечёркнутый колокольчик (`bellSlash`);
+     * - при превышении (`SMART`): динамик + 1 дуга волны;
+     * - обо всех (`ALWAYS`): динамик + 2 дуги волн.
+     */
+    fun soundIcon(
+        context: Context,
+        voiceMode: VoiceMode,
+        beepEnabled: Boolean,
+        muted: Boolean,
+        tint: Int = COLOR_WHITE,
+    ): CarIcon {
+        val stateKey = when {
+            muted || (voiceMode == VoiceMode.OFF && !beepEnabled) -> "silent"
+            voiceMode == VoiceMode.OFF -> "beepOnly"
+            voiceMode == VoiceMode.SMART -> "smart"
+            else -> "all"
+        }
         val dpi = context.resources.displayMetrics.densityDpi
-        val bmp = cachedBitmap("act:sound:$muted:$tint:$dpi", ACTION_ICON_PX, ACTION_ICON_PX, dpi) { canvas, w, h ->
+        val bmp = cachedBitmap("act:sound4:$stateKey:$tint:$dpi", ACTION_ICON_PX, ACTION_ICON_PX, dpi) { canvas, w, h ->
+            if (stateKey == "beepOnly") {
+                val p = strokePaint(tint, w * 0.082f)
+                val bell = Path().apply {
+                    moveTo(w * 0.26f, h * 0.69f)
+                    lineTo(w * 0.74f, h * 0.69f)
+                    lineTo(w * 0.69f, h * 0.58f)
+                    lineTo(w * 0.69f, h * 0.43f)
+                    cubicTo(w * 0.69f, h * 0.30f, w * 0.61f, h * 0.22f, w * 0.50f, h * 0.22f)
+                    cubicTo(w * 0.39f, h * 0.22f, w * 0.31f, h * 0.30f, w * 0.31f, h * 0.43f)
+                    lineTo(w * 0.31f, h * 0.58f)
+                    close()
+                }
+                canvas.drawPath(bell, p)
+                canvas.drawArc(RectF(w * 0.41f, h * 0.70f, w * 0.59f, h * 0.83f), 0f, 180f, false, p)
+                canvas.drawLine(w * 0.19f, h * 0.81f, w * 0.81f, h * 0.19f, p)
+                return@cachedBitmap
+            }
+
             val fill = fillPaint(tint)
             val speaker = Path().apply {
                 moveTo(w * 0.16f, h * 0.38f)
@@ -164,15 +350,22 @@ object CarIconFactory {
             }
             canvas.drawPath(speaker, fill)
 
-            val stroke = strokePaint(if (muted) COLOR_DANGER else tint, w * 0.08f)
-            if (muted) {
-                canvas.drawLine(w * 0.65f, h * 0.35f, w * 0.87f, h * 0.65f, stroke)
-                canvas.drawLine(w * 0.87f, h * 0.35f, w * 0.65f, h * 0.65f, stroke)
-            } else {
-                val r1 = RectF(w * 0.50f, h * 0.34f, w * 0.72f, h * 0.66f)
-                val r2 = RectF(w * 0.54f, h * 0.20f, w * 0.86f, h * 0.80f)
-                canvas.drawArc(r1, -55f, 110f, false, stroke)
-                canvas.drawArc(r2, -55f, 110f, false, stroke)
+            val stroke = strokePaint(if (stateKey == "silent") COLOR_DANGER else tint, w * 0.08f)
+            when (stateKey) {
+                "silent" -> {
+                    canvas.drawLine(w * 0.65f, h * 0.35f, w * 0.87f, h * 0.65f, stroke)
+                    canvas.drawLine(w * 0.87f, h * 0.35f, w * 0.65f, h * 0.65f, stroke)
+                }
+                "smart" -> {
+                    val r1 = RectF(w * 0.50f, h * 0.34f, w * 0.74f, h * 0.66f)
+                    canvas.drawArc(r1, -55f, 110f, false, stroke)
+                }
+                else -> {
+                    val r1 = RectF(w * 0.50f, h * 0.34f, w * 0.72f, h * 0.66f)
+                    val r2 = RectF(w * 0.54f, h * 0.20f, w * 0.86f, h * 0.80f)
+                    canvas.drawArc(r1, -55f, 110f, false, stroke)
+                    canvas.drawArc(r2, -55f, 110f, false, stroke)
+                }
             }
         }
         return CarIcon.Builder(IconCompat.createWithBitmap(bmp)).build()
@@ -259,52 +452,16 @@ object CarIconFactory {
         return CarIcon.Builder(IconCompat.createWithBitmap(bmp)).build()
     }
 
-    // ==================== Списки мест (Дом / Работа / Недавние) ====================
+    // ==================== Списки мест (Дом / Работа / Недавние — Стиль D) ====================
 
-    fun homeIcon(context: Context): CarIcon {
-        val dpi = context.resources.displayMetrics.densityDpi
-        val bmp = cachedBitmap("place:home:$dpi", ACTION_ICON_PX, ACTION_ICON_PX, dpi) { canvas, w, h ->
-            val bg = RectF(w * 0.08f, h * 0.08f, w * 0.92f, h * 0.92f)
-            canvas.drawRoundRect(bg, w * 0.22f, w * 0.22f, fillPaint(COLOR_ACCENT_DAY))
-            val p = strokePaint(COLOR_WHITE, w * 0.075f)
-            val house = Path().apply {
-                moveTo(w * 0.24f, h * 0.48f)
-                lineTo(w * 0.50f, h * 0.24f)
-                lineTo(w * 0.76f, h * 0.48f)
-                moveTo(w * 0.31f, h * 0.46f)
-                lineTo(w * 0.31f, h * 0.74f)
-                lineTo(w * 0.69f, h * 0.74f)
-                lineTo(w * 0.69f, h * 0.46f)
-            }
-            canvas.drawPath(house, p)
-        }
-        return CarIcon.Builder(IconCompat.createWithBitmap(bmp)).build()
-    }
+    fun homeIcon(context: Context, isDark: Boolean = false): CarIcon =
+        movingTileIcon(context, "home", IconTone.ROUTE, isDark)
 
-    fun workIcon(context: Context): CarIcon {
-        val dpi = context.resources.displayMetrics.densityDpi
-        val bmp = cachedBitmap("place:work:$dpi", ACTION_ICON_PX, ACTION_ICON_PX, dpi) { canvas, w, h ->
-            val bg = RectF(w * 0.08f, h * 0.08f, w * 0.92f, h * 0.92f)
-            canvas.drawRoundRect(bg, w * 0.22f, w * 0.22f, fillPaint(COLOR_SLATE))
-            val p = strokePaint(COLOR_WHITE, w * 0.072f)
-            canvas.drawRoundRect(RectF(w * 0.25f, h * 0.37f, w * 0.75f, h * 0.73f), w * 0.07f, w * 0.07f, p)
-            canvas.drawRoundRect(RectF(w * 0.39f, h * 0.25f, w * 0.61f, h * 0.37f), w * 0.04f, w * 0.04f, p)
-        }
-        return CarIcon.Builder(IconCompat.createWithBitmap(bmp)).build()
-    }
+    fun workIcon(context: Context, isDark: Boolean = false): CarIcon =
+        movingTileIcon(context, "work", IconTone.MONEY, isDark)
 
-    fun recentIcon(context: Context): CarIcon {
-        val dpi = context.resources.displayMetrics.densityDpi
-        val bmp = cachedBitmap("place:recent:$dpi", ACTION_ICON_PX, ACTION_ICON_PX, dpi) { canvas, w, h ->
-            val bg = RectF(w * 0.08f, h * 0.08f, w * 0.92f, h * 0.92f)
-            canvas.drawRoundRect(bg, w * 0.22f, w * 0.22f, fillPaint(COLOR_SLATE))
-            val p = strokePaint(COLOR_WHITE, w * 0.075f)
-            canvas.drawCircle(w * 0.50f, h * 0.50f, w * 0.24f, p)
-            canvas.drawLine(w * 0.50f, h * 0.35f, w * 0.50f, h * 0.51f, p)
-            canvas.drawLine(w * 0.50f, h * 0.51f, w * 0.62f, h * 0.58f, p)
-        }
-        return CarIcon.Builder(IconCompat.createWithBitmap(bmp)).build()
-    }
+    fun recentIcon(context: Context, isDark: Boolean = false): CarIcon =
+        movingTileIcon(context, "clock", IconTone.TRIP, isDark)
 
     // ==================== Манёвры и полосы (RoutingInfo / Step) ====================
 
@@ -448,7 +605,88 @@ object CarIconFactory {
 
     // ==================== Внутренняя отрисовка ====================
 
-    private fun drawGlyph(canvas: Canvas, glyphKey: String, rect: RectF, inkColor: Int) {
+    private fun drawTileGlyph(
+        canvas: Canvas,
+        iconName: String,
+        rect: RectF,
+        inkColor: Int,
+        density: Float,
+    ) {
+        val w = rect.width()
+        val h = rect.height()
+        val sw = max(2f, w * 0.105f)
+        when (iconName) {
+            "camera", "camera.fill", "radar", "intelligent" -> {
+                drawCameraSignGlyph(canvas, rect.left, rect.top, min(w, h), inkColor, density)
+            }
+            "home", "house" -> {
+                val p = strokePaint(inkColor, sw)
+                val house = Path().apply {
+                    moveTo(rect.left + w * 0.08f, rect.top + h * 0.48f)
+                    lineTo(rect.left + w * 0.50f, rect.top + h * 0.12f)
+                    lineTo(rect.left + w * 0.92f, rect.top + h * 0.48f)
+                    moveTo(rect.left + w * 0.20f, rect.top + h * 0.44f)
+                    lineTo(rect.left + w * 0.20f, rect.top + h * 0.88f)
+                    lineTo(rect.left + w * 0.80f, rect.top + h * 0.88f)
+                    lineTo(rect.left + w * 0.80f, rect.top + h * 0.44f)
+                }
+                canvas.drawPath(house, p)
+            }
+            "work", "briefcase" -> {
+                val p = strokePaint(inkColor, sw)
+                canvas.drawRoundRect(
+                    RectF(rect.left + w * 0.08f, rect.top + h * 0.32f, rect.right - w * 0.08f, rect.bottom - h * 0.12f),
+                    w * 0.12f, w * 0.12f, p,
+                )
+                canvas.drawRoundRect(
+                    RectF(rect.left + w * 0.32f, rect.top + h * 0.14f, rect.right - w * 0.32f, rect.top + h * 0.32f),
+                    w * 0.07f, w * 0.07f, p,
+                )
+            }
+            "search", "magnifyingglass" -> {
+                val p = strokePaint(inkColor, sw)
+                canvas.drawCircle(rect.left + w * 0.42f, rect.top + h * 0.42f, w * 0.30f, p)
+                canvas.drawLine(rect.left + w * 0.65f, rect.top + h * 0.65f, rect.left + w * 0.90f, rect.top + h * 0.90f, p)
+            }
+            "clock", "recent", "history" -> {
+                val p = strokePaint(inkColor, sw)
+                canvas.drawCircle(rect.centerX(), rect.centerY(), w * 0.40f, p)
+                canvas.drawLine(rect.centerX(), rect.top + h * 0.26f, rect.centerX(), rect.centerY(), p)
+                canvas.drawLine(rect.centerX(), rect.centerY(), rect.left + w * 0.70f, rect.top + h * 0.62f, p)
+            }
+            "pin", "mappin" -> {
+                val p = strokePaint(inkColor, sw)
+                val pin = Path().apply {
+                    moveTo(rect.centerX(), rect.top + h * 0.92f)
+                    cubicTo(rect.centerX(), rect.top + h * 0.92f, rect.left + w * 0.82f, rect.top + h * 0.58f, rect.left + w * 0.82f, rect.top + h * 0.38f)
+                    cubicTo(rect.left + w * 0.82f, rect.top + h * 0.20f, rect.left + w * 0.68f, rect.top + h * 0.08f, rect.centerX(), rect.top + h * 0.08f)
+                    cubicTo(rect.left + w * 0.32f, rect.top + h * 0.08f, rect.left + w * 0.18f, rect.top + h * 0.20f, rect.left + w * 0.18f, rect.top + h * 0.38f)
+                    cubicTo(rect.left + w * 0.18f, rect.top + h * 0.58f, rect.centerX(), rect.top + h * 0.92f, rect.centerX(), rect.top + h * 0.92f)
+                }
+                canvas.drawPath(pin, p)
+                canvas.drawCircle(rect.centerX(), rect.top + h * 0.38f, w * 0.11f, fillPaint(inkColor))
+            }
+            else -> {
+                if (IconPaths.glyphs.containsKey(iconName)) {
+                    drawGlyph(canvas, iconName, rect, inkColor, density)
+                } else {
+                    drawGlyph(canvas, "other", rect, inkColor, density)
+                }
+            }
+        }
+    }
+
+    private fun drawGlyph(
+        canvas: Canvas,
+        glyphKey: String,
+        rect: RectF,
+        inkColor: Int,
+        density: Float = 1f,
+    ) {
+        if (glyphKey == "camera" || glyphKey == "camera.fill" || glyphKey == "radar" || glyphKey == "intelligent") {
+            drawCameraSignGlyph(canvas, rect.left, rect.top, min(rect.width(), rect.height()), inkColor, density)
+            return
+        }
         val parts = IconPaths.glyphs[glyphKey].orEmpty()
         if (parts.isEmpty()) return
         val scale = max(rect.width() / 24f, 1.0f)

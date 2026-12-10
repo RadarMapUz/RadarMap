@@ -86,6 +86,8 @@ import uz.radarmap.data.VoiceGender
 import uz.radarmap.data.VoiceMode
 import uz.radarmap.designsystem.CloseButton
 import uz.radarmap.designsystem.FormHeader
+import uz.radarmap.designsystem.IconTile
+import uz.radarmap.designsystem.IconTone
 import uz.radarmap.designsystem.LocalRadarColors
 import uz.radarmap.designsystem.MeCursorCanvas
 import uz.radarmap.designsystem.MeterBar
@@ -391,6 +393,7 @@ private fun CamerasSoundPage(
                 RowItem(
                     icon = "speakerOff",
                     iconTint = colors.warning,
+                    iconTone = IconTone.MONEY,
                     title = if (inTrip) {
                         if (isUz) "Ovoz safar oxirigacha oʻchirilgan" else "Звук выключен до конца поездки"
                     } else {
@@ -651,7 +654,8 @@ private fun CamerasSoundPage(
             val sampleAllowed = !tripState.isActive && !alertState.isApproaching
             RowItem(
                 icon = "play",
-                iconTint = if (sampleAllowed) colors.accent else colors.textTertiary,
+                iconTint = if (sampleAllowed) colors.textSecondary else colors.textTertiary,
+                iconTone = if (sampleAllowed) IconTone.SOUND else null,
                 title = if (isUz) "Namuna tinglash" else "Прослушать пример",
                 subtitle = if (sampleAllowed) null else (if (isUz) "safar vaqtida mavjud emas" else "недоступно в поездке"),
                 titleRegular = true,
@@ -847,7 +851,8 @@ private fun TripSettingsPage(
             ) {
                 SettingsInfoRow(
                     icon = "car",
-                    iconTint = colors.accent,
+                    iconTint = colors.textSecondary,
+                    iconTone = IconTone.TRIP,
                     title = "Android Auto",
                     value = if (isUz) "doim" else "всегда",
                 )
@@ -863,7 +868,8 @@ private fun TripSettingsPage(
                         val isConnectedNow = carLink.isLinked && carLink.connectedDeviceAddress.equals(dev.id, ignoreCase = true)
                         RowItem(
                             icon = "car",
-                            iconTint = colors.accent,
+                            iconTint = colors.textSecondary,
+                            iconTone = IconTone.TRIP,
                             title = dev.name,
                             subtitle = if (isConnectedNow) {
                                 if (isUz) "Hozir ulangan" else "Подключено сейчас"
@@ -1513,6 +1519,7 @@ private fun OfflineMapsPage(
                 RowItem(
                     icon = "warningTriangle",
                     iconTint = colors.warning,
+                    iconTone = IconTone.MONEY,
                     title = if (isUz) "Viloyatlar roʻyxatini yuklab boʻlmadi." else "Не удалось загрузить список областей.",
                     titleRegular = true,
                     showChevron = false,
@@ -1562,6 +1569,7 @@ private fun OfflineMapsPage(
                         isDownloaded = mine.id in downloadedIds,
                         progress = progressMap[mine.id],
                         failed = mine.id in failedRegions,
+                        isRecommended = true,
                         onDownload = { startDownload(mine, cat.version) },
                         onCancel = { cancelDownload(mine.id) },
                         onRequestDelete = { confirmDeleteRegion = mine },
@@ -1588,7 +1596,7 @@ private fun OfflineMapsPage(
                 footer = othersFooter,
             ) {
                 otherRegions.forEachIndexed { idx, region ->
-                    if (idx > 0) RowDivider(insetStart = 16.dp)
+                    if (idx > 0) RowDivider(insetStart = 58.dp)
                     OfflineRegionRow(
                         region = region,
                         lang = lang,
@@ -1607,6 +1615,7 @@ private fun OfflineMapsPage(
                 SettingsSection {
                     SettingsDangerRow(
                         title = if (isUz) "Barcha xaritalarni oʻchirish" else "Удалить все карты",
+                        icon = "trash",
                         onClick = { confirmDeleteAll = true },
                     )
                 }
@@ -1663,6 +1672,7 @@ private fun OfflineRegionRow(
     onDownload: () -> Unit,
     onCancel: () -> Unit,
     onRequestDelete: () -> Unit,
+    isRecommended: Boolean = false,
 ) {
     val colors = LocalRadarColors.current
     val sizeText = formatMb(region.totalBytes, lang)
@@ -1693,6 +1703,11 @@ private fun OfflineRegionRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        IconTile(
+            icon = if (isRecommended) "download" else "map",
+            tone = IconTone.MAP,
+            size = if (isRecommended) 36.dp else 30.dp,
+        )
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(2.dp),

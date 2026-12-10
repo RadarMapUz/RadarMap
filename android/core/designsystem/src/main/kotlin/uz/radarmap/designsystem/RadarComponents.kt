@@ -57,6 +57,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.translate
@@ -76,13 +77,15 @@ import uz.radarmap.domain.CameraType
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-// ==================== Монетки камер и знак лимита (вариант C) ====================
+// ==================== Монетки камер и знак лимита (вариант D «Яркие камеры») ====================
+
+private const val SQRT_2 = 1.4142135f
 
 /**
- * Монетка камеры 1:1 с `CameraIcon.swift` (вариант C):
- * - Единый layout-размер `size × size` для круга и ромба (ромб визуально выступает на `0.1*size`, не ломая строки!).
- * - Для круга сперва заливается внешний ободок, затем внутренний фон (ноль тёмной бахромы по краю).
- * - Для ромба тень смещается строго вертикально вниз ВНЕ `rotate(45f)`, глиф `0.68×`, всё в `drawWithCache`.
+ * Монетка камеры 1:1 с `CameraIcon.swift` / `CameraGlyph.swift` (вариант D «Яркие камеры»):
+ * - Единый layout-размер `size × size` для круга и ромба (ромб с размахом `1.2×size` выступает на `0.1×size`, не ломая строки!).
+ * - Для круга и ромба со сплошным кантом сперва заливается внешний контур цвета `rim`, затем внутренний фон `bg` (ноль бахромы по краю).
+ * - Для треноги и передвижного радара: `active = true` — янтарный ромб `#FFA000` с тёмным глифом и тёмным кантом `#1C1C1E`; `active = false` — графит `#3D4652` с белым глифом и белым кантом; `alert = true` — красный `#D93025`.
  */
 @Composable
 fun CameraCoinIcon(
@@ -92,15 +95,17 @@ fun CameraCoinIcon(
     alert: Boolean = false,
     dashedRim: Boolean = false,
     shadow: Boolean = false,
+    active: Boolean = false,
+    fillOverride: Color? = null,
+    inkOverride: Color? = null,
+    rimOverride: Color? = null,
 ) {
-    val colors = LocalRadarColors.current
-    val emb = colors.cameraEmblem
-    val isLiveDiamond = type is CameraType.Tripod || type is CameraType.MobileRadar
+    val isLiveDiamond = CameraEmblem.isLiveMark(type)
+    val bg = fillOverride ?: CameraEmblem.fill(type, alert = alert, active = active)
+    val ink = inkOverride ?: CameraEmblem.ink(type, alert = alert, active = active)
+    val rim = rimOverride ?: CameraEmblem.rim(type, alert = alert, active = active)
 
     if (isLiveDiamond) {
-        val bg = if (alert) emb.alertRed else emb.liveAmber
-        val ink = if (alert) Color.White else emb.liveInk
-        val rim = if (alert) Color.White else emb.liveRim
         Box(
             modifier = modifier.size(size),
             contentAlignment = Alignment.Center,
@@ -110,33 +115,82 @@ fun CameraCoinIcon(
                     .size(size)
                     .drawWithCache {
                         val sidePx = this.size.minDimension
-                        val rectSide = sidePx * 0.84f
+                        val span = sidePx * 1.2f
+                        val outerSide = span / SQRT_2
                         val rimW = (sidePx * 0.06f).coerceAtLeast(1.6.dp.toPx())
-                        val corner = sidePx * 0.14f
-                        val topLeft = Offset((this.size.width - rectSide) / 2f, (this.size.height - rectSide) / 2f)
-                        val rectSize = Size(rectSide, rectSide)
-                        val cornerRadius = CornerRadius(corner, corner)
+                        val outerCorner = sidePx * 0.14f
+                        val outerTopLeft = Offset(
+                            (this.size.width - outerSide) / 2f,
+                            (this.size.height - outerSide) / 2f,
+                        )
+                        val outerSize = Size(outerSide, outerSide)
+                        val outerRadius = CornerRadius(outerCorner, outerCorner)
+
+                        val innerSide = (outerSide - 2f * rimW).coerceAtLeast(0f)
+                        val innerCorner = (outerCorner - rimW * 0.4f).coerceAtLeast(1f)
+                        val innerTopLeft = Offset(
+                            (this.size.width - innerSide) / 2f,
+                            (this.size.height - innerSide) / 2f,
+                        )
+                        val innerSize = Size(innerSide, innerSide)
+                        val innerRadius = CornerRadius(innerCorner, innerCorner)
+
+                        val midSide = (outerSide - rimW).coerceAtLeast(0f)
+                        val midTopLeft = Offset(
+                            (this.size.width - midSide) / 2f,
+                            (this.size.height - midSide) / 2f,
+                        )
+                        val midSize = Size(midSide, midSide)
                         val dashEffect = if (dashedRim) {
-                            PathEffect.dashPathEffect(floatArrayOf(sidePx * 0.12f, sidePx * 0.09f))
+                            PathEffect.dashPathEffect(floatArrayOf(sidePx * 0.14f, sidePx * 0.09f))
                         } else null
-                        val rimStroke = Stroke(width = rimW, pathEffect = dashEffect)
+                        val dashedStroke = if (dashEffect != null) {
+                            Stroke(width = rimW, join = StrokeJoin.Round, pathEffect = dashEffect)
+                        } else null
                         val shadowDy = 1.5.dp.toPx()
+
                         onDrawBehind {
                             if (shadow) {
                                 translate(top = shadowDy) {
                                     rotate(45f) {
                                         drawRoundRect(
-                                            color = Color(0x28000000),
-                                            topLeft = topLeft,
-                                            size = rectSize,
-                                            cornerRadius = cornerRadius,
+                                            color = Color(0x38000000),
+                                            topLeft = outerTopLeft,
+                                            size = outerSize,
+                                            cornerRadius = outerRadius,
                                         )
                                     }
                                 }
                             }
                             rotate(45f) {
-                                drawRoundRect(color = bg, topLeft = topLeft, size = rectSize, cornerRadius = cornerRadius)
-                                drawRoundRect(color = rim, topLeft = topLeft, size = rectSize, cornerRadius = cornerRadius, style = rimStroke)
+                                if (dashedStroke != null) {
+                                    drawRoundRect(
+                                        color = bg,
+                                        topLeft = outerTopLeft,
+                                        size = outerSize,
+                                        cornerRadius = outerRadius,
+                                    )
+                                    drawRoundRect(
+                                        color = rim,
+                                        topLeft = midTopLeft,
+                                        size = midSize,
+                                        cornerRadius = outerRadius,
+                                        style = dashedStroke,
+                                    )
+                                } else {
+                                    drawRoundRect(
+                                        color = rim,
+                                        topLeft = outerTopLeft,
+                                        size = outerSize,
+                                        cornerRadius = outerRadius,
+                                    )
+                                    drawRoundRect(
+                                        color = bg,
+                                        topLeft = innerTopLeft,
+                                        size = innerSize,
+                                        cornerRadius = innerRadius,
+                                    )
+                                }
                             }
                         }
                     },
@@ -148,14 +202,6 @@ fun CameraCoinIcon(
             )
         }
     } else {
-        val bg = when {
-            alert -> emb.alertRed
-            type is CameraType.DpsPost -> emb.postSlate
-            type is CameraType.Accident -> emb.accidentRed
-            type is CameraType.Other -> emb.otherSlate
-            else -> emb.calmCircle
-        }
-        val rimW = (size.value * 0.08f).dp.coerceAtLeast(1.8.dp)
         Box(
             modifier = modifier
                 .size(size)
@@ -170,19 +216,20 @@ fun CameraCoinIcon(
                 modifier = Modifier
                     .size(size)
                     .drawWithCache {
-                        val r = this.size.minDimension / 2f
-                        val strokeW = rimW.toPx()
+                        val sidePx = this.size.minDimension
+                        val r = sidePx / 2f
+                        val strokeW = (sidePx * 0.08f).coerceAtLeast(2.dp.toPx())
                         val dashEffect = if (dashedRim) {
-                            PathEffect.dashPathEffect(floatArrayOf(this.size.minDimension * 0.12f, this.size.minDimension * 0.09f))
+                            PathEffect.dashPathEffect(floatArrayOf(sidePx * 0.12f, sidePx * 0.09f))
                         } else null
                         val dashedStroke = if (dashEffect != null) Stroke(width = strokeW, pathEffect = dashEffect) else null
                         onDrawBehind {
                             if (dashedStroke != null) {
                                 drawCircle(color = bg, radius = r)
-                                drawCircle(color = Color.White, radius = r - strokeW / 2f, style = dashedStroke)
+                                drawCircle(color = rim, radius = (r - strokeW / 2f).coerceAtLeast(0f), style = dashedStroke)
                             } else {
-                                // Сплошной белый внешний диск -> внутренний фон (ноль тёмной бахромы по контуру)
-                                drawCircle(color = Color.White, radius = r)
+                                // Сплошной внешний диск цвета канта -> внутренний фон (ноль тёмной бахромы по контуру)
+                                drawCircle(color = rim, radius = r)
                                 drawCircle(color = bg, radius = (r - strokeW).coerceAtLeast(0f))
                             }
                         }
@@ -190,8 +237,8 @@ fun CameraCoinIcon(
             )
             RadarGlyphIcon(
                 glyph = RadarFormatting.cameraGlyphName(type),
-                tint = Color.White,
-                size = size * 0.58f,
+                tint = ink,
+                size = size * 0.60f,
             )
         }
     }
@@ -699,28 +746,105 @@ fun SolidPanel(
 
 // ==================== Бейджи, чипы, статусы, шапки, сегменты ====================
 
-/** Круглый нейтральный бейдж иконки 1:1 с `IconBadge` (`quietFill`, цвет только у иконки). */
+/**
+ * Знак-иконка строки 1:1 с `IconBadge` / `IconTone.look` (стиль D «Тонированные плитки»):
+ * 1. `IconBadgeStyle.GLYPH`: цветной глиф на тихом круге `quietFill`.
+ * 2. Явный `tone`: для `CAMERA` + символа камеры -> `CameraCoinIcon`, иначе `IconTile`.
+ * 3. Незаданное (`tint == textTertiary`): тихий круг `quietFill` + глиф `textTertiary`.
+ * 4. Символы монеток камер -> `CameraCoinIcon`.
+ * 5. Семантический `tint` (`accent` -> ROUTE, `warning` -> MONEY, `success` -> TRIP; `danger` делегирует в `ofSymbol`).
+ * 6. Фоллбэк -> `IconTile(icon, IconTone.ofSymbol(icon), size)`.
+ */
 @Composable
 fun IconBadge(
     icon: String,
     tint: Color? = null,
     size: Dp = 30.dp,
     modifier: Modifier = Modifier,
+    tone: IconTone? = null,
+    cameraActive: Boolean = false,
+    style: IconBadgeStyle = IconBadgeStyle.AUTO,
 ) {
     val colors = LocalRadarColors.current
-    Box(
-        modifier = modifier
-            .size(size)
-            .clip(CircleShape)
-            .background(colors.quietFill),
-        contentAlignment = Alignment.Center,
-    ) {
-        RadarUiIcon(
-            name = icon,
-            tint = tint ?: colors.textSecondary,
-            size = size * 0.48f,
-        )
+    val isDark = !colors.isDaylight
+
+    if (style == IconBadgeStyle.GLYPH) {
+        val glyphTint = tint ?: tone?.ink(isDark) ?: colors.textSecondary
+        val cameraType = cameraTypeForSymbol(icon, allowGenericOther = tone == IconTone.CAMERA)
+        Box(
+            modifier = modifier
+                .size(size)
+                .clip(CircleShape)
+                .background(colors.quietFill),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (cameraType != null) {
+                RadarGlyphIcon(
+                    glyph = RadarFormatting.cameraGlyphName(cameraType),
+                    tint = glyphTint,
+                    size = size * 0.56f,
+                )
+            } else {
+                RadarUiIcon(
+                    name = icon,
+                    tint = glyphTint,
+                    size = size * 0.44f,
+                    strokeScale = 1.15f,
+                )
+            }
+        }
+        return
     }
+
+    if (tone != null) {
+        if (tone == IconTone.CAMERA) {
+            val cameraType = cameraTypeForSymbol(icon, allowGenericOther = true)
+            if (cameraType != null) {
+                CameraCoinIcon(
+                    type = cameraType,
+                    modifier = modifier,
+                    size = size,
+                    active = cameraActive,
+                )
+                return
+            }
+        }
+        IconTile(icon = icon, tone = tone, modifier = modifier, size = size)
+        return
+    }
+
+    if (tint == colors.textTertiary) {
+        Box(
+            modifier = modifier
+                .size(size)
+                .clip(CircleShape)
+                .background(colors.quietFill),
+            contentAlignment = Alignment.Center,
+        ) {
+            RadarUiIcon(
+                name = icon,
+                tint = colors.textTertiary,
+                size = size * 0.44f,
+                strokeScale = 1.15f,
+            )
+        }
+        return
+    }
+
+    val discCamera = cameraTypeForSymbol(icon, allowGenericOther = false)
+    if (discCamera != null) {
+        CameraCoinIcon(
+            type = discCamera,
+            modifier = modifier,
+            size = size,
+            active = cameraActive,
+        )
+        return
+    }
+
+    val resolvedTone = (if (tint != null) IconTone.ofTint(tint, icon, colors) else null)
+        ?: IconTone.ofSymbol(icon)
+    IconTile(icon = icon, tone = resolvedTone, modifier = modifier, size = size)
 }
 
 /** Неинтерактивный тег статуса 1:1 с `StatusTag` (нейтральная капсула `quietFill`). */
@@ -758,7 +882,7 @@ fun StatusTag(
     }
 }
 
-/** Капсульный чип выбора 1:1 с `ChoiceChip` (без рамки, хаптик и отклик). */
+/** Капсульный чип выбора 1:1 с `ChoiceChip` (без рамки, хаптик, отклик, опциональная мини-плитка `IconTile` 22dp). */
 @Composable
 fun ChoiceChip(
     label: String,
@@ -766,6 +890,7 @@ fun ChoiceChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     icon: String? = null,
+    tone: IconTone? = null,
 ) {
     val colors = LocalRadarColors.current
     val haptic = LocalHapticFeedback.current
@@ -777,6 +902,7 @@ fun ChoiceChip(
         label = "chipScale",
     )
     val fg = if (selected) colors.onAccentFill else colors.textPrimary
+    val hasTile = tone != null && icon != null
     Box(
         modifier = modifier
             .scale(scale)
@@ -798,11 +924,18 @@ fun ChoiceChip(
                 .defaultMinSize(minHeight = 36.dp)
                 .clip(CircleShape)
                 .background(if (selected) colors.accentFill else colors.quietFill)
-                .padding(horizontal = 14.dp, vertical = 8.dp),
+                .padding(
+                    start = if (hasTile) 7.dp else 14.dp,
+                    end = 14.dp,
+                    top = if (hasTile) 7.dp else 8.dp,
+                    bottom = if (hasTile) 7.dp else 8.dp,
+                ),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (hasTile) 8.dp else 6.dp),
         ) {
-            if (icon != null) {
+            if (icon != null && tone != null) {
+                IconTile(icon = icon, tone = tone, size = 22.dp, onAccent = selected)
+            } else if (icon != null) {
                 RadarUiIcon(name = icon, tint = fg, size = 15.dp)
             }
             Text(
@@ -823,7 +956,8 @@ fun ChoiceChipPill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     icon: String? = null,
-) = ChoiceChip(label = label, selected = selected, onClick = onClick, modifier = modifier, icon = icon)
+    tone: IconTone? = null,
+) = ChoiceChip(label = label, selected = selected, onClick = onClick, modifier = modifier, icon = icon, tone = tone)
 
 /**
  * Компактная навигационная панель 1:1 с iOS `NavigationStack` (`.inline`).
@@ -1234,6 +1368,8 @@ fun RowItem(
     leadingContent: (@Composable () -> Unit)? = null,
     trailingContent: (@Composable () -> Unit)? = null,
     onClick: (() -> Unit)? = null,
+    iconTone: IconTone? = null,
+    cameraActive: Boolean = false,
 ) {
     val colors = LocalRadarColors.current
     Row(
@@ -1247,7 +1383,13 @@ fun RowItem(
     ) {
         when {
             leadingContent != null -> leadingContent()
-            icon != null -> IconBadge(icon = icon, tint = iconTint ?: colors.textSecondary, size = 30.dp)
+            icon != null -> IconBadge(
+                icon = icon,
+                tint = iconTint ?: colors.textSecondary,
+                size = 30.dp,
+                tone = iconTone,
+                cameraActive = cameraActive,
+            )
         }
         Column(
             modifier = Modifier.weight(1f),
@@ -1298,6 +1440,7 @@ fun SettingsRow(
     attention: Boolean = false,
     showChevron: Boolean = true,
     titleRegular: Boolean = false,
+    iconTone: IconTone? = null,
 ) {
     val colors = LocalRadarColors.current
     RowItem(
@@ -1311,6 +1454,7 @@ fun SettingsRow(
         titleRegular = titleRegular,
         onClick = onClick,
         modifier = modifier,
+        iconTone = iconTone,
     )
 }
 
@@ -1327,6 +1471,7 @@ fun SettingsToggleRow(
     icon: String? = null,
     iconTint: Color? = null,
     enabled: Boolean = true,
+    iconTone: IconTone? = null,
 ) {
     val colors = LocalRadarColors.current
     val haptic = LocalHapticFeedback.current
@@ -1347,7 +1492,12 @@ fun SettingsToggleRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (icon != null) {
-            IconBadge(icon = icon, tint = iconTint ?: colors.textSecondary, size = 30.dp)
+            IconBadge(
+                icon = icon,
+                tint = iconTint ?: colors.textSecondary,
+                size = 30.dp,
+                tone = iconTone,
+            )
         }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(text = title, style = RadarTypography.body, color = colors.textPrimary)
@@ -1384,6 +1534,7 @@ fun EmptyState(
     actionTitle: String? = null,
     onAction: (() -> Unit)? = null,
     inCard: Boolean = true,
+    iconTone: IconTone? = null,
 ) {
     val colors = LocalRadarColors.current
     val body: @Composable ColumnScope.() -> Unit = {
@@ -1392,7 +1543,12 @@ fun EmptyState(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            IconBadge(icon = icon, tint = iconTint ?: colors.textSecondary, size = 44.dp)
+            IconBadge(
+                icon = icon,
+                tint = iconTint ?: colors.textSecondary,
+                size = 44.dp,
+                tone = iconTone,
+            )
             Text(
                 text = title,
                 style = RadarTypography.bodyMedium,

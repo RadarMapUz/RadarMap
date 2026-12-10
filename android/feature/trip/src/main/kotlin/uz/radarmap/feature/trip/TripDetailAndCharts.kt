@@ -92,6 +92,8 @@ import uz.radarmap.designsystem.EmptyState
 import uz.radarmap.designsystem.FormHeader
 import uz.radarmap.designsystem.GroupTitle
 import uz.radarmap.designsystem.IconBadge
+import uz.radarmap.designsystem.IconTile
+import uz.radarmap.designsystem.IconTone
 import uz.radarmap.designsystem.InlineNavBar
 import uz.radarmap.designsystem.LocalRadarColors
 import uz.radarmap.designsystem.PillButton
@@ -652,6 +654,7 @@ fun TripDetailView(
                                 "карта и скорость по маршруту удалены, балл и проезды остаются"
                             },
                             icon = "routeOverview",
+                            iconTone = IconTone.ROUTE,
                             showChevron = false,
                         )
                     }
@@ -719,7 +722,12 @@ fun TripDetailView(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                IconBadge(icon = "gauge", tint = colors.textSecondary, size = 30.dp)
+                                IconBadge(
+                                    icon = "gauge",
+                                    tint = colors.textSecondary,
+                                    size = 30.dp,
+                                    tone = IconTone.TRIP,
+                                )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = if (uz) "Keskin tezlik oʻzgarishi" else "Резкая езда",
@@ -764,7 +772,8 @@ fun TripDetailView(
                                     "оценка по проездам поездки · не постановление"
                                 },
                                 icon = "doc",
-                                iconTint = colors.danger,
+                                iconTint = colors.textSecondary,
+                                iconTone = IconTone.MONEY,
                                 showChevron = false,
                             )
                         } else {
@@ -777,6 +786,7 @@ fun TripDetailView(
                                 subtitle = if (uz) "qaror «Jarimalar» boʻlimida" else "постановление — в «Штрафах»",
                                 icon = "doc",
                                 iconTint = colors.textSecondary,
+                                iconTone = IconTone.MONEY,
                                 showChevron = false,
                             )
                         }
@@ -941,7 +951,11 @@ private fun PassedCameraRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        CameraCoinIcon(type = pass.kind, size = 30.dp)
+        CameraCoinIcon(
+            type = pass.kind,
+            size = 30.dp,
+            alert = pass.verdict == PassVerdict.OVER,
+        )
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -1012,6 +1026,7 @@ private fun TripStopRow(stop: TripStop, langCode: String, zone: ZoneId) {
         subtitle = "${RadarFormatting.clockTime(stop.fromEpochSec, zone)} – ${RadarFormatting.clockTime(stop.toEpochSec, zone)}",
         icon = "pauseCircle",
         iconTint = colors.textSecondary,
+        iconTone = IconTone.TRIP,
         trailingValue = RadarFormatting.duration(stop.duration, langCode),
         trailingValueBold = true,
         showChevron = false,
@@ -1498,6 +1513,7 @@ fun PassDetailView(
                         title = if (uz) "Ilova bu kamera haqida ogohlantirmagan" else "Приложение промолчало об этой камере",
                         icon = "bell",
                         iconTint = colors.warning,
+                        iconTone = IconTone.MONEY,
                         showChevron = false,
                     )
                 }
@@ -1539,7 +1555,11 @@ fun PassDetailView(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    CameraCoinIcon(type = livePass.kind, size = 36.dp)
+                    CameraCoinIcon(
+                        type = livePass.kind,
+                        size = 36.dp,
+                        alert = livePass.verdict == PassVerdict.OVER,
+                    )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = livePass.location.ifBlank { RadarFormatting.cameraTypeTitle(livePass.kind, langCode) },
@@ -1645,6 +1665,7 @@ fun PassDetailView(
                             RowItem(
                                 title = if (uz) "Safar bali" else "Балл поездки",
                                 icon = "gauge",
+                                iconTone = IconTone.TRIP,
                                 trailingValue = "−$pointsLost",
                                 trailingValueBold = true,
                                 trailingValueColor = speedColor,
@@ -1662,6 +1683,7 @@ fun PassDetailView(
                                     if (uz) "Bir tekis tezlikda oʻtildi" else "Проехали ровным темпом"
                                 },
                                 icon = "gauge",
+                                iconTone = IconTone.TRIP,
                                 trailingValue = "${afterSpeed.roundToInt()} $speedUnit (${RadarFormatting.signed(brakeDelta.roundToInt())})",
                                 showChevron = false,
                             )
@@ -1682,8 +1704,9 @@ fun PassDetailView(
                                 ) {
                                     IconBadge(
                                         icon = "doc",
-                                        tint = if (livePass.fineOutcome == PassedCamera.FineOutcome.PENDING) colors.danger else colors.textSecondary,
+                                        tint = colors.textSecondary,
                                         size = 30.dp,
+                                        tone = IconTone.MONEY,
                                     )
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
@@ -1979,6 +2002,7 @@ fun CommuteDetailView(
                 item(key = "no_places") {
                     EmptyState(
                         icon = "home",
+                        iconTone = IconTone.ROUTE,
                         title = if (uz) "Uy va Ish manzillari kiritilmagan" else "Дом и Работа не указаны",
                         message = if (uz) {
                             "Sozlamalar yoki qidiruvda «Uy» va «Ish» nuqtalarini saqlang — har kungi yoʻl vaqti avtomatik hisoblanadi."
@@ -2223,7 +2247,12 @@ private fun CommuteCard(
                     verticalAlignment = Alignment.Top,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    IconBadge(icon = "lightbulb", tint = colors.success, size = 30.dp)
+                    IconBadge(
+                        icon = "lightbulb",
+                        tint = colors.textSecondary,
+                        size = 30.dp,
+                        tone = IconTone.TRIP,
+                    )
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             text = if (uz) {
@@ -2824,9 +2853,15 @@ fun EnergyJournalView(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(vertical = 3.dp),
+                                    .padding(vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
+                                IconTile(
+                                    icon = energyKindGlyph(kind),
+                                    tone = IconTone.ofFuel(kind),
+                                    size = 26.dp,
+                                )
                                 Text(
                                     text = "${energyKindTitle(kind, uz)} (${distKm.roundToInt()} ${if (uz) "km" else "км"})",
                                     style = RadarTypography.body,
@@ -2848,6 +2883,7 @@ fun EnergyJournalView(
                 item(key = "empty") {
                     EmptyState(
                         icon = "fuel",
+                        iconTone = IconTone.MONEY,
                         title = if (uz) "Yozuvlar hali yoʻq" else "Записей пока нет",
                         message = if (uz) {
                             "Yonilgʻi quyish yoki quvvatlashni yozib boring — oylik xarajat va 100 km ga oʻrtacha sarf hisoblanadi."
@@ -2890,12 +2926,7 @@ fun EnergyJournalView(
                             RowGroup {
                                 monthList.forEachIndexed { idx, entry ->
                                     if (idx > 0) RowDivider(insetStart = 58.dp)
-                                    val glyph = when (entry.energyKind) {
-                                        "methane" -> "cng"
-                                        "propane" -> "lpg"
-                                        "electric" -> "charging"
-                                        else -> "fuel"
-                                    }
+                                    val glyph = energyKindGlyph(entry.energyKind)
                                     val details = buildList {
                                         add(RadarFormatting.fullDateTime(entry.dateEpochSec, langCode, zone))
                                         add("${RadarFormatting.formatDecimal(entry.volume, 1, langCode)} ${energyUnit(entry.energyKind, uz)}")
@@ -2909,6 +2940,7 @@ fun EnergyJournalView(
                                         subtitle = details.joinToString(" · "),
                                         icon = glyph,
                                         iconTint = colors.textSecondary,
+                                        iconTone = IconTone.ofFuel(entry.energyKind),
                                         trailingValue = RadarFormatting.money(entry.totalSum, langCode),
                                         trailingValueBold = true,
                                         showChevron = true,
@@ -3053,6 +3085,8 @@ private fun EnergyEntryEditorDialog(
                                 label = energyKindTitle(k, uz),
                                 selected = kind == k,
                                 onClick = { kind = k },
+                                icon = energyKindGlyph(k),
+                                tone = IconTone.ofFuel(k),
                                 modifier = Modifier.weight(1f),
                             )
                         }
@@ -3066,6 +3100,8 @@ private fun EnergyEntryEditorDialog(
                                 label = energyKindTitle(k, uz),
                                 selected = kind == k,
                                 onClick = { kind = k },
+                                icon = energyKindGlyph(k),
+                                tone = IconTone.ofFuel(k),
                                 modifier = Modifier.weight(1f),
                             )
                         }
@@ -3160,6 +3196,13 @@ private fun EnergyInputRow(
             )
         }
     }
+}
+
+private fun energyKindGlyph(kind: String): String = when (kind) {
+    "methane" -> "cng"
+    "propane" -> "lpg"
+    "electric" -> "charging"
+    else -> "fuel"
 }
 
 private fun energyKindTitle(kind: String, uz: Boolean): String = when (kind) {

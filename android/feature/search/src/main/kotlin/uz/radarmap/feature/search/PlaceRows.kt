@@ -56,6 +56,7 @@ import uz.radarmap.data.SavedPlace
 import uz.radarmap.data.UserPlacesAndCarStore
 import uz.radarmap.data.VehicleEnergy
 import uz.radarmap.designsystem.IconBadge
+import uz.radarmap.designsystem.IconTone
 import uz.radarmap.designsystem.LocalRadarColors
 import uz.radarmap.designsystem.MapSurface
 import uz.radarmap.designsystem.PillButton
@@ -224,6 +225,114 @@ internal object VenueMeta {
         Venue.Kind.STATION -> "train"
         Venue.Kind.AIRPORT -> "plane"
         Venue.Kind.PLACE -> "pin"
+    }
+}
+
+/**
+ * Классификация значка и тона недавней цели (1:1 с `RecentPlaceLook.swift` + стиль D):
+ * 1. В пределах 150 м от сохранённого Дома -> `"home"` + [IconTone.ROUTE].
+ * 2. В пределах 150 м от сохранённой Работы -> `"work"` + [IconTone.MONEY].
+ * 3. Безымянная точка («Точка на карте» / пусто / координаты) -> `"pin"` + [IconTone.SYSTEM].
+ * 4. Ключевое слово категории (метан/CNG -> `MAP` и пропан/LPG -> `MONEY` РАНЬШЕ бензина/АЗС -> `ROUTE`;
+ *    зарядка/EV -> `TRIP`; кафе/еда/рынок/банкомат -> `MONEY`; аптека/больница -> `TRIP`;
+ *    парковка/метро/аэропорт/отель -> `ROUTE`).
+ * 5. Обычный адрес -> `"pin"` + [IconTone.ROUTE].
+ */
+internal sealed class RecentPlaceLook {
+    data object Home : RecentPlaceLook()
+    data object Work : RecentPlaceLook()
+    data class VenueMatch(val kind: Venue.Kind) : RecentPlaceLook()
+    data object Point : RecentPlaceLook()
+    data object Address : RecentPlaceLook()
+
+    val icon: String
+        get() = when (this) {
+            Home -> "home"
+            Work -> "work"
+            is VenueMatch -> VenueMeta.icon(kind)
+            Point -> "pin"
+            Address -> "pin"
+        }
+
+    val tone: IconTone
+        get() = when (this) {
+            Home -> IconTone.ROUTE
+            Work -> IconTone.MONEY
+            is VenueMatch -> IconTone.ofVenueKind(kind)
+            Point -> IconTone.SYSTEM
+            Address -> IconTone.ROUTE
+        }
+
+    companion object {
+        const val SLOT_RADIUS_METERS = 150.0
+        private val NON_LETTER_REGEX = Regex("[^\\p{L}]+")
+
+        fun classify(
+            title: String,
+            lat: Double,
+            lon: Double,
+            home: GeoPoint?,
+            work: GeoPoint?,
+            isUz: Boolean,
+        ): RecentPlaceLook {
+            if (home != null && GeoMath.fastDistance(lat, lon, home.lat, home.lon) <= SLOT_RADIUS_METERS) {
+                return Home
+            }
+            if (work != null && GeoMath.fastDistance(lat, lon, work.lat, work.lon) <= SLOT_RADIUS_METERS) {
+                return Work
+            }
+            if (PlaceNameHelper.isPlaceholder(title, isUz)) {
+                return Point
+            }
+            venueKind(title)?.let { return VenueMatch(it) }
+            return Address
+        }
+
+        fun venueKind(title: String): Venue.Kind? {
+            val tokens = title.lowercase(Locale.ROOT)
+                .split(NON_LETTER_REGEX)
+                .filter { it.length >= 2 }
+            if (tokens.isEmpty()) return null
+
+            // Метан (CNG) и пропан (LPG) всегда проверяются РАНЬШЕ бензина (FUEL)
+            val orderedKinds = listOf(Venue.Kind.CNG, Venue.Kind.LPG) +
+                Venue.Kind.entries.filter {
+                    it != Venue.Kind.CNG && it != Venue.Kind.LPG && it != Venue.Kind.PLACE
+                }
+
+            for (kind in orderedKinds) {
+                if (kind == Venue.Kind.CHARGING && tokens.any { it == "ev" }) {
+                    return Venue.Kind.CHARGING
+                }
+                val words = kind.searchWords + extraKeywords(kind)
+                for (rawWord in words) {
+                    val word = rawWord.lowercase(Locale.ROOT)
+                    if (word.length < 3) continue
+                    val byPrefix = kind.matchesPrefix && word.length >= 4
+                    if (tokens.any { tok -> tok == word || (byPrefix && tok.startsWith(word)) }) {
+                        return kind
+                    }
+                }
+            }
+            return null
+        }
+
+        private fun extraKeywords(kind: Venue.Kind): List<String> = when (kind) {
+            Venue.Kind.CNG -> listOf("cng", "метан", "metan", "агнкс", "agnks")
+            Venue.Kind.LPG -> listOf("lpg", "пропан", "propan", "агзс", "agzs")
+            Venue.Kind.FUEL -> listOf("азс", "бензин", "benzin", "petrol", "fuel", "заправка", "ayoksh", "ayoqsh")
+            Venue.Kind.CHARGING -> listOf("зарядка", "заряд", "zaryadka", "quvvatlash", "charging", "электро")
+            Venue.Kind.FOOD -> listOf("кафе", "cafe", "ресторан", "restoran", "еда", "ovqat", "oshxona", "столовая", "чайхана", "choyxona", "кофе", "coffee")
+            Venue.Kind.MARKET -> listOf("рынок", "базар", "bozor", "market")
+            Venue.Kind.ATM -> listOf("банкомат", "bankomat", "atm")
+            Venue.Kind.PHARMACY -> listOf("аптека", "dorixona", "pharmacy")
+            Venue.Kind.HOSPITAL -> listOf("больница", "клиника", "shifoxona", "klinika", "hospital")
+            Venue.Kind.PARKING -> listOf("парковка", "стоянка", "parkovka", "parking")
+            Venue.Kind.METRO -> listOf("метро", "metro")
+            Venue.Kind.AIRPORT -> listOf("аэропорт", "aeroport", "airport")
+            Venue.Kind.HOTEL -> listOf("отель", "гостиница", "mehmonxona", "hotel")
+            else -> emptyList()
+        }
     }
 }
 
@@ -823,6 +932,7 @@ internal fun PlaceRow(
     title: String,
     caption: String? = null,
     iconTint: Color? = null,
+    iconTone: IconTone? = null,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     trailing: (@Composable () -> Unit)? = null,
@@ -852,6 +962,7 @@ internal fun PlaceRow(
                 icon = icon,
                 tint = iconTint ?: colors.textSecondary,
                 size = 30.dp,
+                tone = iconTone,
             )
             Column(
                 modifier = Modifier.weight(1f),
@@ -893,6 +1004,7 @@ internal fun PlaceActionRow(
     title: String,
     caption: String? = null,
     iconTint: Color? = null,
+    iconTone: IconTone? = null,
     showChevron: Boolean = false,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -903,6 +1015,7 @@ internal fun PlaceActionRow(
         subtitle = caption,
         icon = icon,
         iconTint = iconTint ?: colors.accent,
+        iconTone = iconTone,
         showChevron = showChevron,
         onClick = onClick,
         modifier = modifier,
@@ -910,11 +1023,11 @@ internal fun PlaceActionRow(
 }
 
 /**
- * Плитка Дома или Работы 1:1 с `PlaceSlotTile` (`PlaceRows.swift`):
+ * Плитка Дома или Работы 1:1 с `PlaceSlotTile` (`PlaceRows.swift`, стиль D):
  * - `RoundedCornerShape(16.dp)`, `colors.surface`, тонкая обводка `1.dp edgePanel`, НОЛЬ тени.
- * - БЕЗ ведущих иконок домика/портфеля!
- * - `minHeight = 104.dp`, `padding(start = 14.dp, end = 4.dp, bottom = 12.dp)`.
- * - Сверху слева: «Дом» / «Работа» (`19sp SemiBold textPrimary`), `minHeight = 44.dp`.
+ * - Слева от заголовка — `30.dp` `IconBadge` (`8.dp` зазор, `12.dp` ведущий отступ):
+ *   Дом = `IconTone.ROUTE`, Работа = `IconTone.MONEY`; если не задано — тихий круг (`textTertiary`, `tone = null`).
+ * - `minHeight = 104.dp`, `padding(start = 12.dp / 14.dp, end = 4.dp, bottom = 12.dp)`.
  * - Пустая: «задать» (`15sp SemiBold colors.accent`).
  * - Заданная: подписи `12sp Regular textSecondary` до 2 строк + `…` вверху справа + `RouteArrowButton` внизу справа.
  */
@@ -930,6 +1043,8 @@ internal fun PlaceSlotTile(
     onChange: () -> Unit,
     onDelete: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    icon: String? = null,
+    tone: IconTone = IconTone.SYSTEM,
 ) {
     val colors = LocalRadarColors.current
     val shape = RoundedCornerShape(RadarRadius.medium)
@@ -948,16 +1063,25 @@ internal fun PlaceSlotTile(
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = 104.dp)
                     .clickable(role = Role.Button, onClick = onOpen)
-                    .padding(start = 14.dp, end = 4.dp, bottom = 12.dp),
+                    .padding(start = if (icon == null) 14.dp else 12.dp, end = 4.dp, bottom = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Box(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = RadarRadius.controlSize)
                         .padding(end = if (hasMenu) 36.dp else 10.dp),
-                    contentAlignment = Alignment.CenterStart,
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    if (icon != null) {
+                        IconBadge(
+                            icon = icon,
+                            tint = if (isEmpty) colors.textTertiary else colors.textSecondary,
+                            size = 30.dp,
+                            tone = if (isEmpty) null else tone,
+                        )
+                    }
                     Text(
                         text = title,
                         style = RadarTypography.headline,
@@ -1107,6 +1231,8 @@ internal fun PlaceSlotRow(
             val place = if (slot == PlaceSlot.HOME) homePlace else workPlace
             val commute = if (slot == PlaceSlot.HOME) commuteToHome else commuteToWork
             val title = slotName(slot, isUz)
+            val slotIcon = if (slot == PlaceSlot.HOME) "home" else "work"
+            val slotTone = if (slot == PlaceSlot.HOME) IconTone.ROUTE else IconTone.MONEY
             if (place != null) {
                 val lines = buildList {
                     if (commute != null) {
@@ -1130,6 +1256,8 @@ internal fun PlaceSlotRow(
                 )
                 PlaceSlotTile(
                     title = title,
+                    icon = slotIcon,
+                    tone = slotTone,
                     isEmpty = false,
                     lines = lines,
                     isUz = isUz,
@@ -1143,6 +1271,8 @@ internal fun PlaceSlotRow(
             } else {
                 PlaceSlotTile(
                     title = title,
+                    icon = slotIcon,
+                    tone = slotTone,
                     isEmpty = true,
                     lines = emptyList(),
                     isUz = isUz,

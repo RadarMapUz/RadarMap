@@ -34,9 +34,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import uz.radarmap.data.AppSettingsState
 import uz.radarmap.data.SavedPlace
+import uz.radarmap.designsystem.IconTone
 import uz.radarmap.designsystem.RadarFormatting
 import uz.radarmap.domain.AppConfig
 import uz.radarmap.domain.Camera
+import uz.radarmap.domain.CameraType
 import uz.radarmap.domain.GeoMath
 import uz.radarmap.domain.GeoPoint
 import uz.radarmap.domain.SearchIndex
@@ -89,6 +91,11 @@ class CarDestinationsScreen(
                 }
             }
         }
+        jobs += scope.launch(Dispatchers.Main) {
+            CarThemeSource.revision.collect {
+                invalidate()
+            }
+        }
     }
 
     override fun onDestroy(owner: LifecycleOwner) {
@@ -99,6 +106,7 @@ class CarDestinationsScreen(
     override fun onGetTemplate(): Template {
         val lang = CarUiSupport.languageCode(settings)
         val here = currentPosition(env)
+        val isDark = CarThemeSource.isDark(carContext, settings, here)
         val listBuilder = ItemList.Builder()
 
         // 1. Дом
@@ -107,7 +115,7 @@ class CarDestinationsScreen(
             Row.Builder()
                 .setTitle(CarUiSupport.string(carContext, settings, R.string.car_dest_home))
                 .addText(placeSubtitle(home, here, lang))
-                .setImage(CarIconFactory.homeIcon(carContext), Row.IMAGE_TYPE_SMALL)
+                .setImage(CarIconFactory.homeIcon(carContext, isDark), Row.IMAGE_TYPE_SMALL)
                 .setOnClickListener {
                     if (home != null) {
                         startRouteToPlace(home)
@@ -124,7 +132,7 @@ class CarDestinationsScreen(
             Row.Builder()
                 .setTitle(CarUiSupport.string(carContext, settings, R.string.car_dest_work))
                 .addText(placeSubtitle(work, here, lang))
-                .setImage(CarIconFactory.workIcon(carContext), Row.IMAGE_TYPE_SMALL)
+                .setImage(CarIconFactory.workIcon(carContext, isDark), Row.IMAGE_TYPE_SMALL)
                 .setOnClickListener {
                     if (work != null) {
                         startRouteToPlace(work)
@@ -141,13 +149,7 @@ class CarDestinationsScreen(
                 .setTitle(CarUiSupport.string(carContext, settings, R.string.car_dest_search))
                 .addText(CarUiSupport.string(carContext, settings, R.string.car_dest_search_sub))
                 .setImage(
-                    CarIconFactory.badgeFromGlyph(
-                        carContext,
-                        "other",
-                        CarIconFactory.COLOR_ACCENT_DAY,
-                        CarIconFactory.COLOR_WHITE,
-                        sizePx = 96,
-                    ),
+                    CarIconFactory.movingTileIcon(carContext, "search", IconTone.ROUTE, isDark),
                     Row.IMAGE_TYPE_SMALL,
                 )
                 .setBrowsable(true)
@@ -164,13 +166,7 @@ class CarDestinationsScreen(
                 .setTitle(CarUiSupport.string(carContext, settings, R.string.car_dest_cameras_nearby))
                 .addText(CarUiSupport.string(carContext, settings, R.string.car_dest_cameras_count, nearbyCount))
                 .setImage(
-                    CarIconFactory.badgeFromGlyph(
-                        carContext,
-                        "camera",
-                        CarIconFactory.COLOR_DANGER,
-                        CarIconFactory.COLOR_WHITE,
-                        sizePx = 96,
-                    ),
+                    CarIconFactory.movingTileIcon(carContext, "camera", IconTone.CAMERA, isDark),
                     Row.IMAGE_TYPE_SMALL,
                 )
                 .setBrowsable(true)
@@ -193,13 +189,7 @@ class CarDestinationsScreen(
                     },
                 )
                 .setImage(
-                    CarIconFactory.badgeFromGlyph(
-                        carContext,
-                        "star",
-                        CarIconFactory.COLOR_WARNING_AMBER,
-                        CarIconFactory.COLOR_DARK_INK,
-                        sizePx = 96,
-                    ),
+                    CarIconFactory.movingTileIcon(carContext, "star", IconTone.MONEY, isDark),
                     Row.IMAGE_TYPE_SMALL,
                 )
                 .setBrowsable(favs.isNotEmpty())
@@ -236,7 +226,7 @@ class CarDestinationsScreen(
                         CarUiSupport.string(carContext, settings, R.string.car_dest_count, recents.size)
                     },
                 )
-                .setImage(CarIconFactory.recentIcon(carContext), Row.IMAGE_TYPE_SMALL)
+                .setImage(CarIconFactory.recentIcon(carContext, isDark), Row.IMAGE_TYPE_SMALL)
                 .setBrowsable(recents.isNotEmpty())
                 .setOnClickListener {
                     if (recents.isEmpty()) {
@@ -315,6 +305,7 @@ class CarSearchScreen(
         val subtitle: String,
         val point: GeoPoint,
         val glyphKey: String?,
+        val tone: IconTone,
     )
 
     private var settings: AppSettingsState = env?.settings?.state?.value ?: AppSettingsState()
@@ -368,6 +359,11 @@ class CarSearchScreen(
                 invalidate()
             }
         }
+        jobs += scope.launch(Dispatchers.Main) {
+            CarThemeSource.revision.collect {
+                invalidate()
+            }
+        }
     }
 
     override fun onDestroy(owner: LifecycleOwner) {
@@ -377,6 +373,7 @@ class CarSearchScreen(
     }
 
     override fun onGetTemplate(): Template {
+        val isDark = CarThemeSource.isDark(carContext, settings, currentPosition(env))
         val builder = SearchTemplate.Builder(searchCallback)
             .setHeaderAction(Action.BACK)
             .setSearchHint(CarUiSupport.string(carContext, settings, R.string.car_search_hint))
@@ -390,7 +387,7 @@ class CarSearchScreen(
         val itemListBuilder = ItemList.Builder()
         if (queryText.isBlank()) {
             // Быстрые категории + недавние места до ввода текста (до 6 пунктов)
-            val quickRows = buildQuickPromptRows()
+            val quickRows = buildQuickPromptRows(isDark)
             for (row in quickRows.take(MAX_CAR_LIST_ITEMS)) {
                 itemListBuilder.addItem(row)
             }
@@ -409,13 +406,7 @@ class CarSearchScreen(
                 if (hit.subtitle.isNotBlank()) rowBuilder.addText(hit.subtitle)
                 hit.glyphKey?.let { key ->
                     rowBuilder.setImage(
-                        CarIconFactory.badgeFromGlyph(
-                            carContext,
-                            key,
-                            CarIconFactory.COLOR_ACCENT_DAY,
-                            CarIconFactory.COLOR_WHITE,
-                            sizePx = 96,
-                        ),
+                        CarIconFactory.movingTileIcon(carContext, key, hit.tone, isDark),
                         Row.IMAGE_TYPE_SMALL,
                     )
                 }
@@ -427,32 +418,33 @@ class CarSearchScreen(
         return builder.build()
     }
 
-    private fun buildQuickPromptRows(): List<Row> {
+    private data class QuickCategory(
+        val titleRes: Int,
+        val query: String,
+        val glyph: String,
+        val tone: IconTone,
+    )
+
+    private fun buildQuickPromptRows(isDark: Boolean): List<Row> {
         val out = ArrayList<Row>(MAX_CAR_LIST_ITEMS)
         val categories = listOf(
-            Triple(R.string.car_quick_fuel, "азс", "fuel"),
-            Triple(R.string.car_quick_cng, "метан", "cng"),
-            Triple(R.string.car_quick_parking, "парковка", "parking"),
-            Triple(R.string.car_quick_pharmacy, "аптека", "pharmacy"),
+            QuickCategory(R.string.car_quick_fuel, "азс", "fuel", IconTone.ofVenueKind(Venue.Kind.FUEL)),
+            QuickCategory(R.string.car_quick_cng, "метан", "cng", IconTone.ofVenueKind(Venue.Kind.CNG)),
+            QuickCategory(R.string.car_quick_parking, "парковка", "parking", IconTone.ofVenueKind(Venue.Kind.PARKING)),
+            QuickCategory(R.string.car_quick_pharmacy, "аптека", "pharmacy", IconTone.ofVenueKind(Venue.Kind.PHARMACY)),
         )
-        for ((titleRes, query, glyph) in categories) {
-            val label = CarUiSupport.string(carContext, settings, titleRes)
+        for (cat in categories) {
+            val label = CarUiSupport.string(carContext, settings, cat.titleRes)
             out.add(
                 Row.Builder()
                     .setTitle(label)
                     .setImage(
-                        CarIconFactory.badgeFromGlyph(
-                            carContext,
-                            glyph,
-                            CarIconFactory.COLOR_ACCENT_DAY,
-                            CarIconFactory.COLOR_WHITE,
-                            sizePx = 96,
-                        ),
+                        CarIconFactory.movingTileIcon(carContext, cat.glyph, cat.tone, isDark),
                         Row.IMAGE_TYPE_SMALL,
                     )
                     .setOnClickListener {
-                        queryText = query
-                        scheduleSearch(query, immediate = true)
+                        queryText = cat.query
+                        scheduleSearch(cat.query, immediate = true)
                     }
                     .build(),
             )
@@ -465,7 +457,7 @@ class CarSearchScreen(
             val dist = here?.let { RadarFormatting.distance(GeoMath.fastDistance(it, recent.coordinate), lang) }
             val rowBuilder = Row.Builder()
                 .setTitle(recent.name)
-                .setImage(CarIconFactory.recentIcon(carContext), Row.IMAGE_TYPE_SMALL)
+                .setImage(CarIconFactory.recentIcon(carContext, isDark), Row.IMAGE_TYPE_SMALL)
                 .setOnClickListener {
                     env?.locationEngine?.buildRoute(recent.coordinate, label = recent.name)
                     surfaceRenderer.recenter()
@@ -514,7 +506,8 @@ class CarSearchScreen(
                                 title = addr.title,
                                 subtitle = listOfNotNull(distStr, former).joinToString(" · "),
                                 point = addr.point,
-                                glyphKey = "other",
+                                glyphKey = "pin",
+                                tone = IconTone.ROUTE,
                             )
                         }
                         is SearchIndex.Row.Place -> {
@@ -529,6 +522,7 @@ class CarSearchScreen(
                                 subtitle = listOfNotNull(distStr, former).joinToString(" · "),
                                 point = v.point,
                                 glyphKey = venueGlyphKey(v.kind),
+                                tone = IconTone.ofVenueKind(v.kind),
                             )
                         }
                     }
@@ -859,6 +853,8 @@ internal class CarNearbyCamerasScreen(
         val settings = env?.settings?.state?.value
         val lang = CarUiSupport.languageCode(settings)
         val here = currentPosition(env) ?: AppConfig.MAP_FALLBACK_CENTER
+        val isDark = CarThemeSource.isDark(carContext, settings, here)
+        val nowEpochSec = System.currentTimeMillis() / 1000L
         val nearest = env?.cameraStore?.nearestCameras(here, MAX_CAR_LIST_ITEMS).orEmpty()
 
         val listBuilder = ItemList.Builder()
@@ -869,10 +865,27 @@ internal class CarNearbyCamerasScreen(
                 val distMeters = GeoMath.fastDistance(here, cam.coordinate)
                 val title = RadarFormatting.cameraTypeTitle(cam.kind, lang)
                 val subtitle = buildDistancePrefixedText(distMeters, cam.displayTitle)
+                val active = cam.isActiveLiveMark(nowEpochSec)
+                val markerColor = when (cam.kind) {
+                    CameraType.DpsPost -> CarColor.createCustom(
+                        CarIconFactory.COLOR_DPS_PURPLE,
+                        CarIconFactory.COLOR_DPS_PURPLE,
+                    )
+                    CameraType.Tripod, CameraType.MobileRadar -> if (active) {
+                        CarColor.YELLOW
+                    } else {
+                        CarColor.DEFAULT
+                    }
+                    is CameraType.Other -> CarColor.createCustom(
+                        CarIconFactory.COLOR_OTHER_TEAL,
+                        CarIconFactory.COLOR_OTHER_TEAL,
+                    )
+                    else -> CarColor.RED
+                }
                 val place = Place.Builder(CarLocation.create(cam.lat, cam.lon))
                     .setMarker(
                         PlaceMarker.Builder()
-                            .setColor(CarColor.RED)
+                            .setColor(markerColor)
                             .build(),
                     )
                     .build()
@@ -881,6 +894,16 @@ internal class CarNearbyCamerasScreen(
                     Row.Builder()
                         .setTitle(title)
                         .addText(subtitle)
+                        .setImage(
+                            CarIconFactory.cameraAlertIcon(
+                                context = carContext,
+                                type = cam.kind,
+                                alert = false,
+                                active = active,
+                                isDark = isDark,
+                            ),
+                            Row.IMAGE_TYPE_SMALL,
+                        )
                         .setMetadata(Metadata.Builder().setPlace(place).build())
                         .setOnClickListener {
                             val msg = if (cam.displayTitle.isNotBlank()) "$title · ${cam.displayTitle}" else title
@@ -924,7 +947,13 @@ internal class CarSavedPlacesScreen(
         val settings = env?.settings?.state?.value ?: AppSettingsState()
         val lang = CarUiSupport.languageCode(settings)
         val here = currentPosition(env)
+        val isDark = CarThemeSource.isDark(carContext, settings, here)
         val places = placesProvider(settings).take(MAX_CAR_LIST_ITEMS)
+        val tileIcon = if (titleResId == R.string.car_dest_favorites) {
+            CarIconFactory.movingTileIcon(carContext, "star", IconTone.MONEY, isDark)
+        } else {
+            CarIconFactory.recentIcon(carContext, isDark)
+        }
 
         val listBuilder = ItemList.Builder()
         if (places.isEmpty()) {
@@ -935,6 +964,7 @@ internal class CarSavedPlacesScreen(
                 val sub = listOfNotNull(place.subtitle.takeIf { it.isNotBlank() }, dist).joinToString(" · ")
                 val row = Row.Builder()
                     .setTitle(place.name)
+                    .setImage(tileIcon, Row.IMAGE_TYPE_SMALL)
                     .setOnClickListener {
                         env?.locationEngine?.buildRoute(place.coordinate, label = place.name)
                         screenManager.popToRoot()

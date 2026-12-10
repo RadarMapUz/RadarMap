@@ -59,6 +59,8 @@ import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import uz.radarmap.designsystem.IconBadge
+import uz.radarmap.designsystem.IconTone
 import uz.radarmap.designsystem.LocalRadarColors
 import uz.radarmap.designsystem.PrimaryButton
 import uz.radarmap.designsystem.RadarFormatting
@@ -1271,6 +1273,8 @@ fun PeriodExportDialog(
             ExportOptionRow(
                 title = "PDF · ${if (uz) "Davr hisoboti (A4)" else "Отчёт периода (A4)"}",
                 subtitle = if (uz) "Yakunlar va safarlar jadvali" else "Итоги и таблица поездок для печати",
+                icon = "doc",
+                iconTone = IconTone.SYSTEM,
                 onClick = {
                     scope.launch {
                         val file = withContext(Dispatchers.IO) {
@@ -1292,6 +1296,8 @@ fun PeriodExportDialog(
             ExportOptionRow(
                 title = "CSV · ${if (uz) "Safarlar jadvali" else "Таблица поездок"}",
                 subtitle = if (uz) "${trips.size} ta safar (Excel / Numbers)" else "${trips.size} поездок (Excel / Google Таблицы)",
+                icon = "archive",
+                iconTone = IconTone.SYSTEM,
                 enabled = trips.isNotEmpty(),
                 onClick = {
                     scope.launch {
@@ -1314,6 +1320,8 @@ fun PeriodExportDialog(
                 ExportOptionRow(
                     title = "GPX · ${if (uz) "Oxirgi safar treki" else "Трек последней поездки"}",
                     subtitle = RadarFormatting.fullDateTime(latestWithTrack.startedAtEpochSec, langCode, zone),
+                    icon = "routeOverview",
+                    iconTone = IconTone.ROUTE,
                     onClick = {
                         scope.launch {
                             val file = withContext(Dispatchers.IO) {
@@ -1338,6 +1346,8 @@ fun PeriodExportDialog(
 private fun ExportOptionRow(
     title: String,
     subtitle: String,
+    icon: String,
+    iconTone: IconTone,
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
@@ -1358,6 +1368,13 @@ private fun ExportOptionRow(
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            IconBadge(
+                icon = icon,
+                tint = if (enabled) colors.textSecondary else colors.textTertiary,
+                size = 30.dp,
+                tone = if (enabled) iconTone else null,
+            )
+            Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,

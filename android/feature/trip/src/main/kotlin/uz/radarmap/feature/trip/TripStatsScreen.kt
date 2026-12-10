@@ -80,6 +80,8 @@ import uz.radarmap.data.UserPlacesAndCarStore
 import uz.radarmap.designsystem.EmptyState
 import uz.radarmap.designsystem.GroupTitle
 import uz.radarmap.designsystem.IconBadge
+import uz.radarmap.designsystem.IconTile
+import uz.radarmap.designsystem.IconTone
 import uz.radarmap.designsystem.InlineNavBar
 import uz.radarmap.designsystem.LocalRadarColors
 import uz.radarmap.designsystem.MapSurface
@@ -913,6 +915,7 @@ private fun TripOverviewContent(
                     }
                     EmptyState(
                         icon = "car",
+                        iconTone = IconTone.TRIP,
                         title = if (uz) "Bu yerda safarlaringiz paydo boʻladi" else "Здесь появятся ваши поездки",
                         message = msg,
                     )
@@ -973,6 +976,7 @@ private fun TripOverviewContent(
                                 title = if (uz) "Jarimasiz rekord" else "Рекорд без штрафа",
                                 icon = "trophy",
                                 iconTint = colors.textSecondary,
+                                iconTone = IconTone.TRIP,
                                 trailingValue = if (uz) {
                                     "${lifetime.bestStreak} safar ketma-ket"
                                 } else {
@@ -986,6 +990,7 @@ private fun TripOverviewContent(
                             title = if (uz) "Oylar boʻyicha safarlar" else "Поездки по месяцам",
                             icon = "archive",
                             iconTint = colors.textSecondary,
+                            iconTone = IconTone.TRIP,
                             trailingValue = history.size.toString(),
                             showChevron = true,
                             onClick = onOpenArchive,
@@ -1009,7 +1014,8 @@ private fun TripOverviewContent(
                                     RowItem(
                                         title = badge.title,
                                         icon = badge.icon,
-                                        iconTint = colors.success,
+                                        iconTint = colors.textSecondary,
+                                        iconTone = IconTone.TRIP,
                                         showChevron = true,
                                         onClick = { selectedBadge = badge },
                                     )
@@ -1038,7 +1044,12 @@ private fun TripOverviewContent(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                                         ) {
-                                            IconBadge(icon = badge.icon, tint = colors.textSecondary, size = 30.dp)
+                                            IconBadge(
+                                                icon = badge.icon,
+                                                tint = colors.textSecondary,
+                                                size = 30.dp,
+                                                tone = IconTone.TRIP,
+                                            )
                                             Column(
                                                 modifier = Modifier.weight(1f),
                                                 verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -1084,6 +1095,7 @@ private fun TripOverviewContent(
                 item(key = "empty_period") {
                     EmptyState(
                         icon = "calendar",
+                        iconTone = IconTone.TRIP,
                         title = if (uz) "Bu davrda safarlar boʻlmagan" else "В этом периоде поездок не было",
                         message = if (uz) {
                             "Boshqa hafta yoki oyni tanlang — barcha yozuvlar taqvimda saqlanadi."
@@ -1228,7 +1240,8 @@ private fun TripOverviewContent(
                                             title = duesTitle,
                                             subtitle = duesSubtitle,
                                             icon = "doc",
-                                            iconTint = colors.danger,
+                                            iconTint = colors.textSecondary,
+                                            iconTone = IconTone.MONEY,
                                             showChevron = true,
                                             onClick = onOpenFines,
                                         )
@@ -1267,6 +1280,7 @@ private fun TripOverviewContent(
                                             },
                                             icon = "work",
                                             iconTint = colors.textSecondary,
+                                            iconTone = IconTone.MONEY,
                                             trailingValue = RadarFormatting.duration(durSec, langCode),
                                             showChevron = true,
                                             onClick = { onOpenCommuteDetail(true) },
@@ -1289,6 +1303,7 @@ private fun TripOverviewContent(
                                             },
                                             icon = "home",
                                             iconTint = colors.textSecondary,
+                                            iconTone = IconTone.ROUTE,
                                             trailingValue = RadarFormatting.duration(durSec, langCode),
                                             showChevron = true,
                                             onClick = { onOpenCommuteDetail(false) },
@@ -1306,6 +1321,7 @@ private fun TripOverviewContent(
                                             },
                                             icon = "gauge",
                                             iconTint = colors.textSecondary,
+                                            iconTone = IconTone.TRIP,
                                             trailingValue = "${formatPercentShare(overLimitShare, uz)} ${if (uz) "yoʻl" else "пути"}",
                                             showChevron = true,
                                             onClick = { onOpenRoadHabit(false) },
@@ -1319,6 +1335,7 @@ private fun TripOverviewContent(
                                             subtitle = if (uz) "Quyish va quvvatlashlar" else "Заправки и зарядки с ценой и пробегом",
                                             icon = "fuel",
                                             iconTint = colors.textSecondary,
+                                            iconTone = IconTone.MONEY,
                                             showChevron = true,
                                             onClick = onOpenEnergyJournal,
                                         )
@@ -1588,7 +1605,7 @@ private fun ItogiPeriodHeroCard(
                             modifier = Modifier.fillMaxSize(),
                         )
                     } else {
-                        RadarUiIcon(name = "map", tint = colors.accent, size = 22.dp)
+                        IconTile(icon = "map", tone = IconTone.MAP, size = 36.dp)
                     }
                 }
                 Column(
@@ -2124,7 +2141,8 @@ private fun HowYouDroveGroup(
                     title = "$ratingTitle · ${ratingTierTitle(ratingVal, uz)}",
                     subtitle = subtitle,
                     icon = "gauge",
-                    iconTint = rColor,
+                    iconTint = colors.textSecondary,
+                    iconTone = IconTone.TRIP,
                     trailingValue = ratingVal.toString(),
                     trailingValueColor = rColor,
                     trailingValueBold = true,
@@ -2132,11 +2150,13 @@ private fun HowYouDroveGroup(
                     onClick = onOpenRating,
                 )
             } else {
+                // Рейтинга ещё нет — тихий нейтральный круг (`textTertiary`, без `iconTone`), чтобы не читался зелёным хорошим баллом.
                 RowItem(
                     title = ratingTitle,
                     subtitle = if (uz) "bir nechta safardan keyin paydo boʻladi" else "появится после нескольких поездок",
                     icon = "gauge",
-                    iconTint = colors.textSecondary,
+                    iconTint = colors.textTertiary,
+                    iconTone = null,
                     trailingValue = "—",
                     trailingValueColor = colors.textTertiary,
                     showChevron = false,
@@ -2156,6 +2176,7 @@ private fun HowYouDroveGroup(
                     subtitle = warnSubtitle,
                     icon = "bell",
                     iconTint = colors.textSecondary,
+                    iconTone = IconTone.SOUND,
                     trailingValue = if (uz) "$warnedCount / ${allPasses.size}" else "$warnedCount из ${allPasses.size}",
                     showChevron = false,
                 )
@@ -2181,6 +2202,7 @@ private fun HowYouDroveGroup(
                     },
                     icon = "lightbulb",
                     iconTint = colors.textSecondary,
+                    iconTone = IconTone.MONEY,
                     showChevron = true,
                     onClick = { onOpenPassCameraOnMap(topOverPass?.id) },
                 )
@@ -2220,6 +2242,7 @@ private fun HowYouDroveGroup(
                     subtitle = goalCaption,
                     icon = "target",
                     iconTint = colors.textSecondary,
+                    iconTone = IconTone.TRIP,
                     trailingValue = goalStatus,
                     trailingValueColor = colors.textSecondary,
                     showChevron = false,
@@ -2252,7 +2275,8 @@ private fun PossibleMoneyRow(
                     "оценка: $over из $judged проездов · не постановления"
                 },
                 icon = "doc",
-                iconTint = colors.danger,
+                iconTint = colors.textSecondary,
+                iconTone = IconTone.MONEY,
                 showChevron = true,
                 onClick = onClick,
             )
@@ -2263,6 +2287,7 @@ private fun PossibleMoneyRow(
                 subtitle = if (uz) "$judged oʻtishdan $over oshirish" else "$over из $judged проездов",
                 icon = "doc",
                 iconTint = colors.textSecondary,
+                iconTone = IconTone.MONEY,
                 showChevron = true,
                 onClick = onClick,
             )
@@ -2277,6 +2302,7 @@ private fun PossibleMoneyRow(
                 },
                 icon = "exclamationCircle",
                 iconTint = colors.warning,
+                iconTone = IconTone.MONEY,
                 showChevron = true,
                 onClick = onClick,
             )
@@ -2291,6 +2317,7 @@ private fun PossibleMoneyRow(
                 },
                 icon = "checkCircle",
                 iconTint = colors.success,
+                iconTone = IconTone.TRIP,
                 showChevron = true,
                 onClick = onClick,
             )
@@ -2634,7 +2661,12 @@ private fun TripsListPage(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            IconBadge(icon = "routeOverview", tint = colors.textSecondary, size = 30.dp)
+                            IconBadge(
+                                icon = "routeOverview",
+                                tint = colors.textSecondary,
+                                size = 30.dp,
+                                tone = IconTone.TRIP,
+                            )
                             Column(
                                 modifier = Modifier.weight(1f),
                                 verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -2769,6 +2801,7 @@ private fun ArchiveTripsPage(
                 item(key = "archive_empty") {
                     EmptyState(
                         icon = "car",
+                        iconTone = IconTone.TRIP,
                         title = if (uz) "Safarlar hali yoʻq" else "Поездок пока нет",
                         message = if (uz) {
                             "Birinchi safaringiz tugashi bilan bu yerda koʻrinadi."
@@ -2982,8 +3015,9 @@ private fun AchievementDetailDialog(
             ) {
                 IconBadge(
                     icon = badge.icon,
-                    tint = if (badge.earned) colors.success else colors.textSecondary,
+                    tint = colors.textSecondary,
                     size = 56.dp,
+                    tone = IconTone.TRIP,
                 )
                 Text(
                     text = badge.title,
@@ -3083,6 +3117,13 @@ private fun RatingDetailView(
                     ) {
                         if (ratingVal != null) {
                             RatingRing(score = ratingVal, size = 76.dp, strokeWidth = 6.dp)
+                        } else {
+                            // Рейтинга ещё нет — тихий нейтральный круг, чтобы не читался зелёным хорошим баллом.
+                            IconBadge(
+                                icon = "gauge",
+                                tint = colors.textTertiary,
+                                size = 76.dp,
+                            )
                         }
                         Column(
                             modifier = Modifier.weight(1f),

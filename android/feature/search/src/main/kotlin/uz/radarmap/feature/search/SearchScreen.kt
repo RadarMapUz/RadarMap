@@ -46,6 +46,7 @@ import uz.radarmap.data.UserPlacesAndCarStore
 import uz.radarmap.designsystem.ChoiceChip
 import uz.radarmap.designsystem.EmptyState
 import uz.radarmap.designsystem.FormHeader
+import uz.radarmap.designsystem.IconTone
 import uz.radarmap.designsystem.InlineNavBar
 import uz.radarmap.designsystem.LocalRadarColors
 import uz.radarmap.designsystem.RadarFormatting
@@ -69,9 +70,15 @@ data class SearchSelection(
     val coordinate: GeoPoint,
 )
 
+private data class OnlineSearchHit(
+    val selection: SearchSelection,
+    val kind: Venue.Kind? = null,
+)
+
 private sealed interface MergedSearchRow {
     val key: String
     val icon: String
+    val iconTone: IconTone
     val title: String
     val subtitle: String
     val caption: String?
@@ -81,6 +88,7 @@ private sealed interface MergedSearchRow {
     data class Item(
         override val key: String,
         override val icon: String,
+        override val iconTone: IconTone,
         override val title: String,
         override val subtitle: String,
         override val caption: String?,
@@ -145,7 +153,7 @@ fun SearchScreen(
     var undoState by remember { mutableStateOf<PlaceUndoState?>(null) }
 
     var offlineAnswer by remember { mutableStateOf(SearchIndex.Answer.EMPTY) }
-    var onlineHits by remember { mutableStateOf<List<SearchSelection>>(emptyList()) }
+    var onlineHits by remember { mutableStateOf<List<OnlineSearchHit>>(emptyList()) }
     var isSearchingOnline by remember { mutableStateOf(false) }
     var hasAnswered by remember { mutableStateOf(false) }
 
@@ -222,21 +230,27 @@ fun SearchScreen(
         val vpsHits = searchIndexStore.searchOnline(trimmed, near = near, limit = 8).mapNotNull { hit ->
             val cleanTitle = PlaceNameHelper.usable(hit.title) ?: return@mapNotNull null
             val kind = Venue.Kind.fromCode(hit.kind)
-            SearchSelection(
-                title = cleanTitle,
-                subtitle = kind?.let { VenueMeta.title(it, isUz) }.orEmpty(),
-                coordinate = GeoPoint(hit.lat, hit.lon),
+            OnlineSearchHit(
+                selection = SearchSelection(
+                    title = cleanTitle,
+                    subtitle = kind?.let { VenueMeta.title(it, isUz) }.orEmpty(),
+                    coordinate = GeoPoint(hit.lat, hit.lon),
+                ),
+                kind = kind,
             )
         }
         onlineHits = if (vpsHits.size >= 4) {
             vpsHits
         } else {
             val geoHits = PlaceTitleResolver.geocodeUzbekistan(context, trimmed, near, isUz)
-            val combined = ArrayList<SearchSelection>(vpsHits.size + geoHits.size)
+            val combined = ArrayList<OnlineSearchHit>(vpsHits.size + geoHits.size)
             combined.addAll(vpsHits)
             for (g in geoHits) {
-                if (combined.none { PlaceTitleResolver.isSamePlace(it.title, it.coordinate, g.title, g.coordinate) }) {
-                    combined.add(g)
+                if (combined.none {
+                        PlaceTitleResolver.isSamePlace(it.selection.title, it.selection.coordinate, g.title, g.coordinate)
+                    }
+                ) {
+                    combined.add(OnlineSearchHit(selection = g, kind = null))
                 }
             }
             combined
@@ -277,6 +291,7 @@ fun SearchScreen(
                         MergedSearchRow.Item(
                             key = "a_${a.id}",
                             icon = "pin",
+                            iconTone = IconTone.ROUTE,
                             title = a.title,
                             subtitle = former?.let { if (isUz) "sobiq $it" else "бывш. $it" }.orEmpty(),
                             caption = caption,
@@ -307,6 +322,7 @@ fun SearchScreen(
                         MergedSearchRow.Item(
                             key = "v_${v.id}",
                             icon = VenueMeta.icon(v.kind),
+                            iconTone = IconTone.ofVenueKind(v.kind),
                             title = v.name,
                             subtitle = kindLabel,
                             caption = caption,
@@ -317,7 +333,8 @@ fun SearchScreen(
                 }
             }
         }
-        for (hit in onlineHits) {
+        for (online in onlineHits) {
+            val hit = online.selection
             if (out.any { PlaceTitleResolver.isSamePlace(it.title, it.coordinate, hit.title, hit.coordinate) }) {
                 continue
             }
@@ -326,10 +343,12 @@ fun SearchScreen(
                 hit.subtitle.takeIf { it.isNotBlank() },
                 dist?.let { RadarFormatting.distance(it, lang) },
             ).joinToString(" · ").takeIf { it.isNotEmpty() }
+            val hitKind = online.kind
             out.add(
                 MergedSearchRow.Item(
                     key = "o_${hit.title}_${hit.coordinate.lat}_${hit.coordinate.lon}",
-                    icon = "pin",
+                    icon = hitKind?.let { VenueMeta.icon(it) } ?: "pin",
+                    iconTone = hitKind?.let { IconTone.ofVenueKind(it) } ?: IconTone.ROUTE,
                     title = hit.title,
                     subtitle = hit.subtitle,
                     caption = caption,
@@ -560,7 +579,7 @@ fun SearchScreen(
                             if (pos != null) {
                                 PlaceActionRow(
                                     icon = "locationFill",
-                                    iconTint = colors.accent,
+                                    iconTone = IconTone.ROUTE,
                                     title = if (isUz) "Hozir turgan joyim" else "Здесь, где я сейчас",
                                     caption = hereTitle,
                                     onClick = { handlePickHere() },
@@ -569,7 +588,7 @@ fun SearchScreen(
                             }
                             PlaceActionRow(
                                 icon = "map",
-                                iconTint = colors.accent,
+                                iconTone = IconTone.MAP,
                                 title = if (isUz) "Xaritadan tanlash" else "Выбрать на карте",
                                 showChevron = true,
                                 onClick = { openMapPicker() },
@@ -630,6 +649,7 @@ fun SearchScreen(
                                 ChoiceChip(
                                     label = VenueMeta.title(kind, isUz),
                                     icon = VenueMeta.icon(kind),
+                                    tone = IconTone.ofVenueKind(kind),
                                     selected = false,
                                     onClick = {
                                         focusManager.clearFocus()
@@ -664,14 +684,22 @@ fun SearchScreen(
                                 subtitle = place.subtitle,
                                 coordinate = place.coordinate,
                             )
+                            val look = RecentPlaceLook.classify(
+                                title = place.name,
+                                lat = place.lat,
+                                lon = place.lon,
+                                home = appState.homePlace?.coordinate,
+                                work = appState.workPlace?.coordinate,
+                                isUz = isUz,
+                            )
                             GroupedCardRow(
                                 isFirst = idx == 0,
                                 isLast = idx == recentsList.lastIndex,
                                 modifier = Modifier.padding(horizontal = 16.dp),
                             ) {
                                 PlaceRow(
-                                    icon = "clock",
-                                    iconTint = colors.textSecondary,
+                                    icon = look.icon,
+                                    iconTone = look.tone,
                                     title = title,
                                     caption = dist,
                                     onClick = { onSelect(sel) },
@@ -699,6 +727,7 @@ fun SearchScreen(
                                 PlaceActionRow(
                                     icon = VenueMeta.icon(catShortcut),
                                     iconTint = colors.textSecondary,
+                                    iconTone = IconTone.ofVenueKind(catShortcut),
                                     title = if (isUz) "$catTitle yaqin atrofda" else "$catTitle рядом",
                                     showChevron = true,
                                     onClick = {
@@ -741,6 +770,7 @@ fun SearchScreen(
                                 PlaceRow(
                                     icon = row.icon,
                                     iconTint = colors.textSecondary,
+                                    iconTone = row.iconTone,
                                     title = row.title,
                                     caption = row.caption,
                                     onClick = {

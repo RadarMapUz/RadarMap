@@ -57,9 +57,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import uz.radarmap.data.FineStore
 import uz.radarmap.data.TripStore
+import uz.radarmap.designsystem.CameraCoinIcon
 import uz.radarmap.designsystem.FormFooter
 import uz.radarmap.designsystem.FormHeader
 import uz.radarmap.designsystem.FormNote
+import uz.radarmap.designsystem.IconTile
+import uz.radarmap.designsystem.IconTone
 import uz.radarmap.designsystem.InlineNavBar
 import uz.radarmap.designsystem.LocalRadarColors
 import uz.radarmap.designsystem.PillButton
@@ -897,14 +900,16 @@ fun FineEntrySheet(
                     // 5. Удалить штраф (только при редактировании)
                     if (editingFine != null) {
                         RowGroup {
-                            Box(
+                            Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .defaultMinSize(minHeight = 48.dp)
                                     .clickable(role = Role.Button) { confirmDelete = true }
-                                    .padding(horizontal = 16.dp, vertical = 13.dp),
-                                contentAlignment = Alignment.CenterStart,
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
+                                IconTile(icon = "trash", tone = IconTone.CAMERA, size = 30.dp)
                                 Text(
                                     text = if (uz) "Jarimani oʻchirish" else "Удалить штраф",
                                     style = RadarTypography.bodyMedium,
@@ -1518,6 +1523,7 @@ private fun RadioPassRow(
             tint = if (selected) colors.success else colors.textTertiary,
             size = 20.dp,
         )
+        CameraCoinIcon(type = pass.kind, size = 26.dp)
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(2.dp),

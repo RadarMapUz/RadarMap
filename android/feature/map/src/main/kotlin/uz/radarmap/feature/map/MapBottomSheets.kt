@@ -89,6 +89,7 @@ import uz.radarmap.designsystem.CameraCoinIcon
 import uz.radarmap.designsystem.CloseButton
 import uz.radarmap.designsystem.EmptyState
 import uz.radarmap.designsystem.GroupTitle
+import uz.radarmap.designsystem.IconTone
 import uz.radarmap.designsystem.LocalRadarColors
 import uz.radarmap.designsystem.MapSurface
 import uz.radarmap.designsystem.PillButton
@@ -132,6 +133,7 @@ internal enum class TripMenuAction {
     NEARBY_STOPS,
     CAMERAS,
     SHARE,
+    PAUSE_FAMILY,
     START_TRIP,
     ITOGI,
     FINES,
@@ -143,14 +145,15 @@ private data class TripMenuRowModel(
     val action: TripMenuAction,
     val title: String,
     val icon: String,
+    val tone: IconTone,
     val enabled: Boolean = true,
     val hint: String? = null,
 )
 
 /**
- * Поповер меню «Ещё» (1:1 с `TripMenuPanel.swift`):
- * якорится над нижними панелями, вертикальные строки `44dp` `RowItem`, автозакрытие через 8 с.
- * Скорость «стоим/едем» читается грубым `distinctUntilChanged` внутри хоста без 1 Гц перерисовки экрана.
+ * Поповер меню «Ещё» (1:1 с `TripMenuPanel.swift` + `TripMenuSlots.swift`):
+ * якорится над нижними панелями, вертикальные строки `44dp` `RowItem` со стилем D (`IconTone`),
+ * фиксирует снимок раскладки при открытии (`openedParked` / `openedRow`) и автозакрывается через 8 с.
  */
 @Composable
 internal fun TripMenuPopoverHost(
@@ -164,33 +167,61 @@ internal fun TripMenuPopoverHost(
     onAction: (TripMenuAction) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    tripDestinationsVisible: Boolean = false,
+    familySharingActive: Boolean = false,
+    parkedOverride: Boolean? = null,
 ) {
-    val isParkedFlow = remember(locationEngine) {
-        locationEngine.telemetry.map { it.speedKmh < PARKED_SPEED_KMH }.distinctUntilChanged()
+    // Снимок состояния при открытии меню (TripMenuSlots.Opened): строки не прыгают под пальцем
+    val initialSpeed = remember { locationEngine.telemetry.value.speedKmh }
+    val openedParked = remember { !isTripActive || (parkedOverride ?: (initialSpeed < PARKED_SPEED_KMH)) }
+    val openedRow = remember { tripDestinationsVisible }
+
+    val underLeaveFlow = remember(locationEngine) {
+        locationEngine.telemetry.map { it.speedKmh < AppConfig.VOICE_MIN_SPEED_KMH }.distinctUntilChanged()
     }
-    val isParked by isParkedFlow.collectAsStateWithLifecycle(
-        initialValue = locationEngine.telemetry.value.speedKmh < PARKED_SPEED_KMH,
+    val underLeave by underLeaveFlow.collectAsStateWithLifecycle(
+        initialValue = initialSpeed < AppConfig.VOICE_MIN_SPEED_KMH,
     )
     val latestOnClose by rememberUpdatedState(onClose)
 
+    val parkedSection = !isTripActive || (openedParked && underLeave)
+    val effectiveSearchOnScreen = searchOnScreen || openedRow
+    val placesMoved = openedRow && parkedSection
+
     // Автозакрытие через 8 секунд простоя
-    LaunchedEffect(isParked, hasRoute, isTripActive) {
+    LaunchedEffect(parkedSection, hasRoute, isTripActive) {
         delay(POPOVER_IDLE_CLOSE_MS)
         latestOnClose()
     }
 
     val (stopLabel, stopIcon) = nearbyStopMenuLabelAndIcon(vehicleEnergy, isUz)
-    val parkedSection = !isTripActive || isParked
-    val rows = remember(isTripActive, hasRoute, searchOnScreen, parkedSection, stopLabel, stopIcon, isUz) {
+    val stopTone = remember(vehicleEnergy) { IconTone.ofFuel(vehicleEnergy.name) }
+    val familyPauseActive = familySharingActive && isTripActive
+    val rows = remember(
+        isTripActive,
+        hasRoute,
+        effectiveSearchOnScreen,
+        placesMoved,
+        parkedSection,
+        familyPauseActive,
+        stopLabel,
+        stopIcon,
+        stopTone,
+        isUz,
+    ) {
         buildList {
-            add(TripMenuRowModel(TripMenuAction.LAYERS, if (isUz) "Qatlamlar" else "Слои", "layers"))
-            if (searchOnScreen) {
-                add(TripMenuRowModel(TripMenuAction.SETTINGS, if (isUz) "Sozlamalar" else "Настройки", "settings"))
+            add(TripMenuRowModel(TripMenuAction.LAYERS, if (isUz) "Qatlamlar" else "Слои", "layers", IconTone.MAP))
+            if (effectiveSearchOnScreen) {
+                add(TripMenuRowModel(TripMenuAction.SETTINGS, if (isUz) "Sozlamalar" else "Настройки", "settings", IconTone.SYSTEM))
             } else {
-                add(TripMenuRowModel(TripMenuAction.SEARCH, if (isUz) "Qidiruv" else "Поиск", "search"))
+                add(TripMenuRowModel(TripMenuAction.SEARCH, if (isUz) "Qidiruv" else "Поиск", "search", IconTone.ROUTE))
             }
-            add(TripMenuRowModel(TripMenuAction.MY_PLACES, if (isUz) "Mening joylarim" else "Мои места", "star"))
-            add(TripMenuRowModel(TripMenuAction.NEARBY_STOPS, stopLabel, stopIcon))
+            if (placesMoved) {
+                add(TripMenuRowModel(TripMenuAction.ITOGI, if (isUz) "Natijalar" else "Итоги", "chart", IconTone.TRIP))
+            } else {
+                add(TripMenuRowModel(TripMenuAction.MY_PLACES, if (isUz) "Mening joylarim" else "Мои места", "star", IconTone.MONEY))
+            }
+            add(TripMenuRowModel(TripMenuAction.NEARBY_STOPS, stopLabel, stopIcon, stopTone))
             add(
                 TripMenuRowModel(
                     action = TripMenuAction.CAMERAS,
@@ -200,26 +231,51 @@ internal fun TripMenuPopoverHost(
                         if (isUz) "Yaqin kameralar" else "Ближайшие камеры"
                     },
                     icon = "camera",
+                    tone = IconTone.CAMERA,
                 ),
             )
-            add(
-                TripMenuRowModel(
-                    action = TripMenuAction.SHARE,
-                    title = if (isUz) "Ulashish" else "Поделиться",
-                    icon = "share",
-                    enabled = hasRoute,
-                    hint = if (hasRoute) null else (if (isUz) "Yoʻnalish kerak" else "Нужен маршрут"),
-                ),
-            )
+            if (familyPauseActive && !hasRoute) {
+                add(
+                    TripMenuRowModel(
+                        action = TripMenuAction.PAUSE_FAMILY,
+                        title = if (isUz) "Yaqinlar uchun pauza" else "Пауза для близких",
+                        icon = "eyeSlash",
+                        tone = IconTone.SYSTEM,
+                    ),
+                )
+            } else {
+                add(
+                    TripMenuRowModel(
+                        action = TripMenuAction.SHARE,
+                        title = if (isUz) "Ulashish" else "Поделиться",
+                        icon = "share",
+                        tone = IconTone.ROUTE,
+                        enabled = hasRoute,
+                        hint = if (hasRoute) null else (if (isUz) "Yoʻnalish kerak" else "Нужен маршрут"),
+                    ),
+                )
+                if (familyPauseActive) {
+                    add(
+                        TripMenuRowModel(
+                            action = TripMenuAction.PAUSE_FAMILY,
+                            title = if (isUz) "Yaqinlar uchun pauza" else "Пауза для близких",
+                            icon = "eyeSlash",
+                            tone = IconTone.SYSTEM,
+                        ),
+                    )
+                }
+            }
             if (parkedSection) {
                 if (!isTripActive) {
-                    add(TripMenuRowModel(TripMenuAction.START_TRIP, if (isUz) "Safarni boshlash" else "Начать поездку", "play"))
+                    add(TripMenuRowModel(TripMenuAction.START_TRIP, if (isUz) "Safarni boshlash" else "Начать поездку", "play", IconTone.TRIP))
                 }
-                add(TripMenuRowModel(TripMenuAction.ITOGI, if (isUz) "Natijalar" else "Итоги", "chart"))
-                add(TripMenuRowModel(TripMenuAction.FINES, if (isUz) "Jarimalar" else "Штрафы", "doc"))
-                add(TripMenuRowModel(TripMenuAction.ADD_CAMERA, if (isUz) "Kamera qoʻshish" else "Добавить камеру", "scope"))
-                if (!searchOnScreen) {
-                    add(TripMenuRowModel(TripMenuAction.SETTINGS, if (isUz) "Sozlamalar" else "Настройки", "settings"))
+                if (!placesMoved) {
+                    add(TripMenuRowModel(TripMenuAction.ITOGI, if (isUz) "Natijalar" else "Итоги", "chart", IconTone.TRIP))
+                }
+                add(TripMenuRowModel(TripMenuAction.FINES, if (isUz) "Jarimalar" else "Штрафы", "doc", IconTone.MONEY))
+                add(TripMenuRowModel(TripMenuAction.ADD_CAMERA, if (isUz) "Kamera qoʻshish" else "Добавить камеру", "plusViewfinder", IconTone.CAMERA))
+                if (!effectiveSearchOnScreen) {
+                    add(TripMenuRowModel(TripMenuAction.SETTINGS, if (isUz) "Sozlamalar" else "Настройки", "settings", IconTone.SYSTEM))
                 }
             }
         }
@@ -263,7 +319,7 @@ internal fun TripMenuPopoverHost(
                         title = row.title,
                         subtitle = row.hint,
                         icon = row.icon,
-                        iconTint = colors.textSecondary,
+                        iconTone = row.tone,
                         showChevron = false,
                         onClick = if (row.enabled) ({ onAction(row.action) }) else null,
                     )
@@ -1086,6 +1142,7 @@ fun CameraDetailSheet(
     onHideCamera: (Camera) -> Unit,
     onDeleteCustomCamera: (Camera) -> Unit,
     onDismiss: () -> Unit,
+    liveLookRevision: Int = 0,
 ) {
     val colors = LocalRadarColors.current
     val context = LocalContext.current
@@ -1202,7 +1259,8 @@ fun CameraDetailSheet(
                 CameraCoinIcon(
                     type = camera.kind,
                     size = 44.dp,
-                    dashedRim = camera.isUnconfirmedMobile,
+                    active = liveLookRevision >= 0 && camera.isActiveLiveMark(),
+                    dashedRim = camera.isUnconfirmedLiveMark,
                 )
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
@@ -1540,7 +1598,6 @@ fun MapLayersSheet(
     onOpenTrafficLegend: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val colors = LocalRadarColors.current
     val tiltOptions = remember(isUz) {
         if (isUz) listOf("Tekis", "Qiya") else listOf("Плоская", "Наклон")
     }
@@ -1569,7 +1626,7 @@ fun MapLayersSheet(
                 SettingsToggleRow(
                     title = if (isUz) "Tirbandlik" else "Пробки",
                     icon = "map",
-                    iconTint = if (appState.trafficLayerEnabled) colors.accent else colors.textSecondary,
+                    iconTone = IconTone.MAP,
                     checked = appState.trafficLayerEnabled,
                     onCheckedChange = onToggleTraffic,
                 )
@@ -1577,7 +1634,7 @@ fun MapLayersSheet(
                 SettingsToggleRow(
                     title = if (isUz) "Kafe va doʻkonlar" else "Кафе и магазины",
                     icon = "cafe",
-                    iconTint = if (appState.placesLayerEnabled) colors.accent else colors.textSecondary,
+                    iconTone = IconTone.MAP,
                     checked = appState.placesLayerEnabled,
                     onCheckedChange = onTogglePlaces,
                 )
@@ -1585,7 +1642,7 @@ fun MapLayersSheet(
                 SettingsToggleRow(
                     title = if (isUz) "Binolar" else "Здания",
                     icon = "home",
-                    iconTint = if (appState.buildingsLayerEnabled) colors.accent else colors.textSecondary,
+                    iconTone = IconTone.MAP,
                     checked = appState.buildingsLayerEnabled,
                     onCheckedChange = onToggleBuildings3d,
                 )
@@ -1598,7 +1655,7 @@ fun MapLayersSheet(
                     subtitle = if (isUz) "Safarda qiyalik tezlikka qarab oʻzi tanlanadi"
                     else "Наклон в поездке подбирается по скорости сам",
                     icon = "layers",
-                    iconTint = if (appState.drive3DEnabled) colors.accent else colors.textSecondary,
+                    iconTone = IconTone.MAP,
                     checked = appState.drive3DEnabled,
                     onCheckedChange = onToggleDrive3d,
                 )
@@ -1609,7 +1666,7 @@ fun MapLayersSheet(
                 SettingsToggleRow(
                     title = if (isUz) "Masshtab +/−" else "Масштаб +/−",
                     icon = "plus",
-                    iconTint = if (appState.showZoomButtons) colors.accent else colors.textSecondary,
+                    iconTone = IconTone.MAP,
                     checked = appState.showZoomButtons,
                     onCheckedChange = onToggleZoomButtons,
                 )
@@ -1620,7 +1677,7 @@ fun MapLayersSheet(
                 RowItem(
                     title = if (isUz) "Tirbandlik belgilari" else "Обозначения пробок",
                     icon = "infoCircle",
-                    iconTint = colors.textSecondary,
+                    iconTone = IconTone.SYSTEM,
                     titleRegular = true,
                     onClick = onOpenTrafficLegend,
                 )
@@ -1641,6 +1698,7 @@ fun NearbyCamerasSheet(
     onSelectCamera: (Camera) -> Unit,
     onOpenAppSettings: () -> Unit,
     onDismiss: () -> Unit,
+    liveLookRevision: Int = 0,
 ) {
     val lang = if (isUz) "uz" else "ru"
     val ranked = remember(cameras, origin.lat, origin.lon) {
@@ -1701,7 +1759,14 @@ fun NearbyCamerasSheet(
                                     subtitle = caption,
                                     trailingValue = RadarFormatting.distance(dist, lang),
                                     showChevron = false,
-                                    leadingContent = { CameraCoinIcon(type = cam.kind, size = 30.dp) },
+                                    leadingContent = {
+                                        CameraCoinIcon(
+                                            type = cam.kind,
+                                            size = 30.dp,
+                                            active = liveLookRevision >= 0 && cam.isActiveLiveMark(),
+                                            dashedRim = cam.isUnconfirmedLiveMark,
+                                        )
+                                    },
                                     onClick = { onSelectCamera(cam) },
                                 )
                             }
@@ -1723,6 +1788,7 @@ fun RouteCamerasSheet(
     onSelectCamera: (Camera) -> Unit,
     onOpenNearby: () -> Unit,
     onDismiss: () -> Unit,
+    liveLookRevision: Int = 0,
 ) {
     val lang = if (isUz) "uz" else "ru"
     val edge = currentAlongMeters - AppConfig.ROUTE_PASSED_TOLERANCE_METERS
@@ -1768,7 +1834,14 @@ fun RouteCamerasSheet(
                                 subtitle = RadarFormatting.cameraTypeTitle(entry.camera.kind, lang),
                                 trailingValue = distText,
                                 showChevron = false,
-                                leadingContent = { CameraCoinIcon(type = entry.camera.kind, size = 30.dp) },
+                                leadingContent = {
+                                    CameraCoinIcon(
+                                        type = entry.camera.kind,
+                                        size = 30.dp,
+                                        active = liveLookRevision >= 0 && entry.camera.isActiveLiveMark(),
+                                        dashedRim = entry.camera.isUnconfirmedLiveMark,
+                                    )
+                                },
                                 onClick = { onSelectCamera(entry.camera) },
                             )
                         }
@@ -1792,7 +1865,14 @@ fun RouteCamerasSheet(
                                     subtitle = RadarFormatting.cameraTypeTitle(entry.camera.kind, lang),
                                     trailingValue = distText,
                                     showChevron = false,
-                                    leadingContent = { CameraCoinIcon(type = entry.camera.kind, size = 30.dp) },
+                                    leadingContent = {
+                                        CameraCoinIcon(
+                                            type = entry.camera.kind,
+                                            size = 30.dp,
+                                            active = liveLookRevision >= 0 && entry.camera.isActiveLiveMark(),
+                                            dashedRim = entry.camera.isUnconfirmedLiveMark,
+                                        )
+                                    },
                                     onClick = { onSelectCamera(entry.camera) },
                                 )
                             }

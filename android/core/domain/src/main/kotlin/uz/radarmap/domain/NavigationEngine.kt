@@ -8,6 +8,7 @@ import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.ln
+import kotlin.math.log2
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -674,19 +675,17 @@ object RouteCut {
 }
 
 /**
- * Камера поездки (`DriveCamera.swift`): геометрия MapLibre Native (FOV = 0.6435011 rad),
- * профиль скорости/наклона, подъезд к манёвру, удержание камеры и сглаживание с гистерезисом.
+ * Камера поездки (`DriveCamera.swift`, 55° трёхступенчатая модель):
+ * - единый угол слежения [AppConfig.DRIVE_FOLLOW_PITCH_DEGREES] (55°) в движении и стоя;
+ * - три ступени зума по скорости (город / быстрая / магистраль) с выдержкой и гистерезисом (`TierTracker`);
+ * - стоянка (`Parking`) замораживает масштаб и место машины, оставляя наклон живым;
+ * - манёвр только приближает и держит до выхода из поворота;
+ * - удержание ближайшей камеры в конусе впереди не мельче следующей ступени;
+ * - компенсация плоского наклона (город на телефоне не мельче z16.5);
+ * - плавное сглаживание без мёртвых зон (`Smoother`, τ = 2 с).
  */
 object DriveCamera {
     enum class Screen { PHONE, CAR }
-
-    data class Profile(
-        val pitchDegrees: Double,
-        val lookaheadSeconds: Double,
-        val minZoom: Double,
-        val maxZoom: Double,
-        val carShare: Double,
-    )
 
     data class Frame(
         val zoom: Double,
@@ -698,120 +697,369 @@ object DriveCamera {
         val forward: Double,
         val right: Double,
         val anyDirection: Boolean = false,
+        val id: Int? = null,
     ) {
         val distance: Double get() = sqrt(forward * forward + right * right)
 
         companion object {
-            fun offset(from: GeoPoint, to: GeoPoint, bearing: Double?): Keep {
+            fun offset(from: GeoPoint, to: GeoPoint, bearing: Double?, id: Int? = null): Keep {
                 val k = cos(Math.toRadians(from.lat)) * 111_320.0
                 val east = (to.lon - from.lon) * k
                 val north = (to.lat - from.lat) * 111_320.0
                 if (bearing == null || !bearing.isFinite() || bearing < 0.0) {
-                    return Keep(sqrt(east * east + north * north), 0.0, anyDirection = true)
+                    return Keep(sqrt(east * east + north * north), 0.0, anyDirection = true, id = id)
                 }
                 val a = Math.toRadians(bearing)
-                return Keep(east * sin(a) + north * cos(a), east * cos(a) - north * sin(a))
+                return Keep(east * sin(a) + north * cos(a), east * cos(a) - north * sin(a), id = id)
+            }
+        }
+    }
+
+    data class Clear(
+        val top: Double = 0.0,
+        val bottom: Double = 0.0,
+        val width: Double = 0.0,
+        val side: Double = 0.0,
+        val topKeepPoints: Double = 0.0,
+        val cornerTop: Double = 0.0,
+        val cornerWidth: Double = 0.0,
+        val cornerLeftWidth: Double = 0.0,
+    ) {
+        fun inCorner(row: Double, viewHeight: Double): Boolean =
+            (cornerWidth > 0.0 || cornerLeftWidth > 0.0) &&
+                (0.5 + row) * viewHeight + KEEP_MARGIN_POINTS >= cornerTop * viewHeight
+    }
+
+    enum class Tier(val enterKmh: Double) {
+        CITY(0.0),
+        FAST(AppConfig.DRIVE_TIER_FAST_KMH),
+        HIGHWAY(AppConfig.DRIVE_TIER_HIGHWAY_KMH),
+        ;
+
+        val faster: Tier?
+            get() = entries.getOrNull(ordinal + 1)
+
+        val slower: Tier?
+            get() = entries.getOrNull(ordinal - 1)
+
+        companion object {
+            fun plain(speedKmh: Double): Tier {
+                val v = if (speedKmh.isFinite()) speedKmh else 0.0
+                return entries.lastOrNull { v > it.enterKmh || it == CITY } ?: CITY
             }
         }
     }
 
     const val FIELD_OF_VIEW: Double = 0.6435011087932844
     const val LANE_ZOOM: Double = 17.0
-    const val STANDING_PITCH: Double = 35.0
-    const val MIN_LOOKAHEAD_METERS: Double = 60.0
-    const val CAR_MIN_LOOKAHEAD_METERS: Double = 100.0
+    const val PHONE_CAR_SHARE: Double = 0.72
+    const val STANDING_PITCH: Double = AppConfig.DRIVE_FOLLOW_PITCH_DEGREES
     const val MANEUVER_LEAD_SECONDS: Double = 15.0
     const val MANEUVER_WINDOW_MIN: Double = 150.0
     const val MANEUVER_WINDOW_MAX: Double = 450.0
     const val MANEUVER_CLOSE_METERS: Double = 80.0
-    const val MANEUVER_PITCH: Double = 20.0
     const val MANEUVER_MIN_ZOOM: Double = 17.3
     const val MANEUVER_MARGIN_METERS: Double = 40.0
+    const val KEEP_AHEAD_MAX_METERS: Double = AppConfig.DRIVE_KEEP_AHEAD_MAX_METERS
+    const val KEEP_MARGIN_POINTS: Double = 28.0
 
-    private data class Knot(
-        val kmh: Double,
+    fun zoom(tier: Tier, screen: Screen): Double = when (screen) {
+        Screen.PHONE -> when (tier) {
+            Tier.CITY -> AppConfig.DRIVE_TIER_ZOOM_PHONE_CITY
+            Tier.FAST -> AppConfig.DRIVE_TIER_ZOOM_PHONE_FAST
+            Tier.HIGHWAY -> AppConfig.DRIVE_TIER_ZOOM_PHONE_HIGHWAY
+        }
+        Screen.CAR -> when (tier) {
+            Tier.CITY -> AppConfig.DRIVE_TIER_ZOOM_CAR_CITY
+            Tier.FAST -> AppConfig.DRIVE_TIER_ZOOM_CAR_FAST
+            Tier.HIGHWAY -> AppConfig.DRIVE_TIER_ZOOM_CAR_HIGHWAY
+        }
+    }
+
+    fun keepFloor(tier: Tier, screen: Screen): Double {
+        val next = tier.faster
+        if (next != null) return zoom(next, screen)
+        return 2.0 * zoom(Tier.HIGHWAY, screen) - zoom(Tier.FAST, screen)
+    }
+
+    val lowestKeepZoom: Double
+        get() = min(keepFloor(Tier.HIGHWAY, Screen.PHONE), keepFloor(Tier.HIGHWAY, Screen.CAR))
+
+    fun maneuverWindow(speedKmh: Double): Double {
+        val mps = max(0.0, if (speedKmh.isFinite()) speedKmh else 0.0) / 3.6
+        return min(MANEUVER_WINDOW_MAX, max(MANEUVER_WINDOW_MIN, mps * MANEUVER_LEAD_SECONDS))
+    }
+
+    fun steppedBias(bias: Double, zoomIn: Boolean, limit: Double): Double =
+        (bias + if (zoomIn) 1.0 else -1.0).coerceIn(-limit, limit)
+
+    /**
+     * Сброс ручной поправки зума «+ / −»:
+     * - на экране машины (`isCar = true`) — только на старте новой поездки (`isTrip && !wasTrip`);
+     * - на телефоне (`isCar = false`) — на любом переходе в поездку и из поездки (`wasTrip != isTrip`).
+     */
+    fun biasResets(wasTrip: Boolean, isTrip: Boolean, isCar: Boolean = true): Boolean =
+        if (isCar) (isTrip && !wasTrip) else (wasTrip != isTrip)
+
+    fun phoneBiasResets(wasTrip: Boolean, isTrip: Boolean): Boolean = wasTrip != isTrip
+
+    fun isPassed(keep: Keep): Boolean {
+        if (keep.anyDirection) return false
+        val cone = tan(Math.toRadians(AppConfig.DRIVE_KEEP_MOVING_CONE_DEGREES))
+        return keep.forward <= 0.0 || abs(keep.right) > keep.forward * cone
+    }
+
+    fun keep(
+        cameraId: Int,
+        at: GeoPoint,
+        familiar: Set<Int>,
+        from: GeoPoint,
+        bearing: Double?,
+    ): Keep? {
+        if (cameraId in familiar) return null
+        return Keep.offset(from = from, to = at, bearing = bearing, id = cameraId)
+    }
+
+    class TierTracker {
+        var tier: Tier? = null
+            private set
+        var changes: Int = 0
+            private set
+
+        private var changedAtSec: Double? = null
+        private val aboveSince = arrayOfNulls<Double>(Tier.entries.size)
+        private val belowSince = arrayOfNulls<Double>(Tier.entries.size)
+
+        fun update(speedKmh: Double, atSec: Double): Tier {
+            val v = if (speedKmh.isFinite()) max(0.0, speedKmh) else 0.0
+            for (t in Tier.entries) {
+                if (t == Tier.CITY) continue
+                aboveSince[t.ordinal] = if (v > t.enterKmh) (aboveSince[t.ordinal] ?: atSec) else null
+                belowSince[t.ordinal] = if (v < t.enterKmh - AppConfig.DRIVE_TIER_DOWN_HYSTERESIS_KMH) {
+                    belowSince[t.ordinal] ?: atSec
+                } else {
+                    null
+                }
+            }
+            val current = tier
+            if (current == null) {
+                val first = Tier.plain(v)
+                tier = first
+                return first
+            }
+            fun held(since: Double?): Boolean =
+                since != null && (atSec - since) >= AppConfig.DRIVE_TIER_DWELL_SECONDS
+
+            var wanted: Tier = current
+            for (t in Tier.entries) {
+                if (t.ordinal > current.ordinal && held(aboveSince[t.ordinal])) {
+                    wanted = t
+                }
+            }
+            if (wanted == current) {
+                var t: Tier = current
+                while (true) {
+                    val down = t.slower ?: break
+                    if (!held(belowSince[t.ordinal])) break
+                    t = down
+                }
+                wanted = t
+            }
+            val rested = changedAtSec?.let { (atSec - it) >= AppConfig.DRIVE_TIER_MIN_INTERVAL_SECONDS } ?: true
+            if (wanted != current && rested) {
+                tier = wanted
+                changedAtSec = atSec
+                changes++
+            }
+            return tier ?: current
+        }
+
+        fun reset() {
+            tier = null
+            changes = 0
+            changedAtSec = null
+            aboveSince.fill(null)
+            belowSince.fill(null)
+        }
+    }
+
+    data class Plan(
+        val base: Double,
+        val floor: Double,
+        val keepZoom: Double?,
+        val arrivalZoom: Double?,
+        val approachZoom: Double?,
+        val atTurn: Boolean = false,
         val pitch: Double,
-        val seconds: Double,
-        val minZoom: Double,
-        val maxZoom: Double,
         val share: Double,
-    )
+    ) {
+        val zoom: Double
+            get() {
+                if (approachZoom != null) {
+                    val turn = max(base, approachZoom)
+                    return if (atTurn) turn else min(turn, arrivalZoom ?: Double.POSITIVE_INFINITY)
+                }
+                return min(keepZoom ?: base, arrivalZoom ?: base)
+            }
+    }
 
-    private val pitched = listOf(
-        Knot(0.0, STANDING_PITCH, 0.0, 17.0, 18.0, 0.62),
-        Knot(5.0, STANDING_PITCH, 8.0 / 3.0, 17.0, 18.0, 0.62),
-        Knot(10.0, STANDING_PITCH, 16.0 / 3.0, 17.0, 18.0, 0.62),
-        Knot(15.0, 40.0, 8.0, 17.0, 18.0, 0.62),
-        Knot(30.0, 50.0, 9.0, 17.0, 17.9, 0.66),
-        Knot(50.0, 54.0, 10.0, 17.0, 17.7, 0.70),
-        Knot(70.0, 56.0, 11.0, 17.0, 17.5, 0.72),
-        Knot(90.0, 57.0, 13.0, 16.4, 17.4, 0.74),
-        Knot(110.0, 58.0, 14.0, 16.1, 17.3, 0.75),
-        Knot(130.0, 58.0, 15.0, 15.9, 17.2, 0.75),
-    )
-
-    private val flat = listOf(
-        Knot(0.0, 0.0, 0.0, 17.0, 18.0, 0.62),
-        Knot(15.0, 0.0, 8.0, 17.0, 18.0, 0.62),
-        Knot(40.0, 0.0, 9.0, 16.4, 17.8, 0.68),
-        Knot(70.0, 0.0, 10.0, 15.8, 17.4, 0.72),
-        Knot(100.0, 0.0, 11.0, 15.3, 17.0, 0.74),
-        Knot(130.0, 0.0, 12.0, 15.0, 16.8, 0.75),
-    )
-
-    private val carPitched = listOf(
-        Knot(0.0, STANDING_PITCH, 0.0, 17.0, 17.2, AppConfig.CAR_ME_SHARE),
-        Knot(5.0, STANDING_PITCH, 10.0 / 3.0, 17.0, 17.2, AppConfig.CAR_ME_SHARE),
-        Knot(10.0, STANDING_PITCH, 20.0 / 3.0, 17.0, 17.2, AppConfig.CAR_ME_SHARE),
-        Knot(15.0, 38.0, 10.0, 17.0, 17.2, AppConfig.CAR_ME_SHARE),
-        Knot(30.0, 48.0, 22.0, 16.4, 17.3, AppConfig.CAR_ME_SHARE),
-        Knot(50.0, 53.0, 29.0, 16.0, 17.2, AppConfig.CAR_ME_SHARE),
-        Knot(70.0, 55.0, 24.0, 15.7, 17.0, AppConfig.CAR_ME_SHARE),
-        Knot(90.0, 57.0, 22.0, 15.5, 16.8, AppConfig.CAR_ME_SHARE),
-        Knot(110.0, 58.0, 21.0, 15.3, 16.6, AppConfig.CAR_ME_SHARE),
-        Knot(130.0, 58.0, 20.0, 15.1, 16.4, AppConfig.CAR_ME_SHARE),
-    )
-
-    private val carFlat = listOf(
-        Knot(0.0, 0.0, 0.0, 17.0, 17.2, AppConfig.CAR_ME_SHARE),
-        Knot(15.0, 0.0, 10.0, 17.0, 17.2, AppConfig.CAR_ME_SHARE),
-        Knot(40.0, 0.0, 18.0, 16.0, 17.2, AppConfig.CAR_ME_SHARE),
-        Knot(70.0, 0.0, 18.0, 15.4, 16.8, AppConfig.CAR_ME_SHARE),
-        Knot(100.0, 0.0, 16.0, 15.0, 16.4, AppConfig.CAR_ME_SHARE),
-        Knot(130.0, 0.0, 15.0, 14.8, 16.2, AppConfig.CAR_ME_SHARE),
-    )
-
-    fun profile(
+    fun plan(
+        tier: Tier? = null,
         speedKmh: Double,
+        maneuverDistance: Double?,
+        framesManeuver: Boolean? = null,
         pitchAllowed: Boolean,
         maxPitch: Double = AppConfig.ENGINE_MAP_PITCH_DEGREES,
         screen: Screen = Screen.PHONE,
-    ): Profile {
-        val knots = when (screen) {
-            Screen.PHONE -> if (pitchAllowed) pitched else flat
-            Screen.CAR -> if (pitchAllowed) carPitched else carFlat
+        keep: Keep? = null,
+        alsoKeep: List<Keep> = emptyList(),
+        viewHeight: Double,
+        latitude: Double,
+        clear: Clear = Clear(),
+        carY: (Double) -> Double = { it },
+    ): Plan {
+        val resolvedTier = tier ?: Tier.plain(speedKmh)
+        val pitch = if (pitchAllowed) min(max(0.0, maxPitch), AppConfig.DRIVE_FOLLOW_PITCH_DEGREES) else 0.0
+        val cameras = listOfNotNull(keep).filter {
+            it.distance.isFinite() && it.distance <= KEEP_AHEAD_MAX_METERS && !isPassed(it)
         }
-        val v = max(0.0, if (speedKmh.isFinite()) speedKmh else 0.0)
-        fun interp(get: (Knot) -> Double): Double {
-            if (v <= knots.first().kmh) return get(knots.first())
-            if (v >= knots.last().kmh) return get(knots.last())
-            for (i in 0 until knots.size - 1) {
-                val a = knots[i]
-                val b = knots[i + 1]
-                if (v <= b.kmh) {
-                    val t = if (b.kmh > a.kmh) (v - a.kmh) / (b.kmh - a.kmh) else 0.0
-                    return get(a) + (get(b) - get(a)) * t
-                }
+        val arrivals = alsoKeep.filter { it.distance.isFinite() && it.distance <= KEEP_AHEAD_MAX_METERS }
+
+        var share = if (screen == Screen.CAR) AppConfig.CAR_ME_SHARE else PHONE_CAR_SHARE
+        if (screen == Screen.CAR && (cameras.any { it.anyDirection } || arrivals.any { it.anyDirection })) {
+            share = min(share, AppConfig.CAR_NO_COURSE_ME_SHARE)
+        }
+        val y = carY(share)
+
+        var base = zoom(resolvedTier, screen)
+        var floor = keepFloor(resolvedTier, screen)
+        if (pitch < AppConfig.DRIVE_FOLLOW_PITCH_DEGREES - 1e-9) {
+            val wanted = visibleAhead(
+                zoom = base,
+                pitchDegrees = AppConfig.DRIVE_FOLLOW_PITCH_DEGREES,
+                viewHeight = viewHeight,
+                carY = y,
+                latitude = latitude,
+                clearTop = clear.top,
+            )
+            var flat = zoomShowing(
+                metersAhead = wanted,
+                pitchDegrees = pitch,
+                viewHeight = viewHeight,
+                carY = y,
+                latitude = latitude,
+                clearTop = clear.top,
+            )
+            if (screen == Screen.PHONE && resolvedTier == Tier.CITY) {
+                flat = max(flat, min(base, AppConfig.DRIVE_PHONE_FLAT_CITY_MIN_ZOOM))
             }
-            return get(knots.last())
+            if (flat < base) {
+                floor += flat - base
+                base = flat
+            }
         }
-        return Profile(
-            pitchDegrees = min(max(0.0, maxPitch), interp { it.pitch }),
-            lookaheadSeconds = interp { it.seconds },
-            minZoom = interp { it.minZoom },
-            maxZoom = interp { it.maxZoom },
-            carShare = interp { it.share },
+
+        fun fit(points: List<Keep>): Double? {
+            var result: Double? = null
+            for (point in points) {
+                val cap = maxZoom(
+                    keeping = point,
+                    pitchDegrees = pitch,
+                    viewHeight = viewHeight,
+                    carY = y,
+                    latitude = latitude,
+                    clear = clear,
+                )
+                if (cap < floor - 1e-9) continue
+                result = min(result ?: base, min(base, max(floor, cap)))
+            }
+            return result
+        }
+
+        var approachZoom: Double? = null
+        var atTurn = false
+        if (maneuverDistance != null && maneuverDistance.isFinite() && maneuverDistance >= 0.0 &&
+            (framesManeuver ?: (maneuverDistance < maneuverWindow(speedKmh)))
+        ) {
+            val showing = zoomShowing(
+                metersAhead = maneuverDistance + MANEUVER_MARGIN_METERS,
+                pitchDegrees = pitch,
+                viewHeight = viewHeight,
+                carY = y,
+                latitude = latitude,
+                clearTop = clear.top,
+            )
+            approachZoom = min(max(base, MANEUVER_MIN_ZOOM), showing)
+            atTurn = maneuverDistance <= MANEUVER_CLOSE_METERS
+        }
+
+        return Plan(
+            base = base,
+            floor = floor,
+            keepZoom = fit(cameras),
+            arrivalZoom = fit(arrivals),
+            approachZoom = approachZoom,
+            atTurn = atTurn,
+            pitch = pitch,
+            share = share,
         )
+    }
+
+    /** Совместимая перегрузка для существующих вызовов (`RadarMapView`, `CarSurfaceRenderer`). */
+    fun target(
+        speedKmh: Double,
+        maneuverDistance: Double?,
+        pitchAllowed: Boolean,
+        maxPitch: Double = AppConfig.ENGINE_MAP_PITCH_DEGREES,
+        screen: Screen = Screen.PHONE,
+        viewHeight: Double,
+        latitude: Double,
+        clearTop: Double = 0.0,
+    ): Frame {
+        val p = plan(
+            speedKmh = speedKmh,
+            maneuverDistance = maneuverDistance,
+            pitchAllowed = pitchAllowed,
+            maxPitch = maxPitch,
+            screen = screen,
+            viewHeight = viewHeight,
+            latitude = latitude,
+            clear = Clear(top = clearTop),
+            carY = { it },
+        )
+        return Frame(p.zoom, p.pitch, p.share)
+    }
+
+    /** Полная перегрузка с `tier`, `keep`, `alsoKeep`, `clear` и пользовательской проекцией `carY`. */
+    fun target(
+        tier: Tier? = null,
+        speedKmh: Double,
+        maneuverDistance: Double?,
+        pitchAllowed: Boolean,
+        maxPitch: Double = AppConfig.ENGINE_MAP_PITCH_DEGREES,
+        screen: Screen = Screen.PHONE,
+        keep: Keep? = null,
+        alsoKeep: List<Keep> = emptyList(),
+        viewHeight: Double,
+        latitude: Double,
+        clear: Clear = Clear(),
+        carY: (Double) -> Double,
+    ): Frame {
+        val p = plan(
+            tier = tier,
+            speedKmh = speedKmh,
+            maneuverDistance = maneuverDistance,
+            pitchAllowed = pitchAllowed,
+            maxPitch = maxPitch,
+            screen = screen,
+            keep = keep,
+            alsoKeep = alsoKeep,
+            viewHeight = viewHeight,
+            latitude = latitude,
+            clear = clear,
+            carY = carY,
+        )
+        return Frame(p.zoom, p.pitch, p.share)
     }
 
     fun metersPerPoint(zoom: Double, latitude: Double): Double =
@@ -847,6 +1095,123 @@ object DriveCamera {
         return toTop + centreAhead(sp, carY, pitchDegrees)
     }
 
+    fun visibleBehind(
+        zoom: Double,
+        pitchDegrees: Double,
+        viewHeight: Double,
+        carY: Double,
+        latitude: Double,
+        clearBottom: Double = 0.0,
+    ): Double {
+        val bottom = 1.0 - clearBottom.coerceIn(0.0, 1.0)
+        if (bottom <= carY + 0.02) return 0.0
+        val sp = span(zoom, viewHeight, latitude)
+        return groundOffset(sp, bottom - 0.5, pitchDegrees) - groundOffset(sp, carY - 0.5, pitchDegrees)
+    }
+
+    fun rowShare(
+        forward: Double,
+        zoom: Double,
+        pitchDegrees: Double,
+        viewHeight: Double,
+        carY: Double,
+        latitude: Double,
+    ): Double {
+        val sp = span(zoom, viewHeight, latitude)
+        val half = tan(FIELD_OF_VIEW / 2.0)
+        val distance = sp / 2.0 / half
+        val p = Math.toRadians(pitchDegrees)
+        val toward = centreAhead(sp, carY, pitchDegrees) - forward
+        val below = atan((sin(p) - toward / distance) / cos(p))
+        return tan(p - below) / (2.0 * half)
+    }
+
+    fun lateralScale(share: Double, pitchDegrees: Double): Double {
+        val a = atan(2.0 * share * tan(FIELD_OF_VIEW / 2.0))
+        val p = Math.toRadians(pitchDegrees)
+        val ratio = cos(p) * cos(a) / cos(p - a)
+        return if (ratio.isFinite() && ratio > 0.0) ratio else 1.0
+    }
+
+    fun maxZoom(
+        keeping: Keep,
+        pitchDegrees: Double,
+        viewHeight: Double,
+        carY: Double,
+        latitude: Double,
+        clear: Clear,
+    ): Double {
+        val reference = 17.0
+        val perPoint = metersPerPoint(reference, latitude)
+        val margin = KEEP_MARGIN_POINTS * perPoint
+        var cap = Double.POSITIVE_INFINITY
+
+        fun limit(seen: Double, need: Double) {
+            if (seen <= margin || need <= 0.0) return
+            cap = min(cap, reference - log2(need / (seen - margin)))
+        }
+
+        val ahead = if (clear.topKeepPoints > 0.0) {
+            visibleAhead(
+                zoom = reference,
+                pitchDegrees = pitchDegrees,
+                viewHeight = viewHeight,
+                carY = carY,
+                latitude = latitude,
+                clearTop = clear.top + clear.topKeepPoints / max(1.0, viewHeight),
+            ) + margin
+        } else {
+            visibleAhead(
+                zoom = reference,
+                pitchDegrees = pitchDegrees,
+                viewHeight = viewHeight,
+                carY = carY,
+                latitude = latitude,
+                clearTop = clear.top,
+            )
+        }
+        val behind = visibleBehind(reference, pitchDegrees, viewHeight, carY, latitude, clear.bottom)
+        val usable = clear.width / 2.0 - clear.side
+
+        fun half(atShare: Double): Double =
+            if (usable > 0.0) perPoint * usable * lateralScale(atShare, pitchDegrees) else 0.0
+
+        if (keeping.anyDirection) {
+            val sides = listOf(ahead, behind, half(carY - 0.5)).filter { it > margin }
+            sides.minOrNull()?.let { limit(it, keeping.distance) }
+            return cap
+        }
+
+        if (keeping.forward >= 0.0) {
+            limit(ahead, keeping.forward)
+            val right = abs(keeping.right)
+            val lowest = rowShare(keeping.forward, lowestKeepZoom, pitchDegrees, viewHeight, carY, latitude)
+            val corner = if (keeping.right > 0.0) clear.cornerWidth else clear.cornerLeftWidth
+            val room = if (clear.inCorner(lowest, viewHeight)) {
+                min(usable, clear.width / 2.0 - corner)
+            } else {
+                usable
+            }
+            if (right > 0.0 && room > 0.0) {
+                var scale = 1.0
+                for (stepIdx in 0 until 5) {
+                    val seen = perPoint * room * scale
+                    if (seen <= margin) break
+                    val z = reference - log2(right / (seen - margin))
+                    cap = min(cap, z)
+                    val row = rowShare(keeping.forward, z, pitchDegrees, viewHeight, carY, latitude)
+                    val next = min(1.0, lateralScale(row, pitchDegrees))
+                    if (next >= scale - 1e-6) break
+                    scale = next
+                }
+            }
+        } else {
+            limit(behind, -keeping.forward)
+            limit(half(0.5 - clear.bottom.coerceIn(0.0, 1.0)), abs(keeping.right))
+        }
+        return cap
+    }
+
     fun zoomShowing(
         metersAhead: Double,
         pitchDegrees: Double,
@@ -855,53 +1220,292 @@ object DriveCamera {
         latitude: Double,
         clearTop: Double = 0.0,
     ): Double {
-        val unitAhead = visibleAhead(0.0, pitchDegrees, viewHeight, carY, latitude, clearTop)
-        if (unitAhead <= 0.0 || metersAhead <= 0.0) return 17.0
-        return ln(unitAhead / metersAhead) / ln(2.0)
+        val reference = 17.0
+        val seen = visibleAhead(reference, pitchDegrees, viewHeight, carY, latitude, clearTop)
+        if (seen <= 0.0 || metersAhead <= 0.0) return reference
+        return reference + log2(seen / metersAhead)
     }
 
-    fun target(
-        speedKmh: Double,
-        maneuverDistance: Double?,
-        pitchAllowed: Boolean,
-        maxPitch: Double = AppConfig.ENGINE_MAP_PITCH_DEGREES,
-        screen: Screen = Screen.PHONE,
-        viewHeight: Double,
-        latitude: Double,
-        clearTop: Double = 0.0,
-    ): Frame {
-        val p = profile(speedKmh, pitchAllowed, maxPitch, screen)
-        val mps = max(0.0, if (speedKmh.isFinite()) speedKmh else 0.0) / 3.6
-        var pitch = p.pitchDegrees
-        var minZ = p.minZoom
-        val nearest = if (screen == Screen.CAR) CAR_MIN_LOOKAHEAD_METERS else MIN_LOOKAHEAD_METERS
-        var lookahead = max(nearest, mps * p.lookaheadSeconds)
+    class Parking {
+        var parked: Boolean = false
+            private set
+        var heldCourse: Double = -1.0
+            private set
+        var startedStanding: Boolean = false
+            private set
 
-        if (maneuverDistance != null && maneuverDistance.isFinite() && maneuverDistance >= 0.0) {
-            val window = min(MANEUVER_WINDOW_MAX, max(MANEUVER_WINDOW_MIN, mps * MANEUVER_LEAD_SECONDS))
-            if (maneuverDistance < window) {
-                val w = ((window - maneuverDistance) / max(1.0, window - MANEUVER_CLOSE_METERS)).coerceIn(0.0, 1.0)
-                pitch += (min(pitch, MANEUVER_PITCH) - pitch) * w
-                minZ += (max(minZ, MANEUVER_MIN_ZOOM) - minZ) * w
-                lookahead = max(nearest, maneuverDistance + MANEUVER_MARGIN_METERS)
+        private var lastCourse: Double = -1.0
+        private var slowSinceSec: Double? = null
+        private var fastSinceSec: Double? = null
+        private var observed: Boolean = false
+
+        fun update(
+            speedKmh: Double,
+            course: Double,
+            atSec: Double,
+            standsAtStart: Boolean = false,
+        ) {
+            val v = if (speedKmh.isFinite()) max(0.0, speedKmh) else 0.0
+            val first = !observed
+            observed = true
+            if (first && standsAtStart && v <= AppConfig.DRIVE_PARK_ENTER_KMH) {
+                startedStanding = true
+            }
+            if (v > AppConfig.DRIVE_PARK_ENTER_KMH || parked) {
+                startedStanding = false
+            }
+            if (parked) {
+                if (v >= AppConfig.DRIVE_PARK_EXIT_FAST_KMH) {
+                    leave()
+                } else if (v >= AppConfig.DRIVE_PARK_EXIT_KMH) {
+                    val since = fastSinceSec ?: atSec
+                    fastSinceSec = since
+                    if (atSec - since >= AppConfig.DRIVE_PARK_EXIT_SECONDS) leave()
+                } else {
+                    fastSinceSec = null
+                }
+                return
+            }
+            if (v > AppConfig.DRIVE_PARK_ENTER_KMH) {
+                if (course.isFinite() && course >= 0.0) lastCourse = course
+                slowSinceSec = null
+                return
+            }
+            val since = slowSinceSec ?: atSec
+            slowSinceSec = since
+            if (atSec - since >= AppConfig.DRIVE_PARK_ENTER_SECONDS) {
+                parked = true
+                startedStanding = false
+                heldCourse = lastCourse
+                fastSinceSec = null
             }
         }
 
-        val z = zoomShowing(lookahead, pitch, viewHeight, p.carShare, latitude, clearTop)
-        val maxZ = max(p.maxZoom, minZ)
-        return Frame(z.coerceIn(minZ, maxZ), pitch, p.carShare)
+        fun course(live: Double): Double = if (parked) heldCourse else live
+
+        fun reset() {
+            parked = false
+            heldCourse = -1.0
+            startedStanding = false
+            lastCourse = -1.0
+            slowSinceSec = null
+            fastSinceSec = null
+            observed = false
+        }
+
+        private fun leave() {
+            parked = false
+            slowSinceSec = null
+            fastSinceSec = null
+        }
+    }
+
+    class Director {
+        val parking: Parking = Parking()
+        val tiers: TierTracker = TierTracker()
+        private val smoother: Smoother = Smoother()
+
+        private var frozen: Frame? = null
+        private var approachDistance: Double? = null
+        private var approachZoom: Double? = null
+        private var hold: Hold? = null
+        private var frozenKeep: Keep? = null
+
+        var zoomBias: Double = 0.0
+            private set
+
+        private data class Hold(
+            val id: Int?,
+            var forward: Double,
+            var zoom: Double,
+            var seenSec: Double,
+            var tickSec: Double,
+        )
+
+        data class StepResult(val target: Frame, val frame: Frame)
+
+        val parked: Boolean get() = parking.parked
+        val standing: Boolean get() = parking.parked || parking.startedStanding
+        val tier: Tier? get() = tiers.tier
+        val inApproach: Boolean get() = approachDistance != null
+        val currentFrame: Frame? get() = smoother.frame
+
+        fun stepZoomBias(zoomIn: Boolean, limit: Double = 3.0): Double {
+            zoomBias = steppedBias(zoomBias, zoomIn, limit)
+            return zoomBias
+        }
+
+        fun resetZoomBias() {
+            zoomBias = 0.0
+        }
+
+        fun onTripChanged(wasTrip: Boolean, isTrip: Boolean, isCar: Boolean) {
+            if (biasResets(wasTrip = wasTrip, isTrip = isTrip, isCar = isCar)) {
+                zoomBias = 0.0
+            }
+        }
+
+        fun observe(
+            speedKmh: Double,
+            course: Double,
+            atSec: Double,
+            standsAtStart: Boolean = false,
+        ): Double {
+            parking.update(speedKmh, course, atSec, standsAtStart)
+            return parking.course(course)
+        }
+
+        fun step(
+            speedKmh: Double,
+            maneuverDistance: Double?,
+            pitchAllowed: Boolean,
+            maxPitch: Double = AppConfig.ENGINE_MAP_PITCH_DEGREES,
+            screen: Screen = Screen.PHONE,
+            keep: Keep? = null,
+            alsoKeep: List<Keep> = emptyList(),
+            viewHeight: Double,
+            latitude: Double,
+            clear: Clear = Clear(),
+            carY: (Double) -> Double = { it },
+            atSec: Double,
+        ): StepResult {
+            val activeTier = tiers.update(speedKmh, atSec)
+            val pitch = if (pitchAllowed) min(max(0.0, maxPitch), AppConfig.DRIVE_FOLLOW_PITCH_DEGREES) else 0.0
+
+            val shownUnbiased = smoother.frame?.let { f ->
+                Frame(f.zoom - zoomBias, f.pitchDegrees, f.carShare)
+            }
+            val existingStill = frozen ?: shownUnbiased
+            if (parking.parked && existingStill != null) {
+                var still = existingStill
+                if (frozen == null) {
+                    frozen = still
+                    frozenKeep = keep
+                    smoother.settle()
+                } else if (keep != null && (keep.id != frozenKeep?.id || frozenKeep == null)) {
+                    val p = plan(
+                        tier = activeTier,
+                        speedKmh = speedKmh,
+                        maneuverDistance = null,
+                        framesManeuver = false,
+                        pitchAllowed = pitchAllowed,
+                        maxPitch = maxPitch,
+                        screen = screen,
+                        keep = keep,
+                        alsoKeep = alsoKeep,
+                        viewHeight = viewHeight,
+                        latitude = latitude,
+                        clear = clear,
+                        carY = carY,
+                    )
+                    if (p.keepZoom != null) {
+                        still = Frame(min(still.zoom, p.keepZoom), still.pitchDegrees, p.share)
+                    }
+                    frozen = still
+                    frozenKeep = keep
+                }
+                // Стоя заморожены масштаб и место машины; наклон остаётся живым.
+                val target = Frame(still.zoom + zoomBias, pitch, still.carShare)
+                return StepResult(target, smoother.step(target, atSec))
+            }
+
+            if (frozen != null) {
+                frozen = null
+                frozenKeep = null
+                smoother.touch(atSec)
+            }
+
+            val d = maneuverDistance?.takeIf { it.isFinite() && it >= 0.0 }
+            val curAppDist = approachDistance
+            if (curAppDist != null && (d == null || d > curAppDist + AppConfig.DRIVE_MANEUVER_EXIT_RISE_METERS)) {
+                approachDistance = null
+                approachZoom = null
+                hold = null
+            }
+
+            val framing = approachDistance != null || (d != null && d < maneuverWindow(speedKmh))
+            val p = plan(
+                tier = activeTier,
+                speedKmh = speedKmh,
+                maneuverDistance = d,
+                framesManeuver = framing,
+                pitchAllowed = pitchAllowed,
+                maxPitch = maxPitch,
+                screen = screen,
+                keep = keep,
+                alsoKeep = alsoKeep,
+                viewHeight = viewHeight,
+                latitude = latitude,
+                clear = clear,
+                carY = carY,
+            )
+            updateHold(p, keep, framing, speedKmh, atSec)
+            val camera = hold?.let { min(max(it.zoom, p.floor), p.base) }
+            val unbiasedZoom = if (p.approachZoom != null && d != null) {
+                var wanted = max(p.base, p.approachZoom)
+                if (!p.atTurn) {
+                    if (camera != null) wanted = camera
+                    if (p.arrivalZoom != null) wanted = min(wanted, p.arrivalZoom)
+                }
+                val floorZoom = approachZoom ?: shownUnbiased?.zoom ?: Double.NEGATIVE_INFINITY
+                val z = max(floorZoom, wanted)
+                approachDistance = min(approachDistance ?: d, d)
+                approachZoom = z
+                z
+            } else {
+                min(camera ?: p.base, p.arrivalZoom ?: p.base)
+            }
+            val target = Frame(unbiasedZoom + zoomBias, p.pitch, p.share)
+            return StepResult(target, smoother.step(target, atSec))
+        }
+
+        private fun updateHold(p: Plan, keep: Keep?, framing: Boolean, speedKmh: Double, atSec: Double) {
+            val id = keep?.id
+            val forward = keep?.forward ?: 0.0
+            val k = p.keepZoom
+            if (k != null) {
+                val h = hold
+                if (h != null && h.id == id && forward <= h.forward + AppConfig.DRIVE_KEEP_SWITCH_METERS) {
+                    if (!framing) h.zoom = min(h.zoom, k)
+                    h.zoom = max(h.zoom, p.floor)
+                    h.forward = min(h.forward, forward)
+                    h.seenSec = atSec
+                    h.tickSec = atSec
+                } else {
+                    hold = if (framing) null else Hold(id, forward, k, atSec, atSec)
+                }
+            } else {
+                val h = hold
+                if (h != null && keep != null && h.id == id &&
+                    (atSec - h.seenSec) <= AppConfig.DRIVE_KEEP_COAST_SECONDS
+                ) {
+                    h.forward -= max(0.0, speedKmh) / 3.6 * max(0.0, atSec - h.tickSec)
+                    h.tickSec = atSec
+                    if (h.forward <= 0.0) hold = null
+                } else {
+                    hold = null
+                }
+            }
+        }
+
+        fun reset() {
+            parking.reset()
+            tiers.reset()
+            smoother.reset()
+            frozen = null
+            approachDistance = null
+            approachZoom = null
+            hold = null
+            frozenKeep = null
+            zoomBias = 0.0
+        }
     }
 
     class Smoother {
         var frame: Frame? = null
             private set
         private var timeSec: Double? = null
-        private var goal: Double = 0.0
         private var exact: Double = 0.0
-        private var direction: Int = 0
-        private var directionSinceSec: Double? = null
-        private var pendingSinceSec: Double? = null
-        private var pendingZoom: Double = 0.0
 
         fun step(toward: Frame, atSec: Double): Frame {
             val last = timeSec
@@ -911,17 +1515,8 @@ object DriveCamera {
             val dt = atSec - last
             if (dt < 0.0 || dt > MAX_GAP) return jump(toward)
             val k = 1.0 - exp(-dt / TAU)
-            decide(toward.zoom, exact, atSec)
-            val z = glide(exact, goal, k, dt)
-            if (abs(z - exact) > 1e-9) {
-                val moved = if (z > exact) 1 else -1
-                if (moved != direction) {
-                    direction = moved
-                    directionSinceSec = atSec
-                }
-            }
-            exact = z
-            val roundedZoom = if (z == goal) z else round(z / 0.01) * 0.01
+            exact = glide(exact, toward.zoom, k, dt)
+            val roundedZoom = if (exact == toward.zoom) exact else round(exact / 0.01) * 0.01
             val next = Frame(
                 zoom = roundedZoom,
                 pitchDegrees = approach(cur.pitchDegrees, toward.pitchDegrees, k, 0.5, 0.5),
@@ -931,61 +1526,32 @@ object DriveCamera {
             return next
         }
 
+        fun settle() {
+            frame?.let { exact = it.zoom }
+        }
+
+        fun touch(atSec: Double) {
+            if (frame != null) timeSec = atSec
+        }
+
         fun reset() {
             frame = null
             timeSec = null
-            goal = 0.0
             exact = 0.0
-            direction = 0
-            directionSinceSec = null
-            pendingSinceSec = null
-            pendingZoom = 0.0
         }
 
         private fun jump(target: Frame): Frame {
-            reset()
             frame = target
-            goal = target.zoom
             exact = target.zoom
             return target
         }
 
-        private fun decide(wanted: Double, zoom: Double, nowSec: Double) {
-            if (wanted == zoom) {
-                goal = wanted
-                pendingSinceSec = null
-                return
-            }
-            val wantsIn = wanted > zoom
-            if (direction == 0 || direction == (if (wantsIn) 1 else -1)) {
-                goal = wanted
-                pendingSinceSec = null
-                return
-            }
-            goal = zoom
-            val band = if (wantsIn) AppConfig.DRIVE_ZOOM_IN_DEADBAND else AppConfig.DRIVE_ZOOM_OUT_DEADBAND
-            if (abs(wanted - zoom) <= band) {
-                pendingSinceSec = null
-                return
-            }
-            val since = pendingSinceSec
-            if (since != null) {
-                pendingZoom = if (wantsIn) min(pendingZoom, wanted) else max(pendingZoom, wanted)
-                val hold = if (wantsIn) AppConfig.DRIVE_ZOOM_IN_DWELL else AppConfig.DRIVE_ZOOM_OUT_CONFIRM
-                val unlocked = directionSinceSec?.let { (nowSec - it) >= AppConfig.DRIVE_ZOOM_REVERSAL_LOCK } ?: true
-                if ((nowSec - since) >= hold && unlocked) {
-                    goal = pendingZoom
-                    pendingSinceSec = null
-                }
-            } else {
-                pendingSinceSec = nowSec
-                pendingZoom = wanted
-            }
-        }
-
         private fun glide(value: Double, target: Double, k: Double, dt: Double): Double {
             val delta = (target - value) * k
-            val limited = delta.coerceIn(-AppConfig.DRIVE_ZOOM_OUT_LEVELS_PER_SECOND * dt, AppConfig.DRIVE_ZOOM_IN_LEVELS_PER_SECOND * dt)
+            val limited = delta.coerceIn(
+                -AppConfig.DRIVE_ZOOM_OUT_LEVELS_PER_SECOND * dt,
+                AppConfig.DRIVE_ZOOM_IN_LEVELS_PER_SECOND * dt,
+            )
             val next = value + limited
             return if (abs(target - next) < SNAP) target else next
         }

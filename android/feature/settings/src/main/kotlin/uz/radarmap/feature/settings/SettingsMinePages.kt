@@ -72,6 +72,8 @@ import uz.radarmap.data.UserPlacesAndCarStore
 import uz.radarmap.data.VehicleEnergy
 import uz.radarmap.designsystem.EmptyState
 import uz.radarmap.designsystem.FormNote
+import uz.radarmap.designsystem.IconBadge
+import uz.radarmap.designsystem.IconTone
 import uz.radarmap.designsystem.InlineNavBar
 import uz.radarmap.designsystem.LocalRadarColors
 import uz.radarmap.designsystem.PillButton
@@ -139,7 +141,8 @@ internal fun PlacesSettingsPage(
         SettingsSection(header = if (isUz) "Uy" else "Дом") {
             RowItem(
                 icon = "home",
-                iconTint = if (homeName != null) colors.accent else colors.textSecondary,
+                iconTint = if (homeName != null) colors.textSecondary else colors.textTertiary,
+                iconTone = if (homeName != null) IconTone.ROUTE else null,
                 title = homeName ?: (if (isUz) "Belgilanmagan" else "Не задан"),
                 titleRegular = true,
                 trailingValue = if (homeName == null) (if (isUz) "Belgilash" else "Задать") else null,
@@ -182,7 +185,8 @@ internal fun PlacesSettingsPage(
         ) {
             RowItem(
                 icon = "work",
-                iconTint = if (workName != null) colors.accent else colors.textSecondary,
+                iconTint = if (workName != null) colors.textSecondary else colors.textTertiary,
+                iconTone = if (workName != null) IconTone.MONEY else null,
                 title = workName ?: (if (isUz) "Belgilanmagan" else "Не задана"),
                 titleRegular = true,
                 trailingValue = if (workName == null) (if (isUz) "Belgilash" else "Задать") else null,
@@ -307,6 +311,7 @@ internal fun EnergySettingsPage(
             RowItem(
                 icon = vehicleEnergyIcon(appState.vehicleEnergy),
                 iconTint = colors.textSecondary,
+                iconTone = IconTone.ofFuel(appState.vehicleEnergy.name),
                 title = if (isUz) "Mashina turi" else "Тип машины",
                 titleRegular = true,
                 trailingValue = vehicleEnergyLabel(appState.vehicleEnergy, isUz),
@@ -460,6 +465,7 @@ internal fun VehicleTypeSheet(
                         title = vehicleEnergyLabel(energy, isUz),
                         caption = vehicleEnergyCaption(energy, isUz),
                         icon = vehicleEnergyIcon(energy),
+                        iconTone = IconTone.ofFuel(energy.name),
                         selected = energy == selected,
                         onClick = { onSelect(energy) },
                     )
@@ -531,6 +537,7 @@ internal fun MaintenancePage(
         if (items.isEmpty()) {
             EmptyState(
                 icon = "carRepair",
+                iconTone = IconTone.MONEY,
                 title = if (isUz) "Eslatmalar yoʻq" else "Пунктов ТО пока нет",
                 message = if (isUz) "Moy almashtirish, OSAGO yoki texnik koʻrikni quyidan qoʻshing."
                 else "Добавьте замену масла, ОСАГО или техосмотр ниже.",
@@ -539,7 +546,7 @@ internal fun MaintenancePage(
         } else {
             SettingsSection(header = if (isUz) "Mashina va hujjatlar" else "Машина и документы") {
                 items.forEachIndexed { idx, item ->
-                    if (idx > 0) RowDivider(insetStart = 16.dp)
+                    if (idx > 0) RowDivider(insetStart = 58.dp)
                     val ivKm = item.intervalKm
                     val ivDays = item.intervalDays
                     val doneAt = item.lastDoneEpochSec
@@ -561,8 +568,14 @@ internal fun MaintenancePage(
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
+                            // Тон — группа «деньги и обслуживание» (IconTone.MONEY); срочность передаёт текст/статус, НЕ красный значок.
+                            IconBadge(
+                                icon = "carRepair",
+                                size = 30.dp,
+                                tone = IconTone.MONEY,
+                            )
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
                                     text = item.title,
@@ -596,6 +609,7 @@ internal fun MaintenancePage(
                         PillButton(
                             text = if (isUz) "Bugun bajarildi" else "Выполнено сегодня",
                             icon = "check",
+                            modifier = Modifier.padding(start = 42.dp),
                             onClick = {
                                 val nowSec = System.currentTimeMillis() / 1000.0
                                 scope.launch {
@@ -706,6 +720,7 @@ internal fun FamilyShareSettingsPage(
         if (recipients.isEmpty()) {
             EmptyState(
                 icon = "person2",
+                iconTone = IconTone.ROUTE,
                 title = if (isUz) "Hozircha yaqinlar yoʻq" else "Близких пока нет",
                 message = if (isUz) "Havola orqali uyga qachon yetib borishingiz koʻrinadi."
                 else "По ссылке видно, когда вы будете дома.",

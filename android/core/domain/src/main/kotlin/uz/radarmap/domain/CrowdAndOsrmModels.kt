@@ -21,11 +21,11 @@ data class MobileReportDto(
     val up: Int = 0,
     val down: Int = 0,
     val type: String = "radar",
-    val confirmed: Boolean = false,
+    val confirmed: Boolean = true,
     val course: Double? = null,
     @SerialName("last_confirmed") val lastConfirmed: Long? = null,
-    val trust: Int = 0,
-    val doubted: Boolean = false,
+    val trust: Int? = null,
+    val doubted: Int = 0,
     val confirmers: Int = 0,
 ) {
     fun toCamera(clockSkewSeconds: Long = 0L): Camera {
@@ -43,14 +43,15 @@ data class MobileReportDto(
             lat = lat,
             lon = lon,
             type = rawType,
-            dir = course?.roundToInt()?.rem(360),
+            dir = course?.takeIf { it.isFinite() && it >= 0.0 }?.roundToInt()?.rem(360),
             mobileConfirmed = confirmed,
             mobileExpiresEpochSec = if (expires > 0L) expires - clockSkewSeconds else null,
             mobileFresh = TripodFreshnessInfo(
-                confirmedEpochSec = lastConfirmed?.let { it - clockSkewSeconds },
+                confirmedEpochSec = lastConfirmed?.takeIf { it > 0L }?.let { it - clockSkewSeconds },
                 createdEpochSec = if (created > 0L) created - clockSkewSeconds else null,
                 trust = trust,
                 doubted = doubted,
+                confirmed = confirmed,
             ),
         )
     }

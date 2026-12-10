@@ -54,6 +54,8 @@ import androidx.compose.ui.unit.dp
 import uz.radarmap.designsystem.FormFooter
 import uz.radarmap.designsystem.FormHeader
 import uz.radarmap.designsystem.IconBadge
+import uz.radarmap.designsystem.IconTile
+import uz.radarmap.designsystem.IconTone
 import uz.radarmap.designsystem.InlineNavBar
 import uz.radarmap.designsystem.LocalRadarColors
 import uz.radarmap.designsystem.RadarRadius
@@ -155,6 +157,7 @@ internal fun SettingsChoiceRow(
     modifier: Modifier = Modifier,
     caption: String? = null,
     icon: String? = null,
+    iconTone: IconTone? = null,
 ) {
     val colors = LocalRadarColors.current
     Row(
@@ -169,8 +172,9 @@ internal fun SettingsChoiceRow(
         if (icon != null) {
             IconBadge(
                 icon = icon,
-                tint = if (selected) colors.accent else colors.textSecondary,
+                tint = colors.textSecondary,
                 size = 30.dp,
+                tone = iconTone,
             )
         }
         Column(
@@ -262,6 +266,7 @@ internal fun SettingsActionRow(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     icon: String? = null,
+    iconTone: IconTone? = null,
     textColor: Color? = null,
     enabled: Boolean = true,
     trailingContent: (@Composable () -> Unit)? = null,
@@ -279,7 +284,11 @@ internal fun SettingsActionRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (icon != null) {
-            RadarUiIcon(name = icon, tint = fg, size = 18.dp)
+            if (iconTone != null) {
+                IconTile(icon = icon, tone = iconTone, size = 30.dp)
+            } else {
+                RadarUiIcon(name = icon, tint = fg, size = 18.dp)
+            }
         }
         Column(
             modifier = Modifier.weight(1f),
@@ -314,12 +323,15 @@ internal fun SettingsDangerRow(
     title: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    icon: String? = null,
     enabled: Boolean = true,
 ) {
     SettingsActionRow(
         title = title,
         onClick = onClick,
         modifier = modifier,
+        icon = icon,
+        iconTone = if (icon != null) IconTone.CAMERA else null,
         textColor = LocalRadarColors.current.danger,
         enabled = enabled,
     )
@@ -335,6 +347,7 @@ internal fun SettingsExternalRow(
     modifier: Modifier = Modifier,
     caption: String? = null,
     icon: String? = null,
+    iconTone: IconTone? = null,
 ) {
     val colors = LocalRadarColors.current
     RowItem(
@@ -342,6 +355,7 @@ internal fun SettingsExternalRow(
         subtitle = caption,
         icon = icon,
         iconTint = colors.textSecondary,
+        iconTone = iconTone,
         titleRegular = icon == null,
         showChevron = false,
         trailingContent = {
@@ -367,6 +381,7 @@ internal fun SettingsInfoRow(
     modifier: Modifier = Modifier,
     icon: String? = null,
     iconTint: Color? = null,
+    iconTone: IconTone? = null,
     valueColor: Color? = null,
     subtitle: String? = null,
 ) {
@@ -375,6 +390,7 @@ internal fun SettingsInfoRow(
         subtitle = subtitle,
         icon = icon,
         iconTint = iconTint,
+        iconTone = iconTone,
         trailingValue = value,
         trailingValueColor = valueColor,
         showChevron = false,
@@ -571,6 +587,7 @@ internal fun NotificationsOffNoteRow(
     RowItem(
         icon = "bell",
         iconTint = colors.warning,
+        iconTone = IconTone.MONEY,
         title = if (isUz) "Bildirishnomalar tizimda oʻchirilgan" else "Уведомления выключены в системе",
         subtitle = if (isUz) "Android sozlamalarini ochish" else "Открыть настройки Android",
         titleRegular = true,

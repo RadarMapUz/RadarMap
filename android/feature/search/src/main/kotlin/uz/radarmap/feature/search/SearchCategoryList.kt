@@ -34,6 +34,7 @@ import uz.radarmap.data.AppSettings
 import uz.radarmap.data.SavedPlace
 import uz.radarmap.designsystem.EmptyState
 import uz.radarmap.designsystem.FormHeader
+import uz.radarmap.designsystem.IconTone
 import uz.radarmap.designsystem.InlineNavBar
 import uz.radarmap.designsystem.LocalRadarColors
 import uz.radarmap.designsystem.PillButton
@@ -191,6 +192,7 @@ fun SearchCategoryList(
     val kindTitle = VenueMeta.title(kind, isUz)
     val navTitle = if (isUz) "$kindTitle yaqin atrofda" else "$kindTitle рядом"
     val kindIcon = VenueMeta.icon(kind)
+    val kindTone = remember(kind) { IconTone.ofVenueKind(kind) }
 
     fun expandSearch() {
         limit = EXPANDED_CATEGORY_LIMIT
@@ -234,6 +236,7 @@ fun SearchCategoryList(
                 ) {
                     EmptyState(
                         icon = kindIcon,
+                        iconTone = kindTone,
                         title = if (isUz) "Yaqin atrofda ${kindTitle.lowercase()} topilmadi"
                         else "$kindTitle рядом не нашлось",
                         message = if (searchedFurther) {
@@ -301,7 +304,7 @@ fun SearchCategoryList(
                         ) {
                             PlaceRow(
                                 icon = kindIcon,
-                                iconTint = colors.textSecondary,
+                                iconTone = kindTone,
                                 title = item.title,
                                 caption = caption,
                                 onClick = {
@@ -357,7 +360,7 @@ fun SearchCategoryList(
                             ) {
                                 PlaceActionRow(
                                     icon = "search",
-                                    iconTint = colors.accent,
+                                    iconTone = IconTone.ROUTE,
                                     title = if (isUz) "Uzoqroqdan qidirish" else "Искать дальше",
                                     onClick = { expandSearch() },
                                 )

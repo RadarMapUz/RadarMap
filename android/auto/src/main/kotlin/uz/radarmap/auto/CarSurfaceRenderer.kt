@@ -13,6 +13,7 @@ import android.graphics.Typeface
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.os.Bundle
+import android.os.SystemClock
 import android.util.DisplayMetrics
 import android.util.Log
 import android.view.Display
@@ -49,18 +50,22 @@ import org.maplibre.android.maps.Style
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
 import uz.radarmap.data.AppSettingsState
-import uz.radarmap.data.MapAppearance
 import uz.radarmap.designsystem.RadarFormatting
 import uz.radarmap.domain.AppConfig
 import uz.radarmap.domain.Camera
+import uz.radarmap.domain.CameraZonePolicy
 import uz.radarmap.domain.CngStationDto
 import uz.radarmap.domain.DriveCamera
 import uz.radarmap.domain.GeoMath
 import uz.radarmap.domain.GeoPoint
+import uz.radarmap.domain.RouteCut
+import uz.radarmap.domain.RouteHeading
+import uz.radarmap.domain.RouteProjection
+import uz.radarmap.domain.SpeedRingGate
 import uz.radarmap.domain.StyleReloadPolicy
-import uz.radarmap.domain.Sun
 import uz.radarmap.domain.TileRelease
 import uz.radarmap.domain.TrafficSnapshot
+import uz.radarmap.domain.TripRecord
 import uz.radarmap.domain.TripodHotspot
 import uz.radarmap.location.LiveAlertState
 import uz.radarmap.location.LiveRouteState
@@ -104,7 +109,8 @@ class CarSurfaceRenderer(
     private val appContext: Context = carContext.applicationContext
     private val driveAsphalt = EngineDriveAsphalt()
     private val routeLayers = EngineRouteLayers()
-    private val driveSmoother = DriveCamera.Smoother()
+    private val driveDirector = DriveCamera.Director()
+    private val speedRingGate = SpeedRingGate.Gate()
 
     private val _isFollowing = MutableStateFlow(true)
     val isFollowing: StateFlow<Boolean> = _isFollowing.asStateFlow()
@@ -118,6 +124,10 @@ class CarSurfaceRenderer(
     private var stableArea: Rect = Rect()
     private var isInPanMode: Boolean = false
     private var isInRouteOverview: Boolean = false
+    private var livePitchDeg: Double = 0.0
+    private var liveCarShare: Double = AppConfig.CAR_NO_COURSE_ME_SHARE
+    private var speedRingVisible: Boolean = false
+    private var lastSpeedRingOver: Boolean? = null
 
     private var virtualDisplay: VirtualDisplay? = null
     private var presentation: CarMapPresentation? = null
@@ -139,6 +149,12 @@ class CarSurfaceRenderer(
     private var latestRoute: LiveRouteState = LiveRouteState()
     private var latestSettings: AppSettingsState = AppSettingsState()
     private var latestCameras: List<Camera> = emptyList()
+    private var latestLiveLookRevision: Int = 0
+    private var latestFamiliarCameraIds: Set<Int> = emptySet()
+    private var latestTripHistory: List<TripRecord> = emptyList()
+    private var latestRouteCameraZones: List<CameraZonePolicy.RouteZone> = emptyList()
+    private var routeZonesRouteId: String? = null
+    private var routeZonesCamerasRef: List<Camera>? = null
     private var latestTraffic: TrafficSnapshot? = null
     private var latestCng: List<CngStationDto> = emptyList()
     private var latestHotspots: List<TripodHotspot> = emptyList()
@@ -149,15 +165,27 @@ class CarSurfaceRenderer(
     private var pendingStyleReloadJob: Job? = null
     private var asphaltDiffJob: Job? = null
     private var cameraBuildJob: Job? = null
+    private var routeZoneBuildJob: Job? = null
+    private var familiarBuildJob: Job? = null
     private var trafficBuildJob: Job? = null
     private var cursorLoadJob: Job? = null
+    private var speedRingRecheckJob: Job? = null
     private val cameraBuildGen = AtomicLong(0L)
+    private val routeZoneBuildGen = AtomicLong(0L)
     private val trafficBuildGen = AtomicLong(0L)
     private var cachedCameraSnapshot: EngineRouteLayers.CameraFeatureSnapshot? = null
     private var lastFallbackDrawMs: Long = 0L
 
     // Переиспользуемые примитивы резервного Canvas-рендерера (0 аллокаций в кадре)
     private val fallbackPillPainter = SpeedLimitPillPainter()
+    private val fallbackRingRect = RectF()
+    private val fallbackRingCasingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = Color.WHITE
+    }
+    private val fallbackRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+    }
     private val fallbackGridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 2f }
     private val fallbackRoutePath = Path()
     private val fallbackRoutePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -332,6 +360,19 @@ class CarSurfaceRenderer(
 
     // ==================== Публичные команды управления картой ====================
 
+    fun onCarConfigurationChanged() {
+        syncStyleIfNeeded()
+        speedOverlayView?.updateTelemetry(
+            speedKmh = latestTelemetry.speedKmh,
+            limitKmh = latestTelemetry.currentLimitKmh,
+            isOverspeeding = latestTelemetry.isOverspeeding,
+            isDark = resolveIsDark(),
+            languageCode = CarUiSupport.languageCode(latestSettings),
+        )
+        pushSpeedRingToOverlay()
+        if (useFallbackCanvas) renderFallbackCanvas(force = true)
+    }
+
     fun setPanMode(inPanMode: Boolean) {
         isInPanMode = inPanMode
         if (inPanMode) {
@@ -342,7 +383,7 @@ class CarSurfaceRenderer(
     fun recenter() {
         isInRouteOverview = false
         _isFollowing.value = true
-        driveSmoother.reset()
+        driveDirector.reset()
         val tel = latestTelemetry
         val pt = tel.snappedCoordinate ?: tel.coordinate ?: AppConfig.MAP_FALLBACK_CENTER
         followTelemetryOnMap(tel.copy(snappedCoordinate = pt), durationMs = RECENTER_DURATION_MS)
@@ -350,6 +391,11 @@ class CarSurfaceRenderer(
     }
 
     fun zoomIn() {
+        if (_isFollowing.value && !isInPanMode && !isInRouteOverview) {
+            driveDirector.stepZoomBias(zoomIn = true)
+            followTelemetryOnMap(latestTelemetry, durationMs = ZOOM_STEP_DURATION_MS)
+            return
+        }
         breakFollowMode()
         val m = mapLibreMap ?: return
         val next = min(MAX_ZOOM, m.cameraPosition.zoom + 1.0)
@@ -357,6 +403,11 @@ class CarSurfaceRenderer(
     }
 
     fun zoomOut() {
+        if (_isFollowing.value && !isInPanMode && !isInRouteOverview) {
+            driveDirector.stepZoomBias(zoomIn = false)
+            followTelemetryOnMap(latestTelemetry, durationMs = ZOOM_STEP_DURATION_MS)
+            return
+        }
         breakFollowMode()
         val m = mapLibreMap ?: return
         val next = max(MIN_ZOOM, m.cameraPosition.zoom - 1.0)
@@ -369,7 +420,8 @@ class CarSurfaceRenderer(
         if (valid.isEmpty()) return
         isInRouteOverview = true
         _isFollowing.value = false
-        driveSmoother.reset()
+        driveDirector.reset()
+        updateSpeedRingState(over = null)
         val m = mapLibreMap ?: run {
             if (useFallbackCanvas) renderFallbackCanvas(force = true)
             return
@@ -491,11 +543,13 @@ class CarSurfaceRenderer(
             ?: AppConfig.MAP_FALLBACK_CENTER
         val pad = computeInsetsPx()
         map.setPadding(pad[0], pad[1], pad[2], pad[3])
+        val initTilt = if (latestSettings.drive3DEnabled) AppConfig.DRIVE_FOLLOW_PITCH_DEGREES else 0.0
+        livePitchDeg = initTilt
         val initPos = CameraPosition.Builder()
             .target(LatLng(initial.lat, initial.lon))
-            .zoom(INITIAL_CAR_ZOOM)
+            .zoom(AppConfig.DRIVE_TIER_ZOOM_CAR_FAST)
             .bearing(latestTelemetry.course.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0)
-            .tilt(if (latestSettings.drive3DEnabled) DriveCamera.STANDING_PITCH else 0.0)
+            .tilt(initTilt)
             .padding(pad[0].toDouble(), pad[1].toDouble(), pad[2].toDouble(), pad[3].toDouble())
             .build()
         map.moveCamera(CameraUpdateFactory.newCameraPosition(initPos))
@@ -510,10 +564,19 @@ class CarSurfaceRenderer(
         asphaltDiffJob = null
         cameraBuildJob?.cancel()
         cameraBuildJob = null
+        routeZoneBuildJob?.cancel()
+        routeZoneBuildJob = null
+        familiarBuildJob?.cancel()
+        familiarBuildJob = null
         trafficBuildJob?.cancel()
         trafficBuildJob = null
         cursorLoadJob?.cancel()
         cursorLoadJob = null
+        speedRingRecheckJob?.cancel()
+        speedRingRecheckJob = null
+        speedRingGate.reset()
+        speedRingVisible = false
+        driveDirector.reset()
 
         mapStyle = null
         mapLibreMap = null
@@ -744,7 +807,7 @@ class CarSurfaceRenderer(
             val (liveFc, routeTrafficFc) = withContext(Dispatchers.Default) {
                 val lFc = EngineRouteLayers.buildTrafficFeatures(live, isUsual = false)
                 val rFc = if (routePts.size >= 2) {
-                    EngineRouteLayers.buildRouteTrafficForRoute(routePts, live)
+                    EngineRouteLayers.buildRouteTrafficForRoute(routePts, live, isUsual = false)
                 } else {
                     null
                 }
@@ -772,26 +835,39 @@ class CarSurfaceRenderer(
         routeLayers.updateCngStations(st, latestCng)
     }
 
+    private fun resolveMapAlertCameraId(): Int? {
+        val alertCam = latestAlert.displayCamera ?: latestAlert.nearestCamera
+        val familiar = alertCam != null && alertCam.id in latestFamiliarCameraIds
+        return CarUiSupport.cameraCue(alertCam?.id, latestAlert.isApproaching, familiar).mapAlertId
+    }
+
     private fun syncCamerasLayer(styleArg: Style? = mapStyle) {
         val st = styleArg ?: return
         if (!st.isFullyLoaded) return
         val alertCam = latestAlert.displayCamera ?: latestAlert.nearestCamera
-        val alertId = if (latestAlert.isApproaching) alertCam?.id else null
+        val alertId = resolveMapAlertCameraId()
         val pathIds = emptySet<Int>()
         val cameras = latestCameras
+        val familiarIds = latestFamiliarCameraIds
+        val liveRev = latestLiveLookRevision
         val isDark = styleConfig.isDark
+        val hasRoute = latestRoute.activeRoute != null && (latestRoute.activeRoute?.points?.size ?: 0) >= 2
         val gen = cameraBuildGen.incrementAndGet()
         cameraBuildJob?.cancel()
 
-        if (alertId != null && alertCam != null) {
+        if (!hasRoute && alertId != null && alertCam != null) {
             routeLayers.updateCameraZone(
                 style = st,
                 center = alertCam.coordinate,
                 bearingDeg = alertCam.markerDirection?.toDouble() ?: alertCam.dir?.toDouble(),
-                lengthMeters = AppConfig.PASS_ZONE_METERS,
+                lengthMeters = AppConfig.CAMERA_ZONE_METERS,
             )
         } else {
             routeLayers.updateCameraZone(st, null, null)
+        }
+
+        if (hasRoute) {
+            syncRouteCameraZones(st)
         }
 
         val prevSnap = cachedCameraSnapshot
@@ -802,6 +878,8 @@ class CarSurfaceRenderer(
                 alertCameraId = alertId,
                 pathCameraIds = pathIds,
                 isDark = isDark,
+                familiarCameraIds = familiarIds,
+                liveLookRevision = liveRev,
             )
             cachedCameraSnapshot = emptySnap
             routeLayers.applyCameraFeatures(st, emptySnap.collection)
@@ -816,6 +894,8 @@ class CarSurfaceRenderer(
                     alertCameraId = alertId,
                     pathCameraIds = pathIds,
                     isDark = isDark,
+                    familiarCameraIds = familiarIds,
+                    liveLookRevision = liveRev,
                 )
             }
             if (cameraBuildGen.get() != gen) return@launch
@@ -837,7 +917,7 @@ class CarSurfaceRenderer(
         routeLayers.updateDestination(st, r.destination)
 
         if (active != null && active.points.size >= 2) {
-            val zoom = mapLibreMap?.cameraPosition?.zoom ?: INITIAL_CAR_ZOOM
+            val zoom = mapLibreMap?.cameraPosition?.zoom ?: AppConfig.DRIVE_TIER_ZOOM_CAR_FAST
             val routeDark = styleConfig.isDark || (styleConfig.driveMode && !styleConfig.drive3d)
             routeLayers.updateActiveRoute(
                 style = st,
@@ -847,8 +927,74 @@ class CarSurfaceRenderer(
                 isDark = routeDark,
                 zoom = zoom,
             )
+            routeLayers.updateCameraZone(st, null, null)
+            ensureRouteCameraZonesComputed(active.id, active.points)
+            syncRouteCameraZones(st)
         } else {
+            latestRouteCameraZones = emptyList()
+            routeZonesRouteId = null
+            routeZonesCamerasRef = null
+            routeZoneBuildJob?.cancel()
             routeLayers.clearActiveRoute(st)
+        }
+    }
+
+    private fun ensureRouteCameraZonesComputed(routeId: String, points: List<GeoPoint>) {
+        val cams = latestCameras
+        if (routeZonesRouteId == routeId && routeZonesCamerasRef === cams) return
+        routeZonesRouteId = routeId
+        routeZonesCamerasRef = cams
+        if (points.size < 2 || cams.isEmpty()) {
+            latestRouteCameraZones = emptyList()
+            return
+        }
+        val gen = routeZoneBuildGen.incrementAndGet()
+        routeZoneBuildJob?.cancel()
+        routeZoneBuildJob = lifecycle.coroutineScope.launch(Dispatchers.Main.immediate) {
+            val computed = withContext(Dispatchers.Default) {
+                computeRouteCameraZones(points, cams)
+            }
+            if (routeZoneBuildGen.get() != gen) return@launch
+            if (latestRoute.activeRoute?.id != routeId) return@launch
+            latestRouteCameraZones = computed
+            syncRouteCameraZones()
+        }
+    }
+
+    private fun syncRouteCameraZones(styleArg: Style? = mapStyle) {
+        val st = styleArg ?: return
+        if (!st.isFullyLoaded) return
+        val r = latestRoute
+        val active = r.activeRoute ?: return
+        if (active.points.size < 2) return
+        routeLayers.updateRouteCameraZones(
+            style = st,
+            coords = active.points,
+            progressMeters = r.routeAlongMeters,
+            zones = latestRouteCameraZones,
+            alertCameraId = resolveMapAlertCameraId(),
+        )
+    }
+
+    private fun recomputeFamiliarCameraIds() {
+        val history = latestTripHistory
+        val enabled = latestSettings.smartSilenceEnabled
+        familiarBuildJob?.cancel()
+        if (!enabled || history.isEmpty()) {
+            if (latestFamiliarCameraIds.isNotEmpty()) {
+                latestFamiliarCameraIds = emptySet()
+                syncCamerasLayer()
+            }
+            return
+        }
+        familiarBuildJob = lifecycle.coroutineScope.launch(Dispatchers.Main.immediate) {
+            val ids = withContext(Dispatchers.Default) {
+                CarUiSupport.familiarCameraIds(history, smartSilenceEnabled = true)
+            }
+            if (ids != latestFamiliarCameraIds) {
+                latestFamiliarCameraIds = ids
+                syncCamerasLayer()
+            }
         }
     }
 
@@ -857,7 +1003,8 @@ class CarSurfaceRenderer(
         if (!st.isFullyLoaded) return
         val tel = latestTelemetry
         val pt = tel.snappedCoordinate ?: tel.coordinate
-        val accPx = computeAccuracyPx(pt, tel.accuracyMeters)
+        val haloMeters = env?.locationEngine?.accuracyHaloMeters(allowed = true)
+        val accPx = computeAccuracyPx(pt, haloMeters)
         val cursor = toMapCursorStyle(latestSettings.cursorStyle)
         if (cursor.drawableRes != null && st.getImage(cursor.iconName) == null) {
             cursorLoadJob?.cancel()
@@ -869,16 +1016,18 @@ class CarSurfaceRenderer(
                 EngineRuntimeIcons.ensureCursorRegistered(appContext, curSt, cursor)
                 val curTel = latestTelemetry
                 val curPt = curTel.snappedCoordinate ?: curTel.coordinate
+                val curHaloMeters = env?.locationEngine?.accuracyHaloMeters(allowed = true)
                 routeLayers.updateUserPosition(
                     style = curSt,
                     point = curPt,
                     bearingDeg = curTel.course,
-                    accuracyPx = computeAccuracyPx(curPt, curTel.accuracyMeters),
+                    accuracyPx = computeAccuracyPx(curPt, curHaloMeters),
                     cursorStyle = toMapCursorStyle(latestSettings.cursorStyle),
                 )
             }
             return
         }
+        // Стрелка автомобиля ВСЕГДА использует живой GPS-курс `tel.course`
         routeLayers.updateUserPosition(
             style = st,
             point = pt,
@@ -888,41 +1037,60 @@ class CarSurfaceRenderer(
         )
     }
 
-    // ==================== Слежение за GPS (DriveCamera.Screen.CAR) ====================
+    // ==================== Слежение за GPS (DriveCamera.Director, Screen.CAR, 55°) ====================
 
     private fun followTelemetryOnMap(tel: LiveTelemetry, durationMs: Int = FOLLOW_DURATION_MS) {
         val pt = tel.snappedCoordinate ?: tel.coordinate
         mapStyle?.let { syncUserPuckLayer(it) }
+        updateSpeedRingState(over = env?.locationEngine?.speedRingOver(allowed = true))
         if (!_isFollowing.value || isInRouteOverview || pt == null || !pt.isValid) return
         val m = mapLibreMap ?: return
 
         val density = max(1f, surfaceDpi.toFloat() / DisplayMetrics.DENSITY_DEFAULT)
         val effVis = effectiveVisibleArea()
         val viewHeightDp = max(240.0, effVis.height().toDouble() / density)
+        val viewWidthDp = max(240.0, effVis.width().toDouble() / density)
         val clearTop = if (surfaceHeight > 0) {
             (effVis.top.toDouble() / surfaceHeight.toDouble()).coerceIn(0.0, 0.45)
         } else {
             0.0
         }
 
+        // RouteHeading поворачивает ТОЛЬКО камеру карты и ТОЛЬКО в активной поездке (курсор — всегда живой GPS)
+        val rawCameraCourse = if (latestTrip.isActive) {
+            RouteHeading.course(tel.course, env?.locationEngine?.routeHeadingAhead())
+        } else {
+            tel.course
+        }
+        val nowSec = System.nanoTime() / 1_000_000_000.0
+        val observedCourse = driveDirector.observe(
+            speedKmh = tel.speedKmh,
+            course = rawCameraCourse,
+            atSec = nowSec,
+            standsAtStart = latestTrip.isActive,
+        )
+
         val maneuverDist = latestRoute.distanceToManeuverMeters.takeIf { it.isFinite() && it >= 0.0 }
         val pitchAllowed = latestSettings.drive3DEnabled || latestSettings.tilt3DEnabled
-        val targetFrame = DriveCamera.target(
+        val smooth = driveDirector.step(
             speedKmh = tel.speedKmh,
             maneuverDistance = maneuverDist,
             pitchAllowed = pitchAllowed,
-            maxPitch = AppConfig.ENGINE_MAP_PITCH_DEGREES,
+            maxPitch = AppConfig.DRIVE_FOLLOW_PITCH_DEGREES,
             screen = DriveCamera.Screen.CAR,
             viewHeight = viewHeightDp,
             latitude = pt.lat,
-            clearTop = clearTop,
-        )
-        val nowSec = System.nanoTime() / 1_000_000_000.0
-        val smooth = driveSmoother.step(targetFrame, nowSec)
+            clear = DriveCamera.Clear(top = clearTop, width = viewWidthDp),
+            atSec = nowSec,
+        ).frame
 
-        val hasCourse = tel.course.isFinite() && tel.course >= 0.0
-        val mapBearing = if (hasCourse) tel.course % 360.0 else 0.0
+        val hasCourse = observedCourse.isFinite() && observedCourse >= 0.0
+        val mapBearing = if (hasCourse) observedCourse % 360.0 else 0.0
         val carShare = if (hasCourse) smooth.carShare else AppConfig.CAR_NO_COURSE_ME_SHARE
+        livePitchDeg = smooth.pitchDegrees
+        liveCarShare = carShare
+        pushSpeedRingToOverlay()
+
         val spanMeters = DriveCamera.span(smooth.zoom, viewHeightDp, pt.lat)
         val aheadMeters = if (hasCourse) {
             DriveCamera.centreAhead(spanMeters, carShare, smooth.pitchDegrees)
@@ -938,14 +1106,56 @@ class CarSurfaceRenderer(
         val pad = computeInsetsPx()
         val cameraPos = CameraPosition.Builder()
             .target(LatLng(targetCenter.lat, targetCenter.lon))
-            .zoom(smooth.zoom)
+            .zoom(smooth.zoom.coerceIn(MIN_ZOOM, MAX_ZOOM))
             .bearing(mapBearing)
-            .tilt(smooth.pitchDegrees)
+            .tilt(smooth.pitchDegrees.coerceIn(0.0, AppConfig.ENGINE_MAP_PITCH_DEGREES))
             .padding(pad[0].toDouble(), pad[1].toDouble(), pad[2].toDouble(), pad[3].toDouble())
             .build()
 
         // КРИТИЧНО: easingInterpolator = false — линейное движение в темпе GPS-фиксов
         m.easeCamera(CameraUpdateFactory.newCameraPosition(cameraPos), durationMs.coerceAtLeast(0), false)
+    }
+
+    private fun updateSpeedRingState(over: Boolean?) {
+        lastSpeedRingOver = over
+        val pt = latestTelemetry.snappedCoordinate ?: latestTelemetry.coordinate
+        val cursorVisible = pt != null && pt.isValid && !isInRouteOverview && _isFollowing.value
+        val nowSec = System.nanoTime() / 1_000_000_000.0
+        val nextOn = speedRingGate.update(over = over, visible = cursorVisible, nowSec = nowSec)
+        if (speedRingVisible != nextOn) {
+            speedRingVisible = nextOn
+        }
+        pushSpeedRingToOverlay()
+
+        speedRingRecheckJob?.cancel()
+        speedRingRecheckJob = null
+        val waitSec = speedRingGate.secondsToChange(nowSec)
+        if (waitSec != null && cursorVisible) {
+            val waitMs = max(50L, (waitSec * 1000.0).toLong() + 20L)
+            speedRingRecheckJob = lifecycle.coroutineScope.launch(Dispatchers.Main.immediate) {
+                delay(waitMs)
+                updateSpeedRingState(env?.locationEngine?.speedRingOver(allowed = true) ?: lastSpeedRingOver)
+            }
+        }
+    }
+
+    private fun pushSpeedRingToOverlay() {
+        val overlay = speedOverlayView ?: return
+        val vis = effectiveVisibleArea()
+        val cx = vis.exactCenterX()
+        val cy = vis.top + vis.height() * liveCarShare.toFloat().coerceIn(0.35f, 0.88f)
+        val cursor = toMapCursorStyle(latestSettings.cursorStyle)
+        val cw = if (cursor == MapCursorStyle.ARROW) 40.0 else 44.0
+        val ch = if (cursor == MapCursorStyle.ARROW) 46.0 else 60.0
+        overlay.updateSpeedRing(
+            visible = speedRingVisible && _isFollowing.value && !isInRouteOverview,
+            centerX = cx,
+            centerY = cy,
+            pitchDeg = livePitchDeg.toFloat(),
+            cursorWidthDp = cw,
+            cursorHeightDp = ch,
+            isDark = resolveIsDark(),
+        )
     }
 
     private fun applyMapPadding() {
@@ -975,7 +1185,8 @@ class CarSurfaceRenderer(
     private fun breakFollowMode() {
         if (_isFollowing.value) {
             _isFollowing.value = false
-            driveSmoother.reset()
+            driveDirector.reset()
+            updateSpeedRingState(over = null)
         }
     }
 
@@ -989,6 +1200,12 @@ class CarSurfaceRenderer(
         latestRoute = e.locationEngine.routeState.value
         latestSettings = e.settings.state.value
         latestCameras = e.cameraStore.cameras.value
+        latestLiveLookRevision = e.cameraStore.liveLookRevision.value
+        latestTripHistory = e.tripStore.history.value
+        latestFamiliarCameraIds = CarUiSupport.familiarCameraIds(
+            latestTripHistory,
+            smartSilenceEnabled = latestSettings.smartSilenceEnabled,
+        )
         latestTraffic = e.trafficService.snapshot.value
         latestCng = e.cngService.stations.value
         latestHotspots = e.hotspotService.spots.value
@@ -1041,14 +1258,36 @@ class CarSurfaceRenderer(
         }
         collectorJobs += scope.launch(Dispatchers.Main) {
             e.locationEngine.tripState.collect { trip ->
+                val wasActive = latestTrip.isActive
                 latestTrip = trip
+                if (wasActive != trip.isActive) {
+                    driveDirector.onTripChanged(wasTrip = wasActive, isTrip = trip.isActive, isCar = true)
+                }
                 syncStyleIfNeeded()
             }
         }
         collectorJobs += scope.launch(Dispatchers.Main) {
             e.cameraStore.cameras.collect { cams ->
                 latestCameras = cams
+                val active = latestRoute.activeRoute
+                if (active != null && active.points.size >= 2) {
+                    ensureRouteCameraZonesComputed(active.id, active.points)
+                }
                 syncCamerasLayer()
+            }
+        }
+        collectorJobs += scope.launch(Dispatchers.Main) {
+            e.cameraStore.liveLookRevision.collect { rev ->
+                if (latestLiveLookRevision != rev) {
+                    latestLiveLookRevision = rev
+                    syncCamerasLayer()
+                }
+            }
+        }
+        collectorJobs += scope.launch(Dispatchers.Main) {
+            e.tripStore.history.collect { history ->
+                latestTripHistory = history
+                recomputeFamiliarCameraIds()
             }
         }
         collectorJobs += scope.launch(Dispatchers.Main) {
@@ -1071,6 +1310,7 @@ class CarSurfaceRenderer(
         }
         collectorJobs += scope.launch(Dispatchers.Main) {
             e.settings.state.collect { settings ->
+                val smartSilenceChanged = settings.smartSilenceEnabled != latestSettings.smartSilenceEnabled
                 latestSettings = settings
                 speedOverlayView?.updateTelemetry(
                     speedKmh = latestTelemetry.speedKmh,
@@ -1079,10 +1319,20 @@ class CarSurfaceRenderer(
                     isDark = resolveIsDark(),
                     languageCode = CarUiSupport.languageCode(settings),
                 )
+                if (smartSilenceChanged) {
+                    recomputeFamiliarCameraIds()
+                }
                 syncStyleIfNeeded()
                 syncTrafficLayer()
                 syncTripodHotspotsLayer()
                 syncUserPuckLayer()
+                pushSpeedRingToOverlay()
+            }
+        }
+        collectorJobs += scope.launch(Dispatchers.Main) {
+            CarThemeSource.revision.collect {
+                syncStyleIfNeeded()
+                pushSpeedRingToOverlay()
             }
         }
         collectorJobs += scope.launch(Dispatchers.Main) {
@@ -1181,6 +1431,20 @@ class CarSurfaceRenderer(
                 canvas.drawCircle(px, py, if (cam.id == alertId) 14f else 9f, fallbackCamPaint)
             }
 
+            // Кольцо превышения скорости вокруг стрелки автомобиля (резервный Canvas)
+            if (speedRingVisible && _isFollowing.value && !isInRouteOverview) {
+                val fbDensity = max(1f, surfaceDpi.toFloat() / DisplayMetrics.DENSITY_DEFAULT)
+                val rx = SpeedRingGate.radiusDp(40.0, 46.0).toFloat() * fbDensity
+                val ry = rx * 0.72f
+                fallbackRingRect.set(cx - rx, cy - ry, cx + rx, cy + ry)
+                fallbackRingCasingPaint.strokeWidth = AppConfig.SPEED_RING_CASING_WIDTH.toFloat() * fbDensity
+                fallbackRingCasingPaint.alpha = (255f * AppConfig.SPEED_RING_CASING_ALPHA.toFloat()).roundToInt()
+                fallbackRingPaint.color = if (isDark) 0xFFFF7A70.toInt() else 0xFFC62828.toInt()
+                fallbackRingPaint.strokeWidth = AppConfig.SPEED_RING_LINE_WIDTH.toFloat() * fbDensity
+                canvas.drawOval(fallbackRingRect, fallbackRingCasingPaint)
+                canvas.drawOval(fallbackRingRect, fallbackRingPaint)
+            }
+
             // Стрелка автомобиля
             fallbackPuckPath.rewind()
             fallbackPuckPath.moveTo(cx, cy - 22f)
@@ -1209,25 +1473,68 @@ class CarSurfaceRenderer(
 
     // ==================== Вспомогательные ====================
 
-    private fun resolveIsDark(): Boolean = when (latestSettings.mapAppearance) {
-        MapAppearance.DARK -> true
-        MapAppearance.LIGHT -> false
-        MapAppearance.AUTO -> {
-            if (carContext.isDarkMode) {
-                true
-            } else {
-                val coord = latestTelemetry.coordinate ?: AppConfig.MAP_FALLBACK_CENTER
-                !Sun.isDaytime(coord, System.currentTimeMillis() / 1000.0)
-            }
-        }
-    }
+    private fun resolveIsDark(): Boolean =
+        CarThemeSource.isDark(
+            carContext = carContext,
+            settings = latestSettings,
+            coordinate = latestTelemetry.coordinate,
+        )
 
-    private fun computeAccuracyPx(point: GeoPoint?, accuracyMeters: Double): Double {
-        if (point == null || accuracyMeters <= 0.0 || !accuracyMeters.isFinite()) return 0.0
+    private fun computeAccuracyPx(point: GeoPoint?, accuracyMeters: Double?): Double {
+        if (point == null || accuracyMeters == null ||
+            accuracyMeters <= AppConfig.ACCURACY_HALO_THRESHOLD_METERS ||
+            !accuracyMeters.isFinite()
+        ) return 0.0
         val m = mapLibreMap ?: return 0.0
         val mpp = m.projection.getMetersPerPixelAtLatitude(point.lat)
         if (mpp <= 0.0 || !mpp.isFinite()) return 0.0
-        return (accuracyMeters / mpp).coerceIn(0.0, MAX_ACCURACY_HALO_PX)
+        val cappedMeters = min(accuracyMeters, AppConfig.ACCURACY_HALO_MAX_METERS)
+        val density = max(1f, surfaceDpi.toFloat() / DisplayMetrics.DENSITY_DEFAULT).toDouble()
+        val rawDp = (cappedMeters / mpp) / density
+        return rawDp.coerceIn(AppConfig.ACCURACY_HALO_MIN_DP, AppConfig.ACCURACY_HALO_MAX_DP)
+    }
+
+    private fun computeRouteCameraZones(
+        points: List<GeoPoint>,
+        cameras: List<Camera>,
+    ): List<CameraZonePolicy.RouteZone> {
+        if (points.size < 2 || cameras.isEmpty()) return emptyList()
+        var minLat = Double.POSITIVE_INFINITY
+        var maxLat = Double.NEGATIVE_INFINITY
+        var minLon = Double.POSITIVE_INFINITY
+        var maxLon = Double.NEGATIVE_INFINITY
+        for (p in points) {
+            if (p.lat < minLat) minLat = p.lat
+            if (p.lat > maxLat) maxLat = p.lat
+            if (p.lon < minLon) minLon = p.lon
+            if (p.lon > maxLon) maxLon = p.lon
+        }
+        val pad = 0.002
+        val line = RouteCut.Line(points)
+        val alongPairs = ArrayList<Pair<Camera, Double>>()
+        for (cam in cameras) {
+            if (!cam.kind.recordsPasses) continue
+            if (cam.lat < minLat - pad || cam.lat > maxLat + pad ||
+                cam.lon < minLon - pad || cam.lon > maxLon + pad
+            ) {
+                continue
+            }
+            val proj = RouteProjection.project(
+                point = cam.coordinate,
+                coords = line.coordinates,
+                mercator = line.points,
+                cumulative = line.cumulative,
+                hintSegment = 0,
+                allowFullScan = true,
+            )
+            if (proj.deviationMeters > AppConfig.CORRIDOR_CITY_METERS) continue
+            val camDir = cam.markerDirection
+            if (camDir != null && GeoMath.angleDifference(camDir.toDouble(), proj.segmentBearing) > AppConfig.CAMERA_DIRECTION_MAX_ANGLE) {
+                continue
+            }
+            alongPairs.add(cam to proj.along)
+        }
+        return CameraZonePolicy.routeZones(alongPairs)
     }
 
     private fun toMapCursorStyle(style: uz.radarmap.data.CursorStyle): MapCursorStyle = when (style) {
@@ -1292,6 +1599,25 @@ class CarSurfaceRenderer(
         private var isDark: Boolean = true
         private var languageCode: String = "ru"
 
+        // Перспективное кольцо превышения скорости (0 аллокаций в onDraw)
+        private val speedRingRect = RectF()
+        private val speedRingCasingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            color = Color.WHITE
+        }
+        private val speedRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+        }
+        private var speedRingTargetOn: Boolean = false
+        private var speedRingAlpha: Float = 0f
+        private var speedRingAnimFrom: Float = 0f
+        private var speedRingAnimStartMs: Long = 0L
+        private var speedRingAnimating: Boolean = false
+        private var speedRingCx: Float = 0f
+        private var speedRingCy: Float = 0f
+        private var speedRingPitchDeg: Float = 0f
+        private var speedRingRadiusDp: Float = SpeedRingGate.radiusDp(40.0, 46.0).toFloat()
+
         init {
             setWillNotDraw(false)
             isClickable = false
@@ -1301,6 +1627,35 @@ class CarSurfaceRenderer(
         fun updateSafeArea(rect: Rect) {
             if (safeArea == rect) return
             safeArea.set(rect)
+            invalidate()
+        }
+
+        fun updateSpeedRing(
+            visible: Boolean,
+            centerX: Float,
+            centerY: Float,
+            pitchDeg: Float,
+            cursorWidthDp: Double,
+            cursorHeightDp: Double,
+            isDark: Boolean,
+        ) {
+            val radiusDp = SpeedRingGate.radiusDp(cursorWidthDp, cursorHeightDp).toFloat()
+            val geomChanged = speedRingCx != centerX || speedRingCy != centerY ||
+                speedRingPitchDeg != pitchDeg || speedRingRadiusDp != radiusDp || this.isDark != isDark
+            val visibilityChanged = speedRingTargetOn != visible
+            if (!geomChanged && !visibilityChanged) return
+
+            speedRingCx = centerX
+            speedRingCy = centerY
+            speedRingPitchDeg = pitchDeg
+            speedRingRadiusDp = radiusDp
+            this.isDark = isDark
+            if (visibilityChanged) {
+                speedRingTargetOn = visible
+                speedRingAnimFrom = speedRingAlpha
+                speedRingAnimStartMs = SystemClock.uptimeMillis()
+                speedRingAnimating = true
+            }
             invalidate()
         }
 
@@ -1328,6 +1683,39 @@ class CarSurfaceRenderer(
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
+            val density = max(1f, resources.displayMetrics.density)
+
+            if (speedRingAnimating) {
+                val fadeMs = max(1f, (AppConfig.SPEED_RING_FADE_SECONDS * 1000.0).toFloat())
+                val t = ((SystemClock.uptimeMillis() - speedRingAnimStartMs).toFloat() / fadeMs).coerceIn(0f, 1f)
+                val target = if (speedRingTargetOn) 1f else 0f
+                speedRingAlpha = speedRingAnimFrom + (target - speedRingAnimFrom) * t
+                if (t >= 1f) {
+                    speedRingAlpha = target
+                    speedRingAnimating = false
+                } else {
+                    postInvalidateOnAnimation()
+                }
+            }
+            if (speedRingAlpha > 0.005f && speedRingCx > 0f && speedRingCy > 0f) {
+                val rx = speedRingRadiusDp * density
+                val squash = cos(Math.toRadians(speedRingPitchDeg.toDouble().coerceIn(0.0, 80.0)))
+                    .toFloat()
+                    .coerceAtLeast(0.28f)
+                val ry = rx * squash
+                speedRingRect.set(speedRingCx - rx, speedRingCy - ry, speedRingCx + rx, speedRingCy + ry)
+
+                speedRingCasingPaint.strokeWidth = AppConfig.SPEED_RING_CASING_WIDTH.toFloat() * density
+                speedRingCasingPaint.alpha =
+                    (255f * AppConfig.SPEED_RING_CASING_ALPHA.toFloat() * speedRingAlpha).roundToInt().coerceIn(0, 255)
+                speedRingPaint.color = if (isDark) 0xFFFF7A70.toInt() else 0xFFC62828.toInt()
+                speedRingPaint.strokeWidth = AppConfig.SPEED_RING_LINE_WIDTH.toFloat() * density
+                speedRingPaint.alpha = (255f * speedRingAlpha).roundToInt().coerceIn(0, 255)
+
+                canvas.drawOval(speedRingRect, speedRingCasingPaint)
+                canvas.drawOval(speedRingRect, speedRingPaint)
+            }
+
             val area = if (!safeArea.isEmpty) {
                 safeArea
             } else {
@@ -1338,7 +1726,7 @@ class CarSurfaceRenderer(
             pillPainter.draw(
                 canvas = canvas,
                 safeArea = area,
-                density = max(1f, resources.displayMetrics.density),
+                density = density,
                 speedKmh = speedKmh,
                 limitKmh = limitKmh,
                 isOverspeeding = isOverspeeding,
@@ -1468,7 +1856,6 @@ class CarSurfaceRenderer(
         private const val CAR_MAX_FPS = 30
         private const val MIN_ZOOM = 4.0
         private const val MAX_ZOOM = 19.0
-        private const val INITIAL_CAR_ZOOM = 16.5
         private const val FOLLOW_DURATION_MS = 950
         private const val RECENTER_DURATION_MS = 450
         private const val ZOOM_STEP_DURATION_MS = 260
@@ -1477,7 +1864,6 @@ class CarSurfaceRenderer(
         private const val FLING_TIME_SECONDS = 0.22f
         private const val TAP_HIT_RADIUS_DP = 24f
         private const val OVERVIEW_EXTRA_PADDING_DP = 36f
-        private const val MAX_ACCURACY_HALO_PX = 80.0
         private const val FALLBACK_MIN_FRAME_MS = 250L
     }
 }

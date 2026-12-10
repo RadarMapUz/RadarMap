@@ -419,12 +419,11 @@ class EngineDriveAsphalt {
         val body = if (routeDaylight) EngineModernStyle.RoutePalette.BODY_DAY else EngineModernStyle.RoutePalette.BODY_NIGHT
         val casing = if (routeDaylight) EngineModernStyle.RoutePalette.CASING_DAY else EngineModernStyle.RoutePalette.CASING_NIGHT
         val traveled = if (routeDaylight) EngineModernStyle.RoutePalette.TRAVELED_DAY else EngineModernStyle.RoutePalette.TRAVELED_NIGHT
-        val core = if (routeDaylight) EngineModernStyle.RoutePalette.CORE_DAY else EngineModernStyle.RoutePalette.CORE_NIGHT
+        val zoneRed = if (routeDaylight) EngineModernStyle.RoutePalette.ZONE_CAMERA_DAY else EngineModernStyle.RoutePalette.ZONE_CAMERA_NIGHT
 
         style.getLayerAs<LineLayer>(MapIds.LAYER_ROUTE_PASSED)?.setProperties(PropertyFactory.lineColor(traveled))
         style.getLayerAs<LineLayer>(MapIds.LAYER_ROUTE_REMAIN_CASE)?.setProperties(PropertyFactory.lineColor(casing))
         style.getLayerAs<LineLayer>(MapIds.LAYER_ROUTE_REMAIN_LINE)?.setProperties(PropertyFactory.lineColor(body))
-        style.getLayerAs<LineLayer>(MapIds.LAYER_ROUTE_REMAIN_CORE)?.setProperties(PropertyFactory.lineColor(core))
         style.getLayerAs<LineLayer>(MapIds.LAYER_ROUTE_REMAIN_GLOW)?.setProperties(
             PropertyFactory.lineColor(body),
             PropertyFactory.lineOpacity(glowOpacity),
@@ -439,11 +438,17 @@ class EngineDriveAsphalt {
         style.getLayerAs<LineLayer>(MapIds.LAYER_ROUTE_NEAR_LINE)?.setProperties(
             PropertyFactory.lineColor(body),
         )
-        style.getLayerAs<LineLayer>(MapIds.LAYER_ROUTE_NEAR_CORE)?.setProperties(
-            PropertyFactory.lineColor(core),
-        )
         style.getLayerAs<LineLayer>(MapIds.LAYER_ROUTE_TRAFFIC)?.setProperties(
             PropertyFactory.lineColor(EngineModernStyle.routeTrafficColorExpr(routeDaylight)),
+        )
+        style.getLayerAs<LineLayer>(MapIds.LAYER_ROUTE_ZONE_OTHER)?.setProperties(
+            PropertyFactory.lineColor(zoneRed),
+        )
+        style.getLayerAs<LineLayer>(MapIds.LAYER_ROUTE_ZONE_TARGET)?.setProperties(
+            PropertyFactory.lineColor(zoneRed),
+        )
+        style.getLayerAs<LineLayer>(MapIds.LAYER_CAMERA_ZONE_LINE)?.setProperties(
+            PropertyFactory.lineColor(zoneRed),
         )
         style.getLayerAs<LineLayer>(MapIds.LAYER_MANEUVER_CASE)?.setProperties(
             PropertyFactory.lineColor(casing),

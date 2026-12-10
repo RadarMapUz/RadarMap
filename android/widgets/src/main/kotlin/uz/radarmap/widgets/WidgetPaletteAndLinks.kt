@@ -13,6 +13,7 @@ import uz.radarmap.data.AppLanguage
 import uz.radarmap.data.AppSettings
 import uz.radarmap.data.AppSettingsState
 import uz.radarmap.data.Storage
+import uz.radarmap.domain.CameraType
 import java.util.Locale
 
 /**
@@ -33,6 +34,70 @@ internal object WidgetPalette {
     val dangerFill = ColorProvider(day = Color(0xFFC62828), night = Color(0xFFD93025))
     val success = ColorProvider(day = Color(0xFF177A41), night = Color(0xFF4CC27A))
     val white = ColorProvider(day = Color(0xFFFFFFFF), night = Color(0xFFFFFFFF))
+
+    // --- Вариант D «Яркие камеры» (1:1 с Shared/WidgetPalette.swift и CameraEmblem) ---
+    const val CAMERA_FILL_RGB: Long = 0xD93025L
+    const val POST_FILL_RGB: Long = 0x7A2FB0L
+    const val ACCIDENT_FILL_RGB: Long = 0xC62828L
+    const val OTHER_FILL_RGB: Long = 0x007C80L
+    const val LIVE_ACTIVE_RGB: Long = 0xFFA000L
+    const val LIVE_FADED_RGB: Long = 0x3D4652L
+    const val LIVE_ACTIVE_INK_RGB: Long = 0x1C1C1EL
+    const val WHITE_INK_RGB: Long = 0xFFFFFFL
+    const val LIVE_FADED_BARE_RGB: Long = 0xAEB6C2L
+    const val POST_BARE_RGB: Long = 0xA06CE0L
+    const val ACCIDENT_BARE_RGB: Long = 0xFF7A70L
+
+    /** Заливка значка камеры вне тревоги (`0xRRGGBB`, зеркало `WidgetPalette.cameraFill`). */
+    fun cameraFillRgb(typeRaw: String, active: Boolean = false): Long = when (resolveType(typeRaw)) {
+        CameraType.StationaryCamera,
+        CameraType.StationaryRadar,
+        CameraType.IntelligentRadar,
+        -> CAMERA_FILL_RGB
+        CameraType.DpsPost -> POST_FILL_RGB
+        CameraType.Accident -> ACCIDENT_FILL_RGB
+        CameraType.Tripod,
+        CameraType.MobileRadar,
+        -> if (active) LIVE_ACTIVE_RGB else LIVE_FADED_RGB
+        is CameraType.Other -> OTHER_FILL_RGB
+    }
+
+    /** Глиф без основы на тёмном фоне (`0xRRGGBB`, зеркало `WidgetPalette.cameraBare`). */
+    fun cameraBareRgb(typeRaw: String, active: Boolean = false): Long = when (resolveType(typeRaw)) {
+        CameraType.StationaryCamera,
+        CameraType.StationaryRadar,
+        CameraType.IntelligentRadar,
+        -> CAMERA_FILL_RGB
+        CameraType.DpsPost -> POST_BARE_RGB
+        CameraType.Accident -> ACCIDENT_BARE_RGB
+        CameraType.Tripod,
+        CameraType.MobileRadar,
+        -> if (active) LIVE_ACTIVE_RGB else LIVE_FADED_BARE_RGB
+        is CameraType.Other -> OTHER_FILL_RGB
+    }
+
+    /** Цвет глифа на заливке типа (`0xRRGGBB`, зеркало `WidgetPalette.cameraGlyph`). */
+    fun cameraGlyphRgb(typeRaw: String, active: Boolean = false): Long = when (resolveType(typeRaw)) {
+        CameraType.Tripod,
+        CameraType.MobileRadar,
+        -> if (active) LIVE_ACTIVE_INK_RGB else WHITE_INK_RGB
+        else -> WHITE_INK_RGB
+    }
+
+    /** Конвертирует 24-битный RGB (`0xRRGGBB`) в непрозрачный Compose [Color]. */
+    fun colorFromRgb(rgb: Long): Color = Color(0xFF000000L or (rgb and 0x00FFFFFFL))
+
+    private fun resolveType(typeRaw: String): CameraType = when (typeRaw) {
+        "camera.fill" -> CameraType.StationaryCamera
+        "speedometer" -> CameraType.StationaryRadar
+        "sensor.tag.radiowaves.forward.fill" -> CameraType.IntelligentRadar
+        "light.beacon.max.fill" -> CameraType.Tripod
+        "dot.radiowaves.left.and.right" -> CameraType.MobileRadar
+        "shield.lefthalf.filled" -> CameraType.DpsPost
+        "exclamationmark.triangle.fill" -> CameraType.Accident
+        "mappin" -> CameraType.Other(typeRaw)
+        else -> CameraType.fromRaw(typeRaw)
+    }
 }
 
 internal object WidgetSupport {

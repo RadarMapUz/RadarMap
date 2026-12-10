@@ -5,6 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -66,6 +67,17 @@ class CameraStore(
 
     private val _isLoaded = MutableStateFlow(false)
     val isLoaded: StateFlow<Boolean> = _isLoaded.asStateFlow()
+
+    /**
+     * Ревизия визуальной свежести живых отметок водителей (тренога / передвижной радар):
+     * инкрементируется таймером погасания БЕЗ пересборки пространственного грида и БЕЗ перенарезки геозон.
+     */
+    private val _liveLookRevision = MutableStateFlow(0)
+    val liveLookRevision: StateFlow<Int> = _liveLookRevision.asStateFlow()
+
+    fun liveMarksFaded() {
+        _liveLookRevision.update { it + 1 }
+    }
 
     suspend fun loadInitial() = withContext(Dispatchers.IO) {
         mutex.withLock {

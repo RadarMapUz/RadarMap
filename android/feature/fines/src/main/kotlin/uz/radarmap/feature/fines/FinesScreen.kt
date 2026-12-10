@@ -60,6 +60,7 @@ import uz.radarmap.designsystem.CameraCoinIcon
 import uz.radarmap.designsystem.EmptyState
 import uz.radarmap.designsystem.GroupTitle
 import uz.radarmap.designsystem.IconBadge
+import uz.radarmap.designsystem.IconTone
 import uz.radarmap.designsystem.InlineNavBar
 import uz.radarmap.designsystem.LocalRadarColors
 import uz.radarmap.designsystem.PillButton
@@ -78,6 +79,7 @@ import uz.radarmap.designsystem.StatCard
 import uz.radarmap.designsystem.StatusLevel
 import uz.radarmap.designsystem.StatusTag
 import uz.radarmap.domain.AppConfig
+import uz.radarmap.domain.CameraType
 import uz.radarmap.domain.FineDeadline
 import uz.radarmap.domain.FineLink
 import uz.radarmap.domain.FineSchedule
@@ -391,6 +393,7 @@ fun FinesScreen(
                                     EmptyState(
                                         icon = "shieldCheck",
                                         iconTint = colors.success,
+                                        iconTone = IconTone.TRIP,
                                         title = if (uz) {
                                             "Jarima xavfi bilan oʻtishlar yoʻq"
                                         } else {
@@ -458,6 +461,7 @@ fun FinesScreen(
                                         },
                                         icon = "infoCircle",
                                         iconTint = colors.textSecondary,
+                                        iconTone = IconTone.SYSTEM,
                                         showChevron = true,
                                         onClick = { subPage = FinesSubPage.Explainer },
                                     )
@@ -471,6 +475,7 @@ fun FinesScreen(
                                     EmptyState(
                                         icon = "doc",
                                         iconTint = colors.textSecondary,
+                                        iconTone = IconTone.MONEY,
                                         title = if (uz) "Kelgan jarimalar yoʻq" else "Пришедших штрафов нет",
                                         message = if (uz) {
                                             "Qaror keldimi — SMS matnini joylang yoki shaklni toʻldiring: safar bilan solishtiramiz va toʻlov muddatini eslatamiz."
@@ -1008,8 +1013,9 @@ private fun ReceivedFineRow(
         ) {
             IconBadge(
                 icon = if (fine.isPaid) "checkSeal" else "doc",
-                tint = if (fine.isPaid) colors.success else colors.danger,
+                tint = colors.textSecondary,
                 size = 30.dp,
+                tone = if (fine.isPaid) IconTone.TRIP else IconTone.MONEY,
             )
             Column(
                 modifier = Modifier.weight(1f),
@@ -1284,6 +1290,13 @@ private fun MarkedWithoutReceiptRow(
     }
 }
 
+private data class FineSourceItem(
+    val location: String,
+    val kind: CameraType,
+    val times: Int,
+    val sum: Double,
+)
+
 /** Подстраница «Как считаем и ступени штрафа» (1:1 с `FinesExplainer` из `StatsInfoSheets.swift`). */
 @Composable
 private fun FinesExplainerPage(
@@ -1297,8 +1310,15 @@ private fun FinesExplainerPage(
     val sources = remember(countedItems, langCode) {
         countedItems
             .groupBy { it.pass.location.ifBlank { RadarFormatting.cameraTypeTitle(it.pass.kind, langCode) } }
-            .map { (loc, list) -> Triple(loc, list.size, list.sumOf { it.estimatedFine }) }
-            .sortedByDescending { it.third }
+            .map { (loc, list) ->
+                FineSourceItem(
+                    location = loc,
+                    kind = list.first().pass.kind,
+                    times = list.size,
+                    sum = list.sumOf { it.estimatedFine },
+                )
+            }
+            .sortedByDescending { it.sum }
     }
 
     Column(
@@ -1336,7 +1356,7 @@ private fun FinesExplainerPage(
                     )
                     Spacer(Modifier.height(10.dp))
                     val shown = sources.take(5)
-                    shown.forEachIndexed { idx, (loc, times, sum) ->
+                    shown.forEachIndexed { idx, src ->
                         if (idx > 0) {
                             Spacer(Modifier.height(8.dp))
                         }
@@ -1345,23 +1365,23 @@ private fun FinesExplainerPage(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            IconBadge(icon = "camera", tint = colors.danger, size = 28.dp)
+                            CameraCoinIcon(type = src.kind, size = 30.dp)
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = loc,
+                                    text = src.location,
                                     style = RadarTypography.bodyMedium,
                                     color = colors.textPrimary,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    text = if (uz) "jarimali oʻtishlar: $times" else "штрафуемых проездов: $times",
+                                    text = if (uz) "jarimali oʻtishlar: ${src.times}" else "штрафуемых проездов: ${src.times}",
                                     style = RadarTypography.caption,
                                     color = colors.textTertiary,
                                 )
                             }
                             Text(
-                                text = RadarFormatting.money(sum, langCode),
+                                text = RadarFormatting.money(src.sum, langCode),
                                 style = RadarTypography.bodyBoldNumeral,
                                 color = colors.danger,
                             )
@@ -1378,7 +1398,7 @@ private fun FinesExplainerPage(
                                 modifier = Modifier.weight(1f),
                             )
                             Text(
-                                text = RadarFormatting.money(rest.sumOf { it.third }, langCode),
+                                text = RadarFormatting.money(rest.sumOf { it.sum }, langCode),
                                 style = RadarTypography.bodyBoldNumeral,
                                 color = colors.textTertiary,
                             )

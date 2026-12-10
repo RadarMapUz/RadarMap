@@ -6,6 +6,7 @@ import android.content.ContextWrapper
 import android.view.Window
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -21,6 +22,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -54,6 +56,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.rotate
@@ -63,12 +66,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
@@ -82,9 +90,11 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import uz.radarmap.data.SavedPlace
 import uz.radarmap.designsystem.CameraCoinIcon
+import uz.radarmap.designsystem.CameraEmblem
 import uz.radarmap.designsystem.CircleControl
 import uz.radarmap.designsystem.CloseButton
 import uz.radarmap.designsystem.IconBadge
+import uz.radarmap.designsystem.IconTone
 import uz.radarmap.designsystem.LocalRadarColors
 import uz.radarmap.designsystem.MapSurface
 import uz.radarmap.designsystem.PillButton
@@ -112,6 +122,7 @@ import uz.radarmap.domain.ManeuverKind
 import uz.radarmap.domain.NavigationFlow
 import uz.radarmap.domain.ParkedCar
 import uz.radarmap.domain.TripRecord
+import uz.radarmap.domain.TripScreenLayout
 import uz.radarmap.domain.WeatherTodayFeed
 import uz.radarmap.location.DrivingForegroundService
 import uz.radarmap.location.LocationEngine
@@ -140,7 +151,6 @@ private object HudConst {
     const val REPORT_AUTO_SUBMIT_SECONDS = 3
     const val MUTE_NOTICE_SECONDS = 6
     const val ELAPSED_CLOCK_TICK_MS = 30_000L
-    const val TRIP_CAMERA_CHIP_MAX_METERS = 600.0
     const val MANEUVER_THEN_SHOW_METERS = 500.0
     const val ARRIVAL_CONFIRM_MIN_KMH = 5.0
     const val ARRIVAL_COLLAPSE_KMH = 20.0
@@ -214,6 +224,7 @@ fun IdleCameraChipLeaf(
     isUz: Boolean,
     onTapCamera: (Camera) -> Unit,
     modifier: Modifier = Modifier,
+    liveLookRevision: Int = 0,
 ) {
     val telemetry by locationEngine.telemetry.collectAsStateWithLifecycle()
     val alert by locationEngine.alertState.collectAsStateWithLifecycle()
@@ -233,9 +244,11 @@ fun IdleCameraChipLeaf(
             relativeBearing = alert.relativeBearing,
             hasCourse = telemetry.course >= 0.0,
             isApproaching = alert.isApproaching,
+            isPositionCoarse = locationEngine.isPositionCoarse,
             effectiveRadius = alert.effectiveRadiusMeters,
             isGpsStale = telemetry.isGpsStale,
             hasLocationPermission = hasLocationPermission,
+            liveLookRevision = liveLookRevision,
             isUz = isUz,
         )
     }
@@ -254,15 +267,18 @@ fun TripCameraChipLeaf(
     isUz: Boolean,
     onTapCamera: (Camera) -> Unit,
     modifier: Modifier = Modifier,
+    liveLookRevision: Int = 0,
 ) {
     val telemetry by locationEngine.telemetry.collectAsStateWithLifecycle()
     val alert by locationEngine.alertState.collectAsStateWithLifecycle()
     val cam = alert.displayCamera
     val stale = telemetry.isGpsStale || !hasLocationPermission
-    val nearEnough = cam != null &&
-        alert.distanceMeters.isFinite() &&
-        (alert.level >= 1 || alert.distanceMeters <= HudConst.TRIP_CAMERA_CHIP_MAX_METERS)
-    val shown = (stale || nearEnough) && !(isAlertPanelShown && !stale)
+    val dist = if (cam != null && alert.distanceMeters.isFinite()) alert.distanceMeters else null
+    val shown = TripScreenLayout.showsCameraChip(
+        distanceMeters = dist,
+        isAlerting = alert.level >= 1,
+        isSignalStale = stale,
+    ) && !(isAlertPanelShown && !stale)
 
     AnimatedVisibility(
         visible = shown,
@@ -280,9 +296,11 @@ fun TripCameraChipLeaf(
                 relativeBearing = alert.relativeBearing,
                 hasCourse = telemetry.course >= 0.0,
                 isApproaching = alert.isApproaching,
+                isPositionCoarse = locationEngine.isPositionCoarse,
                 effectiveRadius = alert.effectiveRadiusMeters,
                 isGpsStale = telemetry.isGpsStale,
                 hasLocationPermission = hasLocationPermission,
+                liveLookRevision = liveLookRevision,
                 isUz = isUz,
             )
         }
@@ -296,9 +314,11 @@ private fun NearestCameraReadoutContent(
     relativeBearing: Double,
     hasCourse: Boolean,
     isApproaching: Boolean,
+    isPositionCoarse: Boolean,
     effectiveRadius: Double,
     isGpsStale: Boolean,
     hasLocationPermission: Boolean,
+    liveLookRevision: Int,
     isUz: Boolean,
 ) {
     val colors = LocalRadarColors.current
@@ -346,7 +366,31 @@ private fun NearestCameraReadoutContent(
         return
     }
 
-    val alerting = isApproaching && distanceMeters <= effectiveRadius
+    val alerting = isApproaching && distanceMeters <= effectiveRadius && !isPositionCoarse
+    val isNear = distanceMeters <= effectiveRadius * 3.0
+    // Читаем liveLookRevision, чтобы свежая янтарная тренога гасла в графит стоя без новых GPS-фиксов.
+    val isActiveLive = liveLookRevision >= 0 && camera.isActiveLiveMark()
+    val fillOverride: Color
+    val inkOverride: Color
+    val rimOverride: Color
+    when {
+        alerting -> {
+            fillOverride = CameraEmblem.fill(camera.kind, alert = true, active = false)
+            inkOverride = CameraEmblem.ink(camera.kind, alert = true, active = false)
+            rimOverride = CameraEmblem.rim(camera.kind, alert = true, active = false)
+        }
+        isNear -> {
+            fillOverride = CameraEmblem.fill(camera.kind, alert = false, active = isActiveLive)
+            inkOverride = CameraEmblem.ink(camera.kind, alert = false, active = isActiveLive)
+            rimOverride = CameraEmblem.rim(camera.kind, alert = false, active = isActiveLive)
+        }
+        else -> {
+            fillOverride = colors.textTertiary
+            inkOverride = colors.background
+            rimOverride = Color.White
+        }
+    }
+
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -355,8 +399,12 @@ private fun NearestCameraReadoutContent(
             type = camera.kind,
             size = 30.dp,
             alert = alerting,
-            dashedRim = camera.isUnconfirmedMobile,
+            active = isActiveLive,
+            dashedRim = camera.isUnconfirmedLiveMark,
             shadow = false,
+            fillOverride = fillOverride,
+            inkOverride = inkOverride,
+            rimOverride = rimOverride,
         )
         Text(
             text = RadarFormatting.distance(distanceMeters, lang),
@@ -473,6 +521,7 @@ fun SpeedHudLeaf(
     isUz: Boolean,
     onOpenQuickToggles: () -> Unit,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) {
     val colors = LocalRadarColors.current
     val telemetry by locationEngine.telemetry.collectAsStateWithLifecycle()
@@ -485,9 +534,15 @@ fun SpeedHudLeaf(
     val speedInt = telemetry.speedKmh.roundToInt().coerceAtLeast(0)
 
     val bg = if (over) colors.dangerFill else colors.surface
-    val speedColor = if (over) colors.onAccentFill else colors.textPrimary
-    val unitColor = if (over) colors.onAccentFill else colors.textSecondary
+    val speedColor = if (over) Color.White else colors.textPrimary
+    val unitColor = if (over) Color.White else colors.textSecondary
     val shape = RoundedCornerShape(RadarRadius.medium)
+    val speedStyle = if (compact) {
+        RadarTypography.alertHero.copy(fontSize = 30.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold)
+    } else {
+        RadarTypography.alertHero
+    }
+    val unitStyle = if (compact) RadarTypography.captionSemibold else RadarTypography.bodyMedium
 
     Box(
         modifier = modifier
@@ -509,18 +564,23 @@ fun SpeedHudLeaf(
             color = Color.Transparent,
             shape = shape,
             border = BorderStroke(1.dp, colors.edgePanel),
-            modifier = Modifier.defaultMinSize(minHeight = 62.dp),
+            modifier = Modifier.defaultMinSize(minHeight = if (compact) RadarRadius.controlSize else 62.dp),
         ) {
             Row(
-                modifier = Modifier.padding(start = 14.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                modifier = Modifier.padding(
+                    start = if (compact) 12.dp else 14.dp,
+                    end = if (compact) (if (limit != null) 4.dp else 12.dp) else 8.dp,
+                    top = if (compact) 3.dp else 6.dp,
+                    bottom = if (compact) 3.dp else 6.dp,
+                ),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 10.dp),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(if (compact) 3.dp else 4.dp)) {
                         Text(
                             text = if (stale) "—" else speedInt.toString(),
-                            style = RadarTypography.alertHero,
+                            style = speedStyle,
                             color = speedColor,
                             maxLines = 1,
                             softWrap = false,
@@ -528,7 +588,7 @@ fun SpeedHudLeaf(
                         )
                         Text(
                             text = RadarFormatting.speedUnit(lang),
-                            style = RadarTypography.bodyMedium,
+                            style = unitStyle,
                             color = unitColor,
                             maxLines = 1,
                             softWrap = false,
@@ -546,7 +606,7 @@ fun SpeedHudLeaf(
                         Text(
                             text = if (isUz) "quvvat tejash" else "энергосбережение",
                             style = RadarTypography.captionSemibold,
-                            color = if (over) colors.onAccentFill else colors.warning,
+                            color = if (over) Color.White else colors.warning,
                             maxLines = 1,
                         )
                     }
@@ -555,7 +615,7 @@ fun SpeedHudLeaf(
                 if (limit != null) {
                     SpeedLimitSign(
                         limitKmh = limit,
-                        size = 46.dp,
+                        size = if (compact) 38.dp else 46.dp,
                         isAssumed = telemetry.limitAssumed,
                     )
                 }
@@ -1168,7 +1228,7 @@ fun ApproachAlertOverlayLeaf(
 private fun AlertTypeIcon(camera: Camera, isDriverMark: Boolean, side: Dp) {
     val colors = LocalRadarColors.current
     if (isDriverMark) {
-        CameraCoinIcon(type = camera.kind, size = side, dashedRim = true)
+        CameraCoinIcon(type = camera.kind, size = side, alert = true, dashedRim = true)
     } else {
         Box(
             modifier = Modifier
@@ -1390,12 +1450,229 @@ fun ReportButton(
     }
 }
 
+/** Догадка «Домой / На работу» для строки «Куда едем?» в свободной поездке (`TripDestinationRow`). */
+data class TripDestinationGuessUi(
+    val isHome: Boolean,
+    val coordinate: GeoPoint,
+    val title: String,
+    val minutes: Int?,
+)
+
 /**
- * Нижняя панель активной поездки `TripLiveBar` (1:1 с `TripLiveBar.swift` + морф `RoadPromptCard`):
- * - В обычном состоянии: слева ТОЛЬКО 2 строки сводки (без спидометра внутри!),
- *   справа `StopTripButton` + `4dp` дополнительный зазор + жёлтая `56×56` `ReportButton`.
- * - При выборе отметки / окне «Отменить» / плашке «Без звука» — **морфится НА МЕСТЕ** в `RoadPromptCard`,
- *   сохраняя жёлтую `ReportButton` прибитой к правому краю и текстовый отсчёт без полосы прогресса!
+ * Значок «Близкие видят прибытие» (`FamilyWatchMark.swift`):
+ * - `chip = false` — внутри `TripLiveBar` рядом со временем прибытия/пробегом;
+ * - `chip = true` — капсулой в `tripTopRow`, пока нижней панели нет или она морфирована в вопрос.
+ */
+@Composable
+fun FamilyWatchMark(
+    isActive: Boolean,
+    modifier: Modifier = Modifier,
+    chip: Boolean = false,
+    isUz: Boolean = false,
+    menuReachable: Boolean = true,
+) {
+    if (!isActive) return
+    val colors = LocalRadarColors.current
+    val desc = if (menuReachable) {
+        if (isUz) "Yaqinlar yetib borish vaqtini koʻrmoqda. Pauza — «…» menyusida."
+        else "Время прибытия видят близкие. Пауза — в меню «…»."
+    } else {
+        if (isUz) "Yaqinlar yetib borish vaqtini koʻrmoqda"
+        else "Время прибытия видят близкие"
+    }
+    if (chip) {
+        MapChipSurface(
+            modifier = modifier.semantics(mergeDescendants = true) { contentDescription = desc },
+            glyph = false,
+            tappable = false,
+        ) {
+            RadarUiIcon(name = "eye", tint = colors.accent, size = 15.dp, strokeScale = 1.15f)
+        }
+    } else {
+        RadarUiIcon(
+            name = "eye",
+            tint = colors.accent,
+            size = 15.dp,
+            strokeScale = 1.15f,
+            modifier = modifier.semantics { contentDescription = desc },
+        )
+    }
+}
+
+/**
+ * Тонкая строка текущей улицы внутри `TripLiveBar` (`TripStreetLine` в `StreetNamePill.swift`):
+ * держит постоянную высоту через невидимый пробел, когда имени нет — панель и курсор над ней не прыгают.
+ */
+@Composable
+private fun TripStreetLineLeaf(
+    locationEngine: LocationEngine,
+    modifier: Modifier = Modifier,
+) {
+    val streetFlow = remember(locationEngine) {
+        locationEngine.routeState.map { state ->
+            state.nextManeuver?.streetName?.takeIf { it.isNotBlank() }
+        }.distinctUntilChanged()
+    }
+    val street by streetFlow.collectAsStateWithLifecycle(
+        initialValue = locationEngine.routeState.value.nextManeuver?.streetName?.takeIf { it.isNotBlank() },
+    )
+    val colors = LocalRadarColors.current
+    Text(
+        text = street ?: " ",
+        style = RadarTypography.bodyMediumRegular,
+        color = colors.textSecondary,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(start = 2.dp)
+            .alpha(if (street == null) 0f else 1f),
+    )
+}
+
+/**
+ * Строка «Куда едем?» в свободной поездке на стоянке (`TripDestinationRow.swift`):
+ * поле поиска + опциональный чип догадки («Домой · 25 мин», при тесноте без минут) + «Мои места» ★.
+ */
+@Composable
+private fun TripDestinationRow(
+    guess: TripDestinationGuessUi?,
+    isUz: Boolean,
+    onSearch: () -> Unit,
+    onRouteGuess: (GeoPoint, String) -> Unit,
+    onOpenMyPlaces: () -> Unit,
+    onRowHeightPx: (Int) -> Unit,
+    onRowDisappeared: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalRadarColors.current
+    val isDark = !colors.isDaylight
+    val density = LocalDensity.current
+    val textMeasurer = rememberTextMeasurer()
+    val lang = if (isUz) "uz" else "ru"
+    val latestOnDisappeared by rememberUpdatedState(onRowDisappeared)
+    val gapPx = remember(density) { with(density) { 8.dp.roundToPx() } }
+
+    DisposableEffect(Unit) {
+        onDispose { latestOnDisappeared() }
+    }
+
+    val searchLabel = if (isUz) "Qayerga boramiz?" else "Куда едем?"
+    val guessBaseLabel = guess?.let { g ->
+        if (g.isHome) (if (isUz) "Uyga" else "Домой") else (if (isUz) "Ishga" else "На работу")
+    }
+    val guessFullLabel = if (guess != null && guessBaseLabel != null && guess.minutes != null) {
+        "$guessBaseLabel · ${RadarFormatting.duration(guess.minutes * 60.0, lang)}"
+    } else {
+        guessBaseLabel
+    }
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxWidth()
+            .onGloballyPositioned { coords ->
+                val h = coords.size.height
+                if (h > 0) onRowHeightPx(h + gapPx)
+            },
+    ) {
+        val showMinutes = remember(constraints.maxWidth, searchLabel, guessFullLabel, guess?.minutes) {
+            if (guess == null || guess.minutes == null || guessFullLabel == null) {
+                false
+            } else {
+                val searchW = textMeasurer.measure(text = searchLabel, style = RadarTypography.bodyMedium, maxLines = 1).size.width
+                val guessW = textMeasurer.measure(text = guessFullLabel, style = RadarTypography.bodyMedium, maxLines = 1).size.width
+                val chromePx = with(density) {
+                    // search pill chrome (12+15+8+12=47dp) + guess chip chrome (14+13+6+14=47dp) + star (44dp) + 2 gaps (16dp)
+                    (47 + 47 + 44 + 16).dp.roundToPx()
+                }
+                searchW + guessW + chromePx <= constraints.maxWidth
+            }
+        }
+        val effectiveGuessLabel = if (showMinutes) guessFullLabel else guessBaseLabel
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Surface(
+                onClick = onSearch,
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = RadarRadius.controlSize),
+                shape = RoundedCornerShape(RadarRadius.control),
+                color = colors.quietFill,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    RadarUiIcon(name = "search", tint = colors.accent, size = 15.dp)
+                    Text(
+                        text = searchLabel,
+                        style = RadarTypography.bodyMedium,
+                        color = colors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            if (guess != null && effectiveGuessLabel != null) {
+                val chipTone = if (guess.isHome) IconTone.ROUTE else IconTone.MONEY
+                Surface(
+                    onClick = { onRouteGuess(guess.coordinate, guess.title) },
+                    modifier = Modifier.defaultMinSize(minHeight = RadarRadius.controlSize),
+                    shape = CircleShape,
+                    color = colors.quietFill,
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        RadarUiIcon(
+                            name = if (guess.isHome) "home" else "work",
+                            tint = chipTone.ink(isDark),
+                            size = 13.dp,
+                            strokeScale = 1.15f,
+                        )
+                        Text(
+                            text = effectiveGuessLabel,
+                            style = RadarTypography.bodyMedium,
+                            color = colors.textPrimary,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
+            }
+
+            Surface(
+                onClick = onOpenMyPlaces,
+                modifier = Modifier.size(RadarRadius.controlSize),
+                shape = CircleShape,
+                color = colors.quietFill,
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    RadarUiIcon(
+                        name = "star",
+                        tint = IconTone.MONEY.ink(isDark),
+                        size = 17.dp,
+                        strokeScale = 1.15f,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Нижняя панель активной поездки `TripLiveBar` (1:1 с `TripLiveBar.swift` + `feat/trip-view-1210`):
+ * - В обычном состоянии: опциональная строка `TripDestinationRow` сверху -> тонкая `TripStreetLine`
+ *   -> строка сводки с inline `FamilyWatchMark` слева, `StopTripButton` + `ReportButton` справа.
+ * - При выборе отметки / окне «Отменить» / плашке «Без звука» — **морфится НА МЕСТЕ** в `RoadPromptCard`.
  */
 @Composable
 fun TripLiveBarLeaf(
@@ -1412,6 +1689,14 @@ fun TripLiveBarLeaf(
     onRestoreSound: () -> Unit,
     onDismissMuteNotice: () -> Unit,
     modifier: Modifier = Modifier,
+    showsTripDestinations: Boolean = false,
+    destinationGuess: TripDestinationGuessUi? = null,
+    familyWatching: Boolean = false,
+    onOpenSearch: () -> Unit = {},
+    onRouteToGuess: (GeoPoint, String) -> Unit = { _, _ -> },
+    onOpenMyPlaces: () -> Unit = {},
+    onTripRowHeightPx: (Int) -> Unit = {},
+    onTripRowDisappeared: () -> Unit = {},
 ) {
     val colors = LocalRadarColors.current
     val trip by locationEngine.tripState.collectAsStateWithLifecycle()
@@ -1473,62 +1758,109 @@ fun TripLiveBarLeaf(
             }
 
             else -> {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(0.dp),
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = showsTripDestinations,
+                        enter = fadeIn(tween(300, delayMillis = 150)) + expandVertically(tween(300, delayMillis = 150)),
+                        exit = fadeOut(tween(180)) + shrinkVertically(tween(200)),
                     ) {
-                        if (isGuiding && etaText != null) {
-                            Text(
-                                text = etaText,
-                                style = RadarTypography.titleNumeral,
-                                color = colors.textPrimary,
-                                maxLines = 1,
-                            )
-                            Text(
-                                text = "${RadarFormatting.duration(route.remainingSeconds, lang)} · ${RadarFormatting.distance(route.remainingMeters, lang)}",
-                                style = RadarTypography.bodyMediumRegular.copy(fontFeatureSettings = "tnum"),
-                                color = colors.textSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        } else {
-                            val elapsedSec = trip.startedAtSec?.let { max(0.0, clockEpochSec.toDouble() - it) } ?: 0.0
-                            Text(
-                                text = RadarFormatting.distance(trip.distanceMeters, lang),
-                                style = RadarTypography.headlineNumeral,
-                                color = colors.textPrimary,
-                                maxLines = 1,
-                            )
-                            Text(
-                                text = if (isUz) {
-                                    "yoʻlda ${RadarFormatting.duration(elapsedSec, lang)}"
+                        TripDestinationRow(
+                            guess = destinationGuess,
+                            isUz = isUz,
+                            onSearch = onOpenSearch,
+                            onRouteGuess = onRouteToGuess,
+                            onOpenMyPlaces = onOpenMyPlaces,
+                            onRowHeightPx = onTripRowHeightPx,
+                            onRowDisappeared = onTripRowDisappeared,
+                        )
+                    }
+
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        TripStreetLineLeaf(locationEngine = locationEngine)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(0.dp),
+                            ) {
+                                if (isGuiding && etaText != null) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(
+                                            text = etaText,
+                                            style = RadarTypography.titleNumeral,
+                                            color = colors.textPrimary,
+                                            maxLines = 1,
+                                        )
+                                        FamilyWatchMark(
+                                            isActive = familyWatching,
+                                            chip = false,
+                                            isUz = isUz,
+                                        )
+                                    }
+                                    Text(
+                                        text = "${RadarFormatting.duration(route.remainingSeconds, lang)} · ${RadarFormatting.distance(route.remainingMeters, lang)}",
+                                        style = RadarTypography.bodyMediumRegular.copy(fontFeatureSettings = "tnum"),
+                                        color = colors.textSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                 } else {
-                                    "в пути ${RadarFormatting.duration(elapsedSec, lang)}"
-                                },
-                                style = RadarTypography.bodyMediumRegular.copy(fontFeatureSettings = "tnum"),
-                                color = colors.textSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                                    val elapsedSec = trip.startedAtSec?.let { max(0.0, clockEpochSec.toDouble() - it) } ?: 0.0
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(
+                                            text = RadarFormatting.distance(trip.distanceMeters, lang),
+                                            style = RadarTypography.headlineNumeral,
+                                            color = colors.textPrimary,
+                                            maxLines = 1,
+                                        )
+                                        FamilyWatchMark(
+                                            isActive = familyWatching,
+                                            chip = false,
+                                            isUz = isUz,
+                                        )
+                                    }
+                                    Text(
+                                        text = if (isUz) {
+                                            "yoʻlda ${RadarFormatting.duration(elapsedSec, lang)}"
+                                        } else {
+                                            "в пути ${RadarFormatting.duration(elapsedSec, lang)}"
+                                        },
+                                        style = RadarTypography.bodyMediumRegular.copy(fontFeatureSettings = "tnum"),
+                                        color = colors.textSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+
+                            StopTripButton(
+                                isUz = isUz,
+                                onStop = onStopTrip,
+                                modifier = Modifier.padding(end = 4.dp),
+                            )
+                            ReportButton(
+                                isUz = isUz,
+                                onClick = onTapReport,
                             )
                         }
                     }
-
-                    StopTripButton(
-                        isUz = isUz,
-                        onStop = onStopTrip,
-                        modifier = Modifier.padding(end = 4.dp),
-                    )
-                    ReportButton(
-                        isUz = isUz,
-                        onClick = onTapReport,
-                    )
                 }
             }
         }
@@ -2083,6 +2415,7 @@ fun IdleDock(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    val isDark = !colors.isDaylight
                     val homeBase = if (isUz) "Uyga" else "Домой"
                     val homeLabel = when {
                         isAtHome -> if (isUz) "Uydasiz" else "Вы дома"
@@ -2091,6 +2424,7 @@ fun IdleDock(
                     }
                     IdlePlaceCapsule(
                         icon = if (isAtHome) "check" else "home",
+                        iconTint = IconTone.ROUTE.ink(isDark),
                         label = homeLabel,
                         enabled = !isAtHome,
                         onClick = {
@@ -2108,6 +2442,7 @@ fun IdleDock(
                     }
                     IdlePlaceCapsule(
                         icon = if (isAtWork) "check" else "work",
+                        iconTint = IconTone.MONEY.ink(isDark),
                         label = workLabel,
                         enabled = !isAtWork,
                         onClick = {
@@ -2118,8 +2453,9 @@ fun IdleDock(
                     )
                 }
 
-                IdleDockCircleButton(icon = "star", onClick = onOpenMyPlaces)
-                IdleDockCircleButton(icon = "chart", onClick = onOpenItogi)
+                val isDarkBtn = !colors.isDaylight
+                IdleDockCircleButton(icon = "star", iconTint = IconTone.MONEY.ink(isDarkBtn), onClick = onOpenMyPlaces)
+                IdleDockCircleButton(icon = "chart", iconTint = IconTone.TRIP.ink(isDarkBtn), onClick = onOpenItogi)
             }
 
             // Строка 3: «Начать поездку» (SecondaryButton — ТОЛЬКО в ручном режиме старта!)
@@ -2138,6 +2474,7 @@ fun IdleDock(
 @Composable
 private fun IdlePlaceCapsule(
     icon: String,
+    iconTint: Color,
     label: String,
     enabled: Boolean,
     onClick: () -> Unit,
@@ -2156,7 +2493,7 @@ private fun IdlePlaceCapsule(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                RadarUiIcon(name = icon, tint = colors.textPrimary, size = 14.dp, strokeScale = 1.15f)
+                RadarUiIcon(name = icon, tint = iconTint, size = 14.dp, strokeScale = 1.15f)
                 Text(
                     text = label,
                     style = RadarTypography.bodyMedium,
@@ -2177,7 +2514,7 @@ private fun IdlePlaceCapsule(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                RadarUiIcon(name = icon, tint = colors.textPrimary, size = 14.dp, strokeScale = 1.2f)
+                RadarUiIcon(name = icon, tint = iconTint, size = 14.dp, strokeScale = 1.2f)
                 Text(
                     text = label,
                     style = RadarTypography.bodyMedium,
@@ -2193,6 +2530,7 @@ private fun IdlePlaceCapsule(
 @Composable
 private fun IdleDockCircleButton(
     icon: String,
+    iconTint: Color,
     onClick: () -> Unit,
 ) {
     val colors = LocalRadarColors.current
@@ -2203,7 +2541,7 @@ private fun IdleDockCircleButton(
         color = colors.quietFill,
     ) {
         Box(contentAlignment = Alignment.Center) {
-            RadarUiIcon(name = icon, tint = colors.textPrimary, size = 19.dp)
+            RadarUiIcon(name = icon, tint = iconTint, size = 19.dp)
         }
     }
 }
@@ -2929,8 +3267,21 @@ internal fun RightControlColumn(
     onToggleMute: () -> Unit,
     onOpenQuickToggles: () -> Unit,
     modifier: Modifier = Modifier,
+    maxSlots: Int? = null,
 ) {
     val colors = LocalRadarColors.current
+    val isNorthUp by mapController.isNorthUp.collectAsStateWithLifecycle()
+
+    // Ограничиваем второстепенные кнопки по просвету колонки (TripScreenLayout.columnRoomSlots)
+    val fixedSlots = 3 + if (isGuiding && hasRoute) 1 else 0
+    var freeSlots = if (maxSlots != null) (maxSlots - fixedSlots).coerceAtLeast(0) else Int.MAX_VALUE
+    val showCompass = !isNorthUp && freeSlots >= 1
+    if (showCompass) freeSlots -= 1
+    val showTrafficScore = trafficLayerEnabled && cityTrafficScore != null && freeSlots >= 1
+    if (showTrafficScore) freeSlots -= 1
+    val showIdleOverview = !isTripActive && hasRoute && freeSlots >= 1
+    if (showIdleOverview) freeSlots -= 1
+    val showZoom = !isTripActive && showZoomButtons && freeSlots >= 2
 
     Column(
         modifier = modifier,
@@ -2963,14 +3314,16 @@ internal fun RightControlColumn(
             RadarUiIcon(name = orientIcon, tint = orientTint, size = 19.dp)
         }
 
-        // 4. Компас (только когда карта повёрнута руками — изолированный лист!)
-        MapCompassLeaf(
-            mapController = mapController,
-            onResetNorth = onResetNorth,
-        )
+        // 4. Компас (только когда карта повёрнута руками и есть слот в просвете)
+        if (showCompass) {
+            MapCompassLeaf(
+                mapController = mapController,
+                onResetNorth = onResetNorth,
+            )
+        }
 
         // 5. Балл пробок города с цветным кольцом
-        if (trafficLayerEnabled && cityTrafficScore != null) {
+        if (showTrafficScore && cityTrafficScore != null) {
             TrafficScoreChipControl(
                 score = cityTrafficScore,
                 onClick = onOpenTrafficLegend,
@@ -2978,14 +3331,14 @@ internal fun RightControlColumn(
         }
 
         // 6. В ROUTE_CHOICE (без активной поездки): «Весь маршрут»
-        if (!isTripActive && hasRoute) {
+        if (showIdleOverview) {
             CircleControl(onClick = onRouteOverview) {
                 RadarUiIcon(name = "routeOverview", tint = colors.textPrimary, size = 19.dp)
             }
         }
 
-        // 7. Единая капсула масштаба +/− (только вне поездки, если включена в «Слоях»)
-        if (!isTripActive && showZoomButtons) {
+        // 7. Единая капсула масштаба +/− (только вне поездки, если включена в «Слоях» и влезает)
+        if (showZoom) {
             MapZoomCapsule(onZoomIn = onZoomIn, onZoomOut = onZoomOut)
         }
 

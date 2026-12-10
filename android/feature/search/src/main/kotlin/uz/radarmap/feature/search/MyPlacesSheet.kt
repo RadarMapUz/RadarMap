@@ -52,6 +52,7 @@ import uz.radarmap.data.TripStore
 import uz.radarmap.data.UserPlacesAndCarStore
 import uz.radarmap.designsystem.EmptyState
 import uz.radarmap.designsystem.FormHeader
+import uz.radarmap.designsystem.IconTone
 import uz.radarmap.designsystem.InlineNavBar
 import uz.radarmap.designsystem.LocalRadarColors
 import uz.radarmap.designsystem.RadarFormatting
@@ -264,7 +265,7 @@ fun MyPlacesSheet(
                     item("favorites_empty") {
                         EmptyState(
                             icon = "star",
-                            iconTint = colors.accent,
+                            iconTone = IconTone.MONEY,
                             title = if (isUz) "Tanlanganlar hali yo‘q" else "Избранного пока нет",
                             message = if (isUz) "Dacha, sportzal, ota-ona — bir bosishda marshrut"
                             else "Дача, спортзал, родители — маршрут в одно касание",
@@ -300,7 +301,7 @@ fun MyPlacesSheet(
                         ) {
                             PlaceRow(
                                 icon = "star",
-                                iconTint = colors.accent,
+                                iconTone = IconTone.MONEY,
                                 title = shownTitle,
                                 caption = caption,
                                 onClick = { onSelect(sel) },
@@ -396,7 +397,7 @@ fun MyPlacesSheet(
                         ) {
                             PlaceActionRow(
                                 icon = "plus",
-                                iconTint = colors.accent,
+                                iconTone = IconTone.ROUTE,
                                 title = if (isUz) "Joy qo‘shish" else "Добавить место",
                                 onClick = { subScreen = MyPlacesSubScreen.PickFavoriteSearch },
                             )
@@ -424,13 +425,21 @@ fun MyPlacesSheet(
                             subtitle = place.subtitle,
                             coordinate = place.coordinate,
                         )
+                        val look = RecentPlaceLook.classify(
+                            title = place.name,
+                            lat = place.lat,
+                            lon = place.lon,
+                            home = appState.homePlace?.coordinate,
+                            work = appState.workPlace?.coordinate,
+                            isUz = isUz,
+                        )
                         GroupedCardRow(
                             isFirst = idx == 0,
                             isLast = idx == recentsList.lastIndex,
                         ) {
                             PlaceRow(
-                                icon = "clock",
-                                iconTint = colors.textSecondary,
+                                icon = look.icon,
+                                iconTone = look.tone,
                                 title = shownTitle,
                                 caption = distText,
                                 onClick = { onSelect(sel) },

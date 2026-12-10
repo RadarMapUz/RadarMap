@@ -53,9 +53,166 @@ private fun getParsedGlyphParts(glyph: String): List<NormalizedGlyphPart>? {
     return parsed
 }
 
+private val CAMERA_SIGN_NAMES = setOf("camera", "camera.fill", "radar", "intelligent")
+
+/**
+ * Пиктограмма дорожного знака 6.21 / 8.23 «Фотовидеофиксация» (1:1 с `CameraGlyph.swift`, вариант А)
+ * на нативном `android.graphics.Canvas` для маркеров карты (`EngineRuntimeIcons`) и Android Auto (`CarIconFactory`).
+ */
+fun drawCameraSignGlyph(
+    canvas: android.graphics.Canvas,
+    left: Float,
+    top: Float,
+    sidePx: Float,
+    colorInt: Int,
+    density: Float,
+) {
+    if (sidePx <= 0f) return
+    val safeDensity = if (density > 0f) density else 1f
+    val sideDp = sidePx / safeDensity
+    val s = sidePx / 24f
+    val w = maxOf(2.2f, 1.5f * 24f / maxOf(sideDp, 1f))
+
+    val strokePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        color = colorInt
+        style = android.graphics.Paint.Style.STROKE
+        strokeWidth = w * s
+        strokeCap = android.graphics.Paint.Cap.ROUND
+        strokeJoin = android.graphics.Paint.Join.ROUND
+    }
+    val fillPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        color = colorInt
+        style = android.graphics.Paint.Style.FILL
+    }
+
+    // 1. Корпус (2.4, 7.4, 19.2 × 13.2), скругление 2.4
+    val bodyRect = RectF(
+        left + 2.4f * s,
+        top + 7.4f * s,
+        left + 21.6f * s,
+        top + 20.6f * s,
+    )
+    canvas.drawRoundRect(bodyRect, 2.4f * s, 2.4f * s, strokePaint)
+
+    // 2. Видоискатель сверху (8.2..14.8, верх = 7.4 - w - 0.9, скругление 1.4)
+    val vfTop = 7.4f - w - 0.9f
+    val corner = 1.4f
+    val viewfinder = android.graphics.Path().apply {
+        moveTo(left + 8.2f * s, top + 7.4f * s)
+        lineTo(left + 8.2f * s, top + (vfTop + corner) * s)
+        quadTo(left + 8.2f * s, top + vfTop * s, left + (8.2f + corner) * s, top + vfTop * s)
+        lineTo(left + (14.8f - corner) * s, top + vfTop * s)
+        quadTo(left + 14.8f * s, top + vfTop * s, left + 14.8f * s, top + (vfTop + corner) * s)
+        lineTo(left + 14.8f * s, top + 7.4f * s)
+    }
+    canvas.drawPath(viewfinder, strokePaint)
+
+    // 3. Объектив: кольцо + зрачок (только при pupil >= 0.6)
+    val lensGrid = 13.2f / 2f - w - 1.0f
+    val cx = left + 12.0f * s
+    val cy = top + 14.0f * s
+    if (lensGrid > 0.2f) {
+        canvas.drawCircle(cx, cy, lensGrid * s, strokePaint)
+    }
+    val pupilGrid = minOf(1.2f, lensGrid - w / 2f - 1.0f)
+    if (pupilGrid >= 0.6f) {
+        canvas.drawCircle(cx, cy, pupilGrid * s, fillPaint)
+    }
+
+    // 4. Вспышка (18.0, 11.0), радиус 0.95
+    canvas.drawCircle(left + 18.0f * s, top + 11.0f * s, 0.95f * s, fillPaint)
+}
+
+/**
+ * Пиктограмма дорожного знака 6.21 / 8.23 «Фотовидеофиксация» в Compose с `Modifier.drawWithCache`
+ * (ноль аллокаций `Path`/`Stroke` на кадре).
+ */
+@Composable
+private fun CameraSignGlyphIcon(
+    tint: Color,
+    size: Dp,
+    modifier: Modifier = Modifier,
+) {
+    Spacer(
+        modifier = modifier
+            .size(size)
+            .drawWithCache {
+                val sidePx = minOf(this.size.width, this.size.height)
+                val sideDp = if (density > 0f) sidePx / density else sidePx
+                val s = sidePx / 24f
+                val w = maxOf(2.2f, 1.5f * 24f / maxOf(sideDp, 1f))
+
+                val bodyTopLeft = Offset(2.4f * s, 7.4f * s)
+                val bodySize = Size(19.2f * s, 13.2f * s)
+                val bodyCorner = CornerRadius(2.4f * s, 2.4f * s)
+
+                val vfTop = 7.4f - w - 0.9f
+                val corner = 1.4f
+                val viewfinderPath = Path().apply {
+                    moveTo(8.2f * s, 7.4f * s)
+                    lineTo(8.2f * s, (vfTop + corner) * s)
+                    quadraticTo(8.2f * s, vfTop * s, (8.2f + corner) * s, vfTop * s)
+                    lineTo((14.8f - corner) * s, vfTop * s)
+                    quadraticTo(14.8f * s, vfTop * s, 14.8f * s, (vfTop + corner) * s)
+                    lineTo(14.8f * s, 7.4f * s)
+                }
+
+                val lensGrid = 13.2f / 2f - w - 1.0f
+                val lensCenter = Offset(12.0f * s, 14.0f * s)
+                val lensRadius = lensGrid * s
+                val pupilGrid = minOf(1.2f, lensGrid - w / 2f - 1.0f)
+                val pupilRadius = if (pupilGrid >= 0.6f) pupilGrid * s else 0f
+                val flashCenter = Offset(18.0f * s, 11.0f * s)
+                val flashRadius = 0.95f * s
+
+                val stroke = Stroke(
+                    width = w * s,
+                    cap = StrokeCap.Round,
+                    join = StrokeJoin.Round,
+                )
+
+                onDrawBehind {
+                    if (sidePx <= 0f) return@onDrawBehind
+                    drawRoundRect(
+                        color = tint,
+                        topLeft = bodyTopLeft,
+                        size = bodySize,
+                        cornerRadius = bodyCorner,
+                        style = stroke,
+                    )
+                    drawPath(viewfinderPath, color = tint, style = stroke)
+                    if (lensGrid > 0.2f) {
+                        drawCircle(
+                            color = tint,
+                            radius = lensRadius,
+                            center = lensCenter,
+                            style = stroke,
+                        )
+                    }
+                    if (pupilRadius > 0f) {
+                        drawCircle(
+                            color = tint,
+                            radius = pupilRadius,
+                            center = lensCenter,
+                            style = Fill,
+                        )
+                    }
+                    drawCircle(
+                        color = tint,
+                        radius = flashRadius,
+                        center = flashCenter,
+                        style = Fill,
+                    )
+                }
+            },
+    )
+}
+
 /**
  * Рендер любого глифа из `IconPaths.glyphs` с однократным парсингом SVG и кэшированием путей
  * в `Modifier.drawWithCache` (ноль аллокаций на кадре!).
+ * Для стационарных камер (`"camera"`, `"camera.fill"`, `"radar"`, `"intelligent"`) рисует
+ * пиктограмму дорожного знака 6.21 / 8.23 «Фотовидеофиксация».
  */
 @Composable
 fun RadarGlyphIcon(
@@ -64,6 +221,10 @@ fun RadarGlyphIcon(
     modifier: Modifier = Modifier,
     size: Dp = 24.dp,
 ) {
+    if (glyph in CAMERA_SIGN_NAMES) {
+        CameraSignGlyphIcon(tint = tint, size = size, modifier = modifier)
+        return
+    }
     val parsedParts = getParsedGlyphParts(glyph)
     if (parsedParts != null) {
         Spacer(
@@ -71,7 +232,7 @@ fun RadarGlyphIcon(
                 .size(size)
                 .drawWithCache {
                     val scale = this.size.width / 24f
-                    val minStrokePx = 1.5.dp.toPx()
+                    val minStrokePx = (1.5f * (size.value / 14f).coerceIn(0.75f, 1f)).dp.toPx()
                     val matrix = Matrix().apply { setScale(scale, scale) }
                     val scaledPaths = parsedParts.map { part ->
                         val scaledNative = android.graphics.Path(part.nativePath).apply { transform(matrix) }
@@ -114,6 +275,10 @@ fun RadarUiIcon(
     modifier: Modifier = Modifier,
     strokeScale: Float = 1f,
 ) {
+    if (name in CAMERA_SIGN_NAMES) {
+        CameraSignGlyphIcon(tint = tint, size = size, modifier = modifier)
+        return
+    }
     val hasDirect = name in DIRECT_UI_ICONS
     if (!hasDirect && IconPaths.glyphs.containsKey(name)) {
         RadarGlyphIcon(glyph = name, tint = tint, size = size, modifier = modifier)
@@ -144,14 +309,14 @@ private val DIRECT_UI_ICONS = setOf(
     "ellipsis", "search", "plus", "minus", "check", "checkCircle", "checkSeal",
     "play", "stop", "speakerOn", "speakerOff", "location", "locationFill",
     "locationNorth", "routeOverview", "routeArrow", "home", "work",
-    "chart", "layers", "settings", "bell", "bellBadge", "shieldCheck",
+    "chart", "layers", "settings", "bell", "bellBadge", "bellSlash", "shieldCheck",
     "lockShield", "doc", "creditCard", "calendar", "clock", "person2",
     "sparkles", "globe", "questionCircle", "infoCircle", "handRaised",
     "trash", "pencil", "share", "download", "arrowUp", "arrowUpRight",
     "warningTriangle", "exclamationCircle", "lightbulb", "target", "trophy",
     "archive", "gauge", "pauseCircle", "map", "scope", "seatbelt",
     "steeringWheel", "undo", "copy", "paste", "reportTriangle", "pin",
-    "circle", "menu", "eyeSlash", "playRect",
+    "circle", "menu", "eye", "eyeSlash", "playRect", "plusViewfinder",
 )
 
 private fun buildUiIconPaths(name: String, s: Float): List<Path> = when (name) {
@@ -218,7 +383,7 @@ private fun buildUiIconPaths(name: String, s: Float): List<Path> = when (name) {
         Path().apply { moveTo(4f * s, 13.2f * s); lineTo(12f * s, 17.6f * s); lineTo(20f * s, 13.2f * s) },
         Path().apply { moveTo(4f * s, 17f * s); lineTo(12f * s, 21f * s); lineTo(20f * s, 17f * s) },
     )
-    "bell", "bellBadge" -> listOf(
+    "bell", "bellBadge", "bellSlash" -> listOf(
         Path().apply {
             moveTo(6.2f * s, 16.5f * s); lineTo(17.8f * s, 16.5f * s); lineTo(16.6f * s, 14f * s); lineTo(16.6f * s, 10.2f * s)
             cubicTo(16.6f * s, 7.2f * s, 14.6f * s, 5.2f * s, 12f * s, 5.2f * s)
@@ -287,11 +452,35 @@ private fun buildUiIconPaths(name: String, s: Float): List<Path> = when (name) {
     "copy", "paste" -> listOf(
         Path().apply { moveTo(15f * s, 7.5f * s); lineTo(15f * s, 4.5f * s); lineTo(5f * s, 4.5f * s); lineTo(5f * s, 16.5f * s); lineTo(8.5f * s, 16.5f * s) },
     )
-    "eyeSlash" -> listOf(
+    "eye", "eyeSlash" -> listOf(
         Path().apply {
             moveTo(3.5f * s, 12f * s)
             cubicTo(7f * s, 6.5f * s, 17f * s, 6.5f * s, 20.5f * s, 12f * s)
             cubicTo(17f * s, 17.5f * s, 7f * s, 17.5f * s, 3.5f * s, 12f * s)
+        },
+    )
+    "plusViewfinder" -> listOf(
+        Path().apply {
+            // Верхний левый угол
+            moveTo(4.2f * s, 8.6f * s)
+            lineTo(4.2f * s, 6.4f * s)
+            quadraticTo(4.2f * s, 4.2f * s, 6.4f * s, 4.2f * s)
+            lineTo(8.6f * s, 4.2f * s)
+            // Верхний правый угол
+            moveTo(15.4f * s, 4.2f * s)
+            lineTo(17.6f * s, 4.2f * s)
+            quadraticTo(19.8f * s, 4.2f * s, 19.8f * s, 6.4f * s)
+            lineTo(19.8f * s, 8.6f * s)
+            // Нижний правый угол
+            moveTo(19.8f * s, 15.4f * s)
+            lineTo(19.8f * s, 17.6f * s)
+            quadraticTo(19.8f * s, 19.8f * s, 17.6f * s, 19.8f * s)
+            lineTo(15.4f * s, 19.8f * s)
+            // Нижний левый угол
+            moveTo(8.6f * s, 19.8f * s)
+            lineTo(6.4f * s, 19.8f * s)
+            quadraticTo(4.2f * s, 19.8f * s, 4.2f * s, 17.6f * s)
+            lineTo(4.2f * s, 15.4f * s)
         },
     )
     "pin" -> listOf(
@@ -420,10 +609,11 @@ private fun DrawScope.drawUiIconCached(
                 )
             }
         }
-        "bell", "bellBadge" -> {
+        "bell", "bellBadge", "bellSlash" -> {
             drawPath(paths[0], color, style = stroke)
             drawArc(color, 0f, 180f, false, topLeft = p(9.8f, 16.8f), size = Size(4.4f * s, 3.2f * s), style = stroke)
             if (name == "bellBadge") drawCircle(color, 2.4f * s, p(17.6f, 6.2f))
+            if (name == "bellSlash") drawLine(color, p(4.5f, 19.5f), p(19.5f, 4.5f), stroke.width, StrokeCap.Round)
         }
         "shieldCheck" -> {
             drawPath(paths[0], color, style = stroke)
@@ -576,9 +766,18 @@ private fun DrawScope.drawUiIconCached(
             drawRoundRect(color, topLeft = p(8.5f, 7.5f), size = Size(10.5f * s, 12.5f * s), cornerRadius = CornerRadius(2f * s), style = stroke)
             drawPath(paths[0], color, style = stroke)
         }
+        "eye" -> {
+            drawPath(paths[0], color, style = stroke)
+            drawCircle(color, 2.8f * s, p(12f, 12f), style = Fill)
+        }
         "eyeSlash" -> {
             drawPath(paths[0], color, style = stroke)
             drawLine(color, p(5f, 19f), p(19f, 5f), stroke.width, StrokeCap.Round)
+        }
+        "plusViewfinder" -> {
+            drawPath(paths[0], color, style = stroke)
+            drawLine(color, p(12f, 8.4f), p(12f, 15.6f), stroke.width, StrokeCap.Round)
+            drawLine(color, p(8.4f, 12f), p(15.6f, 12f), stroke.width, StrokeCap.Round)
         }
         "pin" -> {
             drawPath(paths[0], color, style = stroke)

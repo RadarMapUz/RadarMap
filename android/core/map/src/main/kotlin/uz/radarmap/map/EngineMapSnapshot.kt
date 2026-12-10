@@ -30,7 +30,7 @@ object EngineMapSnapshot {
     private const val DEFAULT_PADDING_FACTOR = 0.18
 
     private const val ROUTE_COLOR_DAY = 0xFF0B62D0.toInt()
-    private const val ROUTE_COLOR_NIGHT = 0xFF66A3FF.toInt()
+    private const val ROUTE_COLOR_NIGHT = 0xFF709DFF.toInt()
     private const val ROUTE_CASING_DAY = 0xFF0A3F8F.toInt()
     private const val ROUTE_CASING_NIGHT = 0xFF0E1A33.toInt()
     private const val START_DOT_COLOR = 0xFF177A41.toInt()

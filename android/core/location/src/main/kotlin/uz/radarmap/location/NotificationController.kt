@@ -34,6 +34,7 @@ data class OngoingTripNotificationState(
     val isLockScreenPrivate: Boolean = false,
     val nearestCameraId: Int? = null,
     val alertLevel: Int = 0,
+    val liveActive: Boolean = false,
 )
 
 /**
@@ -239,6 +240,7 @@ class NotificationController(context: Context) {
                 prev.nearestCameraId != state.nearestCameraId ||
                 prev.nearestCameraTitle != state.nearestCameraTitle ||
                 prev.alertLevel != state.alertLevel ||
+                prev.liveActive != state.liveActive ||
                 prev.isMuted != state.isMuted ||
                 prev.canUndoReport != state.canUndoReport
             val intervalElapsed = (nowMs - lastOngoingNotifyElapsedMs) >= ONGOING_NOTIFY_THROTTLE_MS

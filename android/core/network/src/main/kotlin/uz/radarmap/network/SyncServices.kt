@@ -1,10 +1,15 @@
 package uz.radarmap.network
 
 import android.content.Context
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -23,6 +28,7 @@ import uz.radarmap.data.JsonFile
 import uz.radarmap.data.Storage
 import uz.radarmap.domain.AddressBook
 import uz.radarmap.domain.AppConfig
+import uz.radarmap.domain.Camera
 import uz.radarmap.domain.CngStationDto
 import uz.radarmap.domain.CngStationsResponse
 import uz.radarmap.domain.DbRelease
@@ -48,6 +54,7 @@ import uz.radarmap.domain.RouteGraphManifest
 import uz.radarmap.domain.SearchIndex
 import uz.radarmap.domain.TrafficEdge
 import uz.radarmap.domain.TrafficSnapshot
+import uz.radarmap.domain.TripodFreshness
 import uz.radarmap.domain.TripodHotspot
 import uz.radarmap.domain.TripodHotspotsFile
 import uz.radarmap.domain.VenueBook
@@ -190,14 +197,31 @@ class MobileCameraService(
     private val cameraStore: CameraStore,
     private val storage: Storage,
     private val api: ApiClient,
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
 ) {
     private val _roadEvents = MutableStateFlow<List<RoadEvent>>(emptyList())
     val roadEvents: StateFlow<List<RoadEvent>> = _roadEvents.asStateFlow()
+
+    /** Вызывается при погасании свежей отметки водителей по 40-минутному таймеру (без нового ответа сервера). */
+    @Volatile
+    var onLiveMarksFaded: (() -> Unit)? = null
+
+    private val fadeLock = Any()
+    private var fadeJob: Job? = null
+    @Volatile
+    private var lastMobileCameras: List<Camera> = emptyList()
 
     suspend fun poll(): Boolean {
         val okMobile = pollMobile()
         val okRoad = pollRoad()
         return okMobile || okRoad
+    }
+
+    fun cancelFadeTimer() {
+        synchronized(fadeLock) {
+            fadeJob?.cancel()
+            fadeJob = null
+        }
     }
 
     private suspend fun pollMobile(): Boolean = try {
@@ -209,10 +233,29 @@ class MobileCameraService(
             val skew = storage.serverClockSkewSec()
             val cams = res.value.reports.map { it.toCamera(skew) }
             cameraStore.setMobileCameras(cams)
+            scheduleFade(cams)
         }
         true
     } catch (_: Exception) {
         false
+    }
+
+    private fun scheduleFade(cams: List<Camera>) {
+        synchronized(fadeLock) {
+            lastMobileCameras = cams
+            fadeJob?.cancel()
+            fadeJob = null
+            val nowSec = System.currentTimeMillis() / 1000L
+            val infos = cams.mapNotNull { it.mobileFresh }
+            val nextFade = TripodFreshness.nextFade(infos, nowSec) ?: return
+            val delayMs = maxOf(0L, (nextFade - nowSec) * 1000L) + FADE_TIMER_SLACK_MS
+            fadeJob = scope.launch {
+                delay(delayMs)
+                cameraStore.liveMarksFaded()
+                onLiveMarksFaded?.invoke()
+                scheduleFade(lastMobileCameras)
+            }
+        }
     }
 
     private suspend fun pollRoad(): Boolean = try {
@@ -285,6 +328,10 @@ class MobileCameraService(
     } catch (_: Exception) {
         null
     }
+
+    companion object {
+        private const val FADE_TIMER_SLACK_MS = 500L
+    }
 }
 
 /** АГНКС / Метан (`/api/cng`). */
@@ -326,6 +373,18 @@ class TrafficService(
 ) {
     private val _snapshot = MutableStateFlow<TrafficSnapshot?>(null)
     val snapshot: StateFlow<TrafficSnapshot?> = _snapshot.asStateFlow()
+
+    /**
+     * Живые рёбра пробок для раскраски линии маршрута (`level >= 2`, без обычного/профильного трафика).
+     * Устаревший снимок старше [AppConfig.TRAFFIC_STALE_SECONDS] не используется.
+     */
+    fun liveEdgesForRoute(nowEpochSec: Long = System.currentTimeMillis() / 1000L): List<TrafficEdge> {
+        val snap = _snapshot.value ?: return emptyList()
+        if (snap.generatedEpochSec > 0L && (nowEpochSec - snap.generatedEpochSec) > AppConfig.TRAFFIC_STALE_SECONDS) {
+            return emptyList()
+        }
+        return snap.edges.filter { it.level >= 2 }
+    }
 
     suspend fun refresh(): Boolean = withContext(Dispatchers.IO) {
         try {

@@ -203,14 +203,22 @@ private fun HandoffArrivalLeaf(env: AppEnvironment, lang: String, isUz: Boolean)
 private fun HandoffCameraLeaf(env: AppEnvironment, lang: String, isUz: Boolean) {
     val colors = LocalRadarColors.current
     val alert by env.locationEngine.alertState.collectAsStateWithLifecycle()
+    val liveLookRevision by env.cameraStore.liveLookRevision.collectAsStateWithLifecycle()
     val cam = alert.displayCamera
     val dist = alert.distanceMeters
     if (cam != null && dist.isFinite() && dist <= 1200.0) {
+        val isLiveActive = remember(cam, liveLookRevision) { cam.isActiveLiveMark() }
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            CameraCoinIcon(type = cam.kind, size = 36.dp)
+            CameraCoinIcon(
+                type = cam.kind,
+                size = 36.dp,
+                alert = alert.isApproaching,
+                dashedRim = cam.isUnconfirmedLiveMark,
+                active = isLiveActive,
+            )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "${RadarFormatting.cameraTypeTitle(cam.kind, lang)} · ${RadarFormatting.distance(dist, lang)}",

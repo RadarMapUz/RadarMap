@@ -15,6 +15,8 @@ import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
 import uz.radarmap.domain.AppConfig
 import uz.radarmap.domain.Camera
+import uz.radarmap.domain.CameraType
+import uz.radarmap.domain.CameraZonePolicy
 import uz.radarmap.domain.CngStationDto
 import uz.radarmap.domain.GeoMath
 import uz.radarmap.domain.GeoPoint
@@ -63,6 +65,10 @@ class EngineRouteLayers {
     private var lastPaintedDark: Boolean? = null
     private var lastManeuverKey: Pair<Double?, Boolean>? = null
     private var lastRouteTrafficEdges: List<TrafficEdge>? = null
+    private var cachedZoneKey: RouteZoneCacheKey? = null
+    private var cachedMergedSpans: List<CameraZonePolicy.RouteSpan> = emptyList()
+    private var lastWrittenZoneSpans: List<CameraZonePolicy.RouteSpan>? = null
+    private var lastWrittenZoneCut: Double = Double.NaN
 
     private data class RouteSignature(
         val size: Int,
@@ -72,6 +78,12 @@ class EngineRouteLayers {
         val lastLon: Double,
     )
 
+    private data class RouteZoneCacheKey(
+        val routeSignature: RouteSignature,
+        val targetCameraId: Int?,
+        val zones: List<CameraZonePolicy.RouteZone>,
+    )
+
     /** Иммутабельный снимок собранных фич камер для быстрого инкрементального обновления при смене `alertCameraId`. */
     class CameraFeatureSnapshot internal constructor(
         internal val cameras: List<Camera>,
@@ -79,6 +91,9 @@ class EngineRouteLayers {
         internal val cameraLimits: Map<Int, Int>,
         internal val isDark: Boolean,
         internal val alertCameraId: Int?,
+        internal val familiarCameraIds: Set<Int>,
+        internal val ownReportIds: Set<Int>,
+        internal val liveLookRevision: Int,
         internal val features: List<Feature>,
         internal val indexById: Map<Int, Int>,
         internal val cameraById: Map<Int, Camera>,
@@ -94,6 +109,10 @@ class EngineRouteLayers {
         lastPaintedDark = null
         lastManeuverKey = null
         lastRouteTrafficEdges = null
+        cachedZoneKey = null
+        cachedMergedSpans = emptyList()
+        lastWrittenZoneSpans = null
+        lastWrittenZoneCut = Double.NaN
     }
 
     /**
@@ -189,7 +208,101 @@ class EngineRouteLayers {
         }
     }
 
-    /** Очищает все слои активного маршрута и стрелку манёвра. */
+    /**
+     * Обновляет красные зоны замера камер на линии маршрута (`SRC_ROUTE_CAMERA_ZONES`, feat/route-zone-1210).
+     * Нарезает только отрезки впереди `progressMeters - 20 м` и кэширует объединение по `(routeSignature, targetCameraId, zones)`.
+     */
+    fun updateRouteCameraZones(
+        style: Style,
+        coords: List<GeoPoint>,
+        progressMeters: Double,
+        zones: List<CameraZonePolicy.RouteZone>,
+        alertCameraId: Int? = null,
+    ) {
+        if (coords.size < 2 || zones.isEmpty()) {
+            if (lastWrittenZoneSpans != null) {
+                cachedZoneKey = null
+                cachedMergedSpans = emptyList()
+                lastWrittenZoneSpans = null
+                lastWrittenZoneCut = Double.NaN
+                setSource(style, MapIds.SRC_ROUTE_CAMERA_ZONES, EMPTY_FC)
+            }
+            return
+        }
+
+        val sig = RouteSignature(
+            size = coords.size,
+            firstLat = coords.first().lat,
+            firstLon = coords.first().lon,
+            lastLat = coords.last().lat,
+            lastLon = coords.last().lon,
+        )
+        val cachedLine = activeRouteLine
+        val line = if (sig == activeRouteSignature && cachedLine != null) {
+            cachedLine
+        } else {
+            RouteCut.Line(coords)
+        }
+
+        val safeProgress = if (progressMeters.isFinite()) progressMeters.coerceIn(0.0, line.length) else 0.0
+        val targetId = CameraZonePolicy.routeTarget(zones, safeProgress, alertCameraId)
+        val key = RouteZoneCacheKey(sig, targetId, zones)
+        val keyChanged = key != cachedZoneKey
+        val merged = if (keyChanged) {
+            cachedZoneKey = key
+            CameraZonePolicy.mergeSpans(zones, targetId).also { cachedMergedSpans = it }
+        } else {
+            cachedMergedSpans
+        }
+
+        val cutFloor = max(0.0, safeProgress - AppConfig.CAMERA_ZONE_PASSED_METERS)
+        val visibleSpans = ArrayList<CameraZonePolicy.RouteSpan>(merged.size)
+        for (span in merged) {
+            if (span.to <= cutFloor) continue
+            val from = max(span.from, cutFloor)
+            if (span.to - from < 0.5) continue
+            visibleSpans.add(CameraZonePolicy.RouteSpan(from = from, to = span.to, isTarget = span.isTarget))
+        }
+
+        val prevSpans = lastWrittenZoneSpans
+        if (!keyChanged && prevSpans != null) {
+            if (prevSpans == visibleSpans) return
+            val sameStructure = prevSpans.size == visibleSpans.size &&
+                prevSpans.indices.all { i ->
+                    prevSpans[i].to == visibleSpans[i].to && prevSpans[i].isTarget == visibleSpans[i].isTarget
+                }
+            if (sameStructure && !lastWrittenZoneCut.isNaN() &&
+                abs(cutFloor - lastWrittenZoneCut) < AppConfig.CAMERA_ZONE_REWRITE_METERS
+            ) {
+                return
+            }
+        }
+
+        lastWrittenZoneSpans = visibleSpans
+        lastWrittenZoneCut = cutFloor
+
+        if (visibleSpans.isEmpty()) {
+            setSource(style, MapIds.SRC_ROUTE_CAMERA_ZONES, EMPTY_FC)
+            return
+        }
+
+        val features = ArrayList<Feature>(visibleSpans.size)
+        for (span in visibleSpans) {
+            val slice = sliceLine(line, span.from, span.to)
+            if (slice.size < 2) continue
+            val pts = slice.map { Point.fromLngLat(it.lon, it.lat) }
+            val f = Feature.fromGeometry(LineString.fromLngLats(pts))
+            f.addNumberProperty("t", if (span.isTarget) 1 else 0)
+            features.add(f)
+        }
+        setSource(
+            style,
+            MapIds.SRC_ROUTE_CAMERA_ZONES,
+            if (features.isEmpty()) EMPTY_FC else FeatureCollection.fromFeatures(features),
+        )
+    }
+
+    /** Очищает все слои активного маршрута, зоны камер маршрута и стрелку манёвра. */
     fun clearActiveRoute(style: Style) {
         activeRouteSignature = null
         activeRouteLine = null
@@ -199,10 +312,15 @@ class EngineRouteLayers {
         lastPaintedCut = Double.NaN
         lastManeuverKey = null
         lastRouteTrafficEdges = null
+        cachedZoneKey = null
+        cachedMergedSpans = emptyList()
+        lastWrittenZoneSpans = null
+        lastWrittenZoneCut = Double.NaN
         setSource(style, MapIds.SRC_ROUTE_PASSED, EMPTY_FC)
         setSource(style, MapIds.SRC_ROUTE_REMAIN, EMPTY_FC)
         setSource(style, MapIds.SRC_ROUTE_NEAR, EMPTY_FC)
         setSource(style, MapIds.SRC_ROUTE_TRAFFIC, EMPTY_FC)
+        setSource(style, MapIds.SRC_ROUTE_CAMERA_ZONES, EMPTY_FC)
         setSource(style, MapIds.SRC_ROUTE_ARROWS, EMPTY_FC)
         setSource(style, MapIds.SRC_MANEUVER_ARROW, EMPTY_FC)
     }
@@ -262,11 +380,23 @@ class EngineRouteLayers {
         pathCameraIds: Set<Int> = emptySet(),
         cameraLimits: Map<Int, Int> = emptyMap(),
         isDark: Boolean = false,
+        familiarCameraIds: Set<Int> = emptySet(),
+        ownReportIds: Set<Int> = emptySet(),
+        nowEpochSec: Long = System.currentTimeMillis() / 1000L,
     ) {
         setSource(
             style,
             MapIds.SRC_CAMERAS,
-            buildCameraFeatures(cameras, alertCameraId, pathCameraIds, cameraLimits, isDark),
+            buildCameraFeatures(
+                cameras = cameras,
+                alertCameraId = alertCameraId,
+                pathCameraIds = pathCameraIds,
+                cameraLimits = cameraLimits,
+                isDark = isDark,
+                familiarCameraIds = familiarCameraIds,
+                ownReportIds = ownReportIds,
+                nowEpochSec = nowEpochSec,
+            ),
         )
     }
 
@@ -336,17 +466,14 @@ class EngineRouteLayers {
         val daylight = !isDark
         val bodyHex = if (daylight) EngineModernStyle.RoutePalette.BODY_DAY else EngineModernStyle.RoutePalette.BODY_NIGHT
         val casingHex = if (daylight) EngineModernStyle.RoutePalette.CASING_DAY else EngineModernStyle.RoutePalette.CASING_NIGHT
-        val coreRgba = if (daylight) EngineModernStyle.RoutePalette.CORE_DAY else EngineModernStyle.RoutePalette.CORE_NIGHT
 
         val progress = window.progress(cut)
         val bodyGrad = buildCutGradientExpression(progress, bodyHex)
         val casingGrad = buildCutGradientExpression(progress, casingHex)
-        val coreGrad = buildCutGradientExpression(progress, coreRgba)
 
         style.getLayerAs<LineLayer>(MapIds.LAYER_ROUTE_NEAR_GLOW)?.setProperties(PropertyFactory.lineGradient(bodyGrad))
         style.getLayerAs<LineLayer>(MapIds.LAYER_ROUTE_NEAR_CASE)?.setProperties(PropertyFactory.lineGradient(casingGrad))
         style.getLayerAs<LineLayer>(MapIds.LAYER_ROUTE_NEAR_LINE)?.setProperties(PropertyFactory.lineGradient(bodyGrad))
-        style.getLayerAs<LineLayer>(MapIds.LAYER_ROUTE_NEAR_CORE)?.setProperties(PropertyFactory.lineGradient(coreGrad))
     }
 
     private fun setSource(style: Style, sourceId: String, fc: FeatureCollection) {
@@ -425,12 +552,17 @@ class EngineRouteLayers {
             return FeatureCollection.fromFeatures(features)
         }
 
-        /** Отбирает рёбра [traffic] (`level >= 2`) вдоль [routePts] с проверкой коридора и направления. */
+        /**
+         * Отбирает ТОЛЬКО живые рёбра [traffic] (`level >= 2`) вдоль [routePts] с проверкой коридора и направления.
+         * Исторические («обычно») пробки на линию маршрута не кладутся (`isUsual = true` -> пусто).
+         */
         fun buildRouteTrafficForRoute(
             routePts: List<GeoPoint>,
             traffic: TrafficSnapshot?,
             prebuiltLine: RouteCut.Line? = null,
+            isUsual: Boolean = false,
         ): FeatureCollection {
+            if (isUsual) return EMPTY_FC
             val edges = traffic?.edges
             if (routePts.size < 2 || edges.isNullOrEmpty()) return EMPTY_FC
 
@@ -476,8 +608,8 @@ class EngineRouteLayers {
 
         /**
          * Строит [CameraFeatureSnapshot] для камер. Если изменился ТОЛЬКО `alertCameraId`
-         * (при неизменных `cameras`, `pathCameraIds`, `cameraLimits`, `isDark`), пересобирает
-         * максимум 2 `Feature` (старую и новую тревожную камеру) без обхода всей базы.
+         * (при неизменных `cameras`, `pathCameraIds`, `cameraLimits`, `isDark`, `familiarCameraIds`,
+         * `ownReportIds`, `liveLookRevision`), пересобирает максимум 2 `Feature` без обхода всей базы.
          */
         fun buildCameraFeatureSnapshot(
             previous: CameraFeatureSnapshot?,
@@ -486,12 +618,19 @@ class EngineRouteLayers {
             pathCameraIds: Set<Int> = emptySet(),
             cameraLimits: Map<Int, Int> = emptyMap(),
             isDark: Boolean = false,
+            familiarCameraIds: Set<Int> = emptySet(),
+            ownReportIds: Set<Int> = emptySet(),
+            nowEpochSec: Long = System.currentTimeMillis() / 1000L,
+            liveLookRevision: Int = 0,
         ): CameraFeatureSnapshot {
             if (previous != null &&
                 previous.cameras === cameras &&
                 previous.pathCameraIds == pathCameraIds &&
                 previous.cameraLimits == cameraLimits &&
-                previous.isDark == isDark
+                previous.isDark == isDark &&
+                previous.familiarCameraIds == familiarCameraIds &&
+                previous.ownReportIds == ownReportIds &&
+                previous.liveLookRevision == liveLookRevision
             ) {
                 if (previous.alertCameraId == alertCameraId) return previous
                 val updated = ArrayList<Feature>(previous.features)
@@ -506,6 +645,9 @@ class EngineRouteLayers {
                             onPath = oldCam.id in pathCameraIds,
                             limit = cameraLimits[oldCam.id] ?: 0,
                             isDark = isDark,
+                            familiarCameraIds = familiarCameraIds,
+                            ownReportIds = ownReportIds,
+                            nowEpochSec = nowEpochSec,
                         )
                     }
                 }
@@ -519,6 +661,9 @@ class EngineRouteLayers {
                             onPath = newCam.id in pathCameraIds,
                             limit = cameraLimits[newCam.id] ?: 0,
                             isDark = isDark,
+                            familiarCameraIds = familiarCameraIds,
+                            ownReportIds = ownReportIds,
+                            nowEpochSec = nowEpochSec,
                         )
                     }
                 }
@@ -528,6 +673,9 @@ class EngineRouteLayers {
                     cameraLimits = cameraLimits,
                     isDark = isDark,
                     alertCameraId = alertCameraId,
+                    familiarCameraIds = familiarCameraIds,
+                    ownReportIds = ownReportIds,
+                    liveLookRevision = liveLookRevision,
                     features = updated,
                     indexById = previous.indexById,
                     cameraById = previous.cameraById,
@@ -542,6 +690,9 @@ class EngineRouteLayers {
                     cameraLimits = cameraLimits,
                     isDark = isDark,
                     alertCameraId = alertCameraId,
+                    familiarCameraIds = familiarCameraIds,
+                    ownReportIds = ownReportIds,
+                    liveLookRevision = liveLookRevision,
                     features = emptyList(),
                     indexById = emptyMap(),
                     cameraById = emptyMap(),
@@ -560,6 +711,9 @@ class EngineRouteLayers {
                     onPath = cam.id in pathCameraIds,
                     limit = cameraLimits[cam.id] ?: 0,
                     isDark = isDark,
+                    familiarCameraIds = familiarCameraIds,
+                    ownReportIds = ownReportIds,
+                    nowEpochSec = nowEpochSec,
                 )
                 indexById[cam.id] = features.size
                 cameraById[cam.id] = cam
@@ -571,6 +725,9 @@ class EngineRouteLayers {
                 cameraLimits = cameraLimits,
                 isDark = isDark,
                 alertCameraId = alertCameraId,
+                familiarCameraIds = familiarCameraIds,
+                ownReportIds = ownReportIds,
+                liveLookRevision = liveLookRevision,
                 features = features,
                 indexById = indexById,
                 cameraById = cameraById,
@@ -584,14 +741,41 @@ class EngineRouteLayers {
             onPath: Boolean,
             limit: Int,
             isDark: Boolean,
+            familiarCameraIds: Set<Int> = emptySet(),
+            ownReportIds: Set<Int> = emptySet(),
+            nowEpochSec: Long = System.currentTimeMillis() / 1000L,
         ): Feature {
             val kind = cam.kind
-            val icon = EngineRuntimeIcons.iconNameFor(kind, isAlert = isAlert, onPath = onPath)
+            val active = cam.isActiveLiveMark(nowEpochSec)
+            val ghost = cam.isUnconfirmedLiveMark && cam.id !in ownReportIds
+            val icon = EngineRuntimeIcons.iconNameFor(
+                type = kind,
+                isAlert = isAlert,
+                onPath = onPath,
+                active = active,
+                ghost = ghost,
+            )
             val anchor = if (EngineRuntimeIcons.usesBottomAnchor(kind, isAlert, onPath)) {
                 Property.ICON_ANCHOR_BOTTOM
             } else {
                 Property.ICON_ANCHOR_CENTER
             }
+            val tier = when {
+                isAlert -> "alert"
+                onPath -> "path"
+                else -> "calm"
+            }
+            val figure = when {
+                kind.isLiveMark -> "diamond"
+                kind is CameraType.Accident -> "triangle"
+                else -> "pin"
+            }
+            val badge = when {
+                ghost -> EngineRuntimeIcons.BADGE_GHOST
+                cam.id in familiarCameraIds -> EngineRuntimeIcons.BADGE_OWN
+                else -> ""
+            }
+            val badgeCalm = tier == "calm" && badge == EngineRuntimeIcons.BADGE_OWN
             val sort = when {
                 isAlert -> 3
                 kind.isSudden -> 2
@@ -606,14 +790,22 @@ class EngineRouteLayers {
             f.addNumberProperty("limit", limit)
             f.addBooleanProperty("alert", isAlert)
             f.addBooleanProperty("unconfirmed", cam.isUnconfirmedMobile)
+            f.addBooleanProperty("ghost", ghost)
+            f.addStringProperty("tier", tier)
+            f.addStringProperty("badge", badge)
+            f.addBooleanProperty("badgeCalm", badgeCalm)
+            f.addStringProperty("place", "$figure-$tier")
             f.addNumberProperty("sort", sort)
-            f.addStringProperty("color", EngineRuntimeIcons.dotColorHex(kind, isAlert, isDark))
+            f.addStringProperty(
+                "color",
+                EngineRuntimeIcons.dotColorHex(type = kind, active = active, isDark = isDark, isAlert = isAlert),
+            )
             return f
         }
 
         /**
          * Строит FeatureCollection камер со свойствами `id`, `icon` (`radar-*`), `anchor`,
-         * `dir`, `limit`, `alert`, `sort`, `unconfirmed`, `color`.
+         * `dir`, `limit`, `alert`, `sort`, `unconfirmed`, `ghost`, `tier`, `badge`, `badgeCalm`, `place`, `color`.
          */
         fun buildCameraFeatures(
             cameras: List<Camera>,
@@ -621,6 +813,9 @@ class EngineRouteLayers {
             pathCameraIds: Set<Int> = emptySet(),
             cameraLimits: Map<Int, Int> = emptyMap(),
             isDark: Boolean = false,
+            familiarCameraIds: Set<Int> = emptySet(),
+            ownReportIds: Set<Int> = emptySet(),
+            nowEpochSec: Long = System.currentTimeMillis() / 1000L,
         ): FeatureCollection {
             if (cameras.isEmpty()) return EMPTY_FC
             val features = ArrayList<Feature>(cameras.size)
@@ -633,6 +828,9 @@ class EngineRouteLayers {
                         onPath = cam.id in pathCameraIds,
                         limit = cameraLimits[cam.id] ?: 0,
                         isDark = isDark,
+                        familiarCameraIds = familiarCameraIds,
+                        ownReportIds = ownReportIds,
+                        nowEpochSec = nowEpochSec,
                     ),
                 )
             }
@@ -673,21 +871,29 @@ class EngineRouteLayers {
             return FeatureCollection.fromFeatures(listOf(shaftLine, headPoint))
         }
 
+        /**
+         * Строит пунктирную осевую линию зоны замера камеры без маршрута (`LAYER_CAMERA_ZONE_LINE`):
+         * от точки подхода (`bearingDeg + 180°` на `lengthMeters`) ровно до точки камеры.
+         */
         fun buildCameraZoneFeatures(
             center: GeoPoint?,
             bearingDeg: Double?,
-            lengthMeters: Double = AppConfig.PASS_ZONE_METERS,
+            lengthMeters: Double = AppConfig.CAMERA_ZONE_METERS,
             coneHalfAngleDeg: Double? = null,
         ): FeatureCollection {
             if (center == null || !center.isValid) return EMPTY_FC
-            return FeatureCollection.fromFeature(
-                EngineRuntimeIcons.drawPolygonZone(
-                    center = center,
-                    bearingDeg = bearingDeg,
-                    lengthMeters = lengthMeters,
-                    coneHalfAngleDeg = coneHalfAngleDeg,
-                ),
-            )
+            if (bearingDeg != null && bearingDeg.isFinite() && lengthMeters > 1.0) {
+                val approachDir = (bearingDeg + 180.0) % 360.0
+                val startPt = GeoMath.destination(center, approachDir, lengthMeters)
+                val line = LineString.fromLngLats(
+                    listOf(
+                        Point.fromLngLat(startPt.lon, startPt.lat),
+                        Point.fromLngLat(center.lon, center.lat),
+                    ),
+                )
+                return FeatureCollection.fromFeature(Feature.fromGeometry(line))
+            }
+            return EMPTY_FC
         }
 
         fun buildTripodZoneFeatures(

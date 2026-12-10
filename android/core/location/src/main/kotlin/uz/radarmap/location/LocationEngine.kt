@@ -23,6 +23,7 @@ import uz.radarmap.data.OverspeedVoice
 import uz.radarmap.data.TripStartMode
 import uz.radarmap.data.TripStore
 import uz.radarmap.data.VoiceMode
+import uz.radarmap.domain.AccuracyHalo
 import uz.radarmap.domain.AlertContext
 import uz.radarmap.domain.AlertEngine
 import uz.radarmap.domain.AlertPolicy
@@ -57,8 +58,10 @@ import uz.radarmap.domain.PassedCamera
 import uz.radarmap.domain.RerouteGate
 import uz.radarmap.domain.RoadSnapper
 import uz.radarmap.domain.RouteCut
+import uz.radarmap.domain.RouteHeading
 import uz.radarmap.domain.RouteProjection
 import uz.radarmap.domain.SpeedBound
+import uz.radarmap.domain.SpeedRingGate
 import uz.radarmap.domain.SpeedSmoother
 import uz.radarmap.domain.Standstill
 import uz.radarmap.domain.Sun
@@ -235,7 +238,17 @@ class LocationEngine(
         get() = carLinkService.state.value.isLinked || isCarSessionConnected
 
     private var currentGpsRequest: GpsTiers.Request = GpsTiers.foreground(lowPower = false)
+    @Volatile
     private var lastFixEpochSec: Double = 0.0
+    @Volatile
+    var isPositionCoarse: Boolean = false
+        private set
+    @Volatile
+    var coarseAccuracyMeters: Double = -1.0
+        private set
+    @Volatile
+    var lastAcceptedFixEpochSec: Double? = null
+        private set
     private var lastSpeedEpochSec: Double = 0.0
     private var lastMovementEpochSec: Double = 0.0
     private var lastSpeedCoord: GeoPoint? = null
@@ -254,7 +267,9 @@ class LocationEngine(
     private var tripStartedByCarLink = false
     private var tripStartedAutomatically = false
     private var tripBatteryStartPercent: Int? = null
+    @Volatile
     private var tripStartCoord: GeoPoint? = null
+    val tripStartCoordinate: GeoPoint? get() = tripStartCoord
     private var tripLastFixCoord: GeoPoint? = null
     private var tripLastFixSec: Double = 0.0
     private var tripLastTrackCoord: GeoPoint? = null
@@ -267,6 +282,7 @@ class LocationEngine(
     private var tripOverLimit = OverLimitTally()
 
     // --- Состояние маршрута ---
+    @Volatile
     private var activeRouteLine: RouteCut.Line? = null
     private var activeRouteStop: GeoPoint? = null
     private var routeHintSegment: Int = 0
@@ -329,6 +345,8 @@ class LocationEngine(
                 engineMutex.withLock {
                     if (lastKnownCoord == null && seed.coordinate.isValid) {
                         lastKnownCoord = seed.coordinate
+                        isPositionCoarse = true
+                        coarseAccuracyMeters = seed.horizontalAccuracy
                         _telemetry.value = _telemetry.value.copy(
                             coordinate = seed.coordinate,
                             snappedCoordinate = seed.coordinate,
@@ -371,6 +389,60 @@ class LocationEngine(
         scope.launch(Dispatchers.Default) {
             engineMutex.withLock {
                 reconcileActiveTrackingLocked()
+            }
+        }
+    }
+
+    /** Погрешность для ореола точности GPS у значка «я», м; `null` — ореол скрыт. */
+    fun accuracyHaloMeters(allowed: Boolean): Double? {
+        val tel = _telemetry.value
+        val nowSec = nowEpochSec()
+        val lastFix = lastFixEpochSec
+        val isSignalStale = tel.isGpsStale || (lastFix > 0.0 && (nowSec - lastFix) > AppConfig.GPS_STALE_SECONDS)
+        return AccuracyHalo.meters(
+            allowed = allowed,
+            fixAccuracy = tel.accuracyMeters,
+            isCoarse = isPositionCoarse,
+            coarseAccuracy = coarseAccuracyMeters,
+            isStale = isSignalStale,
+        )
+    }
+
+    /** Вердикт «превышаем сейчас» для кольца вокруг значка «я» (`null` — поверхность не годится или сигнал устарел). */
+    fun speedRingOver(allowed: Boolean): Boolean? {
+        val tel = _telemetry.value
+        val nowSec = nowEpochSec()
+        val lastFix = lastFixEpochSec
+        val isSignalStale = tel.isGpsStale || (lastFix > 0.0 && (nowSec - lastFix) > AppConfig.GPS_STALE_SECONDS)
+        return SpeedRingGate.verdict(
+            allowed = allowed,
+            stale = isSignalStale,
+            over = tel.isOverspeeding,
+        )
+    }
+
+    /** Направление маршрута чуть впереди машины (когда нет живого GPS-курса); `null` — маршрута нет или не у линии. */
+    fun routeHeadingAhead(): Double? {
+        val line = activeRouteLine ?: return null
+        val route = _routeState.value
+        if (route.activeRoute == null || route.hasArrived) return null
+        val tel = _telemetry.value
+        val car = tel.snappedCoordinate ?: tel.coordinate
+        return RouteHeading.bearing(
+            points = line.coordinates,
+            cumulative = line.cumulative,
+            along = route.routeAlongMeters,
+            car = car,
+        )
+    }
+
+    /** Принудительно обновляет живое уведомление активной поездки (например, при погасании треноги стоя). */
+    fun refreshOngoingNotification() {
+        scope.launch(Dispatchers.Default) {
+            engineMutex.withLock {
+                if (_tripState.value.isActive) {
+                    pushOngoingNotificationLocked()
+                }
             }
         }
     }
@@ -878,7 +950,33 @@ class LocationEngine(
     private fun processFixLocked(rawFix: LocationFilter.Fix) {
         val nowSec = nowEpochSec()
         val outcome = locationFilter.process(rawFix, nowSec)
-        if (outcome !is LocationFilter.Outcome.Accepted) return
+        if (outcome !is LocationFilter.Outcome.Accepted) {
+            val rejected = outcome as LocationFilter.Outcome.Rejected
+            val acceptedAt = lastAcceptedFixEpochSec
+            val positionIsOld = lastKnownCoord == null ||
+                acceptedAt == null ||
+                (nowSec - acceptedAt) > AppConfig.GPS_STALE_SECONDS
+            if (rejected.reason != LocationFilter.RejectReason.TELEPORT &&
+                rawFix.horizontalAccuracy.isFinite() &&
+                rawFix.horizontalAccuracy > 0.0 &&
+                rawFix.coordinate.isValid &&
+                positionIsOld
+            ) {
+                isPositionCoarse = true
+                coarseAccuracyMeters = rawFix.horizontalAccuracy
+                lastKnownCoord = rawFix.coordinate
+                _telemetry.value = _telemetry.value.copy(
+                    coordinate = rawFix.coordinate,
+                    snappedCoordinate = rawFix.coordinate,
+                    accuracyMeters = rawFix.horizontalAccuracy,
+                )
+            }
+            return
+        }
+
+        isPositionCoarse = false
+        coarseAccuracyMeters = -1.0
+        lastAcceptedFixEpochSec = nowSec
 
         val fix = outcome.fix
         val coord = fix.coordinate
@@ -1809,21 +1907,24 @@ class LocationEngine(
         val alert = _alertState.value
         val trip = _tripState.value
         val route = _routeState.value
+        val nowSec = nowEpochSec().toLong()
         val etaStr = route.arrivalEpochSec?.takeIf { route.activeRoute != null && !route.hasArrived }?.let { epoch ->
             Instant.ofEpochSecond(epoch.toLong()).atZone(ZoneId.systemDefault()).format(etaFormatter)
         }
+        val shownCamera = alert.displayCamera
         DrivingServiceBridge.updateNotificationState(
             OngoingTripNotificationState(
                 speedKmh = tel.speedKmh.roundToInt(),
                 limitKmh = tel.currentLimitKmh,
-                nearestCameraTitle = alert.displayCamera?.type,
+                nearestCameraTitle = shownCamera?.type,
                 nearestCameraDistanceMeters = alert.distanceMeters.takeIf { it.isFinite() && it <= 2000.0 }?.roundToInt(),
                 etaText = etaStr,
                 isMuted = trip.isMutedThisTrip,
                 canUndoReport = trip.canUndoLastReport,
                 isLockScreenPrivate = settings.current.lockScreenPrivate,
-                nearestCameraId = alert.displayCamera?.id,
+                nearestCameraId = shownCamera?.id,
                 alertLevel = alert.level,
+                liveActive = shownCamera?.isActiveLiveMark(nowSec) == true,
             ),
         )
     }

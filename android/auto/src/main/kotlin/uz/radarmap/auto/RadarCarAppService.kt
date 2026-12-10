@@ -2,6 +2,7 @@ package uz.radarmap.auto
 
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.content.res.Configuration
 import android.net.Uri
 import android.util.Log
 import androidx.car.app.AppManager
@@ -82,9 +83,16 @@ class RadarCarSession : Session() {
         handleNavigationIntent(intent)
     }
 
+    override fun onCarConfigurationChanged(newConfiguration: Configuration) {
+        super.onCarConfigurationChanged(newConfiguration)
+        CarThemeSource.signal(carContext.isDarkMode)
+        surfaceRenderer?.onCarConfigurationChanged()
+    }
+
     private fun ensureInitialized() {
         if (initialized) return
         initialized = true
+        CarThemeSource.connect(carContext.isDarkMode)
         CarSessionBridge.setCarConnected(true)
 
         val resolvedEnv = CarSessionBridge.resolveEnvironment(carContext)

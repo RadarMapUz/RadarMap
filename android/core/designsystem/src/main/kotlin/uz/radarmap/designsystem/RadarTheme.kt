@@ -11,6 +11,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import uz.radarmap.domain.CameraType
 
 /** Уровень важности для `StatusTag` / `StatusBanner` (зеркало `Theme.StatusLevel`). */
 enum class StatusLevel {
@@ -30,7 +31,7 @@ data class SceneColors(
     val kerb: Color,
 )
 
-/** Цвета монеток и меток камер по варианту C (задачи 90/93): красный — только активное предупреждение! */
+/** Цвета монеток и меток камер по варианту D «Яркие камеры» (1:1 с `CameraEmblem` / `CameraGlyph.swift`). */
 @Immutable
 data class CameraEmblemColors(
     val calmCircle: Color,
@@ -43,7 +44,91 @@ data class CameraEmblemColors(
     val postSlate: Color,
     val accidentRed: Color,
     val otherSlate: Color,
+    val liveFaded: Color = Color(0xFF3D4652),
 )
+
+/**
+ * Единые цвета значков камер вне карты и на карте по варианту D «Яркие камеры» (1:1 с `CameraEmblem` в `CameraGlyph.swift`):
+ * - Стационарная камера / радар / интеллектуальная: `#D93025`, белый глиф и белый кант.
+ * - Пост ДПС: `#7A2FB0`, белый глиф и белый кант.
+ * - ДТП: `#C62828`, белый глиф и белый кант.
+ * - Прочее: `#007C80`, белый глиф и белый кант.
+ * - Тренога / передвижной радар свежая (`active = true`): янтарь `#FFA000`, тёмный глиф `#1C1C1E` и тёмный кант `#1C1C1E`.
+ * - Тренога / передвижной радар погасшая (`active = false`): графит `#3D4652`, белый глиф и белый кант.
+ * - Любая тревога (`alert = true`): `#D93025` (ДТП `#C62828`), белый глиф и белый кант.
+ */
+object CameraEmblem {
+    val cameraFill: Color = Color(0xFFD93025)
+    val postFill: Color = Color(0xFF7A2FB0)
+    val accidentFill: Color = Color(0xFFC62828)
+    val otherFill: Color = Color(0xFF007C80)
+    val liveFadedFill: Color = Color(0xFF3D4652)
+    val liveActiveFill: Color = Color(0xFFFFA000)
+    val liveActiveInk: Color = Color(0xFF1C1C1E)
+    val graphiteNight: Color = Color(0xFF2B323B)
+    val graphiteBare: Color = Color(0xFFAEB6C2)
+    val postBare: Color = Color(0xFFA06CE0)
+    val alertFill: Color = cameraFill
+    val defaultRim: Color = Color(0xFFFFFFFF)
+
+    fun isLiveMark(kind: CameraType): Boolean =
+        kind is CameraType.Tripod || kind is CameraType.MobileRadar
+
+    /** Заливка значка камеры; `active` — свежая отметка водителей (тренога / передвижной радар). */
+    fun fill(kind: CameraType, alert: Boolean = false, active: Boolean = false): Color {
+        if (alert) return if (kind is CameraType.Accident) accidentFill else alertFill
+        if (active && isLiveMark(kind)) return liveActiveFill
+        return when (kind) {
+            CameraType.StationaryCamera,
+            CameraType.StationaryRadar,
+            CameraType.IntelligentRadar,
+            -> cameraFill
+            CameraType.DpsPost -> postFill
+            CameraType.Accident -> accidentFill
+            CameraType.Tripod,
+            CameraType.MobileRadar,
+            -> liveFadedFill
+            is CameraType.Other -> otherFill
+        }
+    }
+
+    /** Цвет глифа поверх [fill]. */
+    fun ink(kind: CameraType, alert: Boolean = false, active: Boolean = false): Color {
+        if (alert) return Color.White
+        return if (active && isLiveMark(kind)) liveActiveInk else Color.White
+    }
+
+    /** Цвет канта: белый для всех тёмных/ярких заливок, тёмный `#1C1C1E` у свежей янтарной отметки. */
+    fun rim(kind: CameraType, alert: Boolean = false, active: Boolean = false): Color =
+        if (!alert && active && isLiveMark(kind)) liveActiveInk else defaultRim
+
+    /** Цвет глифа без основы на тёмном фоне (компактные индикаторы / уведомления). */
+    fun bareInk(kind: CameraType, alert: Boolean = false, active: Boolean = false): Color {
+        if (alert) return Color(0xFFFF7A70)
+        return when (kind) {
+            CameraType.Tripod,
+            CameraType.MobileRadar,
+            -> if (active) liveActiveFill else graphiteBare
+            CameraType.DpsPost -> postBare
+            CameraType.Accident -> Color(0xFFFF7A70)
+            CameraType.StationaryCamera,
+            CameraType.StationaryRadar,
+            CameraType.IntelligentRadar,
+            -> cameraFill
+            is CameraType.Other -> otherFill
+        }
+    }
+
+    /** Цвет глифа на «острове» вдали от камеры (нейтральный светлый у камеры/ДТП, цвет типа у остальных). */
+    fun islandInk(kind: CameraType): Color = when (kind) {
+        CameraType.StationaryCamera,
+        CameraType.StationaryRadar,
+        CameraType.IntelligentRadar,
+        CameraType.Accident,
+        -> Color(0xFFF2F1EE)
+        else -> bareInk(kind, alert = false, active = false)
+    }
+}
 
 /** Цвета графиков «Итогов» (`ChartStyle.swift`). */
 @Immutable
@@ -80,6 +165,7 @@ data class RadarColors(
     val warning: Color,
     val warningMark: Color,
     val danger: Color,
+    /** Сплошная красная заливка под белым текстом (полнопанельное превышение, «Стоп», необратимые действия). */
     val dangerFill: Color,
     val success: Color,
     val successFill: Color,
@@ -133,6 +219,8 @@ object RadarRadius {
     val small: Dp = 12.dp
     val tiny: Dp = 6.dp
     val controlSize: Dp = 44.dp
+
+    fun cornerTile(side: Dp): Dp = uz.radarmap.designsystem.cornerTile(side)
 }
 
 /** Цвета пробок «Сигнал» (`TrafficPalette.active`). */
@@ -187,16 +275,17 @@ object RadarPalette {
             kerb = Color(0xFFE3B341),
         ),
         cameraEmblem = CameraEmblemColors(
-            calmCircle = Color(0xFF3D4652),
+            calmCircle = CameraEmblem.cameraFill,
             calmInk = Color(0xFFFFFFFF),
-            alertRed = Color(0xFFD93025),
+            alertRed = CameraEmblem.alertFill,
             alertHalo = Color(0x2ED93025),
-            liveAmber = Color(0xFFFFB020),
-            liveInk = Color(0xFF1C1C1E),
-            liveRim = Color(0xFF1C1C1E),
-            postSlate = Color(0xFF46525E),
-            accidentRed = Color(0xFFC62828),
-            otherSlate = Color(0xFF556070),
+            liveAmber = CameraEmblem.liveActiveFill,
+            liveInk = CameraEmblem.liveActiveInk,
+            liveRim = CameraEmblem.liveActiveInk,
+            postSlate = CameraEmblem.postFill,
+            accidentRed = CameraEmblem.accidentFill,
+            otherSlate = CameraEmblem.otherFill,
+            liveFaded = CameraEmblem.liveFadedFill,
         ),
         chart = ChartColors(
             bar = Color(0xFFCFCAC2),
@@ -242,16 +331,17 @@ object RadarPalette {
             kerb = Color(0xFF8C7033),
         ),
         cameraEmblem = CameraEmblemColors(
-            calmCircle = Color(0xFF2B323B),
+            calmCircle = CameraEmblem.cameraFill,
             calmInk = Color(0xFFFFFFFF),
-            alertRed = Color(0xFFD93025),
+            alertRed = CameraEmblem.alertFill,
             alertHalo = Color(0x2ED93025),
-            liveAmber = Color(0xFFFFB020),
-            liveInk = Color(0xFF1C1C1E),
-            liveRim = Color(0xFFFFFFFF),
-            postSlate = Color(0xFF46525E),
-            accidentRed = Color(0xFFC62828),
-            otherSlate = Color(0xFF556070),
+            liveAmber = CameraEmblem.liveActiveFill,
+            liveInk = CameraEmblem.liveActiveInk,
+            liveRim = CameraEmblem.liveActiveInk,
+            postSlate = CameraEmblem.postFill,
+            accidentRed = CameraEmblem.accidentFill,
+            otherSlate = CameraEmblem.otherFill,
+            liveFaded = CameraEmblem.liveFadedFill,
         ),
         chart = ChartColors(
             bar = Color(0xFF4A4A48),

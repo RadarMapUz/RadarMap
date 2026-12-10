@@ -75,6 +75,7 @@ import kotlinx.coroutines.launch
 import uz.radarmap.data.AppLanguage
 import uz.radarmap.data.AppSettings
 import uz.radarmap.designsystem.IconBadge
+import uz.radarmap.designsystem.IconTone
 import uz.radarmap.designsystem.LocalRadarColors
 import uz.radarmap.designsystem.PrimaryButton
 import uz.radarmap.designsystem.QuietButton
@@ -649,6 +650,7 @@ private fun OnboardingWelcomePage(
             WelcomeFeatureRow(
                 index = 0,
                 icon = "camera",
+                tone = IconTone.CAMERA,
                 text = if (isUz) {
                     "Kamerani oldindan koʻrsatadi va titraydi"
                 } else {
@@ -660,6 +662,7 @@ private fun OnboardingWelcomePage(
             WelcomeFeatureRow(
                 index = 1,
                 icon = "speakerOn",
+                tone = IconTone.SOUND,
                 text = if (isUz) {
                     "Ovoz bilan — tezlik oshganda va kutilmagan radar haqida"
                 } else {
@@ -671,6 +674,7 @@ private fun OnboardingWelcomePage(
             WelcomeFeatureRow(
                 index = 2,
                 icon = "locationFill",
+                tone = IconTone.TRIP,
                 text = if (isUz) {
                     "Ekran oʻchiq boʻlsa ham — joylashuvga «Doim» ruxsat bersangiz"
                 } else {
@@ -687,6 +691,7 @@ private fun OnboardingWelcomePage(
 private fun WelcomeFeatureRow(
     index: Int,
     icon: String,
+    tone: IconTone,
     text: String,
     shown: Boolean,
     reduceMotion: Boolean,
@@ -718,7 +723,7 @@ private fun WelcomeFeatureRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconBadge(icon = icon, tint = colors.accent, size = 30.dp)
+        IconBadge(icon = icon, size = 30.dp, tone = tone)
         Text(
             text = text,
             style = RadarTypography.body,

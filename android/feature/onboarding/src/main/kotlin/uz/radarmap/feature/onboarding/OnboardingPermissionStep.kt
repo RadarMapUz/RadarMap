@@ -42,6 +42,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import uz.radarmap.designsystem.IconBadge
+import uz.radarmap.designsystem.IconTone
 import uz.radarmap.designsystem.LocalRadarColors
 import uz.radarmap.designsystem.RadarRadius
 import uz.radarmap.designsystem.RadarTypography
@@ -82,6 +83,7 @@ internal data class PermissionSnapshot(
 
 internal data class PermissionSummaryItem(
     val icon: String,
+    val tone: IconTone,
     val title: String,
     val granted: Boolean,
 )
@@ -168,6 +170,7 @@ internal object OnboardingPermissionLogic {
         add(
             PermissionSummaryItem(
                 icon = "locationFill",
+                tone = IconTone.ROUTE,
                 title = if (isUz) "Joylashuv «Doim»" else "Геопозиция «Всегда»",
                 granted = snapshot.hasFineLocation && snapshot.hasBackgroundLocation,
             ),
@@ -175,6 +178,7 @@ internal object OnboardingPermissionLogic {
         add(
             PermissionSummaryItem(
                 icon = "bellBadge",
+                tone = IconTone.SOUND,
                 title = if (isUz) "Bildirishnomalar" else "Уведомления",
                 granted = snapshot.hasNotifications,
             ),
@@ -183,6 +187,7 @@ internal object OnboardingPermissionLogic {
             add(
                 PermissionSummaryItem(
                     icon = "steeringWheel",
+                    tone = IconTone.TRIP,
                     title = if (isUz) "Harakat" else "Движение",
                     granted = snapshot.hasActivityRecognition,
                 ),
@@ -191,6 +196,7 @@ internal object OnboardingPermissionLogic {
         add(
             PermissionSummaryItem(
                 icon = "shieldCheck",
+                tone = IconTone.SYSTEM,
                 title = if (isUz) "Fonda ishlash" else "Работа в фоне",
                 granted = snapshot.batteryExempt,
             ),
@@ -445,7 +451,8 @@ internal fun OnboardingPermissionStepView(
                             title = if (isUz) "Avtoishga tushirish va batareya" else "Автозапуск и батарея",
                             subtitle = vendorDisplayName(vendor),
                             icon = "settings",
-                            iconTint = colors.accent,
+                            iconTint = colors.textSecondary,
+                            iconTone = IconTone.SYSTEM,
                             showChevron = true,
                             onClick = onOpenOemGuide,
                         )
@@ -539,7 +546,7 @@ private fun PreciseLocationNote(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.Top,
     ) {
-        IconBadge(icon = "scope", tint = colors.warning, size = 30.dp)
+        IconBadge(icon = "scope", tint = colors.warning, size = 30.dp, tone = IconTone.MONEY)
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = if (isUz) "«$preciseLabel» belgisiga tegmang" else "Плашку «$preciseLabel» не трогайте",
@@ -896,7 +903,7 @@ private fun PermissionSummaryCard(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconBadge(icon = item.icon, tint = colors.accent, size = 30.dp)
+                IconBadge(icon = item.icon, size = 30.dp, tone = item.tone)
                 Text(
                     text = item.title,
                     style = RadarTypography.bodyMedium,

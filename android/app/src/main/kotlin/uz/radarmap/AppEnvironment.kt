@@ -16,6 +16,8 @@ import uz.radarmap.data.Storage
 import uz.radarmap.data.TripStore
 import uz.radarmap.data.UserPlacesAndCarStore
 import uz.radarmap.domain.AppConfig
+import uz.radarmap.domain.DestinationGuess
+import uz.radarmap.domain.GeoPoint
 import uz.radarmap.domain.NavigationFlow
 import uz.radarmap.domain.PerformanceMode
 import uz.radarmap.domain.SyncPlan
@@ -66,7 +68,7 @@ class AppEnvironment(context: Context) {
     val tileReleaseStore = TileReleaseStore(appContext, storage, apiClient)
     val remoteConfigService = RemoteConfigService(appContext, storage, apiClient)
     val remoteSyncService = RemoteSyncService(cameraStore, storage, apiClient)
-    val mobileCameraService = MobileCameraService(cameraStore, storage, apiClient)
+    val mobileCameraService = MobileCameraService(cameraStore, storage, apiClient, appScope)
     val cngService = CngService(storage, apiClient)
     val trafficService = TrafficService(storage, apiClient)
     val weatherService = WeatherService(storage, apiClient)
@@ -112,6 +114,9 @@ class AppEnvironment(context: Context) {
         // КРИТИЧНО: регистрируем TileReleaseStore ДО любого MapView / MapSnapshotter / CarSurfaceRenderer;
         // сам MapLibre.getInstance + OkHttp-сторож лениво поднимаются при первом создании карты (EngineTileGuard.ensureInstalled).
         EngineTileGuard.registerStore(tileReleaseStore)
+        mobileCameraService.onLiveMarksFaded = {
+            locationEngine.refreshOngoingNotification()
+        }
         networkMonitor.onBackOnline = {
             netScheduler.triggerAsync(SyncPlan.Trigger.ONLINE)
         }
@@ -273,5 +278,32 @@ class AppEnvironment(context: Context) {
             appScope.launch { tileReleaseStore.refreshRootIfDue() }
         }
         netScheduler.triggerAsync(if (foreground) SyncPlan.Trigger.ACTIVATION else SyncPlan.Trigger.BACKGROUND)
+    }
+
+    /**
+     * Точка посадки для догадки «Куда едем?» (`DestinationGuess.origin`):
+     * единый расчёт для экрана карты телефона и Android Auto.
+     */
+    fun destinationGuessOrigin(
+        seatedAt: GeoPoint? = null,
+        connectedAtSec: Double? = null,
+    ): GeoPoint? {
+        val trip = locationEngine.tripState.value
+        val tel = locationEngine.telemetry.value
+        val current = tel.snappedCoordinate ?: tel.coordinate
+        val prevTrip = tripStore.history.value.firstOrNull()
+        val prevEnd = prevTrip?.endCoordinate ?: tripStore.parkedCar.value?.coordinate
+        return DestinationGuess.origin(
+            DestinationGuess.Boarding(
+                isTripActive = trip.isActive,
+                current = current,
+                seatedAt = seatedAt,
+                connectedAtSec = connectedAtSec,
+                tripStartedAtSec = trip.startedAtSec,
+                tripStart = locationEngine.tripStartCoordinate,
+                lastStop = null,
+                previousTripEnd = prevEnd,
+            ),
+        )
     }
 }

@@ -80,6 +80,7 @@ import uz.radarmap.data.VehicleEnergy
 import uz.radarmap.data.VoiceMode
 import uz.radarmap.designsystem.EmptyState
 import uz.radarmap.designsystem.FormHeader
+import uz.radarmap.designsystem.IconTone
 import uz.radarmap.designsystem.InlineNavBar
 import uz.radarmap.designsystem.LocalRadarColors
 import uz.radarmap.designsystem.RadarFormatting
@@ -921,6 +922,7 @@ fun SettingsScreen(
                     item("no_results") {
                         EmptyState(
                             icon = "search",
+                            iconTone = IconTone.ROUTE,
                             title = if (isUz) "Hech narsa topilmadi" else "Ничего не нашли",
                             message = if (isUz) "Boshqa soʻz bilan urinib koʻring." else "Попробуйте другое слово.",
                             inCard = false,
@@ -957,6 +959,7 @@ fun SettingsScreen(
                             SettingsRow(
                                 title = if (isUz) "Ruxsatlar" else "Разрешения",
                                 icon = "shieldCheck",
+                                iconTone = IconTone.MONEY,
                                 trailingValue = if (isUz) "Eʼtibor kerak" else "Нужно внимание",
                                 attention = true,
                                 onClick = { navigateToPage(SettingsPage.PERMISSIONS) },
@@ -973,7 +976,7 @@ fun SettingsScreen(
                             SettingsRow(
                                 title = if (isUz) "Kameralar va ovoz" else "Камеры и звук",
                                 icon = "bellBadge",
-                                iconTint = colors.danger,
+                                iconTone = IconTone.SOUND,
                                 trailingValue = alertsSummary,
                                 onClick = { navigateToPage(SettingsPage.CAMERAS_AND_SOUND) },
                             )
@@ -981,6 +984,7 @@ fun SettingsScreen(
                             SettingsRow(
                                 title = if (isUz) "Safar" else "Поездка",
                                 icon = "car",
+                                iconTone = IconTone.TRIP,
                                 trailingValue = tripSummary,
                                 onClick = { navigateToPage(SettingsPage.TRIP_AND_CAR) },
                             )
@@ -988,12 +992,14 @@ fun SettingsScreen(
                             SettingsRow(
                                 title = if (isUz) "Marshrut va ob-havo" else "Маршрут и погода",
                                 icon = "routeOverview",
+                                iconTone = IconTone.ROUTE,
                                 onClick = { navigateToPage(SettingsPage.ROUTE) },
                             )
                             RowDivider(insetStart = 58.dp)
                             SettingsRow(
                                 title = if (isUz) "Xarita va mavzu" else "Карта и тема",
                                 icon = "map",
+                                iconTone = IconTone.MAP,
                                 trailingValue = mapSummary,
                                 onClick = { navigateToPage(SettingsPage.MAP_AND_CURSOR) },
                             )
@@ -1001,6 +1007,7 @@ fun SettingsScreen(
                             SettingsRow(
                                 title = if (isUz) "Oflayn xaritalar" else "Офлайн-карты",
                                 icon = "download",
+                                iconTone = IconTone.MAP,
                                 trailingValue = offlineSummary,
                                 onClick = { navigateToPage(SettingsPage.OFFLINE_MAPS) },
                             )
@@ -1016,6 +1023,7 @@ fun SettingsScreen(
                             SettingsRow(
                                 title = if (isUz) "Uy va ish" else "Дом и работа",
                                 icon = "home",
+                                iconTone = IconTone.ROUTE,
                                 trailingValue = placesSummary,
                                 onClick = { navigateToPage(SettingsPage.MY_PLACES) },
                             )
@@ -1023,6 +1031,7 @@ fun SettingsScreen(
                             SettingsRow(
                                 title = if (isUz) "Mashina" else "Машина",
                                 icon = "fuel",
+                                iconTone = IconTone.TRIP,
                                 trailingValue = vehicleSummary,
                                 onClick = { navigateToPage(SettingsPage.VEHICLE) },
                             )
@@ -1030,6 +1039,7 @@ fun SettingsScreen(
                             SettingsRow(
                                 title = if (isUz) "Yaqinlar yetib borishni koʻradi" else "Близкие видят прибытие",
                                 icon = "person2",
+                                iconTone = IconTone.ROUTE,
                                 trailingValue = familySummary,
                                 onClick = { navigateToPage(SettingsPage.FAMILY_SHARE) },
                             )
@@ -1037,6 +1047,7 @@ fun SettingsScreen(
                             SettingsRow(
                                 title = if (isUz) "Ilova oʻrganadi" else "Приложение учится",
                                 icon = "sparkles",
+                                iconTone = IconTone.TRIP,
                                 onClick = { navigateToPage(SettingsPage.LEARNING) },
                             )
                         }
@@ -1051,6 +1062,7 @@ fun SettingsScreen(
                             SettingsRow(
                                 title = if (isUz) "Safarlar tarixi" else "История поездок",
                                 icon = "clock",
+                                iconTone = IconTone.TRIP,
                                 trailingValue = historySummary,
                                 onClick = { navigateToPage(SettingsPage.HISTORY_BACKUP) },
                             )
@@ -1058,6 +1070,7 @@ fun SettingsScreen(
                             SettingsRow(
                                 title = if (isUz) "Maxfiylik" else "Конфиденциальность",
                                 icon = "handRaised",
+                                iconTone = IconTone.SYSTEM,
                                 onClick = { navigateToPage(SettingsPage.PRIVACY) },
                             )
                         }
@@ -1072,6 +1085,7 @@ fun SettingsScreen(
                             SettingsRow(
                                 title = "Язык · Til",
                                 icon = "globe",
+                                iconTone = IconTone.SYSTEM,
                                 trailingValue = languageSummary,
                                 onClick = { navigateToPage(SettingsPage.LANGUAGE) },
                             )
@@ -1079,6 +1093,7 @@ fun SettingsScreen(
                             SettingsRow(
                                 title = if (isUz) "Bildirishnomalar" else "Уведомления",
                                 icon = "bell",
+                                iconTone = if (notifAttention) IconTone.MONEY else IconTone.SOUND,
                                 trailingValue = notificationsSummary,
                                 attention = notifAttention,
                                 onClick = { navigateToPage(SettingsPage.NOTIFICATIONS) },
@@ -1088,6 +1103,7 @@ fun SettingsScreen(
                                 SettingsRow(
                                     title = if (isUz) "Ruxsatlar" else "Разрешения",
                                     icon = "shieldCheck",
+                                    iconTone = IconTone.SYSTEM,
                                     trailingValue = if (isUz) "Hammasi yoqilgan" else "Всё включено",
                                     onClick = { navigateToPage(SettingsPage.PERMISSIONS) },
                                 )
@@ -1096,12 +1112,14 @@ fun SettingsScreen(
                             SettingsRow(
                                 title = if (isUz) "Yordam" else "Помощь",
                                 icon = "questionCircle",
+                                iconTone = IconTone.ROUTE,
                                 onClick = { navigateToPage(SettingsPage.HELP_FAQ) },
                             )
                             RowDivider(insetStart = 58.dp)
                             SettingsRow(
                                 title = if (isUz) "Dasturchiga yozish" else "Написать разработчику",
                                 icon = "envelope",
+                                iconTone = IconTone.ROUTE,
                                 showChevron = false,
                                 onClick = { showFeedbackSheet = true },
                             )
@@ -1109,6 +1127,7 @@ fun SettingsScreen(
                             SettingsRow(
                                 title = if (isUz) "Ilova haqida" else "О приложении",
                                 icon = "infoCircle",
+                                iconTone = IconTone.SYSTEM,
                                 trailingValue = appVersionShort,
                                 onClick = { navigateToPage(SettingsPage.ABOUT) },
                             )

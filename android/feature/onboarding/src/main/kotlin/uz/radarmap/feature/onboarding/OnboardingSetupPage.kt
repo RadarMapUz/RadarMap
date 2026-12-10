@@ -62,6 +62,8 @@ import kotlinx.coroutines.delay
 import uz.radarmap.data.TripStartMode
 import uz.radarmap.data.VoiceMode
 import uz.radarmap.designsystem.FormNote
+import uz.radarmap.designsystem.IconBadge
+import uz.radarmap.designsystem.IconTone
 import uz.radarmap.designsystem.LocalRadarColors
 import uz.radarmap.designsystem.RadarFormatting
 import uz.radarmap.designsystem.RadarGlyphIcon
@@ -377,10 +379,11 @@ private fun OnboardingVoicePreview(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            RadarUiIcon(
-                name = if (mode == VoiceMode.OFF) "speakerOff" else "speakerOn",
-                tint = if (mode == VoiceMode.OFF) colors.textSecondary else colors.accent,
-                size = 22.dp,
+            IconBadge(
+                icon = if (mode == VoiceMode.OFF) "speakerOff" else "speakerOn",
+                tint = if (mode == VoiceMode.OFF) colors.textTertiary else colors.textSecondary,
+                size = 30.dp,
+                tone = if (mode == VoiceMode.OFF) null else IconTone.SOUND,
             )
             AnimatedContent(
                 targetState = phrase,

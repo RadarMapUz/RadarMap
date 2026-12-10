@@ -1265,6 +1265,26 @@ class TripodTrustTest(ServerTestBase):
         self.assertIn(history[0][2], range(4))
         self.assertFalse(columns & {"created", "ts", "expires"}, "в истории нет точного времени")
 
+    def test_bot_yes_on_an_app_report_stays_out_of_history(self):
+        _, made = self.report(device="a1", ip="10.9.1.1")
+        rid = made["id"]
+        self.vote(rid, "tg-v", 1, "tg-0123456789abcdef")
+        self.vote(rid, "a2", 1, "10.9.1.2")
+        now = time.time()
+        conn = sqlite3.connect(api.DB_PATH)
+        conn.execute("UPDATE reports SET expires = ?", (now - 2 * 86400,))
+        conn.commit()
+        conn.close()
+        api.maintenance(now)
+        conn = sqlite3.connect(api.DB_PATH)
+        try:
+            devices = sorted(r[0] for r in conn.execute("SELECT device FROM report_history"))
+            conn.execute("DELETE FROM report_history")    # общая база класса — не мешать соседям
+            conn.commit()
+        finally:
+            conn.close()
+        self.assertEqual(devices, ["a1", "a2"])
+
     def test_history_obeys_the_retention_ceiling(self):
         now = time.time()
         today = int((now + api.HISTORY_TZ_OFFSET) // 86400)

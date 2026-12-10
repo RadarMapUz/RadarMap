@@ -178,6 +178,9 @@ class LoadTests(unittest.TestCase):
         conn.execute("INSERT INTO votes VALUES(1, 'b', 1, ?, '2.2.2.2', 0)", (t + 60,))
         conn.execute("INSERT INTO votes VALUES(1, 'a', 1, ?, '1.1.1.1', 0)", (t + 90,))
         conn.execute("INSERT INTO votes VALUES(1, 'c', 1, ?, '3.3.3.3', 1)", (t + 99,))
+        conn.execute("INSERT INTO votes VALUES(1, 'tg-bot', 1, ?, 'tg-0000000000000000', 0)", (t + 120,))
+        conn.execute("INSERT INTO reports VALUES(4, 41.31, 69.28, ?, 0, 'tripod', 'tg-a', 'tg-aaaa', '')", (t,))
+        conn.execute("INSERT INTO votes VALUES(4, 'tg-b', 1, ?, 'tg-bbbb', 0)", (t + 60,))
         day = int((NOW + bh.TZ_OFFSET) // DAY) - 10
         conn.execute("INSERT INTO report_history VALUES(41.31, 69.28, 'tripod', ?, 3, 'h', '4.4.4.4', 'report')",
                      (day,))
@@ -191,15 +194,20 @@ class LoadTests(unittest.TestCase):
 
     def test_load_takes_reports_fresh_votes_and_history(self):
         rows = bh.load(self.path, now=NOW)
-        self.assertEqual(sorted(r[3] for r in rows), ["a", "b", "h"],
-                         "отозванная, свой голос, несвежий голос, пост и старая история — не наблюдения")
+        self.assertEqual(sorted(r[3] for r in rows), ["a", "b", "h", "tg-a", "tg-b"],
+                         "отозванная, свой голос, несвежий голос, пост, старая история и голос бота "
+                         "по отметке приложения — не наблюдения")
+
+    def test_bot_rule_is_the_api_one(self):
+        import api
+        self.assertEqual(bh.BOT_VOTE_RULE_SQL, api.BOT_VOTE_RULE_SQL)
 
     def test_database_without_history_still_loads(self):
         conn = sqlite3.connect(self.path)
         conn.execute("DROP TABLE report_history")
         conn.commit()
         conn.close()
-        self.assertEqual(sorted(r[3] for r in bh.load(self.path, now=NOW)), ["a", "b"])
+        self.assertEqual(sorted(r[3] for r in bh.load(self.path, now=NOW)), ["a", "b", "tg-a", "tg-b"])
 
 
 if __name__ == "__main__":

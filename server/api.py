@@ -192,8 +192,8 @@ def is_bot_ip(ip):
 # непустой адрес, и голос из бота не свидетель для отметки не из бота — у бота
 # нет GPS приложения, и его адрес выдаёт сам бот. Та же строка — в
 # telegram_publish.py, traffic_speeds.py и admin.py (тест сверяет).
-INDEPENDENT_VOTE_SQL = ("v.device != r.device AND v.ip != '' AND v.ip != r.ip "
-                        "AND (v.ip NOT LIKE 'tg-%' OR r.ip LIKE 'tg-%')")
+BOT_VOTE_RULE_SQL = "(v.ip NOT LIKE 'tg-%' OR r.ip LIKE 'tg-%')"
+INDEPENDENT_VOTE_SQL = "v.device != r.device AND v.ip != '' AND v.ip != r.ip AND " + BOT_VOTE_RULE_SQL
 
 # Подтверждение не из бота: отметку бота, подтверждённую только ботами, карта
 # зовёт подтверждённой, но в канал, в маршрутизатор и в счёт перекрытий для
@@ -1307,7 +1307,7 @@ def archive_expired(conn, cutoff):
         "INSERT INTO report_history(lat, lon, type, day, quarter, device, ip, kind) "
         f"SELECT r.lat, r.lon, r.type, {when % ('v.ts', 'v.ts')}, v.device, COALESCE(v.ip, ''), 'confirm' "
         f"FROM votes v JOIN reports r ON r.id = v.report_id WHERE {rule} "
-        "AND v.value = 1 AND v.stale = 0 AND v.device != r.device",
+        "AND v.value = 1 AND v.stale = 0 AND v.device != r.device AND " + BOT_VOTE_RULE_SQL,
         (off, off, cutoff, *HISTORY_SKIP_CLOSED))
 
 

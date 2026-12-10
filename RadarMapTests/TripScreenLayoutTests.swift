@@ -393,6 +393,31 @@ final class TripScreenLayoutTests: XCTestCase {
         }
     }
 
+    /// Ревью 10.12: карточка камеры над панелью в навигации поднимает нижнюю
+    /// кромку выше 0,35 высоты (SE). Кромка для машины — необрезанная доля
+    /// (`MapViewport.Insets.bottom`): машина над карточкой, а не под ней; в
+    /// тесном кадре — середина просвета, но не на карточке.
+    func testCameraCardAboveTheBarKeepsTheCarAboveTheCard() {
+        let card = 200.0
+        for screen in [screens[0], Screen(name: "6,1", height: 844, safeTop: 47, safeBottom: 34)] {
+            for panels in [Panels.regular, Panels.large] {
+                let e = edges(screen, panels)
+                let cardTop = e.bottom - card - 10
+                let insets = MapViewport.Insets(top: e.top / screen.height,
+                                                bottom: (screen.height - cardTop) / screen.height)
+                let y = TripScreenLayout.phoneMeY(viewHeight: screen.height, clearTop: insets.top,
+                                                  clearBottom: insets.bottom, cursorHalf: cursorHalf) * screen.height
+                XCTAssertLessThanOrEqual(y + cursorHalf, cardTop + 0.5, "\(screen.name): машина не под карточкой")
+                XCTAssertGreaterThanOrEqual(y, e.top, "\(screen.name): и не под верхними панелями")
+                let capped = TripScreenLayout.phoneMeY(viewHeight: screen.height, clearTop: insets.top,
+                                                       clearBottom: insets.safeBottom, cursorHalf: cursorHalf)
+                if insets.bottom > insets.safeBottom {
+                    XCTAssertGreaterThan(capped * screen.height + cursorHalf, cardTop, "обрезанная кромка — под карточкой")
+                }
+            }
+        }
+    }
+
     /// Панели сошлись (вопрос на ходу, крупный шрифт, SE) — машина не уходит
     /// под верхнюю стопку: середина просвета.
     func testCrowdedScreenKeepsTheCarBetweenThePanels() {

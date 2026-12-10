@@ -96,7 +96,10 @@ struct EngineBaseLayer: View {
                 let detail = detail(standing: standing)
                 // Низ кадра поездки и место машины — одно значение (10.12):
                 // машина прямо над панелью поездки; вне поездки — обзор как был.
-                let clearBottom = TripScreenLayout.frameClearBottom(base: insets.safeBottom,
+                // Доля НЕ обрезана (insets.bottom, не safeBottom): карточка
+                // камеры над панелью на SE забирает больше 0,35 высоты, и
+                // обрезанная кромка ставила машину под карточку.
+                let clearBottom = TripScreenLayout.frameClearBottom(base: insets.bottom,
                                                                     rowHeight: Double(map.tripRowExtra),
                                                                     viewHeight: Double(geo.size.height),
                                                                     rowShown: map.whereToShown ?? false)

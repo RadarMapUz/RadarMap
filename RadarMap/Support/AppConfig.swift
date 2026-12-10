@@ -2192,6 +2192,59 @@ nonisolated enum AppConfig {
     nonisolated static let maneuverSlightMaxDegrees: Double = 60
     nonisolated static let maneuverTurnMaxDegrees: Double = 135
 
+    // MARK: - Врезка сложной развязки (JunctionInset, план 25.10)
+
+    /// Кольцо сложное с трёх съездов: на двух съезд виден и так.
+    nonisolated static let junctionInsetRingExits = 3
+    /// Перекрёсток сложный с трёх других дорог (не считая дороги подъезда)…
+    nonisolated static let junctionInsetOtherRoads = 3
+    /// …а с четырёх — при любом повороте: пять лучей поворотом «налево» не описать.
+    nonisolated static let junctionInsetBusyOtherRoads = 4
+    /// Соперник ближе этого к нашему выходу делает поворот неочевидным — тот же
+    /// запас, что у правила голоса (maneuverRivalMarginDegrees).
+    nonisolated static let junctionInsetRivalDegrees: Double = 35
+    /// Ближе этого врезка не появляется: на самом узле водитель смотрит на дорогу.
+    nonisolated static let junctionInsetMinShowMeters: CLLocationDistance = 40
+    /// Показанная врезка гаснет, только если узел ушёл дальше самого широкого
+    /// окна подъезда с этим запасом (перестроение отодвинуло манёвр).
+    nonisolated static let junctionInsetExitMarginMeters: CLLocationDistance = 100
+    /// Врезка появляется за столько метров до окна подъезда: кромка панелей
+    /// доходит до карты через склейку (MapInsetsGate), а с входа в окно
+    /// камера поездки уже не отъезжает — узел ушёл бы под врезку.
+    nonisolated static let junctionInsetShowLeadMeters: CLLocationDistance = 60
+    /// Снимок готовится заранее — за столько метров до окна подъезда.
+    nonisolated static let junctionInsetPrepareLeadMeters: CLLocationDistance = 300
+    /// Полоса под карточкой манёвра: доля ширины карточки, в пределах 140–190 pt —
+    /// узел читается, а впереди машины остаётся больше половины свободной карты.
+    nonisolated static let junctionInsetHeightShare = 0.46
+    nonisolated static let junctionInsetMinHeight = 140.0
+    nonisolated static let junctionInsetMaxHeight = 190.0
+    /// Метров от узла до верхнего края снимка: крестовина ~35 м в поперечнике
+    /// с подъездом, кольцо шире, съезд и эстакада тянутся на сотню метров.
+    nonisolated static let junctionInsetReachCrossroads: CLLocationDistance = 35
+    nonisolated static let junctionInsetReachRoundabout: CLLocationDistance = 50
+    nonisolated static let junctionInsetReachRamp: CLLocationDistance = 100
+    nonisolated static let junctionInsetReachMultiLevel: CLLocationDistance = 110
+    /// Масштаб снимка: не крупнее z18 (крупнее — один асфальт без узла), не
+    /// мельче z16 (мельче развязку уже показывает сама карта на подъезде).
+    nonisolated static let junctionInsetMaxZoom = 18.0
+    nonisolated static let junctionInsetMinZoom = 16.0
+    /// Курс подъезда — по последним 40 м линии до узла: курс одного отрезка
+    /// у самого узла уже поворачивает.
+    nonisolated static let junctionInsetCourseProbeMeters: CLLocationDistance = 40
+    /// Линия на снимке — с запасом за края полосы (её диагональ шире высоты).
+    nonisolated static let junctionInsetPathSpanFactor = 3.0
+    /// Стрелка манёвра: 30 м до узла и 30 м после (у съезда — 45: он отходит плавно).
+    nonisolated static let junctionInsetArrowBackMeters: CLLocationDistance = 30
+    nonisolated static let junctionInsetArrowAheadMeters: CLLocationDistance = 30
+    nonisolated static let junctionInsetArrowAheadRampMeters: CLLocationDistance = 45
+    /// Ключ снимка: курс с шагом 5° — дрожание курса подъезда снимок не переснимает.
+    nonisolated static let junctionInsetCourseStepDegrees = 5.0
+    /// Снимков в памяти: узел, следующий за ним и запас на перестроение.
+    nonisolated static let junctionInsetCacheSize = 6
+    /// Уровни дорог — в этом радиусе от узла (эстакада над перекрёстком).
+    nonisolated static let junctionInsetLevelRadiusMeters: CLLocationDistance = 60
+
     // MARK: - «Моя дорога» (MyRoad, 24.4)
 
     /// Цель — дом или работа, если ближе этого к сохранённому или выученному

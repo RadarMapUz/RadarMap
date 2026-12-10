@@ -62,24 +62,44 @@ final class VoiceComposerTests: XCTestCase {
 
     // MARK: - Расстояния
 
-    func testDistanceRoundsToRecordedSteps() {
+    func testDistanceRoundsDownToRecordedSteps() {
         XCTAssertEqual(VoiceDistance.step(for: 50), 50)
         XCTAssertEqual(VoiceDistance.step(for: 300), 300)
-        XCTAssertEqual(VoiceDistance.step(for: 900), 900)
-        XCTAssertEqual(VoiceDistance.step(for: 1100), 1000)
-        XCTAssertEqual(VoiceDistance.step(for: 1200), 1000)
-        XCTAssertEqual(VoiceDistance.step(for: 1300), 1500, "1,3 км звучит как полтора")
-        XCTAssertEqual(VoiceDistance.step(for: 1500), 1500)
+        XCTAssertEqual(VoiceDistance.step(for: 250), 200, "вниз: камера не ближе названного")
+        XCTAssertEqual(VoiceDistance.step(for: 350), 300)
+        XCTAssertEqual(VoiceDistance.step(for: 700), 500, "ошибка 29 %")
+        XCTAssertEqual(VoiceDistance.step(for: 1000), 1000)
+        XCTAssertEqual(VoiceDistance.step(for: 1300), 1000)
+        XCTAssertNil(VoiceDistance.step(for: 150), "до 100 м — 33 %, синтезатором")
+        XCTAssertNil(VoiceDistance.step(for: 800), "до 500 м — 37 %, синтезатором")
+        XCTAssertNil(VoiceDistance.step(for: 1500), "полтора километра — синтезатором")
         XCTAssertNil(VoiceDistance.step(for: 0), "«0 метров» — синтезатором")
-        XCTAssertNil(VoiceDistance.step(for: 20), "до ближайшей ступени больше 25 %")
+        XCTAssertNil(VoiceDistance.step(for: 40), "ниже первой ступени")
         XCTAssertNil(VoiceDistance.step(for: 3000))
     }
 
-    /// Каждое расстояние, которое фраза о камере может назвать, есть в записи.
-    func testEveryCameraDistanceHasAStep() {
-        for meters in VoiceScript.cameraDistances {
-            XCTAssertNotNil(VoiceDistance.step(for: meters), "\(meters) м")
+    /// Ступень — наибольшая записанная не дальше расстояния, с ошибкой ≤ 30 %.
+    func testStepIsNeverFartherThanTheDistance() {
+        for meters in 1...2000 {
+            guard let step = VoiceDistance.step(for: meters) else {
+                let below = VoiceDistance.steps.last { $0 <= meters }
+                XCTAssertTrue(below.map { Double(meters - $0) > Double(meters) * 0.3 } ?? true, "\(meters) м")
+                continue
+            }
+            XCTAssertLessThanOrEqual(step, meters)
+            XCTAssertLessThanOrEqual(Double(meters - step), Double(meters) * 0.3, "\(meters) м")
+            XCTAssertNil(VoiceDistance.steps.first { $0 > step && $0 <= meters }, "\(meters) м")
         }
+    }
+
+    /// Расстояния фразы о камере: записью — ступенью вниз, а то, для чего
+    /// ступени в ядре нет, — синтезатором целиком (ядро 10.12 не пишет 150,
+    /// 800, 900 м и полтора километра).
+    func testCameraDistancesStepDownOrGoToTheSynthesizer() {
+        let uncovered = VoiceScript.cameraDistances.filter { VoiceDistance.step(for: $0) == nil }
+        XCTAssertEqual(uncovered, [150, 800, 900, 1500])
+        let event = VoiceEvent.camera(Call(kind: .stationaryRadar, form: .brief, meters: 800))
+        XCTAssertNil(VoiceComposer.segments(for: event, in: .uz))
     }
 
     /// Границы сценария не уже того, что говорит код. Вырос радиус камеры
@@ -116,7 +136,7 @@ final class VoiceComposerTests: XCTestCase {
                        "Radar oldinda, toʻrt yuz metr. Tezligingiz yetmish besh, cheklov oltmish")
         XCTAssertEqual(uz(.camera(Call(kind: .stationaryRadar, form: .full(.ahead), meters: 1300,
                                        tail: .limit(90)))),
-                       "Radar oldinda, bir yarim kilometr, bu yerda toʻqson")
+                       "Radar oldinda, bir kilometr, bu yerda toʻqson")
     }
 
     /// Решение владельца 23.10 (28.M): узбекский голос не говорит
@@ -180,11 +200,11 @@ final class VoiceComposerTests: XCTestCase {
     func testLaneEdgePhrasesInBothLanguages() {
         typealias M = VoiceEvent.ManeuverCall
         XCTAssertEqual(uz(.maneuver(M(action: .turnLeft, meters: 350, lanes: nil, edge: .left))),
-                       "Uch yuz ellik metrdan soʻng, chapga buriling. Chap qatorga oʻting")
+                       "Uch yuz metrdan soʻng, chapga buriling. Chap qatorga oʻting")
         XCTAssertEqual(uz(.maneuver(M(action: .uturn, meters: 300, lanes: nil, edge: .farLeft))),
                        "Uch yuz metrdan soʻng, orqaga buriling. Eng chap qatorga oʻting")
-        XCTAssertEqual(uz(.maneuver(M(action: .offRamp, meters: 800, lanes: nil, edge: .keepRight))),
-                       "Sakkiz yuz metrdan soʻng, chiqish yoʻliga buriling. Oʻng tomonda yuring")
+        XCTAssertEqual(uz(.maneuver(M(action: .offRamp, meters: 500, lanes: nil, edge: .keepRight))),
+                       "Besh yuz metrdan soʻng, chiqish yoʻliga buriling. Oʻng tomonda yuring")
         XCTAssertEqual(ru(.maneuver(M(action: .turnRight, meters: 300, lanes: nil, edge: .right))),
                        "Через триста метров, поверните направо. Перестройтесь в правый ряд")
         XCTAssertEqual(VoiceComposer.edge(.keepLeft), "man.keep_left", "второй отрывок диктору не нужен")
@@ -232,12 +252,16 @@ final class VoiceComposerTests: XCTestCase {
     // MARK: - Сценарий целиком
 
     /// Всё, что приложение может сказать, собирается целиком на обоих языках,
-    /// и у каждого отрывка есть текст и годное имя файла.
+    /// кроме расстояний без ступени (те — синтезатором), и у каждого отрывка
+    /// есть текст и годное имя файла.
     func testEveryEventInTheSpaceComposesCompletely() {
         for language in VoiceLanguage.allCases {
             for event in VoiceScript.eventSpace {
                 guard let ids = VoiceComposer.segments(for: event, in: language) else {
-                    return XCTFail("\(language): не собирается \(event)")
+                    let meters = Self.meters(of: event)
+                    XCTAssertTrue(meters.map { VoiceDistance.step(for: $0) == nil } ?? false,
+                                  "\(language): не собирается \(event)")
+                    continue
                 }
                 XCTAssertFalse(ids.filter { !$0.isPause }.isEmpty, "\(event)")
                 for id in ids where !id.isPause {
@@ -247,6 +271,93 @@ final class VoiceComposerTests: XCTestCase {
                 XCTAssertNotNil(VoiceScript.text(of: ids, language: language))
             }
         }
+    }
+
+    private static func meters(of event: VoiceEvent) -> Int? {
+        switch event {
+        case .camera(let call):           return call.meters
+        case .maneuver(let call):         return call.meters
+        case .limitAhead(_, let meters):  return meters
+        case .jam(let meters, _):         return meters
+        default:                          return nil
+        }
+    }
+
+    // MARK: - Ядро
+
+    func testCoreIsPartOfTheScriptAndHasSixtyNineSegments() {
+        XCTAssertEqual(VoiceScript.core.count, 69)
+        XCTAssertTrue(VoiceScript.core.isSubset(of: Set(VoiceScript.inventory(.uz))),
+                      "лишнее: \(VoiceScript.core.subtracting(VoiceScript.inventory(.uz)))")
+        XCTAssertEqual(VoiceScript.required(.uz), VoiceScript.core)
+        XCTAssertEqual(VoiceScript.required(.ru), Set(VoiceScript.inventory(.ru)), "русского ядра нет")
+    }
+
+    /// Типичные фразы за рулём собираются из ядра целиком — их наборы
+    /// ElevenLabs говорят записью.
+    func testTypicalPhrasesComposeFromTheCoreOnly() {
+        typealias M = VoiceEvent.ManeuverCall
+        let cases: [(VoiceEvent, String)] = [
+            (.camera(Call(kind: .stationaryRadar, form: .brief, meters: 300)), "Radar, uch yuz metr"),
+            (.camera(Call(kind: .stationaryCamera, form: .brief, meters: 250)), "Kamera, ikki yuz metr"),
+            (.camera(Call(kind: .mobileRadar, form: .full(.aheadRight), meters: 500)),
+             "Koʻchma radar oldinda oʻngda, besh yuz metr"),
+            (.camera(Call(kind: .tripod, form: .full(.aheadLeft), meters: 400)),
+             "Uch oyoq kamera oldinda chapda, toʻrt yuz metr"),
+            (.camera(Call(kind: .stationaryRadar, form: .onRoute, meters: 1000)),
+             "Marshrutda radar bir kilometrdan soʻng"),
+            (.camera(Call(kind: .stationaryRadar, form: .brief, meters: 300, tail: .limit(70))),
+             "Radar, uch yuz metr, bu yerda yetmish"),
+            (.camera(Call(kind: .mobileRadar, form: .full(.ahead), meters: 300, tail: .speed(85))),
+             "Koʻchma radar oldinda, uch yuz metr. Tezligingiz sakson besh"),
+            (.camera(Call(kind: .dpsPost, form: .full(.ahead), meters: 400,
+                          tail: .speedAndLimit(speed: 75, limit: 60))),
+             "YPX posti oldinda, toʻrt yuz metr. Tezligingiz yetmish besh, cheklov oltmish"),
+            (.maneuver(M(action: .turnLeft, meters: 300, lanes: nil)), "Uch yuz metrdan soʻng, chapga buriling"),
+            (.maneuver(M(action: .turnRight, meters: 100, lanes: nil)), "Yuz metrdan soʻng, oʻngga buriling"),
+            (.maneuver(M(action: .roundabout(exit: 2), meters: nil, lanes: nil)), "Aylanada ikkinchi chiqish"),
+            (.limitAhead(limit: 40, meters: 200), "Ikki yuz metrdan soʻng tezlik cheklovi qirq"),
+            (.phrase(.tripStarted), "Safar boshlandi — kameralarni kuzatyapman"),
+            (.phrase(.overspeed), "Tezlik oshirildi"),
+            (.hotspot(nil), "Bu yerda tez-tez uchoyoq qoʻyiladi"),
+        ]
+        for (event, said) in cases {
+            let ids = VoiceComposer.segments(for: event, in: .uz)
+            XCTAssertEqual(ids.flatMap { VoiceScript.text(of: $0, language: .uz) }, said)
+            XCTAssertNotNil(RecordedVoicePlan.segments(for: event, language: .uz, available: VoiceScript.core),
+                            "вне ядра: \(Set(ids ?? []).subtracting(VoiceScript.core).filter { !$0.isPause })")
+        }
+    }
+
+    /// Фраза, которой нужен хоть один отрывок вне ядра, — синтезатором целиком.
+    func testPhrasesOutsideTheCoreGoToTheSynthesizer() {
+        typealias M = VoiceEvent.ManeuverCall
+        let outside: [VoiceEvent] = [
+            .maneuver(M(action: .turnLeft, meters: 300, lanes: .leftOne)),
+            .maneuver(M(action: .sharpRight, meters: nil, lanes: nil)),
+            .maneuver(M(action: .roundabout(exit: 4), meters: nil, lanes: nil)),
+            .camera(Call(kind: .stationaryRadar, form: .group, meters: 300)),
+            .camera(Call(kind: .mobileRadar, form: .full(.ahead), meters: 300, fromDrivers: true)),
+            .camera(Call(kind: .stationaryRadar, form: .full(.ahead), meters: 300, tail: .speed(215))),
+            .jam(meters: 1000, delaySeconds: 240),
+            .detour(savingSeconds: 480),
+            .hotspot(.morning),
+            .phrase(.reportQueuedOffline),
+        ]
+        for event in outside {
+            XCTAssertNotNil(VoiceComposer.segments(for: event, in: .uz), "собирается из сценария: \(event)")
+            XCTAssertNil(RecordedVoicePlan.segments(for: event, language: .uz, available: VoiceScript.core),
+                         "\(event)")
+        }
+    }
+
+    /// core_uz.txt в репозитории совпадает с ядром в коде — по нему
+    /// build_pack.py --core собирает набор. Не совпал — export_script.sh.
+    func testCoreListMatchesCode() throws {
+        let url = Self.root.appendingPathComponent("tools/voice_kit/core_uz.txt")
+        let onDisk = try String(contentsOf: url, encoding: .utf8)
+        XCTAssertEqual(onDisk, VoiceScript.core.sorted(by: VoiceScript.scriptOrder).map(\.raw).joined(separator: "\n") + "\n",
+                       "core_uz.txt устарел: запустите tools/voice_kit/export_script.sh")
     }
 
     /// Сценарий — это ровно то, что звучит: ни одной лишней записи, у
@@ -260,7 +371,7 @@ final class VoiceComposerTests: XCTestCase {
             XCTAssertFalse(line.example.isEmpty, line.id.raw)
             XCTAssertFalse(line.position.isEmpty, line.id.raw)
         }
-        // План: 150–200 отрывков, 2–3 часа студии. Сильно больше — пересмотреть.
+        // План: 100–200 отрывков, 2–3 часа студии. Сильно больше — пересмотреть.
         XCTAssertGreaterThan(lines.count, 100)
         XCTAssertLessThanOrEqual(lines.count, 200)
     }

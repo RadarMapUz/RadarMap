@@ -120,7 +120,7 @@ struct ChoiceChip: View {
             case .chip:
                 HStack(spacing: tone == nil ? 6 : 8) {
                     if let systemImage, let tone {
-                        IconTile(symbol: systemImage, tone: tone, size: Self.chipTile, rim: isSelected)
+                        IconTile(symbol: systemImage, tone: tone, size: Self.chipTile, onAccent: isSelected)
                     } else if let systemImage {
                         Image(systemName: systemImage)
                     }

@@ -125,13 +125,20 @@ final class UnifiedPaletteTests: XCTestCase {
         }
     }
 
-    /// Плитки значков ночью тоже не неон (кроме камеры: это dangerFill,
-    /// общий с кнопкой опасного действия).
+    /// Плитки значков ночью не неон. Подложка — тинт (≤ 0,12), глиф без
+    /// плитки (чип дока) — под общим потолком 0,18. Глиф на своей тёмной
+    /// подложке — до 0,21: это штрих в 15 pt внутри тусклого тинта того же
+    /// тона, неон даёт насыщенная площадь, а не линия; так стоят зелёный и
+    /// розовый утверждённого стиля D (0,20). Без подложки те же тона
+    /// приглушены до 0,18 (`inkPair`).
     func testTileTonesAreNotNeonAtNight() {
-        for tone in IconTone.allCases where tone != .camera {
-            for value in [tone.fillPair.dark, tone.inkPair.dark] {
-                XCTAssertLessThanOrEqual(oklchChroma(value), 0.18, "\(tone) ночью — неон (#\(String(value, radix: 16)))")
-            }
+        for tone in IconTone.allCases {
+            XCTAssertLessThanOrEqual(oklchChroma(tone.fillPair.dark), 0.12,
+                                     "подложка \(tone) ночью — не тинт (#\(String(tone.fillPair.dark, radix: 16)))")
+            XCTAssertLessThanOrEqual(oklchChroma(tone.glyphPair.dark), 0.21,
+                                     "глиф \(tone) ночью — неон (#\(String(tone.glyphPair.dark, radix: 16)))")
+            XCTAssertLessThanOrEqual(oklchChroma(tone.inkPair.dark), 0.18,
+                                     "чернила \(tone) ночью — неон (#\(String(tone.inkPair.dark, radix: 16)))")
         }
     }
 

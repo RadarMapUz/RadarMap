@@ -983,58 +983,86 @@ extension PaletteTests {
 
     private var tileTones: [IconTone] { IconTone.allCases }
 
-    /// Белый глиф на каждой плитке ≥ 4,5:1, плитка видна на листе и фоне:
-    /// днём ≥ 4,5:1, ночью ≥ 2,5:1 (тёмная плитка на тёмном листе).
-    func testTileGlyphIsReadableAndTileStandsOut() {
+    /// Стиль D «Тонированные» (10.12): глиф тона на своей подложке ≥ 4,5:1 в
+    /// обеих темах. Подложке выделяться на листе не обязательно — тинт мягкий,
+    /// плитку держит глиф.
+    func testTileGlyphIsReadableOnItsTint() {
         inBothThemes { theme in
             for tone in tileTones {
-                XCTAssertGreaterThanOrEqual(contrast(Theme.onAccentFill, tone.fill), 4.5, "глиф на \(tone) \(theme)")
-                let floor = theme == "днём" ? 4.5 : 2.5
-                XCTAssertGreaterThanOrEqual(contrast(tone.fill, Theme.surface), floor, "\(tone) на листе \(theme)")
-                XCTAssertGreaterThanOrEqual(contrast(tone.fill, Theme.background), floor, "\(tone) на фоне \(theme)")
+                XCTAssertGreaterThanOrEqual(contrast(tone.glyph, tone.fill), 4.5, "глиф на \(tone) \(theme)")
+                XCTAssertGreaterThanOrEqual(contrast(tone.glyph, Theme.surface), 4.5, "глиф \(tone) на листе \(theme)")
             }
         }
     }
 
-    /// Глиф тона без плитки (чип дока) читается как текст: ≥ 4,5:1 к листу и фону.
+    /// Выбранный чип: белая плитка на `accentFill` видна, дневной глиф тона
+    /// на ней ≥ 4,5:1 — в обеих темах (чип синий и ночью).
+    func testTileOnSelectedChipIsReadable() {
+        inBothThemes { theme in
+            XCTAssertGreaterThanOrEqual(contrast(Theme.onAccentFill, Theme.accentFill), 4.5, "белая плитка на чипе \(theme)")
+            for tone in tileTones {
+                XCTAssertGreaterThanOrEqual(contrast(tone.glyphOnWhite, Theme.onAccentFill), 4.5,
+                                            "глиф \(tone) на белой плитке \(theme)")
+            }
+        }
+    }
+
+    /// Глиф тона без плитки (чип дока) читается как текст: ≥ 4,5:1 к листу,
+    /// фону и тихой плашке на листе; где можно — это глиф плитки.
     func testToneInkIsReadable() {
         inBothThemes { theme in
             for tone in tileTones {
                 XCTAssertGreaterThanOrEqual(contrast(tone.ink, Theme.surface), 4.5, "чернила \(tone) на листе \(theme)")
                 XCTAssertGreaterThanOrEqual(contrast(tone.ink, Theme.background), 4.5, "чернила \(tone) на фоне \(theme)")
+                XCTAssertGreaterThanOrEqual(contrast(tone.ink, quietOnSurface), 4.5, "чернила \(tone) на тихой плашке \(theme)")
             }
+        }
+        for tone in [IconTone.route, .map, .money, .system] {
+            XCTAssertEqual(tone.inkPair, tone.glyphPair, "чернила \(tone) — глиф плитки")
         }
     }
 
-    /// Ни один тон, кроме камеры, не читается красным камеры, жёлтым
-    /// действия, постом ДПС, «прочим» или янтарём свежей треноги (ΔE ≥ 25); графит системы теплее
-    /// графита треноги (ΔE ≥ 18 — оба нейтральные, отличаются формой).
+    /// `quietFill` поверх листа — плашка, на которой лежат чипы.
+    private var quietOnSurface: Color {
+        let (qr, qg, qb) = components(Theme.quietFill)
+        let (sr, sg, sb) = components(Theme.surface)
+        var alpha: CGFloat = 0
+        UIColor(Theme.quietFill).resolvedColor(with: UITraitCollection(userInterfaceStyle: style))
+            .getRed(nil, green: nil, blue: nil, alpha: &alpha)
+        let a = Double(alpha)
+        return Color(red: qr * a + sr * (1 - a), green: qg * a + sg * (1 - a), blue: qb * a + sb * (1 - a))
+    }
+
+    /// Ни один глиф тона, кроме камеры, не читается красным камеры, ДТП,
+    /// постом ДПС (фиолетового среди тонов нет), «прочим», янтарём свежей
+    /// треноги или жёлтым действия (ΔE ≥ 25); графит погасшей треноги — тоже,
+    /// кроме графита системы: оба нейтральные и отличаются формой.
     func testTilesAreNotCamerasOrTheAction() {
-        // Свежая тренога — тоже значок камеры: янтарь денег не должен читаться ею.
         let types: [(String, Color)] = [("camera", Theme.Types.camera), ("accident", Theme.Types.accident),
                                         ("post", Theme.Types.post), ("other", Theme.Types.other),
                                         ("liveActive", Theme.Types.liveActive)]
         inBothThemes { theme in
             for tone in tileTones where tone != .camera {
-                for colour in [tone.fill, tone.ink] {
+                for colour in [tone.glyph, tone.ink] {
                     for (name, type) in types {
                         XCTAssertGreaterThanOrEqual(deltaE(colour, type), 25, "\(tone) ≈ \(name) \(theme)")
                     }
                     XCTAssertGreaterThanOrEqual(deltaE(colour, Theme.action), 25, "\(tone) ≈ жёлтый действия \(theme)")
+                    if tone != .system {
+                        XCTAssertGreaterThanOrEqual(deltaE(colour, Theme.Types.live), 25, "\(tone) ≈ тренога \(theme)")
+                    }
                 }
-                XCTAssertGreaterThanOrEqual(deltaE(tone.fill, Theme.Types.live), tone == .system ? 18 : 25,
-                                            "\(tone) ≈ тренога \(theme)")
             }
-            XCTAssertLessThan(deltaE(IconTone.camera.fill, Theme.dangerFill), 0.5, "камера — dangerFill \(theme)")
         }
     }
 
-    /// Тона различимы между собой (ΔE ≥ 25), в обеих темах.
+    /// Тона различимы между собой по глифу (ΔE ≥ 25), в обеих темах; камера —
+    /// тоже среди них, так что красный не путается ни с одной группой.
     func testTilesAreDistinguishable() {
         inBothThemes { theme in
             for (i, a) in tileTones.enumerated() {
                 for b in tileTones.dropFirst(i + 1) {
-                    XCTAssertGreaterThanOrEqual(deltaE(a.fill, b.fill), 25, "\(a) ≈ \(b) \(theme)")
+                    XCTAssertGreaterThanOrEqual(deltaE(a.glyph, b.glyph), 25, "\(a) ≈ \(b) \(theme)")
                 }
             }
         }

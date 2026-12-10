@@ -362,7 +362,7 @@ struct DesignCatalogPage: View {
                     MapChip(title: "Батарея садится")
                 }
             }
-            CatalogItem("IconBadge / IconTile", when: "Знак строки: белый глиф в плитке тона по смыслу (IconTone); тип камеры — диск цвета типа; неприменимое — тихий круг.") {
+            CatalogItem("IconBadge / IconTile", when: "Знак строки: глиф тона на мягкой подложке того же тона (IconTone); выбранный чип — белая плитка; тип камеры — диск цвета типа; неприменимое — тихий круг.") {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 8) {
                         ForEach(IconTone.allCases, id: \.self) { tone in
@@ -373,7 +373,10 @@ struct DesignCatalogPage: View {
                         IconBadge(symbol: "camera.fill", size: RowMetrics.badge)
                         IconBadge(symbol: "shield.lefthalf.filled", size: RowMetrics.badge, tone: .camera)
                         IconBadge(symbol: "house.fill", tint: Theme.textTertiary, size: RowMetrics.badge)
+                    }
+                    HStack(spacing: 8) {
                         ChoiceChip(title: "Метан", systemImage: "flame.fill", tone: .map, isSelected: false) {}
+                        ChoiceChip(title: "Метан", systemImage: "flame.fill", tone: .map, isSelected: true) {}
                     }
                 }
             }

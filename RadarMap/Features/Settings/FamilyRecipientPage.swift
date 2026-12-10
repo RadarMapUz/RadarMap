@@ -39,8 +39,6 @@ struct FamilyRecipientPage: View {
                     get: { recipient.name }, set: { family.rename(id, to: $0) }))
                     .textInputAutocapitalization(.words)
                 emojiRow(recipient)
-            } footer: {
-                FormFooter("Имя и смайлик видны только вам.")
             }
 
             Section {
@@ -103,15 +101,11 @@ struct FamilyRecipientPage: View {
                 }
                 Toggle("Показывать поездки", isOn: Binding(
                     get: { recipient.enabled }, set: { family.setEnabled(id, $0) }))
-            } footer: {
-                FormFooter("В любой мессенджер; в ссылке — подписка на сообщения в Telegram.")
             }
 
             Section {
                 Button("Сменить ссылку") { confirmChange = true }
                 Button("Убрать", role: .destructive) { confirmRemove = true }
-            } footer: {
-                FormFooter("Сменить — если ссылка ушла не тому: старая перестанет работать.")
             }
         }
         .settingsPage()
@@ -144,7 +138,7 @@ struct FamilyRecipientPage: View {
         // Выбранный — в кадре: восьмой смайлик на узком экране уходил за край.
         ScrollViewReader { proxy in
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 4) {
+            HStack(spacing: Theme.Space.tight) {
                 ForEach(Self.emojis, id: \.self) { emoji in
                     let selected = recipient.emoji == emoji
                     Button {
@@ -162,7 +156,7 @@ struct FamilyRecipientPage: View {
                     .id(emoji)
                 }
             }
-            .padding(.vertical, 2)
+            .padding(.vertical, Theme.Space.tight)
         }
         .onAppear {
             if !recipient.emoji.isEmpty { proxy.scrollTo(recipient.emoji, anchor: .center) }

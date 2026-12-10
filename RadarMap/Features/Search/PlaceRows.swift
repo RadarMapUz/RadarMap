@@ -3,22 +3,14 @@
 //  RadarMap
 //
 //  Общие части поиска и «Моих мест». Одно правило касания на оба экрана:
-//  строка (и плитка Дома/Работы) показывает точку, стрелка 44 pt строит
-//  маршрут. Строка — `RowContent`, плитки видов мест — `VenueKindChips`.
+//  касание строки — маршрут (`PlaceActions`), долгое нажатие — меню с
+//  «Показать на карте». Строка — `RowContent`, виды мест — `VenueKindChips`.
 //
 
+import CoreLocation
 import SwiftUI
 
 extension PlaceSlot {
-    /// Цвет глифа: заданное место — по смыслу (`Theme.Icon`), не заданное — тихий.
-    func glyphTint(isSet: Bool) -> Color {
-        guard isSet else { return Theme.textTertiary }
-        switch self {
-        case .home: return Theme.Icon.home
-        case .work: return Theme.Icon.work
-        }
-    }
-
     /// Заголовок поиска в режиме назначения (A4).
     var assignTitle: LocalizedStringKey {
         switch self {
@@ -34,79 +26,148 @@ extension PlaceSlot {
         case .work: return "Сохранить как Работу"
         }
     }
-
-    /// Подпись стрелки для VoiceOver.
-    var routeLabel: String {
-        switch self {
-        case .home: return String(localized: "Маршрут домой")
-        case .work: return String(localized: "Маршрут на работу")
-        }
-    }
 }
 
 extension AppSettings {
-    /// Значок недавней цели по типу места (RecentPlaceLook).
-    func recentLook(_ place: SavedPlace) -> RecentPlaceLook {
-        RecentPlaceLook.classify(title: place.title, lat: place.lat, lon: place.lon,
-                                 home: self.place(for: .home).map { ($0.lat, $0.lon) },
-                                 work: self.place(for: .work).map { ($0.lat, $0.lon) })
-    }
-}
-
-/// Стрелка «Маршрут сюда»: значок 24, мишень 44 — на ходу палец промахивается
-/// мимо значка.
-struct RouteArrowButton: View {
-    var label: String = String(localized: "Маршрут сюда")
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: "arrow.triangle.turn.up.right.circle.fill")
-                .font(.ui(24))
-                .foregroundStyle(Theme.accent)
-                .tapTarget()
+    /// Недавние цели к показу в поиске: без Дома, Работы, Избранного и места,
+    /// где стоим (RecentPlaceLook.isShown).
+    func shownRecents(here: CLLocationCoordinate2D?) -> [SavedPlace] {
+        let home = place(for: .home).map { (lat: $0.lat, lon: $0.lon) }
+        let work = place(for: .work).map { (lat: $0.lat, lon: $0.lon) }
+        let saved = favoritePlaces.map { (lat: $0.lat, lon: $0.lon) }
+        let point = here.map { (lat: $0.latitude, lon: $0.longitude) }
+        return recentPlaces.filter {
+            RecentPlaceLook.isShown(lat: $0.lat, lon: $0.lon, home: home, work: work, saved: saved, here: point)
         }
-        .buttonStyle(PressableStyle())
-        .accessibilityLabel(Text(label))
     }
 }
 
-/// Строка места: тап по телу — показать точку, справа свой контрол (стрелка,
-/// «Заехать»). Высота не меньше 44.
-struct PlaceRow<Extra: View, Trailing: View>: View {
-    let symbol: String
-    var tint: Color = Theme.textSecondary
+/// Что делает касание строки места и что лежит в её меню (долгое нажатие).
+/// Касание — одно главное действие (`PlaceTap`): с маршрутом — вопрос «Заехать
+/// по пути» / «Новая цель» (`placeChoiceDialog`), без маршрута — маршрут сюда,
+/// без геопозиции — точка на карте. Остальное — в меню: синяя стрелка в каждой
+/// строке повторяла одно действие шесть раз (аудит листов 10.12).
+struct PlaceActions {
+    var show: ((CLLocationCoordinate2D, String) -> Void)?
+    var route: ((CLLocationCoordinate2D, String) -> Void)?
+    var addStop: ((CLLocationCoordinate2D, String) -> Void)?
+    /// Маршрут идёт — спросить, заехать или сменить цель. nil — без вопроса
+    /// касание добавляет заезд.
+    var ask: ((PlaceChoice) -> Void)?
+
+    var tap: PlaceTap {
+        PlaceTap.decide(canRoute: route != nil, canAddStop: addStop != nil, canShow: show != nil)
+    }
+
+    /// Касанию нечего делать: строка только показывает место.
+    var isEmpty: Bool { tap == .nothing }
+
+    func primary(_ point: CLLocationCoordinate2D, _ title: String) {
+        switch tap {
+        case .choose:
+            if let ask { ask(PlaceChoice(point: point, title: title)) } else { addStop?(point, title) }
+        case .addStop: addStop?(point, title)
+        case .route: route?(point, title)
+        case .show: show?(point, title)
+        case .nothing: break
+        }
+    }
+
+    /// Подсказка VoiceOver к касанию.
+    var hint: String? {
+        switch tap {
+        case .choose: return String(localized: "Заехать по пути или новая цель")
+        case .addStop: return String(localized: "Заехать по пути")
+        case .route: return String(localized: "Маршрут сюда")
+        case .show: return String(localized: "Показать на карте")
+        case .nothing: return nil
+        }
+    }
+
+    @ViewBuilder
+    func menu(_ point: CLLocationCoordinate2D, _ title: String) -> some View {
+        if addStop != nil, let route {
+            Button {
+                route(point, title)
+            } label: {
+                Label("Новая цель вместо текущей", systemImage: "arrow.triangle.turn.up.right.circle")
+            }
+        }
+        if addStop != nil || route != nil, let show {
+            Button {
+                show(point, title)
+            } label: {
+                Label("Показать на карте", systemImage: "map")
+            }
+        }
+    }
+}
+
+/// Место, о котором спрашивает касание при идущем маршруте.
+struct PlaceChoice: Identifiable {
+    let id = UUID()
+    let point: CLLocationCoordinate2D
+    let title: String
+}
+
+extension View {
+    /// Вопрос касания при идущем маршруте: «Заехать по пути» оставляет цель,
+    /// «Новая цель» строит маршрут сюда вместо текущего.
+    func placeChoiceDialog(_ choice: Binding<PlaceChoice?>, actions: PlaceActions) -> some View {
+        confirmationDialog(Text(verbatim: choice.wrappedValue?.title ?? ""),
+                           isPresented: Binding(get: { choice.wrappedValue != nil },
+                                                set: { if !$0 { choice.wrappedValue = nil } }),
+                           titleVisibility: .visible, presenting: choice.wrappedValue) { place in
+            Button("Заехать по пути") { actions.addStop?(place.point, place.title) }
+            Button("Новая цель") { actions.route?(place.point, place.title) }
+            Button("Отмена", role: .cancel) {}
+        }
+    }
+}
+
+/// Строка места: касание — главное действие, долгое нажатие — меню. Значок
+/// — только там, где он различает места (вид заведения, Дом и Работа); у
+/// недавних и адресов его нет. Высота не меньше 44.
+struct PlaceRow<Menu: View>: View {
+    var symbol: String? = nil
     var tone: IconTone? = nil
     let title: String
     var caption: String? = nil
-    let action: () -> Void
-    /// Строки подписи другого цвета (газ) — под текстом, на его отступе.
-    @ViewBuilder var extra: Extra
-    @ViewBuilder var trailing: Trailing
+    var value: String? = nil
+    var hint: String? = nil
+    /// nil — строка только показывает (касанию нечего делать).
+    let action: (() -> Void)?
+    @ViewBuilder var menu: Menu
 
     var body: some View {
-        HStack(spacing: 8) {
-            Button(action: action) {
-                VStack(alignment: .leading, spacing: 2) {
-                    RowContent(symbol: symbol, tint: tint, tone: tone, title: title, caption: caption)
-                    extra.padding(.leading, RowMetrics.badge + RowMetrics.gap)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .frame(minHeight: Theme.controlSize)
-                .contentShape(Rectangle())
+        Group {
+            if let action {
+                Button(action: action) { content }
+                    .buttonStyle(PressableStyle(.row))
+                    .accessibilityHint(Text(hint ?? ""))
+            } else {
+                content
             }
-            .buttonStyle(PressableStyle(.row))
-            trailing
         }
-        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] + RowMetrics.badge + RowMetrics.gap }
+        .contextMenu { menu }
+        .alignmentGuide(.listRowSeparatorLeading) {
+            $0[.leading] + (symbol == nil ? 0 : RowMetrics.badge + RowMetrics.gap)
+        }
+    }
+
+    private var content: some View {
+        RowContent(symbol: symbol, tone: tone, title: title, caption: caption, value: value, valueKind: .choice)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(minHeight: Theme.controlSize)
+            .contentShape(Rectangle())
     }
 }
 
-extension PlaceRow where Extra == EmptyView {
-    init(symbol: String, tint: Color = Theme.textSecondary, tone: IconTone? = nil, title: String,
-         caption: String? = nil, action: @escaping () -> Void, @ViewBuilder trailing: () -> Trailing) {
-        self.init(symbol: symbol, tint: tint, tone: tone, title: title, caption: caption, action: action,
-                  extra: { EmptyView() }, trailing: trailing)
+extension PlaceRow where Menu == EmptyView {
+    init(symbol: String? = nil, tone: IconTone? = nil, title: String, caption: String? = nil,
+         value: String? = nil, hint: String? = nil, action: (() -> Void)?) {
+        self.init(symbol: symbol, tone: tone, title: title, caption: caption, value: value, hint: hint,
+                  action: action) { EmptyView() }
     }
 }
 
@@ -132,121 +193,6 @@ struct PlaceActionRow: View {
     }
 }
 
-/// Плитка Дома или Работы — одна в поиске и в «Моих местах». Тап — точка на
-/// карте (у пустой — назначить), стрелка — маршрут, «…» — меню места.
-struct PlaceSlotTile<Menu: View>: View {
-    let title: String
-    /// Значок места в плитке тона (Дом — синий, Работа — янтарь); у пустого — тихий.
-    var symbol: String? = nil
-    var tone: IconTone = .neutral
-    /// Подписи: «обычно 39 мин», «по вашим поездкам» или адрес.
-    var lines: [String] = []
-    /// Пустое место: подпись «задать» цветом действия.
-    var isEmpty = false
-    var routeLabel: String = String(localized: "Маршрут сюда")
-    let onOpen: () -> Void
-    /// nil — без стрелки (место не задано или строить не от чего).
-    var onRoute: (() -> Void)? = nil
-    @ViewBuilder var menu: Menu
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous)
-        Button(action: onOpen) {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 8) {
-                    if let symbol {
-                        IconBadge(symbol: symbol, tint: isEmpty ? Theme.textTertiary : Theme.textSecondary,
-                                  size: RowMetrics.badge, tone: isEmpty ? nil : tone)
-                    }
-                    Text(title)
-                        .font(.ui(19, .semibold))
-                        .foregroundStyle(Theme.textPrimary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                }
-                .frame(minHeight: Theme.controlSize, alignment: .leading)
-                .padding(.trailing, Menu.self == EmptyView.self ? 0 : Theme.controlSize - 8)
-                if isEmpty {
-                    Text("задать")
-                        .font(.ui(15, .semibold))
-                        .foregroundStyle(Theme.accent)
-                }
-                ForEach(lines, id: \.self) { line in
-                    Text(line)
-                        .font(.ui(12))
-                        .foregroundStyle(Theme.textSecondary)
-                        .lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.trailing, onRoute == nil ? 0 : Theme.controlSize - 12)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(.leading, symbol == nil ? 14 : 12)
-            .padding(.trailing, 4)
-            .padding(.bottom, 12)
-            .frame(maxWidth: .infinity, minHeight: 104, alignment: .topLeading)
-            .background(Theme.surface, in: shape)
-            .contentShape(shape)
-        }
-        .buttonStyle(PressableStyle(.row))
-        .accessibilityElement(children: .combine)
-        .overlay(alignment: .topTrailing) {
-            if Menu.self != EmptyView.self {
-                menu.padding(2)
-            }
-        }
-        .overlay(alignment: .bottomTrailing) {
-            if let onRoute {
-                RouteArrowButton(label: routeLabel, action: onRoute).padding(2)
-            }
-        }
-    }
-}
-
-/// Кнопка «…» плитки места.
-struct PlaceMoreLabel: View {
-    var body: some View {
-        Image(systemName: "ellipsis")
-            .font(.ui(15, .semibold))
-            .foregroundStyle(Theme.textSecondary)
-            .tapTarget()
-            .accessibilityLabel(Text("Ещё"))
-    }
-}
-
-/// Меню «…» Дома/Работы — одно на поиск и «Мои места»: изменить, «это не
-/// мой дом» (только у выученного), удалить (только у заданного).
-struct PlaceSlotMenu: View {
-    let slot: PlaceSlot
-    var isSet: Bool
-    var isLearned: Bool
-    let onChange: () -> Void
-    let onReject: () -> Void
-    let onDelete: () -> Void
-
-    var body: some View {
-        Menu {
-            Button(action: onChange) {
-                Label("Изменить", systemImage: "pencil")
-            }
-            if isLearned {
-                Button(action: onReject) {
-                    Label(slot == .home ? "Это не мой дом" : "Это не моя работа", systemImage: "hand.raised")
-                }
-            }
-            if isSet {
-                Button(role: .destructive, action: onDelete) {
-                    Label("Удалить", systemImage: "trash")
-                }
-            }
-        } label: {
-            PlaceMoreLabel()
-        }
-        .menuStyle(.button)
-        .buttonStyle(.borderless) // lint:allow строка List
-    }
-}
-
 /// Ряд видов мест «Рядом»: все десять прокручиваются, первыми — топливо своей
 /// машины (`VenueChips`); значок вида — в плитке своего тона.
 struct VenueKindChips: View {
@@ -256,13 +202,13 @@ struct VenueKindChips: View {
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
+            HStack(spacing: Theme.Space.gap) {
                 ForEach(kinds, id: \.self) { kind in
                     ChoiceChip(title: LocalizedStringKey(kind.title), systemImage: kind.symbol,
                                tone: kind.tone, isSelected: selected == kind) { pick(kind) }
                 }
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, Theme.Space.edge)
         }
         .scrollClipDisabled()
     }
@@ -298,8 +244,8 @@ extension View {
             if let undo = item.wrappedValue {
                 PlaceUndoToast(undo: undo) { item.wrappedValue = nil }
                     .id(undo.id)
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 12)
+                    .padding(.horizontal, Theme.Space.edge)
+                    .padding(.bottom, Theme.Space.inset)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
@@ -312,7 +258,7 @@ private struct PlaceUndoToast: View {
     let close: () -> Void
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Theme.Space.inset) {
             Text(undo.text)
                 .font(.ui(15, .semibold))
                 .foregroundStyle(Theme.textPrimary)
@@ -323,9 +269,9 @@ private struct PlaceUndoToast: View {
                 close()
             }
         }
-        .padding(.leading, 16)
-        .padding(.trailing, 8)
-        .padding(.vertical, 8)
+        .padding(.leading, Theme.Space.edge)
+        .padding(.trailing, Theme.Space.gap)
+        .padding(.vertical, Theme.Space.gap)
         .mapSurface(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
         .task {
             await Task.pause(seconds: AppConfig.placeUndoSeconds)

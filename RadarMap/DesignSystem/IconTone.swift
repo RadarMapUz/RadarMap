@@ -143,7 +143,7 @@ extension VehicleEnergy {
 }
 
 extension PlaceSlot {
-    /// Дом — синий, Работа — янтарь (те же смыслы, что `Theme.Icon.home/work`).
+    /// Дом — синий, Работа — янтарь.
     var tone: IconTone { self == .home ? .blue : .amber }
 }
 
@@ -173,16 +173,5 @@ struct IconTile: View {
                         in: RoundedRectangle(cornerRadius: size >= 44 ? Theme.cornerInner : Theme.cornerSmall,
                                            style: .continuous))
             .accessibilityHidden(true)
-    }
-}
-
-extension RecentPlaceLook {
-    var tone: IconTone {
-        switch self {
-        case .home: return PlaceSlot.home.tone
-        case .work: return PlaceSlot.work.tone
-        case .venue(let kind): return kind.tone
-        case .point, .address: return .neutral
-        }
     }
 }

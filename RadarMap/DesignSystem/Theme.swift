@@ -196,14 +196,13 @@ enum Theme {
                                                  RouteColors.alternativeCasing.night)
 
     /// Цвет смысла у значка и цифры: деньги и Работа — янтарь, оценка —
-    /// зелёный, камера — красный, Дом — синий, скорость — графит. Время и
+    /// зелёный, камера — красный, скорость — графит. Время и
     /// расстояние цвета не получают (docs/design_language.md, 2.4).
     enum Icon {
         static let speed    = Theme.textSecondary
         static let money    = Theme.warning
         static let rating   = Theme.success
         static let camera   = Theme.danger
-        static let home     = Theme.accent
         static let work     = Theme.warning
         static let streak   = Theme.warning
     }

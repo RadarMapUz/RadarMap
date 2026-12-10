@@ -31,78 +31,74 @@ struct CamerasSoundPage: View {
                 }
             }
 
+            // Голос — один словарь везде (онбординг, быстрые тумблеры, машина):
+            // «Обо всех / При превышении / Без голоса». Профили «Авто/Город/
+            // Трасса/Тихий/Свой» называли ту же настройку вторым набором слов.
             Section {
-                ForEach(AlertProfile.allCases) { profile in
-                    SettingsChoiceRow(title: profile.title, caption: Self.caption(profile),
-                                      selected: settings.alertProfile == profile) {
+                ForEach(VoiceMode.allCases) { mode in
+                    SettingsChoiceRow(title: mode.title, selected: settings.voiceMode == mode) {
                         settings.cancelPendingUnmute()
-                        settings.alertProfile = profile
+                        settings.voiceMode = mode
                     }
                 }
-                SettingsToggle("Ночью короче", caption: "после заката «Камера, 300 метров»",
-                               isOn: $settings.nightVoice)
-                if env.alerts.recorded.isAvailable {
-                    SettingsSegment("Голос диктора", selection: Binding(
-                        get: { VoiceSource.effective(choice: settings.voiceSourceChoice, packAvailable: true) },
-                        set: { settings.voiceSourceChoice = $0 }),
-                        options: [.init(value: .recorded, label: String(localized: "Записанный")),
-                                  .init(value: .system, label: String(localized: "Системный"))])
-                    if env.alerts.recorded.genders.count > 1, env.alerts.recorded.isActive {
-                        SettingsSegment("Голос", selection: Binding(
-                            get: { settings.voiceGender },
-                            set: {
-                                settings.voiceGender = $0
-                                env.alerts.recorded.reload()
-                            }),
-                            choices: VoiceGender.allCases, label: \.title)
-                    }
-                }
-                #if DEBUG
-                Toggle(isOn: Binding(
-                    get: { settings.placeholderVoiceAllowed },
-                    set: {
-                        settings.placeholderVoice = $0
-                        env.alerts.recorded.reload()
-                    })) {
-                    Text(verbatim: "Заглушка записанного голоса (отладка)")
-                }
-                #endif
-                SettingsExplainer([
-                    "«Авто» различает город и трассу: в городе фраза короткая, на трассе полная, при превышении — громче и с лимитом.",
-                    "О камерах, что вы каждый день проезжаете спокойно, молчит — только вибрация. С превышением заговорит.",
-                    "«Ночью короче» — после заката фраза короче, громкость та же; при превышении фраза полная.",
-                ])
             } header: {
-                FormHeader("Как говорить")
+                FormHeader("Голос о камерах")
             } footer: {
-                if env.alerts.recorded.isAvailable {
-                    FormFooter("Голос читает и камеры, и повороты.")
-                }
+                // «Обо всех» — с длиной фраз: она прямо под этой сноской.
+                FormFooter(verbatim: settings.voiceMode == .always
+                           ? String(localized: "Говорит о каждой камере. Длина фраз — ниже: «Авто» сама различает город и трассу.")
+                           : settings.voiceMode.detail)
             }
 
-            if settings.alertProfile == .custom {
+            // «Без голоса» прячет только длину фраз и ночной режим: диктором и
+            // его голосом читаются ещё повороты и превышение. «Длина фраз» —
+            // выбор режима «Обо всех», при других режимах его не показываем.
+            if settings.voiceMode != .off || env.alerts.recorded.isAvailable || Self.debugVoice {
                 Section {
-                    SettingsSegment("Голос о камерах", selection: Binding(
-                        get: { settings.voiceMode },
+                    if settings.voiceMode == .always {
+                        SettingsSegment("Длина фраз", selection: $settings.alertMode,
+                                        choices: AlertMode.allCases, label: \.title)
+                    }
+                    if settings.voiceMode != .off {
+                        SettingsToggle("Ночью короче", caption: "после заката «Камера, 300 метров»",
+                                       isOn: $settings.nightVoice)
+                    }
+                    if env.alerts.recorded.isAvailable {
+                        SettingsSegment("Голос диктора", selection: Binding(
+                            get: { VoiceSource.effective(choice: settings.voiceSourceChoice, packAvailable: true) },
+                            set: { settings.voiceSourceChoice = $0 }),
+                            options: [.init(value: .recorded, label: String(localized: "Записанный")),
+                                      .init(value: .system, label: String(localized: "Системный"))])
+                        if env.alerts.recorded.genders.count > 1, env.alerts.recorded.isActive {
+                            SettingsSegment("Голос", selection: Binding(
+                                get: { settings.voiceGender },
+                                set: {
+                                    settings.voiceGender = $0
+                                    env.alerts.recorded.reload()
+                                }),
+                                choices: VoiceGender.allCases, label: \.title)
+                        }
+                    }
+                    #if DEBUG
+                    Toggle(isOn: Binding(
+                        get: { settings.placeholderVoiceAllowed },
                         set: {
-                            settings.cancelPendingUnmute()
-                            settings.voiceMode = $0
-                        }),
-                                    choices: VoiceMode.allCases, label: \.title)
-                    SettingsSegment("Город или трасса", selection: $settings.alertMode,
-                                    choices: AlertMode.allCases, label: \.title)
+                            settings.placeholderVoice = $0
+                            env.alerts.recorded.reload()
+                        })) {
+                        Text(verbatim: "Заглушка записанного голоса (отладка)")
+                    }
+                    #endif
                 } header: {
-                    FormHeader("Профиль «Свой»")
-                } footer: {
-                    FormFooter(verbatim: settings.voiceMode.detail)
+                    FormHeader("Как говорить")
                 }
             }
 
             Section {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: Theme.Space.gap) {
                     RowContent(title: String(localized: "Громкость голоса и сигнала"), titleWeight: .regular,
                                value: EnergyText.percent(settings.alertVolume), valueKind: .choice)
-                    HStack(spacing: 10) {
+                    HStack(spacing: Theme.Space.gap) {
                         Image(systemName: "speaker.fill").foregroundStyle(Theme.textSecondary)
                             .accessibilityHidden(true)
                         Slider(value: $settings.alertVolume, in: 0.2...1.0)
@@ -112,14 +108,14 @@ struct CamerasSoundPage: View {
                             .accessibilityHidden(true)
                     }
                 }
-                .padding(.vertical, 4)
-                SettingsToggle("Сигнал у камер", caption: "бип и звук уведомления", isOn: Binding(
+                .padding(.vertical, Theme.Space.tight)
+                SettingsToggle("Сигнал у камеры", caption: "бип и звук уведомления", isOn: Binding(
                     get: { settings.soundEnabled },
                     set: {
                         settings.cancelPendingUnmute()
                         settings.soundEnabled = $0
                     }))
-                SettingsToggle("Вибрация у камер", isOn: $settings.hapticsEnabled)
+                SettingsToggle("Вибрация у камеры", isOn: $settings.hapticsEnabled)
                 AlertSampleRow()
             } header: {
                 FormHeader("Звук")
@@ -137,10 +133,6 @@ struct CamerasSoundPage: View {
                 }
             } header: {
                 FormHeader("Превышение")
-            } footer: {
-                if settings.speedLimitsEnabled, settings.overspeedVoice == .nearCameras {
-                    FormFooter("Вне камер превышение видно цветом скорости.")
-                }
             }
 
             Section {
@@ -155,22 +147,20 @@ struct CamerasSoundPage: View {
                 }
             } header: {
                 FormHeader("Когда поездка не идёт")
-            } footer: {
-                FormFooter("Дома, на стоянке и пешком — тишина.")
             }
+
+            SettingsHelpLink(topic: "voice")
         }
         .settingsPage("Камеры и звук")
     }
 
-    /// Профиль — одной строкой: чем он отличается от соседних.
-    static func caption(_ profile: AlertProfile) -> String {
-        switch profile {
-        case .auto:    return String(localized: "город коротко, трасса полной фразой")
-        case .city:    return String(localized: "всегда коротко")
-        case .highway: return String(localized: "полная фраза и заранее")
-        case .quiet:   return String(localized: "ни слова: панель и вибрация")
-        case .custom:  return String(localized: "голос и режим вручную")
-        }
+    /// Отладочный тумблер заглушки голоса держит секцию «Как говорить».
+    private static var debugVoice: Bool {
+        #if DEBUG
+        true
+        #else
+        false
+        #endif
     }
 }
 
@@ -224,11 +214,6 @@ struct TripSettingsPage: View {
                         env.setTripStartMode(mode)
                     }
                 }
-                SettingsExplainer([
-                    "«Умный» стартует сам в вашей машине — CarPlay или знакомая магнитола; в чужой сначала спросит «вы за рулём?».",
-                    "«Авто» пишет любую поездку на машине, и в такси тоже. «Ручной» — только кнопкой, слежение за движением выключено.",
-                    "Заезд по пути — магазин, заправка — новой поездкой не становится: это остановка внутри той же.",
-                ])
             } header: {
                 FormHeader("Старт поездки")
             }
@@ -247,13 +232,11 @@ struct TripSettingsPage: View {
                 SettingsToggle("Работаю водителем", caption: "поездки собираются в смены, голос короче",
                                isOn: $settings.workDriverMode)
                     .onChange(of: settings.workDriverMode) { _, _ in env.refreshLearnedPlaces() }
-                SettingsExplainer([
-                    "Экран гаснет по таймеру iOS, а о камерах скажет голос.",
-                    "«Работаю водителем» — для такси и доставки: смена от первого рейса до простоя дольше часа, без подсказок «Домой» и «На работу».",
-                ])
             } header: {
                 FormHeader("В поездке")
             }
+
+            SettingsHelpLink(topic: "trip")
         }
         .settingsPage("Поездка")
     }
@@ -293,11 +276,6 @@ struct RouteSettingsPage: View {
                                        settings.personalPace = on
                                        if !on { env.personalPace.erase() }
                                    }))
-                SettingsExplainer([
-                    "«Знакомый» — путь, которым вы уже ездили, «Спокойнее» — без камер, где вы раньше превышали.",
-                    "Время прибытия поправляется на ваш темп по свободной дороге — не больше 15 %, после 50 км поездок.",
-                    "Всё считается на телефоне и никуда не отправляется.",
-                ])
             } header: {
                 FormHeader("Маршрут")
             }
@@ -321,16 +299,13 @@ struct RouteSettingsPage: View {
                         Task { await env.roadWeather.refresh() }
                     }
                 if settings.roadWeatherAlerts, !env.config.current.isRoadWeatherEnabled { ServerPausedNote() }
-                SettingsExplainer([
-                    "Гололёд считаем по температуре дороги и осадкам; предупреждение Узгидромета важнее расчёта.",
-                    "На перевалах — фраза о снеге, гололёде, тумане или ветре за 20–40 км; она не перебивает предупреждение о камере.",
-                    "Время выезда остаётся на телефоне; где вы, сервер погоды не знает.",
-                ])
             } header: {
                 FormHeader("Погода")
             } footer: {
                 FormFooter("Прогноз, а не факт: о камерах приложение предупреждает всегда.")
             }
+
+            SettingsHelpLink(topic: "route")
         }
         .settingsPage("Маршрут и погода")
         .forgetDialog($forget)
@@ -355,8 +330,6 @@ struct MapSettingsPage: View {
                 .labelsHidden()
             } header: {
                 FormHeader("Тема")
-            } footer: {
-                FormFooter("Для всего приложения, не только карты.")
             }
 
             Section {
@@ -371,7 +344,6 @@ struct MapSettingsPage: View {
                                           .init(value: .radars, label: String(localized: "Радары")),
                                           .init(value: .cameras, label: String(localized: "Камеры нарушений"))])
                 SettingsToggle("Следующая камера в панели", isOn: $settings.showNextCamera)
-                SettingsToggle("Кнопки масштаба", isOn: $settings.mapZoomButtons)
                 #if DEBUG && canImport(MapLibre)
                 NavigationLink(value: "roadpilot") { Text(verbatim: "Пилот дорог · черновик") }
                 #endif
@@ -387,8 +359,9 @@ struct MapSettingsPage: View {
 
 // MARK: - Уведомления
 
-/// Одна точка ответа на «как это выключить»: каждый вид уведомлений со своим
-/// выключателем. Главное место у функции, здесь — те же тумблеры.
+/// Одна точка ответа на «как это выключить»: каждый вид уведомлений. Тумблер
+/// живёт у своей функции, здесь — переход к нему с состоянием («Погода утром»
+/// стояла тумблером дважды); «Итоги недели» живут только здесь.
 struct NotificationsSettingsPage: View {
     @Environment(AppEnvironment.self) private var env
     @Environment(\.scenePhase) private var scenePhase
@@ -422,17 +395,12 @@ struct NotificationsSettingsPage: View {
                     .onChange(of: settings.weeklyDigest) { _, enabled in
                         if !enabled { env.notifications.cancelWeeklyDigest() }
                     }
-                SettingsToggle("Погода утром",
-                               caption: settings.weatherToday ? "за 30 минут до выезда" : "нужна погода на карте",
-                               isOn: $settings.weatherMorning)
-                    .disabled(!settings.weatherToday)
-                    .onChange(of: settings.weatherMorning) { _, _ in env.refreshWeatherMorning() }
-                SettingsToggle("Когда выезжать на работу", caption: "по будням", isOn: Binding(
-                    get: { settings.departureReminders },
-                    set: { env.setDepartureReminders($0) }))
-                SettingsToggle("Обслуживание машины", caption: "ТО и документы", isOn: Binding(
-                    get: { settings.maintenanceReminders },
-                    set: { env.setMaintenanceReminders($0) }))
+                SettingsLinkRow(title: String(localized: "Погода утром"),
+                                value: Self.onOff(settings.weatherToday && settings.weatherMorning), route: "route")
+                SettingsLinkRow(title: String(localized: "Когда выезжать на работу"),
+                                value: Self.onOff(settings.departureReminders), route: "learning")
+                SettingsLinkRow(title: String(localized: "Обслуживание машины"),
+                                value: Self.onOff(settings.maintenanceReminders), route: "maintenance")
             }
             .disabled(denied)
         }
@@ -441,6 +409,10 @@ struct NotificationsSettingsPage: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await env.notifications.refreshStatus() } }
         }
+    }
+
+    static func onOff(_ on: Bool) -> String {
+        on ? String(localized: "Вкл.") : String(localized: "Выкл.")
     }
 
     static func backgroundTitle(_ mode: BackgroundAlertMode) -> String {

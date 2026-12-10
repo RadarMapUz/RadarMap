@@ -24,7 +24,7 @@ struct LongTripMapSection: View {
         let regions = env.corridor.regionPlan(route: env.route)
         let offer = env.corridor.offer()
         let pending = (offer?.totalBytes ?? 0) + Int64(missingBytes) > 0
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: Theme.Space.edge) {
             GroupTitle(title: String(localized: "Карта без интернета"))
             if let regions {
                 VStack(spacing: 0) {
@@ -60,7 +60,7 @@ struct LongTripMapSection: View {
                     .font(.ui(12))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 4)
+                    .padding(.horizontal, Theme.Space.tight)
             }
         }
     }

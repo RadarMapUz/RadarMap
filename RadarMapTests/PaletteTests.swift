@@ -325,7 +325,7 @@ final class PaletteTests: XCTestCase {
         let tints: [(String, Color)] = [
             ("speed", Theme.Icon.speed),
             ("money", Theme.Icon.money), ("rating", Theme.Icon.rating), ("camera", Theme.Icon.camera),
-            ("home", Theme.Icon.home), ("work", Theme.Icon.work), ("streak", Theme.Icon.streak),
+            ("work", Theme.Icon.work), ("streak", Theme.Icon.streak),
         ]
         inBothThemes { theme in
             for (name, tint) in tints {
@@ -346,7 +346,7 @@ extension PaletteTests {
         let others: [(String, Color)] = [
             ("accent", Theme.accent), ("accentFill", Theme.accentFill), ("action", Theme.action),
             ("speed", Theme.Icon.speed),
-            ("money", Theme.Icon.money), ("rating", Theme.Icon.rating), ("home", Theme.Icon.home),
+            ("money", Theme.Icon.money), ("rating", Theme.Icon.rating),
             ("work", Theme.Icon.work), ("streak", Theme.Icon.streak), ("route", Theme.route),
         ]
         inBothThemes { theme in
@@ -1088,7 +1088,7 @@ extension PaletteTests {
     /// Тон задаётся только явно: ни символ, ни цвет смысла его не выбирают.
     /// Без тона — нейтральная плитка; глиф типа камеры — монета своего типа.
     func testToneIsExplicitOnly() {
-        XCTAssertEqual(IconTone.look(symbol: "house.fill", tint: Theme.Icon.home, tone: nil), .tile(.neutral))
+        XCTAssertEqual(IconTone.look(symbol: "house.fill", tint: Theme.accent, tone: nil), .tile(.neutral))
         XCTAssertEqual(IconTone.look(symbol: "clock.fill", tint: Theme.accent, tone: nil), .tile(.neutral))
         XCTAssertEqual(IconTone.look(symbol: Icon.fines, tint: Theme.Icon.money, tone: nil), .tile(.neutral))
         XCTAssertEqual(IconTone.look(symbol: "trash", tint: Theme.danger, tone: nil), .tile(.neutral),

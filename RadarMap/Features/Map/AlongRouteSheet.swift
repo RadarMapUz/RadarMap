@@ -42,11 +42,11 @@ struct AlongRouteSheet: View {
             VStack(spacing: 0) {
                 chips
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 16) { content }
+                    VStack(alignment: .leading, spacing: Theme.Space.edge) { content }
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 16)
-                        .padding(.top, 4)
-                        .padding(.bottom, 24)
+                        .padding(.horizontal, Theme.Space.edge)
+                        .padding(.top, Theme.Space.tight)
+                        .padding(.bottom, Theme.Space.section)
                 }
             }
         }
@@ -103,13 +103,13 @@ struct AlongRouteSheet: View {
 
     private var chips: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
+            HStack(spacing: Theme.Space.gap) {
                 chip(.all, title: String(localized: "Все"))
                 chip(.group(.fuel), title: fuelTitle)
                 chip(.group(.hotel), title: String(localized: "Гостиницы"))
                 chip(.group(.food), title: String(localized: "Кафе"))
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, Theme.Space.edge)
         }
     }
 
@@ -130,7 +130,7 @@ struct AlongRouteSheet: View {
 
     @ViewBuilder private var content: some View {
         if loading {
-            HStack(spacing: 12) {
+            HStack(spacing: Theme.Space.inset) {
                 ProgressView()
                 Text("Ищем по пути…")
                     .font(.ui(15))
@@ -177,7 +177,7 @@ struct AlongRouteSheet: View {
     /// Чего нет на телефоне — словами и с размером, а по мобильной сети —
     /// кнопкой: молча её не будим (RouteCorridor.mayFetchCells).
     private func dataNote(_ found: RouteCorridorService.Found) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Theme.Space.gap) {
             let size = OfflineMapsView.size(Int64(found.missingBytes))
             if !env.network.isOnline {
                 Text("Нет связи — в списке то, что уже на телефоне")
@@ -216,7 +216,7 @@ struct AlongRouteSheet: View {
         let venue = item.venue
         let ahead = item.ahead(of: progress)
         let station = venue.kind == .cng && env.cng.isActive ? env.cng.station(for: venue.point) : nil
-        return VStack(alignment: .leading, spacing: 2) {
+        return VStack(alignment: .leading, spacing: Theme.Space.tight) {
             HStack(spacing: RowMetrics.gap) {
                 RowContent(symbol: venue.kind.symbol, tone: venue.kind.tone, title: venue.title,
                            caption: AlongRouteText.detail(item, ahead: ahead))

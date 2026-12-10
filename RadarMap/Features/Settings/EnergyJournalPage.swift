@@ -44,10 +44,10 @@ struct EnergyJournalPage: View {
                         ViewThatFits(in: .horizontal) {
                             HStack(alignment: .firstTextBaseline) {
                                 Text(verbatim: JournalText.month(month.start))
-                                Spacer(minLength: 8)
+                                Spacer(minLength: Theme.Space.gap)
                                 Text(verbatim: Formatting.money(month.amount)).fixedSize()
                             }
-                            VStack(alignment: .leading, spacing: 2) {
+                            VStack(alignment: .leading, spacing: Theme.Space.tight) {
                                 Text(verbatim: JournalText.month(month.start))
                                 Text(verbatim: Formatting.money(month.amount))
                             }
@@ -93,7 +93,7 @@ struct EnergyJournalPage: View {
                                    : EnergyText.per100Short(measured.per100, measured.fuel))
                             .foregroundStyle(Theme.textPrimary)
                     } label: {
-                        VStack(alignment: .leading, spacing: 2) {
+                        VStack(alignment: .leading, spacing: Theme.Space.tight) {
                             Text(measured.fuel.title)
                             Text(String(format: String(localized: "последние %@"), EnergyText.km(measured.km)))
                                 .font(.ui(12))
@@ -146,18 +146,18 @@ struct JournalRow: View {
         let money = Text(amount)
             .font(.ui(15, .semibold))
             .foregroundStyle(Theme.textPrimary)
-        HStack(alignment: .top, spacing: 12) {
+        HStack(alignment: .top, spacing: Theme.Space.inset) {
             IconBadge(symbol: JournalText.symbol(entry.kind),
                       size: RowMetrics.badge)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Theme.Space.tight) {
                 // Сумма не ломается по буквам: не влезает рядом — уходит под вид.
                 ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    HStack(alignment: .firstTextBaseline, spacing: Theme.Space.gap) {
                         title
-                        Spacer(minLength: 8)
+                        Spacer(minLength: Theme.Space.gap)
                         money.fixedSize()
                     }
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: Theme.Space.tight) {
                         title
                         money
                     }
@@ -174,7 +174,7 @@ struct JournalRow: View {
                 }
             }
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, Theme.Space.tight)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: [JournalText.title(entry.kind), amount, JournalText.date(entry.date),

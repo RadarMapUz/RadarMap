@@ -25,45 +25,30 @@ struct FeedbackFormView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    if state == .sent || state == .queued {
-                        sentCard
-                    } else {
-                        editor
-                    }
-                }
-                .padding(16)
+        // Шапка — общая `SheetHeader` (дубль 22), «Отправить» — главной
+        // кнопкой под полем, а не в строке навигации.
+        SheetPage(title: Text("Написать разработчику"), close: .cross, onClose: close) {
+            if state == .sent || state == .queued {
+                sentCard
+            } else {
+                editor
             }
-            .background(Theme.background)
-            .navigationTitle("Письмо")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                // «Закрыть» и смахивание вниз выбрасывали набранное сообщение
-                // без вопроса — а это часто пять минут описания бага. С текстом
-                // лист закрывается только через подтверждение.
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Отмена") {
-                        if hasDraft { confirmsDiscard = true } else { dismiss() }
-                    }
-                }
-                if state == .idle {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Отправить") { send() }
-                            .disabled(message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    }
-                }
-            }
-            .confirmationDialog("Удалить сообщение?", isPresented: $confirmsDiscard,
-                                titleVisibility: .visible) {
-                Button("Удалить", role: .destructive) { dismiss() }
-                Button("Продолжить писать", role: .cancel) {}
-            }
+        }
+        .confirmationDialog("Удалить сообщение?", isPresented: $confirmsDiscard,
+                            titleVisibility: .visible) {
+            Button("Удалить", role: .destructive) { dismiss() }
+            Button("Продолжить писать", role: .cancel) {}
         }
         .interactiveDismissDisabled(hasDraft)
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
+    }
+
+    /// Крестик и смахивание вниз выбрасывали набранное сообщение без вопроса —
+    /// а это часто пять минут описания бага. С текстом — только через
+    /// подтверждение.
+    private func close() {
+        if hasDraft { confirmsDiscard = true } else { dismiss() }
     }
 
     @ViewBuilder private var editor: some View {
@@ -77,15 +62,15 @@ struct FeedbackFormView: View {
             .scrollContentBackground(.hidden)
             .focused($messageFocused)
             .frame(minHeight: 140)
-            .padding(12)
+            .padding(Theme.Space.inset)
             .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
             .overlay(alignment: .topLeading) {
                 if message.isEmpty {
                     Text("Опишите проблему или идею…")
                         .font(.ui(15))
                         .foregroundStyle(Theme.textTertiary)
-                        .padding(.top, 20)
-                        .padding(.leading, 17)
+                        .padding(.top, Theme.Space.edge)
+                        .padding(.leading, Theme.Space.edge)
                         .allowsHitTesting(false)
                 }
             }
@@ -93,27 +78,29 @@ struct FeedbackFormView: View {
         Text("Контакт для ответа (необязательно)")
             .font(.ui(12, .semibold))
             .foregroundStyle(Theme.textSecondary)
-            .padding(.bottom, -8)
+            .padding(.bottom, -Theme.Space.gap)
         TextField("Телефон или Telegram", text: $contact)
             .accessibilityLabel(Text("Контакт для ответа (необязательно)"))
             .font(.ui(15))
             .foregroundStyle(Theme.textPrimary)
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
+            .padding(.horizontal, Theme.Space.edge)
+            .padding(.vertical, Theme.Space.inset)
             .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
 
         if state == .sending {
-            HStack(spacing: 10) {
+            HStack(spacing: Theme.Space.gap) {
                 ProgressView().controlSize(.small)
                 Text("Отправляем…")
                     .font(.ui(15, .regular))
                     .foregroundStyle(Theme.textSecondary)
             }
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 12)
+            .padding(.vertical, Theme.Space.inset)
         } else {
+            PrimaryButton(title: "Отправить", systemImage: "paperplane.fill") { send() }
+                .disabled(message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             Text(String(format: String(localized: "К письму приложим версию %@."), SettingsView.appVersionShort))
                 .font(.ui(12))
                 .foregroundStyle(Theme.textTertiary)
@@ -123,7 +110,7 @@ struct FeedbackFormView: View {
     /// Честный итог: «отправлено» либо «сохранено в очередь» — не врём про сеть.
     private var sentCard: some View {
         let queued = state == .queued
-        return VStack(spacing: 12) {
+        return VStack(spacing: Theme.Space.inset) {
             IconBadge(symbol: queued ? "tray.full.fill" : "checkmark.circle.fill",
                       size: 44)
             Text(queued ? String(localized: "Спасибо! Отправим, когда появится связь.")
@@ -133,7 +120,7 @@ struct FeedbackFormView: View {
                 .multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 48)
+        .padding(.vertical, Theme.Space.section + Theme.Space.section)
         .transition(.scale(scale: 0.9).combined(with: .opacity))
     }
 

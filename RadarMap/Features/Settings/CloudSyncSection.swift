@@ -124,7 +124,7 @@ struct CloudOfferCard: View {
     @Environment(AppEnvironment.self) private var env
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: Theme.Space.inset) {
             CardHeader(symbol: "icloud.fill", title: String(localized: "Сохранять поездки в iCloud?"))
             Text("Чтобы не потерять историю при смене телефона. Поездки шифруются ключом вашего Apple ID — нам они не видны.")
                 .font(.ui(15))

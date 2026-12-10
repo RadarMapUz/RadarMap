@@ -188,7 +188,13 @@ extension MapScreen {
         // Демо-история двухнедельной давности: проверка «в этом периоде поездок нет».
         if args.contains("-demoHistoryOld") { env.trip.seedDemoHistory(shiftDays: 14) }
         if args.contains("-showStats") { map.showStats = true }
-        if args.contains("-showSettings") { map.showSettings = true }
+        // `-settingsPage places`: «Мои места» ушли из Настроек в лист из «Ещё».
+        let settingsPage = args.firstIndex(of: "-settingsPage").flatMap { args.indices.contains($0 + 1) ? args[$0 + 1] : nil }
+        if settingsPage == "places" {
+            showMyPlaces = true
+        } else if args.contains("-showSettings") {
+            map.showSettings = true
+        }
         if args.contains("-showMyPlaces") { showMyPlaces = true }
         if args.contains("-showCameraDetail") {
             Task {

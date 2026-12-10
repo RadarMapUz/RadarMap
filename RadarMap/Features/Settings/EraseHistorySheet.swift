@@ -23,14 +23,14 @@ struct EraseHistorySheet: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: Theme.Space.section) {
                 header
                 group(String(localized: "Удалится"), env.erasedLinesNow, tint: Theme.danger)
                 group(String(localized: "Останется"), AppEnvironment.keptLines, tint: Theme.success)
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 28)
-            .padding(.bottom, 12)
+            .padding(.horizontal, Theme.Space.edge)
+            .padding(.top, Theme.Space.section)
+            .padding(.bottom, Theme.Space.inset)
         }
         .scrollBounceBehavior(.basedOnSize)
         .defaultScrollAnchor(Self.opensAtEnd ? .bottom : nil)
@@ -38,9 +38,9 @@ struct EraseHistorySheet: View {
         // списков не должны стоять между человеком и «Отменой».
         .safeAreaInset(edge: .bottom) {
             actions
-                .padding(.horizontal, 16)
-                .padding(.top, 12)
-                .padding(.bottom, 16)
+                .padding(.horizontal, Theme.Space.edge)
+                .padding(.top, Theme.Space.inset)
+                .padding(.bottom, Theme.Space.edge)
                 // Сплошной цвет края градиента (как в «Что нового»): радиальный
                 // фон начался бы заново от верха полосы светлой ступенью.
                 .background(Theme.background)
@@ -77,7 +77,7 @@ struct EraseHistorySheet: View {
     #endif
 
     private var header: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Theme.Space.inset) {
             IconBadge(symbol: "trash", size: 44)
             Text("Удалить всю историю?")
                 .font(.ui(24, .bold))
@@ -92,7 +92,7 @@ struct EraseHistorySheet: View {
     /// для глаза, цвет списка уже сказан заголовком.
     private func group(_ title: String, _ lines: [AppEnvironment.ErasureLine],
                        tint: Color) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Theme.Space.gap) {
             GroupTitle(title: title)
             RowGroup(items: lines.map { ListRowItem(id: $0.id, symbol: $0.symbol, tint: tint, title: $0.text) })
         }
@@ -100,7 +100,7 @@ struct EraseHistorySheet: View {
     }
 
     private var actions: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: Theme.Space.inset) {
             Text("Вернуть удалённое нельзя.")
                 .font(.ui(15, .semibold))
                 .foregroundStyle(Theme.textSecondary)

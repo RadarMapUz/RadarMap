@@ -30,8 +30,6 @@ struct OfflineMapsView: View {
                         row(mine)
                     } header: {
                         FormHeader("Ваша область")
-                    } footer: {
-                        FormFooter("Карта и поиск без интернета.")
                     }
                 }
                 Section {
@@ -51,7 +49,7 @@ struct OfflineMapsView: View {
                 }
             } else if service.isLoadingCatalog {
                 Section {
-                    HStack(spacing: 12) {
+                    HStack(spacing: Theme.Space.inset) {
                         ProgressView()
                         Text("Загружаем список областей…")
                             .foregroundStyle(Theme.textSecondary)
@@ -84,8 +82,8 @@ struct OfflineMapsView: View {
     private func row(_ region: RegionCatalog.Region) -> some View {
         let service = env.offlineMaps
         let state = service.state(for: region)
-        return HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
+        return HStack(spacing: Theme.Space.inset) {
+            VStack(alignment: .leading, spacing: Theme.Space.tight) {
                 Text(region.title(language: Self.language(env.settings.appLanguage)))
                     .font(.ui(15, .semibold))
                     .foregroundStyle(Theme.textPrimary)
@@ -93,10 +91,10 @@ struct OfflineMapsView: View {
                     .font(.ui(12))
                     .foregroundStyle(Theme.textSecondary)
             }
-            Spacer(minLength: 8)
+            Spacer(minLength: Theme.Space.gap)
             control(region, state: state)
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, Theme.Space.tight)
         .swipeActions {
             if state == .ready || state == .updateAvailable {
                 Button(role: .destructive) {
@@ -144,7 +142,7 @@ struct OfflineMapsView: View {
             .tapTarget()
             .accessibilityLabel(Text("Скачать"))
         case .downloading(let fraction):
-            HStack(spacing: 10) {
+            HStack(spacing: Theme.Space.gap) {
                 MeterBar(value: fraction)
                     .frame(width: 64)
                 CloseButton(label: "Отменить загрузку") { service.cancel(region) }

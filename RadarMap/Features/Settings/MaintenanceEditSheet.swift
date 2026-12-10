@@ -44,7 +44,7 @@ struct MaintenanceEditSheet: View {
                         }
                     }
                 } header: {
-                    HStack(spacing: 12) {
+                    HStack(spacing: Theme.Space.inset) {
                         IconBadge(symbol: kind.symbol, size: 44)
                         Text(kind.title)
                             .font(.ui(19, .semibold))
@@ -53,7 +53,7 @@ struct MaintenanceEditSheet: View {
                             .accessibilityAddTraits(.isHeader)
                     }
                     .textCase(nil)
-                    .padding(.bottom, 8)
+                    .padding(.bottom, Theme.Space.gap)
                 } footer: {
                     if Maintenance.canMarkDone(kind, record: draft) {
                         FormFooter(verbatim: doneFooter)

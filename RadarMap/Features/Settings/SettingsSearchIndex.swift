@@ -9,7 +9,9 @@
 import Foundation
 
 enum SettingsSearchIndex {
-    static var entries: [SettingsSearchEntry] {
+    /// Строки, что видны сейчас: «Длина фраз» — только при «Обо всех»,
+    /// «Ночью короче» — при голосе, «Голос диктора» — при записанном голосе.
+    static func entries(voiceMode: VoiceMode, recordedVoice: Bool) -> [SettingsSearchEntry] {
         func page(_ item: SettingsItem, _ rows: [(String, [String])]) -> [SettingsSearchEntry] {
             [SettingsSearchEntry(title: item.title, page: String(localized: "Настройки"), route: item.route)]
                 + rows.map { SettingsSearchEntry(title: $0.0, page: item.title, route: item.route, keywords: $0.1) }
@@ -18,19 +20,28 @@ enum SettingsSearchIndex {
         let sound = String(localized: "звук")
         let notice = String(localized: "уведомления")
         var all: [SettingsSearchEntry] = []
-        all += page(.alerts, [
-            (String(localized: "Как говорить"), [voice, String(localized: "профиль")]),
-            (String(localized: "Ночью короче"), [voice, String(localized: "ночь")]),
-            (String(localized: "Голос диктора"), [voice]),
+        var voiceRows: [(String, [String])] = [
+            (String(localized: "Голос о камерах"), [voice, String(localized: "Обо всех"), String(localized: "При превышении")]),
+        ]
+        if voiceMode == .always {
+            voiceRows.append((String(localized: "Длина фраз"), [voice, String(localized: "Коротко"), String(localized: "Подробно")]))
+        }
+        if voiceMode != .off {
+            voiceRows.append((String(localized: "Ночью короче"), [voice, String(localized: "ночь")]))
+        }
+        if recordedVoice {
+            voiceRows.append((String(localized: "Голос диктора"), [voice]))
+        }
+        all += page(.alerts, voiceRows + [
             (String(localized: "Громкость голоса и сигнала"), [sound]),
-            (String(localized: "Сигнал у камер"), [sound, String(localized: "бип")]),
-            (String(localized: "Вибрация у камер"), []),
+            (String(localized: "Сигнал у камеры"), [sound, String(localized: "бип")]),
+            (String(localized: "Вибрация у камеры"), []),
             (String(localized: "Прослушать и показать пример"), [sound]),
             (String(localized: "Лимиты скорости"), [String(localized: "скорость")]),
             (String(localized: "Допуск к лимиту, км/ч"), [String(localized: "скорость"), String(localized: "превышение")]),
             (String(localized: "Голос о превышении"), [voice, String(localized: "скорость")]),
             (String(localized: "Уведомления о камерах"), [notice, String(localized: "фон")]),
-            (String(localized: "Тихий"), [sound, voice, String(localized: "выключить")]),
+            (String(localized: "Без голоса"), [sound, voice, String(localized: "выключить")]),
         ])
         all.append(SettingsSearchEntry(title: String(localized: "Скрытые камеры"), page: SettingsItem.alerts.title,
                                        route: "hidden", keywords: [String(localized: "камера")]))
@@ -54,14 +65,8 @@ enum SettingsSearchIndex {
             (String(localized: "Значок на карте"), [String(localized: "машина"), String(localized: "стрелка")]),
             (String(localized: "Камеры на карте"), [String(localized: "фильтр")]),
             (String(localized: "Следующая камера в панели"), []),
-            (String(localized: "Кнопки масштаба"), [String(localized: "зум")]),
         ])
         all += page(.offline, [(String(localized: "Удалить все карты"), [String(localized: "без интернета")])])
-        all += page(.places, [
-            (String(localized: "Дом"), []),
-            (String(localized: "Работа"), []),
-            (String(localized: "Быть на работе к сроку"), [String(localized: "срок")]),
-        ])
         all += page(.vehicle, [
             (String(localized: "Тип машины"), [String(localized: "метан"), String(localized: "пропан"),
                                               String(localized: "бензин"), String(localized: "электромобиль")]),

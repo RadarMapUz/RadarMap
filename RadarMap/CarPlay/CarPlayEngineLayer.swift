@@ -365,8 +365,8 @@ struct CarPlayEngineLayer: View {
 
     private var attribution: some View {
         MapAttribution(interactive: false)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 4)
+            .padding(.horizontal, Theme.Space.tight)
+            .padding(.vertical, Theme.Space.tight)
     }
 
     /// Где «я» по высоте всего окна: приборка — своя доля; экран машины —

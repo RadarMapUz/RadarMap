@@ -48,7 +48,7 @@ struct CarPlayDashboardView: View {
             // пересобиралась бы всю поездку.
             if model.isOnScreen {
                 let bottom = self.layout
-                HStack(alignment: .bottom, spacing: 8) {
+                HStack(alignment: .bottom, spacing: Theme.Space.gap) {
                     if let street = bottom.streetWidth {
                         TileStreetSlot(model: model)
                             .frame(maxWidth: CGFloat(street), alignment: .leading)
@@ -63,7 +63,7 @@ struct CarPlayDashboardView: View {
             }
         }
         .overlay(alignment: .topTrailing) {
-            if model.isOnScreen { TileMapStatus(width: width).padding(10) }
+            if model.isOnScreen { TileMapStatus(width: width).padding(Theme.Space.gap) }
         }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
         .onGeometryChange(for: EdgeInsets.self) { $0.safeAreaInsets } action: { safe = $0 }
@@ -85,9 +85,12 @@ struct CarPlayDashboardView: View {
 
 /// Улица на широкой плитке: своя вью — имя читается только здесь.
 private struct TileStreetSlot: View {
+    @Environment(AppEnvironment.self) private var env
     let model: CarPlayMapModel
     var body: some View {
-        StreetNamePill(name: model.streetName)
+        // Улица — по правилу телефона (4.3, дубль 21): с маршрутом её называет
+        // манёвр, без маршрута — строка.
+        StreetNamePill(name: env.route.isActive ? nil : model.streetName)
             .driveFrameProbe("улица", surface: CarPlaySurface.dashboard.healthTag)
     }
 }
@@ -123,8 +126,8 @@ private struct TileMapStatus: View {
             Image(systemName: symbol)
                 .font(.dense(15, .bold))
                 .foregroundStyle(Theme.warning)
-                .padding(8)
-                .carPanel(Capsule())
+                .padding(Theme.Space.gap)
+                .carPanel(RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
                 .accessibilityLabel(Text(text))
                 .allowsHitTesting(false)
         } else {
@@ -156,14 +159,22 @@ private struct CarPlayDashboardGauge: View {
     }
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: Theme.Space.gap) {
             // Цвет превышения — то же правило, что у круга скорости экрана машины
             // (OverspeedThreshold.showsOverspeed): без показанного знака цифра
             // не краснеет (аудит C15).
+            // Превышение — красная заливка прибора с белой цифрой, как на
+            // телефоне и экране машины (4.3), а не только красная цифра.
             Text("\(Int(env.location.speedKmh.rounded()))")
                 .font(.denseNumeral(24, .bold).monospacedDigit())
-                .foregroundStyle(isOver ? Theme.danger : Theme.textPrimary)
+                .foregroundStyle(isOver ? Theme.onAccentFill : Theme.textPrimary)
                 .liveNumber()
+                .padding(.horizontal, Theme.Space.tight)
+                .background {
+                    if isOver {
+                        RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous).fill(Theme.dangerFill)
+                    }
+                }
             if env.settings.speedLimitsEnabled, let limit = env.speedLimits.currentLimit {
                 SpeedLimitSign(limit: limit, diameter: 32, isAssumed: env.speedLimits.isCurrentLimitAssumed)
             }
@@ -220,16 +231,16 @@ private struct CarPlayDashboardGauge: View {
                 .lineLimit(1)
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .carPanel(Capsule())
+        .padding(.horizontal, Theme.Space.inset)
+        .padding(.vertical, Theme.Space.tight)
+        .carPanel(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
         .allowsHitTesting(false)
     }
 
     private var isOver: Bool {
-        OverspeedThreshold.showsOverspeed(
+        TripScreenLayout.speedIsOver(
             limitShown: env.settings.speedLimitsEnabled ? env.speedLimits.currentLimit : nil,
-            isOverspeeding: env.speedLimits.isOverspeeding)
+            isOverspeeding: env.speedLimits.isOverspeeding, isSignalStale: env.location.isSignalStale)
     }
 
     @ViewBuilder private var cameraCell: some View {
@@ -246,7 +257,7 @@ private struct CarPlayDashboardGauge: View {
                 .accessibilityLabel(Text("Нет сигнала GPS"))
         case .distance:
             if let camera, let distance {
-                HStack(spacing: 4) {
+                HStack(spacing: Theme.Space.tight) {
                     CameraIcon(kind: camera.kind, side: 24, alert: env.location.isApproachingCamera,
                                active: camera.isActiveLiveMark(now: Date()))
                     Text(Formatting.distance(distance))

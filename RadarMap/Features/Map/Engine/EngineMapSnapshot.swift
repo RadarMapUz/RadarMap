@@ -71,6 +71,7 @@ enum EngineMapSnapshot {
         init(daylight: Bool) { self.daylight = daylight }
         func mapSnapshotter(_ snapshotter: MLNMapSnapshotter, didFinishLoading style: MLNStyle) {
             EnginePlaceIcons.install(in: style, daylight: daylight)
+            EngineHistoryLayers.hideSettlementNames(in: style)
         }
     }
 

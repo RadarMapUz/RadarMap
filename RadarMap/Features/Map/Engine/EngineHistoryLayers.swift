@@ -43,9 +43,20 @@ final class EngineHistoryLayers {
         images = []
     }
 
+    /// Названия городов и посёлков на карте истории и на снимках не нужны:
+    /// «Ташкент» ложился поверх точек камер и старта поездки.
+    static func hideSettlementNames(in style: MLNStyle) {
+        for id in ["place-city", "place-city-capital", "place-town", "place-village"] {
+            style.layer(withIdentifier: id)?.isVisible = false
+        }
+    }
+
     func update(_ content: HistoryMapContent?, selected: Int?, daylight: Bool, in view: MLNMapView) {
         guard let content, let style = view.style else { return }
-        if !installed { install(in: style) }
+        if !installed {
+            install(in: style)
+            Self.hideSettlementNames(in: style)
+        }
         let themeChanged = paintedDaylight != daylight
         if themeChanged {
             paintedDaylight = daylight

@@ -10,7 +10,7 @@ voicePauseStopSeconds, отрывки — раскодированный AAC и�
 подряд (`all.m4a`) с секундой тишины между ними.
 
 Нужно, чтобы владелец (и носитель языка) услышал набор до сборки
-приложения. Только стандартная библиотека + afconvert из macOS.
+приложения. Все фразы — из ядра (core_uz.txt): их звучит и набор ElevenLabs. Только стандартная библиотека + afconvert из macOS.
 """
 
 import argparse
@@ -40,10 +40,12 @@ PHRASES = [
       "w.limit", "num.60"]),
     ("5_limit_ahead", "Ikki yuz metrdan soʻng tezlik cheklovi oltmish",
      ["dist.200.after", "w.speed_limit", "num.60"]),
-    ("6_jam", "Oldinda tirbandlik, taxminan sakkiz yuz metr, qoʻshimcha toʻrt daqiqa",
-     ["w.jam_ahead", C, "w.about", "dist.800", C, "w.plus", "num.4", "unit.minute"]),
+    ("6_on_route", "Marshrutda radar besh yuz metrdan soʻng",
+     ["w.on_route", "kind.radar", "dist.500.after"]),
     ("7_radar_report", "Qabul qilindi, rahmat",
      ["p.report_accepted"]),
+    ("8_trip_started", "Safar boshlandi — kameralarni kuzatyapman",
+     ["p.trip_started"]),
 ]
 
 

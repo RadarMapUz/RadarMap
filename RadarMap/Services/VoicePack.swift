@@ -103,9 +103,9 @@ nonisolated struct VoicePack: Sendable {
         VoicePack(directory: directory, manifest: manifest, segmentIDs: segmentIDs.subtracting(ids), gender: gender)
     }
 
-    /// Полон ли набор: есть каждый отрывок сценария языка.
-    func isComplete(_ inventory: Set<SegmentID>) -> Bool {
-        inventory.isSubset(of: segmentIDs)
+    /// Полон ли набор: есть каждый обязательный отрывок (`VoiceScript.required`).
+    func isComplete(_ required: Set<SegmentID>) -> Bool {
+        required.isSubset(of: segmentIDs)
     }
 
     /// Прочитать пакет. Отрывок без файла в набор не входит — фраза с ним
@@ -142,7 +142,7 @@ nonisolated struct VoicePack: Sendable {
 
     /// Набор для языка и выбранного голоса (28.M).
     ///
-    /// Порядок: выбранный голос, целый (все отрывки сценария, sha сходятся);
+    /// Порядок: выбранный голос, целый (всё ядро, sha сходятся);
     /// иначе второй голос, целый; иначе тот из двух, где уцелело больше
     /// отрывков, — битые из него вычеркнуты, и фразы с ними целиком читает
     /// синтезатор (два голоса в одной фразе не звучат никогда: набор один на
@@ -151,7 +151,7 @@ nonisolated struct VoicePack: Sendable {
     static func discover(language: VoiceLanguage, gender: VoiceGender, allowPlaceholder: Bool,
                          in root: URL? = Bundle.main.resourceURL) -> VoicePack? {
         guard let root else { return nil }
-        let inventory = Set(VoiceScript.inventory(language))
+        let required = VoiceScript.required(language)
         var damaged: [VoicePack] = []
         for candidate in [gender, gender.other] {
             guard let pack = loadReal(language: language, gender: candidate, root: root) else { continue }
@@ -160,7 +160,7 @@ nonisolated struct VoicePack: Sendable {
                 Log.alerts.error("набор голоса \(candidate.rawValue, privacy: .public): битых отрывков \(corrupt.count, privacy: .public)")
             }
             let usable = pack.excluding(corrupt)
-            if usable.isComplete(inventory) { return usable }
+            if usable.isComplete(required) { return usable }
             if !usable.segmentIDs.isEmpty { damaged.append(usable) }
         }
         if let best = damaged.max(by: { $0.segmentIDs.count < $1.segmentIDs.count }) { return best }

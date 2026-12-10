@@ -81,6 +81,27 @@ class BuildTest(unittest.TestCase):
             build_pack.build(self.recordings, self.rows, self.out, "uz", "тест", encoder=copy_encoder,
                              budget=1000)
 
+    def test_core_pack_holds_only_the_core(self):
+        manifest = build_pack.build(self.recordings, self.rows, self.out, "uz", "тест",
+                                    encoder=copy_encoder, core={"kind.radar"})
+        self.assertEqual(set(manifest["segments"]), {"kind.radar"}, "WAV вне ядра в набор не идёт")
+        self.assertEqual(sorted(n for n in os.listdir(self.out) if n.endswith(".m4a")), ["kind.radar.m4a"])
+
+    def test_core_pack_without_files_outside_the_core(self):
+        os.remove(os.path.join(self.recordings, "dist.300.wav"))
+        manifest = build_pack.build(self.recordings, self.rows, self.out, "uz", "тест",
+                                    encoder=copy_encoder, core={"kind.radar"})
+        self.assertEqual(set(manifest["segments"]), {"kind.radar"})
+
+    def test_core_pack_refuses_missing_core_and_foreign_core(self):
+        os.remove(os.path.join(self.recordings, "kind.radar.wav"))
+        with self.assertRaises(build_pack.BuildError):
+            build_pack.build(self.recordings, self.rows, self.out, "uz", "тест", encoder=copy_encoder,
+                             core={"kind.radar"})
+        with self.assertRaises(build_pack.BuildError):
+            build_pack.build(self.recordings, self.rows, self.out, "uz", "тест", encoder=copy_encoder,
+                             core={"dist.300", "kind.nope"}, check=False)
+
     @unittest.skipUnless(sys.platform == "darwin" and shutil.which("afconvert"), "afconvert только на macOS")
     def test_real_aac_keeps_48k_and_duration(self):
         manifest = build_pack.build(self.recordings, self.rows, self.out, "uz", "тест", bitrate=32000)
@@ -91,6 +112,16 @@ class BuildTest(unittest.TestCase):
         frames = int(info.split(" valid frames")[0].split()[-1])
         self.assertAlmostEqual(frames / 48000.0, entry["duration"], delta=0.001,
                                msg="задержка кодера учтена в контейнере — без паузы на стыке")
+
+
+class DemoTest(unittest.TestCase):
+
+    def test_demo_phrases_use_only_the_core(self):
+        import demo_phrases
+        import validate
+        core = validate.read_core(os.path.join(os.path.dirname(os.path.abspath(__file__)), "core_uz.txt"))
+        used = {i for _, _, ids in demo_phrases.PHRASES for i in ids if not i.startswith("_pause.")}
+        self.assertLessEqual(used, core, "образцы должны звучать и набором из ядра")
 
 
 class PlaceholderTest(unittest.TestCase):

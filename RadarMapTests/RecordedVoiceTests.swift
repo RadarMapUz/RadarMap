@@ -67,8 +67,8 @@ final class RecordedVoiceTests: XCTestCase {
         XCTAssertTrue(pack.isPlaceholder)
         XCTAssertEqual(pack.language, .uz)
         XCTAssertEqual(pack.manifest.sampleRate, 48000)
-        XCTAssertEqual(pack.segmentIDs, Set(VoiceScript.inventory(.uz)),
-                       "заглушка собрана по текущему сценарию: make_placeholder.py")
+        XCTAssertTrue(Set(VoiceScript.inventory(.uz)).isSubset(of: pack.segmentIDs),
+                      "заглушка полна по сценарию: make_placeholder.py")
         let bytes = try pack.segmentIDs.reduce(0) { total, id in
             total + (try FileManager.default.attributesOfItem(atPath: pack.url(for: id)!.path)[.size] as? Int ?? 0)
         }
@@ -205,7 +205,7 @@ final class RecordedVoiceTests: XCTestCase {
     }
 
     /// Наборы `voice-uz-female.bundle` и `voice-uz-male.bundle` едут в выпуск:
-    /// полные по сценарию, не заглушки, каждый в бюджете 3 МБ, целые.
+    /// всё ядро и ничего вне сценария, не заглушки, каждый в бюджете 3 МБ, целые.
     func testShippedPacksAreCompleteIntactAndInBudget() throws {
         let root = try XCTUnwrap(Bundle.main.resourceURL)
         XCTAssertEqual(VoicePack.availableGenders(language: .uz, in: root), [.female, .male])
@@ -214,7 +214,10 @@ final class RecordedVoiceTests: XCTestCase {
             XCTAssertFalse(pack.isPlaceholder, gender.rawValue)
             XCTAssertEqual(pack.language, .uz)
             XCTAssertEqual(pack.manifest.sampleRate, 48000)
-            XCTAssertEqual(pack.segmentIDs, Set(VoiceScript.inventory(.uz)), "\(gender): собран по текущему сценарию")
+            XCTAssertTrue(VoiceScript.core.isSubset(of: pack.segmentIDs),
+                          "\(gender): нет ядра \(VoiceScript.core.subtracting(pack.segmentIDs))")
+            XCTAssertTrue(pack.segmentIDs.isSubset(of: Set(VoiceScript.inventory(.uz))),
+                          "\(gender): вне сценария \(pack.segmentIDs.subtracting(VoiceScript.inventory(.uz)))")
             XCTAssertEqual(pack.corruptSegments(), [], gender.rawValue)
             let bytes = try pack.segmentIDs.reduce(0) { total, id in
                 total + (try FileManager.default.attributesOfItem(atPath: pack.url(for: id)!.path)[.size] as? Int ?? 0)
@@ -230,22 +233,29 @@ final class RecordedVoiceTests: XCTestCase {
                        "с набором узбекский по умолчанию звучит записью")
     }
 
-    /// С настоящими наборами фразы образцов идут записью: план — отрывки, а
-    /// не синтезатор, склейка — длина отрывков плюс паузы.
+    /// С настоящими наборами фразы из ядра идут записью: план — отрывки, а
+    /// не синтезатор, склейка — длина отрывков плюс паузы. Фраза с отрывком,
+    /// которого в наборе нет (вне ядра), — синтезатором целиком.
     func testShippedPacksPlanAndPrepareRecordedPhrases() throws {
         let root = try XCTUnwrap(Bundle.main.resourceURL)
-        let events: [VoiceEvent] = [
+        let recorded: [VoiceEvent] = [
             .camera(Call(kind: .stationaryRadar, form: .full(.aheadRight), meters: 500)),
+            .camera(Call(kind: .stationaryRadar, form: .brief, meters: 300, tail: .limit(70))),
             .maneuver(.init(action: .turnRight, meters: 300, lanes: nil)),
             .phrase(.overspeed),
             .limitAhead(limit: 60, meters: 200),
-            .jam(meters: 800, delaySeconds: 240),
             .phrase(.reportAccepted),
+            .phrase(.tripStarted),
+        ]
+        let outsideCore: [VoiceEvent] = [
+            .jam(meters: 1000, delaySeconds: 240),
+            .maneuver(.init(action: .turnLeft, meters: 300, lanes: .leftOne)),
+            .phrase(.reportQueuedOffline),
         ]
         for gender in VoiceGender.allCases {
             let pack = try XCTUnwrap(VoicePack.discover(language: .uz, gender: gender, allowPlaceholder: false, in: root))
             let player = SegmentPlayer()
-            for event in events {
+            for event in recorded {
                 let rendered = VoiceText.render(event)
                 let decided = RecordedVoicePlan.decide(text: rendered, event: event, rendered: rendered,
                                                        language: .uz, available: pack.segmentIDs)
@@ -256,12 +266,40 @@ final class RecordedVoiceTests: XCTestCase {
                                + Double(ids.filter { $0 == .stop }.count) * AppConfig.voicePauseStopSeconds,
                                accuracy: 0.01, "\(gender) \(ids)")
             }
+            for event in outsideCore {
+                let ids = try XCTUnwrap(VoiceComposer.segments(for: event, in: .uz))
+                guard ids.contains(where: { !$0.isPause && !pack.segmentIDs.contains($0) }) else { continue }
+                let rendered = VoiceText.render(event)
+                XCTAssertEqual(RecordedVoicePlan.decide(text: rendered, event: event, rendered: rendered,
+                                                        language: .uz, available: pack.segmentIDs),
+                               .failure(.missingSegments), "\(gender) \(event)")
+            }
             for id in pack.segmentIDs {
                 let buffer = try SegmentDecoder.decode(id, in: pack)
                 XCTAssertEqual(Double(buffer.frameLength) / buffer.format.sampleRate,
                                pack.manifest.segments[id.raw]!.duration, accuracy: 0.002, "\(gender) \(id)")
             }
         }
+    }
+
+    /// Набор из одного ядра — полный: выбранный голос звучит, а не уходит
+    /// в «битые» к запасному.
+    func testCoreOnlyPackIsComplete() throws {
+        let root = try fakeRoot(genders: [.female, .male], placeholder: false)
+        for gender in VoiceGender.allCases {
+            let directory = root.appendingPathComponent(VoicePack.directoryName(.uz, gender: gender))
+            let url = directory.appendingPathComponent("manifest.json")
+            var json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+            let segments = try XCTUnwrap(json["segments"] as? [String: Any])
+            json["segments"] = segments.filter { VoiceScript.core.contains(SegmentID($0.key)) }
+            try JSONSerialization.data(withJSONObject: json).write(to: url)
+        }
+        let female = try XCTUnwrap(VoicePack.discover(language: .uz, gender: .female, allowPlaceholder: false, in: root))
+        XCTAssertEqual(female.segmentIDs, VoiceScript.core)
+        XCTAssertTrue(female.isComplete(VoiceScript.required(.uz)))
+        XCTAssertEqual(VoicePack.discover(language: .uz, gender: .male, allowPlaceholder: false, in: root)?.gender, .male)
+        XCTAssertNil(RecordedVoicePlan.segments(for: .jam(meters: 1000, delaySeconds: 240), language: .uz,
+                                                available: female.segmentIDs), "вне ядра — синтезатором")
     }
 
     func testEverySegmentDecodesToItsManifestDuration() throws {

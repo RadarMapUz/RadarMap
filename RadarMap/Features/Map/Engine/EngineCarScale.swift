@@ -64,12 +64,11 @@ enum EngineCarScale {
 
     /// Стрелки полос и светофоры машины (план 03.12, 6.2 и 5.4): камера на
     /// 30–50 км/ч держит z16,0–17,3 — стрелки с carLaneArrowsMinZoom (их
-    /// размер по полосе и там — make_style.arrow_size), значок узла раньше,
-    /// светофор крупнее телефонного.
+    /// размер по полосе и там — make_style.arrow_size), светофор крупнее
+    /// телефонного. Порог значка узла с 10.12 общий (ownTrafficLight).
     private static func applyRoadSigns(in style: MLNStyle) {
         style.layer(withIdentifier: EngineLaneArrowsOrder.prefix)?.minimumZoomLevel =
             Float(AppConfig.carLaneArrowsMinZoom)
-        style.layer(withIdentifier: "radar-signal-node")?.minimumZoomLevel = Float(AppConfig.carSignalNodeMinZoom)
         for id in EngineModernStyle.signalLayers {
             guard let layer = style.layer(withIdentifier: id) as? MLNSymbolStyleLayer else { continue }
             layer.iconScale = scaled(layer.iconScale, by: AppConfig.carSignalScale)

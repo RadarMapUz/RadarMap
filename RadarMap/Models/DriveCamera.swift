@@ -105,7 +105,7 @@ nonisolated enum DriveCamera {
     /// (make_style.LANE_MARKINGS_FROM).
     static let laneZoom = 17.0
     /// Где машина по высоте свободной полосы экрана телефона (вид телефона
-    /// ставит её сам — MapViewport.meY — и долю не читает).
+    /// ставит её сам — TripScreenLayout.phoneMeY — и долю не читает).
     static let phoneCarShare = 0.72
 
     // MARK: - Ступени зума
@@ -346,8 +346,14 @@ nonisolated enum DriveCamera {
         if pitch < AppConfig.driveFollowPitchDegrees - 1e-9 {
             let wanted = visibleAhead(zoom: base, pitchDegrees: AppConfig.driveFollowPitchDegrees,
                                       viewHeight: viewHeight, carY: y, latitude: latitude, clearTop: clear.top)
-            let flat = zoomShowing(wanted, pitchDegrees: pitch, viewHeight: viewHeight, carY: y,
+            var flat = zoomShowing(wanted, pitchDegrees: pitch, viewHeight: viewHeight, carY: y,
                                    latitude: latitude, clearTop: clear.top)
+            // Город на телефоне — не мельче порога светофоров подходов (10.12):
+            // плоский кадр отъезжал до ≈z16, и светофоры у стоп-линий (с 16,5)
+            // пропадали, а значок узла лежал под машиной.
+            if screen == .phone, tier == .city {
+                flat = max(flat, min(base, AppConfig.drivePhoneFlatCityMinZoom))
+            }
             if flat < base {
                 floor += flat - base
                 base = flat

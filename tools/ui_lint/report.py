@@ -27,7 +27,7 @@ BASELINE = os.path.join(HERE, "baseline.json")
 DIRS = ("Features", "CarPlay", "App", "DesignSystem")
 SHARE_TOLERANCE = 1.0
 
-FONT = re.compile(r"\.(denseNumeral|numeral|dense|rounded)\((\d+)(?:,\s*\.([a-z]+))?")
+FONT = re.compile(r"\.(denseNumeral|numeral|dense|ui)\((\d+)(?:,\s*\.([a-z]+))?")
 RADIUS = re.compile(r"cornerRadius(?::\s*|\()(\d+)")
 CURVE = re.compile(r"\.(easeInOut|easeOut|easeIn|linear|spring|snappy|smooth|bouncy|"
                    r"interactiveSpring|interpolatingSpring)\b")

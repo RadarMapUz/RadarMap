@@ -16,10 +16,13 @@ import kotlin.math.roundToLong
  */
 object RadarFormatting {
 
+    private val localeRu: Locale = Locale.Builder().setLanguage("ru").setRegion("RU").build()
+    private val localeUz: Locale = Locale.Builder().setLanguage("uz").setRegion("UZ").build()
+
     fun isUzbek(languageCode: String): Boolean = languageCode.lowercase().startsWith("uz")
 
     fun decimalLocale(languageCode: String): Locale =
-        if (isUzbek(languageCode)) Locale("uz", "UZ") else Locale("ru", "RU")
+        if (isUzbek(languageCode)) localeUz else localeRu
 
     fun formatDecimal(value: Double, decimals: Int = 1, languageCode: String = "ru"): String {
         val symbols = DecimalFormatSymbols(decimalLocale(languageCode)).apply {
@@ -38,13 +41,33 @@ object RadarFormatting {
     }
 
     fun distance(meters: Double, languageCode: String = "ru"): String {
-        val m = meters.coerceAtLeast(0.0)
+        val (num, unit) = distanceParts(meters, languageCode)
+        return "$num\u00A0$unit"
+    }
+
+    /** Разделяет дистанцию на число и единицу (для крупного 38sp числа + 19sp «км» в «Итогах» и алерте). */
+    fun distanceParts(meters: Double, languageCode: String = "ru"): Pair<String, String> {
+        val m = if (meters.isFinite()) meters.coerceAtLeast(0.0) else 0.0
         val uz = isUzbek(languageCode)
+        val unitM = if (uz) "m" else "м"
+        val unitKm = if (uz) "km" else "км"
         return when {
-            m < 950.0 -> "${m.roundToInt()}\u00A0${if (uz) "m" else "м"}"
-            m < 10_000.0 -> "${formatDecimal(m / 1000.0, 1, languageCode)}\u00A0${if (uz) "km" else "км"}"
-            else -> "${(m / 1000.0).roundToInt()}\u00A0${if (uz) "km" else "км"}"
+            m < 950.0 -> "${m.roundToInt()}" to unitM
+            m < 10_000.0 -> formatDecimal(m / 1000.0, 1, languageCode) to unitKm
+            else -> formatInt((m / 1000.0).roundToLong(), languageCode) to unitKm
         }
+    }
+
+    /** Пробег в километрах разделённо на число и единицу (для героя «Итогов»). */
+    fun kilometersParts(meters: Double, languageCode: String = "ru"): Pair<String, String> {
+        val km = (if (meters.isFinite()) meters.coerceAtLeast(0.0) else 0.0) / 1000.0
+        val unit = if (isUzbek(languageCode)) "km" else "км"
+        val number = when {
+            km < 0.05 -> "0"
+            km < 100.0 -> formatDecimal(km, 1, languageCode)
+            else -> formatInt(km.roundToLong(), languageCode)
+        }
+        return number to unit
     }
 
     fun duration(seconds: Double, languageCode: String = "ru"): String {
@@ -98,14 +121,19 @@ object RadarFormatting {
         }
     }
 
+    /**
+     * Точное соответствие ключам `IconPaths.glyphs` и `Shared/CameraGlyph.swift`:
+     * все 3 стационарных типа используют один глиф `"camera"`, пост — `"post"`, прочие — `"other"`.
+     */
     fun cameraGlyphName(type: CameraType): String = when (type) {
-        CameraType.StationaryCamera -> "camera"
-        CameraType.StationaryRadar -> "radar"
-        CameraType.IntelligentRadar -> "smartRadar"
+        CameraType.StationaryCamera,
+        CameraType.StationaryRadar,
+        CameraType.IntelligentRadar,
+        -> "camera"
         CameraType.MobileRadar -> "mobileRadar"
         CameraType.Tripod -> "tripod"
-        CameraType.DpsPost -> "shield"
+        CameraType.DpsPost -> "post"
         CameraType.Accident -> "accident"
-        is CameraType.Other -> "camera"
+        is CameraType.Other -> "other"
     }
 }

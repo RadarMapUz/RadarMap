@@ -7,30 +7,31 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import uz.radarmap.data.VehicleEnergy
+import uz.radarmap.data.VoiceMode
+import uz.radarmap.domain.CameraDirection
+import uz.radarmap.domain.CameraType
 import uz.radarmap.domain.LaneArrow
 import uz.radarmap.domain.ManeuverKind
-import kotlin.math.cos
+import uz.radarmap.domain.TrafficSnapshot
+import kotlin.math.ceil
 import kotlin.math.roundToInt
-import kotlin.math.sin
 
 /**
- * Набор векторных иконок карты на Compose Canvas (сетка 24×24).
- * Исключает зависимость от `material-icons-extended` и гарантирует чёткость на любом DPI.
+ * Векторные стрелки манёвров и полос на Compose Canvas + чистые доменные помощники HUD
+ * (без зависимости от `material-icons-extended` и без Unicode-псевдоиконок).
  */
 
 @Composable
@@ -106,7 +107,7 @@ private fun DrawScope.drawSlightArrow(w: Float, h: Float, tint: Color, stroke: S
     val startX = if (left) w * 0.62f else w * 0.38f
     val tipX = if (left) w * 0.26f else w * 0.74f
     val wing1X = if (left) w * 0.26f else w * 0.74f
-    val wing2X = if (left) w * 0.50f else w * 0.50f
+    val wing2X = w * 0.50f
     val p = Path().apply {
         moveTo(startX, h * 0.84f)
         lineTo(startX, h * 0.56f)
@@ -179,7 +180,7 @@ private fun DrawScope.drawArriveFlag(w: Float, h: Float, tint: Color, stroke: St
     drawPath(p, color = tint, style = stroke)
 }
 
-/** Стрелка(и) одной полосы движения для [LaneRowView]. */
+/** Стрелка(и) одной полосы движения для [LaneRowView] (1:1 с `LaneRowView` внутри синей карточки). */
 @Composable
 internal fun LaneArrowCanvas(
     arrows: List<LaneArrow>,
@@ -187,14 +188,14 @@ internal fun LaneArrowCanvas(
     activeColor: Color,
     inactiveColor: Color,
     modifier: Modifier = Modifier,
-    size: Dp = 24.dp,
+    size: Dp = 22.dp,
 ) {
     val color = if (isValid) activeColor else inactiveColor
     Canvas(modifier = modifier.size(size)) {
         val w = this.size.width
         val h = this.size.height
         val stroke = Stroke(
-            width = w * 0.11f,
+            width = w * if (isValid) 0.13f else 0.095f,
             cap = StrokeCap.Round,
             join = StrokeJoin.Round,
         )
@@ -213,278 +214,6 @@ internal fun LaneArrowCanvas(
     }
 }
 
-/** Поворотная стрелка направления (относительный азимут камеры или припаркованной машины). */
-@Composable
-internal fun DirectionArrowIcon(
-    angleDegrees: Float,
-    tint: Color,
-    modifier: Modifier = Modifier,
-    size: Dp = 22.dp,
-) {
-    Canvas(modifier = modifier.size(size)) {
-        val w = this.size.width
-        val h = this.size.height
-        rotate(degrees = angleDegrees) {
-            val cone = Path().apply {
-                moveTo(w * 0.50f, h * 0.12f)
-                lineTo(w * 0.84f, h * 0.84f)
-                lineTo(w * 0.50f, h * 0.68f)
-                lineTo(w * 0.16f, h * 0.84f)
-                close()
-            }
-            drawPath(cone, color = tint)
-        }
-    }
-}
-
-@Composable
-internal fun LayersIcon(tint: Color, modifier: Modifier = Modifier, size: Dp = 22.dp) {
-    Canvas(modifier = modifier.size(size)) {
-        val w = this.size.width
-        val h = this.size.height
-        val stroke = Stroke(width = w * 0.085f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        val topDiamond = Path().apply {
-            moveTo(w * 0.50f, h * 0.14f)
-            lineTo(w * 0.86f, h * 0.34f)
-            lineTo(w * 0.50f, h * 0.54f)
-            lineTo(w * 0.14f, h * 0.34f)
-            close()
-        }
-        val midChevron = Path().apply {
-            moveTo(w * 0.14f, h * 0.52f)
-            lineTo(w * 0.50f, h * 0.72f)
-            lineTo(w * 0.86f, h * 0.52f)
-        }
-        val lowChevron = Path().apply {
-            moveTo(w * 0.14f, h * 0.68f)
-            lineTo(w * 0.50f, h * 0.88f)
-            lineTo(w * 0.86f, h * 0.68f)
-        }
-        drawPath(topDiamond, color = tint, style = stroke)
-        drawPath(midChevron, color = tint, style = stroke)
-        drawPath(lowChevron, color = tint, style = stroke)
-    }
-}
-
-@Composable
-internal fun SoundIcon(muted: Boolean, tint: Color, modifier: Modifier = Modifier, size: Dp = 22.dp) {
-    Canvas(modifier = modifier.size(size)) {
-        val w = this.size.width
-        val h = this.size.height
-        val stroke = Stroke(width = w * 0.085f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        val body = Path().apply {
-            moveTo(w * 0.16f, h * 0.40f)
-            lineTo(w * 0.34f, h * 0.40f)
-            lineTo(w * 0.54f, h * 0.22f)
-            lineTo(w * 0.54f, h * 0.78f)
-            lineTo(w * 0.34f, h * 0.60f)
-            lineTo(w * 0.16f, h * 0.60f)
-            close()
-        }
-        drawPath(body, color = tint, style = stroke)
-        if (muted) {
-            drawLine(tint, Offset(w * 0.68f, h * 0.36f), Offset(w * 0.88f, h * 0.64f), stroke.width, StrokeCap.Round)
-            drawLine(tint, Offset(w * 0.88f, h * 0.36f), Offset(w * 0.68f, h * 0.64f), stroke.width, StrokeCap.Round)
-        } else {
-            drawArc(
-                color = tint,
-                startAngle = -42f,
-                sweepAngle = 84f,
-                useCenter = false,
-                topLeft = Offset(w * 0.50f, h * 0.34f),
-                size = Size(w * 0.24f, h * 0.32f),
-                style = stroke,
-            )
-            drawArc(
-                color = tint,
-                startAngle = -45f,
-                sweepAngle = 90f,
-                useCenter = false,
-                topLeft = Offset(w * 0.54f, h * 0.22f),
-                size = Size(w * 0.34f, h * 0.56f),
-                style = stroke,
-            )
-        }
-    }
-}
-
-@Composable
-internal fun RecenterIcon(tint: Color, modifier: Modifier = Modifier, size: Dp = 22.dp) {
-    Canvas(modifier = modifier.size(size)) {
-        val w = this.size.width
-        val h = this.size.height
-        val stroke = Stroke(width = w * 0.085f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        val p = Path().apply {
-            moveTo(w * 0.84f, h * 0.16f)
-            lineTo(w * 0.16f, h * 0.48f)
-            lineTo(w * 0.48f, h * 0.54f)
-            lineTo(w * 0.54f, h * 0.84f)
-            close()
-        }
-        drawPath(p, color = tint, style = stroke)
-    }
-}
-
-@Composable
-internal fun SearchIcon(tint: Color, modifier: Modifier = Modifier, size: Dp = 20.dp) {
-    Canvas(modifier = modifier.size(size)) {
-        val w = this.size.width
-        val h = this.size.height
-        val strokeW = w * 0.10f
-        drawCircle(
-            color = tint,
-            radius = w * 0.28f,
-            center = Offset(w * 0.44f, h * 0.44f),
-            style = Stroke(width = strokeW),
-        )
-        drawLine(
-            color = tint,
-            start = Offset(w * 0.65f, h * 0.65f),
-            end = Offset(w * 0.86f, h * 0.86f),
-            strokeWidth = strokeW,
-            cap = StrokeCap.Round,
-        )
-    }
-}
-
-@Composable
-internal fun HomeIcon(tint: Color, modifier: Modifier = Modifier, size: Dp = 18.dp) {
-    Canvas(modifier = modifier.size(size)) {
-        val w = this.size.width
-        val h = this.size.height
-        val stroke = Stroke(width = w * 0.095f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        val p = Path().apply {
-            moveTo(w * 0.14f, h * 0.48f)
-            lineTo(w * 0.50f, h * 0.18f)
-            lineTo(w * 0.86f, h * 0.48f)
-            moveTo(w * 0.24f, h * 0.46f)
-            lineTo(w * 0.24f, h * 0.84f)
-            lineTo(w * 0.76f, h * 0.84f)
-            lineTo(w * 0.76f, h * 0.46f)
-        }
-        drawPath(p, color = tint, style = stroke)
-    }
-}
-
-@Composable
-internal fun WorkIcon(tint: Color, modifier: Modifier = Modifier, size: Dp = 18.dp) {
-    Canvas(modifier = modifier.size(size)) {
-        val w = this.size.width
-        val h = this.size.height
-        val stroke = Stroke(width = w * 0.09f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        drawRoundRect(
-            color = tint,
-            topLeft = Offset(w * 0.14f, h * 0.34f),
-            size = Size(w * 0.72f, h * 0.50f),
-            cornerRadius = CornerRadius(w * 0.10f, w * 0.10f),
-            style = stroke,
-        )
-        val handle = Path().apply {
-            moveTo(w * 0.36f, h * 0.34f)
-            lineTo(w * 0.36f, h * 0.22f)
-            lineTo(w * 0.64f, h * 0.22f)
-            lineTo(w * 0.64f, h * 0.34f)
-        }
-        drawPath(handle, color = tint, style = stroke)
-    }
-}
-
-@Composable
-internal fun StatsIcon(tint: Color, modifier: Modifier = Modifier, size: Dp = 20.dp) {
-    Canvas(modifier = modifier.size(size)) {
-        val w = this.size.width
-        val h = this.size.height
-        val barW = w * 0.16f
-        val r = CornerRadius(w * 0.05f, w * 0.05f)
-        drawRoundRect(tint, Offset(w * 0.16f, h * 0.52f), Size(barW, h * 0.32f), r)
-        drawRoundRect(tint, Offset(w * 0.42f, h * 0.24f), Size(barW, h * 0.60f), r)
-        drawRoundRect(tint, Offset(w * 0.68f, h * 0.38f), Size(barW, h * 0.46f), r)
-    }
-}
-
-@Composable
-internal fun FinesIcon(tint: Color, modifier: Modifier = Modifier, size: Dp = 20.dp) {
-    Canvas(modifier = modifier.size(size)) {
-        val w = this.size.width
-        val h = this.size.height
-        val stroke = Stroke(width = w * 0.09f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        drawRoundRect(
-            color = tint,
-            topLeft = Offset(w * 0.20f, h * 0.14f),
-            size = Size(w * 0.60f, h * 0.72f),
-            cornerRadius = CornerRadius(w * 0.10f, w * 0.10f),
-            style = stroke,
-        )
-        drawLine(tint, Offset(w * 0.34f, h * 0.38f), Offset(w * 0.66f, h * 0.38f), stroke.width, StrokeCap.Round)
-        drawLine(tint, Offset(w * 0.34f, h * 0.56f), Offset(w * 0.60f, h * 0.56f), stroke.width, StrokeCap.Round)
-    }
-}
-
-@Composable
-internal fun SettingsIcon(tint: Color, modifier: Modifier = Modifier, size: Dp = 20.dp) {
-    Canvas(modifier = modifier.size(size)) {
-        val w = this.size.width
-        val h = this.size.height
-        val cx = w * 0.50f
-        val cy = h * 0.50f
-        val strokeW = w * 0.09f
-        drawCircle(tint, radius = w * 0.16f, center = Offset(cx, cy), style = Stroke(width = strokeW))
-        drawCircle(tint, radius = w * 0.31f, center = Offset(cx, cy), style = Stroke(width = strokeW * 0.75f))
-        for (i in 0 until 8) {
-            val rad = Math.toRadians(i * 45.0)
-            val x1 = cx + (w * 0.31f * cos(rad)).toFloat()
-            val y1 = cy + (h * 0.31f * sin(rad)).toFloat()
-            val x2 = cx + (w * 0.42f * cos(rad)).toFloat()
-            val y2 = cy + (h * 0.42f * sin(rad)).toFloat()
-            drawLine(tint, Offset(x1, y1), Offset(x2, y2), strokeW, StrokeCap.Round)
-        }
-    }
-}
-
-@Composable
-internal fun MenuDotsIcon(tint: Color, modifier: Modifier = Modifier, size: Dp = 20.dp) {
-    Canvas(modifier = modifier.size(size)) {
-        val w = this.size.width
-        val cy = this.size.height * 0.5f
-        val r = w * 0.095f
-        drawCircle(tint, r, Offset(w * 0.22f, cy))
-        drawCircle(tint, r, Offset(w * 0.50f, cy))
-        drawCircle(tint, r, Offset(w * 0.78f, cy))
-    }
-}
-
-@Composable
-internal fun StopSquareIcon(tint: Color, modifier: Modifier = Modifier, size: Dp = 18.dp) {
-    Canvas(modifier = modifier.size(size)) {
-        val w = this.size.width
-        val h = this.size.height
-        drawRoundRect(
-            color = tint,
-            topLeft = Offset(w * 0.22f, h * 0.22f),
-            size = Size(w * 0.56f, h * 0.56f),
-            cornerRadius = CornerRadius(w * 0.14f, w * 0.14f),
-        )
-    }
-}
-
-@Composable
-internal fun RouteIcon(tint: Color, modifier: Modifier = Modifier, size: Dp = 18.dp) {
-    Canvas(modifier = modifier.size(size)) {
-        val w = this.size.width
-        val h = this.size.height
-        val stroke = Stroke(width = w * 0.10f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        drawCircle(tint, w * 0.10f, Offset(w * 0.26f, h * 0.76f))
-        drawCircle(tint, w * 0.10f, Offset(w * 0.74f, h * 0.24f))
-        val p = Path().apply {
-            moveTo(w * 0.26f, h * 0.66f)
-            lineTo(w * 0.26f, h * 0.40f)
-            quadraticTo(w * 0.26f, h * 0.24f, w * 0.44f, h * 0.24f)
-            lineTo(w * 0.64f, h * 0.24f)
-        }
-        drawPath(p, color = tint, style = stroke)
-    }
-}
-
 /** Текстовое обозначение азимута (0..360°) на RU / UZ. */
 internal fun formatCompassHeading(degrees: Int, isUz: Boolean): String {
     val norm = ((degrees % 360) + 360) % 360
@@ -498,7 +227,7 @@ internal fun formatCompassHeading(degrees: Int, isUz: Boolean): String {
 internal fun maneuverTitle(kind: ManeuverKind, roundaboutExit: Int?, isUz: Boolean): String =
     if (isUz) {
         when (kind) {
-            ManeuverKind.STRAIGHT -> "Toʻgʻriga yuring"
+            ManeuverKind.STRAIGHT -> "Toʻgʻriga"
             ManeuverKind.LEFT -> "Chapga buriling"
             ManeuverKind.RIGHT -> "Oʻngga buriling"
             ManeuverKind.SLIGHT_LEFT -> "Biroz chaproqqa"
@@ -532,20 +261,117 @@ internal fun maneuverTitle(kind: ManeuverKind, roundaboutExit: Int?, isUz: Boole
         }
     }
 
-/** Форматирование расстояния с разделением на число и единицу для крупного счётчика тревоги. */
-internal fun splitDistanceParts(meters: Double, langCode: String): Pair<String, String> {
-    val formatted = uz.radarmap.designsystem.RadarFormatting.distance(meters, langCode)
-    val nbspIdx = formatted.lastIndexOf('\u00A0')
-    return if (nbspIdx > 0) {
-        formatted.substring(0, nbspIdx) to formatted.substring(nbspIdx + 1)
-    } else {
-        formatted to ""
+/** Подпись под расстоянием на чипе камеры (`SpeedHUDView.caption` / `genitivePhrase`). */
+internal fun cameraGenitiveCaption(type: CameraType, isUz: Boolean): String = if (isUz) {
+    when (type) {
+        CameraType.StationaryCamera -> "kameragacha"
+        CameraType.StationaryRadar, CameraType.IntelligentRadar, CameraType.MobileRadar -> "radargacha"
+        CameraType.Tripod -> "uchoyoqqacha"
+        CameraType.DpsPost -> "YPX postigacha"
+        CameraType.Accident -> "YTHgacha"
+        is CameraType.Other -> "nuqtagacha"
+    }
+} else {
+    when (type) {
+        CameraType.StationaryCamera -> "до камеры"
+        CameraType.StationaryRadar, CameraType.IntelligentRadar, CameraType.MobileRadar -> "до радара"
+        CameraType.Tripod -> "до треноги"
+        CameraType.DpsPost -> "до поста ДПС"
+        CameraType.Accident -> "до ДТП"
+        is CameraType.Other -> "до камеры"
     }
 }
 
-/** Расчёт количества горящих делений прогресс-шкалы приближения к камере (1..segments). */
+/** Текстовое направление относительно курса (`ApproachAlertView.directionText`). */
+internal fun approachDirectionText(relativeBearing: Double, isUz: Boolean): String =
+    when (CameraDirection.classify(relativeBearing)) {
+        CameraDirection.AHEAD -> if (isUz) "toʻgʻrida" else "прямо"
+        CameraDirection.RIGHT -> if (isUz) "oʻngda" else "справа"
+        CameraDirection.BEHIND_RIGHT -> if (isUz) "orqa oʻngda" else "сзади справа"
+        CameraDirection.BEHIND_LEFT -> if (isUz) "orqa chapda" else "сзади слева"
+        CameraDirection.LEFT -> if (isUz) "chapda" else "слева"
+    }
+
+/** Расчёт количества горящих делений шкалы приближения 1:1 с iOS `ceil(share * count)`. */
 internal fun approachLitSegments(distanceMeters: Double, radiusMeters: Double, count: Int): Int {
     val safeRadius = radiusMeters.coerceAtLeast(1.0)
     val share = (1.0 - distanceMeters / safeRadius).coerceIn(0.0, 1.0)
-    return (share * count).roundToInt().coerceIn(1, count)
+    return ceil(share * count).toInt().coerceIn(1, count)
+}
+
+/** Склонение количества камер («3 камеры», «5 камер», «0 камер» / UZ «3 kamera»). */
+internal fun camerasCountLabel(count: Int, isUz: Boolean): String {
+    if (isUz) return "$count\u00A0kamera"
+    val mod100 = count % 100
+    val mod10 = count % 10
+    val word = when {
+        mod100 in 11..14 -> "камер"
+        mod10 == 1 -> "камера"
+        mod10 in 2..4 -> "камеры"
+        else -> "камер"
+    }
+    return "$count\u00A0$word"
+}
+
+/** Городской балл пробок (1..10 и уровень цвета 1..4) по снимку `TrafficSnapshot`. */
+internal data class CityTrafficScore(
+    val value: Int,
+    val level: Int,
+)
+
+internal fun computeCityTrafficScore(snapshot: TrafficSnapshot?): CityTrafficScore? {
+    val edges = snapshot?.edges ?: return null
+    if (edges.size < 4) return null
+    var sumRatio = 0.0
+    var count = 0
+    for (e in edges) {
+        if (e.modelKmh > 1.0 && e.speedKmh >= 0.0) {
+            sumRatio += (e.speedKmh / e.modelKmh).coerceIn(0.0, 1.0)
+            count++
+        }
+    }
+    if (count == 0) return null
+    val avgRatio = sumRatio / count
+    val slowdown = (1.0 - avgRatio).coerceIn(0.0, 1.0)
+    val score = (1 + (slowdown * 9.0).roundToInt()).coerceIn(1, 10)
+    val level = when {
+        score <= 3 -> 1
+        score <= 6 -> 2
+        score <= 8 -> 3
+        else -> 4
+    }
+    return CityTrafficScore(value = score, level = level)
+}
+
+/** Подписи режима голоса для `QuickTogglesBar` (1:1 с `VoiceMode`). */
+internal fun voiceModeTitle(mode: VoiceMode, isUz: Boolean): String = when (mode) {
+    VoiceMode.OFF -> if (isUz) "Ovoz yoʻq" else "Молча"
+    VoiceMode.SMART -> if (isUz) "Aqlli" else "Умно"
+    VoiceMode.ALWAYS -> if (isUz) "Barchasi" else "Обо всех"
+}
+
+internal fun voiceModeDetail(mode: VoiceMode, isUz: Boolean): String = when (mode) {
+    VoiceMode.OFF -> if (isUz) {
+        "Ovoz oʻchirilgan. Kameralar ekranda va signal bilan koʻrsatiladi."
+    } else {
+        "Голос выключен. Камеры останутся на экране и сигналом."
+    }
+    VoiceMode.SMART -> if (isUz) {
+        "Tanish kameralarda jim, lekin uchoyoq, tezlik oshganda va notanish joylarda aytadi."
+    } else {
+        "Молчит о знакомых камерах, но предупредит о треноге, превышении и в новых местах."
+    }
+    VoiceMode.ALWAYS -> if (isUz) {
+        "Yoʻldagi har bir kamera va radar haqida ovoz bilan ogohlantiradi."
+    } else {
+        "Предупреждает голосом о каждой камере и радаре на пути."
+    }
+}
+
+/** Название и иконка ближайшей заправки/зарядки по типу автомобиля (`VehicleEnergy`). */
+internal fun nearbyStopMenuLabelAndIcon(energy: VehicleEnergy, isUz: Boolean): Pair<String, String> = when (energy) {
+    VehicleEnergy.CNG -> (if (isUz) "Yaqin metan" else "Метан рядом") to "cng"
+    VehicleEnergy.LPG -> (if (isUz) "Yaqin propan" else "Пропан рядом") to "lpg"
+    VehicleEnergy.ELECTRIC -> (if (isUz) "Yaqin quvvatlash" else "Зарядка рядом") to "charging"
+    else -> (if (isUz) "Yaqin AYOQSH" else "АЗС рядом") to "fuel"
 }

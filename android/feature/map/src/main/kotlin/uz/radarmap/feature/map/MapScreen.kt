@@ -5,25 +5,23 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,13 +37,20 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -62,31 +67,31 @@ import uz.radarmap.data.CameraFilter
 import uz.radarmap.data.CameraStore
 import uz.radarmap.data.CursorStyle as DataCursorStyle
 import uz.radarmap.data.MapAppearance
-import uz.radarmap.data.PlaceSlot
-import uz.radarmap.data.SavedPlace
+import uz.radarmap.data.TripStartMode
 import uz.radarmap.data.TripStore
 import uz.radarmap.data.VehicleEnergy
-import uz.radarmap.designsystem.CircleActionButton
 import uz.radarmap.designsystem.LocalRadarColors
 import uz.radarmap.designsystem.RadarFormatting
-import uz.radarmap.designsystem.RadarGlyphIcon
+import uz.radarmap.designsystem.RadarRadius
 import uz.radarmap.designsystem.RadarTypography
+import uz.radarmap.designsystem.RadarUiIcon
 import uz.radarmap.designsystem.StatusBanner
 import uz.radarmap.domain.AppConfig
+import uz.radarmap.domain.ArrivalClock
 import uz.radarmap.domain.Camera
 import uz.radarmap.domain.CameraType
+import uz.radarmap.domain.CommuteStats
 import uz.radarmap.domain.GeoMath
 import uz.radarmap.domain.GeoPoint
-import uz.radarmap.domain.MapMode
 import uz.radarmap.domain.MapTopQueue
 import uz.radarmap.domain.NavigationFlow
-import uz.radarmap.domain.RoadPromptPolicy
 import uz.radarmap.domain.RoadWeatherFeed
 import uz.radarmap.domain.RouteCut
 import uz.radarmap.domain.RouteProjection
 import uz.radarmap.domain.Sun
 import uz.radarmap.domain.TrafficEdge
 import uz.radarmap.domain.TrafficSnapshot
+import uz.radarmap.domain.TripRecord
 import uz.radarmap.domain.WeatherTodayFeed
 import uz.radarmap.location.LocationEngine
 import uz.radarmap.map.AlternativeRoute
@@ -105,8 +110,9 @@ import uz.radarmap.network.TileReleaseStore
 import uz.radarmap.network.TrafficService
 import uz.radarmap.network.WeatherService
 import java.util.Locale
-import java.util.UUID
+import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.roundToInt
 
 private object MapScreenConst {
     const val SUN_REFRESH_INTERVAL_MS = 5 * 60 * 1_000L
@@ -118,9 +124,12 @@ private object MapScreenConst {
     const val RECENTER_IDLE_ZOOM = 16.0
     const val RECENTER_DRIVE_ZOOM = 17.0
     const val INITIAL_MAP_ZOOM = 13.5
+    const val STANDING_TILT_DEGREES = 45.0
+    val TILT_3D_PREF_KEY = booleanPreferencesKey("tilt_3d")
 }
 
 private data class RouteHeaderSnap(
+    val destination: GeoPoint?,
     val destinationLabel: String?,
     val alternatives: List<RouteOption>,
     val selectedIndex: Int,
@@ -133,22 +142,29 @@ private data class AlertCoarseSnap(
     val alertCameraId: Int?,
 )
 
+private data class PressedMapPoint(
+    val coordinate: GeoPoint,
+    val title: String? = null,
+)
+
+private enum class MapPopover { TRIP_MENU, QUICK_TOGGLES }
+
 private sealed interface MapSheet {
     data class CameraDetail(val camera: Camera) : MapSheet
     data object NearbyCameras : MapSheet
     data object RouteCameras : MapSheet
     data object Layers : MapSheet
     data object TrafficLegend : MapSheet
-    data class MapPoint(val point: GeoPoint) : MapSheet
 }
 
 /**
- * Главный экран карты RadarMap (MV-паттерн, Палитра А «Синий навигатор»).
+ * Главный экран карты RadarMap («Строгий навигатор» 31D, 1:1 с iOS `MapScreen.swift`).
  *
- * Пер-тиковые потоки (`telemetry`, `alertState`, `routeState` прогресс, `tripState` дистанция)
- * изолированы в листовых Composable ([SpeedHudLeaf], [ManeuverBannerLeaf], [TripCameraChipLeaf],
- * [TripLiveBarLeaf], [ApproachAlertOverlay]) и императивных `LaunchedEffect`-синхронизаторах,
- * поэтому сам `MapScreen` НЕ перерисовывается на 1 Гц GPS-тиках.
+ * Пер-тиковые потоки (`telemetry`, `alertState`, `routeState`, `tripState`, `cameraPosition.bearing`)
+ * строго изолированы в листовых Composable (`IdleCameraChipLeaf`, `TripCameraChipLeaf`, `SpeedHudLeaf`,
+ * `ManeuverBannerLeaf`, `StreetNamePillLeaf`, `TripLiveBarLeaf`, `ApproachAlertOverlayLeaf`,
+ * `ParkedCarChipLeaf`, `MapCompassLeaf`, `ArrivalCardLeaf`), поэтому `RadarMapView` НИКОГДА
+ * не перерисовывается на 1 Гц GPS-тиках.
  */
 @Composable
 fun MapScreen(
@@ -172,10 +188,13 @@ fun MapScreen(
     onPickedPlace: ((GeoPoint) -> Unit)? = null,
     onCancelPickPlace: (() -> Unit)? = null,
     mobileCameraService: MobileCameraService? = null,
+    onOpenMyPlaces: () -> Unit = onOpenSearch,
 ) {
     val colors = LocalRadarColors.current
     val context = LocalContext.current
     val view = LocalView.current
+    val density = LocalDensity.current
+    val screenHeightDp = LocalConfiguration.current.screenHeightDp.dp
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
 
@@ -184,6 +203,7 @@ fun MapScreen(
     val allCameras by cameraStore.cameras.collectAsState()
     val camerasLoaded by cameraStore.isLoaded.collectAsState()
     val parkedCar by tripStore.parkedCar.collectAsState()
+    val tripHistory by tripStore.history.collectAsState()
     val tileRelease by tileReleaseStore.release.collectAsState()
     val tileServerDown by tileReleaseStore.health.isDown.collectAsState()
     val trafficSnapshot by trafficService.snapshot.collectAsState()
@@ -226,6 +246,7 @@ fun MapScreen(
     val routeHeaderFlow = remember(locationEngine) {
         locationEngine.routeState.map {
             RouteHeaderSnap(
+                destination = it.destination,
                 destinationLabel = it.destinationLabel,
                 alternatives = it.alternatives,
                 selectedIndex = it.selectedIndex,
@@ -257,7 +278,7 @@ fun MapScreen(
     val routeError by routeErrorFlow.collectAsState(initial = locationEngine.routeState.value.routeError)
     val routeHeader by routeHeaderFlow.collectAsState(
         initial = locationEngine.routeState.value.let {
-            RouteHeaderSnap(it.destinationLabel, it.alternatives, it.selectedIndex, it.activeRoute, it.isOfflineRoute)
+            RouteHeaderSnap(it.destination, it.destinationLabel, it.alternatives, it.selectedIndex, it.activeRoute, it.isOfflineRoute)
         },
     )
     val alertSnap by alertCoarseFlow.collectAsState(
@@ -268,36 +289,84 @@ fun MapScreen(
     val hasGpsFix by hasGpsFixFlow.collectAsState(initial = locationEngine.telemetry.value.coordinate != null)
 
     val isUz = remember(appState.language) { resolveIsUz(appState.language) }
-    val mapMode = when {
-        routePhase == NavigationFlow.Phase.GUIDING -> MapMode.NAVIGATING
-        isTripActive -> MapMode.DRIVING
-        else -> MapMode.IDLE
-    }
+    val langCode = if (isUz) "uz" else "ru"
+
+    // --- 4 точных состояния экрана ---
+    val isGuiding = isTripActive && routePhase == NavigationFlow.Phase.GUIDING && routeHeader.activeRoute != null
+    val isRouteChoice = !isTripActive && routePhase == NavigationFlow.Phase.CHOOSING && routeHeader.activeRoute != null
+    val isFreeDrive = isTripActive && !isGuiding
+    val isIdle = !isTripActive && !isRouteChoice
 
     // --- Локальное состояние UI-элементов ---
     var activeSheet by remember { mutableStateOf<MapSheet?>(null) }
-    var isTripMenuExpanded by remember { mutableStateOf(false) }
+    var activePopover by remember { mutableStateOf<MapPopover?>(null) }
+    var pressedPoint by remember { mutableStateOf<PressedMapPoint?>(null) }
+    var reportPickerPoint by remember { mutableStateOf<PressedMapPoint?>(null) }
     var isReportPickerOpen by remember { mutableStateOf(false) }
+    var showMuteNotice by remember { mutableStateOf(false) }
     var isAddingCustomCamera by remember { mutableStateOf(false) }
     var dismissedBanners by remember { mutableStateOf(emptySet<MapTopQueue.Item>()) }
     var dismissedRouteError by remember { mutableStateOf<String?>(null) }
+    var arrivalDismissed by remember { mutableStateOf(false) }
     var dismissedFinishedTripId by remember {
         mutableStateOf(locationEngine.tripState.value.lastFinishedTrip?.id)
     }
+    var lastRequestedRoute by remember { mutableStateOf<Pair<GeoPoint, String?>?>(null) }
     var permissionCheckTick by remember { mutableIntStateOf(0) }
 
+    // 3-состояния ориентации карты (FREE / FOLLOWING / HEADING)
+    var orientation by remember { mutableStateOf(if (isTripActive) MapOrientation.HEADING else MapOrientation.FOLLOWING) }
+    var orientationChosenByHand by remember { mutableStateOf(false) }
+    val orientationLatest by rememberUpdatedState(orientation)
+
+    // Измеренные кромки верхних и нижних панелей для позиционирования поповеров
+    var topPanelsBottomPx by remember { mutableIntStateOf(0) }
+    var bottomPanelsHeightPx by remember { mutableIntStateOf(0) }
+
     val isPickingPlaceLatest by rememberUpdatedState(isPickingPlace)
+    val isAddingCustomCameraLatest by rememberUpdatedState(isAddingCustomCamera)
     val isPickingActive = isPickingPlace || isAddingCustomCamera
 
-    // Закрываем меню поездки при выходе из поездки
-    LaunchedEffect(isTripActive) {
-        if (!isTripActive) {
-            isTripMenuExpanded = false
-            isReportPickerOpen = false
+    // Синхронизация пользовательского сдвига карты -> MapOrientation.FREE
+    LaunchedEffect(isFollowing) {
+        if (!isFollowing && orientation != MapOrientation.FREE) {
+            orientation = MapOrientation.FREE
+            orientationChosenByHand = false
         }
     }
 
-    // Сброс скрытия ошибки маршрута при появлении новой
+    // Реакции на смену состояния поездки
+    LaunchedEffect(isTripActive) {
+        activePopover = null
+        if (!isTripActive) {
+            isReportPickerOpen = false
+            showMuteNotice = false
+        }
+        if (!orientationChosenByHand) {
+            orientation = if (isTripActive) MapOrientation.HEADING else MapOrientation.FOLLOWING
+        }
+    }
+
+    // Реакция на приближение камеры: закрываем поповеры и листы (как iOS CameraAlertWatch)
+    LaunchedEffect(alertSnap.isApproaching) {
+        if (alertSnap.isApproaching) {
+            activePopover = null
+            if (activeSheet == MapSheet.Layers || isTripActive) {
+                activeSheet = null
+            }
+        }
+    }
+
+    LaunchedEffect(activeSheet, isPickingActive) {
+        if (activeSheet != null || isPickingActive) {
+            activePopover = null
+        }
+    }
+
+    LaunchedEffect(hasArrived) {
+        if (hasArrived) arrivalDismissed = false
+    }
+
     LaunchedEffect(routeError) {
         if (routeError == null) dismissedRouteError = null
     }
@@ -348,6 +417,21 @@ fun MapScreen(
         MapAppearance.AUTO -> !isSunDaytime
     }
 
+    // --- Городской балл пробок и оценка Дом/Работа по истории ---
+    val cityTrafficScore = remember(trafficSnapshot) { computeCityTrafficScore(trafficSnapshot) }
+    val commuteMinutes = remember(tripHistory, appState.homePlace, appState.workPlace) {
+        val home = appState.homePlace
+        val work = appState.workPlace
+        if (home == null || work == null || tripHistory.isEmpty()) null to null
+        else {
+            val toHome = CommuteStats.summarize(tripHistory, home.coordinate, work.coordinate, toWork = false)
+                ?.medianSeconds?.let { (it / 60.0).roundToInt().coerceAtLeast(1) }
+            val toWork = CommuteStats.summarize(tripHistory, home.coordinate, work.coordinate, toWork = true)
+                ?.medianSeconds?.let { (it / 60.0).roundToInt().coerceAtLeast(1) }
+            toHome to toWork
+        }
+    }
+
     // --- Фильтрация камер и расчёт камер/пробок вдоль маршрута (Dispatchers.Default) ---
     val filteredCameras = remember(allCameras, appState.cameraFilter) {
         filterCamerasForMap(allCameras, appState.cameraFilter)
@@ -355,6 +439,7 @@ fun MapScreen(
     var routeCameraCounts by remember { mutableStateOf<List<Int>>(emptyList()) }
     var selectedRouteCameras by remember { mutableStateOf<List<RouteCameraEntry>>(emptyList()) }
     var routeTrafficEdges by remember { mutableStateOf<List<TrafficEdge>>(emptyList()) }
+    var routeTrafficDelays by remember { mutableStateOf<List<Double?>>(emptyList()) }
 
     LaunchedEffect(routeHeader.alternatives, routeHeader.selectedIndex, filteredCameras) {
         if (routeHeader.alternatives.isEmpty()) {
@@ -371,16 +456,24 @@ fun MapScreen(
         selectedRouteCameras = selectedList
     }
 
-    LaunchedEffect(routeHeader.activeRoute?.id, trafficSnapshot, appState.trafficLayerEnabled) {
+    LaunchedEffect(routeHeader.alternatives, routeHeader.activeRoute?.id, trafficSnapshot, appState.trafficLayerEnabled) {
         val active = routeHeader.activeRoute
         val snap = trafficSnapshot
-        if (active == null || snap == null || !appState.trafficLayerEnabled) {
+        if (snap == null || !appState.trafficLayerEnabled || routeHeader.alternatives.isEmpty()) {
             routeTrafficEdges = emptyList()
+            routeTrafficDelays = emptyList()
             return@LaunchedEffect
         }
-        routeTrafficEdges = withContext(Dispatchers.Default) {
-            findTrafficEdgesAlongRoute(active, snap)
+        val (activeEdges, delays) = withContext(Dispatchers.Default) {
+            val allEdges = routeHeader.alternatives.map { opt -> findTrafficEdgesAlongRoute(opt, snap) }
+            val activeIdx = routeHeader.alternatives.indexOfFirst { it.id == active?.id }
+            val chosenEdges = if (activeIdx in allEdges.indices) allEdges[activeIdx]
+            else active?.let { findTrafficEdgesAlongRoute(it, snap) }.orEmpty()
+            val delayList = allEdges.map { edges -> estimateTrafficDelaySeconds(edges) }
+            chosenEdges to delayList
         }
+        routeTrafficEdges = activeEdges
+        routeTrafficDelays = delays
     }
 
     // ==================== Императивные привязки к RadarMapController ====================
@@ -468,14 +561,21 @@ fun MapScreen(
             val routeNow = locationEngine.routeState.value
             val curSettings = settings.current
             val healthNow = locationEngine.deviceHealth.value
-            if (mapController.isFollowing.value && !isPickingPlaceLatest && !isAddingCustomCamera) {
+            val curOrientation = orientationLatest
+            if (mapController.isFollowing.value &&
+                curOrientation != MapOrientation.FREE &&
+                !isPickingPlaceLatest &&
+                !isAddingCustomCameraLatest
+            ) {
+                val headingUp = curOrientation == MapOrientation.HEADING
                 mapController.followLocation(
                     point = pt,
                     bearingDeg = tel.course,
                     speedKmh = tel.speedKmh,
                     maneuverDistanceMeters = routeNow.distanceToManeuverMeters.takeIf { it.isFinite() },
-                    pitchAllowed = tripActiveNow && healthNow.pitchAllowed && curSettings.drive3DEnabled && curSettings.tilt3DEnabled,
-                    northUp = !tripActiveNow,
+                    pitchAllowed = headingUp && healthNow.pitchAllowed &&
+                        (if (tripActiveNow) curSettings.drive3DEnabled else curSettings.tilt3DEnabled),
+                    northUp = !headingUp,
                     accuracyMeters = acc,
                 )
             } else {
@@ -519,12 +619,15 @@ fun MapScreen(
     LaunchedEffect(routePhase, routeHeader.activeRoute?.id, routeHeader.alternatives.size) {
         when (routePhase) {
             NavigationFlow.Phase.CHOOSING -> {
-                val pts = routeHeader.activeRoute?.points.orEmpty()
-                if (pts.size >= 2) {
-                    mapController.fitBounds(pts)
+                val allPts = routeHeader.alternatives.flatMap { it.points }
+                    .ifEmpty { routeHeader.activeRoute?.points.orEmpty() }
+                if (allPts.size >= 2) {
+                    mapController.fitBounds(allPts)
                 }
             }
             NavigationFlow.Phase.GUIDING -> {
+                orientation = MapOrientation.HEADING
+                orientationChosenByHand = false
                 mapController.setFollowing(true)
             }
             NavigationFlow.Phase.FREE -> Unit
@@ -566,44 +669,149 @@ fun MapScreen(
         MapTopQueue.pick(wanted, inTrip = isTripActive)
     }
 
-    // --- Приоритетная карточка RoadPrompt над нижним доком ---
-    val freshFinishedTrip = lastFinishedTrip?.takeIf { !isTripActive && it.id != dismissedFinishedTripId }
-    val promptOutcome = remember(
-        canUndoLastReport,
-        hasArrived,
-        freshFinishedTrip?.id,
-        alertSnap.isApproaching,
-        isPickingActive,
-        isReportPickerOpen,
-        isTripActive,
-    ) {
-        val candidates = buildList {
-            if (canUndoLastReport) {
-                add(RoadPromptPolicy.Candidate(RoadPromptPolicy.Kind.OWN_TOUCH, "undo_report"))
-            }
-            if (hasArrived) {
-                add(RoadPromptPolicy.Candidate(RoadPromptPolicy.Kind.NEW_CAMERAS, "arrival"))
-            }
-            if (freshFinishedTrip != null) {
-                add(RoadPromptPolicy.Candidate(RoadPromptPolicy.Kind.CORRIDOR, "trip_end"))
-            }
+    // --- Вспомогательные действия ---
+    fun openAppLocationSettings() {
+        runCatching {
+            val intent = Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.fromParts("package", context.packageName, null),
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
         }
-        RoadPromptPolicy.decide(
-            candidates = candidates,
-            covered = alertSnap.isApproaching || isPickingActive || isReportPickerOpen,
-            standing = !isTripActive,
+    }
+
+    fun requestRoute(point: GeoPoint, label: String?, stop: GeoPoint? = null) {
+        lastRequestedRoute = point to label
+        locationEngine.buildRoute(to = point, label = label, stop = stop)
+    }
+
+    fun shareText(text: String) {
+        runCatching {
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, text)
+            }
+            val chooser = Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(chooser)
+        }
+    }
+
+    fun shareCurrentRouteArrival() {
+        val route = locationEngine.routeState.value
+        val active = route.activeRoute ?: return
+        val nowSec = System.currentTimeMillis() / 1000.0
+        val remSec = if (route.phase == NavigationFlow.Phase.GUIDING && route.remainingSeconds > 0.0) {
+            route.remainingSeconds
+        } else {
+            active.durationSeconds
+        }
+        val eta = RadarFormatting.clockTime(ArrivalClock.rounded(ArrivalClock.raw(nowSec, remSec)))
+        val dest = route.destinationLabel?.takeIf { it.isNotBlank() }
+        val text = if (isUz) {
+            if (dest != null) "Yoʻldaman: $dest, taxminan $eta da yetib boraman."
+            else "Yoʻldaman, taxminan $eta da yetib boraman."
+        } else {
+            if (dest != null) "Еду в «$dest», буду примерно в $eta."
+            else "Еду, буду примерно в $eta."
+        }
+        shareText(text)
+    }
+
+    fun shareTripSummary(trip: TripRecord) {
+        val dist = RadarFormatting.distance(trip.distanceMeters, langCode)
+        val dur = RadarFormatting.duration(trip.movingDuration.takeIf { it > 0.0 } ?: trip.duration, langCode)
+        val scorePart = trip.score?.roundToInt()?.let { s ->
+            if (isUz) " · $s ball" else " · балл $s"
+        }.orEmpty()
+        val text = if (isUz) {
+            "RadarMap safari: $dist · $dur · kameralar: ${trip.camerasPassed}$scorePart"
+        } else {
+            "Поездка в RadarMap: $dist · $dur · камер: ${trip.camerasPassed}$scorePart"
+        }
+        shareText(text)
+    }
+
+    fun fitRouteOverview() {
+        val allPts = routeHeader.alternatives.flatMap { it.points }
+            .ifEmpty { routeHeader.activeRoute?.points.orEmpty() }
+        if (allPts.size >= 2) {
+            orientation = MapOrientation.FREE
+            orientationChosenByHand = true
+            mapController.fitBounds(allPts)
+        }
+    }
+
+    fun cycleMapOrientation() {
+        val tel = locationEngine.telemetry.value
+        val pt = tel.snappedCoordinate ?: tel.coordinate ?: AppConfig.MAP_FALLBACK_CENTER
+        val zoom = if (isTripActive) MapScreenConst.RECENTER_DRIVE_ZOOM else MapScreenConst.RECENTER_IDLE_ZOOM
+        val next = when (orientation) {
+            MapOrientation.FREE -> if (isTripActive) MapOrientation.HEADING else MapOrientation.FOLLOWING
+            MapOrientation.FOLLOWING -> MapOrientation.HEADING
+            MapOrientation.HEADING -> MapOrientation.FOLLOWING
+        }
+        orientation = next
+        orientationChosenByHand = true
+        val headingUp = next == MapOrientation.HEADING
+        val pitch = if (headingUp && deviceHealth.pitchAllowed &&
+            (if (isTripActive) appState.drive3DEnabled else appState.tilt3DEnabled)
+        ) {
+            if (isTripActive) AppConfig.ENGINE_MAP_PITCH_DEGREES * 0.75 else MapScreenConst.STANDING_TILT_DEGREES
+        } else {
+            0.0
+        }
+        mapController.recenter(
+            point = pt,
+            bearingDeg = if (headingUp && tel.course >= 0.0) tel.course else 0.0,
+            zoom = zoom,
+            pitchDeg = pitch,
         )
     }
 
-    val initialCenter = remember {
-        locationEngine.telemetry.value.coordinate ?: AppConfig.MAP_FALLBACK_CENTER
+    fun resetNorthUp() {
+        val tel = locationEngine.telemetry.value
+        val pt = tel.snappedCoordinate ?: tel.coordinate ?: mapController.cameraPosition.value.center
+        orientation = MapOrientation.FOLLOWING
+        orientationChosenByHand = true
+        mapController.recenter(
+            point = pt,
+            bearingDeg = 0.0,
+            zoom = mapController.cameraPosition.value.zoom.coerceAtLeast(MapScreenConst.INITIAL_MAP_ZOOM),
+            pitchDeg = 0.0,
+        )
     }
+
     val effectiveMuted = if (isTripActive) isMutedThisTrip else !appState.soundEnabled
+
+    fun toggleMuteWithNotice() {
+        if (isTripActive) {
+            val willMute = !isMutedThisTrip
+            locationEngine.toggleMuteThisTrip()
+            showMuteNotice = willMute
+        } else {
+            scope.launch { settings.setSoundEnabled(!appState.soundEnabled) }
+        }
+    }
+
+    // --- Вычисляемые флаги видимости ---
+    val freshFinishedTrip = lastFinishedTrip?.takeIf { !isTripActive && it.id != dismissedFinishedTripId }
+    val arrivalShown = hasArrived && !arrivalDismissed && (isTripActive || freshFinishedTrip == null)
+    val showsControlColumn = !arrivalShown && !isPickingActive
+    val alertLayout = when {
+        isGuiding -> ApproachAlertLayout.BOTTOM_CARD
+        !isTripActive && (routePhase == NavigationFlow.Phase.CHOOSING || isBuildingRoute) -> ApproachAlertLayout.TOP_CARD
+        else -> ApproachAlertLayout.FULL_SCREEN
+    }
+    val showsFullScreenAlert = alertSnap.isApproaching && alertLayout == ApproachAlertLayout.FULL_SCREEN && !isPickingActive
+    val showsTopCardAlert = alertSnap.isApproaching && alertLayout == ApproachAlertLayout.TOP_CARD && !isPickingActive
+    val showsBottomCardAlert = alertSnap.isApproaching && alertLayout == ApproachAlertLayout.BOTTOM_CARD && !isPickingActive
+    val idleDockVisible = isIdle && !isPickingActive && pressedPoint == null && reportPickerPoint == null && !arrivalShown
+    val initialCenter = remember { locationEngine.telemetry.value.coordinate ?: AppConfig.MAP_FALLBACK_CENTER }
 
     // ==================== Компоновка экрана ====================
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // 1. Полноэкранная живая карта MapLibre
+        // 1. Полноэкранная живая карта MapLibre (НИКОГДА не перерисовывается на 1 Гц!)
         RadarMapView(
             controller = mapController,
             modifier = Modifier.fillMaxSize(),
@@ -628,416 +836,607 @@ fun MapScreen(
                         locationEngine.selectAlternative(tap.routeId)
                     }
                     is MapTapResult.MapPointTap -> {
-                        if (isTripMenuExpanded) isTripMenuExpanded = false
+                        if (activePopover != null) activePopover = null
+                        if (pressedPoint != null) pressedPoint = null
+                        if (reportPickerPoint != null) reportPickerPoint = null
                     }
                 }
             },
             onLongPress = { point ->
-                if (!isPickingActive) {
-                    activeSheet = MapSheet.MapPoint(point)
+                val speedNow = locationEngine.telemetry.value.speedKmh
+                if (!isPickingActive && !(isTripActive && speedNow >= 20.0)) {
+                    activePopover = null
+                    reportPickerPoint = null
+                    pressedPoint = PressedMapPoint(coordinate = point)
                 }
             },
             onUserGesture = {
-                if (isTripMenuExpanded) isTripMenuExpanded = false
+                if (activePopover != null) activePopover = null
             },
         )
 
-        // 2. Верхний слой HUD: манёвр / спидометр + статус-баннер + индикатор пассажира
+        // 2. Верхнее затемнение 110dp под статус-баром (colors.background 70% -> Transparent)
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .height(110.dp)
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(colors.background.copy(alpha = 0.70f), Color.Transparent),
+                    ),
+                ),
+        )
+
+        // 3. Верхний слой HUD + правая колонка (якорится на 10dp ниже topPanels)
         if (!isPickingActive) {
             Column(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                    .padding(start = 16.dp, end = 16.dp, top = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                if (alertSnap.isApproaching && routePhase == NavigationFlow.Phase.CHOOSING) {
-                    // В режиме выбора маршрута карточка тревоги сверху — снизу остаётся RoutePanel
-                    ApproachAlertOverlay(
-                        locationEngine = locationEngine,
-                        speedLimitsEnabled = appState.speedLimitsEnabled,
-                        isTripActive = isTripActive,
-                        isMutedThisTrip = isMutedThisTrip,
-                        isUz = isUz,
-                        onDismiss = { camId -> locationEngine.dismissApproachAlert(camId) },
-                        onMuteTrip = { locationEngine.toggleMuteThisTrip() },
-                    )
-                } else {
-                    when (mapMode) {
-                        MapMode.NAVIGATING -> {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onGloballyPositioned { coords ->
+                            val edge = (coords.positionInRoot().y + coords.size.height).roundToInt()
+                            if (abs(edge - topPanelsBottomPx) > 2) {
+                                topPanelsBottomPx = edge
+                            }
+                        },
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    when {
+                        isGuiding -> {
                             ManeuverBannerLeaf(
                                 locationEngine = locationEngine,
                                 isUz = isUz,
                             )
                             TripCameraChipLeaf(
                                 locationEngine = locationEngine,
+                                hasLocationPermission = hasLocationPermission,
+                                isAlertPanelShown = showsBottomCardAlert,
                                 isUz = isUz,
                                 onTapCamera = { cam -> activeSheet = MapSheet.CameraDetail(cam) },
                             )
                         }
-                        MapMode.DRIVING -> {
-                            SpeedHudLeaf(
-                                locationEngine = locationEngine,
-                                showNextCamera = appState.showNextCameraInPanel,
-                                speedLimitsEnabled = appState.speedLimitsEnabled,
-                                isUz = isUz,
-                                onTapCamera = { cam -> activeSheet = MapSheet.CameraDetail(cam) },
-                            )
-                        }
-                        MapMode.IDLE -> Unit
-                    }
-                }
 
-                // Единый приоритетный статус-баннер (MapTopQueue)
-                if (topBannerItem != null) {
-                    MapStatusBanner(
-                        item = topBannerItem,
-                        weatherText = weatherHazardBanner,
-                        isUz = isUz,
-                        onOpenAppSettings = {
-                            runCatching {
-                                val intent = Intent(
-                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                    Uri.fromParts("package", context.packageName, null),
-                                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                context.startActivity(intent)
+                        isFreeDrive -> {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.Start,
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                SpeedHudLeaf(
+                                    locationEngine = locationEngine,
+                                    speedLimitsEnabled = appState.speedLimitsEnabled,
+                                    isUz = isUz,
+                                    onOpenQuickToggles = {
+                                        activePopover = if (activePopover == MapPopover.QUICK_TOGGLES) null
+                                        else MapPopover.QUICK_TOGGLES
+                                    },
+                                )
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    IdleCameraChipLeaf(
+                                        locationEngine = locationEngine,
+                                        hasLocationPermission = hasLocationPermission,
+                                        isUz = isUz,
+                                        onTapCamera = { cam -> activeSheet = MapSheet.CameraDetail(cam) },
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                    WeatherTodayChip(
+                                        weatherToday = weatherToday,
+                                        userPosition = locationEngine.telemetry.value.coordinate,
+                                        enabled = appState.weatherTodayEnabled,
+                                    )
+                                }
                             }
-                        },
-                        onDismiss = { dismissedBanners = dismissedBanners + topBannerItem },
-                    )
-                }
+                        }
 
-                // Индикатор построения маршрута / ошибка маршрутизации
-                if (isBuildingRoute) {
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = colors.surface,
-                        border = BorderStroke(1.dp, colors.hairline),
-                        shadowElevation = 3.dp,
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp,
-                                color = colors.accent,
-                            )
-                            Text(
-                                text = if (isUz) "Yoʻnalish tuzilmoqda…" else "Строим маршрут…",
-                                style = RadarTypography.bodyMedium,
-                                color = colors.textPrimary,
-                            )
+                        else -> {
+                            // IDLE и ROUTE_CHOICE: однострочный чип ближайшей камеры + опциональная погода
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                IdleCameraChipLeaf(
+                                    locationEngine = locationEngine,
+                                    hasLocationPermission = hasLocationPermission,
+                                    isUz = isUz,
+                                    onTapCamera = { cam -> activeSheet = MapSheet.CameraDetail(cam) },
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                                WeatherTodayChip(
+                                    weatherToday = weatherToday,
+                                    userPosition = locationEngine.telemetry.value.coordinate,
+                                    enabled = appState.weatherTodayEnabled,
+                                )
+                            }
                         }
                     }
-                } else if (routeError != null && routeError != dismissedRouteError) {
-                    StatusBanner(
-                        text = routeError!!,
-                        accentColor = colors.danger,
-                        onDismiss = { dismissedRouteError = routeError },
-                    )
+
+                    // Единый приоритетный статус-баннер (MapTopQueue)
+                    if (topBannerItem != null) {
+                        MapStatusBanner(
+                            item = topBannerItem,
+                            weatherText = weatherHazardBanner,
+                            isUz = isUz,
+                            onOpenAppSettings = ::openAppLocationSettings,
+                            onDismiss = { dismissedBanners = dismissedBanners + topBannerItem },
+                        )
+                    }
+
+                    // Плашка режима пассажира (капсула MapSurface)
+                    if (isPassengerMode) {
+                        PassengerBannerChip(
+                            isUz = isUz,
+                            onConfirmDriver = { locationEngine.setPassengerMode(false) },
+                        )
+                    }
                 }
 
-                // Постоянный индикатор режима пассажира
-                if (isPassengerMode) {
-                    Surface(
-                        onClick = { locationEngine.setPassengerMode(false) },
-                        modifier = Modifier.defaultMinSize(minHeight = 40.dp),
-                        shape = RoundedCornerShape(14.dp),
-                        color = colors.surface,
-                        border = BorderStroke(1.dp, colors.accent),
-                        shadowElevation = 3.dp,
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text(
-                                text = if (isUz) "Yoʻlovchi rejimi" else "Режим пассажира",
-                                style = RadarTypography.bodyMedium,
-                                color = colors.textPrimary,
-                            )
-                            Text(
-                                text = if (isUz) "Oʻchirish" else "Отключить",
-                                style = RadarTypography.caption,
-                                fontWeight = FontWeight.Bold,
-                                color = colors.accent,
-                            )
-                        }
+                // Правая колонка управления — на 10dp ниже topPanels!
+                if (showsControlColumn) {
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        RightControlColumn(
+                            isTripActive = isTripActive,
+                            isGuiding = isGuiding,
+                            hasRoute = routeHeader.activeRoute != null,
+                            isTripMenuOpen = activePopover == MapPopover.TRIP_MENU,
+                            orientation = orientation,
+                            mapController = mapController,
+                            cityTrafficScore = cityTrafficScore,
+                            trafficLayerEnabled = appState.trafficLayerEnabled,
+                            showZoomButtons = appState.showZoomButtons,
+                            isMuted = effectiveMuted,
+                            onToggleTripMenu = {
+                                activePopover = if (activePopover == MapPopover.TRIP_MENU) null
+                                else MapPopover.TRIP_MENU
+                            },
+                            onRouteOverview = ::fitRouteOverview,
+                            onCycleOrientation = ::cycleMapOrientation,
+                            onResetNorth = ::resetNorthUp,
+                            onOpenTrafficLegend = { activeSheet = MapSheet.TrafficLegend },
+                            onZoomIn = { mapController.zoomIn() },
+                            onZoomOut = { mapController.zoomOut() },
+                            onToggleMute = ::toggleMuteWithNotice,
+                            onOpenQuickToggles = {
+                                activePopover = if (activePopover == MapPopover.QUICK_TOGGLES) null
+                                else MapPopover.QUICK_TOGGLES
+                            },
+                            modifier = Modifier.align(Alignment.TopEnd),
+                        )
                     }
                 }
             }
         }
 
-        // 3. Правая колонка управления картой (48dp тач-таргеты)
-        if (!isPickingActive) {
-            Column(
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .padding(end = 12.dp),
-                horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                // Слои карты
-                CircleActionButton(
-                    onClick = { activeSheet = MapSheet.Layers },
-                ) {
-                    LayersIcon(tint = colors.textPrimary)
-                }
-
-                // Звук / Без звука
-                CircleActionButton(
-                    onClick = {
-                        if (isTripActive) {
-                            locationEngine.toggleMuteThisTrip()
-                        } else {
-                            scope.launch { settings.setSoundEnabled(!appState.soundEnabled) }
-                        }
-                    },
-                    containerColor = if (effectiveMuted) colors.danger.copy(alpha = 0.16f) else colors.surface,
-                ) {
-                    SoundIcon(
-                        muted = effectiveMuted,
-                        tint = if (effectiveMuted) colors.danger else colors.textPrimary,
-                    )
-                }
-
-                // Список ближайших камер
-                CircleActionButton(
-                    onClick = { activeSheet = MapSheet.NearbyCameras },
-                ) {
-                    RadarGlyphIcon(glyph = "camera", tint = colors.textPrimary, size = 22.dp)
-                }
-
-                // Возврат слежения за машиной (показывается, когда камера отвязана)
-                AnimatedVisibility(
-                    visible = !isFollowing,
-                    enter = fadeIn(),
-                    exit = fadeOut(),
-                ) {
-                    CircleActionButton(
-                        onClick = {
-                            val tel = locationEngine.telemetry.value
-                            val pt = tel.snappedCoordinate ?: tel.coordinate ?: AppConfig.MAP_FALLBACK_CENTER
-                            mapController.recenter(
-                                point = pt,
-                                bearingDeg = if (isTripActive && tel.course >= 0.0) tel.course else 0.0,
-                                zoom = if (isTripActive) MapScreenConst.RECENTER_DRIVE_ZOOM else MapScreenConst.RECENTER_IDLE_ZOOM,
-                                pitchDeg = if (isTripActive && appState.drive3DEnabled && deviceHealth.pitchAllowed) {
-                                    AppConfig.ENGINE_MAP_PITCH_DEGREES * 0.75
-                                } else {
-                                    0.0
-                                },
-                            )
-                        },
-                        containerColor = colors.accentFill,
-                        contentColor = Color.White,
-                    ) {
-                        RecenterIcon(tint = Color.White)
-                    }
-                }
-
-                // Кнопки масштаба +/- (если включены в настройках)
-                if (appState.showZoomButtons) {
-                    CircleActionButton(onClick = { mapController.zoomIn() }) {
-                        Text("+", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
-                    }
-                    CircleActionButton(onClick = { mapController.zoomOut() }) {
-                        Text("−", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
-                    }
-                }
-
-                // В поездке: красная быстрая кнопка «Радар!» (56dp)
-                if (isTripActive) {
-                    Spacer(Modifier.height(4.dp))
-                    Surface(
-                        onClick = {
-                            if (isReportPickerOpen) {
-                                isReportPickerOpen = false
-                                locationEngine.reportMobileCamera("tripod")
-                            } else {
-                                isTripMenuExpanded = false
-                                isReportPickerOpen = true
-                            }
-                        },
-                        modifier = Modifier.size(56.dp),
-                        shape = RoundedCornerShape(18.dp),
-                        color = colors.danger,
-                        shadowElevation = 6.dp,
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center,
-                            modifier = Modifier.padding(4.dp),
-                        ) {
-                            RadarGlyphIcon(glyph = "tripod", tint = Color.White, size = 22.dp)
-                            Text(
-                                text = if (isUz) "Radar!" else "Радар!",
-                                style = RadarTypography.caption.copy(fontSize = 10.sp),
-                                fontWeight = FontWeight.ExtraBold,
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Clip,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // 4. Нижняя зона: тревога приближения / выбор типа отметки / RoadPrompt / нижний док
+        // 4. Нижняя зона: [SpeedHUD + StreetNamePill] -> ApproachAlert(BOTTOM_CARD) -> bottomPanels -> TripLiveBar
         if (!isPickingActive) {
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                    .padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                // Полноширинная тёмная карточка приближения к камере
-                if (alertSnap.isApproaching && routePhase != NavigationFlow.Phase.CHOOSING) {
-                    ApproachAlertOverlay(
-                        locationEngine = locationEngine,
-                        speedLimitsEnabled = appState.speedLimitsEnabled,
-                        isTripActive = isTripActive,
-                        isMutedThisTrip = isMutedThisTrip,
-                        isUz = isUz,
-                        onDismiss = { camId -> locationEngine.dismissApproachAlert(camId) },
-                        onMuteTrip = { locationEngine.toggleMuteThisTrip() },
-                    )
-                }
-
-                // Быстрый выбор типа отметки «Радар!» (3 с авто-отправка треноги)
-                AnimatedVisibility(
-                    visible = isReportPickerOpen,
-                    enter = fadeIn(),
-                    exit = fadeOut(),
-                ) {
-                    ReportRadarPromptSheet(
-                        isUz = isUz,
-                        onSubmitType = { type ->
-                            isReportPickerOpen = false
-                            locationEngine.reportMobileCamera(type)
-                        },
-                        onCancel = { isReportPickerOpen = false },
-                    )
-                }
-
-                // Приоритетная карточка RoadPrompt (8с Undo / ArrivalCard / TripEndCard)
-                when (promptOutcome.shown?.id) {
-                    "undo_report" -> {
-                        UndoReportCard(
-                            isUz = isUz,
-                            onUndo = { locationEngine.undoLastReport() },
-                        )
-                    }
-                    "arrival" -> {
-                        ArrivalCard(
-                            destinationLabel = routeHeader.destinationLabel,
-                            isTripActive = isTripActive,
-                            isUz = isUz,
-                            onFinishRoute = { locationEngine.clearRoute() },
-                            onStopTrip = { locationEngine.stopTrip(NavigationFlow.TripEnd.MANUAL) },
-                        )
-                    }
-                    "trip_end" -> {
-                        if (freshFinishedTrip != null) {
-                            TripEndCard(
-                                trip = freshFinishedTrip,
+                // Строка [SpeedHUDView (в GUIDING, скрыта при карточке тревоги)] + [StreetNamePill (по центру)]
+                if (isTripActive && !arrivalShown) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.Bottom,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (isGuiding && !showsBottomCardAlert) {
+                            SpeedHudLeaf(
+                                locationEngine = locationEngine,
+                                speedLimitsEnabled = appState.speedLimitsEnabled,
                                 isUz = isUz,
-                                onOpenDetail = {
-                                    dismissedFinishedTripId = freshFinishedTrip.id
-                                    onOpenTripDetail(freshFinishedTrip.id)
+                                onOpenQuickToggles = {
+                                    activePopover = if (activePopover == MapPopover.QUICK_TOGGLES) null
+                                    else MapPopover.QUICK_TOGGLES
                                 },
-                                onDismiss = { dismissedFinishedTripId = freshFinishedTrip.id },
                             )
                         }
+                        StreetNamePillLeaf(
+                            locationEngine = locationEngine,
+                            modifier = Modifier.weight(1f),
+                        )
                     }
                 }
 
-                // Основная нижняя панель по режиму экрана
-                when {
-                    isTripActive -> {
+                // Нижняя карточка тревоги в GUIDING — прямо над TripLiveBar
+                if (showsBottomCardAlert) {
+                    ApproachAlertOverlayLeaf(
+                        locationEngine = locationEngine,
+                        layout = ApproachAlertLayout.BOTTOM_CARD,
+                        speedLimitsEnabled = appState.speedLimitsEnabled,
+                        isTripActive = isTripActive,
+                        isMuted = effectiveMuted,
+                        isUz = isUz,
+                        onDismiss = { camId -> locationEngine.dismissApproachAlert(camId) },
+                        onToggleMute = ::toggleMuteWithNotice,
+                        onQuickReport = { locationEngine.reportMobileCamera("tripod") },
+                    )
+                }
+
+                // Стопка нижних панелей (измеряется для поповера TripMenuPanel)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onSizeChanged { size ->
+                            if (abs(size.height - bottomPanelsHeightPx) > 2) {
+                                bottomPanelsHeightPx = size.height
+                            }
+                        },
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    val activeError = routeError?.takeIf { it != dismissedRouteError }
+                    if (isBuildingRoute || activeError != null) {
+                        RouteBuildCard(
+                            isBuilding = isBuildingRoute,
+                            destinationLabel = routeHeader.destinationLabel,
+                            routeError = activeError,
+                            canRetry = lastRequestedRoute != null,
+                            isUz = isUz,
+                            onCancel = { locationEngine.clearRoute() },
+                            onRetry = {
+                                lastRequestedRoute?.let { (pt, lbl) -> requestRoute(pt, lbl) }
+                            },
+                            onDismissError = { dismissedRouteError = activeError },
+                        )
+                    }
+
+                    val curPressed = pressedPoint
+                    val curReportPoint = reportPickerPoint
+
+                    when {
+                        curPressed != null -> {
+                            MapPointBar(
+                                point = curPressed.coordinate,
+                                title = curPressed.title,
+                                userPosition = locationEngine.telemetry.value.coordinate,
+                                inGuidingTrip = isGuiding,
+                                isUz = isUz,
+                                onRouteHere = {
+                                    val lbl = curPressed.title ?: if (isUz) "Xaritadagi nuqta" else "Точка на карте"
+                                    pressedPoint = null
+                                    requestRoute(curPressed.coordinate, lbl)
+                                },
+                                onAddStop = if (isGuiding && routeHeader.destination != null) {
+                                    {
+                                        val dest = routeHeader.destination
+                                        val lbl = routeHeader.destinationLabel
+                                        pressedPoint = null
+                                        if (dest != null) {
+                                            requestRoute(dest, lbl, stop = curPressed.coordinate)
+                                        }
+                                    }
+                                } else null,
+                                onRadarHere = {
+                                    pressedPoint = null
+                                    reportPickerPoint = curPressed
+                                },
+                                onOwnCamera = {
+                                    pressedPoint = null
+                                    mapController.setFollowing(false)
+                                    mapController.moveTo(curPressed.coordinate, zoom = MapScreenConst.FOCUS_POINT_ZOOM)
+                                    isAddingCustomCamera = true
+                                },
+                                onCancel = { pressedPoint = null },
+                            )
+                        }
+
+                        curReportPoint != null -> {
+                            ReportPickerBar(
+                                isUz = isUz,
+                                onPickType = { wireType ->
+                                    val pt = curReportPoint.coordinate
+                                    reportPickerPoint = null
+                                    if (mobileCameraService != null) {
+                                        scope.launch(Dispatchers.IO) {
+                                            mobileCameraService.submitReport(
+                                                lat = pt.lat,
+                                                lon = pt.lon,
+                                                type = wireType,
+                                                courseDeg = locationEngine.telemetry.value.course.takeIf { it >= 0.0 },
+                                            )
+                                        }
+                                    } else {
+                                        locationEngine.reportMobileCamera(wireType)
+                                    }
+                                },
+                                onCancel = { reportPickerPoint = null },
+                            )
+                        }
+
+                        else -> {
+                            // Карточка «Поездка сохранена» в покое
+                            if (freshFinishedTrip != null) {
+                                TripEndCard(
+                                    trip = freshFinishedTrip,
+                                    isUz = isUz,
+                                    onOpenDetail = {
+                                        dismissedFinishedTripId = freshFinishedTrip.id
+                                        onOpenTripDetail(freshFinishedTrip.id)
+                                    },
+                                    onShare = { shareTripSummary(freshFinishedTrip) },
+                                    onDismiss = { dismissedFinishedTripId = freshFinishedTrip.id },
+                                )
+                            }
+
+                            when {
+                                arrivalShown -> {
+                                    ArrivalCardLeaf(
+                                        locationEngine = locationEngine,
+                                        destinationLabel = routeHeader.destinationLabel,
+                                        destinationPoint = routeHeader.destination,
+                                        isTripActive = isTripActive,
+                                        autoFinishEnabled = appState.tripStartMode != TripStartMode.MANUAL,
+                                        isUz = isUz,
+                                        onStopTrip = { locationEngine.stopTrip(NavigationFlow.TripEnd.MANUAL) },
+                                        onDismiss = {
+                                            arrivalDismissed = true
+                                            locationEngine.clearRoute()
+                                        },
+                                    )
+                                }
+
+                                isRouteChoice -> {
+                                    RoutePanel(
+                                        destinationLabel = routeHeader.destinationLabel,
+                                        alternatives = routeHeader.alternatives,
+                                        selectedIndex = routeHeader.selectedIndex,
+                                        cameraCounts = routeCameraCounts,
+                                        isOffline = routeHeader.isOfflineRoute,
+                                        isBuilding = isBuildingRoute,
+                                        isUz = isUz,
+                                        onSelectAlternative = { idx -> locationEngine.selectAlternative(idx) },
+                                        onOpenRouteCameras = { activeSheet = MapSheet.RouteCameras },
+                                        onCancel = { locationEngine.clearRoute() },
+                                        onStartGuidance = { locationEngine.startGuidance() },
+                                        trafficDelays = routeTrafficDelays,
+                                    )
+                                }
+
+                                !isTripActive -> {
+                                    // Отдельная нижняя капсула припаркованной машины (когда нет TripEndCard)
+                                    val car = parkedCar
+                                    if (appState.parkedCarHintEnabled && car != null && freshFinishedTrip == null) {
+                                        ParkedCarChipLeaf(
+                                            parkedCar = car,
+                                            locationEngine = locationEngine,
+                                            mapController = mapController,
+                                            isUz = isUz,
+                                            onFocusCar = { car ->
+                                                mapController.setFollowing(false)
+                                                mapController.moveTo(car.coordinate, zoom = MapScreenConst.FOCUS_CAMERA_ZOOM)
+                                            },
+                                            onForgetCar = {
+                                                scope.launch { tripStore.setParkedCar(null) }
+                                            },
+                                        )
+                                    }
+
+                                    // IdleDock 1:1 (без жёлтой «Поехать», Штрафов, Настроек!)
+                                    IdleDock(
+                                        homePlace = appState.homePlace,
+                                        workPlace = appState.workPlace,
+                                        homeMinutes = commuteMinutes.first,
+                                        workMinutes = commuteMinutes.second,
+                                        userPosition = locationEngine.telemetry.value.coordinate,
+                                        showManualStartButton = appState.tripStartMode == TripStartMode.MANUAL && freshFinishedTrip == null,
+                                        isUz = isUz,
+                                        onSearch = onOpenSearch,
+                                        onRouteToPlace = { coord, label -> requestRoute(coord, label) },
+                                        onOpenMyPlaces = onOpenMyPlaces,
+                                        onOpenItogi = onOpenItogi,
+                                        onStartTrip = { locationEngine.startTrip(manual = true) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Нижняя панель активной поездки (одна постоянная на все ветки; морфится в RoadPromptCard!)
+                    if (isTripActive && !arrivalShown) {
                         TripLiveBarLeaf(
                             locationEngine = locationEngine,
-                            speedLimitsEnabled = appState.speedLimitsEnabled,
-                            routeCameraCount = selectedRouteCameras.size,
-                            isMenuExpanded = isTripMenuExpanded,
+                            isReportPickerOpen = isReportPickerOpen,
+                            canUndoLastReport = canUndoLastReport,
+                            showMuteNotice = showMuteNotice,
                             isUz = isUz,
-                            onToggleMenu = { isTripMenuExpanded = !isTripMenuExpanded },
                             onStopTrip = { locationEngine.stopTrip(NavigationFlow.TripEnd.MANUAL) },
-                            onPassengerMode = { locationEngine.setPassengerMode(true) },
-                            onAddCamera = {
-                                mapController.setFollowing(false)
-                                isAddingCustomCamera = true
+                            onTapReport = {
+                                activePopover = null
+                                if (isReportPickerOpen) {
+                                    isReportPickerOpen = false
+                                    locationEngine.reportMobileCamera("tripod")
+                                } else {
+                                    showMuteNotice = false
+                                    isReportPickerOpen = true
+                                }
                             },
-                            onOpenSearch = onOpenSearch,
-                            onOpenRouteCameras = { activeSheet = MapSheet.RouteCameras },
-                            onClearRoute = { locationEngine.clearRoute() },
-                            onToggleMute = { locationEngine.toggleMuteThisTrip() },
-                        )
-                    }
-                    routePhase == NavigationFlow.Phase.CHOOSING -> {
-                        RoutePanel(
-                            destinationLabel = routeHeader.destinationLabel,
-                            alternatives = routeHeader.alternatives,
-                            selectedIndex = routeHeader.selectedIndex,
-                            cameraCounts = routeCameraCounts,
-                            isOffline = routeHeader.isOfflineRoute,
-                            isUz = isUz,
-                            onSelectAlternative = { idx -> locationEngine.selectAlternative(idx) },
-                            onOpenRouteCameras = { activeSheet = MapSheet.RouteCameras },
-                            onCancel = { locationEngine.clearRoute() },
-                            onStartGuidance = { locationEngine.startGuidance() },
-                        )
-                    }
-                    else -> {
-                        IdleDock(
-                            homePlace = appState.homePlace,
-                            workPlace = appState.workPlace,
-                            parkedCar = parkedCar,
-                            userPosition = locationEngine.telemetry.value.coordinate,
-                            isUz = isUz,
-                            onSearch = onOpenSearch,
-                            onRouteToPlace = { coord, label ->
-                                locationEngine.buildRoute(coord, label = label)
+                            onSubmitReportType = { type ->
+                                isReportPickerOpen = false
+                                locationEngine.reportMobileCamera(type)
                             },
-                            onFocusParkedCar = { car ->
-                                mapController.setFollowing(false)
-                                mapController.moveTo(car.coordinate, zoom = MapScreenConst.FOCUS_CAMERA_ZOOM)
-                                locationEngine.buildRoute(
-                                    car.coordinate,
-                                    label = car.address ?: if (isUz) "Mashina" else "Припаркованная машина",
-                                )
+                            onCancelReportPicker = { isReportPickerOpen = false },
+                            onUndoReport = { locationEngine.undoLastReport() },
+                            onRestoreSound = {
+                                showMuteNotice = false
+                                if (isMutedThisTrip) locationEngine.toggleMuteThisTrip()
                             },
-                            onClearParkedCar = {
-                                scope.launch { tripStore.setParkedCar(null) }
-                            },
-                            onStartTrip = { locationEngine.startTrip(manual = true) },
-                            onOpenItogi = onOpenItogi,
-                            onOpenFines = onOpenFines,
-                            onOpenSettings = onOpenSettings,
+                            onDismissMuteNotice = { showMuteNotice = false },
                         )
                     }
                 }
             }
         }
 
-        // 5. Режим прицела выбора точки / добавления своей камеры
+        // 5. Слой поповеров («Ещё» / «Оповещения») с полноэкранной ловушкой касаний и свайпов
+        if (activePopover != null && !isPickingActive) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(activePopover) {
+                        detectDragGestures(
+                            onDragStart = { activePopover = null },
+                            onDrag = { _, _ -> },
+                        )
+                    }
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { activePopover = null },
+                    ),
+            ) {
+                when (activePopover) {
+                    MapPopover.QUICK_TOGGLES -> {
+                        val topOffset = if (topPanelsBottomPx > 0) {
+                            with(density) { topPanelsBottomPx.toDp() } + 10.dp
+                        } else {
+                            72.dp
+                        }
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .fillMaxWidth()
+                                .padding(top = topOffset, start = 16.dp, end = 16.dp)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = {},
+                                ),
+                        ) {
+                            QuickTogglesBar(
+                                appState = appState,
+                                isTripActive = isTripActive,
+                                isMuted = effectiveMuted,
+                                isUz = isUz,
+                                onToggleMute = ::toggleMuteWithNotice,
+                                onSelectVoiceMode = { mode -> scope.launch { settings.setVoiceMode(mode) } },
+                                onToggleBeep = { v -> scope.launch { settings.setBeepEnabled(v) } },
+                                onToggleHaptics = { v -> scope.launch { settings.setHapticsEnabled(v) } },
+                                onMarkPassenger = { locationEngine.setPassengerMode(true) },
+                                onClose = { activePopover = null },
+                            )
+                        }
+                    }
+
+                    MapPopover.TRIP_MENU -> {
+                        val bottomOffset = with(density) { bottomPanelsHeightPx.toDp() } + 18.dp
+                        val topEdgeDp = with(density) { topPanelsBottomPx.toDp() } + 16.dp
+                        val availableHeight = (screenHeightDp - topEdgeDp - bottomOffset).coerceAtLeast(200.dp)
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .navigationBarsPadding()
+                                .padding(start = 16.dp, end = 16.dp, bottom = bottomOffset)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = {},
+                                ),
+                        ) {
+                            TripMenuPopoverHost(
+                                locationEngine = locationEngine,
+                                isTripActive = isTripActive,
+                                hasRoute = routeHeader.activeRoute != null,
+                                searchOnScreen = idleDockVisible,
+                                vehicleEnergy = appState.vehicleEnergy,
+                                isUz = isUz,
+                                maxHeight = availableHeight,
+                                onAction = { action ->
+                                    activePopover = null
+                                    when (action) {
+                                        TripMenuAction.LAYERS -> activeSheet = MapSheet.Layers
+                                        TripMenuAction.SEARCH -> onOpenSearch()
+                                        TripMenuAction.MY_PLACES -> onOpenMyPlaces()
+                                        TripMenuAction.NEARBY_STOPS -> onOpenSearch()
+                                        TripMenuAction.CAMERAS -> {
+                                            activeSheet = if (routeHeader.activeRoute != null) {
+                                                MapSheet.RouteCameras
+                                            } else {
+                                                MapSheet.NearbyCameras
+                                            }
+                                        }
+                                        TripMenuAction.SHARE -> shareCurrentRouteArrival()
+                                        TripMenuAction.START_TRIP -> locationEngine.startTrip(manual = true)
+                                        TripMenuAction.ITOGI -> onOpenItogi()
+                                        TripMenuAction.FINES -> onOpenFines()
+                                        TripMenuAction.ADD_CAMERA -> {
+                                            mapController.setFollowing(false)
+                                            isAddingCustomCamera = true
+                                        }
+                                        TripMenuAction.SETTINGS -> onOpenSettings()
+                                    }
+                                },
+                                onClose = { activePopover = null },
+                            )
+                        }
+                    }
+
+                    null -> Unit
+                }
+            }
+        }
+
+        // 6. Верхняя карточка предупреждения о камере в ROUTE_CHOICE (снизу остаётся RoutePanel)
+        if (showsTopCardAlert) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+            ) {
+                ApproachAlertOverlayLeaf(
+                    locationEngine = locationEngine,
+                    layout = ApproachAlertLayout.TOP_CARD,
+                    speedLimitsEnabled = appState.speedLimitsEnabled,
+                    isTripActive = isTripActive,
+                    isMuted = effectiveMuted,
+                    isUz = isUz,
+                    onDismiss = { camId -> locationEngine.dismissApproachAlert(camId) },
+                    onToggleMute = ::toggleMuteWithNotice,
+                    onQuickReport = { locationEngine.reportMobileCamera("tripod") },
+                )
+            }
+        }
+
+        // 7. Полноэкранный тёмный оверлей приближения к камере (IDLE / FREE_DRIVE)
+        if (showsFullScreenAlert) {
+            ApproachAlertOverlayLeaf(
+                locationEngine = locationEngine,
+                layout = ApproachAlertLayout.FULL_SCREEN,
+                speedLimitsEnabled = appState.speedLimitsEnabled,
+                isTripActive = isTripActive,
+                isMuted = effectiveMuted,
+                isUz = isUz,
+                onDismiss = { camId -> locationEngine.dismissApproachAlert(camId) },
+                onToggleMute = ::toggleMuteWithNotice,
+                onQuickReport = { locationEngine.reportMobileCamera("tripod") },
+            )
+        }
+
+        // 8. Режим прицела выбора точки / добавления своей камеры
         if (isPickingActive) {
             AddPointCrosshairOverlay(
                 mapController = mapController,
                 isCustomCamera = isAddingCustomCamera,
                 isUz = isUz,
-                onConfirmPlace = { point ->
-                    onPickedPlace?.invoke(point)
-                },
-                onConfirmCamera = { point, camType ->
+                onConfirmPlace = { point -> onPickedPlace?.invoke(point) },
+                onConfirmCamera = { point, camType, customName ->
                     isAddingCustomCamera = false
                     scope.launch {
                         cameraStore.addCustomCamera(
@@ -1045,7 +1444,9 @@ fun MapScreen(
                                 id = -1,
                                 region = "",
                                 city = "",
-                                location = if (isUz) "Mening kameram" else "Моя камера",
+                                location = customName.ifBlank {
+                                    if (isUz) "Mening kameram" else "Моя камера"
+                                },
                                 lat = point.lat,
                                 lon = point.lon,
                                 type = camType.sourceString,
@@ -1053,16 +1454,25 @@ fun MapScreen(
                         )
                     }
                 },
-                onCancel = {
-                    if (isAddingCustomCamera) {
-                        isAddingCustomCamera = false
+                onReportTripodAt = { point ->
+                    isAddingCustomCamera = false
+                    if (mobileCameraService != null) {
+                        scope.launch(Dispatchers.IO) {
+                            mobileCameraService.submitReport(
+                                lat = point.lat,
+                                lon = point.lon,
+                                type = "tripod",
+                                courseDeg = locationEngine.telemetry.value.course.takeIf { it >= 0.0 },
+                            )
+                        }
                     } else {
-                        onCancelPickPlace?.invoke()
+                        locationEngine.reportMobileCamera("tripod")
                     }
                 },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .navigationBarsPadding(),
+                onCancel = {
+                    if (isAddingCustomCamera) isAddingCustomCamera = false
+                    else onCancelPickPlace?.invoke()
+                },
             )
         }
     }
@@ -1076,14 +1486,9 @@ fun MapScreen(
                 userPosition = locationEngine.telemetry.value.coordinate,
                 isUz = isUz,
                 onRouteHere = { cam ->
-                    locationEngine.buildRoute(
+                    requestRoute(
                         cam.coordinate,
-                        label = cam.displayTitle.ifBlank {
-                            RadarFormatting.cameraTypeTitle(
-                                cam.kind,
-                                if (isUz) "uz" else "ru",
-                            )
-                        },
+                        cam.displayTitle.ifBlank { RadarFormatting.cameraTypeTitle(cam.kind, langCode) },
                     )
                 },
                 onVoteMobile = { cam, value ->
@@ -1106,17 +1511,20 @@ fun MapScreen(
         }
 
         MapSheet.NearbyCameras -> {
-            val origin = locationEngine.telemetry.value.coordinate
-                ?: mapController.cameraPosition.value.center
+            val userCoord = locationEngine.telemetry.value.coordinate
+            val origin = userCoord ?: mapController.cameraPosition.value.center
             NearbyCamerasSheet(
                 cameras = filteredCameras,
                 origin = origin,
+                hasLocationPermission = hasLocationPermission,
+                hasUserCoordinate = userCoord != null,
                 isUz = isUz,
                 onSelectCamera = { cam ->
                     mapController.setFollowing(false)
                     mapController.moveTo(cam.coordinate, zoom = MapScreenConst.FOCUS_CAMERA_ZOOM)
                     activeSheet = MapSheet.CameraDetail(cam)
                 },
+                onOpenAppSettings = ::openAppLocationSettings,
                 onDismiss = { activeSheet = null },
             )
         }
@@ -1131,6 +1539,7 @@ fun MapScreen(
                     mapController.moveTo(cam.coordinate, zoom = MapScreenConst.FOCUS_CAMERA_ZOOM)
                     activeSheet = MapSheet.CameraDetail(cam)
                 },
+                onOpenNearby = { activeSheet = MapSheet.NearbyCameras },
                 onDismiss = { activeSheet = null },
             )
         }
@@ -1139,12 +1548,23 @@ fun MapScreen(
             MapLayersSheet(
                 appState = appState,
                 isUz = isUz,
+                onToggleTilt3d = { enabled ->
+                    scope.launch {
+                        settings.update { it[MapScreenConst.TILT_3D_PREF_KEY] = enabled }
+                    }
+                    if (!isTripActive) {
+                        val center = mapController.cameraPosition.value.center
+                        mapController.moveTo(
+                            point = center,
+                            pitchDeg = if (enabled && deviceHealth.pitchAllowed) MapScreenConst.STANDING_TILT_DEGREES else 0.0,
+                        )
+                    }
+                },
                 onToggleTraffic = { v -> scope.launch { settings.setTrafficLayerEnabled(v) } },
                 onTogglePlaces = { v -> scope.launch { settings.setPlacesLayerEnabled(v) } },
                 onToggleBuildings3d = { v -> scope.launch { settings.setBuildingsLayerEnabled(v) } },
                 onToggleDrive3d = { v -> scope.launch { settings.setDrive3DEnabled(v) } },
-                onSelectCameraFilter = { f -> scope.launch { settings.setCameraFilter(f) } },
-                onSelectAppearance = { a -> scope.launch { settings.setMapAppearance(a) } },
+                onToggleZoomButtons = { v -> scope.launch { settings.setShowZoomButtons(v) } },
                 onOpenTrafficLegend = { activeSheet = MapSheet.TrafficLegend },
                 onDismiss = { activeSheet = null },
             )
@@ -1152,54 +1572,8 @@ fun MapScreen(
 
         MapSheet.TrafficLegend -> {
             TrafficLegendSheet(
-                isDark = isDark,
+                score = cityTrafficScore,
                 isUz = isUz,
-                onDismiss = { activeSheet = null },
-            )
-        }
-
-        is MapSheet.MapPoint -> {
-            MapPointSheet(
-                point = sheet.point,
-                userPosition = locationEngine.telemetry.value.coordinate,
-                isUz = isUz,
-                onRouteHere = { pt ->
-                    val label = String.format(Locale.US, "%.4f, %.4f", pt.lat, pt.lon)
-                    locationEngine.buildRoute(pt, label = label)
-                },
-                onAddCustomCamera = { pt ->
-                    mapController.setFollowing(false)
-                    mapController.moveTo(pt, zoom = MapScreenConst.FOCUS_POINT_ZOOM)
-                    isAddingCustomCamera = true
-                },
-                onSaveHome = { pt ->
-                    scope.launch {
-                        settings.setPlaceSlot(
-                            PlaceSlot.HOME,
-                            SavedPlace(
-                                id = UUID.randomUUID().toString(),
-                                name = if (isUz) "Uy" else "Дом",
-                                subtitle = String.format(Locale.US, "%.4f, %.4f", pt.lat, pt.lon),
-                                lat = pt.lat,
-                                lon = pt.lon,
-                            ),
-                        )
-                    }
-                },
-                onSaveWork = { pt ->
-                    scope.launch {
-                        settings.setPlaceSlot(
-                            PlaceSlot.WORK,
-                            SavedPlace(
-                                id = UUID.randomUUID().toString(),
-                                name = if (isUz) "Ish" else "Работа",
-                                subtitle = String.format(Locale.US, "%.4f, %.4f", pt.lat, pt.lon),
-                                lat = pt.lat,
-                                lon = pt.lon,
-                            ),
-                        )
-                    }
-                },
                 onDismiss = { activeSheet = null },
             )
         }
@@ -1208,7 +1582,52 @@ fun MapScreen(
     }
 }
 
-// ==================== Приоритетный статус-баннер и чистые помощники ====================
+// ==================== Плашка пассажира, приоритетный баннер и чистые помощники ====================
+
+@Composable
+private fun PassengerBannerChip(
+    isUz: Boolean,
+    onConfirmDriver: () -> Unit,
+) {
+    val colors = LocalRadarColors.current
+    Surface(
+        onClick = onConfirmDriver,
+        modifier = Modifier
+            .fillMaxWidth()
+            .shadow(
+                elevation = 8.dp,
+                shape = CircleShape,
+                ambientColor = colors.panelShadow,
+                spotColor = colors.panelShadow,
+            )
+            .defaultMinSize(minHeight = RadarRadius.controlSize),
+        shape = CircleShape,
+        color = colors.surface,
+        border = BorderStroke(1.dp, colors.edgePanel),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            RadarUiIcon(name = "seatbelt", tint = colors.textSecondary, size = 16.dp)
+            Text(
+                text = if (isUz) "Siz yoʻlovchisiz — ogohlantirishlar oʻchiq" else "Вы пассажир — оповещения выключены",
+                style = RadarTypography.bodyMedium,
+                color = colors.textSecondary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = if (isUz) "Ruldaman" else "Я за рулём",
+                style = RadarTypography.bodyBoldNumeral,
+                color = colors.accent,
+                maxLines = 1,
+            )
+        }
+    }
+}
 
 @Composable
 private fun MapStatusBanner(
@@ -1222,37 +1641,44 @@ private fun MapStatusBanner(
     when (item) {
         MapTopQueue.Item.ACCESS -> StatusBanner(
             text = if (isUz) "Joylashuv ruxsatisiz kameralar ishlamaydi" else "Без геолокации камеры не работают",
+            icon = "location",
             accentColor = colors.danger,
-            actionLabel = if (isUz) "Sozlama" else "Настройки",
+            actionLabel = if (isUz) "Sozlamalar" else "Настройки",
             onAction = onOpenAppSettings,
         )
         MapTopQueue.Item.CAMERAS_FAILED -> StatusBanner(
             text = if (isUz) "Kameralar bazasi yuklanmadi" else "База камер не загрузилась",
+            icon = "warningTriangle",
             accentColor = colors.danger,
         )
         MapTopQueue.Item.OFFLINE -> StatusBanner(
             text = if (isUz) "Internet yoʻq · oflayn rejim" else "Нет сети · работаем оффлайн",
-            accentColor = colors.alertSurface,
+            icon = "infoCircle",
+            accentColor = colors.textSecondary,
             onDismiss = onDismiss,
         )
         MapTopQueue.Item.SERVER_DOWN -> StatusBanner(
             text = if (isUz) "Xarita serveri vaqtincha mavjud emas" else "Сервер карты временно недоступен",
+            icon = "warningTriangle",
             accentColor = colors.warning,
             onDismiss = onDismiss,
         )
         MapTopQueue.Item.ICE_TODAY -> StatusBanner(
             text = weatherText ?: if (isUz) "Yoʻllarda ob-havo ogohlantirishi" else "Опасная погода на дорогах",
+            icon = "ice",
             accentColor = colors.weatherCold,
             onDismiss = onDismiss,
         )
         MapTopQueue.Item.OVERHEATED -> StatusBanner(
             text = if (isUz) "Telefon qizidi · xarita soddalashtirildi" else "Телефон нагрелся · карта упрощена",
+            icon = "warningTriangle",
             accentColor = colors.warning,
             onDismiss = onDismiss,
         )
         MapTopQueue.Item.SAVING_BATTERY -> StatusBanner(
             text = if (isUz) "Quvvat tejalmoqda · ovozli xabarlar ishlaydi" else "Экономия заряда · голос о камерах работает",
-            accentColor = colors.alertSurface,
+            icon = "infoCircle",
+            accentColor = colors.warning,
             onDismiss = onDismiss,
         )
         else -> Unit
@@ -1365,6 +1791,22 @@ private fun findTrafficEdgesAlongRoute(route: RouteOption, snapshot: TrafficSnap
     return out
 }
 
+private fun estimateTrafficDelaySeconds(edges: List<TrafficEdge>): Double? {
+    if (edges.isEmpty()) return null
+    var delay = 0.0
+    var matched = 0
+    for (e in edges) {
+        if (e.modelKmh <= 1.0 || e.speedKmh <= 0.0) continue
+        val len = GeoMath.fastDistance(e.lat1, e.lon1, e.lat2, e.lon2)
+        if (len <= 1.0) continue
+        val liveSec = len / (max(3.0, e.speedKmh) / 3.6)
+        val modelSec = len / (max(5.0, e.modelKmh) / 3.6)
+        delay += max(0.0, liveSec - modelSec)
+        matched++
+    }
+    return if (matched > 0) delay else null
+}
+
 private fun activeWeatherHazardBanner(
     weatherToday: WeatherTodayFeed?,
     roadWeather: RoadWeatherFeed?,
@@ -1374,7 +1816,6 @@ private fun activeWeatherHazardBanner(
 ): String? {
     val lookaheadEnd = nowSec + MapScreenConst.WEATHER_LOOKAHEAD_SECONDS
 
-    // 1. Проверяем городскую погоду дня
     val todayPoint = weatherToday?.points
         ?.minByOrNull { GeoMath.fastDistance(near.lat, near.lon, it.lat, it.lon) }
         ?.takeIf { GeoMath.fastDistance(near.lat, near.lon, it.lat, it.lon) <= MapScreenConst.WEATHER_MAX_RANGE_METERS }
@@ -1386,7 +1827,6 @@ private fun activeWeatherHazardBanner(
         return formatHazardText(todayHazard.k, placeName = null, isUz = isUz)
     }
 
-    // 2. Проверяем погоду на перевалах / трассах
     val roadPoint = roadWeather?.points?.firstOrNull { p ->
         val range = max(p.r, MapScreenConst.WEATHER_MAX_RANGE_METERS)
         GeoMath.fastDistance(near.lat, near.lon, p.lat, p.lon) <= range &&

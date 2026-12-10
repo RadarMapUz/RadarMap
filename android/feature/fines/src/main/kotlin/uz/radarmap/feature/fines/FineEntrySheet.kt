@@ -4,7 +4,7 @@ import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.ClipboardManager
 import android.content.Context
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -17,22 +17,19 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -46,29 +43,35 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.launch
 import uz.radarmap.data.FineStore
 import uz.radarmap.data.TripStore
-import uz.radarmap.designsystem.CameraCoinIcon
-import uz.radarmap.designsystem.ChoiceChipPill
+import uz.radarmap.designsystem.FormFooter
+import uz.radarmap.designsystem.FormHeader
+import uz.radarmap.designsystem.FormNote
+import uz.radarmap.designsystem.InlineNavBar
 import uz.radarmap.designsystem.LocalRadarColors
-import uz.radarmap.designsystem.PrimaryButton
-import uz.radarmap.designsystem.QuietButton
+import uz.radarmap.designsystem.PillButton
+import uz.radarmap.designsystem.PillButtonStyle
 import uz.radarmap.designsystem.RadarFormatting
+import uz.radarmap.designsystem.RadarRadius
 import uz.radarmap.designsystem.RadarTypography
-import uz.radarmap.designsystem.SecondaryButton
-import uz.radarmap.designsystem.SheetHeader
-import uz.radarmap.designsystem.SolidPanel
+import uz.radarmap.designsystem.RadarUiIcon
+import uz.radarmap.designsystem.RowDivider
+import uz.radarmap.designsystem.RowGroup
+import uz.radarmap.designsystem.SettingsToggleRow
+import uz.radarmap.designsystem.StatCard
 import uz.radarmap.domain.CalendarBounds
 import uz.radarmap.domain.FineDraft
 import uz.radarmap.domain.FineLink
@@ -86,7 +89,6 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.UUID
-import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** Параметры открытия формы добавления / редактирования пришедшего штрафа. */
@@ -111,12 +113,18 @@ private sealed interface ParseFeedback {
     data class Parsed(val found: List<FineFieldKey>, val unsure: List<FineFieldKey>) : ParseFeedback
 }
 
+private sealed interface ResolvedFineTarget {
+    data class Pass(val tripId: Double, val passId: String) : ResolvedFineTarget
+    data class Day(val dayEpochSec: Double) : ResolvedFineTarget
+    data object None : ResolvedFineTarget
+}
+
 /**
- * Полноэкранный лист внесения/редактирования штрафа:
- * - Вставка из буфера обмена + многострочное поле SMS с мгновенным `FineTextParser.parse`
- * - Пометки «проверьте» на сомнительных полях (`sure == false`)
- * - Автоматическая сверка `FineMatch.match` с историей поездок и выбором кандидата
- * - Атомарное сохранение в `FineStore` и обновление `TripStore.setFineOutcome(..., PAID, ...)` без двойного счёта.
+ * Полноэкранный лист внесения/редактирования штрафа 1:1 с iOS `FineEntrySheet`:
+ * - `InlineNavBar` («Отмена» / «Штраф пришёл» / «Сохранить»), без нижней жёлтой панели;
+ * - сгруппированные iOS-секции (`FormHeader` + `RowGroup` + `FormFooter`) с чистыми полями без рамок;
+ * - вставка SMS из буфера + мгновенный `FineTextParser.parse` + пометки «проверьте»;
+ * - автоматическая сверка `FineMatch.match` с чистыми радио-строками и ручным выбором проезда дня.
  */
 @Composable
 fun FineEntrySheet(
@@ -136,25 +144,27 @@ fun FineEntrySheet(
     val days by tripStore.days.collectAsState()
     val allFines by fineStore.fines.collectAsState()
 
-    val fineId = remember(request) { request.editing?.id ?: UUID.randomUUID().toString() }
+    val editingFine = request.editing
+    val prefilledPass = request.prefilledPass
+    val prefilledTripId = request.prefilledTripId
+    val fineId = remember(request) { editingFine?.id ?: UUID.randomUUID().toString() }
 
-    // Инициализация полей из редактируемого штрафа или выбранного проезда камеры
     val initDate = remember(request) {
-        val epoch = request.editing?.violationAtEpochSec ?: request.prefilledPass?.dateEpochSec
+        val epoch = editingFine?.violationAtEpochSec ?: prefilledPass?.dateEpochSec
         epoch?.let { CalendarBounds.localDate(it, zone) }
     }
     val initTime = remember(request) {
-        val editingViolationAt = request.editing?.violationAtEpochSec
+        val editingViolationAt = editingFine?.violationAtEpochSec
         when {
-            editingViolationAt != null && request.editing.timeKnown == true ->
+            editingViolationAt != null && editingFine?.timeKnown == true ->
                 Instant.ofEpochSecond(editingViolationAt.toLong()).atZone(zone).toLocalTime()
-            request.prefilledPass != null ->
-                Instant.ofEpochSecond(request.prefilledPass.dateEpochSec.toLong()).atZone(zone).toLocalTime()
+            prefilledPass != null ->
+                Instant.ofEpochSecond(prefilledPass.dateEpochSec.toLong()).atZone(zone).toLocalTime()
             else -> null
         }
     }
     val initEstimatedAmount = remember(request) {
-        request.editing?.amount ?: request.prefilledPass?.let { pass ->
+        editingFine?.amount ?: prefilledPass?.let { pass ->
             val lim = pass.limitKmh ?: return@let null
             if (!pass.limitIsCertain) return@let null
             FineSchedule.fine(pass.speedKmh - lim.toDouble()).takeIf { it > 0.0 }
@@ -164,7 +174,7 @@ fun FineEntrySheet(
     var smsText by remember { mutableStateOf("") }
     var parseFeedback by remember { mutableStateOf<ParseFeedback?>(null) }
     var wasPasted by remember(request) {
-        mutableStateOf(request.editing?.sourceKind == FineSourceKind.PASTED)
+        mutableStateOf(editingFine?.sourceKind == FineSourceKind.PASTED)
     }
 
     var violationDate by remember(request) { mutableStateOf(initDate) }
@@ -172,43 +182,42 @@ fun FineEntrySheet(
     var timeHour by remember(request) { mutableIntStateOf(initTime?.hour ?: 12) }
     var timeMinute by remember(request) { mutableIntStateOf(initTime?.minute ?: 0) }
     var issuedDate by remember(request) {
-        mutableStateOf(request.editing?.issuedAtEpochSec?.let { CalendarBounds.localDate(it, zone) })
+        mutableStateOf(editingFine?.issuedAtEpochSec?.let { CalendarBounds.localDate(it, zone) })
     }
     var dueDate by remember(request) {
-        mutableStateOf(request.editing?.dueAtEpochSec?.let { CalendarBounds.localDate(it, zone) })
+        mutableStateOf(editingFine?.dueAtEpochSec?.let { CalendarBounds.localDate(it, zone) })
     }
     var amountText by remember(request) {
-        mutableStateOf(initEstimatedAmount?.roundToInt()?.toString().orEmpty())
+        mutableStateOf(initEstimatedAmount?.roundToInt()?.toString()?.let(::formatGroupedDigits).orEmpty())
     }
     var resolutionText by remember(request) {
-        mutableStateOf(request.editing?.resolution.orEmpty())
+        mutableStateOf(editingFine?.resolution.orEmpty())
     }
     var speedText by remember(request) {
         mutableStateOf(
-            request.editing?.speedKmh?.toString()
-                ?: request.prefilledPass?.speedKmh?.roundToInt()?.toString().orEmpty(),
+            editingFine?.speedKmh?.toString()
+                ?: prefilledPass?.speedKmh?.roundToInt()?.toString().orEmpty(),
         )
     }
     var limitText by remember(request) {
         mutableStateOf(
-            request.editing?.limitKmh?.toString()
-                ?: request.prefilledPass?.limitKmh?.toString().orEmpty(),
+            editingFine?.limitKmh?.toString()
+                ?: prefilledPass?.limitKmh?.toString().orEmpty(),
         )
     }
     var placeText by remember(request) {
         mutableStateOf(
-            request.editing?.place
-                ?: request.prefilledPass?.location.orEmpty(),
+            editingFine?.place ?: prefilledPass?.location.orEmpty(),
         )
     }
     var unsureFields by remember(request) { mutableStateOf<Set<FineFieldKey>>(emptySet()) }
 
     var manualChoice by remember(request) {
-        val existingLinkKind = request.editing?.link?.kind
+        val existingLinkKind = editingFine?.link?.kind
         mutableStateOf<ManualMatchChoice?>(
             when {
-                request.prefilledPass != null && request.prefilledTripId != null ->
-                    ManualMatchChoice.Pass(request.prefilledTripId, request.prefilledPass.id)
+                prefilledPass != null && prefilledTripId != null ->
+                    ManualMatchChoice.Pass(prefilledTripId, prefilledPass.id)
                 existingLinkKind is FineLink.Kind.Pass ->
                     ManualMatchChoice.Pass(existingLinkKind.tripId, existingLinkKind.passId)
                 else -> null
@@ -265,7 +274,7 @@ fun FineEntrySheet(
             if (!f.sure) unsure.add(FineFieldKey.LIMIT)
         }
         draft.amount?.let { f ->
-            amountText = f.value.roundToInt().toString()
+            amountText = formatGroupedDigits(f.value.roundToInt().toString())
             found.add(FineFieldKey.AMOUNT)
             if (!f.sure) unsure.add(FineFieldKey.AMOUNT)
         }
@@ -286,13 +295,12 @@ fun FineEntrySheet(
             wasPasted = true
             unsureFields = unsure
             parseFeedback = ParseFeedback.Parsed(found = found, unsure = unsure.toList())
-            if (request.prefilledPass == null) {
+            if (prefilledPass == null) {
                 manualChoice = null
             }
         }
     }
 
-    // Вычисляем epoch нарушения и сверку FineMatch.match
     val violationEpochSec: Double? = remember(violationDate, timeKnown, timeHour, timeMinute) {
         val d = violationDate ?: return@remember null
         val t = if (timeKnown) LocalTime.of(timeHour.coerceIn(0, 23), timeMinute.coerceIn(0, 59)) else LocalTime.NOON
@@ -324,14 +332,13 @@ fun FineEntrySheet(
             atEpochSec = at,
             timeKnown = timeKnown,
             place = placeText.trim().takeIf { it.isNotEmpty() },
-            lat = request.editing?.lat ?: request.prefilledPass?.lat,
-            lon = request.editing?.lon ?: request.prefilledPass?.lon,
+            lat = editingFine?.lat ?: prefilledPass?.lat,
+            lon = editingFine?.lon ?: prefilledPass?.lon,
             speedKmh = parsedSpeedInt,
         )
         FineMatch.match(query = query, history = history, days = days, taken = takenPassIds, zone = zone)
     }
 
-    // Проезды выбранного календарного дня для ручного выбора
     val sameDayPasses: List<Pair<TripRecord, PassedCamera>> = remember(violationDate, history, takenPassIds) {
         val d = violationDate ?: return@remember emptyList()
         val dayEpoch = CalendarBounds.dateToEpochSec(d, zone)
@@ -343,7 +350,6 @@ fun FineEntrySheet(
         }.sortedByDescending { it.second.dateEpochSec }
     }
 
-    // Итоговая цель привязки: выбор человека главнее автоматической сверки
     val resolvedTarget: ResolvedFineTarget? = remember(manualChoice, matchResult) {
         when (val ch = manualChoice) {
             is ManualMatchChoice.Pass -> ResolvedFineTarget.Pass(ch.tripId, ch.passId)
@@ -351,7 +357,7 @@ fun FineEntrySheet(
             null -> when (val m = matchResult) {
                 is FineMatch.Result.Matched -> ResolvedFineTarget.Pass(m.candidate.tripId, m.candidate.passId)
                 is FineMatch.Result.Day -> ResolvedFineTarget.Day(m.dayEpochSec)
-                is FineMatch.Result.Choose -> null // Требуется явный выбор пользователя
+                is FineMatch.Result.Choose -> null
                 FineMatch.Result.None, null -> ResolvedFineTarget.None
             }
         }
@@ -359,6 +365,7 @@ fun FineEntrySheet(
 
     val needsCandidateChoice = violationDate != null && resolvedTarget == null
     val canSave = violationDate != null && !needsCandidateChoice
+    val matchFirst = matchResult is FineMatch.Result.Choose
 
     fun findPass(tripId: Double, passId: String): PassedCamera? =
         history.firstOrNull { it.id == tripId }?.passed?.firstOrNull { it.id == passId }
@@ -387,28 +394,27 @@ fun FineEntrySheet(
 
         val fine = ReceivedFine(
             id = fineId,
-            addedAtEpochSec = request.editing?.addedAtEpochSec ?: nowSec,
+            addedAtEpochSec = editingFine?.addedAtEpochSec ?: nowSec,
             violationAtEpochSec = violationEpochSec,
             timeKnown = timeKnown,
             place = placeText.trim().takeIf { it.isNotEmpty() } ?: linkedPass?.location?.takeIf { it.isNotBlank() },
-            lat = request.editing?.lat ?: linkedPass?.lat ?: request.prefilledPass?.lat,
-            lon = request.editing?.lon ?: linkedPass?.lon ?: request.prefilledPass?.lon,
+            lat = editingFine?.lat ?: linkedPass?.lat ?: prefilledPass?.lat,
+            lon = editingFine?.lon ?: linkedPass?.lon ?: prefilledPass?.lon,
             speedKmh = parsedSpeedInt,
             limitKmh = parsedLimitInt,
             amount = parsedAmountDouble,
             resolution = resolutionText.trim().takeIf { it.isNotEmpty() },
             issuedAtEpochSec = issuedDate?.let { CalendarBounds.dateToEpochSec(it, zone) },
             dueAtEpochSec = dueDate?.let { CalendarBounds.dateToEpochSec(it, zone) },
-            paidAtEpochSec = request.editing?.paidAtEpochSec,
+            paidAtEpochSec = editingFine?.paidAtEpochSec,
             source = if (wasPasted) FineSourceKind.PASTED.wire else FineSourceKind.MANUAL.wire,
             link = newLink,
-            reminderAtEpochSec = request.editing?.reminderAtEpochSec,
+            reminderAtEpochSec = editingFine?.reminderAtEpochSec,
         )
 
-        val oldPassLink = request.editing?.link?.kind as? FineLink.Kind.Pass
+        val oldPassLink = editingFine?.link?.kind as? FineLink.Kind.Pass
 
         scope.launch {
-            // Если раньше штраф был привязан к другому проезду — возвращаем прежний проезд в «Ожидается»
             if (oldPassLink != null && (target !is ResolvedFineTarget.Pass ||
                     target.tripId != oldPassLink.tripId || target.passId != oldPassLink.passId)
             ) {
@@ -445,399 +451,432 @@ fun FineEntrySheet(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .statusBarsPadding()
-                    .navigationBarsPadding(),
+                    .background(colors.background)
+                    .imePadding(),
             ) {
-                // Верхняя панель формы
-                Surface(
-                    color = colors.surface,
-                    border = BorderStroke(0.5.dp, colors.hairline),
+                // Навбар: «Отмена» · «Штраф пришёл / Штраф» · «Сохранить»
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(colors.background)
+                        .statusBarsPadding(),
                 ) {
-                    Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                        SheetHeader(
-                            title = if (request.editing == null) {
-                                if (uz) "Jarima qoʻshish" else "Штраф пришёл"
-                            } else {
-                                if (uz) "Jarimani tahrirlash" else "Редактировать штраф"
-                            },
-                            subtitle = if (uz) "SMS joylang yoki qoʻlda toʻldiring" else "Вставьте SMS или заполните вручную",
-                            onClose = onDismiss,
-                        )
-                    }
+                    InlineNavBar(
+                        title = if (editingFine == null) {
+                            if (uz) "Jarima keldi" else "Штраф пришёл"
+                        } else {
+                            if (uz) "Jarima" else "Штраф"
+                        },
+                        leadingLabel = if (uz) "Bekor" else "Отмена",
+                        onLeading = onDismiss,
+                        trailingLabel = if (uz) "Saqlash" else "Сохранить",
+                        trailingEnabled = canSave,
+                        onTrailing = ::saveAndDismiss,
+                    )
+                    HorizontalDivider(thickness = 0.75.dp, color = colors.stroke)
                 }
 
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .verticalScroll(rememberScrollState())
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(18.dp),
                 ) {
-                    // Блок SMS-парсера
-                    SolidPanel(modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            text = if (uz) "SMS yoki bildirishnoma matni" else "Текст SMS или уведомления",
-                            style = RadarTypography.headline,
-                            color = colors.textPrimary,
-                        )
-                        Spacer(Modifier.height(8.dp))
-
-                        SecondaryButton(
-                            text = if (uz) "Buferdan joylash" else "Вставить из буфера обмена",
-                            onClick = {
-                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                val clipText = cm?.primaryClip?.takeIf { it.itemCount > 0 }
-                                    ?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
-                                if (clipText.isBlank()) {
-                                    clipboardEmptyHint = true
-                                } else {
-                                    clipboardEmptyHint = false
-                                    smsText = clipText
-                                    applySmsParsing(clipText)
-                                }
-                            },
+                    // Причина, почему «Сохранить» недоступна — сразу под навбаром
+                    if (!canSave) {
+                        StatCard(
                             modifier = Modifier.fillMaxWidth(),
-                        )
-
-                        if (clipboardEmptyHint) {
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                text = if (uz) "Bufer boʻsh" else "Буфер обмена пуст",
-                                style = RadarTypography.caption,
-                                color = colors.warning,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                        ) {
+                            FormNote(
+                                text = if (violationDate == null) {
+                                    if (uz) {
+                                        "Saqlash uchun qoidabuzarlik sanasini koʻrsating."
+                                    } else {
+                                        "Укажите дату нарушения, чтобы сохранить."
+                                    }
+                                } else {
+                                    if (uz) {
+                                        "Bir nechta oʻxshash oʻtish topildi — oʻzingiznikini yoki «safarsiz»ni tanlang."
+                                    } else {
+                                        "Найдено несколько похожих проездов — выберите свой или «без поездки»."
+                                    }
+                                },
+                                icon = "infoCircle",
+                                iconTint = colors.textSecondary,
                             )
                         }
+                    }
 
-                        Spacer(Modifier.height(10.dp))
-
-                        OutlinedTextField(
-                            value = smsText,
-                            onValueChange = { next ->
-                                smsText = next
-                                clipboardEmptyHint = false
-                                applySmsParsing(next)
-                            },
-                            label = {
-                                Text(
-                                    if (uz) "Jarima SMS matnini shu yerga qoʻying" else "Вставьте сюда текст SMS о штрафе",
-                                )
-                            },
-                            minLines = 3,
-                            maxLines = 6,
-                            modifier = Modifier.fillMaxWidth(),
+                    // Если нужно выбрать один из нескольких проездов — секция сверки сверху
+                    if (matchFirst) {
+                        FineMatchSection(
+                            violationDate = violationDate,
+                            manualChoice = manualChoice,
+                            matchResult = matchResult,
+                            sameDayPasses = sameDayPasses,
+                            showDayPasses = showDayPasses,
+                            findPass = ::findPass,
+                            langCode = langCode,
+                            onChoose = { manualChoice = it },
+                            onToggleDayPasses = { showDayPasses = !showDayPasses },
                         )
+                    }
 
-                        parseFeedback?.let { fb ->
-                            Spacer(Modifier.height(10.dp))
-                            ParseFeedbackBanner(feedback = fb, uz = uz)
+                    // 1. Текст уведомления
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        FormHeader(if (uz) "Bildirishnoma matni" else "Текст уведомления")
+                        RowGroup {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 96.dp)
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                            ) {
+                                if (smsText.isEmpty()) {
+                                    Text(
+                                        text = if (uz) {
+                                            "Jarima haqidagi SMS yoki bildirishnoma matnini shu yerga qoʻying"
+                                        } else {
+                                            "Вставьте сюда текст СМС или уведомления о штрафе"
+                                        },
+                                        style = RadarTypography.body,
+                                        color = colors.textTertiary,
+                                    )
+                                }
+                                BasicTextField(
+                                    value = smsText,
+                                    onValueChange = { next ->
+                                        smsText = next
+                                        clipboardEmptyHint = false
+                                    },
+                                    textStyle = RadarTypography.body.copy(color = colors.textPrimary),
+                                    cursorBrush = SolidColor(colors.accent),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 76.dp),
+                                )
+                            }
+
+                            RowDivider(insetStart = 16.dp)
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                PillButton(
+                                    text = if (uz) "Buferdan joylash" else "Вставить из буфера",
+                                    icon = "paste",
+                                    style = PillButtonStyle.ACCENT,
+                                    onClick = {
+                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                        val clipText = cm?.primaryClip?.takeIf { it.itemCount > 0 }
+                                            ?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                                        if (clipText.isBlank()) {
+                                            clipboardEmptyHint = true
+                                        } else {
+                                            clipboardEmptyHint = false
+                                            smsText = clipText
+                                            applySmsParsing(clipText)
+                                        }
+                                    },
+                                )
+                                if (smsText.isNotBlank()) {
+                                    PillButton(
+                                        text = if (uz) "Tahlil qilish" else "Разобрать",
+                                        style = PillButtonStyle.QUIET,
+                                        onClick = { applySmsParsing(smsText) },
+                                    )
+                                }
+                            }
+
+                            if (clipboardEmptyHint) {
+                                RowDivider(insetStart = 16.dp)
+                                Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                                    FormNote(
+                                        text = if (uz) "Bufer boʻsh" else "Буфер обмена пуст",
+                                        icon = "questionCircle",
+                                        iconTint = colors.warning,
+                                    )
+                                }
+                            }
+
+                            parseFeedback?.let { fb ->
+                                RowDivider(insetStart = 16.dp)
+                                ParseFeedbackRow(
+                                    feedback = fb,
+                                    uz = uz,
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                )
+                            }
                         }
-
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            text = if (uz) {
-                                "Matn faqat telefoningizda tahlil qilinadi va saqlanmaydi. Mashina raqami hech qayerga yuborilmaydi."
+                        FormFooter(
+                            if (uz) {
+                                "Matn faqat telefonda tahlil qilinadi va saqlanmaydi: mashina raqami va ism hech qayerga tushmaydi."
                             } else {
                                 "Текст разбирается на телефоне и не сохраняется: номер машины и имя из него никуда не попадут."
                             },
-                            style = RadarTypography.caption,
-                            color = colors.textTertiary,
                         )
                     }
 
-                    // Если FineMatch требует выбора между несколькими похожими проездами — показываем сверку выше!
-                    val matchFirst = matchResult is FineMatch.Result.Choose
-                    if (matchFirst) {
-                        FineMatchSectionCard(
-                            violationDate = violationDate,
-                            manualChoice = manualChoice,
-                            matchResult = matchResult,
-                            sameDayPasses = sameDayPasses,
-                            showDayPasses = showDayPasses,
-                            findPass = ::findPass,
-                            langCode = langCode,
-                            onChoose = { manualChoice = it },
-                            onToggleDayPasses = { showDayPasses = !showDayPasses },
-                        )
-                    }
-
-                    // Поля постановления
-                    SolidPanel(modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            text = if (uz) "Qaror maʼlumotlari" else "Постановление",
-                            style = RadarTypography.headline,
-                            color = colors.textPrimary,
-                        )
-                        Spacer(Modifier.height(10.dp))
-
-                        FieldHeaderWithCheck(
-                            label = if (uz) "Summa (soʻm)" else "Сумма (сум)",
-                            unsure = FineFieldKey.AMOUNT in unsureFields,
-                            uz = uz,
-                        )
-                        OutlinedTextField(
-                            value = amountText,
-                            onValueChange = { next ->
-                                amountText = next.filter { it.isDigit() || it == ' ' }
-                                unsureFields = unsureFields - FineFieldKey.AMOUNT
-                            },
-                            placeholder = { Text(if (uz) "Masalan: 440000" else "Например: 440000") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-
-                        Spacer(Modifier.height(10.dp))
-
-                        FieldHeaderWithCheck(
-                            label = if (uz) "Qaror raqami" else "Номер постановления",
-                            unsure = FineFieldKey.RESOLUTION in unsureFields,
-                            uz = uz,
-                        )
-                        OutlinedTextField(
-                            value = resolutionText,
-                            onValueChange = { next ->
-                                resolutionText = next
-                                unsureFields = unsureFields - FineFieldKey.RESOLUTION
-                            },
-                            placeholder = { Text(if (uz) "QR 7741203" else "№ постановления") },
-                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-
-                        Spacer(Modifier.height(10.dp))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                FieldHeaderWithCheck(
-                                    label = if (uz) "Tezlik (km/s)" else "Скорость (км/ч)",
-                                    unsure = FineFieldKey.SPEED in unsureFields,
-                                    uz = uz,
-                                )
-                                OutlinedTextField(
-                                    value = speedText,
-                                    onValueChange = { next ->
-                                        speedText = next.filter { it.isDigit() }.take(3)
-                                        unsureFields = unsureFields - FineFieldKey.SPEED
-                                    },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                FieldHeaderWithCheck(
-                                    label = if (uz) "Cheklov (km/s)" else "Лимит (км/ч)",
-                                    unsure = FineFieldKey.LIMIT in unsureFields,
-                                    uz = uz,
-                                )
-                                OutlinedTextField(
-                                    value = limitText,
-                                    onValueChange = { next ->
-                                        limitText = next.filter { it.isDigit() }.take(3)
-                                        unsureFields = unsureFields - FineFieldKey.LIMIT
-                                    },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                            }
-                        }
-
-                        Spacer(Modifier.height(10.dp))
-
-                        OptionalDatePickerRow(
-                            title = if (uz) "Qaror sanasi" else "Дата постановления",
-                            date = issuedDate,
-                            unsure = FineFieldKey.ISSUED in unsureFields,
-                            langCode = langCode,
-                            onPick = {
-                                val base = issuedDate ?: violationDate ?: LocalDate.now(zone)
-                                runCatching {
-                                    DatePickerDialog(
-                                        context,
-                                        { _, y, m0, d ->
-                                            issuedDate = LocalDate.of(y, m0 + 1, d)
-                                            unsureFields = unsureFields - FineFieldKey.ISSUED
-                                        },
-                                        base.year,
-                                        base.monthValue - 1,
-                                        base.dayOfMonth,
-                                    ).show()
-                                }
-                            },
-                            onClear = {
-                                issuedDate = null
-                                unsureFields = unsureFields - FineFieldKey.ISSUED
-                            },
-                        )
-
-                        Spacer(Modifier.height(8.dp))
-
-                        OptionalDatePickerRow(
-                            title = if (uz) "Toʻlov muddati" else "Срок оплаты",
-                            date = dueDate,
-                            unsure = FineFieldKey.DUE in unsureFields,
-                            langCode = langCode,
-                            onPick = {
-                                val base = dueDate ?: issuedDate ?: violationDate ?: LocalDate.now(zone)
-                                runCatching {
-                                    DatePickerDialog(
-                                        context,
-                                        { _, y, m0, d ->
-                                            dueDate = LocalDate.of(y, m0 + 1, d)
-                                            unsureFields = unsureFields - FineFieldKey.DUE
-                                        },
-                                        base.year,
-                                        base.monthValue - 1,
-                                        base.dayOfMonth,
-                                    ).show()
-                                }
-                            },
-                            onClear = {
-                                dueDate = null
-                                unsureFields = unsureFields - FineFieldKey.DUE
-                            },
-                        )
-                    }
-
-                    // Когда и где
-                    SolidPanel(modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            text = if (uz) "Qachon va qayerda" else "Когда и где",
-                            style = RadarTypography.headline,
-                            color = colors.textPrimary,
-                        )
-                        Spacer(Modifier.height(10.dp))
-
-                        FieldHeaderWithCheck(
-                            label = if (uz) "Qoidabuzarlik sanasi *" else "Дата нарушения *",
-                            unsure = FineFieldKey.DATE in unsureFields,
-                            uz = uz,
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            QuietButton(
-                                text = violationDate?.let { formatLocalDate(it, langCode) }
-                                    ?: (if (uz) "Sanani tanlash" else "Выбрать дату"),
-                                onClick = {
-                                    val base = violationDate ?: LocalDate.now(zone)
-                                    runCatching {
-                                        DatePickerDialog(
-                                            context,
-                                            { _, y, m0, d ->
-                                                violationDate = LocalDate.of(y, m0 + 1, d)
-                                                unsureFields = unsureFields - FineFieldKey.DATE
-                                            },
-                                            base.year,
-                                            base.monthValue - 1,
-                                            base.dayOfMonth,
-                                        ).show()
-                                    }
-                                },
-                                textColor = if (violationDate != null) colors.textPrimary else colors.accent,
-                                modifier = Modifier.weight(1f),
-                            )
-                            ChoiceChipPill(
-                                label = if (uz) "Bugun" else "Сегодня",
-                                selected = violationDate == LocalDate.now(zone),
-                                onClick = {
-                                    violationDate = LocalDate.now(zone)
-                                    unsureFields = unsureFields - FineFieldKey.DATE
+                    // 2. Постановление
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        FormHeader(if (uz) "Qaror" else "Постановление")
+                        RowGroup {
+                            BorderlessInputRow(
+                                title = if (uz) "Summa, soʻm" else "Сумма, сум",
+                                value = amountText,
+                                placeholder = if (uz) "koʻrsatilmagan" else "не указано",
+                                unsure = FineFieldKey.AMOUNT in unsureFields,
+                                uz = uz,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                onValueChange = { next ->
+                                    amountText = formatGroupedDigits(next)
+                                    unsureFields = unsureFields - FineFieldKey.AMOUNT
                                 },
                             )
-                            ChoiceChipPill(
-                                label = if (uz) "Kecha" else "Вчера",
-                                selected = violationDate == LocalDate.now(zone).minusDays(1),
-                                onClick = {
-                                    violationDate = LocalDate.now(zone).minusDays(1)
-                                    unsureFields = unsureFields - FineFieldKey.DATE
-                                },
-                            )
-                        }
-
-                        Spacer(Modifier.height(10.dp))
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = 48.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                FieldHeaderWithCheck(
-                                    label = if (uz) "Vaqti maʼlum" else "Время известно",
-                                    unsure = FineFieldKey.TIME in unsureFields,
-                                    uz = uz,
-                                )
-                            }
-                            Switch(
-                                checked = timeKnown,
-                                onCheckedChange = {
-                                    timeKnown = it
-                                    unsureFields = unsureFields - FineFieldKey.TIME
-                                },
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = Color.White,
-                                    checkedTrackColor = colors.accentFill,
+                            RowDivider(insetStart = 16.dp)
+                            BorderlessInputRow(
+                                title = if (uz) "Raqam" else "Номер",
+                                value = resolutionText,
+                                placeholder = if (uz) "koʻrsatilmagan" else "не указан",
+                                unsure = FineFieldKey.RESOLUTION in unsureFields,
+                                uz = uz,
+                                keyboardOptions = KeyboardOptions(
+                                    capitalization = KeyboardCapitalization.Characters,
+                                    autoCorrectEnabled = false,
                                 ),
+                                onValueChange = { next ->
+                                    resolutionText = next
+                                    unsureFields = unsureFields - FineFieldKey.RESOLUTION
+                                },
                             )
-                        }
-
-                        if (timeKnown) {
-                            Spacer(Modifier.height(6.dp))
-                            QuietButton(
-                                text = String.format(Locale.US, "%02d:%02d", timeHour, timeMinute),
-                                onClick = {
-                                    runCatching {
-                                        TimePickerDialog(
-                                            context,
-                                            { _, h, m ->
-                                                timeHour = h
-                                                timeMinute = m
-                                                unsureFields = unsureFields - FineFieldKey.TIME
-                                            },
-                                            timeHour,
-                                            timeMinute,
-                                            true,
-                                        ).show()
+                            RowDivider(insetStart = 16.dp)
+                            BorderlessInputRow(
+                                title = if (uz) "Tezlik, km/s" else "Скорость, км/ч",
+                                value = speedText,
+                                placeholder = if (uz) "koʻrsatilmagan" else "не указано",
+                                unsure = FineFieldKey.SPEED in unsureFields,
+                                uz = uz,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                onValueChange = { next ->
+                                    speedText = next.filter { it.isDigit() }.take(3)
+                                    unsureFields = unsureFields - FineFieldKey.SPEED
+                                },
+                            )
+                            RowDivider(insetStart = 16.dp)
+                            BorderlessInputRow(
+                                title = if (uz) "Cheklov, km/s" else "Ограничение, км/ч",
+                                value = limitText,
+                                placeholder = if (uz) "koʻrsatilmagan" else "не указано",
+                                unsure = FineFieldKey.LIMIT in unsureFields,
+                                uz = uz,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                onValueChange = { next ->
+                                    limitText = next.filter { it.isDigit() }.take(3)
+                                    unsureFields = unsureFields - FineFieldKey.LIMIT
+                                },
+                            )
+                            RowDivider(insetStart = 16.dp)
+                            OptionalDateRow(
+                                title = if (uz) "Qaror sanasi" else "Дата постановления",
+                                date = issuedDate,
+                                unsure = FineFieldKey.ISSUED in unsureFields,
+                                langCode = langCode,
+                                onPick = {
+                                    val base = issuedDate ?: violationDate ?: LocalDate.now(zone)
+                                    openDatePicker(context, base) { picked ->
+                                        issuedDate = picked
+                                        unsureFields = unsureFields - FineFieldKey.ISSUED
                                     }
                                 },
-                                modifier = Modifier.fillMaxWidth(),
+                                onClear = {
+                                    issuedDate = null
+                                    unsureFields = unsureFields - FineFieldKey.ISSUED
+                                },
+                            )
+                            RowDivider(insetStart = 16.dp)
+                            OptionalDateRow(
+                                title = if (uz) "Toʻlov muddati" else "Срок оплаты",
+                                date = dueDate,
+                                unsure = FineFieldKey.DUE in unsureFields,
+                                langCode = langCode,
+                                onPick = {
+                                    val base = dueDate ?: issuedDate ?: violationDate ?: LocalDate.now(zone)
+                                    openDatePicker(context, base) { picked ->
+                                        dueDate = picked
+                                        unsureFields = unsureFields - FineFieldKey.DUE
+                                    }
+                                },
+                                onClear = {
+                                    dueDate = null
+                                    unsureFields = unsureFields - FineFieldKey.DUE
+                                },
                             )
                         }
-
-                        Spacer(Modifier.height(10.dp))
-
-                        FieldHeaderWithCheck(
-                            label = if (uz) "Manzil / joy" else "Место / адрес",
-                            unsure = FineFieldKey.PLACE in unsureFields,
-                            uz = uz,
-                        )
-                        OutlinedTextField(
-                            value = placeText,
-                            onValueChange = { next ->
-                                placeText = next
-                                unsureFields = unsureFields - FineFieldKey.PLACE
+                        FormFooter(
+                            if (uz) {
+                                "Boʻsh maydon — qarorda u yoʻq. Toʻlov muddati koʻrsatilmasa — qaror sanasidan moʻljal hisoblaymiz."
+                            } else {
+                                "Пустое поле — в постановлении его нет. Срок оплаты не указан — посчитаем ориентир от даты постановления."
                             },
-                            placeholder = {
-                                Text(if (uz) "Koʻcha, chorraha" else "Как в уведомлении: улица, перекрёсток")
-                            },
-                            minLines = 2,
-                            maxLines = 4,
-                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
 
-                    // Сверка с историей (если не была показана сверху)
+                    // 3. Когда и где
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        FormHeader(if (uz) "Qachon va qayerda" else "Когда и где")
+                        RowGroup {
+                            val currentViolationDate = violationDate
+                            if (currentViolationDate != null) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .clickable(role = Role.Button) {
+                                            openDatePicker(context, currentViolationDate) { picked ->
+                                                violationDate = picked
+                                                unsureFields = unsureFields - FineFieldKey.DATE
+                                            }
+                                        }
+                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    FieldLabelWithUnsure(
+                                        title = if (uz) "Qoidabuzarlik sanasi" else "Дата нарушения",
+                                        unsure = FineFieldKey.DATE in unsureFields,
+                                        uz = uz,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Text(
+                                        text = formatLocalDate(currentViolationDate, langCode),
+                                        style = RadarTypography.bodyMedium,
+                                        color = colors.accent,
+                                    )
+                                }
+                                RowDivider(insetStart = 16.dp)
+                                SettingsToggleRow(
+                                    title = if (uz) "Vaqti maʼlum" else "Время известно",
+                                    checked = timeKnown,
+                                    onCheckedChange = {
+                                        timeKnown = it
+                                        unsureFields = unsureFields - FineFieldKey.TIME
+                                    },
+                                )
+                                if (timeKnown) {
+                                    RowDivider(insetStart = 16.dp)
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .clickable(role = Role.Button) {
+                                                runCatching {
+                                                    TimePickerDialog(
+                                                        context,
+                                                        { _, h, m ->
+                                                            timeHour = h
+                                                            timeMinute = m
+                                                            unsureFields = unsureFields - FineFieldKey.TIME
+                                                        },
+                                                        timeHour,
+                                                        timeMinute,
+                                                        true,
+                                                    ).show()
+                                                }
+                                            }
+                                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        FieldLabelWithUnsure(
+                                            title = if (uz) "Vaqt" else "Время",
+                                            unsure = FineFieldKey.TIME in unsureFields,
+                                            uz = uz,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        Text(
+                                            text = String.format(Locale.US, "%02d:%02d", timeHour, timeMinute),
+                                            style = RadarTypography.bodyMedium,
+                                            color = colors.accent,
+                                        )
+                                    }
+                                }
+                            } else {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .clickable(role = Role.Button) {
+                                            val today = LocalDate.now(zone)
+                                            violationDate = today
+                                            openDatePicker(context, today) { picked ->
+                                                violationDate = picked
+                                                unsureFields = unsureFields - FineFieldKey.DATE
+                                            }
+                                        }
+                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    RadarUiIcon(name = "calendar", tint = colors.accent, size = 18.dp)
+                                    Text(
+                                        text = if (uz) "Qoidabuzarlik sanasini koʻrsatish" else "Указать дату нарушения",
+                                        style = RadarTypography.bodyMedium,
+                                        color = colors.accent,
+                                    )
+                                }
+                            }
+
+                            RowDivider(insetStart = 16.dp)
+
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                FieldLabelWithUnsure(
+                                    title = if (uz) "Manzil" else "Место",
+                                    unsure = FineFieldKey.PLACE in unsureFields,
+                                    uz = uz,
+                                    isCaption = true,
+                                )
+                                Box(modifier = Modifier.fillMaxWidth()) {
+                                    if (placeText.isEmpty()) {
+                                        Text(
+                                            text = if (uz) {
+                                                "Bildirishnomadagidek: koʻcha, chorraha"
+                                            } else {
+                                                "Как в уведомлении: улица, перекрёсток"
+                                            },
+                                            style = RadarTypography.body,
+                                            color = colors.textTertiary,
+                                        )
+                                    }
+                                    BasicTextField(
+                                        value = placeText,
+                                        onValueChange = { next ->
+                                            placeText = next
+                                            unsureFields = unsureFields - FineFieldKey.PLACE
+                                        },
+                                        textStyle = RadarTypography.body.copy(color = colors.textPrimary),
+                                        cursorBrush = SolidColor(colors.accent),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // 4. Сверка с поездкой (если не показана первой)
                     if (!matchFirst) {
-                        FineMatchSectionCard(
+                        FineMatchSection(
                             violationDate = violationDate,
                             manualChoice = manualChoice,
                             matchResult = matchResult,
@@ -850,54 +889,33 @@ fun FineEntrySheet(
                         )
                     }
 
-                    if (request.editing != null) {
-                        QuietButton(
-                            text = if (uz) "Jarimani oʻchirish" else "Удалить штраф",
-                            onClick = { confirmDelete = true },
-                            textColor = colors.danger,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                    // 5. Удалить штраф (только при редактировании)
+                    if (editingFine != null) {
+                        RowGroup {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .clickable(role = Role.Button) { confirmDelete = true }
+                                    .padding(horizontal = 16.dp, vertical = 13.dp),
+                                contentAlignment = Alignment.CenterStart,
+                            ) {
+                                Text(
+                                    text = if (uz) "Jarimani oʻchirish" else "Удалить штраф",
+                                    style = RadarTypography.bodyMedium,
+                                    color = colors.danger,
+                                )
+                            }
+                        }
                     }
 
                     Spacer(Modifier.height(12.dp))
-                }
-
-                // Нижняя кнопка «Сохранить»
-                Surface(
-                    color = colors.surface,
-                    border = BorderStroke(0.5.dp, colors.hairline),
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                    ) {
-                        if (!canSave) {
-                            Text(
-                                text = if (violationDate == null) {
-                                    if (uz) "Saqlash uchun qoidabuzarlik sanasini koʻrsating." else "Укажите дату нарушения, чтобы сохранить штраф."
-                                } else {
-                                    if (uz) "Bir nechta oʻxshash oʻtish topildi — oʻzingiznikini tanlang." else "Найдено несколько похожих проездов — выберите свой или «без поездки»."
-                                },
-                                style = RadarTypography.caption,
-                                color = colors.warning,
-                                modifier = Modifier.padding(bottom = 8.dp),
-                            )
-                        }
-                        PrimaryButton(
-                            text = if (uz) "Saqlash" else "Сохранить",
-                            enabled = canSave,
-                            onClick = ::saveAndDismiss,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
                 }
             }
         }
     }
 
-    if (confirmDelete && request.editing != null) {
-        val editing = request.editing
+    if (confirmDelete && editingFine != null) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = {
@@ -909,9 +927,9 @@ fun FineEntrySheet(
             text = {
                 Text(
                     text = if (uz) {
-                        "Bogʻlangan kamera oʻtishi yana «Kutilmoqda» holatiga qaytadi."
+                        "Oʻtish yana «kutilmoqda» holatiga qaytadi, eslatma olib tashlanadi."
                     } else {
-                        "Если штраф был связан с проездом камеры, он вернётся в статус «ожидается»."
+                        "Проезд снова станет «ожидается», напоминание снимется."
                     },
                     style = RadarTypography.body,
                 )
@@ -921,7 +939,7 @@ fun FineEntrySheet(
                     onClick = {
                         confirmDelete = false
                         scope.launch {
-                            val passLink = editing.link?.kind as? FineLink.Kind.Pass
+                            val passLink = editingFine.link?.kind as? FineLink.Kind.Pass
                             if (passLink != null) {
                                 tripStore.setFineOutcome(
                                     tripId = passLink.tripId,
@@ -929,7 +947,7 @@ fun FineEntrySheet(
                                     outcome = PassedCamera.FineOutcome.PENDING,
                                 )
                             }
-                            fineStore.delete(editing.id)
+                            fineStore.delete(editingFine.id)
                             onDismiss()
                         }
                     },
@@ -950,59 +968,231 @@ fun FineEntrySheet(
     }
 }
 
-private sealed interface ResolvedFineTarget {
-    data class Pass(val tripId: Double, val passId: String) : ResolvedFineTarget
-    data class Day(val dayEpochSec: Double) : ResolvedFineTarget
-    data object None : ResolvedFineTarget
+@Composable
+private fun BorderlessInputRow(
+    title: String,
+    value: String,
+    placeholder: String,
+    unsure: Boolean,
+    uz: Boolean,
+    keyboardOptions: KeyboardOptions,
+    onValueChange: (String) -> Unit,
+) {
+    val colors = LocalRadarColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 48.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        FieldLabelWithUnsure(
+            title = title,
+            unsure = unsure,
+            uz = uz,
+        )
+        Box(
+            modifier = Modifier.weight(1f),
+            contentAlignment = Alignment.CenterEnd,
+        ) {
+            if (value.isEmpty()) {
+                Text(
+                    text = placeholder,
+                    style = RadarTypography.body,
+                    color = colors.textTertiary,
+                    textAlign = TextAlign.End,
+                    maxLines = 1,
+                )
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = true,
+                keyboardOptions = keyboardOptions,
+                textStyle = RadarTypography.body.copy(
+                    color = colors.textPrimary,
+                    textAlign = TextAlign.End,
+                ),
+                cursorBrush = SolidColor(colors.accent),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
 }
 
 @Composable
-private fun ParseFeedbackBanner(feedback: ParseFeedback, uz: Boolean) {
+private fun OptionalDateRow(
+    title: String,
+    date: LocalDate?,
+    unsure: Boolean,
+    langCode: String,
+    onPick: () -> Unit,
+    onClear: () -> Unit,
+) {
+    val colors = LocalRadarColors.current
+    val uz = RadarFormatting.isUzbek(langCode)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 48.dp)
+            .clickable(role = Role.Button, onClick = onPick)
+            .padding(start = 16.dp, end = if (date != null) 8.dp else 16.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        FieldLabelWithUnsure(
+            title = title,
+            unsure = unsure,
+            uz = uz,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = date?.let { formatLocalDate(it, langCode) }
+                ?: (if (uz) "koʻrsatilmagan" else "не указан"),
+            style = if (date != null) RadarTypography.bodyMedium else RadarTypography.body,
+            color = if (date != null) colors.accent else colors.textTertiary,
+        )
+        if (date != null) {
+            Box(
+                modifier = Modifier
+                    .size(RadarRadius.controlSize)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button, onClick = onClear),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .background(colors.quietFill),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    RadarUiIcon(
+                        name = "xmark",
+                        tint = colors.textTertiary,
+                        size = 10.dp,
+                        strokeScale = 1.25f,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FieldLabelWithUnsure(
+    title: String,
+    unsure: Boolean,
+    uz: Boolean,
+    modifier: Modifier = Modifier,
+    isCaption: Boolean = false,
+) {
+    val colors = LocalRadarColors.current
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            text = title,
+            style = if (isCaption) RadarTypography.caption else RadarTypography.body,
+            color = if (isCaption) colors.textSecondary else colors.textPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (unsure) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                RadarUiIcon(
+                    name = "warningTriangle",
+                    tint = colors.warning,
+                    size = 12.dp,
+                )
+                Text(
+                    text = if (uz) "tekshiring" else "проверьте",
+                    style = RadarTypography.captionSemibold,
+                    color = colors.warning,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ParseFeedbackRow(
+    feedback: ParseFeedback,
+    uz: Boolean,
+    modifier: Modifier = Modifier,
+) {
     val colors = LocalRadarColors.current
     when (feedback) {
         ParseFeedback.NotFine -> {
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = colors.warning.copy(alpha = 0.14f),
-                modifier = Modifier.fillMaxWidth(),
+            Row(
+                modifier = modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                RadarUiIcon(
+                    name = "questionCircle",
+                    tint = colors.warning,
+                    size = 15.dp,
+                    modifier = Modifier.padding(top = 1.dp),
+                )
                 Text(
                     text = if (uz) {
-                        "Matn jarima xabariga oʻxshamaydi (masalan, bank SMS) — maydonlarni qoʻlda toʻldiring."
+                        "Jarima bildirishnomasiga oʻxshamaydi — maydonlarni qoʻlda toʻldiring"
                     } else {
-                        "Не похоже на уведомление о штрафе (например, банковское СМС) — заполните поля вручную."
+                        "Не похоже на уведомление о штрафе — заполните поля вручную"
                     },
                     style = RadarTypography.caption,
                     color = colors.warning,
-                    modifier = Modifier.padding(12.dp),
                 )
             }
         }
+
         ParseFeedback.NothingFound -> {
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = colors.warning.copy(alpha = 0.14f),
-                modifier = Modifier.fillMaxWidth(),
+            Row(
+                modifier = modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                RadarUiIcon(
+                    name = "questionCircle",
+                    tint = colors.warning,
+                    size = 15.dp,
+                    modifier = Modifier.padding(top = 1.dp),
+                )
                 Text(
                     text = if (uz) {
-                        "Maydonlar aniqlanmadi — qoʻlda kiriting."
+                        "Birorta ham maydon aniqlanmadi — qoʻlda toʻldiring"
                     } else {
-                        "Не удалось распознать ни одного поля — заполните вручную."
+                        "Не распознали ни одного поля — заполните вручную"
                     },
                     style = RadarTypography.caption,
                     color = colors.warning,
-                    modifier = Modifier.padding(12.dp),
                 )
             }
         }
+
         is ParseFeedback.Parsed -> {
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = colors.success.copy(alpha = 0.12f),
-                modifier = Modifier.fillMaxWidth(),
+            Column(
+                modifier = modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    RadarUiIcon(
+                        name = "checkCircle",
+                        tint = colors.success,
+                        size = 15.dp,
+                        modifier = Modifier.padding(top = 1.dp),
+                    )
                     Text(
                         text = if (uz) {
                             "Topildi: ${feedback.found.joinToString(", ") { fieldTitle(it, true) }}"
@@ -1012,7 +1202,18 @@ private fun ParseFeedbackBanner(feedback: ParseFeedback, uz: Boolean) {
                         style = RadarTypography.caption,
                         color = colors.success,
                     )
-                    if (feedback.unsure.isNotEmpty()) {
+                }
+                if (feedback.unsure.isNotEmpty()) {
+                    Row(
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        RadarUiIcon(
+                            name = "warningTriangle",
+                            tint = colors.warning,
+                            size = 15.dp,
+                            modifier = Modifier.padding(top = 1.dp),
+                        )
                         Text(
                             text = if (uz) {
                                 "Tekshiring: ${feedback.unsure.joinToString(", ") { fieldTitle(it, true) }}"
@@ -1030,74 +1231,7 @@ private fun ParseFeedbackBanner(feedback: ParseFeedback, uz: Boolean) {
 }
 
 @Composable
-private fun FieldHeaderWithCheck(label: String, unsure: Boolean, uz: Boolean) {
-    val colors = LocalRadarColors.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = label,
-            style = RadarTypography.caption,
-            color = colors.textSecondary,
-        )
-        if (unsure) {
-            Spacer(Modifier.width(8.dp))
-            Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = colors.warning.copy(alpha = 0.18f),
-            ) {
-                Text(
-                    text = if (uz) "tekshiring" else "проверьте",
-                    style = RadarTypography.caption,
-                    color = colors.warning,
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun OptionalDatePickerRow(
-    title: String,
-    date: LocalDate?,
-    unsure: Boolean,
-    langCode: String,
-    onPick: () -> Unit,
-    onClear: () -> Unit,
-) {
-    val colors = LocalRadarColors.current
-    val uz = RadarFormatting.isUzbek(langCode)
-    Column(modifier = Modifier.fillMaxWidth()) {
-        FieldHeaderWithCheck(label = title, unsure = unsure, uz = uz)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            QuietButton(
-                text = date?.let { formatLocalDate(it, langCode) }
-                    ?: (if (uz) "koʻrsatilmagan" else "не указана"),
-                onClick = onPick,
-                textColor = if (date != null) colors.textPrimary else colors.textTertiary,
-                modifier = Modifier.weight(1f),
-            )
-            if (date != null) {
-                QuietButton(
-                    text = "✕",
-                    onClick = onClear,
-                    textColor = colors.textSecondary,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun FineMatchSectionCard(
+private fun FineMatchSection(
     violationDate: LocalDate?,
     manualChoice: ManualMatchChoice?,
     matchResult: FineMatch.Result?,
@@ -1111,247 +1245,336 @@ private fun FineMatchSectionCard(
     val colors = LocalRadarColors.current
     val uz = RadarFormatting.isUzbek(langCode)
 
-    SolidPanel(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = if (uz) "Safar tarixi bilan solishtirish" else "Сверка с историей поездок",
-            style = RadarTypography.headline,
-            color = colors.textPrimary,
-        )
-        Spacer(Modifier.height(8.dp))
-
-        if (violationDate == null) {
-            Text(
-                text = if (uz) {
-                    "Sanani kiriting — oʻsha kundagi kameralar bilan solishtiramiz."
-                } else {
-                    "Укажите дату нарушения — сверим с проездами камер этого дня."
-                },
-                style = RadarTypography.body,
-                color = colors.textSecondary,
-            )
-        } else {
-            when (val ch = manualChoice) {
-                is ManualMatchChoice.Pass -> {
-                    val pass = findPass(ch.tripId, ch.passId)
-                    if (pass != null) {
-                        MatchPassCandidateRow(
-                            pass = pass,
-                            selected = true,
-                            badge = if (uz) "Tanlangan oʻtish" else "Выбран проезд",
-                            langCode = langCode,
-                            onClick = {},
+    Column(modifier = Modifier.fillMaxWidth()) {
+        FormHeader(if (uz) "Safar bilan solishtirish" else "Сверка с поездкой")
+        RowGroup {
+            if (violationDate == null) {
+                Text(
+                    text = if (uz) {
+                        "Sanani koʻrsating — shu kun safarlari bilan solishtiramiz."
+                    } else {
+                        "Укажите дату — сверим с поездками этого дня."
+                    },
+                    style = RadarTypography.body,
+                    color = colors.textSecondary,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                )
+            } else {
+                when (val ch = manualChoice) {
+                    is ManualMatchChoice.Pass -> {
+                        val pass = findPass(ch.tripId, ch.passId)
+                        if (pass != null) {
+                            RadioPassRow(
+                                pass = pass,
+                                selected = true,
+                                label = if (uz) "Tanlangan oʻtish" else "Выбран проезд",
+                                langCode = langCode,
+                                onClick = null,
+                            )
+                            RowDivider(insetStart = 16.dp)
+                        }
+                        ActionTextRow(
+                            text = if (uz) "Qayta solishtirish" else "Сверить заново",
+                            onClick = { onChoose(null) },
                         )
                     }
-                    Spacer(Modifier.height(8.dp))
-                    QuietButton(
-                        text = if (uz) "Qayta solishtirish" else "Сверить заново",
-                        onClick = { onChoose(null) },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                ManualMatchChoice.None -> {
-                    Text(
-                        text = if (uz) "Tarixdagi safarsiz saqlanadi" else "Без привязки к поездке",
-                        style = RadarTypography.bodyMedium,
-                        color = colors.textSecondary,
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    QuietButton(
-                        text = if (uz) "Qayta solishtirish" else "Сверить заново",
-                        onClick = { onChoose(null) },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                null -> {
-                    when (val m = matchResult) {
-                        is FineMatch.Result.Matched -> {
-                            val pass = findPass(m.candidate.tripId, m.candidate.passId)
-                            if (pass != null) {
-                                MatchPassCandidateRow(
-                                    pass = pass,
-                                    selected = true,
-                                    badge = if (uz) "Mos kamera topildi" else "Нашли проезд камеры",
-                                    langCode = langCode,
-                                    onClick = {},
-                                )
-                            }
-                            Spacer(Modifier.height(8.dp))
-                            QuietButton(
-                                text = if (uz) "Bu emas — safarsiz saqlash" else "Не тот проезд — без поездки",
-                                onClick = { onChoose(ManualMatchChoice.None) },
-                                modifier = Modifier.fillMaxWidth(),
+
+                    ManualMatchChoice.None -> {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            RadarUiIcon(name = "minus", tint = colors.textSecondary, size = 16.dp)
+                            Text(
+                                text = if (uz) "Tarixdagi safarsiz" else "Без поездки в истории",
+                                style = RadarTypography.body,
+                                color = colors.textSecondary,
                             )
                         }
-                        is FineMatch.Result.Choose -> {
-                            Text(
-                                text = if (uz) {
-                                    "Bir nechta oʻxshash oʻtish topildi — keraklisini tanlang:"
-                                } else {
-                                    "Похоже на несколько проездов — выберите свой:"
-                                },
-                                style = RadarTypography.bodyMedium,
-                                color = colors.warning,
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        RowDivider(insetStart = 16.dp)
+                        ActionTextRow(
+                            text = if (uz) "Qayta solishtirish" else "Сверить заново",
+                            onClick = { onChoose(null) },
+                        )
+                    }
+
+                    null -> {
+                        when (val m = matchResult) {
+                            is FineMatch.Result.Matched -> {
+                                val pass = findPass(m.candidate.tripId, m.candidate.passId)
+                                if (pass != null) {
+                                    RadioPassRow(
+                                        pass = pass,
+                                        selected = true,
+                                        label = if (uz) "Oʻtish topildi" else "Нашли проезд",
+                                        langCode = langCode,
+                                        onClick = null,
+                                    )
+                                    RowDivider(insetStart = 16.dp)
+                                }
+                                ActionTextRow(
+                                    text = if (uz) "Bu emas — safarsiz" else "Не тот проезд — без поездки",
+                                    onClick = { onChoose(ManualMatchChoice.None) },
+                                )
+                            }
+
+                            is FineMatch.Result.Choose -> {
+                                Text(
+                                    text = if (uz) {
+                                        "Bir nechta oʻxshash oʻtish bor — oʻzingiznikini tanlang"
+                                    } else {
+                                        "Похоже на несколько проездов — выберите свой"
+                                    },
+                                    style = RadarTypography.bodyMedium,
+                                    color = colors.textPrimary,
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                                )
                                 m.candidates.forEach { cand ->
                                     val pass = findPass(cand.tripId, cand.passId)
                                     if (pass != null) {
-                                        MatchPassCandidateRow(
+                                        RowDivider(insetStart = 46.dp)
+                                        RadioPassRow(
                                             pass = pass,
                                             selected = false,
-                                            badge = formatDeltaSeconds(cand.timeDelta, uz),
+                                            label = null,
                                             langCode = langCode,
-                                            onClick = { onChoose(ManualMatchChoice.Pass(cand.tripId, cand.passId)) },
+                                            onClick = {
+                                                onChoose(ManualMatchChoice.Pass(cand.tripId, cand.passId))
+                                            },
                                         )
                                     }
                                 }
+                                RowDivider(insetStart = 16.dp)
+                                ActionTextRow(
+                                    text = if (uz) "Hech biri emas — safarsiz" else "Ни один из них — без поездки",
+                                    onClick = { onChoose(ManualMatchChoice.None) },
+                                )
                             }
-                            Spacer(Modifier.height(8.dp))
-                            QuietButton(
-                                text = if (uz) "Hech biri emas — safarsiz" else "Ни один из них — без поездки",
-                                onClick = { onChoose(ManualMatchChoice.None) },
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
-                        is FineMatch.Result.Day -> {
-                            Text(
-                                text = if (uz) {
-                                    "Oʻsha kuni tezlik oshirish boʻlgan, lekin batafsil safar yozuvi eskirgan — kun yakuni bilan bogʻlaymiz."
-                                } else {
-                                    "В этот день было превышение, но подробная запись поездки уже не хранится — сверим по сводке дня."
-                                },
-                                style = RadarTypography.body,
-                                color = colors.textSecondary,
-                            )
-                        }
-                        FineMatch.Result.None, null -> {
-                            Text(
-                                text = if (uz) {
-                                    "Tarixda mos oʻtish topilmadi — safarsiz saqlaymiz."
-                                } else {
-                                    "Проезда в истории нет — сохраним штраф без привязки к поездке."
-                                },
-                                style = RadarTypography.body,
-                                color = colors.textSecondary,
-                            )
+
+                            is FineMatch.Result.Day -> {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.Top,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    RadarUiIcon(
+                                        name = "calendar",
+                                        tint = colors.textSecondary,
+                                        size = 16.dp,
+                                        modifier = Modifier.padding(top = 2.dp),
+                                    )
+                                    Text(
+                                        text = if (uz) {
+                                            "Shu kuni tezlik oshirish boʻlgan, lekin safar yozuvi endi saqlanmaydi — kun yakuni bilan solishtiramiz."
+                                        } else {
+                                            "В этот день было превышение, но запись поездки уже не хранится — сверим по сводке дня."
+                                        },
+                                        style = RadarTypography.body,
+                                        color = colors.textSecondary,
+                                    )
+                                }
+                            }
+
+                            FineMatch.Result.None, null -> {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.Top,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    RadarUiIcon(
+                                        name = "minus",
+                                        tint = colors.textSecondary,
+                                        size = 16.dp,
+                                        modifier = Modifier.padding(top = 2.dp),
+                                    )
+                                    Text(
+                                        text = if (uz) {
+                                            "Tarixda oʻtish yoʻq — jarimani safarsiz saqlaymiz."
+                                        } else {
+                                            "Проезда в истории нет — сохраним штраф без поездки."
+                                        },
+                                        style = RadarTypography.body,
+                                        color = colors.textSecondary,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
-            }
 
-            if (sameDayPasses.isNotEmpty()) {
-                Spacer(Modifier.height(10.dp))
-                HorizontalDivider(color = colors.hairline)
-                Spacer(Modifier.height(8.dp))
-                QuietButton(
-                    text = if (showDayPasses) {
-                        if (uz) "Shu kun oʻtishlarini yashirish (${sameDayPasses.size})" else "Скрыть проезды дня (${sameDayPasses.size})"
-                    } else {
-                        if (uz) "Shu kunning barcha kameralari (${sameDayPasses.size})" else "Все проезды этого дня (${sameDayPasses.size})"
-                    },
-                    onClick = onToggleDayPasses,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                if (showDayPasses) {
-                    Spacer(Modifier.height(8.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        sameDayPasses.forEach { (rec, p) ->
-                            val isSel = manualChoice == ManualMatchChoice.Pass(rec.id, p.id)
-                            MatchPassCandidateRow(
-                                pass = p,
-                                selected = isSel,
-                                badge = null,
-                                langCode = langCode,
-                                onClick = { onChoose(ManualMatchChoice.Pass(rec.id, p.id)) },
-                            )
+                if (sameDayPasses.isNotEmpty()) {
+                    RowDivider(insetStart = 16.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .clickable(role = Role.Button, onClick = onToggleDayPasses)
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = if (uz) {
+                                "Shu kun oʻtishlari: ${sameDayPasses.size}"
+                            } else {
+                                "Проезды этого дня: ${sameDayPasses.size}"
+                            },
+                            style = RadarTypography.body,
+                            color = colors.textPrimary,
+                            modifier = Modifier.weight(1f),
+                        )
+                        RadarUiIcon(
+                            name = if (showDayPasses) "chevronUp" else "chevronDown",
+                            tint = colors.textTertiary,
+                            size = 13.dp,
+                        )
+                    }
+                    AnimatedVisibility(visible = showDayPasses) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            sameDayPasses.forEach { (rec, p) ->
+                                RowDivider(insetStart = 46.dp)
+                                val isSelected = manualChoice == ManualMatchChoice.Pass(rec.id, p.id)
+                                RadioPassRow(
+                                    pass = p,
+                                    selected = isSelected,
+                                    label = null,
+                                    langCode = langCode,
+                                    onClick = { onChoose(ManualMatchChoice.Pass(rec.id, p.id)) },
+                                )
+                            }
                         }
                     }
                 }
             }
         }
-
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = if (uz) {
-                "Bogʻlangan oʻtish «Ehtimoliy»dan «Kelgan»ga oʻtadi (ikki marta hisoblanmaydi)."
+        FormFooter(
+            if (uz) {
+                "Solishtirilgan oʻtishga «jarima keldi» belgilanadi: summa «kelishi mumkin»dan «kelgan»ga oʻtadi. Reyting oʻzgarmaydi."
             } else {
-                "Сверенный проезд перейдёт из «Возможных» в «Пришедшие» без двойного учёта. Рейтинг не меняется."
+                "Сверенный проезд получит «штраф пришёл»: сумма уйдёт из «возможных» в «пришло». Рейтинг не меняется."
             },
-            style = RadarTypography.caption,
-            color = colors.textTertiary,
         )
     }
 }
 
 @Composable
-private fun MatchPassCandidateRow(
+private fun RadioPassRow(
     pass: PassedCamera,
     selected: Boolean,
-    badge: String?,
+    label: String?,
     langCode: String,
-    onClick: () -> Unit,
+    onClick: (() -> Unit)?,
 ) {
     val colors = LocalRadarColors.current
     val uz = RadarFormatting.isUzbek(langCode)
-    val speedStr = "${pass.speedKmh.roundToInt()} ${RadarFormatting.speedUnit(langCode)}"
-    val limitStr = pass.limitKmh?.let { if (uz) " ($it da)" else " при $it" }.orEmpty()
+    val speed = pass.speedKmh.roundToInt()
+    val unit = RadarFormatting.speedUnit(langCode)
+    val lim = pass.limitKmh
+    val caption = if (lim != null) {
+        if (uz) {
+            "${RadarFormatting.clockTime(pass.dateEpochSec)} · $speed $unit ($lim da)"
+        } else {
+            "${RadarFormatting.clockTime(pass.dateEpochSec)} · $speed $unit при $lim"
+        }
+    } else {
+        "${RadarFormatting.clockTime(pass.dateEpochSec)} · $speed $unit"
+    }
 
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(14.dp),
-        color = if (selected) colors.success.copy(alpha = 0.12f) else colors.quietFill,
-        border = BorderStroke(1.dp, if (selected) colors.success else colors.hairline),
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 56.dp),
+            .defaultMinSize(minHeight = 52.dp)
+            .then(if (onClick != null) Modifier.clickable(role = Role.RadioButton, onClick = onClick) else Modifier)
+            .padding(horizontal = 16.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        RadarUiIcon(
+            name = if (selected) "checkCircle" else "circle",
+            tint = if (selected) colors.success else colors.textTertiary,
+            size = 20.dp,
+        )
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            CameraCoinIcon(type = pass.kind, size = 34.dp)
-            Spacer(Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                if (!badge.isNullOrBlank()) {
-                    Text(
-                        text = badge,
-                        style = RadarTypography.caption,
-                        color = if (selected) colors.success else colors.accent,
-                    )
-                }
+            if (!label.isNullOrBlank()) {
                 Text(
-                    text = pass.location.ifBlank { RadarFormatting.cameraTypeTitle(pass.kind, langCode) },
-                    style = RadarTypography.bodyMedium,
-                    color = colors.textPrimary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = "${RadarFormatting.clockTime(pass.dateEpochSec)} · $speedStr$limitStr",
-                    style = RadarTypography.caption,
-                    color = colors.textSecondary,
+                    text = label,
+                    style = RadarTypography.captionMedium,
+                    color = colors.textTertiary,
                 )
             }
-            Spacer(Modifier.width(8.dp))
-            Box(
-                modifier = Modifier
-                    .size(24.dp)
-                    .clip(CircleShape)
-                    .background(if (selected) colors.success else Color.Transparent),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = if (selected) "✓" else "○",
-                    color = if (selected) Color.White else colors.textTertiary,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
+            Text(
+                text = pass.location.ifBlank { RadarFormatting.cameraTypeTitle(pass.kind, langCode) },
+                style = RadarTypography.bodyMedium,
+                color = colors.textPrimary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = caption,
+                style = RadarTypography.caption,
+                color = colors.textSecondary,
+            )
         }
     }
+}
+
+@Composable
+private fun ActionTextRow(
+    text: String,
+    onClick: () -> Unit,
+) {
+    val colors = LocalRadarColors.current
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 46.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Text(
+            text = text,
+            style = RadarTypography.bodyMedium,
+            color = colors.accent,
+        )
+    }
+}
+
+private fun openDatePicker(
+    context: Context,
+    initial: LocalDate,
+    onPicked: (LocalDate) -> Unit,
+) {
+    runCatching {
+        DatePickerDialog(
+            context,
+            { _, y, m0, d -> onPicked(LocalDate.of(y, m0 + 1, d)) },
+            initial.year,
+            initial.monthValue - 1,
+            initial.dayOfMonth,
+        ).show()
+    }
+}
+
+private fun formatGroupedDigits(raw: String): String {
+    val digits = raw.filter { it.isDigit() }.take(10)
+    if (digits.isEmpty()) return ""
+    val sb = StringBuilder(digits.length + 3)
+    val len = digits.length
+    for (i in 0 until len) {
+        if (i > 0 && (len - i) % 3 == 0) sb.append('\u00A0')
+        sb.append(digits[i])
+    }
+    return sb.toString()
 }
 
 private fun fieldTitle(key: FineFieldKey, uz: Boolean): String = when (key) {
@@ -1360,19 +1583,10 @@ private fun fieldTitle(key: FineFieldKey, uz: Boolean): String = when (key) {
     FineFieldKey.ISSUED -> if (uz) "qaror sanasi" else "дата постановления"
     FineFieldKey.DUE -> if (uz) "toʻlov muddati" else "срок оплаты"
     FineFieldKey.SPEED -> if (uz) "tezlik" else "скорость"
-    FineFieldKey.LIMIT -> if (uz) "cheklov" else "лимит"
+    FineFieldKey.LIMIT -> if (uz) "cheklov" else "ограничение"
     FineFieldKey.AMOUNT -> if (uz) "summa" else "сумма"
     FineFieldKey.RESOLUTION -> if (uz) "qaror raqami" else "номер постановления"
     FineFieldKey.PLACE -> if (uz) "manzil" else "место"
-}
-
-private fun formatDeltaSeconds(deltaSec: Double, uz: Boolean): String {
-    val mins = (abs(deltaSec) / 60.0).roundToInt()
-    return if (mins == 0) {
-        if (uz) "vaqt mos keladi" else "совпадает по времени"
-    } else {
-        if (uz) "farq ~$mins daq" else "разница ~$mins мин"
-    }
 }
 
 internal fun formatLocalDate(date: LocalDate, langCode: String): String =

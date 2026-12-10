@@ -1,16 +1,18 @@
 package uz.radarmap.feature.trip
 
 import android.graphics.Bitmap
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -24,14 +26,18 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -47,10 +53,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
@@ -60,69 +66,89 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.launch
 import uz.radarmap.data.AppSettings
 import uz.radarmap.data.TripStore
 import uz.radarmap.data.UserPlacesAndCarStore
 import uz.radarmap.data.VehicleEnergy
 import uz.radarmap.designsystem.CameraCoinIcon
-import uz.radarmap.designsystem.ChoiceChipPill
-import uz.radarmap.designsystem.CircleActionButton
+import uz.radarmap.designsystem.ChoiceChip
+import uz.radarmap.designsystem.EmptyState
+import uz.radarmap.designsystem.FormHeader
+import uz.radarmap.designsystem.GroupTitle
+import uz.radarmap.designsystem.IconBadge
+import uz.radarmap.designsystem.InlineNavBar
 import uz.radarmap.designsystem.LocalRadarColors
-import uz.radarmap.designsystem.MetricTile
-import uz.radarmap.designsystem.PrimaryButton
-import uz.radarmap.designsystem.QuietButton
+import uz.radarmap.designsystem.PillButton
+import uz.radarmap.designsystem.PillButtonStyle
 import uz.radarmap.designsystem.RadarColors
 import uz.radarmap.designsystem.RadarFormatting
-import uz.radarmap.designsystem.RadarGlyphIcon
+import uz.radarmap.designsystem.RadarRadius
+import uz.radarmap.designsystem.RadarSegmentedControl
 import uz.radarmap.designsystem.RadarTypography
+import uz.radarmap.designsystem.RadarUiIcon
+import uz.radarmap.designsystem.RatingRing
+import uz.radarmap.designsystem.RowDivider
+import uz.radarmap.designsystem.RowGroup
+import uz.radarmap.designsystem.RowItem
 import uz.radarmap.designsystem.SecondaryButton
-import uz.radarmap.designsystem.SheetHeader
-import uz.radarmap.designsystem.SolidPanel
 import uz.radarmap.designsystem.SpeedLimitSign
+import uz.radarmap.designsystem.StatCard
+import uz.radarmap.designsystem.StatusLevel
+import uz.radarmap.designsystem.StatusTag
 import uz.radarmap.domain.AppConfig
-import uz.radarmap.domain.CommuteStats
+import uz.radarmap.domain.CalendarBounds
 import uz.radarmap.domain.EnergyEntry
 import uz.radarmap.domain.FineSchedule
 import uz.radarmap.domain.GeoMath
 import uz.radarmap.domain.GeoPoint
 import uz.radarmap.domain.PassVerdict
 import uz.radarmap.domain.PassedCamera
+import uz.radarmap.domain.PeriodSummary
 import uz.radarmap.domain.TrackPoint
+import uz.radarmap.domain.TripDay
 import uz.radarmap.domain.TripHistory
 import uz.radarmap.domain.TripRecord
 import uz.radarmap.domain.TripStop
 import uz.radarmap.map.EngineMapSnapshot
 import java.time.Instant
+import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.UUID
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-private const val RATING_GOOD_THRESHOLD = 85
-private const val RATING_WARN_THRESHOLD = 65
 private const val HARSH_SPEED_DELTA_KMH = 30.0
 private const val PASS_MINI_MAP_RADIUS_METERS = 450.0
 private const val ENERGY_CONSUMPTION_MIN_KM = 50.0
-private val SPEED_REF_LINES_KMH = listOf(60, 70, 100)
 
-internal fun ratingColor(rating: Int, colors: RadarColors): Color = when {
-    rating >= RATING_GOOD_THRESHOLD -> colors.success
-    rating >= RATING_WARN_THRESHOLD -> colors.warning
-    else -> colors.danger
+// ==================== Общие хелперы шкалы 75/60 и легенд ====================
+
+internal fun ratingTierTitle(rating: Int, uz: Boolean): String = when {
+    rating >= 90 -> if (uz) "Aʼlo" else "Отлично"
+    rating >= 75 -> if (uz) "Yaxshi" else "Хорошо"
+    rating >= 60 -> if (uz) "Oʻrtacha" else "Средне"
+    else -> if (uz) "Xavfli" else "Рискованно"
 }
 
 internal fun passVerdictColor(verdict: PassVerdict, colors: RadarColors): Color = when (verdict) {
@@ -132,680 +158,97 @@ internal fun passVerdictColor(verdict: PassVerdict, colors: RadarColors): Color 
     PassVerdict.UNKNOWN -> colors.textSecondary
 }
 
-/** Верхняя панель экранов раздела «Итоги» с 48dp кнопками «Назад» и опциональным действием справа. */
-@Composable
-internal fun TripTopBar(
-    title: String,
-    subtitle: String? = null,
-    onBack: () -> Unit,
-    trailingAction: (@Composable () -> Unit)? = null,
-) {
-    val colors = LocalRadarColors.current
-    Surface(
-        color = colors.surface,
-        border = BorderStroke(0.5.dp, colors.hairline),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            CircleActionButton(
-                onClick = onBack,
-                containerColor = colors.quietFill,
-                size = 48.dp,
-            ) {
-                Text(
-                    text = "‹",
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = colors.textPrimary,
-                )
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = RadarTypography.headline,
-                    color = colors.textPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (!subtitle.isNullOrBlank()) {
-                    Text(
-                        text = subtitle,
-                        style = RadarTypography.caption,
-                        color = colors.textSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-            if (trailingAction != null) {
-                Spacer(Modifier.width(8.dp))
-                trailingAction()
-            }
-        }
+internal fun passVerdictMarkColor(verdict: PassVerdict, colors: RadarColors): Color = when (verdict) {
+    PassVerdict.CLEAN -> colors.success
+    PassVerdict.EDGE -> colors.warningMark
+    PassVerdict.OVER -> colors.danger
+    PassVerdict.UNKNOWN -> colors.textTertiary
+}
+
+internal fun passPenaltyPoints(pass: PassedCamera): Int {
+    val lim = pass.limitKmh ?: return 0
+    val over = pass.speedKmh - lim.toDouble()
+    return when {
+        over > 40.0 -> 35
+        over > 20.0 -> 22
+        over > FineSchedule.TOLERANCE_KMH -> 12
+        over > AppConfig.CAMERA_OVERSPEED_WARN_MARGIN_KMH -> 3
+        else -> 0
     }
 }
 
-/** Кольцо рейтинга вождения 0–100 в Compose Canvas. */
+internal fun formatBarKm(km: Double, langCode: String): String {
+    val whole = km >= 10.0 || abs(km - km.roundToInt()) < 0.05
+    return if (whole) km.roundToInt().toString() else RadarFormatting.formatDecimal(km, 1, langCode)
+}
+
+internal sealed interface ChartLegendItem {
+    val label: String
+
+    data class Dot(val color: Color, override val label: String) : ChartLegendItem
+    data class Ring(val color: Color, override val label: String) : ChartLegendItem
+    data class Rule(val color: Color, override val label: String) : ChartLegendItem
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun RatingRingBadge(
-    rating: Int,
+internal fun ChartLegendRow(
+    items: List<ChartLegendItem>,
     modifier: Modifier = Modifier,
-    size: Dp = 74.dp,
-    strokeWidth: Dp = 6.dp,
 ) {
+    if (items.isEmpty()) return
     val colors = LocalRadarColors.current
-    val ringColor = ratingColor(rating, colors)
-    val trackColor = colors.quietFill
-    val clamped = rating.coerceIn(0, 100)
-
-    Box(
-        modifier = modifier.size(size),
-        contentAlignment = Alignment.Center,
+    FlowRow(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val strokePx = strokeWidth.toPx()
-            val inset = strokePx * 0.5f
-            val arcSize = Size(this.size.width - strokePx, this.size.height - strokePx)
-            drawArc(
-                color = trackColor,
-                startAngle = 0f,
-                sweepAngle = 360f,
-                useCenter = false,
-                topLeft = Offset(inset, inset),
-                size = arcSize,
-                style = Stroke(width = strokePx, cap = StrokeCap.Round),
-            )
-            drawArc(
-                color = ringColor,
-                startAngle = -90f,
-                sweepAngle = (clamped / 100f) * 360f,
-                useCenter = false,
-                topLeft = Offset(inset, inset),
-                size = arcSize,
-                style = Stroke(width = strokePx, cap = StrokeCap.Round),
-            )
-        }
-        Text(
-            text = clamped.toString(),
-            style = RadarTypography.title,
-            color = ringColor,
-            maxLines = 1,
-        )
-    }
-}
-
-/**
- * Детали одной поездки: сводка, разбор балла, оффлайн-снимок трека (`EngineMapSnapshot`),
- * интерактивный профиль скорости (`SpeedProfileChart`), камеры, остановки, шеринг и экспорт.
- */
-@Composable
-fun TripDetailView(
-    trip: TripRecord,
-    langCode: String,
-    onBack: () -> Unit,
-    onOpenPass: (PassedCamera) -> Unit,
-    onOpenFullMap: () -> Unit,
-    onShareTrip: (Bitmap?) -> Unit,
-    onExportGpx: () -> Unit,
-    onExportCsv: () -> Unit,
-    onDeleteTrip: () -> Unit,
-) {
-    val context = LocalContext.current
-    val colors = LocalRadarColors.current
-    val uz = RadarFormatting.isUzbek(langCode)
-    val speedUnit = RadarFormatting.speedUnit(langCode)
-
-    var snapshotBitmap by remember(trip.id) { mutableStateOf<Bitmap?>(null) }
-    var confirmDelete by remember { mutableStateOf(false) }
-
-    val trackCoords = remember(trip.id, trip.track) {
-        trip.trackPoints.map { GeoPoint(it.lat, it.lon) }
-    }
-    val passMarkers = remember(trip.id, trip.passed) {
-        trip.passed.mapNotNull { it.coordinate }
-    }
-
-    LaunchedEffect(trip.id, colors.isDaylight, langCode) {
-        if (trackCoords.size >= 2) {
-            snapshotBitmap = runCatching {
-                EngineMapSnapshot.captureTrip(
-                    context = context,
-                    routeTrack = trackCoords,
-                    widthPx = 960,
-                    heightPx = 460,
-                    isDark = !colors.isDaylight,
-                    labelLanguage = langCode,
-                    markers = passMarkers,
-                )
-            }.getOrNull()
-        }
-    }
-
-    val tally = remember(trip.passed) { trip.cameraTally }
-    val riskSum = remember(trip.passed) { TripHistory.fineRisk(trip.passed) }
-    val harshChanges = remember(trip.track) {
-        val pts = trip.trackPoints
-        var count = 0
-        for (i in 1 until pts.size) {
-            if (abs(pts[i].speedKmh - pts[i - 1].speedKmh) > HARSH_SPEED_DELTA_KMH) count++
-        }
-        count
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.background),
-    ) {
-        TripTopBar(
-            title = if (uz) "Safar tafsilotlari" else "Детали поездки",
-            subtitle = RadarFormatting.fullDateTime(trip.startedAtEpochSec, langCode),
-            onBack = onBack,
-            trailingAction = {
-                QuietButton(
-                    text = if (uz) "Ulashish" else "Поделиться",
-                    onClick = { onShareTrip(snapshotBitmap) },
-                    textColor = colors.accent,
-                )
-            },
-        )
-
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            // Превью карты трека (EngineMapSnapshot + фоллбэк силуэта трека)
-            if (trackCoords.size >= 2 || passMarkers.isNotEmpty()) {
-                item(key = "map_preview") {
-                    SolidPanel(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(onClick = onOpenFullMap),
-                        cornerRadius = 20.dp,
-                        contentPadding = PaddingValues(0.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(196.dp)
-                                .clip(RoundedCornerShape(20.dp))
-                                .background(if (colors.isDaylight) Color(0xFFE7EEF6) else Color(0xFF18202C)),
-                        ) {
-                            val bmp = snapshotBitmap
-                            if (bmp != null) {
-                                Image(
-                                    bitmap = bmp.asImageBitmap(),
-                                    contentDescription = if (uz) "Safar xaritasi" else "Карта трека поездки",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                            } else {
-                                TrackSilhouetteCanvas(
-                                    points = trip.trackPoints,
-                                    passes = trip.passed,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                            }
-
-                            Surface(
-                                modifier = Modifier
-                                    .align(Alignment.BottomEnd)
-                                    .padding(12.dp),
-                                shape = RoundedCornerShape(12.dp),
-                                color = colors.surface.copy(alpha = 0.92f),
-                                border = BorderStroke(1.dp, colors.hairline),
-                            ) {
-                                Text(
-                                    text = if (uz) "Xaritani ochish ↗" else "Открыть карту ↗",
-                                    style = RadarTypography.caption,
-                                    color = colors.accent,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                )
-                            }
+        items.forEach { item ->
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                when (item) {
+                    is ChartLegendItem.Dot -> {
+                        Canvas(modifier = Modifier.size(6.dp)) {
+                            drawCircle(color = item.color)
                         }
                     }
-                }
-            }
-
-            // Главная карточка метрик поездки
-            item(key = "hero") {
-                SolidPanel(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = RadarFormatting.distance(trip.distanceMeters, langCode),
-                                style = RadarTypography.speedHud,
-                                color = colors.textPrimary,
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                text = "${RadarFormatting.clockTime(trip.startedAtEpochSec)} → ${RadarFormatting.clockTime(trip.endedAtEpochSec)} · ${RadarFormatting.duration(trip.movingDuration, langCode)}",
-                                style = RadarTypography.body,
-                                color = colors.textSecondary,
-                            )
-                            if (trip.stoppedDuration >= 60.0) {
-                                Text(
-                                    text = if (uz) {
-                                        "Toʻxtashlar: ${RadarFormatting.duration(trip.stoppedDuration, langCode)}"
-                                    } else {
-                                        "Остановки: ${RadarFormatting.duration(trip.stoppedDuration, langCode)}"
-                                    },
-                                    style = RadarTypography.caption,
-                                    color = colors.textTertiary,
-                                )
-                            }
-                        }
-                        trip.score?.roundToInt()?.let { s ->
-                            Spacer(Modifier.width(12.dp))
-                            RatingRingBadge(rating = s)
+                    is ChartLegendItem.Ring -> {
+                        Canvas(modifier = Modifier.size(7.dp)) {
+                            drawCircle(color = item.color, style = Stroke(width = 1.4.dp.toPx()))
                         }
                     }
-
-                    Spacer(Modifier.height(14.dp))
-                    HorizontalDivider(color = colors.hairline)
-                    Spacer(Modifier.height(12.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        MetricTile(
-                            value = "${trip.averageSpeedKmh.roundToInt()} $speedUnit",
-                            label = if (uz) "Oʻrtacha" else "Средняя",
-                            modifier = Modifier.weight(1f),
-                        )
-                        MetricTile(
-                            value = "${trip.maxSpeedKmh.roundToInt()} $speedUnit",
-                            label = if (uz) "Maksimum" else "Максимум",
-                            modifier = Modifier.weight(1f),
-                        )
-                        MetricTile(
-                            value = trip.camerasPassed.toString(),
-                            label = if (uz) "Kameralar" else "Камер",
-                            valueColor = if (tally.over > 0) colors.danger else colors.textPrimary,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-
-                    val jamSec = trip.jamSeconds
-                    if ((jamSec != null && jamSec >= 60.0) || trip.batteryDropPercent != null) {
-                        Spacer(Modifier.height(10.dp))
-                        val extras = buildList {
-                            if (jamSec != null && jamSec >= 60.0) {
-                                add(
-                                    if (uz) "Tirbandlikda: ${RadarFormatting.duration(jamSec, langCode)}"
-                                    else "В пробках: ${RadarFormatting.duration(jamSec, langCode)}",
-                                )
-                            }
-                            trip.batteryDropPercent?.let { drop ->
-                                add(
-                                    if (uz) "Batareya: −$drop%" else "Заряд батареи: −$drop%",
-                                )
-                            }
-                        }
-                        Text(
-                            text = extras.joinToString(" · "),
-                            style = RadarTypography.caption,
-                            color = colors.textSecondary,
-                        )
-                    }
-                }
-            }
-
-            // Разбор рейтинга поездки
-            if (trip.score != null) {
-                item(key = "score_breakdown") {
-                    SolidPanel(modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            text = if (uz) "Reyting tarkibi" else "Разбор балла",
-                            style = RadarTypography.headline,
-                            color = colors.textPrimary,
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        BreakdownRow(
-                            label = if (uz) "Meʼyorda oʻtilgan kameralar" else "Камеры в лимите",
-                            value = tally.clean.toString(),
-                            valueColor = colors.success,
-                        )
-                        BreakdownRow(
-                            label = if (uz) "Chegarada (+2…5 km/s)" else "На грани (+2…5 км/ч)",
-                            value = tally.edge.toString(),
-                            valueColor = if (tally.edge > 0) colors.warning else colors.textSecondary,
-                        )
-                        BreakdownRow(
-                            label = if (uz) "Jarimali oshirishlar" else "Штрафуемые превышения",
-                            value = tally.over.toString(),
-                            valueColor = if (tally.over > 0) colors.danger else colors.textSecondary,
-                        )
-                        BreakdownRow(
-                            label = if (uz) "Keskin tezlik oʻzgarishi" else "Резкие скачки скорости",
-                            value = harshChanges.toString(),
-                            valueColor = if (harshChanges > 0) colors.warning else colors.textSecondary,
-                        )
-                        if (riskSum > 0.0) {
-                            Spacer(Modifier.height(8.dp))
-                            HorizontalDivider(color = colors.hairline)
-                            Spacer(Modifier.height(8.dp))
-                            BreakdownRow(
-                                label = if (uz) "Ehtimoliy jarima xavfi" else "Возможные штрафы",
-                                value = "≈ ${RadarFormatting.money(riskSum, langCode)}",
-                                valueColor = colors.danger,
+                    is ChartLegendItem.Rule -> {
+                        Canvas(modifier = Modifier.size(width = 12.dp, height = 2.dp)) {
+                            drawLine(
+                                color = item.color,
+                                start = Offset(0f, size.height * 0.5f),
+                                end = Offset(size.width, size.height * 0.5f),
+                                strokeWidth = 1.5.dp.toPx(),
                             )
                         }
                     }
-                }
-            }
-
-            // Профиль скорости (интерактивный Canvas с 60/70/100 и красными зонами)
-            if (trip.trackPoints.size >= 4) {
-                item(key = "speed_profile") {
-                    SpeedProfileChart(
-                        trip = trip,
-                        langCode = langCode,
-                    )
-                }
-            }
-
-            // Пройденные камеры
-            if (trip.passed.isNotEmpty()) {
-                item(key = "cameras_header") {
-                    Text(
-                        text = if (uz) {
-                            "Oʻtilgan kameralar (${trip.passed.size})"
-                        } else {
-                            "Пройденные камеры (${trip.passed.size})"
-                        },
-                        style = RadarTypography.headline,
-                        color = colors.textPrimary,
-                    )
-                }
-                item(key = "cameras_panel") {
-                    SolidPanel(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentPadding = PaddingValues(0.dp),
-                    ) {
-                        trip.passed.forEachIndexed { idx, pass ->
-                            if (idx > 0) {
-                                HorizontalDivider(
-                                    color = colors.hairline,
-                                    modifier = Modifier.padding(horizontal = 16.dp),
-                                )
-                            }
-                            PassedCameraRow(
-                                pass = pass,
-                                langCode = langCode,
-                                onClick = { onOpenPass(pass) },
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Остановки
-            val stops = trip.stops.orEmpty()
-            if (stops.isNotEmpty()) {
-                item(key = "stops_header") {
-                    Text(
-                        text = if (uz) "Toʻxtashlar (${stops.size})" else "Остановки (${stops.size})",
-                        style = RadarTypography.headline,
-                        color = colors.textPrimary,
-                    )
-                }
-                item(key = "stops_panel") {
-                    SolidPanel(
-                        modifier = Modifier.fillMaxWidth(),
-                        contentPadding = PaddingValues(0.dp),
-                    ) {
-                        stops.forEachIndexed { idx, stop ->
-                            if (idx > 0) {
-                                HorizontalDivider(
-                                    color = colors.hairline,
-                                    modifier = Modifier.padding(horizontal = 16.dp),
-                                )
-                            }
-                            TripStopRow(stop = stop, langCode = langCode)
-                        }
-                    }
-                }
-            }
-
-            // Кнопки экспорта и удаления
-            item(key = "actions") {
-                SolidPanel(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = if (uz) "Eksport va amallar" else "Экспорт и действия",
-                        style = RadarTypography.bodyMedium,
-                        color = colors.textSecondary,
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        SecondaryButton(
-                            text = "GPX",
-                            onClick = onExportGpx,
-                            modifier = Modifier.weight(1f),
-                        )
-                        SecondaryButton(
-                            text = "CSV",
-                            onClick = onExportCsv,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    PrimaryButton(
-                        text = if (uz) "Kartochkani ulashish" else "Поделиться карточкой",
-                        onClick = { onShareTrip(snapshotBitmap) },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    QuietButton(
-                        text = if (uz) "Safarni oʻchirish" else "Удалить поездку",
-                        onClick = { confirmDelete = true },
-                        textColor = colors.danger,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
-        }
-    }
-
-    if (confirmDelete) {
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = {
-                Text(
-                    text = if (uz) "Safarni oʻchirish?" else "Удалить поездку?",
-                    style = RadarTypography.headline,
-                )
-            },
-            text = {
-                Text(
-                    text = if (uz) {
-                        "Safar va uning davr yakunlaridagi ulushi oʻchiriladi."
-                    } else {
-                        "Поездка будет удалена из истории и пересчитана в дневных итогах."
-                    },
-                    style = RadarTypography.body,
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        confirmDelete = false
-                        onDeleteTrip()
-                    },
-                ) {
-                    Text(
-                        text = if (uz) "Oʻchirish" else "Удалить",
-                        color = colors.danger,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmDelete = false }) {
-                    Text(text = if (uz) "Bekor" else "Отмена")
-                }
-            },
-        )
-    }
-}
-
-@Composable
-private fun BreakdownRow(label: String, value: String, valueColor: Color) {
-    val colors = LocalRadarColors.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = label,
-            style = RadarTypography.body,
-            color = colors.textSecondary,
-            modifier = Modifier.weight(1f),
-        )
-        Text(
-            text = value,
-            style = RadarTypography.bodyMedium,
-            color = valueColor,
-        )
-    }
-}
-
-@Composable
-private fun PassedCameraRow(
-    pass: PassedCamera,
-    langCode: String,
-    onClick: () -> Unit,
-) {
-    val colors = LocalRadarColors.current
-    val uz = RadarFormatting.isUzbek(langCode)
-    val speedColor = passVerdictColor(pass.verdict, colors)
-    val fine = pass.limitKmh?.let { FineSchedule.fine(pass.speedKmh - it.toDouble()) } ?: 0.0
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = 64.dp)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        CameraCoinIcon(type = pass.kind, size = 36.dp)
-        Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = pass.location.ifBlank { RadarFormatting.cameraTypeTitle(pass.kind, langCode) },
-                style = RadarTypography.bodyMedium,
-                color = colors.textPrimary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = RadarFormatting.clockTime(pass.dateEpochSec),
-                style = RadarTypography.caption,
-                color = colors.textTertiary,
-            )
-        }
-        pass.limitKmh?.let { lim ->
-            Spacer(Modifier.width(8.dp))
-            SpeedLimitSign(limitKmh = lim, size = 30.dp, isAssumed = pass.limitAssumed == true)
-        }
-        Spacer(Modifier.width(10.dp))
-        Column(horizontalAlignment = Alignment.End) {
-            Text(
-                text = "${pass.speedKmh.roundToInt()} ${RadarFormatting.speedUnit(langCode)}",
-                style = RadarTypography.bodyMedium,
-                color = speedColor,
-                maxLines = 1,
-            )
-            if (fine > 0.0 && pass.limitIsCertain) {
-                val fineText = when (pass.fineOutcome) {
-                    PassedCamera.FineOutcome.PENDING -> "≈ ${RadarFormatting.money(fine, langCode)}"
-                    PassedCamera.FineOutcome.PAID -> if (uz) "keldi" else "пришёл"
-                    PassedCamera.FineOutcome.DISMISSED -> if (uz) "kelmadi" else "не пришёл"
-                }
-                val fineTint = when (pass.fineOutcome) {
-                    PassedCamera.FineOutcome.PENDING -> colors.danger
-                    PassedCamera.FineOutcome.PAID -> colors.warning
-                    PassedCamera.FineOutcome.DISMISSED -> colors.textTertiary
                 }
                 Text(
-                    text = fineText,
+                    text = item.label,
                     style = RadarTypography.caption,
-                    color = fineTint,
+                    color = colors.textTertiary,
                     maxLines = 1,
                 )
             }
         }
-        Spacer(Modifier.width(6.dp))
-        Text(text = "›", fontSize = 20.sp, color = colors.textTertiary)
     }
 }
 
-@Composable
-private fun TripStopRow(stop: TripStop, langCode: String) {
-    val colors = LocalRadarColors.current
-    val uz = RadarFormatting.isUzbek(langCode)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = 56.dp)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(34.dp)
-                .clip(CircleShape)
-                .background(colors.quietFill),
-            contentAlignment = Alignment.Center,
-        ) {
-            RadarGlyphIcon(glyph = "stop", tint = colors.textSecondary, size = 18.dp)
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = stop.title?.takeIf { it.isNotBlank() } ?: (if (uz) "Toʻxtash" else "Остановка"),
-                style = RadarTypography.bodyMedium,
-                color = colors.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = "${RadarFormatting.clockTime(stop.fromEpochSec)} – ${RadarFormatting.clockTime(stop.toEpochSec)}",
-                style = RadarTypography.caption,
-                color = colors.textSecondary,
-            )
-        }
-        Text(
-            text = RadarFormatting.duration(stop.duration, langCode),
-            style = RadarTypography.bodyMedium,
-            color = colors.textPrimary,
-        )
-    }
-}
-
-/** Силуэт GPS-трека на Compose Canvas (фоллбэк до загрузки снимка карты). */
+/** Силуэт GPS-трека 1:1 с iOS `TrackCanvas`: синяя линия маршрута, старт/финиш точками с окантовкой. */
 @Composable
 internal fun TrackSilhouetteCanvas(
     points: List<TrackPoint>,
-    passes: List<PassedCamera>,
+    passes: List<PassedCamera> = emptyList(),
     modifier: Modifier = Modifier,
+    lineWidth: Dp = 3.dp,
+    endpointSize: Dp = 9.dp,
 ) {
     val colors = LocalRadarColors.current
     Canvas(modifier = modifier) {
@@ -843,42 +286,737 @@ internal fun TrackSilhouetteCanvas(
         drawPath(
             path = path,
             color = colors.accent,
-            style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+            style = Stroke(width = lineWidth.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
         )
 
+        val d = endpointSize.toPx()
+        val r = d * 0.5f
+        val rim = max(1.5.dp.toPx(), d * 0.2f)
+        // Старт: белый с синим кольцом
+        drawCircle(color = colors.onAccentFill, radius = r, center = first)
+        drawCircle(color = colors.accent, radius = r, center = first, style = Stroke(width = rim))
+        // Финиш: синий с белым кольцом
         val last = project(points.last().lat, points.last().lon)
-        drawCircle(color = Color.White, radius = 6.dp.toPx(), center = first)
-        drawCircle(color = colors.success, radius = 4.dp.toPx(), center = first)
-        drawCircle(color = Color.White, radius = 6.dp.toPx(), center = last)
-        drawCircle(color = colors.accent, radius = 4.dp.toPx(), center = last)
+        drawCircle(color = colors.accent, radius = r, center = last)
+        drawCircle(color = colors.onAccentFill, radius = r, center = last, style = Stroke(width = rim))
 
         for (pass in passes) {
             val lat = pass.lat ?: continue
             val lon = pass.lon ?: continue
             val pt = project(lat, lon)
-            drawCircle(color = Color.White, radius = 5.5.dp.toPx(), center = pt)
-            drawCircle(color = passVerdictColor(pass.verdict, colors), radius = 4.dp.toPx(), center = pt)
+            drawCircle(color = passVerdictMarkColor(pass.verdict, colors), radius = 4.dp.toPx(), center = pt)
+            drawCircle(
+                color = colors.onAccentFill.copy(alpha = 0.85f),
+                radius = 4.dp.toPx(),
+                center = pt,
+                style = Stroke(width = 1.4.dp.toPx()),
+            )
         }
     }
 }
 
+internal fun thinTrackPoints(points: List<TrackPoint>, limit: Int = 80): List<TrackPoint> {
+    if (points.size <= limit || limit < 2) return points
+    val step = (points.size - 1).toDouble() / (limit - 1).toDouble()
+    return List(limit) { i -> points[(i * step).roundToInt().coerceIn(0, points.lastIndex)] }
+}
+
+// ==================== 1. Детали поездки (`TripDetailView`) ====================
+
+/**
+ * Детали одной поездки 1:1 с iOS `TripDetailContent`:
+ * - `InlineNavBar` с датой/временем, кнопками Share и GPX/CSV/Удалить в тулбаре (без нижней карточки экспорта);
+ * - незаключённый в карточку `factsHeader` прямо на фоне экрана;
+ * - 220dp скруглённый (24dp) снимок карты + легенда проездов;
+ * - `scoreCard` с `RatingRing(56.dp)` (нейтральная цифра внутри, пороги 75/60) и формулой;
+ * - единый `RowGroup` камер, чистый синий `SpeedProfileChart` и секция остановок.
+ */
+@Composable
+fun TripDetailView(
+    trip: TripRecord,
+    langCode: String,
+    onBack: () -> Unit,
+    onOpenPass: (PassedCamera) -> Unit,
+    onOpenFullMap: () -> Unit,
+    onShareTrip: (Bitmap?) -> Unit,
+    onExportGpx: () -> Unit,
+    onExportCsv: () -> Unit,
+    onDeleteTrip: () -> Unit,
+    onRepeatRoute: ((GeoPoint, String) -> Unit)? = null,
+) {
+    val context = LocalContext.current
+    val colors = LocalRadarColors.current
+    val uz = RadarFormatting.isUzbek(langCode)
+
+    var snapshotBitmap by remember(trip.id) { mutableStateOf<Bitmap?>(null) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    var menuOpen by remember { mutableStateOf(false) }
+
+    val trackCoords = remember(trip.id, trip.track) {
+        trip.trackPoints.map { GeoPoint(it.lat, it.lon) }
+    }
+    val passMarkers = remember(trip.id, trip.passed) {
+        trip.passed.mapNotNull { it.coordinate }
+    }
+
+    LaunchedEffect(trip.id, colors.isDaylight, langCode) {
+        if (trackCoords.size >= 2) {
+            snapshotBitmap = runCatching {
+                EngineMapSnapshot.captureTrip(
+                    context = context,
+                    routeTrack = trackCoords,
+                    widthPx = 960,
+                    heightPx = 520,
+                    isDark = !colors.isDaylight,
+                    labelLanguage = langCode,
+                    markers = passMarkers,
+                )
+            }.getOrNull()
+        }
+    }
+
+    val tally = remember(trip.passed) { trip.cameraTally }
+    val riskSum = remember(trip.passed) { TripHistory.fineRisk(trip.passed) }
+    val paidSum = remember(trip.passed) {
+        trip.passed.mapNotNull { if (it.fineOutcome == PassedCamera.FineOutcome.PAID) it.paidAmount else null }.sum()
+    }
+    val harshChanges = remember(trip.track) {
+        val pts = trip.trackPoints
+        var count = 0
+        for (i in 1 until pts.size) {
+            if (abs(pts[i].speedKmh - pts[i - 1].speedKmh) > HARSH_SPEED_DELTA_KMH) count++
+        }
+        count
+    }
+    val harshPenalty = min(10.0, harshChanges * 1.5).roundToInt()
+
+    val scoreInt = trip.score?.roundToInt()
+    val passesReversed = remember(trip.passed) { trip.passed.reversed() }
+    val finedCount = remember(trip.passed) {
+        trip.passed.count { p ->
+            val lim = p.limitKmh ?: return@count false
+            p.limitIsCertain && FineSchedule.fine(p.speedKmh - lim.toDouble()) > 0.0
+        }
+    }
+    val endCoord = trip.endCoordinate
+    val stops = trip.stops.orEmpty()
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.background),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(colors.background)
+                .statusBarsPadding(),
+        ) {
+            InlineNavBar(
+                title = RadarFormatting.fullDateTime(trip.startedAtEpochSec, langCode),
+                onBack = onBack,
+                trailingContent = {
+                    // Кнопка «Поделиться»
+                    Box(
+                        modifier = Modifier
+                            .size(RadarRadius.controlSize)
+                            .clip(CircleShape)
+                            .clickable(role = Role.Button) { onShareTrip(snapshotBitmap) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        RadarUiIcon(name = "share", tint = colors.accent, size = 19.dp)
+                    }
+                    // Меню GPX / CSV / Удалить в тулбаре
+                    Box {
+                        Box(
+                            modifier = Modifier
+                                .size(RadarRadius.controlSize)
+                                .clip(CircleShape)
+                                .clickable(role = Role.Button) { menuOpen = true },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            RadarUiIcon(name = "ellipsis", tint = colors.accent, size = 19.dp)
+                        }
+                        DropdownMenu(
+                            expanded = menuOpen,
+                            onDismissRequest = { menuOpen = false },
+                            containerColor = colors.surface,
+                        ) {
+                            if (trip.hasTrack) {
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = if (uz) "GPX trek" else "Трек GPX",
+                                            style = RadarTypography.body,
+                                            color = colors.textPrimary,
+                                        )
+                                    },
+                                    onClick = {
+                                        menuOpen = false
+                                        onExportGpx()
+                                    },
+                                )
+                            }
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = if (uz) "CSV jadval" else "Выгрузить CSV",
+                                        style = RadarTypography.body,
+                                        color = colors.textPrimary,
+                                    )
+                                },
+                                onClick = {
+                                    menuOpen = false
+                                    onExportCsv()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = if (uz) "Safarni oʻchirish" else "Удалить поездку",
+                                        style = RadarTypography.body,
+                                        color = colors.danger,
+                                    )
+                                },
+                                onClick = {
+                                    menuOpen = false
+                                    confirmDelete = true
+                                },
+                            )
+                        }
+                    }
+                },
+            )
+            HorizontalDivider(thickness = 0.75.dp, color = colors.stroke)
+        }
+
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .navigationBarsPadding(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            // 1. Unboxed factsHeader прямо на фоне экрана
+            item(key = "facts_header") {
+                val (numText, unitText) = RadarFormatting.distanceParts(trip.distanceMeters, langCode)
+                val tailParts = buildList {
+                    if (trip.stoppedDuration >= 60.0) {
+                        add(
+                            if (uz) {
+                                "toʻxtash ${RadarFormatting.duration(trip.stoppedDuration, langCode)}"
+                            } else {
+                                "стоянка ${RadarFormatting.duration(trip.stoppedDuration, langCode)}"
+                            },
+                        )
+                    }
+                    val drop = trip.batteryDropPercent
+                    if (drop != null) {
+                        add(if (uz) "quvvat −$drop %" else "заряда −$drop %")
+                    }
+                }
+                val tail = if (tailParts.isEmpty()) "" else " · " + tailParts.joinToString(" · ")
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = "${RadarFormatting.clockTime(trip.startedAtEpochSec)} → ${RadarFormatting.clockTime(trip.endedAtEpochSec)}",
+                        style = RadarTypography.captionMedium,
+                        color = colors.textSecondary,
+                    )
+                    Row(
+                        verticalAlignment = Alignment.Bottom,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = numText,
+                            style = RadarTypography.speedHud,
+                            color = colors.textPrimary,
+                            modifier = Modifier.alignByBaseline(),
+                        )
+                        Text(
+                            text = unitText,
+                            style = RadarTypography.headline,
+                            color = colors.textSecondary,
+                            modifier = Modifier.alignByBaseline(),
+                        )
+                    }
+                    Text(
+                        text = buildAnnotatedString {
+                            withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = colors.textPrimary)) {
+                                append(RadarFormatting.duration(trip.movingDuration, langCode))
+                            }
+                            withStyle(SpanStyle(color = colors.textSecondary)) {
+                                append(if (uz) " rulda$tail" else " за рулём$tail")
+                            }
+                        },
+                        style = RadarTypography.body,
+                    )
+                }
+            }
+
+            // 2. Карта трека 220dp (24dp радиус) + легенда снизу
+            item(key = "map_section") {
+                if (trackCoords.size >= 2) {
+                    val mapShape = RoundedCornerShape(RadarRadius.panel)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(220.dp)
+                                .clip(mapShape)
+                                .background(if (colors.isDaylight) Color(0xFFE7EEF6) else Color(0xFF18202C))
+                                .border(1.dp, colors.stroke, mapShape)
+                                .clickable(role = Role.Button, onClick = onOpenFullMap),
+                        ) {
+                            val bmp = snapshotBitmap
+                            if (bmp != null) {
+                                Image(
+                                    bitmap = bmp.asImageBitmap(),
+                                    contentDescription = if (uz) "Safar xaritasi" else "Карта трека поездки",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            } else {
+                                TrackSilhouetteCanvas(
+                                    points = trip.trackPoints,
+                                    passes = trip.passed,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
+                        }
+
+                        if (trip.passed.isNotEmpty()) {
+                            val unknownCount = max(0, trip.passed.size - tally.judged)
+                            val legendItems = buildList {
+                                if (tally.over > 0) {
+                                    add(
+                                        ChartLegendItem.Dot(
+                                            colors.danger,
+                                            if (uz) "oshirish ${tally.over}" else "превышение ${tally.over}",
+                                        ),
+                                    )
+                                }
+                                if (tally.edge > 0) {
+                                    add(
+                                        ChartLegendItem.Dot(
+                                            colors.warningMark,
+                                            if (uz) "chegarada ${tally.edge}" else "на грани ${tally.edge}",
+                                        ),
+                                    )
+                                }
+                                add(
+                                    ChartLegendItem.Dot(
+                                        colors.success,
+                                        if (uz) "meʼyorda ${tally.clean}" else "в лимите ${tally.clean}",
+                                    ),
+                                )
+                                if (unknownCount > 0) {
+                                    add(
+                                        ChartLegendItem.Dot(
+                                            colors.textTertiary,
+                                            if (uz) "cheklov nomaʼlum $unknownCount" else "лимит неизвестен $unknownCount",
+                                        ),
+                                    )
+                                }
+                            }
+                            ChartLegendRow(
+                                items = legendItems,
+                                modifier = Modifier.padding(horizontal = 4.dp),
+                            )
+                        }
+                    }
+                } else {
+                    RowGroup {
+                        RowItem(
+                            title = if (uz) "Trek bir hafta saqlanadi" else "Трек хранится неделю",
+                            subtitle = if (uz) {
+                                "xarita va tezlik grafigi oʻchirilgan, ball va kameralar qoladi"
+                            } else {
+                                "карта и скорость по маршруту удалены, балл и проезды остаются"
+                            },
+                            icon = "routeOverview",
+                            showChevron = false,
+                        )
+                    }
+                }
+            }
+
+            // 3. scoreCard с RatingRing(56.dp) и формулой
+            if (scoreInt != null) {
+                item(key = "score_card") {
+                    val passPenalties = remember(trip.passed) {
+                        trip.passed.map { passPenaltyPoints(it) }.filter { it > 0 }
+                    }
+                    val allPenalties = buildList {
+                        addAll(passPenalties)
+                        if (harshPenalty > 0) add(harshPenalty)
+                    }
+                    val formulaText = remember(allPenalties, scoreInt) {
+                        if (allPenalties.isEmpty()) return@remember null
+                        val sumPen = allPenalties.sum()
+                        if ((100 - sumPen).coerceIn(0, 100) != scoreInt) return@remember null
+                        "100" + allPenalties.joinToString("") { " − $it" } + " = $scoreInt"
+                    }
+
+                    StatCard(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        ) {
+                            RatingRing(
+                                score = scoreInt,
+                                size = 56.dp,
+                                strokeWidth = 5.dp,
+                            )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = if (uz) "Safar bali $scoreInt" else "Балл поездки $scoreInt",
+                                    style = RadarTypography.headline,
+                                    color = colors.textPrimary,
+                                )
+                                Text(
+                                    text = ratingTierTitle(scoreInt, uz),
+                                    style = RadarTypography.bodyMedium,
+                                    color = colors.scoreColor(scoreInt),
+                                )
+                                if (formulaText != null) {
+                                    Text(
+                                        text = formulaText,
+                                        style = RadarTypography.captionMedium,
+                                        color = colors.textSecondary,
+                                    )
+                                }
+                            }
+                        }
+
+                        if (harshPenalty > 0) {
+                            Spacer(Modifier.height(12.dp))
+                            HorizontalDivider(thickness = 0.75.dp, color = colors.stroke)
+                            Spacer(Modifier.height(10.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                IconBadge(icon = "gauge", tint = colors.textSecondary, size = 30.dp)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (uz) "Keskin tezlik oʻzgarishi" else "Резкая езда",
+                                        style = RadarTypography.bodyMedium,
+                                        color = colors.textPrimary,
+                                    )
+                                    Text(
+                                        text = if (uz) {
+                                            "$harshChanges marta keskin tezlashish yoki tormoz"
+                                        } else {
+                                            "резких скачков скорости: $harshChanges"
+                                        },
+                                        style = RadarTypography.caption,
+                                        color = colors.textSecondary,
+                                    )
+                                }
+                                Text(
+                                    text = "−$harshPenalty",
+                                    style = RadarTypography.bodyBoldNumeral,
+                                    color = colors.textPrimary,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 4. Деньги (одной строкой, как на iOS)
+            if (riskSum > 0.0 || paidSum > 0.0) {
+                item(key = "money_row") {
+                    RowGroup {
+                        if (riskSum > 0.0) {
+                            RowItem(
+                                title = if (uz) {
+                                    "Jarima kelishi mumkin ≈ ${RadarFormatting.money(riskSum, langCode)}"
+                                } else {
+                                    "Штраф может прийти ≈ ${RadarFormatting.money(riskSum, langCode)}"
+                                },
+                                subtitle = if (uz) {
+                                    "safar kameralari boʻyicha taxmin · qaror emas"
+                                } else {
+                                    "оценка по проездам поездки · не постановление"
+                                },
+                                icon = "doc",
+                                iconTint = colors.danger,
+                                showChevron = false,
+                            )
+                        } else {
+                            RowItem(
+                                title = if (uz) {
+                                    "Jarima keldi · ${RadarFormatting.money(paidSum, langCode)}"
+                                } else {
+                                    "Штраф пришёл · ${RadarFormatting.money(paidSum, langCode)}"
+                                },
+                                subtitle = if (uz) "qaror «Jarimalar» boʻlimida" else "постановление — в «Штрафах»",
+                                icon = "doc",
+                                iconTint = colors.textSecondary,
+                                showChevron = false,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 5. «Повторить маршрут»
+            if (onRepeatRoute != null && endCoord != null && trip.hasTrack) {
+                item(key = "repeat_btn") {
+                    PillButton(
+                        text = if (uz) "Yoʻnalishni takrorlash" else "Повторить маршрут",
+                        icon = "routeArrow",
+                        style = PillButtonStyle.ACCENT,
+                        onClick = {
+                            onRepeatRoute(endCoord, if (uz) "Oldingi safardek" else "Как в прошлый раз")
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+
+            // 6. Камеры единым RowGroup
+            if (passesReversed.isNotEmpty()) {
+                item(key = "passes_section") {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        GroupTitle(
+                            text = if (uz) {
+                                "Kameralar · ${passesReversed.size}"
+                            } else {
+                                "Камеры · ${passesReversed.size}"
+                            },
+                        )
+                        RowGroup {
+                            passesReversed.forEachIndexed { idx, pass ->
+                                if (idx > 0) {
+                                    RowDivider(insetStart = 58.dp)
+                                }
+                                PassedCameraRow(
+                                    pass = pass,
+                                    pointsLost = passPenaltyPoints(pass).takeIf { it > 0 },
+                                    showsRisk = finedCount > 1,
+                                    langCode = langCode,
+                                    onClick = { onOpenPass(pass) },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 7. Профиль скорости (единый синий график 1:1 с iOS SpeedProfileChart)
+            if (trip.trackPoints.size >= 4) {
+                item(key = "speed_profile") {
+                    SpeedProfileChart(
+                        trip = trip,
+                        langCode = langCode,
+                    )
+                }
+            }
+
+            // 8. Остановки единым RowGroup
+            if (stops.isNotEmpty()) {
+                item(key = "stops_section") {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        GroupTitle(
+                            text = if (uz) "Toʻxtashlar · ${stops.size}" else "Остановки · ${stops.size}",
+                        )
+                        RowGroup {
+                            stops.forEachIndexed { idx, stop ->
+                                if (idx > 0) {
+                                    RowDivider(insetStart = 58.dp)
+                                }
+                                TripStopRow(stop = stop, langCode = langCode)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = {
+                Text(
+                    text = if (uz) "Safarni oʻchirish?" else "Удалить поездку?",
+                    style = RadarTypography.headline,
+                )
+            },
+            text = {
+                Text(
+                    text = if (uz) {
+                        "Trek, kamera oʻtishlari va kun yakunlari qaytarib boʻlmas tarzda oʻchiriladi."
+                    } else {
+                        "Трек, проезды камер и дневные итоги удалятся без возврата."
+                    },
+                    style = RadarTypography.body,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmDelete = false
+                        onDeleteTrip()
+                    },
+                ) {
+                    Text(
+                        text = if (uz) "Oʻchirish" else "Удалить",
+                        color = colors.danger,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = false }) {
+                    Text(text = if (uz) "Bekor" else "Отмена")
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun PassedCameraRow(
+    pass: PassedCamera,
+    pointsLost: Int?,
+    showsRisk: Boolean,
+    langCode: String,
+    onClick: () -> Unit,
+) {
+    val colors = LocalRadarColors.current
+    val uz = RadarFormatting.isUzbek(langCode)
+    val speedColor = passVerdictColor(pass.verdict, colors)
+    val lim = pass.limitKmh
+    val fine = if (lim != null) FineSchedule.fine(pass.speedKmh - lim.toDouble()) else 0.0
+    val unit = RadarFormatting.speedUnit(langCode)
+
+    val timeLine = if (pointsLost != null) {
+        val ptsText = if (uz) "balldan −$pointsLost" else "−$pointsLost к баллу"
+        "${RadarFormatting.clockTime(pass.dateEpochSec)} · $ptsText"
+    } else {
+        RadarFormatting.clockTime(pass.dateEpochSec)
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 56.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        CameraCoinIcon(type = pass.kind, size = 30.dp)
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = pass.location.ifBlank { RadarFormatting.cameraTypeTitle(pass.kind, langCode) },
+                style = RadarTypography.bodyMedium,
+                color = colors.textPrimary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = timeLine,
+                style = RadarTypography.caption,
+                color = colors.textTertiary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (lim != null) {
+            SpeedLimitSign(limitKmh = lim, size = 26.dp, isAssumed = pass.limitAssumed == true)
+        }
+        Column(horizontalAlignment = Alignment.End) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                val glyph = when (pass.verdict) {
+                    PassVerdict.OVER -> "warningTriangle"
+                    PassVerdict.EDGE -> "exclamationCircle"
+                    else -> null
+                }
+                if (glyph != null) {
+                    RadarUiIcon(name = glyph, tint = speedColor, size = 12.dp)
+                }
+                Text(
+                    text = "${pass.speedKmh.roundToInt()}\u00A0$unit",
+                    style = RadarTypography.bodyBoldNumeral,
+                    color = speedColor,
+                    maxLines = 1,
+                )
+            }
+            if (fine > 0.0 && (showsRisk || pass.fineOutcome != PassedCamera.FineOutcome.PENDING)) {
+                val (fineText, fineTint) = when (pass.fineOutcome) {
+                    PassedCamera.FineOutcome.PENDING -> (if (uz) "jarima ≈ " else "штраф ≈ ") +
+                        RadarFormatting.money(fine, langCode) to colors.danger
+                    PassedCamera.FineOutcome.PAID -> (if (uz) "jarima keldi" else "штраф пришёл") to colors.warning
+                    PassedCamera.FineOutcome.DISMISSED -> (if (uz) "jarima kelmadi" else "штраф не пришёл") to colors.textTertiary
+                }
+                Text(
+                    text = fineText,
+                    style = RadarTypography.captionMedium,
+                    color = fineTint,
+                    maxLines = 1,
+                )
+            }
+        }
+        RadarUiIcon(name = "chevronRight", tint = colors.textTertiary, size = 13.dp, strokeScale = 1.2f)
+    }
+}
+
+@Composable
+private fun TripStopRow(stop: TripStop, langCode: String) {
+    val colors = LocalRadarColors.current
+    val uz = RadarFormatting.isUzbek(langCode)
+    val stopTitle = stop.title?.takeIf { it.isNotBlank() } ?: (if (uz) "Toʻxtash" else "Остановка")
+    RowItem(
+        title = stopTitle,
+        subtitle = "${RadarFormatting.clockTime(stop.fromEpochSec)} – ${RadarFormatting.clockTime(stop.toEpochSec)}",
+        icon = "pauseCircle",
+        iconTint = colors.textSecondary,
+        trailingValue = RadarFormatting.duration(stop.duration, langCode),
+        trailingValueBold = true,
+        showChevron = false,
+    )
+}
+
+// ==================== 2. Профиль скорости (`SpeedProfileChart`) ====================
+
 private data class SpeedSample(
     val km: Double,
     val speedKmh: Double,
-    val isOverspeed: Boolean,
 )
 
-private data class ProfilePassDot(
+private data class ProfilePassMark(
     val km: Double,
     val speedKmh: Double,
     val verdict: PassVerdict,
 )
 
 /**
- * Интерактивный график профиля скорости поездки на Compose Canvas:
- * - Линии ориентиров 60 / 70 / 100 км/ч
- * - Красные участки превышений (выше локального лимита камеры или порога > 100 км/ч)
- * - Протяжка/тап пальцем показывает точную скорость (км/ч) и отметку пути (км).
+ * Интерактивный график профиля скорости 1:1 с iOS `SpeedProfileChart.swift`:
+ * - единая синяя линия (`colors.accent`, `2.dp`) + мягкая синяя заливка (`12%`) — без красных отрезков и фиксированных 60/70/100 линий;
+ * - полые зелёные/янтарные кольца проездов камер + залитые красные точки превышений;
+ * - интерактивная вертикальная пунктирная линейка и компактная выноска при касании/протяжке.
  */
 @Composable
 fun SpeedProfileChart(
@@ -890,15 +1028,13 @@ fun SpeedProfileChart(
     val density = LocalDensity.current
     val uz = RadarFormatting.isUzbek(langCode)
     val speedUnit = RadarFormatting.speedUnit(langCode)
+    val kmUnit = if (uz) "km" else "км"
 
-    val (samples, passDots) = remember(trip.id, trip.track, trip.passed) {
+    val (samples, passMarks) = remember(trip.id, trip.track, trip.passed) {
         val pts = trip.trackPoints
         if (pts.size < 2) {
-            emptyList<SpeedSample>() to emptyList<ProfilePassDot>()
+            emptyList<SpeedSample>() to emptyList<ProfilePassMark>()
         } else {
-            // Привязываем камеры к ближайшему индексу трека, чтобы подсветить реальные зоны превышений
-            val overspeedIndices = HashSet<Int>()
-            val dots = ArrayList<ProfilePassDot>()
             val cumMeters = DoubleArray(pts.size)
             for (i in 1 until pts.size) {
                 cumMeters[i] = cumMeters[i - 1] + GeoMath.fastDistance(
@@ -908,9 +1044,12 @@ fun SpeedProfileChart(
                     pts[i].lon,
                 )
             }
-            for (pass in trip.passed) {
-                val lat = pass.lat ?: continue
-                val lon = pass.lon ?: continue
+            val builtSamples = pts.indices.map { i ->
+                SpeedSample(km = cumMeters[i] / 1000.0, speedKmh = pts[i].speedKmh)
+            }
+            val marks = trip.passed.mapNotNull { pass ->
+                val lat = pass.lat ?: return@mapNotNull null
+                val lon = pass.lon ?: return@mapNotNull null
                 var bestIdx = 0
                 var bestDist = Double.POSITIVE_INFINITY
                 for (i in pts.indices) {
@@ -920,31 +1059,31 @@ fun SpeedProfileChart(
                         bestIdx = i
                     }
                 }
-                dots.add(ProfilePassDot(cumMeters[bestIdx] / 1000.0, pts[bestIdx].speedKmh, pass.verdict))
-                if (pass.verdict == PassVerdict.OVER) {
-                    for (k in max(0, bestIdx - 2)..min(pts.lastIndex, bestIdx + 2)) {
-                        overspeedIndices.add(k)
-                    }
-                }
+                ProfilePassMark(
+                    km = builtSamples[bestIdx].km,
+                    speedKmh = builtSamples[bestIdx].speedKmh,
+                    verdict = pass.verdict,
+                )
             }
-            val builtSamples = pts.indices.map { i ->
-                val sp = pts[i].speedKmh
-                val over = i in overspeedIndices || sp > (AppConfig.HIGHWAY_LIMIT_KMH + FineSchedule.TOLERANCE_KMH + 10.0)
-                SpeedSample(km = cumMeters[i] / 1000.0, speedKmh = sp, isOverspeed = over)
-            }
-            builtSamples to dots
+            builtSamples to marks
         }
     }
 
-    if (samples.size < 2) return
+    if (samples.size < 4) return
 
     var selectedIndex by remember(trip.id) { mutableStateOf<Int?>(null) }
     val totalKm = max(0.1, samples.last().km)
-    val maxSpeed = max(110.0, (samples.maxOfOrNull { it.speedKmh } ?: 60.0) * 1.15)
+    val topSpeed = samples.maxOfOrNull { it.speedKmh } ?: 60.0
+    val yDomainMax = max(topSpeed * 1.25, 20.0)
     val selectedSample = selectedIndex?.let { samples.getOrNull(it) }
 
-    val labelTextSizePx = with(density) { 10.sp.toPx() }
-    val labelPaint = remember(colors.textTertiary, labelTextSizePx) {
+    val yTicks = remember(yDomainMax) {
+        val step = (ceil((yDomainMax / 2.0) / 10.0) * 10.0).coerceAtLeast(10.0)
+        listOf(0.0, step, step * 2.0).filter { it <= yDomainMax * 1.02 }
+    }
+
+    val axisTextPx = with(density) { 11.sp.toPx() }
+    val axisPaint = remember(colors.textTertiary, axisTextPx) {
         android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
             color = android.graphics.Color.argb(
                 (colors.textTertiary.alpha * 255).toInt(),
@@ -952,44 +1091,63 @@ fun SpeedProfileChart(
                 (colors.textTertiary.green * 255).toInt(),
                 (colors.textTertiary.blue * 255).toInt(),
             )
-            textSize = labelTextSizePx
+            textSize = axisTextPx
             textAlign = android.graphics.Paint.Align.RIGHT
         }
     }
 
-    SolidPanel(modifier = modifier.fillMaxWidth()) {
+    StatCard(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
                 Text(
                     text = if (uz) "Yoʻl boʻylab tezlik" else "Скорость по маршруту",
-                    style = RadarTypography.headline,
+                    style = RadarTypography.bodyMedium,
                     color = colors.textPrimary,
                 )
                 Text(
-                    text = if (selectedSample != null) {
-                        "${selectedSample.speedKmh.roundToInt()} $speedUnit · ${RadarFormatting.formatDecimal(selectedSample.km, 1, langCode)} ${if (uz) "km" else "км"}"
+                    text = if (uz) {
+                        "oʻrtacha ${trip.averageSpeedKmh.roundToInt()} $speedUnit · maksimum ${trip.maxSpeedKmh.roundToInt()} $speedUnit"
                     } else {
-                        if (uz) "Tekshirish uchun grafik boʻylab barmoq yurgizing" else "Нажмите или проведите по графику для точной скорости"
+                        "средняя ${trip.averageSpeedKmh.roundToInt()} $speedUnit · максимум ${trip.maxSpeedKmh.roundToInt()} $speedUnit"
                     },
                     style = RadarTypography.caption,
-                    color = if (selectedSample != null) colors.accent else colors.textSecondary,
+                    color = colors.textSecondary,
                 )
             }
+
+            // Выноска при касании / подсказка
             if (selectedSample != null) {
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (selectedSample.isOverspeed) colors.danger.copy(alpha = 0.16f) else colors.accent.copy(alpha = 0.14f),
+                Column(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(colors.quietFill)
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                    horizontalAlignment = Alignment.End,
                 ) {
                     Text(
-                        text = "${selectedSample.speedKmh.roundToInt()} $speedUnit",
-                        style = RadarTypography.bodyMedium,
-                        color = if (selectedSample.isOverspeed) colors.danger else colors.accent,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        text = "${selectedSample.speedKmh.roundToInt()}\u00A0$speedUnit",
+                        style = RadarTypography.bodyBoldNumeral,
+                        color = colors.textPrimary,
+                    )
+                    Text(
+                        text = "${RadarFormatting.formatDecimal(selectedSample.km, 1, langCode)}\u00A0$kmUnit",
+                        style = RadarTypography.caption,
+                        color = colors.textSecondary,
                     )
                 }
+            } else {
+                Text(
+                    text = if (uz) "barmoq yurgizing" else "проведите",
+                    style = RadarTypography.caption,
+                    color = colors.textTertiary,
+                )
             }
         }
 
@@ -998,10 +1156,11 @@ fun SpeedProfileChart(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(176.dp)
+                .height(160.dp)
                 .pointerInput(samples) {
                     detectTapGestures { offset ->
-                        val chartW = (size.width - 36.dp.toPx()).coerceAtLeast(1f)
+                        val rightPadPx = 46.dp.toPx()
+                        val chartW = (size.width - rightPadPx).coerceAtLeast(1f)
                         val frac = (offset.x / chartW).coerceIn(0f, 1f)
                         val targetKm = frac * totalKm
                         val idx = samples.indices.minByOrNull { abs(samples[it].km - targetKm) }
@@ -1010,9 +1169,9 @@ fun SpeedProfileChart(
                 }
                 .pointerInput(samples) {
                     detectHorizontalDragGestures(
-                        onDragEnd = {},
                         onHorizontalDrag = { change, _ ->
-                            val chartW = (size.width - 36.dp.toPx()).coerceAtLeast(1f)
+                            val rightPadPx = 46.dp.toPx()
+                            val chartW = (size.width - rightPadPx).coerceAtLeast(1f)
                             val frac = (change.position.x / chartW).coerceIn(0f, 1f)
                             val targetKm = frac * totalKm
                             selectedIndex = samples.indices.minByOrNull { abs(samples[it].km - targetKm) }
@@ -1021,39 +1180,34 @@ fun SpeedProfileChart(
                 },
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
-                val rightLabelPad = 36.dp.toPx()
-                val topPad = 10.dp.toPx()
-                val bottomPad = 18.dp.toPx()
+                val rightLabelPad = 46.dp.toPx()
+                val topPad = 8.dp.toPx()
+                val bottomPad = 6.dp.toPx()
                 val plotW = (size.width - rightLabelPad).coerceAtLeast(1f)
                 val plotH = (size.height - topPad - bottomPad).coerceAtLeast(1f)
 
                 fun xForKm(km: Double): Float = ((km / totalKm) * plotW).toFloat().coerceIn(0f, plotW)
                 fun yForSpeed(sp: Double): Float =
-                    topPad + plotH - ((sp / maxSpeed) * plotH).toFloat().coerceIn(0f, plotH)
+                    topPad + plotH - ((sp / yDomainMax) * plotH).toFloat().coerceIn(0f, plotH)
 
-                val dashEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f)
-
-                // Линии ориентиров 60 / 70 / 100 км/ч
-                for (ref in SPEED_REF_LINES_KMH) {
-                    if (ref <= maxSpeed) {
-                        val y = yForSpeed(ref.toDouble())
-                        drawLine(
-                            color = colors.hairline,
-                            start = Offset(0f, y),
-                            end = Offset(plotW, y),
-                            strokeWidth = 1.dp.toPx(),
-                            pathEffect = dashEffect,
-                        )
-                        drawContext.canvas.nativeCanvas.drawText(
-                            ref.toString(),
-                            size.width - 2.dp.toPx(),
-                            y + labelTextSizePx * 0.35f,
-                            labelPaint,
-                        )
-                    }
+                // Горизонтальная сетка (3 линии)
+                for (tick in yTicks) {
+                    val y = yForSpeed(tick)
+                    drawLine(
+                        color = colors.chart.grid,
+                        start = Offset(0f, y),
+                        end = Offset(plotW, y),
+                        strokeWidth = 0.5.dp.toPx(),
+                    )
+                    drawContext.canvas.nativeCanvas.drawText(
+                        "${tick.roundToInt()} $speedUnit",
+                        size.width,
+                        (y + axisTextPx * 0.35f).coerceIn(axisTextPx, size.height),
+                        axisPaint,
+                    )
                 }
 
-                // Область под кривой
+                // Мягкая синяя область под кривой (12%)
                 val areaPath = Path().apply {
                     moveTo(xForKm(samples.first().km), topPad + plotH)
                     for (s in samples) {
@@ -1062,101 +1216,96 @@ fun SpeedProfileChart(
                     lineTo(xForKm(samples.last().km), topPad + plotH)
                     close()
                 }
-                drawPath(path = areaPath, color = colors.accent.copy(alpha = 0.14f))
+                drawPath(path = areaPath, color = colors.accent.copy(alpha = 0.12f))
 
-                // Сегменты линии: синие в норме, красные на участках превышений
-                val strokePx = 2.5.dp.toPx()
-                for (i in 1 until samples.size) {
-                    val a = samples[i - 1]
-                    val b = samples[i]
-                    val isRed = a.isOverspeed || b.isOverspeed
-                    val ax = xForKm(a.km)
-                    val ay = yForSpeed(a.speedKmh)
-                    val bx = xForKm(b.km)
-                    val by = yForSpeed(b.speedKmh)
-                    if (isRed) {
-                        val redArea = Path().apply {
-                            moveTo(ax, topPad + plotH)
-                            lineTo(ax, ay)
-                            lineTo(bx, by)
-                            lineTo(bx, topPad + plotH)
-                            close()
-                        }
-                        drawPath(redArea, color = colors.danger.copy(alpha = 0.18f))
+                // Единая синяя линия скорости (2dp)
+                val linePath = Path().apply {
+                    moveTo(xForKm(samples.first().km), yForSpeed(samples.first().speedKmh))
+                    for (i in 1 until samples.size) {
+                        lineTo(xForKm(samples[i].km), yForSpeed(samples[i].speedKmh))
                     }
-                    drawLine(
-                        color = if (isRed) colors.danger else colors.accent,
-                        start = Offset(ax, ay),
-                        end = Offset(bx, by),
-                        strokeWidth = strokePx,
-                        cap = StrokeCap.Round,
-                    )
                 }
+                drawPath(
+                    path = linePath,
+                    color = colors.accent,
+                    style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+                )
 
-                // Точки проездов камер
-                for (dot in passDots) {
-                    val cx = xForKm(dot.km)
-                    val cy = yForSpeed(dot.speedKmh)
-                    val tint = passVerdictColor(dot.verdict, colors)
-                    if (dot.verdict == PassVerdict.OVER) {
-                        drawCircle(color = colors.surface, radius = 6.dp.toPx(), center = Offset(cx, cy))
-                        drawCircle(color = tint, radius = 4.5.dp.toPx(), center = Offset(cx, cy))
+                // Метки камер на линии: кольца (clean/edge) и залитая красная точка (over)
+                for (mark in passMarks) {
+                    val cx = xForKm(mark.km)
+                    val cy = yForSpeed(mark.speedKmh)
+                    val tint = passVerdictMarkColor(mark.verdict, colors)
+                    val outerR = 5.dp.toPx()
+                    if (mark.verdict == PassVerdict.OVER) {
+                        drawCircle(color = colors.surface, radius = outerR + 1.5.dp.toPx(), center = Offset(cx, cy))
+                        drawCircle(color = tint, radius = outerR, center = Offset(cx, cy))
                     } else {
-                        drawCircle(color = colors.surface, radius = 5.dp.toPx(), center = Offset(cx, cy))
+                        drawCircle(color = colors.surface, radius = outerR, center = Offset(cx, cy))
                         drawCircle(
                             color = tint,
-                            radius = 4.dp.toPx(),
+                            radius = outerR - 1.dp.toPx(),
                             center = Offset(cx, cy),
-                            style = Stroke(width = 2.dp.toPx()),
+                            style = Stroke(width = 2.4.dp.toPx()),
                         )
                     }
                 }
 
-                // Инспекционная линейка
+                // Интерактивная линейка
                 selectedSample?.let { sel ->
                     val sx = xForKm(sel.km)
                     val sy = yForSpeed(sel.speedKmh)
                     drawLine(
-                        color = colors.textPrimary.copy(alpha = 0.65f),
+                        color = colors.textTertiary,
                         start = Offset(sx, topPad),
                         end = Offset(sx, topPad + plotH),
-                        strokeWidth = 1.5.dp.toPx(),
-                        pathEffect = dashEffect,
+                        strokeWidth = 1.dp.toPx(),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()), 0f),
                     )
-                    drawCircle(color = colors.surface, radius = 7.dp.toPx(), center = Offset(sx, sy))
-                    drawCircle(
-                        color = if (sel.isOverspeed) colors.danger else colors.accent,
-                        radius = 5.dp.toPx(),
-                        center = Offset(sx, sy),
-                    )
+                    drawCircle(color = colors.surface, radius = 6.dp.toPx(), center = Offset(sx, sy))
+                    drawCircle(color = colors.accent, radius = 4.dp.toPx(), center = Offset(sx, sy))
                 }
             }
         }
 
-        // Подпись оси X + легенда
+        Spacer(Modifier.height(6.dp))
+
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(end = 46.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text(text = "0 ${if (uz) "km" else "км"}", style = RadarTypography.caption, color = colors.textTertiary)
+            Text(text = "0 $kmUnit", style = RadarTypography.captionSemibold, color = colors.textTertiary)
+            if (totalKm >= 1.5) {
+                Text(
+                    text = "${(totalKm * 0.5).roundToInt()} $kmUnit",
+                    style = RadarTypography.captionSemibold,
+                    color = colors.textTertiary,
+                )
+            }
             Text(
-                text = "${RadarFormatting.formatDecimal(totalKm * 0.5, 1, langCode)} ${if (uz) "km" else "км"}",
-                style = RadarTypography.caption,
+                text = "${formatBarKm(totalKm, langCode)} $kmUnit",
+                style = RadarTypography.captionSemibold,
                 color = colors.textTertiary,
             )
-            Text(
-                text = "${RadarFormatting.formatDecimal(totalKm, 1, langCode)} ${if (uz) "km" else "км"}",
-                style = RadarTypography.caption,
-                color = colors.textTertiary,
+        }
+
+        if (passMarks.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            ChartLegendRow(
+                items = listOf(
+                    ChartLegendItem.Ring(colors.success, if (uz) "meʼyorda" else "в лимите"),
+                    ChartLegendItem.Ring(colors.warningMark, if (uz) "chegarada" else "на грани"),
+                    ChartLegendItem.Dot(colors.danger, if (uz) "oshirish" else "превышение"),
+                ),
             )
         }
     }
 }
 
-/**
- * Детали проезда конкретной камеры: знак ограничения, честная пометка о поле/оценке лимита,
- * глубина торможения и переключение исхода штрафа («Ожидается / Штраф пришёл / Не пришёл»).
- */
+// ==================== 3. Детали проезда камеры (`PassDetailView`) ====================
+
 @Composable
 fun PassDetailView(
     pass: PassedCamera,
@@ -1173,16 +1322,15 @@ fun PassDetailView(
     val uz = RadarFormatting.isUzbek(langCode)
     val speedUnit = RadarFormatting.speedUnit(langCode)
 
-    // Живая версия проезда из хранилища — отметка штрафа обновляется мгновенно
     val history by tripStore.history.collectAsState()
     val livePass = remember(history, trip.id, pass.id) {
         history.firstOrNull { it.id == trip.id }?.passed?.firstOrNull { it.id == pass.id } ?: pass
     }
 
     var miniMapBitmap by remember(livePass.id) { mutableStateOf<Bitmap?>(null) }
+    val camCoord = livePass.coordinate
 
     LaunchedEffect(livePass.id, colors.isDaylight, langCode) {
-        val camCoord = livePass.coordinate
         if (camCoord != null) {
             val nearTrack = trip.trackPoints
                 .filter { GeoMath.fastDistance(it.lat, it.lon, camCoord.lat, camCoord.lon) <= PASS_MINI_MAP_RADIUS_METERS }
@@ -1202,163 +1350,153 @@ fun PassDetailView(
         }
     }
 
+    val lim = livePass.limitKmh
     val over = livePass.overLimitKmh
     val estimatedFine = over?.let { FineSchedule.fine(it) } ?: 0.0
-    val brvTier = over?.let { FineSchedule.brvMultiplier(it) } ?: 0
     val speedColor = passVerdictColor(livePass.verdict, colors)
+    val afterSpeed = livePass.speedAfterKmh
+    val brakeDelta = livePass.brakeDepthKmh
+    val paidAmount = livePass.paidAmount
+    val receiptId = livePass.fineReceiptId
+    val pointsLost = passPenaltyPoints(livePass)
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.background),
     ) {
-        TripTopBar(
-            title = if (uz) "Kamera oʻtishi" else "Проезд камеры",
-            subtitle = RadarFormatting.fullDateTime(livePass.dateEpochSec, langCode),
-            onBack = onBack,
-        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(colors.background)
+                .statusBarsPadding(),
+        ) {
+            InlineNavBar(
+                title = if (uz) "Kamera oʻtishi" else "Проезд камеры",
+                onBack = onBack,
+            )
+            HorizontalDivider(thickness = 0.75.dp, color = colors.stroke)
+        }
 
         Column(
             modifier = Modifier
-                .fillMaxSize()
+                .weight(1f)
                 .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
                 .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            // Заголовок камеры
-            SolidPanel(modifier = Modifier.fillMaxWidth()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    CameraCoinIcon(type = livePass.kind, size = 48.dp)
-                    Spacer(Modifier.width(14.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = livePass.location.ifBlank { RadarFormatting.cameraTypeTitle(livePass.kind, langCode) },
-                            style = RadarTypography.headline,
-                            color = colors.textPrimary,
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = RadarFormatting.cameraTypeTitle(livePass.kind, langCode),
-                            style = RadarTypography.caption,
-                            color = colors.textSecondary,
-                        )
-                    }
-                }
-            }
-
             if (livePass.silent == true) {
-                SolidPanel(
-                    modifier = Modifier.fillMaxWidth(),
-                    containerColor = colors.warning.copy(alpha = 0.14f),
-                ) {
-                    Text(
-                        text = if (uz) {
-                            "Ilova bu kamera haqida ogohlantirmagan"
-                        } else {
-                            "Приложение промолчало об этой камере"
-                        },
-                        style = RadarTypography.bodyMedium,
-                        color = colors.warning,
+                RowGroup {
+                    RowItem(
+                        title = if (uz) "Ilova bu kamera haqida ogohlantirmagan" else "Приложение промолчало об этой камере",
+                        icon = "bell",
+                        iconTint = colors.warning,
+                        showChevron = false,
                     )
                 }
             }
 
-            // Мини-карта вокруг камеры
-            if (livePass.coordinate != null) {
-                SolidPanel(
+            if (camCoord != null) {
+                val shape = RoundedCornerShape(RadarRadius.panel)
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable(onClick = onOpenFullMap),
-                    contentPadding = PaddingValues(0.dp),
+                        .height(176.dp)
+                        .clip(shape)
+                        .background(if (colors.isDaylight) Color(0xFFE7EEF6) else Color(0xFF18202C))
+                        .border(1.dp, colors.stroke, shape)
+                        .clickable(role = Role.Button, onClick = onOpenFullMap),
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(164.dp)
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(if (colors.isDaylight) Color(0xFFE7EEF6) else Color(0xFF18202C)),
-                    ) {
-                        val bmp = miniMapBitmap
-                        if (bmp != null) {
-                            Image(
-                                bitmap = bmp.asImageBitmap(),
-                                contentDescription = null,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                        } else {
-                            TrackSilhouetteCanvas(
-                                points = trip.trackPoints,
-                                passes = listOf(livePass),
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                        }
-                        Surface(
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .padding(10.dp),
-                            shape = RoundedCornerShape(10.dp),
-                            color = colors.surface.copy(alpha = 0.92f),
-                        ) {
-                            Text(
-                                text = if (uz) "Xaritada koʻrish ↗" else "Открыть на карте ↗",
-                                style = RadarTypography.caption,
-                                color = colors.accent,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            )
-                        }
+                    val bmp = miniMapBitmap
+                    if (bmp != null) {
+                        Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        TrackSilhouetteCanvas(
+                            points = trip.trackPoints,
+                            passes = listOf(livePass),
+                            modifier = Modifier.fillMaxSize(),
+                        )
                     }
                 }
             }
 
-            // Карточка скорости и лимита
-            SolidPanel(modifier = Modifier.fillMaxWidth()) {
+            // Карточка-ответ: адрес, скорость, тег превышения, знак лимита
+            StatCard(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    CameraCoinIcon(type = livePass.kind, size = 36.dp)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = livePass.location.ifBlank { RadarFormatting.cameraTypeTitle(livePass.kind, langCode) },
+                            style = RadarTypography.bodyMedium,
+                            color = colors.textPrimary,
+                        )
+                        Text(
+                            text = "${RadarFormatting.cameraTypeTitle(livePass.kind, langCode)} · ${RadarFormatting.fullDateTime(livePass.dateEpochSec, langCode)}",
+                            style = RadarTypography.caption,
+                            color = colors.textSecondary,
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(14.dp))
+                HorizontalDivider(thickness = 0.75.dp, color = colors.stroke)
+                Spacer(Modifier.height(14.dp))
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
                         Text(
-                            text = if (uz) "Oʻtish tezligi" else "Скорость проезда",
-                            style = RadarTypography.caption,
-                            color = colors.textSecondary,
-                        )
-                        Text(
-                            text = "${livePass.speedKmh.roundToInt()} $speedUnit",
-                            style = RadarTypography.alertHero,
+                            text = "${livePass.speedKmh.roundToInt()}\u00A0$speedUnit",
+                            style = RadarTypography.speedHud,
                             color = speedColor,
                         )
                         if (over != null) {
                             val deltaInt = over.roundToInt()
-                            val deltaLabel = when {
-                                deltaInt > 0 -> "+$deltaInt $speedUnit"
-                                deltaInt == 0 -> if (uz) "Meʼyorda" else "Точно в лимите"
-                                else -> "${RadarFormatting.signed(deltaInt)} $speedUnit"
+                            val level = when (livePass.verdict) {
+                                PassVerdict.OVER -> StatusLevel.ALARM
+                                PassVerdict.EDGE -> StatusLevel.ATTENTION
+                                PassVerdict.CLEAN -> StatusLevel.NORMAL
+                                PassVerdict.UNKNOWN -> StatusLevel.NEUTRAL
                             }
-                            Text(
-                                text = deltaLabel,
-                                style = RadarTypography.bodyMedium,
-                                color = speedColor,
-                            )
+                            val deltaLabel = when {
+                                deltaInt > 0 -> "+$deltaInt\u00A0$speedUnit"
+                                deltaInt == 0 -> if (uz) "Meʼyorda" else "Точно в лимите"
+                                else -> "${RadarFormatting.signed(deltaInt)}\u00A0$speedUnit"
+                            }
+                            StatusTag(text = deltaLabel, level = level)
                         }
                     }
-                    livePass.limitKmh?.let { lim ->
+                    if (lim != null) {
                         SpeedLimitSign(
                             limitKmh = lim,
-                            size = 64.dp,
+                            size = 56.dp,
                             isAssumed = livePass.limitAssumed == true,
                         )
                     }
                 }
 
-                // Честные пояснения по лимиту
                 if (livePass.limitWasFloored) {
                     Spacer(Modifier.height(10.dp))
                     Text(
                         text = if (uz) {
-                            "Yoʻl cheklovi ${livePass.roadLimitKmh} km/s, lekin Qoidalarga koʻra kameralar ${AppConfig.ENFORCED_LIMIT_FLOOR_KMH} km/s dan pastda jarima solmaydi."
+                            "Yoʻl cheklovi ${livePass.roadLimitKmh} km/s, lekin qoidalarga koʻra kameralar ${AppConfig.ENFORCED_LIMIT_FLOOR_KMH} km/s dan pastda jarima solmaydi."
                         } else {
-                            "Лимит дороги — ${livePass.roadLimitKmh} км/ч, но по правилам фиксации камеры не штрафуют ниже ${AppConfig.ENFORCED_LIMIT_FLOOR_KMH} км/ч."
+                            "Лимит дороги — ${livePass.roadLimitKmh} км/ч, но камеры не штрафуют ниже ${AppConfig.ENFORCED_LIMIT_FLOOR_KMH} км/ч."
                         },
                         style = RadarTypography.caption,
                         color = colors.textSecondary,
@@ -1370,159 +1508,157 @@ fun PassDetailView(
                         text = if (uz) {
                             "Cheklov yoʻl toifasiga koʻra taxmin qilingan — ehtimoliy jarima summasi hisoblanmaydi."
                         } else {
-                            "Лимит оценён по классу дороги (не подтверждён знаком) — возможный штраф по нему не начисляется."
+                            "Лимит оценён по классу дороги — возможный штраф по нему не начисляется."
                         },
                         style = RadarTypography.caption,
-                        color = colors.warning,
+                        color = colors.textSecondary,
                     )
-                }
-
-                // Глубина торможения после камеры
-                val afterSpeed = livePass.speedAfterKmh
-                val brakeDelta = livePass.brakeDepthKmh
-                if (afterSpeed != null && brakeDelta != null) {
-                    Spacer(Modifier.height(12.dp))
-                    HorizontalDivider(color = colors.hairline)
-                    Spacer(Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (uz) "Kameradan keyingi tezlik" else "Скорость после камеры",
-                                style = RadarTypography.bodyMedium,
-                                color = colors.textPrimary,
-                            )
-                            Text(
-                                text = if (brakeDelta < -3.0) {
-                                    if (uz) "Tormozlash chuqurligi" else "Сбросили скорость после фиксации"
-                                } else {
-                                    if (uz) "Barqaror tezlikda oʻtildi" else "Проехали ровным темпом"
-                                },
-                                style = RadarTypography.caption,
-                                color = colors.textSecondary,
-                            )
-                        }
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text(
-                                text = "${afterSpeed.roundToInt()} $speedUnit",
-                                style = RadarTypography.bodyMedium,
-                                color = colors.textPrimary,
-                            )
-                            Text(
-                                text = "${RadarFormatting.signed(brakeDelta.roundToInt())} $speedUnit",
-                                style = RadarTypography.caption,
-                                color = if (brakeDelta < -5.0) colors.accent else colors.textSecondary,
-                            )
-                        }
-                    }
                 }
             }
 
-            // Блок судьбы штрафа
-            if (estimatedFine > 0.0 && livePass.limitIsCertain) {
-                SolidPanel(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (uz) "Ehtimoliy jarima ($brvTier BHM)" else "Возможный штраф ($brvTier БРВ)",
-                                style = RadarTypography.bodyMedium,
-                                color = colors.textSecondary,
+            // «Чего стоило» — одна группа
+            if (pointsLost > 0 || (estimatedFine > 0.0 && livePass.limitIsCertain) || (afterSpeed != null && brakeDelta != null)) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    GroupTitle(if (uz) "Nima qimmatga tushdi" else "Чего стоило")
+                    RowGroup {
+                        var hasPrev = false
+                        if (pointsLost > 0) {
+                            RowItem(
+                                title = if (uz) "Safar bali" else "Балл поездки",
+                                icon = "gauge",
+                                trailingValue = "−$pointsLost",
+                                trailingValueBold = true,
+                                trailingValueColor = speedColor,
+                                showChevron = false,
                             )
-                            Text(
-                                text = livePass.paidAmount?.let { RadarFormatting.money(it, langCode) }
-                                    ?: "≈ ${RadarFormatting.money(estimatedFine, langCode)}",
-                                style = RadarTypography.metric,
-                                color = when (livePass.fineOutcome) {
-                                    PassedCamera.FineOutcome.PENDING -> colors.danger
-                                    PassedCamera.FineOutcome.PAID -> colors.warning
-                                    PassedCamera.FineOutcome.DISMISSED -> colors.textTertiary
-                                },
-                            )
+                            hasPrev = true
                         }
-                    }
-
-                    Spacer(Modifier.height(12.dp))
-
-                    if (livePass.fineReceiptId != null) {
-                        Text(
-                            text = if (uz) {
-                                "Qaror «Jarimalar» boʻlimida saqlangan va ushbu oʻtishga bogʻlangan."
-                            } else {
-                                "Постановление внесено и связано с этим проездом в разделе «Штрафы»."
-                            },
-                            style = RadarTypography.caption,
-                            color = colors.textSecondary,
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        SecondaryButton(
-                            text = if (uz) "Jarimalarni ochish" else "Открыть «Штрафы»",
-                            onClick = onOpenFines,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    } else {
-                        Text(
-                            text = if (uz) "Jarima holati" else "Исход штрафа",
-                            style = RadarTypography.caption,
-                            color = colors.textSecondary,
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            ChoiceChipPill(
-                                label = if (uz) "Kutilmoqda" else "Ожидается",
-                                selected = livePass.fineOutcome == PassedCamera.FineOutcome.PENDING,
-                                onClick = {
-                                    scope.launch {
-                                        tripStore.setFineOutcome(
-                                            tripId = trip.id,
-                                            passId = livePass.id,
-                                            outcome = PassedCamera.FineOutcome.PENDING,
+                        if (afterSpeed != null && brakeDelta != null) {
+                            if (hasPrev) RowDivider(insetStart = 58.dp)
+                            RowItem(
+                                title = if (uz) "Kameradan keyingi tezlik" else "Скорость после камеры",
+                                subtitle = if (brakeDelta < -3.0) {
+                                    if (uz) "Qayd etishdan keyin sekinlashdingiz" else "Сбросили скорость после фиксации"
+                                } else {
+                                    if (uz) "Bir tekis tezlikda oʻtildi" else "Проехали ровным темпом"
+                                },
+                                icon = "gauge",
+                                trailingValue = "${afterSpeed.roundToInt()} $speedUnit (${RadarFormatting.signed(brakeDelta.roundToInt())})",
+                                showChevron = false,
+                            )
+                            hasPrev = true
+                        }
+                        if (estimatedFine > 0.0 && livePass.limitIsCertain) {
+                            if (hasPrev) RowDivider(insetStart = 58.dp)
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    IconBadge(
+                                        icon = "doc",
+                                        tint = if (livePass.fineOutcome == PassedCamera.FineOutcome.PENDING) colors.danger else colors.textSecondary,
+                                        size = 30.dp,
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = if (uz) "Taxminiy jarima" else "Оценка штрафа",
+                                            style = RadarTypography.bodyMedium,
+                                            color = colors.textPrimary,
+                                        )
+                                        Text(
+                                            text = if (paidAmount != null) {
+                                                RadarFormatting.money(paidAmount, langCode)
+                                            } else {
+                                                "≈\u00A0${RadarFormatting.money(estimatedFine, langCode)}"
+                                            },
+                                            style = RadarTypography.bodyBoldNumeral,
+                                            color = when (livePass.fineOutcome) {
+                                                PassedCamera.FineOutcome.PENDING -> colors.danger
+                                                PassedCamera.FineOutcome.PAID -> colors.textPrimary
+                                                PassedCamera.FineOutcome.DISMISSED -> colors.textTertiary
+                                            },
                                         )
                                     }
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .defaultMinSize(minHeight = 48.dp),
-                            )
-                            ChoiceChipPill(
-                                label = if (uz) "Keldi" else "Пришёл",
-                                selected = livePass.fineOutcome == PassedCamera.FineOutcome.PAID,
-                                onClick = {
-                                    scope.launch {
-                                        tripStore.setFineOutcome(
-                                            tripId = trip.id,
-                                            passId = livePass.id,
-                                            outcome = PassedCamera.FineOutcome.PAID,
+                                }
+                                if (receiptId != null) {
+                                    Text(
+                                        text = if (uz) {
+                                            "Qaror «Jarimalar» boʻlimida saqlangan."
+                                        } else {
+                                            "Постановление внесено — во вкладке «Пришли»."
+                                        },
+                                        style = RadarTypography.caption,
+                                        color = colors.textSecondary,
+                                        modifier = Modifier.padding(start = 42.dp),
+                                    )
+                                    Box(modifier = Modifier.padding(start = 42.dp)) {
+                                        PillButton(
+                                            text = if (uz) "Jarimalarni ochish" else "Открыть «Штрафы»",
+                                            onClick = onOpenFines,
+                                            style = PillButtonStyle.ACCENT,
                                         )
                                     }
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .defaultMinSize(minHeight = 48.dp),
-                            )
-                            ChoiceChipPill(
-                                label = if (uz) "Kelmadi" else "Не пришёл",
-                                selected = livePass.fineOutcome == PassedCamera.FineOutcome.DISMISSED,
-                                onClick = {
-                                    scope.launch {
-                                        tripStore.setFineOutcome(
-                                            tripId = trip.id,
-                                            passId = livePass.id,
-                                            outcome = PassedCamera.FineOutcome.DISMISSED,
-                                        )
+                                } else {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 42.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        if (livePass.fineOutcome == PassedCamera.FineOutcome.PENDING) {
+                                            PillButton(
+                                                text = if (uz) "Keldi" else "Пришёл",
+                                                onClick = {
+                                                    scope.launch {
+                                                        tripStore.setFineOutcome(
+                                                            tripId = trip.id,
+                                                            passId = livePass.id,
+                                                            outcome = PassedCamera.FineOutcome.PAID,
+                                                        )
+                                                    }
+                                                },
+                                                style = PillButtonStyle.ACCENT,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            PillButton(
+                                                text = if (uz) "Kelmadi" else "Не пришёл",
+                                                onClick = {
+                                                    scope.launch {
+                                                        tripStore.setFineOutcome(
+                                                            tripId = trip.id,
+                                                            passId = livePass.id,
+                                                            outcome = PassedCamera.FineOutcome.DISMISSED,
+                                                        )
+                                                    }
+                                                },
+                                                style = PillButtonStyle.QUIET,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                        } else {
+                                            PillButton(
+                                                text = if (uz) "Qaytarish" else "Вернуть",
+                                                onClick = {
+                                                    scope.launch {
+                                                        tripStore.setFineOutcome(
+                                                            tripId = trip.id,
+                                                            passId = livePass.id,
+                                                            outcome = PassedCamera.FineOutcome.PENDING,
+                                                        )
+                                                    }
+                                                },
+                                                style = PillButtonStyle.QUIET,
+                                            )
+                                        }
                                     }
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .defaultMinSize(minHeight = 48.dp),
-                            )
+                                }
+                            }
                         }
                     }
                 }
@@ -1531,10 +1667,919 @@ fun PassDetailView(
     }
 }
 
+// ==================== 4. «Дорога на работу / домой» (`CommuteDetailView` + `CommuteCard`) ====================
+
+private enum class CommuteVerdict { USUAL, FASTER, SLOWER }
+
+private data class CommuteBestWindow(
+    val startMinute: Int,
+    val medianSeconds: Double,
+    val tripsCount: Int,
+)
+
+private data class CommuteAnalysis(
+    val toWork: Boolean,
+    val trips: List<TripRecord>,
+    val usualSeconds: Double?,
+    val iqrRange: ClosedFloatingPointRange<Double>?,
+    val usualDepartureMinute: Int?,
+    val lastTrip: TripRecord?,
+    val shownDeltaMin: Int?,
+    val verdict: CommuteVerdict,
+    val bestWindow: CommuteBestWindow?,
+)
+
+private fun analyzeCommute(
+    history: List<TripRecord>,
+    home: GeoPoint,
+    work: GeoPoint,
+    toWork: Boolean,
+    nowEpochSec: Double,
+    zone: ZoneId = ZoneId.systemDefault(),
+): CommuteAnalysis {
+    val from = if (toWork) home else work
+    val to = if (toWork) work else home
+    val cutoff = nowEpochSec - AppConfig.COMMUTE_WINDOW_DAYS * 86_400.0
+    val matching = history
+        .filter { rec ->
+            if (rec.work == true) return@filter false
+            if (rec.startedAtEpochSec < cutoff) return@filter false
+            val s = rec.startCoordinate ?: return@filter false
+            val e = rec.endCoordinate ?: return@filter false
+            GeoMath.fastDistance(s.lat, s.lon, from.lat, from.lon) <= AppConfig.COMMUTE_PLACE_RADIUS_METERS &&
+                GeoMath.fastDistance(e.lat, e.lon, to.lat, to.lon) <= AppConfig.COMMUTE_PLACE_RADIUS_METERS
+        }
+        .sortedByDescending { it.startedAtEpochSec }
+
+    val last = matching.firstOrNull()
+    if (matching.size < AppConfig.COMMUTE_MIN_TRIPS) {
+        return CommuteAnalysis(
+            toWork = toWork,
+            trips = matching,
+            usualSeconds = null,
+            iqrRange = null,
+            usualDepartureMinute = null,
+            lastTrip = last,
+            shownDeltaMin = null,
+            verdict = CommuteVerdict.USUAL,
+            bestWindow = null,
+        )
+    }
+
+    val sortedDurs = matching.map { it.movingDuration }.sorted()
+    val median = sortedDurs[sortedDurs.size / 2]
+    val q1 = sortedDurs[sortedDurs.size / 4]
+    val q3 = sortedDurs[(sortedDurs.size * 3) / 4]
+    val iqr = if (sortedDurs.size >= 4 && q3 > q1 + 30.0) q1..q3 else null
+
+    val depMinutes = matching.map { rec ->
+        val zdt = Instant.ofEpochSecond(rec.startedAtEpochSec.toLong()).atZone(zone)
+        zdt.hour * 60 + zdt.minute
+    }.sorted()
+    val usualDep = depMinutes[depMinutes.size / 2]
+
+    val lastDur = last?.movingDuration ?: median
+    val shownDelta = (lastDur / 60.0).roundToInt() - (median / 60.0).roundToInt()
+    val verdict = commuteVerdict(lastDur, median, iqr)
+
+    // Лучшее 30-минутное окно выезда (2+ поездки, экономия >= 5 мин, быстрее обычного >= 2/3)
+    val byBucket = matching.groupBy { rec ->
+        val zdt = Instant.ofEpochSecond(rec.startedAtEpochSec.toLong()).atZone(zone)
+        ((zdt.hour * 60 + zdt.minute) / 30) * 30
+    }
+    val bestWindow = byBucket.entries
+        .mapNotNull { (bucketMin, list) ->
+            if (list.size < 2) return@mapNotNull null
+            val bucketDurs = list.map { it.movingDuration }.sorted()
+            val bucketMedian = bucketDurs[bucketDurs.size / 2]
+            val savingMin = (median / 60.0).roundToInt() - (bucketMedian / 60.0).roundToInt()
+            val fasterCount = list.count { it.movingDuration < median }
+            if (savingMin >= 5 && fasterCount * 3 >= list.size * 2) {
+                CommuteBestWindow(bucketMin, bucketMedian, list.size)
+            } else null
+        }
+        .minByOrNull { it.medianSeconds }
+
+    return CommuteAnalysis(
+        toWork = toWork,
+        trips = matching,
+        usualSeconds = median,
+        iqrRange = iqr,
+        usualDepartureMinute = usualDep,
+        lastTrip = last,
+        shownDeltaMin = shownDelta,
+        verdict = verdict,
+        bestWindow = bestWindow,
+    )
+}
+
+private fun commuteVerdict(
+    durationSec: Double,
+    usualSec: Double?,
+    iqr: ClosedFloatingPointRange<Double>?,
+): CommuteVerdict {
+    if (usualSec == null || iqr == null) return CommuteVerdict.USUAL
+    return when {
+        durationSec > iqr.endInclusive -> CommuteVerdict.SLOWER
+        durationSec < iqr.start -> CommuteVerdict.FASTER
+        else -> CommuteVerdict.USUAL
+    }
+}
+
+private fun commuteVerdictTint(verdict: CommuteVerdict, confident: Boolean, colors: RadarColors): Color {
+    if (!confident) return colors.textSecondary
+    return when (verdict) {
+        CommuteVerdict.SLOWER -> colors.warning
+        CommuteVerdict.FASTER -> colors.success
+        CommuteVerdict.USUAL -> colors.textSecondary
+    }
+}
+
 /**
- * Журнал заправок и зарядок (`EnergyEntry`): траты за месяц, средний расход по одометру,
- * список записей по месяцам и форма добавления/редактирования.
+ * Детали дороги «На работу / Домой» 1:1 с iOS `CommuteDetailSheet` + `CommuteCard`:
+ * - «Обычно» 30sp Heavy медиана, межквартильный размах (IQR), сравнение последней поездки;
+ * - блок совета о времени выезда на `colors.quietFill`;
+ * - список последних поездок с отклонением от медианы (цвет только за пределами IQR).
  */
+@Composable
+fun CommuteDetailView(
+    history: List<TripRecord>,
+    home: GeoPoint?,
+    work: GeoPoint?,
+    langCode: String,
+    onBack: () -> Unit,
+    onOpenTrip: (TripRecord) -> Unit,
+    initialToWork: Boolean? = null,
+) {
+    val colors = LocalRadarColors.current
+    val uz = RadarFormatting.isUzbek(langCode)
+    val zone = ZoneId.systemDefault()
+    val nowEpochSec = remember(history.size) { System.currentTimeMillis() / 1000.0 }
+
+    var showToWork by remember(initialToWork) { mutableStateOf(initialToWork ?: true) }
+
+    val activeAnalysis = remember(history, home, work, showToWork, nowEpochSec) {
+        if (home != null && work != null) {
+            analyzeCommute(history, home, work, toWork = showToWork, nowEpochSec = nowEpochSec, zone = zone)
+        } else null
+    }
+
+    val navTitle = when (initialToWork) {
+        true -> if (uz) "Ishga yoʻl" else "На работу"
+        false -> if (uz) "Uyga yoʻl" else "Домой"
+        null -> if (showToWork) (if (uz) "Ishga yoʻl" else "На работу") else (if (uz) "Uyga yoʻl" else "Домой")
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.background),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(colors.background)
+                .statusBarsPadding(),
+        ) {
+            InlineNavBar(
+                title = navTitle,
+                onBack = onBack,
+            )
+            HorizontalDivider(thickness = 0.75.dp, color = colors.stroke)
+        }
+
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .navigationBarsPadding(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            if (home == null || work == null) {
+                item(key = "no_places") {
+                    EmptyState(
+                        icon = "home",
+                        title = if (uz) "Uy va Ish manzillari kiritilmagan" else "Дом и Работа не указаны",
+                        message = if (uz) {
+                            "Sozlamalar yoki qidiruvda «Uy» va «Ish» nuqtalarini saqlang — har kungi yoʻl vaqti avtomatik hisoblanadi."
+                        } else {
+                            "Сохраните «Дом» и «Работа» — статистика ежедневной дороги соберётся сама на телефоне."
+                        },
+                    )
+                }
+            } else {
+                if (initialToWork == null) {
+                    item(key = "direction_segment") {
+                        RadarSegmentedControl(
+                            options = listOf(
+                                if (uz) "Ishga" else "На работу",
+                                if (uz) "Uyga" else "Домой",
+                            ),
+                            selectedIndex = if (showToWork) 0 else 1,
+                            onSelect = { showToWork = it == 0 },
+                        )
+                    }
+                }
+
+                if (activeAnalysis != null) {
+                    item(key = "commute_card") {
+                        CommuteCard(
+                            analysis = activeAnalysis,
+                            langCode = langCode,
+                        )
+                    }
+
+                    if (activeAnalysis.trips.isNotEmpty()) {
+                        item(key = "recent_trips") {
+                            StatCard(modifier = Modifier.fillMaxWidth()) {
+                                Text(
+                                    text = if (uz) "Oxirgi safarlar" else "Последние поездки",
+                                    style = RadarTypography.headline,
+                                    color = colors.textPrimary,
+                                )
+                                Spacer(Modifier.height(6.dp))
+                                val shown = activeAnalysis.trips.take(15)
+                                shown.forEachIndexed { idx, rec ->
+                                    if (idx > 0) {
+                                        RowDivider(insetStart = 0.dp)
+                                    }
+                                    val verdict = commuteVerdict(
+                                        rec.movingDuration,
+                                        activeAnalysis.usualSeconds,
+                                        activeAnalysis.iqrRange,
+                                    )
+                                    val deltaMin = activeAnalysis.usualSeconds?.let { usual ->
+                                        (rec.movingDuration / 60.0).roundToInt() - (usual / 60.0).roundToInt()
+                                    }
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable(role = Role.Button) { onOpenTrip(rec) }
+                                            .padding(vertical = 12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = formatCommuteDay(rec.startedAtEpochSec, langCode, zone),
+                                                    style = RadarTypography.bodyMedium,
+                                                    color = colors.textPrimary,
+                                                )
+                                                Text(
+                                                    text = "${RadarFormatting.clockTime(rec.startedAtEpochSec)} → ${RadarFormatting.clockTime(rec.endedAtEpochSec)}",
+                                                    style = RadarTypography.caption,
+                                                    color = colors.textTertiary,
+                                                )
+                                            }
+                                            Text(
+                                                text = RadarFormatting.duration(rec.movingDuration, langCode),
+                                                style = RadarTypography.bodyBoldNumeral,
+                                                color = colors.textPrimary,
+                                            )
+                                        }
+                                        if (deltaMin != null) {
+                                            val deltaText = when {
+                                                deltaMin == 0 -> if (uz) "odatdagidek" else "как обычно"
+                                                else -> "${RadarFormatting.signed(deltaMin)}\u00A0${if (uz) "daq" else "мин"}"
+                                            }
+                                            Text(
+                                                text = deltaText,
+                                                style = RadarTypography.captionSemibold,
+                                                color = commuteVerdictTint(verdict, activeAnalysis.iqrRange != null, colors),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    item(key = "privacy_note") {
+                        Text(
+                            text = if (uz) {
+                                "Uy va ish orasidagi safarlaringiz boʻyicha telefonda hisoblanadi. Bu maʼlumotlar tashqariga chiqmaydi."
+                            } else {
+                                "Считается на телефоне по вашим поездкам между домом и работой. Наружу эти данные не уходят."
+                            },
+                            style = RadarTypography.caption,
+                            color = colors.textSecondary,
+                            modifier = Modifier.padding(horizontal = 4.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CommuteCard(
+    analysis: CommuteAnalysis,
+    langCode: String,
+) {
+    val colors = LocalRadarColors.current
+    val uz = RadarFormatting.isUzbek(langCode)
+    val zone = ZoneId.systemDefault()
+    val usual = analysis.usualSeconds
+    val last = analysis.lastTrip
+
+    StatCard(modifier = Modifier.fillMaxWidth()) {
+        if (usual != null && last != null) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = if (uz) "Odatda" else "Обычно",
+                    style = RadarTypography.captionSemibold,
+                    color = colors.textSecondary,
+                )
+                Text(
+                    text = RadarFormatting.duration(usual, langCode),
+                    style = RadarTypography.metric,
+                    color = colors.textPrimary,
+                )
+                val iqr = analysis.iqrRange
+                if (iqr != null) {
+                    Text(
+                        text = if (uz) {
+                            "Safarlarning yarmi — ${RadarFormatting.duration(iqr.start, langCode)} dan ${RadarFormatting.duration(iqr.endInclusive, langCode)} gacha"
+                        } else {
+                            "Половина поездок — от ${RadarFormatting.duration(iqr.start, langCode)} до ${RadarFormatting.duration(iqr.endInclusive, langCode)}"
+                        },
+                        style = RadarTypography.body,
+                        color = colors.textPrimary,
+                    )
+                }
+                val depMin = analysis.usualDepartureMinute
+                val sampleLine = if (depMin != null) {
+                    val clock = String.format(Locale.US, "%02d:%02d", depMin / 60, depMin % 60)
+                    if (uz) {
+                        "${AppConfig.COMMUTE_WINDOW_DAYS} kundagi ${analysis.trips.size} safar boʻyicha, chiqish taxminan $clock"
+                    } else {
+                        "По ${analysis.trips.size} поездкам за ${AppConfig.COMMUTE_WINDOW_DAYS} дней, выезд около $clock"
+                    }
+                } else {
+                    if (uz) {
+                        "${AppConfig.COMMUTE_WINDOW_DAYS} kundagi ${analysis.trips.size} safar boʻyicha"
+                    } else {
+                        "По ${analysis.trips.size} поездкам за ${AppConfig.COMMUTE_WINDOW_DAYS} дней"
+                    }
+                }
+                Text(
+                    text = sampleLine,
+                    style = RadarTypography.caption,
+                    color = colors.textSecondary,
+                )
+            }
+
+            Spacer(Modifier.height(14.dp))
+            HorizontalDivider(thickness = 0.75.dp, color = colors.stroke)
+            Spacer(Modifier.height(14.dp))
+
+            // Последняя поездка против обычного
+            val delta = analysis.shownDeltaMin ?: 0
+            val minUnit = if (uz) "daq" else "мин"
+            val verdictPhrase = when (analysis.verdict) {
+                CommuteVerdict.SLOWER -> if (uz) {
+                    "odatdagidan ${abs(delta)}\u00A0$minUnit uzoqroq"
+                } else {
+                    "на ${abs(delta)}\u00A0$minUnit дольше обычного"
+                }
+                CommuteVerdict.FASTER -> if (uz) {
+                    "odatdagidan ${abs(delta)}\u00A0$minUnit tezroq"
+                } else {
+                    "на ${abs(delta)}\u00A0$minUnit быстрее обычного"
+                }
+                CommuteVerdict.USUAL -> {
+                    if (analysis.iqrRange != null && delta != 0) {
+                        val signed = "${RadarFormatting.signed(delta)}\u00A0$minUnit"
+                        if (uz) "$signed — odatiy oraliqda" else "$signed — в пределах обычного"
+                    } else {
+                        if (uz) "odatdagidek" else "как обычно"
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Text(
+                        text = "${formatCommuteDay(last.startedAtEpochSec, langCode, zone)} · ${RadarFormatting.clockTime(last.startedAtEpochSec)} → ${RadarFormatting.clockTime(last.endedAtEpochSec)}",
+                        style = RadarTypography.caption,
+                        color = colors.textSecondary,
+                    )
+                    Text(
+                        text = verdictPhrase,
+                        style = RadarTypography.bodyMedium,
+                        color = commuteVerdictTint(analysis.verdict, analysis.iqrRange != null, colors),
+                    )
+                }
+                Text(
+                    text = RadarFormatting.duration(last.movingDuration, langCode),
+                    style = RadarTypography.titleNumeral,
+                    color = colors.textPrimary,
+                )
+            }
+
+            // Карточка совета о времени выезда (на quietFill)
+            val best = analysis.bestWindow
+            if (best != null) {
+                Spacer(Modifier.height(14.dp))
+                val saving = max(1, (usual / 60.0).roundToInt() - (best.medianSeconds / 60.0).roundToInt())
+                val startClock = String.format(Locale.US, "%02d:%02d", best.startMinute / 60, best.startMinute % 60)
+                val bestDur = RadarFormatting.duration(best.medianSeconds, langCode)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(RadarRadius.medium))
+                        .background(colors.quietFill)
+                        .padding(12.dp),
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    IconBadge(icon = "lightbulb", tint = colors.success, size = 30.dp)
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = if (uz) {
+                                "$startClock da chiqish yaxshiroq — odatda $bestDur, $saving\u00A0$minUnit tezroq"
+                            } else {
+                                "Лучше выезжать в $startClock — обычно $bestDur, на $saving\u00A0$minUnit быстрее"
+                            },
+                            style = RadarTypography.bodyMedium,
+                            color = colors.textPrimary,
+                        )
+                        Text(
+                            text = if (uz) {
+                                "Shu vaqtda chiqilgan ${best.tripsCount} safar boʻyicha"
+                            } else {
+                                "По ${best.tripsCount} поездкам с выездом в это время"
+                            },
+                            style = RadarTypography.caption,
+                            color = colors.textSecondary,
+                        )
+                    }
+                }
+            }
+        } else if (last != null) {
+            val remaining = max(1, AppConfig.COMMUTE_MIN_TRIPS - analysis.trips.size)
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "${formatCommuteDay(last.startedAtEpochSec, langCode, zone)} · ${RadarFormatting.clockTime(last.startedAtEpochSec)} → ${RadarFormatting.clockTime(last.endedAtEpochSec)}",
+                    style = RadarTypography.caption,
+                    color = colors.textSecondary,
+                )
+                Text(
+                    text = RadarFormatting.duration(last.movingDuration, langCode),
+                    style = RadarTypography.metric,
+                    color = colors.textPrimary,
+                )
+                Text(
+                    text = if (uz) {
+                        "Yana $remaining safar — va «odatda» koʻrinadi"
+                    } else {
+                        "Ещё $remaining — и появится «обычно»"
+                    },
+                    style = RadarTypography.caption,
+                    color = colors.textSecondary,
+                )
+            }
+        } else {
+            Text(
+                text = if (uz) {
+                    "Kamida ${AppConfig.COMMUTE_MIN_TRIPS} ta safardan soʻng odatiy yoʻl vaqti paydo boʻladi."
+                } else {
+                    "Появится после ${AppConfig.COMMUTE_MIN_TRIPS} поездок по этому направлению."
+                },
+                style = RadarTypography.body,
+                color = colors.textSecondary,
+            )
+        }
+    }
+}
+
+private fun formatCommuteDay(epochSec: Double, langCode: String, zone: ZoneId): String {
+    val uz = RadarFormatting.isUzbek(langCode)
+    val date = CalendarBounds.localDate(epochSec, zone)
+    val today = LocalDate.now(zone)
+    return when (date) {
+        today -> if (uz) "Bugun" else "Сегодня"
+        today.minusDays(1) -> if (uz) "Kecha" else "Вчера"
+        else -> date.format(DateTimeFormatter.ofPattern("EEE, d MMMM", RadarFormatting.decimalLocale(langCode)))
+            .replaceFirstChar { it.uppercaseChar() }
+    }
+}
+
+// ==================== 5. Календарь поездок (`ItogiCalendarPage`) ====================
+
+private data class CalendarDayCell(
+    val date: LocalDate,
+    val dayEpochSec: Double,
+    val km: Double,
+    val over: Boolean,
+    val edge: Boolean,
+    val isFuture: Boolean,
+)
+
+private data class CalendarMonthModel(
+    val yearMonth: YearMonth,
+    val leadingBlanks: Int,
+    val cells: List<CalendarDayCell>,
+    val totalKm: Double,
+)
+
+/**
+ * Полноэкранный календарь поездок 1:1 с iOS `ItogiCalendarPage.swift`:
+ * - `InlineNavBar` «Календарь»;
+ * - закреплённая шапка дней недели (Пн..Вс);
+ * - прокручиваемые месяцы с итогом километров, ячейками `дата / км / точка` и рамкой «сегодня»;
+ * - тап по дню с поездками выбирает его на главном листе «Итогов».
+ */
+@Composable
+fun ItogiCalendarPage(
+    days: List<TripDay>,
+    langCode: String,
+    onPickDay: (Double) -> Unit,
+    onBack: () -> Unit,
+) {
+    val colors = LocalRadarColors.current
+    val uz = RadarFormatting.isUzbek(langCode)
+    val zone = ZoneId.systemDefault()
+    val today = remember { LocalDate.now(zone) }
+
+    val months = remember(days, today) {
+        val byDate = days.associateBy { CalendarBounds.localDate(it.dayEpochSec, zone) }
+        val earliestDate = days.filter { it.trips > 0 }
+            .minOfOrNull { CalendarBounds.localDate(it.dayEpochSec, zone) }
+            ?: today
+        val startYm = YearMonth.from(earliestDate)
+        val endYm = YearMonth.from(today)
+        val built = ArrayList<CalendarMonthModel>()
+        var cursor = startYm
+        while (!cursor.isAfter(endYm)) {
+            val firstDay = cursor.atDay(1)
+            val leading = firstDay.dayOfWeek.value - 1 // Пн = 0 .. Вс = 6
+            val len = cursor.lengthOfMonth()
+            var totalKm = 0.0
+            val cells = (1..len).map { d ->
+                val ld = cursor.atDay(d)
+                val row = byDate[ld]
+                val km = (row?.distanceMeters ?: 0.0) / 1000.0
+                totalKm += km
+                CalendarDayCell(
+                    date = ld,
+                    dayEpochSec = CalendarBounds.dateToEpochSec(ld, zone),
+                    km = km,
+                    over = (row?.overPasses ?: 0) > 0,
+                    edge = (row?.edgePasses ?: 0) > 0,
+                    isFuture = ld.isAfter(today),
+                )
+            }
+            built.add(CalendarMonthModel(cursor, leading, cells, totalKm))
+            cursor = cursor.plusMonths(1)
+        }
+        built
+    }
+
+    val listState = rememberLazyListState()
+    LaunchedEffect(months.size) {
+        if (months.isNotEmpty()) {
+            listState.scrollToItem(months.lastIndex)
+        }
+    }
+
+    val weekdays = if (uz) {
+        listOf("Du", "Se", "Ch", "Pa", "Ju", "Sh", "Ya")
+    } else {
+        listOf("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс")
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.background),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(colors.background)
+                .statusBarsPadding(),
+        ) {
+            InlineNavBar(
+                title = if (uz) "Taqvim" else "Календарь",
+                onBack = onBack,
+            )
+            HorizontalDivider(thickness = 0.75.dp, color = colors.stroke)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+            ) {
+                weekdays.forEach { w ->
+                    Text(
+                        text = w,
+                        style = RadarTypography.captionSemibold,
+                        color = colors.textTertiary,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
+        ) {
+            items(months, key = { it.yearMonth.toString() }) { month ->
+                CalendarMonthBlock(
+                    month = month,
+                    today = today,
+                    langCode = langCode,
+                    onPickDay = onPickDay,
+                )
+            }
+        }
+
+        // Нижняя легенда
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(colors.background)
+                .navigationBarsPadding(),
+        ) {
+            HorizontalDivider(thickness = 0.75.dp, color = colors.stroke)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = if (uz) "sana ostida — km" else "под датой — км",
+                    style = RadarTypography.captionMedium,
+                    color = colors.textSecondary,
+                )
+                Spacer(Modifier.width(14.dp))
+                Canvas(modifier = Modifier.size(6.dp)) { drawCircle(color = colors.chart.over) }
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    text = if (uz) "oshirish" else "превышение",
+                    style = RadarTypography.caption,
+                    color = colors.textSecondary,
+                )
+                Spacer(Modifier.width(12.dp))
+                Canvas(modifier = Modifier.size(7.dp)) {
+                    drawCircle(color = colors.chart.over, style = Stroke(width = 1.4.dp.toPx()))
+                }
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    text = if (uz) "chegarada" else "на грани",
+                    style = RadarTypography.caption,
+                    color = colors.textSecondary,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CalendarMonthBlock(
+    month: CalendarMonthModel,
+    today: LocalDate,
+    langCode: String,
+    onPickDay: (Double) -> Unit,
+) {
+    val colors = LocalRadarColors.current
+    val title = month.yearMonth.atDay(1)
+        .format(DateTimeFormatter.ofPattern("LLLL yyyy", RadarFormatting.decimalLocale(langCode)))
+        .replaceFirstChar { it.uppercaseChar() }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            Text(
+                text = title,
+                style = RadarTypography.headline,
+                color = colors.textPrimary,
+                modifier = Modifier.weight(1f),
+            )
+            if (month.totalKm > 0.0) {
+                Text(
+                    text = RadarFormatting.distance(month.totalKm * 1000.0, langCode),
+                    style = RadarTypography.bodyMedium,
+                    color = colors.textSecondary,
+                )
+            }
+        }
+
+        val totalSlots = month.leadingBlanks + month.cells.size
+        val weeks = (totalSlots + 6) / 7
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            for (row in 0 until weeks) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    for (col in 0 until 7) {
+                        val slot = row * 7 + col
+                        val cellIdx = slot - month.leadingBlanks
+                        if (cellIdx in month.cells.indices) {
+                            CalendarDayTile(
+                                cell = month.cells[cellIdx],
+                                isToday = month.cells[cellIdx].date == today,
+                                langCode = langCode,
+                                onClick = { onPickDay(month.cells[cellIdx].dayEpochSec) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        } else {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CalendarDayTile(
+    cell: CalendarDayCell,
+    isToday: Boolean,
+    langCode: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalRadarColors.current
+    val driven = cell.km > 0.0
+    val shape = RoundedCornerShape(RadarRadius.small)
+
+    val kmLabel = when {
+        cell.isFuture -> " "
+        driven -> formatBarKm(cell.km, langCode)
+        else -> "—"
+    }
+
+    Column(
+        modifier = modifier
+            .defaultMinSize(minHeight = 56.dp)
+            .clip(shape)
+            .then(if (isToday) Modifier.border(1.dp, colors.textSecondary, shape) else Modifier)
+            .then(if (driven) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+            .padding(vertical = 6.dp, horizontal = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(
+            text = cell.date.dayOfMonth.toString(),
+            style = if (isToday) RadarTypography.bodyBoldNumeral else RadarTypography.bodyMediumRegular,
+            color = if (cell.isFuture) colors.textTertiary else colors.textPrimary,
+            maxLines = 1,
+        )
+        Text(
+            text = kmLabel,
+            style = RadarTypography.captionSemibold,
+            color = if (driven) colors.textSecondary else colors.textTertiary,
+            maxLines = 1,
+            overflow = TextOverflow.Clip,
+        )
+        Box(
+            modifier = Modifier.height(6.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (cell.over) {
+                Canvas(modifier = Modifier.size(6.dp)) { drawCircle(color = colors.chart.over) }
+            } else if (cell.edge) {
+                Canvas(modifier = Modifier.size(6.dp)) {
+                    drawCircle(color = colors.chart.over, style = Stroke(width = 1.2.dp.toPx()))
+                }
+            }
+        }
+    }
+}
+
+// ==================== 6. Страница «Пробки / Скорость вне камер» (`RoadHabitPage`) ====================
+
+@Composable
+internal fun RoadHabitPage(
+    isJams: Boolean,
+    periodTitle: String,
+    summary: PeriodSummary,
+    langCode: String,
+    onBack: () -> Unit,
+) {
+    val colors = LocalRadarColors.current
+    val uz = RadarFormatting.isUzbek(langCode)
+
+    val valueText = if (isJams) {
+        RadarFormatting.duration(summary.jamSeconds ?: 0.0, langCode)
+    } else {
+        val share = if (summary.limitKnownMeters >= 1000.0) {
+            (summary.overLimitMeters / summary.limitKnownMeters).coerceIn(0.0, 1.0)
+        } else null
+        if (share == null) "—" else formatPercentShare(share, uz)
+    }
+
+    val captionText = if (isJams) {
+        if (uz) {
+            "rulda oʻtgan ${RadarFormatting.duration(summary.movingDuration, langCode)} dan tirbandlikda · 10 km/s dan sekin yurish"
+        } else {
+            "в пробках из ${RadarFormatting.duration(summary.movingDuration, langCode)} за рулём · стояли и ползли медленнее 10 км/ч"
+        }
+    } else {
+        if (uz) {
+            "cheklovi maʼlum ${RadarFormatting.distance(summary.limitKnownMeters, langCode)} dan ${RadarFormatting.distance(summary.overLimitMeters, langCode)} · 10+ km/s yuqori"
+        } else {
+            "${RadarFormatting.distance(summary.overLimitMeters, langCode)} из ${RadarFormatting.distance(summary.limitKnownMeters, langCode)} пути с известным лимитом · заметные превышения от 10 км/ч; путь у камер не входит"
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.background),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(colors.background)
+                .statusBarsPadding(),
+        ) {
+            InlineNavBar(
+                title = if (isJams) {
+                    if (uz) "Tirbandliklar" else "Пробки"
+                } else {
+                    if (uz) "Kamerasiz tezlik" else "Скорость вне камер"
+                },
+                onBack = onBack,
+            )
+            HorizontalDivider(thickness = 0.75.dp, color = colors.stroke)
+        }
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            StatCard(modifier = Modifier.fillMaxWidth()) {
+                Text(text = periodTitle, style = RadarTypography.caption, color = colors.textSecondary)
+                Spacer(Modifier.height(4.dp))
+                Text(text = valueText, style = RadarTypography.metric, color = colors.textPrimary)
+                Spacer(Modifier.height(4.dp))
+                Text(text = captionText, style = RadarTypography.caption, color = colors.textSecondary)
+            }
+
+            Text(
+                text = if (isJams) {
+                    if (uz) {
+                        "Telefoningizdagi treklar boʻyicha hisoblaymiz: ketma-ket uch daqiqa 10 km/s dan sekin — tirbandlik, qisqa svetofor hisoblanmaydi."
+                    } else {
+                        "Считаем по вашим трекам на телефоне: три минуты подряд медленнее 10 км/ч — пробка, короткий светофор — нет. Заезды по пути не входят."
+                    }
+                } else {
+                    if (uz) {
+                        "Bu jarimalar haqida emas: kameralar oldidagi yoʻl bu yerga kirmaydi. OpenStreetMap yoʻl cheklovi maʼlum boʻlganda 10 km/s dan ortiq oshirishlarni hisoblaymiz."
+                    } else {
+                        "Это не про штрафы: путь у камер сюда не входит, у них своя карточка. Считаем по лимиту дороги из OpenStreetMap, когда он известен, и только заметные превышения — на 10 км/ч и больше. С телефона ничего не уходит."
+                    }
+                },
+                style = RadarTypography.caption,
+                color = colors.textSecondary,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+        }
+    }
+}
+
+internal fun formatPercentShare(share: Double, uz: Boolean): String {
+    val pct = (share * 100.0).roundToInt()
+    if (pct == 0 && share > 0.0) return if (uz) "1 % dan kam" else "меньше 1 %"
+    return "$pct\u00A0%"
+}
+
+// ==================== 7. Журнал заправок и зарядок (`EnergyJournalView`) ====================
+
 @Composable
 fun EnergyJournalView(
     userStore: UserPlacesAndCarStore,
@@ -1562,7 +2607,6 @@ fun EnergyJournalView(
     val monthSpend = remember(monthEntries) { monthEntries.sumOf { it.totalSum } }
     val monthVolume = remember(monthEntries) { monthEntries.sumOf { it.volume } }
 
-    // Средний расход на 100 км по парам записей с указанным пробегом
     val avgConsumption = remember(entries) {
         val byKind = entries.filter { it.odometerKm != null && it.volume > 0.0 }
             .groupBy { it.energyKind }
@@ -1588,31 +2632,46 @@ fun EnergyJournalView(
             .fillMaxSize()
             .background(colors.background),
     ) {
-        TripTopBar(
-            title = if (uz) "Yonilgʻi va quvvat jurnali" else "Журнал заправок",
-            subtitle = if (uz) "${entries.size} ta yozuv" else "${entries.size} записей",
-            onBack = onBack,
-            trailingAction = {
-                SecondaryButton(
-                    text = if (uz) "+ Yozish" else "+ Записать",
-                    onClick = {
-                        editingEntry = null
-                        showAddDialog = true
-                    },
-                )
-            },
-        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(colors.background)
+                .statusBarsPadding(),
+        ) {
+            InlineNavBar(
+                title = if (uz) "Yonilgʻi jurnali" else "Журнал заправок",
+                onBack = onBack,
+                trailingContent = {
+                    Box(
+                        modifier = Modifier
+                            .size(RadarRadius.controlSize)
+                            .clip(CircleShape)
+                            .clickable(role = Role.Button) {
+                                editingEntry = null
+                                showAddDialog = true
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        RadarUiIcon(name = "plus", tint = colors.accent, size = 20.dp)
+                    }
+                },
+            )
+            HorizontalDivider(thickness = 0.75.dp, color = colors.stroke)
+        }
 
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .navigationBarsPadding(),
             contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             item(key = "summary") {
-                SolidPanel(modifier = Modifier.fillMaxWidth()) {
+                StatCard(modifier = Modifier.fillMaxWidth()) {
                     Text(
                         text = if (uz) "Shu oydagi xarajatlar" else "Расходы за этот месяц",
-                        style = RadarTypography.caption,
+                        style = RadarTypography.captionSemibold,
                         color = colors.textSecondary,
                     )
                     Spacer(Modifier.height(4.dp))
@@ -1623,7 +2682,7 @@ fun EnergyJournalView(
                     )
                     Text(
                         text = if (uz) {
-                            "${monthEntries.size} ta yozuv · jami ${RadarFormatting.formatDecimal(monthVolume, 1, langCode)}"
+                            "${monthEntries.size} ta yozuv · hajm ${RadarFormatting.formatDecimal(monthVolume, 1, langCode)}"
                         } else {
                             "Записей: ${monthEntries.size} · объём ${RadarFormatting.formatDecimal(monthVolume, 1, langCode)}"
                         },
@@ -1633,12 +2692,12 @@ fun EnergyJournalView(
 
                     if (avgConsumption.isNotEmpty()) {
                         Spacer(Modifier.height(12.dp))
-                        HorizontalDivider(color = colors.hairline)
+                        HorizontalDivider(thickness = 0.75.dp, color = colors.stroke)
                         Spacer(Modifier.height(10.dp))
                         Text(
                             text = if (uz) "Haqiqiy oʻrtacha sarf" else "Средний расход по одометру",
-                            style = RadarTypography.bodyMedium,
-                            color = colors.textPrimary,
+                            style = RadarTypography.captionSemibold,
+                            color = colors.textSecondary,
                         )
                         Spacer(Modifier.height(6.dp))
                         for ((kind, per100, distKm) in avgConsumption) {
@@ -1657,8 +2716,8 @@ fun EnergyJournalView(
                                 )
                                 Text(
                                     text = "${RadarFormatting.formatDecimal(per100, 1, langCode)} $unit/100",
-                                    style = RadarTypography.bodyMedium,
-                                    color = colors.accent,
+                                    style = RadarTypography.bodyBoldNumeral,
+                                    color = colors.textPrimary,
                                 )
                             }
                         }
@@ -1668,32 +2727,20 @@ fun EnergyJournalView(
 
             if (entries.isEmpty()) {
                 item(key = "empty") {
-                    SolidPanel(modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            text = if (uz) "Yozuvlar hali yoʻq" else "Записей пока нет",
-                            style = RadarTypography.headline,
-                            color = colors.textPrimary,
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = if (uz) {
-                                "Yonilgʻi quyish yoki quvvatlashni yozib boring — oylik xarajat va 100 km ga oʻrtacha sarf hisoblanadi."
-                            } else {
-                                "Добавьте две заправки или зарядки с пробегом — появится средний расход и учёт трат по месяцам."
-                            },
-                            style = RadarTypography.body,
-                            color = colors.textSecondary,
-                        )
-                        Spacer(Modifier.height(14.dp))
-                        PrimaryButton(
-                            text = if (uz) "Birinchi yozuvni qoʻshish" else "Добавить запись",
-                            onClick = {
-                                editingEntry = null
-                                showAddDialog = true
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
+                    EmptyState(
+                        icon = "fuel",
+                        title = if (uz) "Yozuvlar hali yoʻq" else "Записей пока нет",
+                        message = if (uz) {
+                            "Yonilgʻi quyish yoki quvvatlashni yozib boring — oylik xarajat va 100 km ga oʻrtacha sarf hisoblanadi."
+                        } else {
+                            "Добавьте две заправки или зарядки с пробегом — появится средний расход и учёт трат по месяцам."
+                        },
+                        actionTitle = if (uz) "Yozuv qoʻshish" else "Добавить запись",
+                        onAction = {
+                            editingEntry = null
+                            showAddDialog = true
+                        },
+                    )
                 }
             } else {
                 groupedByMonth.forEach { (ym, monthList) ->
@@ -1701,44 +2748,57 @@ fun EnergyJournalView(
                         DateTimeFormatter.ofPattern("LLLL yyyy", RadarFormatting.decimalLocale(langCode)),
                     ).replaceFirstChar { it.uppercaseChar() }
                     val mSum = monthList.sumOf { it.totalSum }
-                    item(key = "mh_$ym") {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = monthTitle,
-                                style = RadarTypography.bodyMedium,
-                                color = colors.textSecondary,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Text(
-                                text = RadarFormatting.money(mSum, langCode),
-                                style = RadarTypography.bodyMedium,
-                                color = colors.textPrimary,
-                            )
-                        }
-                    }
-                    item(key = "ml_$ym") {
-                        SolidPanel(
-                            modifier = Modifier.fillMaxWidth(),
-                            contentPadding = PaddingValues(0.dp),
-                        ) {
-                            monthList.forEachIndexed { idx, entry ->
-                                if (idx > 0) {
-                                    HorizontalDivider(
-                                        color = colors.hairline,
-                                        modifier = Modifier.padding(horizontal = 16.dp),
+                    item(key = "mg_$ym") {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = monthTitle,
+                                    style = RadarTypography.captionSemibold,
+                                    color = colors.textSecondary,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(
+                                    text = RadarFormatting.money(mSum, langCode),
+                                    style = RadarTypography.captionSemibold,
+                                    color = colors.textPrimary,
+                                )
+                            }
+                            RowGroup {
+                                monthList.forEachIndexed { idx, entry ->
+                                    if (idx > 0) RowDivider(insetStart = 58.dp)
+                                    val glyph = when (entry.energyKind) {
+                                        "methane" -> "cng"
+                                        "propane" -> "lpg"
+                                        "electric" -> "charging"
+                                        else -> "fuel"
+                                    }
+                                    val details = buildList {
+                                        add(RadarFormatting.fullDateTime(entry.dateEpochSec, langCode))
+                                        add("${RadarFormatting.formatDecimal(entry.volume, 1, langCode)} ${energyUnit(entry.energyKind, uz)}")
+                                        val odo = entry.odometerKm
+                                        if (odo != null) add("${odo.roundToInt()} ${if (uz) "km" else "км"}")
+                                        val st = entry.stationName?.takeIf { it.isNotBlank() }
+                                        if (st != null) add(st)
+                                    }
+                                    RowItem(
+                                        title = energyKindTitle(entry.energyKind, uz),
+                                        subtitle = details.joinToString(" · "),
+                                        icon = glyph,
+                                        iconTint = colors.textSecondary,
+                                        trailingValue = RadarFormatting.money(entry.totalSum, langCode),
+                                        trailingValueBold = true,
+                                        showChevron = true,
+                                        onClick = {
+                                            editingEntry = entry
+                                            showAddDialog = true
+                                        },
                                     )
                                 }
-                                EnergyEntryRow(
-                                    entry = entry,
-                                    langCode = langCode,
-                                    onClick = {
-                                        editingEntry = entry
-                                        showAddDialog = true
-                                    },
-                                )
                             }
                         }
                     }
@@ -1763,69 +2823,6 @@ fun EnergyJournalView(
                     showAddDialog = false
                 }
             },
-        )
-    }
-}
-
-@Composable
-private fun EnergyEntryRow(
-    entry: EnergyEntry,
-    langCode: String,
-    onClick: () -> Unit,
-) {
-    val colors = LocalRadarColors.current
-    val uz = RadarFormatting.isUzbek(langCode)
-    val glyph = when (entry.energyKind) {
-        "methane" -> "cng"
-        "propane" -> "lpg"
-        "electric" -> "charging"
-        else -> "fuel"
-    }
-    val tint = if (entry.energyKind == "electric") colors.accent else colors.warning
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = 64.dp)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(38.dp)
-                .clip(CircleShape)
-                .background(tint.copy(alpha = 0.14f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            RadarGlyphIcon(glyph = glyph, tint = tint, size = 20.dp)
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = energyKindTitle(entry.energyKind, uz),
-                style = RadarTypography.bodyMedium,
-                color = colors.textPrimary,
-            )
-            val details = buildList {
-                add(RadarFormatting.fullDateTime(entry.dateEpochSec, langCode))
-                add("${RadarFormatting.formatDecimal(entry.volume, 1, langCode)} ${energyUnit(entry.energyKind, uz)}")
-                entry.odometerKm?.let { add("${it.roundToInt()} ${if (uz) "km" else "км"}") }
-                entry.stationName?.takeIf { it.isNotBlank() }?.let { add(it) }
-            }
-            Text(
-                text = details.joinToString(" · "),
-                style = RadarTypography.caption,
-                color = colors.textSecondary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Spacer(Modifier.width(8.dp))
-        Text(
-            text = RadarFormatting.money(entry.totalSum, langCode),
-            style = RadarTypography.bodyMedium,
-            color = colors.textPrimary,
         )
     }
 }
@@ -1863,123 +2860,178 @@ private fun EnergyEntryEditorDialog(
     val parsedSum = totalText.filter { it.isDigit() }.toDoubleOrNull()
     val canSave = parsedVolume != null && parsedVolume > 0.0 && parsedSum != null && parsedSum >= 0.0
 
-    Dialog(onDismissRequest = onDismiss) {
-        SolidPanel(
-            modifier = Modifier.fillMaxWidth(),
-            cornerRadius = 22.dp,
-            contentPadding = PaddingValues(18.dp),
+    fun saveEntry() {
+        val vol = parsedVolume ?: return
+        val sum = parsedSum ?: return
+        val odo = odometerText.filter { it.isDigit() }.toDoubleOrNull()
+        onSave(
+            EnergyEntry(
+                id = initial?.id ?: UUID.randomUUID().toString(),
+                dateEpochSec = initial?.dateEpochSec ?: (System.currentTimeMillis() / 1000.0),
+                energyKind = kind,
+                volume = vol,
+                totalSum = sum,
+                odometerKm = odo,
+                stationName = stationText.trim().takeIf { it.isNotEmpty() },
+            ),
+        )
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(colors.background),
+            color = colors.background,
         ) {
-            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                SheetHeader(
-                    title = if (initial == null) {
-                        if (uz) "Yangi yozuv" else "Новая запись"
-                    } else {
-                        if (uz) "Yozuvni tahrirlash" else "Редактировать запись"
-                    },
-                    onClose = onDismiss,
-                )
-
-                val kinds = listOf("gasoline", "methane", "propane", "electric")
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+            Column(modifier = Modifier.fillMaxSize()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(colors.background)
+                        .statusBarsPadding(),
                 ) {
-                    kinds.take(2).forEach { k ->
-                        ChoiceChipPill(
-                            label = energyKindTitle(k, uz),
-                            selected = kind == k,
-                            onClick = { kind = k },
-                            modifier = Modifier
-                                .weight(1f)
-                                .defaultMinSize(minHeight = 44.dp),
-                        )
-                    }
-                }
-                Spacer(Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    kinds.drop(2).forEach { k ->
-                        ChoiceChipPill(
-                            label = energyKindTitle(k, uz),
-                            selected = kind == k,
-                            onClick = { kind = k },
-                            modifier = Modifier
-                                .weight(1f)
-                                .defaultMinSize(minHeight = 44.dp),
-                        )
-                    }
-                }
-
-                Spacer(Modifier.height(12.dp))
-
-                OutlinedTextField(
-                    value = volumeText,
-                    onValueChange = { volumeText = it },
-                    label = { Text("${if (uz) "Hajm" else "Объём"} (${energyUnit(kind, uz)})") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = totalText,
-                    onValueChange = { totalText = it.filter { ch -> ch.isDigit() || ch == ' ' } },
-                    label = { Text(if (uz) "Summa (soʻm)" else "Сумма (сум)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = odometerText,
-                    onValueChange = { odometerText = it.filter { ch -> ch.isDigit() } },
-                    label = { Text(if (uz) "Odometr, km (ixtiyoriy)" else "Пробег, км (необязательно)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = stationText,
-                    onValueChange = { stationText = it },
-                    label = { Text(if (uz) "Shoxobcha nomi (ixtiyoriy)" else "АЗС / станция (необязательно)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
-                Spacer(Modifier.height(16.dp))
-                PrimaryButton(
-                    text = if (uz) "Saqlash" else "Сохранить",
-                    enabled = canSave,
-                    onClick = {
-                        val vol = parsedVolume ?: return@PrimaryButton
-                        val sum = parsedSum ?: return@PrimaryButton
-                        val odo = odometerText.filter { it.isDigit() }.toDoubleOrNull()
-                        val entry = EnergyEntry(
-                            id = initial?.id ?: UUID.randomUUID().toString(),
-                            dateEpochSec = initial?.dateEpochSec ?: (System.currentTimeMillis() / 1000.0),
-                            energyKind = kind,
-                            volume = vol,
-                            totalSum = sum,
-                            odometerKm = odo,
-                            stationName = stationText.trim().takeIf { it.isNotEmpty() },
-                        )
-                        onSave(entry)
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                if (onDelete != null) {
-                    Spacer(Modifier.height(8.dp))
-                    QuietButton(
-                        text = if (uz) "Yozuvni oʻchirish" else "Удалить запись",
-                        onClick = onDelete,
-                        textColor = colors.danger,
-                        modifier = Modifier.fillMaxWidth(),
+                    InlineNavBar(
+                        title = if (initial == null) {
+                            if (uz) "Yangi yozuv" else "Новая запись"
+                        } else {
+                            if (uz) "Yozuv" else "Запись"
+                        },
+                        leadingLabel = if (uz) "Bekor" else "Отмена",
+                        onLeading = onDismiss,
+                        trailingLabel = if (uz) "Saqlash" else "Сохранить",
+                        trailingEnabled = canSave,
+                        onTrailing = ::saveEntry,
                     )
+                    HorizontalDivider(thickness = 0.75.dp, color = colors.stroke)
+                }
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState())
+                        .navigationBarsPadding()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    val kinds = listOf("gasoline", "methane", "propane", "electric")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        kinds.take(2).forEach { k ->
+                            ChoiceChip(
+                                label = energyKindTitle(k, uz),
+                                selected = kind == k,
+                                onClick = { kind = k },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        kinds.drop(2).forEach { k ->
+                            ChoiceChip(
+                                label = energyKindTitle(k, uz),
+                                selected = kind == k,
+                                onClick = { kind = k },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+
+                    Column {
+                        FormHeader(if (uz) "Koʻrsatkichlar" else "Данные")
+                        RowGroup {
+                            EnergyInputRow(
+                                label = "${if (uz) "Hajm" else "Объём"}, ${energyUnit(kind, uz)}",
+                                value = volumeText,
+                                placeholder = "0",
+                                keyboardType = KeyboardType.Decimal,
+                                onValueChange = { volumeText = it },
+                            )
+                            RowDivider(insetStart = 16.dp)
+                            EnergyInputRow(
+                                label = if (uz) "Summa, soʻm" else "Сумма, сум",
+                                value = totalText,
+                                placeholder = "0",
+                                keyboardType = KeyboardType.Number,
+                                onValueChange = { totalText = it.filter { ch -> ch.isDigit() } },
+                            )
+                            RowDivider(insetStart = 16.dp)
+                            EnergyInputRow(
+                                label = if (uz) "Odometr, km" else "Пробег, км",
+                                value = odometerText,
+                                placeholder = if (uz) "ixtiyoriy" else "не указан",
+                                keyboardType = KeyboardType.Number,
+                                onValueChange = { odometerText = it.filter { ch -> ch.isDigit() } },
+                            )
+                            RowDivider(insetStart = 16.dp)
+                            EnergyInputRow(
+                                label = if (uz) "Shoxobcha" else "АЗС / станция",
+                                value = stationText,
+                                placeholder = if (uz) "ixtiyoriy" else "не указана",
+                                keyboardType = KeyboardType.Text,
+                                onValueChange = { stationText = it },
+                            )
+                        }
+                    }
+
+                    if (onDelete != null) {
+                        SecondaryButton(
+                            text = if (uz) "Yozuvni oʻchirish" else "Удалить запись",
+                            onClick = onDelete,
+                            destructive = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun EnergyInputRow(
+    label: String,
+    value: String,
+    placeholder: String,
+    keyboardType: KeyboardType,
+    onValueChange: (String) -> Unit,
+) {
+    val colors = LocalRadarColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 48.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(text = label, style = RadarTypography.body, color = colors.textPrimary)
+        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+            if (value.isEmpty()) {
+                Text(
+                    text = placeholder,
+                    style = RadarTypography.body,
+                    color = colors.textTertiary,
+                    textAlign = TextAlign.End,
+                )
+            }
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+                textStyle = RadarTypography.body.copy(color = colors.textPrimary, textAlign = TextAlign.End),
+                cursorBrush = SolidColor(colors.accent),
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }
@@ -1995,229 +3047,4 @@ private fun energyUnit(kind: String, uz: Boolean): String = when (kind) {
     "methane" -> if (uz) "m³" else "м³"
     "electric" -> if (uz) "kVt·s" else "кВт·ч"
     else -> if (uz) "l" else "л"
-}
-
-/**
- * Детали дороги «На работу / Домой»: медиана времени в пути, типичное время выезда,
- * количество поездок и список последних маршрутов с отклонением от обычного.
- */
-@Composable
-fun CommuteDetailView(
-    history: List<TripRecord>,
-    home: GeoPoint?,
-    work: GeoPoint?,
-    langCode: String,
-    onBack: () -> Unit,
-    onOpenTrip: (TripRecord) -> Unit,
-) {
-    val colors = LocalRadarColors.current
-    val uz = RadarFormatting.isUzbek(langCode)
-
-    val toWork = remember(history, home, work) {
-        if (home != null && work != null) CommuteStats.summarize(history, home, work, toWork = true) else null
-    }
-    val toHome = remember(history, home, work) {
-        if (home != null && work != null) CommuteStats.summarize(history, home, work, toWork = false) else null
-    }
-
-    val matchingTrips = remember(history, home, work) {
-        if (home == null || work == null) {
-            emptyList()
-        } else {
-            history.mapNotNull { rec ->
-                if (rec.work == true) return@mapNotNull null
-                val s = rec.startCoordinate ?: return@mapNotNull null
-                val e = rec.endCoordinate ?: return@mapNotNull null
-                val isToWork = GeoMath.fastDistance(s.lat, s.lon, home.lat, home.lon) <= AppConfig.COMMUTE_PLACE_RADIUS_METERS &&
-                    GeoMath.fastDistance(e.lat, e.lon, work.lat, work.lon) <= AppConfig.COMMUTE_PLACE_RADIUS_METERS
-                val isToHome = GeoMath.fastDistance(s.lat, s.lon, work.lat, work.lon) <= AppConfig.COMMUTE_PLACE_RADIUS_METERS &&
-                    GeoMath.fastDistance(e.lat, e.lon, home.lat, home.lon) <= AppConfig.COMMUTE_PLACE_RADIUS_METERS
-                when {
-                    isToWork -> rec to true
-                    isToHome -> rec to false
-                    else -> null
-                }
-            }.take(20)
-        }
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.background),
-    ) {
-        TripTopBar(
-            title = if (uz) "Uy ↔ Ish yoʻli" else "Дорога на работу и домой",
-            onBack = onBack,
-        )
-
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            if (home == null || work == null) {
-                item(key = "no_places") {
-                    SolidPanel(modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            text = if (uz) "Uy va Ish manzillari kiritilmagan" else "Дом и Работа не указаны",
-                            style = RadarTypography.headline,
-                            color = colors.textPrimary,
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = if (uz) {
-                                "Sozlamalar yoki qidiruvda «Uy» va «Ish» nuqtalarini saqlang — har kungi yoʻl vaqti avtomatik hisoblanadi."
-                            } else {
-                                "Сохраните адреса «Дом» и «Работа» — статистика ежедневной дороги соберётся автоматически на телефоне."
-                            },
-                            style = RadarTypography.body,
-                            color = colors.textSecondary,
-                        )
-                    }
-                }
-            } else {
-                item(key = "to_work_card") {
-                    CommuteDirectionCard(
-                        title = if (uz) "Ishga yoʻl" else "На работу",
-                        summary = toWork,
-                        langCode = langCode,
-                    )
-                }
-                item(key = "to_home_card") {
-                    CommuteDirectionCard(
-                        title = if (uz) "Uyga yoʻl" else "Домой",
-                        summary = toHome,
-                        langCode = langCode,
-                    )
-                }
-
-                if (matchingTrips.isNotEmpty()) {
-                    item(key = "recent_header") {
-                        Text(
-                            text = if (uz) "Oxirgi safarlar" else "Последние поездки",
-                            style = RadarTypography.headline,
-                            color = colors.textPrimary,
-                        )
-                    }
-                    item(key = "recent_panel") {
-                        SolidPanel(
-                            modifier = Modifier.fillMaxWidth(),
-                            contentPadding = PaddingValues(0.dp),
-                        ) {
-                            matchingTrips.forEachIndexed { idx, (rec, isToWork) ->
-                                if (idx > 0) {
-                                    HorizontalDivider(
-                                        color = colors.hairline,
-                                        modifier = Modifier.padding(horizontal = 16.dp),
-                                    )
-                                }
-                                val median = if (isToWork) toWork?.medianSeconds else toHome?.medianSeconds
-                                val deltaMin = median?.let { ((rec.movingDuration - it) / 60.0).roundToInt() }
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .defaultMinSize(minHeight = 60.dp)
-                                        .clickable { onOpenTrip(rec) }
-                                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "${if (isToWork) (if (uz) "Ishga" else "На работу") else (if (uz) "Uyga" else "Домой")} · ${RadarFormatting.shortDate(rec.startedAtEpochSec, langCode)}",
-                                            style = RadarTypography.bodyMedium,
-                                            color = colors.textPrimary,
-                                        )
-                                        Text(
-                                            text = "${RadarFormatting.clockTime(rec.startedAtEpochSec)} → ${RadarFormatting.clockTime(rec.endedAtEpochSec)}",
-                                            style = RadarTypography.caption,
-                                            color = colors.textSecondary,
-                                        )
-                                    }
-                                    Column(horizontalAlignment = Alignment.End) {
-                                        Text(
-                                            text = RadarFormatting.duration(rec.movingDuration, langCode),
-                                            style = RadarTypography.bodyMedium,
-                                            color = colors.textPrimary,
-                                        )
-                                        if (deltaMin != null && deltaMin != 0) {
-                                            Text(
-                                                text = "${RadarFormatting.signed(deltaMin)} ${if (uz) "daq" else "мин"}",
-                                                style = RadarTypography.caption,
-                                                color = if (deltaMin > 0) colors.warning else colors.success,
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                item(key = "privacy_note") {
-                    Text(
-                        text = if (uz) {
-                            "Faqat telefoningizdagi safarlar asosida hisoblanadi. Uy va ish manzillari tashqariga yuborilmaydi."
-                        } else {
-                            "Считается локально на телефоне по вашим поездкам между домом и работой. Наружу эти данные не уходят."
-                        },
-                        style = RadarTypography.caption,
-                        color = colors.textTertiary,
-                        modifier = Modifier.padding(horizontal = 4.dp),
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun CommuteDirectionCard(
-    title: String,
-    summary: CommuteStats.CommuteSummary?,
-    langCode: String,
-) {
-    val colors = LocalRadarColors.current
-    val uz = RadarFormatting.isUzbek(langCode)
-
-    SolidPanel(modifier = Modifier.fillMaxWidth()) {
-        Text(text = title, style = RadarTypography.headline, color = colors.textPrimary)
-        Spacer(Modifier.height(8.dp))
-        if (summary == null) {
-            Text(
-                text = if (uz) {
-                    "Kamida ${AppConfig.COMMUTE_MIN_TRIPS} ta safardan soʻng odatiy vaqt hisoblanadi."
-                } else {
-                    "Появится после ${AppConfig.COMMUTE_MIN_TRIPS} поездок по этому направлению."
-                },
-                style = RadarTypography.body,
-                color = colors.textSecondary,
-            )
-        } else {
-            val depH = summary.typicalDepartureMinute / 60
-            val depM = summary.typicalDepartureMinute % 60
-            val depClock = String.format(Locale.US, "%02d:%02d", depH, depM)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                MetricTile(
-                    value = RadarFormatting.duration(summary.medianSeconds, langCode),
-                    label = if (uz) "Odatiy vaqt" else "Медиана в пути",
-                    valueColor = colors.accent,
-                    modifier = Modifier.weight(1f),
-                )
-                MetricTile(
-                    value = depClock,
-                    label = if (uz) "Odatiy chiqish" else "Обычный выезд",
-                    modifier = Modifier.weight(1f),
-                )
-                MetricTile(
-                    value = summary.sampleCount.toString(),
-                    label = if (uz) "Safarlar" else "Поездок",
-                    modifier = Modifier.weight(0.75f),
-                )
-            }
-        }
-    }
 }

@@ -8,69 +8,92 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import uz.radarmap.data.SavedPlace
 import uz.radarmap.designsystem.CameraCoinIcon
-import uz.radarmap.designsystem.ChoiceChipPill
-import uz.radarmap.designsystem.CircleActionButton
+import uz.radarmap.designsystem.CircleControl
+import uz.radarmap.designsystem.CloseButton
+import uz.radarmap.designsystem.IconBadge
 import uz.radarmap.designsystem.LocalRadarColors
+import uz.radarmap.designsystem.MapSurface
+import uz.radarmap.designsystem.PillButton
+import uz.radarmap.designsystem.PillButtonStyle
 import uz.radarmap.designsystem.PrimaryButton
 import uz.radarmap.designsystem.QuietButton
 import uz.radarmap.designsystem.RadarFormatting
 import uz.radarmap.designsystem.RadarGlyphIcon
+import uz.radarmap.designsystem.RadarPalette
+import uz.radarmap.designsystem.RadarRadius
 import uz.radarmap.designsystem.RadarTypography
+import uz.radarmap.designsystem.RadarUiIcon
+import uz.radarmap.designsystem.RouteColors
 import uz.radarmap.designsystem.SecondaryButton
-import uz.radarmap.designsystem.SolidPanel
 import uz.radarmap.designsystem.SpeedLimitSign
+import uz.radarmap.designsystem.TrafficColors
 import uz.radarmap.domain.AppConfig
 import uz.radarmap.domain.ArrivalClock
 import uz.radarmap.domain.Camera
 import uz.radarmap.domain.CameraDirection
-import uz.radarmap.domain.CameraType
-import uz.radarmap.domain.FineSchedule
 import uz.radarmap.domain.GeoMath
 import uz.radarmap.domain.GeoPoint
 import uz.radarmap.domain.LaneHint
@@ -78,11 +101,13 @@ import uz.radarmap.domain.ManeuverKind
 import uz.radarmap.domain.NavigationFlow
 import uz.radarmap.domain.ParkedCar
 import uz.radarmap.domain.TripRecord
+import uz.radarmap.domain.WeatherTodayFeed
 import uz.radarmap.location.DrivingForegroundService
 import uz.radarmap.location.LocationEngine
 import uz.radarmap.map.RadarMapController
 import uz.radarmap.network.RouteOption
-import java.util.Locale
+import uz.radarmap.network.RouteStep
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -92,158 +117,90 @@ data class RouteCameraEntry(
     val alongMeters: Double,
 )
 
+/** Три состояния ориентации карты (1:1 с `MapState.Orientation`). */
+enum class MapOrientation { FREE, FOLLOWING, HEADING }
+
+/** Три раскладки окна приближения к камере (1:1 с `ApproachAlertView.Layout`). */
+enum class ApproachAlertLayout { FULL_SCREEN, BOTTOM_CARD, TOP_CARD }
+
 private object HudConst {
     const val APPROACH_SEGMENTS = 8
     const val STOP_CONFIRM_TIMEOUT_MS = 3_000L
-    const val REPORT_AUTO_SUBMIT_MS = 3_000L
-    const val PROGRESS_TICK_MS = 50L
+    const val REPORT_AUTO_SUBMIT_SECONDS = 3
+    const val MUTE_NOTICE_SECONDS = 6
     const val ELAPSED_CLOCK_TICK_MS = 30_000L
-    const val CHIP_CAMERA_MAX_METERS = 1_500.0
-    const val ROUTE_CAMERA_MIN_LIST_BADGE = 0
-
-    // Цвета высокой контрастности для тёмной карточки тревоги (#14181D)
-    val AlertInkPrimary = Color(0xFFF5F6F8)
-    val AlertInkSecondary = Color(0xFFAAB2BE)
-    val AlertSpeedOk = Color(0xFF4CC27A)
-    val AlertSpeedWarn = Color(0xFFFFB020)
-    val AlertSpeedOver = Color(0xFFFF6B5F)
-    val AlertSegmentOff = Color(0x2EFFFFFF)
-    val AlertQuietSurface = Color(0x1EFFFFFF)
+    const val TRIP_CAMERA_CHIP_MAX_METERS = 600.0
+    const val MANEUVER_THEN_SHOW_METERS = 500.0
+    const val ARRIVAL_CONFIRM_MIN_KMH = 5.0
+    const val ARRIVAL_COLLAPSE_KMH = 20.0
+    const val ARRIVAL_COLLAPSE_METERS = 250.0
+    const val HOME_WORK_HERE_METERS = 250.0
+    const val COMPASS_ROTATION_THRESHOLD_DEG = 2.0
+    const val WEATHER_MAX_RANGE_METERS = 50_000.0
 }
 
-internal fun speedTint(
-    speedKmh: Double,
-    limitKmh: Int?,
-    onDarkSurface: Boolean,
-    okColor: Color,
-    warnColor: Color,
-    dangerColor: Color,
-    neutralColor: Color,
-): Color {
-    val lim = limitKmh ?: return neutralColor
-    val over = speedKmh - lim.toDouble()
-    return when {
-        over > FineSchedule.TOLERANCE_KMH -> if (onDarkSurface) HudConst.AlertSpeedOver else dangerColor
-        over > AppConfig.CAMERA_OVERSPEED_WARN_MARGIN_KMH -> if (onDarkSurface) HudConst.AlertSpeedWarn else warnColor
-        else -> if (onDarkSurface) HudConst.AlertSpeedOk else okColor
-    }
-}
+// ==================== Общая капсула-чип поверх живой карты (36dp / 44dp) ====================
 
-// ==================== 1. SpeedHudLeaf (изолированный 1 Гц лист) ====================
-
-/**
- * Компактный верхний HUD скорости и ближайшей камеры в режиме свободной поездки ([MapMode.DRIVING]).
- * Изолирует пер-тиковое чтение `telemetry` и `alertState` от основного `MapScreen`.
- */
 @Composable
-fun SpeedHudLeaf(
-    locationEngine: LocationEngine,
-    showNextCamera: Boolean,
-    speedLimitsEnabled: Boolean,
-    isUz: Boolean,
-    onTapCamera: (Camera) -> Unit,
+internal fun MapChipSurface(
     modifier: Modifier = Modifier,
+    glyph: Boolean = false,
+    tappable: Boolean = false,
+    trailingPadding: Dp = 12.dp,
+    onClick: (() -> Unit)? = null,
+    content: @Composable RowScope.() -> Unit,
 ) {
     val colors = LocalRadarColors.current
-    val telemetry by locationEngine.telemetry.collectAsState()
-    val alert by locationEngine.alertState.collectAsState()
-    val lang = if (isUz) "uz" else "ru"
-
-    val limit = if (speedLimitsEnabled) telemetry.currentLimitKmh else null
-    val speedInt = telemetry.speedKmh.roundToInt().coerceAtLeast(0)
-    val speedColor = speedTint(
-        speedKmh = telemetry.speedKmh,
-        limitKmh = limit,
-        onDarkSurface = false,
-        okColor = colors.success,
-        warnColor = colors.warning,
-        dangerColor = colors.danger,
-        neutralColor = colors.textPrimary,
-    )
-
-    Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+    val minH = if (tappable) RadarRadius.controlSize else 36.dp
+    val startPad = if (glyph) 4.dp else 12.dp
+    val surfaceMod = modifier
+        .shadow(
+            elevation = 6.dp,
+            shape = CircleShape,
+            ambientColor = colors.panelShadow,
+            spotColor = colors.panelShadow,
+        )
+        .defaultMinSize(minHeight = minH)
+    if (onClick != null) {
+        Surface(
+            onClick = onClick,
+            modifier = surfaceMod,
+            shape = CircleShape,
+            color = colors.surface,
+            border = BorderStroke(1.dp, colors.edgePanel),
         ) {
-            // Спидометр + дорожный знак ограничения скорости
-            SolidPanel(
-                cornerRadius = 18.dp,
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text(
-                            text = speedInt.toString(),
-                            style = RadarTypography.speedHud,
-                            color = speedColor,
-                            maxLines = 1,
-                        )
-                        Text(
-                            text = RadarFormatting.speedUnit(lang),
-                            style = RadarTypography.caption,
-                            color = colors.textSecondary,
-                            maxLines = 1,
-                        )
-                    }
-                    if (limit != null) {
-                        SpeedLimitSign(
-                            limitKmh = limit,
-                            size = 46.dp,
-                            isAssumed = telemetry.limitAssumed,
-                        )
-                    }
-                }
-            }
-
-            // Бейдж скорого снижения лимита скорости впереди
-            val aheadLimit = alert.limitAheadValue
-            val aheadDist = alert.limitAheadBadgeMeters
-            if (speedLimitsEnabled && aheadLimit != null && aheadDist != null) {
-                SolidPanel(
-                    cornerRadius = 16.dp,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        SpeedLimitSign(limitKmh = aheadLimit, size = 34.dp)
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = RadarFormatting.distance(aheadDist.toDouble(), lang),
-                            style = RadarTypography.caption,
-                            color = colors.textSecondary,
-                            maxLines = 1,
-                        )
-                    }
-                }
-            }
+            Row(
+                modifier = Modifier.padding(start = startPad, end = trailingPadding, top = 3.dp, bottom = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                content = content,
+            )
         }
-
-        // Ближайшая камера впереди (если не перекрыта карточкой тревоги)
-        val cam = alert.displayCamera
-        if (showNextCamera && cam != null && !alert.isApproaching &&
-            alert.distanceMeters.isFinite() && alert.distanceMeters <= HudConst.CHIP_CAMERA_MAX_METERS
+    } else {
+        Surface(
+            modifier = surfaceMod,
+            shape = CircleShape,
+            color = colors.surface,
+            border = BorderStroke(1.dp, colors.edgePanel),
         ) {
-            NearestCameraPill(
-                camera = cam,
-                distanceMeters = alert.distanceMeters,
-                isGpsStale = telemetry.isGpsStale,
-                isUz = isUz,
-                onClick = { onTapCamera(cam) },
+            Row(
+                modifier = Modifier.padding(start = startPad, end = trailingPadding, top = 3.dp, bottom = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                content = content,
             )
         }
     }
 }
 
-/** Компактный чип ближайшей камеры под баннером манёвра в режиме ведения ([MapMode.NAVIGATING]). */
+// ==================== 1. IdleCameraChip / TripCameraChip / NearestCameraReadout ====================
+
+/**
+ * Однострочный чип ближайшей камеры `36dp` (1:1 с `IdleCameraChip` + `NearestCameraReadout`).
+ * Читает `telemetry` и `alertState` изолированно — главный экран не перерисовывается на 1 Гц!
+ */
 @Composable
-fun TripCameraChipLeaf(
+fun IdleCameraChipLeaf(
     locationEngine: LocationEngine,
+    hasLocationPermission: Boolean,
     isUz: Boolean,
     onTapCamera: (Camera) -> Unit,
     modifier: Modifier = Modifier,
@@ -251,11 +208,51 @@ fun TripCameraChipLeaf(
     val telemetry by locationEngine.telemetry.collectAsState()
     val alert by locationEngine.alertState.collectAsState()
     val cam = alert.displayCamera
-    val shown = cam != null &&
-        !alert.isApproaching &&
-        !telemetry.isGpsStale &&
+    val isStale = telemetry.isGpsStale || !hasLocationPermission
+    val clickableCam = if (!isStale && alert.distanceMeters.isFinite()) cam else null
+
+    MapChipSurface(
+        modifier = modifier,
+        glyph = clickableCam != null || isStale,
+        tappable = false,
+        onClick = clickableCam?.let { target -> { onTapCamera(target) } },
+    ) {
+        NearestCameraReadoutContent(
+            camera = cam,
+            distanceMeters = alert.distanceMeters,
+            relativeBearing = alert.relativeBearing,
+            hasCourse = telemetry.course >= 0.0,
+            isApproaching = alert.isApproaching,
+            effectiveRadius = alert.effectiveRadiusMeters,
+            isGpsStale = telemetry.isGpsStale,
+            hasLocationPermission = hasLocationPermission,
+            isUz = isUz,
+        )
+    }
+}
+
+/**
+ * Чип камеры под синей карточкой манёвра в `GUIDING` (1:1 с `TripCameraChip`):
+ * показывается только при дистанции `<= 600 м`, тревоге или потере GPS, и скрывается,
+ * пока на экране открыта карточка предупреждения о камере.
+ */
+@Composable
+fun TripCameraChipLeaf(
+    locationEngine: LocationEngine,
+    hasLocationPermission: Boolean,
+    isAlertPanelShown: Boolean,
+    isUz: Boolean,
+    onTapCamera: (Camera) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val telemetry by locationEngine.telemetry.collectAsState()
+    val alert by locationEngine.alertState.collectAsState()
+    val cam = alert.displayCamera
+    val stale = telemetry.isGpsStale || !hasLocationPermission
+    val nearEnough = cam != null &&
         alert.distanceMeters.isFinite() &&
-        alert.distanceMeters <= HudConst.CHIP_CAMERA_MAX_METERS
+        (alert.level >= 1 || alert.distanceMeters <= HudConst.TRIP_CAMERA_CHIP_MAX_METERS)
+    val shown = (stale || nearEnough) && !(isAlertPanelShown && !stale)
 
     AnimatedVisibility(
         visible = shown,
@@ -263,71 +260,310 @@ fun TripCameraChipLeaf(
         exit = fadeOut() + shrinkVertically(),
         modifier = modifier,
     ) {
-        if (cam != null) {
-            NearestCameraPill(
+        MapChipSurface(
+            glyph = true,
+            onClick = if (!stale && cam != null) ({ onTapCamera(cam) }) else null,
+        ) {
+            NearestCameraReadoutContent(
                 camera = cam,
                 distanceMeters = alert.distanceMeters,
+                relativeBearing = alert.relativeBearing,
+                hasCourse = telemetry.course >= 0.0,
+                isApproaching = alert.isApproaching,
+                effectiveRadius = alert.effectiveRadiusMeters,
                 isGpsStale = telemetry.isGpsStale,
+                hasLocationPermission = hasLocationPermission,
                 isUz = isUz,
-                onClick = { onTapCamera(cam) },
             )
         }
     }
 }
 
 @Composable
-private fun NearestCameraPill(
-    camera: Camera,
+private fun NearestCameraReadoutContent(
+    camera: Camera?,
     distanceMeters: Double,
+    relativeBearing: Double,
+    hasCourse: Boolean,
+    isApproaching: Boolean,
+    effectiveRadius: Double,
     isGpsStale: Boolean,
+    hasLocationPermission: Boolean,
     isUz: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     val colors = LocalRadarColors.current
     val lang = if (isUz) "uz" else "ru"
-    Surface(
-        onClick = onClick,
-        modifier = modifier.defaultMinSize(minHeight = 48.dp),
-        shape = RoundedCornerShape(16.dp),
-        color = colors.surface,
-        border = BorderStroke(1.dp, colors.hairline),
-        shadowElevation = 3.dp,
+
+    if (isGpsStale || !hasLocationPermission) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            IconBadge(
+                icon = if (hasLocationPermission) "warningTriangle" else "location",
+                tint = colors.warning,
+                size = 28.dp,
+            )
+            Text(
+                text = if (hasLocationPermission) {
+                    if (isUz) "GPS signali yoʻq" else "Нет сигнала GPS"
+                } else {
+                    if (isUz) "Ogohlantirish yoʻq" else "Оповещений нет"
+                },
+                style = RadarTypography.bodyMedium,
+                color = colors.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        return
+    }
+
+    if (camera == null || !distanceMeters.isFinite()) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            RadarUiIcon(name = "shieldCheck", tint = colors.textSecondary, size = 16.dp)
+            Text(
+                text = if (isUz) "Yaqinda kameralar yoʻq" else "Камер рядом нет",
+                style = RadarTypography.bodyMediumRegular,
+                color = colors.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        return
+    }
+
+    val alerting = isApproaching && distanceMeters <= effectiveRadius
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        CameraCoinIcon(
+            type = camera.kind,
+            size = 30.dp,
+            alert = alerting,
+            dashedRim = camera.isUnconfirmedMobile,
+            shadow = false,
+        )
+        Text(
+            text = RadarFormatting.distance(distanceMeters, lang),
+            style = RadarTypography.headlineNumeral,
+            color = if (alerting) colors.danger else colors.textPrimary,
+            maxLines = 1,
+            softWrap = false,
+        )
+        Text(
+            text = cameraGenitiveCaption(camera.kind, isUz),
+            style = RadarTypography.bodyMediumRegular,
+            color = colors.textSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        if (hasCourse || relativeBearing.isFinite()) {
+            val angle = CameraDirection.arrowAngle(relativeBearing).toFloat()
+            RadarUiIcon(
+                name = "arrowUp",
+                tint = if (alerting) colors.cameraEmblem.alertRed else colors.textSecondary,
+                size = 15.dp,
+                strokeScale = 1.15f,
+                modifier = Modifier.rotate(angle),
+            )
+        }
+    }
+}
+
+// ==================== 2. WeatherTodayChip (36dp капсула рядом с чипом камеры) ====================
+
+@Composable
+fun WeatherTodayChip(
+    weatherToday: WeatherTodayFeed?,
+    userPosition: GeoPoint?,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    if (!enabled || weatherToday == null) return
+    val colors = LocalRadarColors.current
+    val near = userPosition ?: AppConfig.MAP_FALLBACK_CENTER
+    val point = remember(weatherToday, near.lat, near.lon) {
+        weatherToday.points
+            .minByOrNull { GeoMath.fastDistance(near.lat, near.lon, it.lat, it.lon) }
+            ?.takeIf { GeoMath.fastDistance(near.lat, near.lon, it.lat, it.lon) <= HudConst.WEATHER_MAX_RANGE_METERS }
+    } ?: return
+
+    val nowSec = System.currentTimeMillis() / 1000L
+    val mainHazard = point.hazards.firstOrNull { h -> h.from == 0L || (h.from <= nowSec + 6 * 3600L && h.to >= nowSec) }
+    val current = point.now
+    if (mainHazard == null && current == null) return
+
+    val (glyph, tint) = when (mainHazard?.k) {
+        "ice" -> "ice" to colors.weatherCold
+        "snow" -> "snow" to colors.weatherCold
+        "frost" -> "frost" to colors.weatherCold
+        "fog" -> "fog" to colors.warning
+        "wind" -> "wind" to colors.warning
+        "rain" -> "rain" to colors.warning
+        "thunder" -> "thunder" to colors.warning
+        "heat" -> "heat" to colors.warning
+        "dust" -> "dust" to colors.warning
+        else -> when (current?.code ?: 0) {
+            0 -> "heat" to colors.textSecondary
+            in 1..3 -> "cloud" to colors.textSecondary
+            45, 48 -> "fog" to colors.warning
+            in 51..67, in 80..82 -> "rain" to colors.weatherCold
+            in 71..77, 85, 86 -> "snow" to colors.weatherCold
+            in 95..99 -> "thunder" to colors.warning
+            else -> "cloud" to colors.textSecondary
+        }
+    }
+
+    val tempText = current?.t?.roundToInt()?.let { t ->
+        if (t < 0) "−${abs(t)}°" else "$t°"
+    }
+
+    MapChipSurface(
+        modifier = modifier,
+        glyph = true,
+        trailingPadding = if (tempText == null) 4.dp else 12.dp,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            CameraCoinIcon(type = camera.kind, size = 32.dp)
-            Column(modifier = Modifier.weight(1f, fill = false)) {
+            IconBadge(icon = glyph, tint = tint, size = 28.dp)
+            if (tempText != null) {
                 Text(
-                    text = if (isGpsStale) {
-                        if (isUz) "GPS kutilmoqda…" else "Ждём GPS…"
-                    } else {
-                        RadarFormatting.distance(distanceMeters, lang)
-                    },
-                    style = RadarTypography.headline,
+                    text = tempText,
+                    style = RadarTypography.bodyMedium.copy(fontFeatureSettings = "tnum"),
                     color = colors.textPrimary,
                     maxLines = 1,
-                )
-                Text(
-                    text = RadarFormatting.cameraTypeTitle(camera.kind, lang),
-                    style = RadarTypography.caption,
-                    color = colors.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
     }
 }
 
-// ==================== 2. ManeuverBannerLeaf + LaneRowView ====================
+// ==================== 3. SpeedHUDView (1:1, 46sp Bold + 46dp знак, красный при превышении) ====================
 
 /**
- * Верхний баннер следующего манёвра в навигации ([MapMode.NAVIGATING]).
- * Читает `routeState` локально, изолируя 1 Гц обратный отсчёт расстояния до поворота.
+ * Прибор скорости 1:1 с `SpeedHUDView.swift`:
+ * - `MapSurface(16dp)`, `minHeight = 62dp`, `padding(start = 14, end = 8, vertical = 6)`.
+ * - Обычный фон `colors.surface`, при превышении — **СПЛОШНОЙ `colors.dangerFill` с БЕЛЫМ текстом** (НИКОГДА не зелёный!).
+ * - `46sp Bold` + `"км/ч"` `15sp SemiBold` на `firstBaseline` + `SpeedLimitSign(46dp)` справа.
+ * - Нажатие или удержание открывает `QuickTogglesBar`.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun SpeedHudLeaf(
+    locationEngine: LocationEngine,
+    speedLimitsEnabled: Boolean,
+    isUz: Boolean,
+    onOpenQuickToggles: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalRadarColors.current
+    val telemetry by locationEngine.telemetry.collectAsState()
+    val health by locationEngine.deviceHealth.collectAsState()
+    val lang = if (isUz) "uz" else "ru"
+
+    val stale = telemetry.isGpsStale
+    val limit = if (!stale && speedLimitsEnabled) telemetry.currentLimitKmh else null
+    val over = !stale && telemetry.isOverspeeding
+    val speedInt = telemetry.speedKmh.roundToInt().coerceAtLeast(0)
+
+    val bg = if (over) colors.dangerFill else colors.surface
+    val speedColor = if (over) colors.onAccentFill else colors.textPrimary
+    val unitColor = if (over) colors.onAccentFill else colors.textSecondary
+    val shape = RoundedCornerShape(RadarRadius.medium)
+
+    Box(
+        modifier = modifier
+            .shadow(
+                elevation = 8.dp,
+                shape = shape,
+                ambientColor = colors.panelShadow,
+                spotColor = colors.panelShadow,
+            )
+            .clip(shape)
+            .background(bg)
+            .combinedClickable(
+                role = Role.Button,
+                onClick = onOpenQuickToggles,
+                onLongClick = onOpenQuickToggles,
+            ),
+    ) {
+        Surface(
+            color = Color.Transparent,
+            shape = shape,
+            border = BorderStroke(1.dp, colors.edgePanel),
+            modifier = Modifier.defaultMinSize(minHeight = 62.dp),
+        ) {
+            Row(
+                modifier = Modifier.padding(start = 14.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = if (stale) "—" else speedInt.toString(),
+                            style = RadarTypography.alertHero,
+                            color = speedColor,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.alignByBaseline(),
+                        )
+                        Text(
+                            text = RadarFormatting.speedUnit(lang),
+                            style = RadarTypography.bodyMedium,
+                            color = unitColor,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.alignByBaseline(),
+                        )
+                    }
+                    if (stale) {
+                        Text(
+                            text = if (isUz) "GPS signali yoʻq" else "нет сигнала GPS",
+                            style = RadarTypography.captionSemibold,
+                            color = colors.warning,
+                            maxLines = 1,
+                        )
+                    } else if (health.isSavingBattery) {
+                        Text(
+                            text = if (isUz) "quvvat tejash" else "энергосбережение",
+                            style = RadarTypography.captionSemibold,
+                            color = if (over) colors.onAccentFill else colors.warning,
+                            maxLines = 1,
+                        )
+                    }
+                }
+
+                if (limit != null) {
+                    SpeedLimitSign(
+                        limitKmh = limit,
+                        size = 46.dp,
+                        isAssumed = telemetry.limitAssumed,
+                    )
+                }
+            }
+        }
+    }
+}
+
+// ==================== 4. ManeuverBanner + интегрированный LaneRowView ====================
+
+/**
+ * Верхняя синяя карточка манёвра (`GUIDING`, 1:1 с `ManeuverBanner` + `LaneRowView`):
+ * - Сплошная `colors.accentFill`, `radius 24dp`, `1dp white 12%` рамка, тень `panelShadow`.
+ * - Верхний ряд (`12dp` pad): `56×56` `white 18%` (`12dp`) бокс со стрелкой `38dp` + `38sp Bold` дистанция
+ *   + `19sp SemiBold` улица/инструкция + `"затем [стрелка]"` при следующем манёвре `<= 500м`.
+ * - Ряд полос `LaneRowView` встроен ВНУТРИ нижней части той же синей карточки:
+ *   подложка `white 12%` (`12dp`), активные полосы — **сплошной БЕЛЫЙ `6dp` со стрелкой `accentFill`**,
+ *   неактивные — прозрачные со стрелкой `white 45%`, разделители `1.5dp × 24dp` `white 30%`.
  */
 @Composable
 fun ManeuverBannerLeaf(
@@ -338,426 +574,831 @@ fun ManeuverBannerLeaf(
     val colors = LocalRadarColors.current
     val route by locationEngine.routeState.collectAsState()
     val lang = if (isUz) "uz" else "ru"
+
     val step = route.nextManeuver
     val kind = step?.maneuverKind ?: ManeuverKind.STRAIGHT
     val distMeters = route.distanceToManeuverMeters.takeIf { it.isFinite() } ?: route.remainingMeters
     val street = step?.streetName?.takeIf { it.isNotBlank() }
-        ?: route.destinationLabel?.takeIf { it.isNotBlank() }
         ?: maneuverTitle(kind, step?.roundaboutExit, isUz)
-    val lanes = route.laneHint
 
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+    val steps = route.activeRoute?.steps.orEmpty()
+    val thenStep: RouteStep? = remember(step, steps) {
+        if (step == null || steps.size < 2) null
+        else {
+            val idx = steps.indexOfFirst {
+                it === step || (abs(it.distanceAlongMeters - step.distanceAlongMeters) < 1.0 && it.maneuverKind == step.maneuverKind)
+            }
+            if (idx >= 0 && idx + 1 < steps.size) {
+                val candidate = steps[idx + 1]
+                val gap = candidate.distanceAlongMeters - step.distanceAlongMeters
+                if (gap in 1.0..HudConst.MANEUVER_THEN_SHOW_METERS && candidate.maneuverKind != ManeuverKind.STRAIGHT) {
+                    candidate
+                } else null
+            } else null
+        }
+    }
+
+    val lanes = route.laneHint
+    val showLanes = lanes.isNotEmpty() && lanes.size <= 8 && lanes.any { it.isValid }
+    val shape = RoundedCornerShape(RadarRadius.panel)
+    val ink = colors.onAccentFill
+
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .shadow(
+                elevation = 8.dp,
+                shape = shape,
+                ambientColor = colors.panelShadow,
+                spotColor = colors.panelShadow,
+            ),
+        shape = shape,
+        color = colors.accentFill,
+        border = BorderStroke(1.dp, ink.copy(alpha = 0.12f)),
     ) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            color = colors.accentFill,
-            shadowElevation = 5.dp,
-        ) {
-            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(RoundedCornerShape(RadarRadius.small))
+                        .background(ink.copy(alpha = 0.18f)),
+                    contentAlignment = Alignment.Center,
                 ) {
                     ManeuverArrowIcon(
                         kind = kind,
                         roundaboutExit = step?.roundaboutExit,
-                        tint = Color.White,
-                        size = 44.dp,
+                        tint = ink,
+                        size = 38.dp,
                     )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text(
-                                text = RadarFormatting.distance(distMeters, lang),
-                                style = RadarTypography.metric,
-                                color = Color.White,
-                                maxLines = 1,
-                            )
-                            if (route.isRerouting) {
-                                Text(
-                                    text = if (isUz) "Qayta tuzilmoqda…" else "Перестраиваем…",
-                                    style = RadarTypography.caption,
-                                    color = Color.White.copy(alpha = 0.85f),
-                                    maxLines = 1,
-                                )
-                            } else if (route.isOfflineRoute) {
-                                Surface(
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = Color.White.copy(alpha = 0.2f),
-                                ) {
-                                    Text(
-                                        text = if (isUz) "Oflayn" else "Оффлайн",
-                                        style = RadarTypography.caption,
-                                        color = Color.White,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                    )
-                                }
-                            }
-                        }
-                        Spacer(Modifier.height(2.dp))
+                }
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         Text(
-                            text = street,
-                            style = RadarTypography.headline,
-                            color = Color.White.copy(alpha = 0.94f),
+                            text = RadarFormatting.distance(distMeters, lang),
+                            style = RadarTypography.speedHud,
+                            color = ink,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            softWrap = false,
                         )
-                        if (kind == ManeuverKind.ROUNDABOUT && step?.roundaboutExit != null) {
+                        if (route.isRerouting) {
                             Text(
-                                text = maneuverTitle(kind, step.roundaboutExit, isUz),
-                                style = RadarTypography.caption,
-                                color = Color.White.copy(alpha = 0.85f),
+                                text = if (isUz) "Qayta tuzilmoqda…" else "Перестраиваем…",
+                                style = RadarTypography.captionMedium,
+                                color = colors.onAccentFillSecondary,
                                 maxLines = 1,
                             )
                         }
                     }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = street,
+                            style = RadarTypography.headline,
+                            color = ink,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (thenStep != null && distMeters <= HudConst.MANEUVER_THEN_SHOW_METERS) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    text = if (isUz) "soʻng" else "затем",
+                                    style = RadarTypography.bodyMedium,
+                                    color = colors.onAccentFillSecondary,
+                                    maxLines = 1,
+                                )
+                                ManeuverArrowIcon(
+                                    kind = thenStep.maneuverKind,
+                                    roundaboutExit = thenStep.roundaboutExit,
+                                    tint = ink,
+                                    size = 19.dp,
+                                )
+                            }
+                        }
+                    }
                 }
             }
-        }
 
-        if (lanes.isNotEmpty()) {
-            LaneRowView(
-                lanes = lanes,
-                modifier = Modifier.align(Alignment.Start),
-            )
+            if (showLanes) {
+                LaneRowView(
+                    lanes = lanes,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
+                )
+            }
         }
     }
 }
 
-/** Ряд полос движения (рекомендуемые — яркие, недоступные — приглушённые). */
+/** Ряд полос движения, встроенный в нижнюю часть синей карточки манёвра (1:1 с `LaneRowView`). */
 @Composable
 fun LaneRowView(
     lanes: List<LaneHint>,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalRadarColors.current
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(14.dp),
-        color = colors.alertSurface,
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
-        shadowElevation = 4.dp,
+    val ink = colors.onAccentFill
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(RadarRadius.small))
+            .background(ink.copy(alpha = 0.12f))
+            .padding(2.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            lanes.forEachIndexed { idx, lane ->
-                if (idx > 0) {
-                    Box(
-                        modifier = Modifier
-                            .padding(horizontal = 4.dp)
-                            .width(1.dp)
-                            .height(22.dp)
-                            .background(Color.White.copy(alpha = 0.22f)),
-                    )
-                }
+        lanes.forEachIndexed { idx, lane ->
+            if (idx > 0) {
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(
-                            if (lane.isValid) colors.accentFill.copy(alpha = 0.35f) else Color.Transparent,
-                        )
-                        .padding(horizontal = 4.dp, vertical = 2.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    LaneArrowCanvas(
-                        arrows = lane.arrows,
-                        isValid = lane.isValid,
-                        activeColor = Color.White,
-                        inactiveColor = Color.White.copy(alpha = 0.30f),
-                        size = 24.dp,
-                    )
-                }
+                        .width(1.5.dp)
+                        .height(24.dp)
+                        .background(ink.copy(alpha = 0.30f)),
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = 32.dp)
+                    .padding(horizontal = 2.dp)
+                    .clip(RoundedCornerShape(RadarRadius.tiny))
+                    .background(if (lane.isValid) ink else Color.Transparent),
+                contentAlignment = Alignment.Center,
+            ) {
+                LaneArrowCanvas(
+                    arrows = lane.arrows,
+                    isValid = lane.isValid,
+                    activeColor = colors.accentFill,
+                    inactiveColor = ink.copy(alpha = 0.45f),
+                    size = 22.dp,
+                )
             }
         }
     }
 }
 
-// ==================== 3. ApproachAlertOverlay (тёмная карточка #14181D) ====================
+// ==================== 5. StreetNamePill (36dp капсула текущей улицы) ====================
 
-/**
- * Полноширинный высококонтрастный оверлей приближения к камере (всегда тёмный `#14181D`).
- * Читает `telemetry` и `alertState` локально (1 Гц лист).
- */
 @Composable
-fun ApproachAlertOverlay(
+fun StreetNamePillLeaf(
     locationEngine: LocationEngine,
-    speedLimitsEnabled: Boolean,
-    isTripActive: Boolean,
-    isMutedThisTrip: Boolean,
-    isUz: Boolean,
-    onDismiss: (Int) -> Unit,
-    onMuteTrip: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val streetFlow = remember(locationEngine) {
+        locationEngine.routeState.map { state ->
+            state.nextManeuver?.streetName?.takeIf { it.isNotBlank() }
+        }.distinctUntilChanged()
+    }
+    val street by streetFlow.collectAsState(initial = locationEngine.routeState.value.nextManeuver?.streetName?.takeIf { it.isNotBlank() })
+    val name = street ?: return
     val colors = LocalRadarColors.current
+
+    Box(
+        modifier = modifier,
+        contentAlignment = Alignment.Center,
+    ) {
+        MapChipSurface(glyph = false, tappable = false) {
+            Text(
+                text = name,
+                style = RadarTypography.bodyMedium,
+                color = colors.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+// ==================== 6. ApproachAlertView (3 раскладки: FULL_SCREEN / BOTTOM_CARD / TOP_CARD) ====================
+
+/**
+ * Предупреждение о приближении к камере (всегда тёмная поверхность `#14181D`, 1:1 с `ApproachAlertView.swift`):
+ * - `FULL_SCREEN` (`IDLE` / `FREE_DRIVE`): `96sp Black` дистанция, 8 делений, `64dp` знак + `38sp` скорость (белый/красный, НИКОГДА не зелёный!),
+ *   `56dp` «Скрыть до следующей» + тихая `56×56` «Радар!» + контурная «Без звука до конца поездки».
+ * - `BOTTOM_CARD` (`GUIDING`): тёмная `24dp` карточка над `TripLiveBar` (скорость `24sp` + `40dp` знак).
+ * - `TOP_CARD` (`ROUTE_CHOICE`): тёмная `24dp` карточка сверху экрана (без скорости, `RoutePanel` остаётся снизу).
+ */
+@Composable
+fun ApproachAlertOverlayLeaf(
+    locationEngine: LocationEngine,
+    layout: ApproachAlertLayout,
+    speedLimitsEnabled: Boolean,
+    isTripActive: Boolean,
+    isMuted: Boolean,
+    isUz: Boolean,
+    onDismiss: (Int) -> Unit,
+    onToggleMute: () -> Unit,
+    onQuickReport: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val telemetry by locationEngine.telemetry.collectAsState()
     val alert by locationEngine.alertState.collectAsState()
-
     val camera = alert.nearestCamera ?: alert.displayCamera
     if (!alert.isApproaching || camera == null) return
 
-    val lang = if (isUz) "uz" else "ru"
-    val (distNumber, distUnit) = splitDistanceParts(alert.distanceMeters, lang)
-    val litCount = approachLitSegments(
-        distanceMeters = alert.distanceMeters,
-        radiusMeters = alert.effectiveRadiusMeters,
-        count = HudConst.APPROACH_SEGMENTS,
-    )
-    val limit = if (speedLimitsEnabled) telemetry.currentLimitKmh else null
-    val speedInt = telemetry.speedKmh.roundToInt().coerceAtLeast(0)
-    val liveSpeedColor = speedTint(
-        speedKmh = telemetry.speedKmh,
-        limitKmh = limit,
-        onDarkSurface = true,
-        okColor = HudConst.AlertSpeedOk,
-        warnColor = HudConst.AlertSpeedWarn,
-        dangerColor = HudConst.AlertSpeedOver,
-        neutralColor = HudConst.AlertInkPrimary,
-    )
-    val arrowAngle = CameraDirection.arrowAngle(alert.relativeBearing).toFloat()
-    val titleText = if (camera.isUnconfirmedMobile) {
-        val kindLower = RadarFormatting.cameraTypeTitle(camera.kind, lang).lowercase()
-        if (isUz) "Haydovchilar belgisi: $kindLower" else "Отметка водителей: $kindLower"
-    } else {
-        RadarFormatting.cameraTypeTitle(camera.kind, lang)
-    }
-    val detailText = when {
-        camera.isUnconfirmedMobile -> if (isUz) "tasdiqlanmagan" else "не подтверждена"
-        camera.location.isNotBlank() -> camera.location
-        else -> null
-    }
+    CompositionLocalProvider(LocalRadarColors provides RadarPalette.Dark) {
+        val colors = LocalRadarColors.current
+        val lang = if (isUz) "uz" else "ru"
+        val (distNum, distUnit) = RadarFormatting.distanceParts(alert.distanceMeters, lang)
+        val litCount = approachLitSegments(
+            distanceMeters = alert.distanceMeters,
+            radiusMeters = alert.effectiveRadiusMeters,
+            count = HudConst.APPROACH_SEGMENTS,
+        )
+        val isDriverMark = camera.isUnconfirmedMobile
+        val titleText = if (isDriverMark) {
+            val kindLower = RadarFormatting.cameraTypeTitle(camera.kind, lang).lowercase()
+            if (isUz) "Haydovchilar belgisi: $kindLower" else "Отметка водителей: $kindLower"
+        } else {
+            RadarFormatting.cameraTypeTitle(camera.kind, lang)
+        }
+        val detailText = when {
+            isDriverMark -> if (isUz) "tasdiqlanmagan" else "не подтверждена"
+            camera.location.isNotBlank() -> camera.location
+            else -> null
+        }
+        val limit = if (speedLimitsEnabled) telemetry.currentLimitKmh else null
+        val speedInt = telemetry.speedKmh.roundToInt().coerceAtLeast(0)
+        val isOver = telemetry.isOverspeeding
+        val alertAccent = if (isDriverMark) colors.cameraEmblem.liveAmber else colors.cameraEmblem.alertRed
 
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
-        color = colors.alertSurface,
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
-        shadowElevation = 8.dp,
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            // Заголовок: монетка камеры + название + стрелка относительного направления
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                CameraCoinIcon(type = camera.kind, size = 44.dp)
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = titleText,
-                        style = RadarTypography.headline,
-                        color = HudConst.AlertInkPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (!detailText.isNullOrBlank()) {
-                        Text(
-                            text = detailText,
-                            style = RadarTypography.caption,
-                            color = HudConst.AlertInkSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
+        when (layout) {
+            ApproachAlertLayout.FULL_SCREEN -> {
                 Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(HudConst.AlertQuietSurface),
-                    contentAlignment = Alignment.Center,
+                    modifier = modifier
+                        .fillMaxSize()
+                        .background(colors.alertSurface)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {},
+                        ),
                 ) {
-                    DirectionArrowIcon(
-                        angleDegrees = arrowAngle,
-                        tint = HudConst.AlertInkPrimary,
-                        size = 20.dp,
-                    )
-                }
-            }
-
-            // Главная строка: крупный счётчик дистанции + знак лимита + живая скорость
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(
-                        text = distNumber,
-                        style = RadarTypography.alertHero,
-                        color = HudConst.AlertInkPrimary,
-                        maxLines = 1,
-                    )
-                    if (distUnit.isNotEmpty()) {
-                        Text(
-                            text = distUnit,
-                            style = RadarTypography.title,
-                            color = HudConst.AlertInkSecondary,
-                            modifier = Modifier.padding(bottom = 6.dp),
-                            maxLines = 1,
-                        )
-                    }
-                }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text(
-                            text = speedInt.toString(),
-                            style = RadarTypography.speedHud,
-                            color = liveSpeedColor,
-                            maxLines = 1,
-                        )
-                        Text(
-                            text = RadarFormatting.speedUnit(lang),
-                            style = RadarTypography.caption,
-                            color = HudConst.AlertInkSecondary,
-                            maxLines = 1,
-                        )
-                    }
-                    if (limit != null) {
-                        SpeedLimitSign(
-                            limitKmh = limit,
-                            size = 54.dp,
-                            isAssumed = telemetry.limitAssumed,
-                        )
-                    }
-                }
-            }
-
-            // 8 делений шкалы приближения (красные — только для камеры!)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                val litColor = if (camera.kind.isSudden && alert.level < 3) {
-                    HudConst.AlertSpeedWarn
-                } else {
-                    HudConst.AlertSpeedOver
-                }
-                for (i in 0 until HudConst.APPROACH_SEGMENTS) {
-                    Box(
+                    Column(
                         modifier = Modifier
-                            .weight(1f)
-                            .height(6.dp)
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(if (i < litCount) litColor else HudConst.AlertSegmentOff),
-                    )
-                }
-            }
-
-            // Кнопки управления: широкая «Скрыть» + отдельная тихая «Без звука»
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Surface(
-                    onClick = { onDismiss(camera.id) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .defaultMinSize(minHeight = 48.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    color = HudConst.AlertQuietSurface,
-                ) {
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 16.dp)) {
-                        Text(
-                            text = if (isUz) "Yashirish" else "Скрыть",
-                            style = RadarTypography.bodyMedium,
-                            color = HudConst.AlertInkPrimary,
-                            maxLines = 1,
-                        )
-                    }
-                }
-                if (isTripActive && !isMutedThisTrip) {
-                    Surface(
-                        onClick = onMuteTrip,
-                        modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-                        shape = RoundedCornerShape(14.dp),
-                        color = Color.Transparent,
-                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
+                            .fillMaxSize()
+                            .statusBarsPadding()
+                            .navigationBarsPadding()
+                            .padding(horizontal = 24.dp, vertical = 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 14.dp)) {
-                            Text(
-                                text = if (isUz) "Ovozsiz" else "Без звука",
-                                style = RadarTypography.bodyMedium,
-                                color = HudConst.AlertInkSecondary,
-                                maxLines = 1,
+                        // Шапка: 44dp значок + название + локация
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            AlertTypeIcon(camera = camera, isDriverMark = isDriverMark, side = 44.dp)
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = titleText,
+                                    style = RadarTypography.headline,
+                                    color = colors.textPrimary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (!detailText.isNullOrBlank()) {
+                                    Text(
+                                        text = detailText,
+                                        style = RadarTypography.caption,
+                                        color = colors.textSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(Modifier.weight(1f))
+
+                        // Главная дистанция 96sp Black + единица + «до камеры · ↑ прямо»
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = distNum,
+                                    style = RadarTypography.alertMega,
+                                    color = colors.textPrimary,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.alignByBaseline(),
+                                )
+                                if (distUnit.isNotEmpty()) {
+                                    Text(
+                                        text = distUnit,
+                                        style = RadarTypography.titleNumeral,
+                                        color = colors.textSecondary,
+                                        maxLines = 1,
+                                        modifier = Modifier.alignByBaseline(),
+                                    )
+                                }
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = cameraGenitiveCaption(camera.kind, isUz),
+                                    style = RadarTypography.bodyMedium,
+                                    color = colors.textSecondary,
+                                    maxLines = 1,
+                                )
+                                if (alert.relativeBearing.isFinite()) {
+                                    Text(text = "·", style = RadarTypography.bodyMedium, color = colors.textSecondary)
+                                    val angle = CameraDirection.arrowAngle(alert.relativeBearing).toFloat()
+                                    RadarUiIcon(
+                                        name = "locationNorth",
+                                        tint = colors.textSecondary,
+                                        size = 12.dp,
+                                        modifier = Modifier.rotate(angle),
+                                    )
+                                    Text(
+                                        text = approachDirectionText(alert.relativeBearing, isUz),
+                                        style = RadarTypography.bodyMedium,
+                                        color = colors.textSecondary,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(Modifier.weight(1f))
+
+                        // 8 делений шкалы приближения
+                        ApproachSegmentsBar(
+                            litCount = litCount,
+                            total = HudConst.APPROACH_SEGMENTS,
+                            litColor = alertAccent,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 20.dp),
+                        )
+
+                        // Знак лимита 64dp СЛЕВА + скорость 38sp (белая или danger, НИКОГДА не зелёная!)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            if (limit != null) {
+                                SpeedLimitSign(
+                                    limitKmh = limit,
+                                    size = 64.dp,
+                                    isAssumed = telemetry.limitAssumed,
+                                )
+                            }
+                            Column(horizontalAlignment = Alignment.Start) {
+                                Text(
+                                    text = speedInt.toString(),
+                                    style = RadarTypography.speedHud,
+                                    color = if (isOver) colors.danger else colors.textPrimary,
+                                    maxLines = 1,
+                                )
+                                val speedCap = if (isOver && limit != null && speedInt > limit) {
+                                    val delta = speedInt - limit
+                                    if (isUz) "limitdan $delta yuqori" else "на $delta выше лимита"
+                                } else {
+                                    if (isUz) "sizning tezligingiz" else "ваша скорость"
+                                }
+                                Text(
+                                    text = speedCap,
+                                    style = RadarTypography.captionSemibold,
+                                    color = if (isOver) colors.danger else colors.textSecondary,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+
+                        Spacer(Modifier.weight(1f))
+
+                        // Нижние кнопки: [56dp Скрыть до следующей] + [56×56 quiet ReportButton], ниже контурная «Без звука»
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                AlertHideButton(
+                                    isUz = isUz,
+                                    minHeight = 56.dp,
+                                    onClick = { onDismiss(camera.id) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (isTripActive) {
+                                    ReportButton(
+                                        isUz = isUz,
+                                        quiet = true,
+                                        onClick = onQuickReport,
+                                    )
+                                }
+                            }
+                            AlertMuteButton(
+                                isMuted = isMuted,
+                                isTripActive = isTripActive,
+                                isUz = isUz,
+                                fillWidth = false,
+                                onClick = onToggleMute,
                             )
                         }
                     }
                 }
             }
+
+            ApproachAlertLayout.BOTTOM_CARD, ApproachAlertLayout.TOP_CARD -> {
+                val showsSpeed = layout == ApproachAlertLayout.BOTTOM_CARD
+                val shape = RoundedCornerShape(RadarRadius.panel)
+                Surface(
+                    modifier = modifier
+                        .fillMaxWidth()
+                        .shadow(
+                            elevation = 10.dp,
+                            shape = shape,
+                            ambientColor = colors.panelShadow,
+                            spotColor = colors.panelShadow,
+                        )
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {},
+                        ),
+                    shape = shape,
+                    color = colors.alertSurface,
+                    border = BorderStroke(1.dp, colors.edgePanel),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        // Строка 1: [40dp icon] + [38sp dist + subtitle] + [24sp speed (BOTTOM_CARD)] + [40dp sign]
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            AlertTypeIcon(camera = camera, isDriverMark = isDriverMark, side = 40.dp)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        text = distNum,
+                                        style = RadarTypography.speedHud,
+                                        color = colors.textPrimary,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.alignByBaseline(),
+                                    )
+                                    if (distUnit.isNotEmpty()) {
+                                        Text(
+                                            text = distUnit,
+                                            style = RadarTypography.bodyBoldNumeral,
+                                            color = colors.textSecondary,
+                                            maxLines = 1,
+                                            modifier = Modifier.alignByBaseline(),
+                                        )
+                                    }
+                                }
+                                val subLine = listOfNotNull(titleText, detailText).joinToString(" · ")
+                                Text(
+                                    text = subLine,
+                                    style = RadarTypography.captionMedium,
+                                    color = colors.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (showsSpeed) {
+                                Text(
+                                    text = speedInt.toString(),
+                                    style = RadarTypography.titleNumeral,
+                                    color = if (isOver) colors.danger else colors.textPrimary,
+                                    maxLines = 1,
+                                )
+                            }
+                            if (limit != null) {
+                                SpeedLimitSign(
+                                    limitKmh = limit,
+                                    size = 40.dp,
+                                    isAssumed = telemetry.limitAssumed,
+                                )
+                            }
+                        }
+
+                        // Строка 2: 8 делений
+                        ApproachSegmentsBar(
+                            litCount = litCount,
+                            total = HudConst.APPROACH_SEGMENTS,
+                            litColor = alertAccent,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+
+                        // Строка 3: «Скрыть до следующей» во всю ширину
+                        AlertHideButton(
+                            isUz = isUz,
+                            minHeight = RadarRadius.controlSize,
+                            onClick = { onDismiss(camera.id) },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+
+                        // Строка 4: «Без звука до конца поездки» / янтарная «Включить звук» ВЕРТИКАЛЬНО под ней
+                        AlertMuteButton(
+                            isMuted = isMuted,
+                            isTripActive = isTripActive,
+                            isUz = isUz,
+                            fillWidth = true,
+                            onClick = onToggleMute,
+                        )
+                    }
+                }
+            }
         }
     }
 }
 
-// ==================== 4. TripLiveBarLeaf + TripMenuPanel ====================
+@Composable
+private fun AlertTypeIcon(camera: Camera, isDriverMark: Boolean, side: Dp) {
+    val colors = LocalRadarColors.current
+    if (isDriverMark) {
+        CameraCoinIcon(type = camera.kind, size = side, dashedRim = true)
+    } else {
+        Box(
+            modifier = Modifier
+                .size(side)
+                .clip(RoundedCornerShape(RadarRadius.small))
+                .background(colors.cameraEmblem.alertRed),
+            contentAlignment = Alignment.Center,
+        ) {
+            RadarGlyphIcon(
+                glyph = RadarFormatting.cameraGlyphName(camera.kind),
+                tint = Color.White,
+                size = side * 0.52f,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ApproachSegmentsBar(
+    litCount: Int,
+    total: Int,
+    litColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalRadarColors.current
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        for (i in 0 until total) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(if (i < litCount) litColor else colors.edgeControl),
+            )
+        }
+    }
+}
+
+@Composable
+private fun AlertHideButton(
+    isUz: Boolean,
+    minHeight: Dp,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalRadarColors.current
+    Surface(
+        onClick = onClick,
+        modifier = modifier.defaultMinSize(minHeight = minHeight),
+        shape = RoundedCornerShape(RadarRadius.control),
+        color = colors.quietFill,
+    ) {
+        Box(
+            modifier = Modifier.padding(horizontal = 16.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = if (isUz) "Keyingisigacha yashirish" else "Скрыть до следующей",
+                style = RadarTypography.bodyMedium,
+                color = colors.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun AlertMuteButton(
+    isMuted: Boolean,
+    isTripActive: Boolean,
+    isUz: Boolean,
+    fillWidth: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = LocalRadarColors.current
+    val label = when {
+        isMuted -> if (isUz) "Ovozni yoqish" else "Включить звук"
+        isTripActive -> if (isUz) "Safar oxirigacha ovozsiz" else "Без звука до конца поездки"
+        else -> if (isUz) "Ovozsiz" else "Без звука"
+    }
+    val fg = if (isMuted) colors.warning else colors.textSecondary
+    val borderColor = if (isMuted) colors.warning else colors.edgeControl
+    val borderWidth = if (isMuted) 2.dp else 1.dp
+
+    Surface(
+        onClick = onClick,
+        modifier = Modifier
+            .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
+            .defaultMinSize(minHeight = RadarRadius.controlSize),
+        shape = RoundedCornerShape(RadarRadius.control),
+        color = Color.Transparent,
+        border = BorderStroke(borderWidth, borderColor),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RadarUiIcon(
+                name = if (isMuted) "speakerOn" else "speakerOff",
+                tint = fg,
+                size = 16.dp,
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = label,
+                style = RadarTypography.bodyMediumRegular,
+                color = fg,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+// ==================== 7. StopTripButton + ReportButton + TripLiveBar (с морфом RoadPromptCard) ====================
 
 /**
- * Нижняя панель активной поездки (с маршрутом и без).
- * Изолированный 1 Гц лист: читает `telemetry`, `tripState` и `routeState` локально.
+ * Кнопка «Стоп» 1:1 с `StopTripButton.swift`:
+ * `44×44` нейтральная `quietFill` + `1dp stroke`, иконка `textPrimary` (НИКОГДА не красная!),
+ * на первое касание расширяется ВЛЕВО до «Точно?» (3 с), не двигая жёлтую кнопку «Радар!».
+ */
+@Composable
+fun StopTripButton(
+    isUz: Boolean,
+    onStop: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalRadarColors.current
+    var armed by remember { mutableStateOf(false) }
+
+    LaunchedEffect(armed) {
+        if (armed) {
+            delay(HudConst.STOP_CONFIRM_TIMEOUT_MS)
+            armed = false
+        }
+    }
+
+    Surface(
+        onClick = {
+            if (armed) {
+                armed = false
+                onStop()
+            } else {
+                armed = true
+            }
+        },
+        modifier = modifier
+            .animateContentSize()
+            .defaultMinSize(minWidth = RadarRadius.controlSize, minHeight = RadarRadius.controlSize)
+            .height(RadarRadius.controlSize),
+        shape = RoundedCornerShape(RadarRadius.control),
+        color = colors.quietFill,
+        border = BorderStroke(1.dp, colors.stroke),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = if (armed) 14.dp else 0.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+        ) {
+            RadarUiIcon(
+                name = if (armed) "questionCircle" else "stop",
+                tint = colors.textPrimary,
+                size = 16.dp,
+            )
+            if (armed) {
+                Text(
+                    text = if (isUz) "Aniqmi?" else "Точно?",
+                    style = RadarTypography.bodyBoldNumeral,
+                    color = colors.textPrimary,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Жёлтая кнопка `56×56` «Радар!» 1:1 с `ReportButton.swift`:
+ * `#FFD43B` + угольный `#1C1C1E` `reportTriangle` + `"Радар!"` (`12sp ExtraBold`).
+ * При `quiet = true` (на полноэкранном алерте) — нейтральная `quietFill` с `textPrimary`.
+ */
+@Composable
+fun ReportButton(
+    isUz: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    quiet: Boolean = false,
+) {
+    val colors = LocalRadarColors.current
+    val bg = if (quiet) colors.quietFill else colors.action
+    val ink = if (quiet) colors.textPrimary else colors.onAction
+
+    Surface(
+        onClick = onClick,
+        modifier = modifier.size(56.dp),
+        shape = RoundedCornerShape(RadarRadius.control),
+        color = bg,
+        contentColor = ink,
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 3.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+        ) {
+            RadarUiIcon(name = "reportTriangle", tint = ink, size = 19.dp, strokeScale = 1.15f)
+            Text(
+                text = if (isUz) "Radar!" else "Радар!",
+                style = RadarTypography.captionBold,
+                color = ink,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+    }
+}
+
+/**
+ * Нижняя панель активной поездки `TripLiveBar` (1:1 с `TripLiveBar.swift` + морф `RoadPromptCard`):
+ * - В обычном состоянии: слева ТОЛЬКО 2 строки сводки (без спидометра внутри!),
+ *   справа `StopTripButton` + `4dp` дополнительный зазор + жёлтая `56×56` `ReportButton`.
+ * - При выборе отметки / окне «Отменить» / плашке «Без звука» — **морфится НА МЕСТЕ** в `RoadPromptCard`,
+ *   сохраняя жёлтую `ReportButton` прибитой к правому краю и текстовый отсчёт без полосы прогресса!
  */
 @Composable
 fun TripLiveBarLeaf(
     locationEngine: LocationEngine,
-    speedLimitsEnabled: Boolean,
-    routeCameraCount: Int,
-    isMenuExpanded: Boolean,
+    isReportPickerOpen: Boolean,
+    canUndoLastReport: Boolean,
+    showMuteNotice: Boolean,
     isUz: Boolean,
-    onToggleMenu: () -> Unit,
     onStopTrip: () -> Unit,
-    onPassengerMode: () -> Unit,
-    onAddCamera: () -> Unit,
-    onOpenSearch: () -> Unit,
-    onOpenRouteCameras: () -> Unit,
-    onClearRoute: () -> Unit,
-    onToggleMute: () -> Unit,
+    onTapReport: () -> Unit,
+    onSubmitReportType: (String) -> Unit,
+    onCancelReportPicker: () -> Unit,
+    onUndoReport: () -> Unit,
+    onRestoreSound: () -> Unit,
+    onDismissMuteNotice: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalRadarColors.current
-    val telemetry by locationEngine.telemetry.collectAsState()
     val trip by locationEngine.tripState.collectAsState()
     val route by locationEngine.routeState.collectAsState()
     val lang = if (isUz) "uz" else "ru"
 
     val isGuiding = route.phase == NavigationFlow.Phase.GUIDING && route.activeRoute != null
-    val limit = if (speedLimitsEnabled) telemetry.currentLimitKmh else null
-    val speedInt = telemetry.speedKmh.roundToInt().coerceAtLeast(0)
-    val liveSpeedColor = speedTint(
-        speedKmh = telemetry.speedKmh,
-        limitKmh = limit,
-        onDarkSurface = false,
-        okColor = colors.success,
-        warnColor = colors.warning,
-        dangerColor = colors.danger,
-        neutralColor = colors.textPrimary,
-    )
+    val etaText: String? = if (isGuiding) {
+        val nowSec = System.currentTimeMillis() / 1000.0
+        val etaEpoch = route.arrivalEpochSec
+            ?: ArrivalClock.rounded(ArrivalClock.raw(nowSec, route.remainingSeconds))
+        RadarFormatting.clockTime(etaEpoch)
+    } else null
 
-    // Двухшаговое подтверждение «Стоп» -> «Точно?» (автосброс через 3 с)
-    var stopArmed by remember { mutableStateOf(false) }
-    LaunchedEffect(stopArmed) {
-        if (stopArmed) {
-            delay(HudConst.STOP_CONFIRM_TIMEOUT_MS)
-            stopArmed = false
-        }
-    }
-
-    // Периодический тик (раз в 30 с) для обновления длительности поездки даже на длинном светофоре
     var clockEpochSec by remember { mutableLongStateOf(System.currentTimeMillis() / 1_000L) }
     LaunchedEffect(trip.startedAtSec, isGuiding) {
         if (trip.startedAtSec == null || isGuiding) return@LaunchedEffect
@@ -767,186 +1408,101 @@ fun TripLiveBarLeaf(
         }
     }
 
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+    MapSurface(
+        modifier = modifier
+            .fillMaxWidth()
+            .animateContentSize(),
+        cornerRadius = RadarRadius.panel,
+        contentPadding = PaddingValues(0.dp),
     ) {
-        AnimatedVisibility(
-            visible = isMenuExpanded,
-            enter = fadeIn() + expandVertically(),
-            exit = fadeOut() + shrinkVertically(),
-        ) {
-            TripMenuPanel(
-                hasRoute = isGuiding,
-                isMutedThisTrip = trip.isMutedThisTrip,
-                routeCameraCount = routeCameraCount,
-                isUz = isUz,
-                onPassengerMode = {
-                    onToggleMenu()
-                    onPassengerMode()
-                },
-                onAddCamera = {
-                    onToggleMenu()
-                    onAddCamera()
-                },
-                onOpenSearch = {
-                    onToggleMenu()
-                    onOpenSearch()
-                },
-                onOpenRouteCameras = {
-                    onToggleMenu()
-                    onOpenRouteCameras()
-                },
-                onClearRoute = {
-                    onToggleMenu()
-                    onClearRoute()
-                },
-                onToggleMute = {
-                    onToggleMenu()
-                    onToggleMute()
-                },
-            )
-        }
+        when {
+            isReportPickerOpen -> {
+                ReportPickerPromptInBar(
+                    etaText = etaText,
+                    isUz = isUz,
+                    onSubmitType = onSubmitReportType,
+                    onCancel = onCancelReportPicker,
+                    onTapReportButton = { onSubmitReportType("tripod") },
+                )
+            }
 
-        SolidPanel(
-            modifier = Modifier.fillMaxWidth(),
-            cornerRadius = 20.dp,
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .animateContentSize(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                // Компактный блок скорости + знак лимита (всегда доступен боковым зрением)
+            canUndoLastReport -> {
+                UndoReportPromptInBar(
+                    etaText = etaText,
+                    isUz = isUz,
+                    onUndo = onUndoReport,
+                    onTapReportButton = onTapReport,
+                )
+            }
+
+            showMuteNotice -> {
+                MuteNoticePromptInBar(
+                    etaText = etaText,
+                    isUz = isUz,
+                    onRestoreSound = onRestoreSound,
+                    onTimeout = onDismissMuteNotice,
+                    onTapReportButton = onTapReport,
+                )
+            }
+
+            else -> {
                 Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            text = speedInt.toString(),
-                            style = RadarTypography.metric,
-                            color = liveSpeedColor,
-                            maxLines = 1,
-                        )
-                        Text(
-                            text = RadarFormatting.speedUnit(lang),
-                            style = RadarTypography.caption,
-                            color = colors.textSecondary,
-                            maxLines = 1,
-                        )
-                    }
-                    if (limit != null) {
-                        SpeedLimitSign(
-                            limitKmh = limit,
-                            size = 38.dp,
-                            isAssumed = telemetry.limitAssumed,
-                        )
-                    }
-                }
-
-                // Сведения о пути: ETA (ArrivalClock) + остаток при ведении, либо дистанция + длительность
-                Column(modifier = Modifier.weight(1f)) {
-                    if (isGuiding) {
-                        val nowSec = System.currentTimeMillis() / 1000.0
-                        val etaEpoch = route.arrivalEpochSec
-                            ?: ArrivalClock.rounded(ArrivalClock.raw(nowSec, route.remainingSeconds))
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(0.dp),
+                    ) {
+                        if (isGuiding && etaText != null) {
                             Text(
-                                text = RadarFormatting.clockTime(etaEpoch),
-                                style = RadarTypography.title,
+                                text = etaText,
+                                style = RadarTypography.titleNumeral,
                                 color = colors.textPrimary,
                                 maxLines = 1,
                             )
-                            CameraCountPill(
-                                count = routeCameraCount,
-                                onClick = onOpenRouteCameras,
+                            Text(
+                                text = "${RadarFormatting.duration(route.remainingSeconds, lang)} · ${RadarFormatting.distance(route.remainingMeters, lang)}",
+                                style = RadarTypography.bodyMediumRegular.copy(fontFeatureSettings = "tnum"),
+                                color = colors.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
-                        }
-                        Text(
-                            text = "${RadarFormatting.duration(route.remainingSeconds, lang)} · ${RadarFormatting.distance(route.remainingMeters, lang)}",
-                            style = RadarTypography.body,
-                            color = colors.textSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    } else {
-                        val nowSec = max(clockEpochSec.toDouble(), System.currentTimeMillis() / 1000.0)
-                        val elapsedSec = trip.startedAtSec?.let { max(0.0, nowSec - it) } ?: 0.0
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
+                        } else {
+                            val nowSec = max(clockEpochSec.toDouble(), System.currentTimeMillis() / 1000.0)
+                            val elapsedSec = trip.startedAtSec?.let { max(0.0, nowSec - it) } ?: 0.0
                             Text(
                                 text = RadarFormatting.distance(trip.distanceMeters, lang),
-                                style = RadarTypography.headline,
+                                style = RadarTypography.headlineNumeral,
                                 color = colors.textPrimary,
                                 maxLines = 1,
                             )
-                            CameraCountPill(
-                                count = trip.passedCameras.size,
-                                onClick = onToggleMenu,
-                            )
-                        }
-                        Text(
-                            text = if (isUz) {
-                                "Yoʻlda ${RadarFormatting.duration(elapsedSec, lang)}"
-                            } else {
-                                "В пути ${RadarFormatting.duration(elapsedSec, lang)}"
-                            },
-                            style = RadarTypography.body,
-                            color = colors.textSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-
-                // Кнопка меню поездки «⋯» (48dp)
-                CircleActionButton(
-                    onClick = onToggleMenu,
-                    containerColor = if (isMenuExpanded) colors.accentFill else colors.quietFill,
-                    contentColor = if (isMenuExpanded) Color.White else colors.textPrimary,
-                    size = 48.dp,
-                ) {
-                    MenuDotsIcon(tint = if (isMenuExpanded) Color.White else colors.textPrimary)
-                }
-
-                // Кнопка остановки поездки (48dp+, 2-шаговое подтверждение)
-                Surface(
-                    onClick = {
-                        if (stopArmed) {
-                            stopArmed = false
-                            onStopTrip()
-                        } else {
-                            stopArmed = true
-                        }
-                    },
-                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    color = if (stopArmed) colors.danger else colors.quietFill,
-                ) {
-                    Box(
-                        modifier = Modifier.padding(horizontal = if (stopArmed) 14.dp else 12.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (stopArmed) {
                             Text(
-                                text = if (isUz) "Aniqmi?" else "Точно?",
-                                style = RadarTypography.bodyMedium,
-                                color = Color.White,
+                                text = if (isUz) {
+                                    "yoʻlda ${RadarFormatting.duration(elapsedSec, lang)}"
+                                } else {
+                                    "в пути ${RadarFormatting.duration(elapsedSec, lang)}"
+                                },
+                                style = RadarTypography.bodyMediumRegular.copy(fontFeatureSettings = "tnum"),
+                                color = colors.textSecondary,
                                 maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
-                        } else {
-                            StopSquareIcon(tint = colors.danger, size = 18.dp)
                         }
                     }
+
+                    StopTripButton(
+                        isUz = isUz,
+                        onStop = onStopTrip,
+                        modifier = Modifier.padding(end = 4.dp),
+                    )
+                    ReportButton(
+                        isUz = isUz,
+                        onClick = onTapReport,
+                    )
                 }
             }
         }
@@ -954,157 +1510,527 @@ fun TripLiveBarLeaf(
 }
 
 @Composable
-private fun CameraCountPill(
-    count: Int,
-    onClick: () -> Unit,
+private fun ReportPickerPromptInBar(
+    etaText: String?,
+    isUz: Boolean,
+    onSubmitType: (String) -> Unit,
+    onCancel: () -> Unit,
+    onTapReportButton: () -> Unit,
 ) {
     val colors = LocalRadarColors.current
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(8.dp),
-        color = colors.quietFill,
+    val latestOnSubmit by rememberUpdatedState(onSubmitType)
+    var secondsLeft by remember { mutableIntStateOf(HudConst.REPORT_AUTO_SUBMIT_SECONDS) }
+
+    LaunchedEffect(Unit) {
+        while (secondsLeft > 0) {
+            delay(1_000L)
+            secondsLeft--
+        }
+        latestOnSubmit("tripod")
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        // Шапка: 40dp жёлтый бейдж + «Что отметить?» + ETA в углу
         Row(
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            RadarGlyphIcon(glyph = "camera", tint = colors.danger, size = 13.dp)
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(colors.action),
+                contentAlignment = Alignment.Center,
+            ) {
+                RadarUiIcon(name = "reportTriangle", tint = colors.onAction, size = 19.dp, strokeScale = 1.15f)
+            }
             Text(
-                text = count.toString(),
-                style = RadarTypography.caption,
-                fontWeight = FontWeight.Bold,
+                text = if (isUz) "Nimani belgilaymiz?" else "Что отметить?",
+                style = RadarTypography.headlineNumeral,
                 color = colors.textPrimary,
-                maxLines = 1,
+                maxLines = 2,
+                modifier = Modifier
+                    .weight(1f)
+                    .align(Alignment.CenterVertically),
+            )
+            if (etaText != null) {
+                Text(
+                    text = etaText,
+                    style = RadarTypography.bodyBoldNumeral,
+                    color = colors.textSecondary,
+                    maxLines = 1,
+                )
+            }
+        }
+
+        // Ряд: [44×72 ✕] + [Тренога (синий accentFill)] + [Пост ДПС] + [ДТП] + [прибитая 56×56 жёлтая ReportButton]
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Surface(
+                onClick = onCancel,
+                modifier = Modifier
+                    .width(RadarRadius.controlSize)
+                    .height(72.dp),
+                shape = RoundedCornerShape(RadarRadius.control),
+                color = colors.quietFill,
+                border = BorderStroke(1.dp, colors.stroke),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    RadarUiIcon(name = "xmark", tint = colors.textSecondary, size = 18.dp, strokeScale = 1.2f)
+                }
+            }
+
+            ReportMorphTile(
+                glyph = "tripod",
+                label = if (isUz) "Uchoyoq" else "Тренога",
+                primary = true,
+                onClick = { onSubmitType("tripod") },
+                modifier = Modifier.weight(1f),
+            )
+            ReportMorphTile(
+                glyph = "post",
+                label = if (isUz) "YPX posti" else "Пост ДПС",
+                primary = false,
+                onClick = { onSubmitType("post") },
+                modifier = Modifier.weight(1f),
+            )
+            ReportMorphTile(
+                glyph = "accident",
+                label = if (isUz) "YTH" else "ДТП",
+                primary = false,
+                onClick = { onSubmitType("accident") },
+                modifier = Modifier.weight(1f),
+            )
+
+            ReportButton(
+                isUz = isUz,
+                onClick = onTapReportButton,
             )
         }
+
+        // Текстовый отсчёт БЕЗ полосы прогресса!
+        Text(
+            text = if (isUz) {
+                "Indamasangiz — uchoyoq ketadi · yana $secondsLeft s"
+            } else {
+                "Промолчите — уйдёт тренога · ещё $secondsLeft с"
+            },
+            style = RadarTypography.captionMedium.copy(fontFeatureSettings = "tnum"),
+            color = colors.textTertiary,
+            maxLines = 2,
+        )
     }
 }
 
-/** Раскрывающаяся панель действий активной поездки. */
 @Composable
-fun TripMenuPanel(
-    hasRoute: Boolean,
-    isMutedThisTrip: Boolean,
-    routeCameraCount: Int,
-    isUz: Boolean,
-    onPassengerMode: () -> Unit,
-    onAddCamera: () -> Unit,
-    onOpenSearch: () -> Unit,
-    onOpenRouteCameras: () -> Unit,
-    onClearRoute: () -> Unit,
-    onToggleMute: () -> Unit,
+private fun ReportMorphTile(
+    glyph: String,
+    label: String,
+    primary: Boolean,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalRadarColors.current
-    SolidPanel(
-        modifier = modifier.fillMaxWidth(),
-        cornerRadius = 18.dp,
-        contentPadding = PaddingValues(12.dp),
+    val bg = if (primary) colors.accentFill else colors.quietFill
+    val fg = if (primary) colors.onAccentFill else colors.textPrimary
+
+    Surface(
+        onClick = onClick,
+        modifier = modifier.height(72.dp),
+        shape = RoundedCornerShape(RadarRadius.control),
+        color = bg,
+        border = if (primary) null else BorderStroke(1.dp, colors.stroke),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                QuietButton(
-                    text = if (isUz) "Men yoʻlovchiman" else "Я пассажир",
-                    onClick = onPassengerMode,
-                    modifier = Modifier.weight(1f),
-                )
-                QuietButton(
-                    text = if (isUz) "Kamera qoʻshish" else "Добавить камеру",
-                    onClick = onAddCamera,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (hasRoute) {
-                    QuietButton(
-                        text = if (isUz) "Yoʻldagi kameralar ($routeCameraCount)" else "Камеры на пути ($routeCameraCount)",
-                        onClick = onOpenRouteCameras,
-                        modifier = Modifier.weight(1f),
-                    )
-                    QuietButton(
-                        text = if (isUz) "Yoʻnalishni bekor" else "Отменить маршрут",
-                        onClick = onClearRoute,
-                        textColor = colors.danger,
-                        modifier = Modifier.weight(1f),
-                    )
-                } else {
-                    QuietButton(
-                        text = if (isUz) "Yoʻnalish tuzish" else "Построить маршрут",
-                        onClick = onOpenSearch,
-                        textColor = colors.accent,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-            QuietButton(
-                text = if (isMutedThisTrip) {
-                    if (isUz) "Ovozni yoqish" else "Включить звук в поездке"
-                } else {
-                    if (isUz) "Safar oxirigacha ovozsiz" else "Без звука до конца поездки"
-                },
-                onClick = onToggleMute,
-                textColor = if (isMutedThisTrip) colors.accent else colors.textPrimary,
-                modifier = Modifier.fillMaxWidth(),
+        Column(
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
+        ) {
+            RadarGlyphIcon(glyph = glyph, tint = fg, size = 24.dp)
+            Text(
+                text = label,
+                style = RadarTypography.captionBold,
+                fontSize = 13.sp,
+                color = fg,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
 }
 
-// ==================== 5. IdleDock (спокойный режим) ====================
+@Composable
+private fun UndoReportPromptInBar(
+    etaText: String?,
+    isUz: Boolean,
+    onUndo: () -> Unit,
+    onTapReportButton: () -> Unit,
+) {
+    val colors = LocalRadarColors.current
+    val totalSec = (DrivingForegroundService.UNDO_REPORT_WINDOW_MS / 1_000L).toInt().coerceAtLeast(1)
+    var secondsLeft by remember { mutableIntStateOf(totalSec) }
+
+    LaunchedEffect(Unit) {
+        while (secondsLeft > 0) {
+            delay(1_000L)
+            secondsLeft--
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            IconBadge(icon = "checkCircle", tint = colors.success, size = 40.dp)
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = if (isUz) "Belgi yuborildi" else "Отметка отправлена",
+                    style = RadarTypography.headlineNumeral,
+                    color = colors.textPrimary,
+                    maxLines = 1,
+                )
+                Text(
+                    text = if (isUz) "Boshqa haydovchilar koʻradi" else "Увидят другие водители",
+                    style = RadarTypography.captionMedium,
+                    color = colors.textSecondary,
+                    maxLines = 1,
+                )
+            }
+            if (etaText != null) {
+                Text(
+                    text = etaText,
+                    style = RadarTypography.bodyBoldNumeral,
+                    color = colors.textSecondary,
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Surface(
+                onClick = onUndo,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(56.dp),
+                shape = RoundedCornerShape(RadarRadius.control),
+                color = colors.quietFill,
+                border = BorderStroke(1.dp, colors.stroke),
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                ) {
+                    RadarUiIcon(name = "undo", tint = colors.textPrimary, size = 18.dp)
+                    Text(
+                        text = if (isUz) "Bekor qilish" else "Отменить",
+                        style = RadarTypography.bodyBoldNumeral,
+                        color = colors.textPrimary,
+                        maxLines = 1,
+                    )
+                }
+            }
+            ReportButton(isUz = isUz, onClick = onTapReportButton)
+        }
+
+        Text(
+            text = if (isUz) {
+                "Indamasangiz — belgi qoladi · yana $secondsLeft s"
+            } else {
+                "Промолчите — отметка останется · ещё $secondsLeft с"
+            },
+            style = RadarTypography.captionMedium.copy(fontFeatureSettings = "tnum"),
+            color = colors.textTertiary,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun MuteNoticePromptInBar(
+    etaText: String?,
+    isUz: Boolean,
+    onRestoreSound: () -> Unit,
+    onTimeout: () -> Unit,
+    onTapReportButton: () -> Unit,
+) {
+    val colors = LocalRadarColors.current
+    val latestOnTimeout by rememberUpdatedState(onTimeout)
+    var secondsLeft by remember { mutableIntStateOf(HudConst.MUTE_NOTICE_SECONDS) }
+
+    LaunchedEffect(Unit) {
+        while (secondsLeft > 0) {
+            delay(1_000L)
+            secondsLeft--
+        }
+        latestOnTimeout()
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            IconBadge(icon = "speakerOff", tint = colors.warning, size = 40.dp)
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = if (isUz) "Safar oxirigacha ovozsiz" else "Без звука до конца поездки",
+                    style = RadarTypography.headlineNumeral,
+                    color = colors.textPrimary,
+                    maxLines = 2,
+                )
+                Text(
+                    text = if (isUz) "Tebranish va ekran qoladi" else "Вибрация и экран остаются",
+                    style = RadarTypography.captionMedium,
+                    color = colors.textSecondary,
+                    maxLines = 1,
+                )
+            }
+            if (etaText != null) {
+                Text(
+                    text = etaText,
+                    style = RadarTypography.bodyBoldNumeral,
+                    color = colors.textSecondary,
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Surface(
+                onClick = onRestoreSound,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(56.dp),
+                shape = RoundedCornerShape(RadarRadius.control),
+                color = colors.accentFill,
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                ) {
+                    RadarUiIcon(name = "speakerOn", tint = colors.onAccentFill, size = 18.dp)
+                    Text(
+                        text = if (isUz) "Qaytarish" else "Вернуть",
+                        style = RadarTypography.bodyBoldNumeral,
+                        color = colors.onAccentFill,
+                        maxLines = 1,
+                    )
+                }
+            }
+            ReportButton(isUz = isUz, onClick = onTapReportButton)
+        }
+
+        Text(
+            text = if (isUz) {
+                "Indamasangiz — ovozsiz qoladi · yana $secondsLeft s"
+            } else {
+                "Промолчите — звук останется выключен · ещё $secondsLeft с"
+            },
+            style = RadarTypography.captionMedium.copy(fontFeatureSettings = "tnum"),
+            color = colors.textTertiary,
+            maxLines = 1,
+        )
+    }
+}
+
+// ==================== 8. ParkedCarChip (отдельная нижняя капсула со стрелкой) ====================
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun ParkedCarChipLeaf(
+    parkedCar: ParkedCar?,
+    locationEngine: LocationEngine,
+    mapController: RadarMapController,
+    isUz: Boolean,
+    onFocusCar: (ParkedCar) -> Unit,
+    onForgetCar: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (parkedCar == null) return
+    val colors = LocalRadarColors.current
+    val lang = if (isUz) "uz" else "ru"
+
+    val userCoordFlow = remember(locationEngine) {
+        locationEngine.telemetry.map { it.coordinate }.distinctUntilChanged()
+    }
+    val mapBearingFlow = remember(mapController) {
+        mapController.cameraPosition.map { it.bearing }.distinctUntilChanged()
+    }
+    val userCoord by userCoordFlow.collectAsState(initial = locationEngine.telemetry.value.coordinate)
+    val mapBearing by mapBearingFlow.collectAsState(initial = mapController.cameraPosition.value.bearing)
+
+    val distMeters = userCoord?.let { GeoMath.fastDistance(it, parkedCar.coordinate) }
+    val arrowAngle = userCoord?.let {
+        val bearingToCar = GeoMath.bearing(it.lat, it.lon, parkedCar.lat, parkedCar.lon)
+        (((bearingToCar - mapBearing) % 360.0 + 360.0) % 360.0).toFloat()
+    }
+
+    var showForgetConfirm by remember { mutableStateOf(false) }
+
+    val label = if (distMeters != null) {
+        val d = RadarFormatting.distance(distMeters, lang)
+        if (isUz) "Mashina · $d" else "Машина · $d"
+    } else {
+        if (isUz) "Mashina" else "Машина"
+    }
+
+    Box(modifier = modifier) {
+        Surface(
+            modifier = Modifier
+                .shadow(
+                    elevation = 6.dp,
+                    shape = CircleShape,
+                    ambientColor = colors.panelShadow,
+                    spotColor = colors.panelShadow,
+                )
+                .defaultMinSize(minHeight = RadarRadius.controlSize)
+                .clip(CircleShape)
+                .combinedClickable(
+                    role = Role.Button,
+                    onClick = {
+                        if (showForgetConfirm) showForgetConfirm = false
+                        else onFocusCar(parkedCar)
+                    },
+                    onLongClick = { showForgetConfirm = !showForgetConfirm },
+                ),
+            shape = CircleShape,
+            color = colors.surface,
+            border = BorderStroke(1.dp, colors.edgePanel),
+        ) {
+            Row(
+                modifier = Modifier.padding(start = 6.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(colors.accentFill),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    RadarGlyphIcon(glyph = "car", tint = colors.onAccentFill, size = 15.dp)
+                }
+                Text(
+                    text = label,
+                    style = RadarTypography.bodyMedium,
+                    color = colors.textPrimary,
+                    maxLines = 1,
+                )
+                if (showForgetConfirm) {
+                    Text(
+                        text = if (isUz) "Unutish" else "Забыть",
+                        style = RadarTypography.captionSemibold,
+                        color = colors.danger,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(colors.quietFill)
+                            .clickable {
+                                showForgetConfirm = false
+                                onForgetCar()
+                            }
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                } else if (arrowAngle != null) {
+                    RadarUiIcon(
+                        name = "locationNorth",
+                        tint = colors.accent,
+                        size = 12.dp,
+                        modifier = Modifier.rotate(arrowAngle),
+                    )
+                }
+            }
+        }
+    }
+}
+
+// ==================== 9. IdleDock (1:1 с IdleDock.swift — БЕЗ жёлтой «Поехать», Штрафов, Настроек!) ====================
 
 /**
- * Нижний док в режиме ожидания ([MapMode.IDLE]):
- * поле поиска «Куда едем?», быстрые чипы Дом / Работа / Припаркованная машина,
- * главная жёлтая CTA «Поехать» и быстрые переходы в «Итоги», «Штрафы», «Настройки».
+ * Нижний док режима ожидания (`IDLE`):
+ * - `MapSurface(24dp, padding = 8dp)`, `Column(spacing = 8dp)`.
+ * - Строка 1: `56dp` поле поиска «Куда едем?» (`14dp`, `quietFill`, синяя лупа `19dp` + `19sp SemiBold`).
+ * - Строка 2: бесрамочные `44dp` `quietFill` капсулы «Домой» и «На работу» (с ETA или «✓ Вы дома»)
+ *   + `Spacer(weight(1f))` + `44×44` круг `star` (`onOpenMyPlaces`) + `44×44` круг `chart` (`onOpenItogi`).
+ * - Строка 3 (ТОЛЬКО в ручном старте `TripStartMode.MANUAL` и без `TripEndCard`):
+ *   полноширинная **`SecondaryButton("Начать поездку", icon = "play")`** (белая/тёмная поверхность + рамка + синий текст, НЕ жёлтая!).
  */
 @Composable
 fun IdleDock(
     homePlace: SavedPlace?,
     workPlace: SavedPlace?,
-    parkedCar: ParkedCar?,
+    homeMinutes: Int?,
+    workMinutes: Int?,
     userPosition: GeoPoint?,
+    showManualStartButton: Boolean,
     isUz: Boolean,
     onSearch: () -> Unit,
     onRouteToPlace: (GeoPoint, String) -> Unit,
-    onFocusParkedCar: (ParkedCar) -> Unit,
-    onClearParkedCar: () -> Unit,
-    onStartTrip: () -> Unit,
+    onOpenMyPlaces: () -> Unit,
     onOpenItogi: () -> Unit,
-    onOpenFines: () -> Unit,
-    onOpenSettings: () -> Unit,
+    onStartTrip: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalRadarColors.current
     val lang = if (isUz) "uz" else "ru"
 
-    SolidPanel(
+    val isAtHome = homePlace != null && userPosition != null &&
+        GeoMath.fastDistance(userPosition, homePlace.coordinate) <= HudConst.HOME_WORK_HERE_METERS
+    val isAtWork = workPlace != null && userPosition != null &&
+        GeoMath.fastDistance(userPosition, workPlace.coordinate) <= HudConst.HOME_WORK_HERE_METERS
+
+    MapSurface(
         modifier = modifier.fillMaxWidth(),
-        cornerRadius = 22.dp,
-        contentPadding = PaddingValues(12.dp),
+        cornerRadius = RadarRadius.panel,
+        contentPadding = PaddingValues(8.dp),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            // Поисковая строка «Куда едем?»
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Строка 1: 56dp поле «Куда едем?»
             Surface(
                 onClick = onSearch,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .defaultMinSize(minHeight = 52.dp),
-                shape = RoundedCornerShape(16.dp),
+                    .defaultMinSize(minHeight = 56.dp),
+                shape = RoundedCornerShape(RadarRadius.control),
                 color = colors.quietFill,
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    SearchIcon(tint = colors.accent, size = 20.dp)
+                    RadarUiIcon(name = "search", tint = colors.accent, size = 19.dp)
                     Text(
                         text = if (isUz) "Qayerga boramiz?" else "Куда едем?",
                         style = RadarTypography.headline,
@@ -1115,99 +2041,65 @@ fun IdleDock(
                 }
             }
 
-            // Быстрые чипы: Дом, Работа, Припаркованная машина
-            if (homePlace != null || workPlace != null || parkedCar != null) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (homePlace != null) {
-                        val homeLabel = if (isUz) "Uyga" else "Домой"
-                        QuickPlaceChip(
-                            label = homeLabel,
-                            icon = { HomeIcon(tint = colors.accent, size = 16.dp) },
-                            onClick = { onRouteToPlace(homePlace.coordinate, homePlace.name.ifBlank { homeLabel }) },
-                        )
-                    }
-                    if (workPlace != null) {
-                        val workLabel = if (isUz) "Ishga" else "На работу"
-                        QuickPlaceChip(
-                            label = workLabel,
-                            icon = { WorkIcon(tint = colors.accent, size = 16.dp) },
-                            onClick = { onRouteToPlace(workPlace.coordinate, workPlace.name.ifBlank { workLabel }) },
-                        )
-                    }
-                    if (parkedCar != null) {
-                        val distText = userPosition?.let {
-                            RadarFormatting.distance(GeoMath.fastDistance(it, parkedCar.coordinate), lang)
-                        }
-                        val carLabel = if (distText != null) {
-                            if (isUz) "Mashina · $distText" else "Машина · $distText"
-                        } else {
-                            if (isUz) "Mashina" else "Машина"
-                        }
-                        Surface(
-                            onClick = { onFocusParkedCar(parkedCar) },
-                            modifier = Modifier.defaultMinSize(minHeight = 42.dp),
-                            shape = RoundedCornerShape(12.dp),
-                            color = colors.quietFill,
-                            border = BorderStroke(1.dp, colors.hairline),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                RadarGlyphIcon(glyph = "parkedCar", tint = colors.accent, size = 16.dp)
-                                Text(
-                                    text = carLabel,
-                                    style = RadarTypography.bodyMedium,
-                                    color = colors.textPrimary,
-                                    maxLines = 1,
-                                )
-                                Text(
-                                    text = "✕",
-                                    style = RadarTypography.caption,
-                                    color = colors.textTertiary,
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .clickable(onClick = onClearParkedCar)
-                                        .padding(6.dp),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Нижний ряд: жёлтая CTA «Поехать» + Итоги / Штрафы / Настройки
+            // Строка 2: Дом + Работа (бесрамочные капсулы 44dp, без сжатия) + star + chart (44×44 круги)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                PrimaryButton(
-                    text = if (isUz) "Ketdik" else "Поехать",
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val homeBase = if (isUz) "Uyga" else "Домой"
+                    val homeLabel = when {
+                        isAtHome -> if (isUz) "Uydasiz" else "Вы дома"
+                        homeMinutes != null -> "$homeBase · ${RadarFormatting.duration(homeMinutes * 60.0, lang)}"
+                        else -> homeBase
+                    }
+                    IdlePlaceCapsule(
+                        icon = if (isAtHome) "check" else "home",
+                        label = homeLabel,
+                        enabled = !isAtHome,
+                        onClick = {
+                            val p = homePlace
+                            if (p != null) onRouteToPlace(p.coordinate, p.name.ifBlank { homeBase })
+                            else onOpenMyPlaces()
+                        },
+                    )
+
+                    val workBase = if (isUz) "Ishga" else "На работу"
+                    val workLabel = when {
+                        isAtWork -> if (isUz) "Ishdasiz" else "Вы на работе"
+                        workMinutes != null -> "$workBase · ${RadarFormatting.duration(workMinutes * 60.0, lang)}"
+                        else -> workBase
+                    }
+                    IdlePlaceCapsule(
+                        icon = if (isAtWork) "check" else "work",
+                        label = workLabel,
+                        enabled = !isAtWork,
+                        onClick = {
+                            val p = workPlace
+                            if (p != null) onRouteToPlace(p.coordinate, p.name.ifBlank { workBase })
+                            else onOpenMyPlaces()
+                        },
+                    )
+                }
+
+                IdleDockCircleButton(icon = "star", onClick = onOpenMyPlaces)
+                IdleDockCircleButton(icon = "chart", onClick = onOpenItogi)
+            }
+
+            // Строка 3: «Начать поездку» (SecondaryButton — ТОЛЬКО в ручном режиме старта!)
+            if (showManualStartButton) {
+                SecondaryButton(
+                    text = if (isUz) "Safarni boshlash" else "Начать поездку",
+                    icon = "play",
                     onClick = onStartTrip,
-                    modifier = Modifier.weight(1.35f),
-                )
-                DockNavButton(
-                    label = if (isUz) "Natija" else "Итоги",
-                    onClick = onOpenItogi,
-                    icon = { StatsIcon(tint = colors.textPrimary, size = 18.dp) },
-                )
-                DockNavButton(
-                    label = if (isUz) "Jarima" else "Штрафы",
-                    onClick = onOpenFines,
-                    icon = { FinesIcon(tint = colors.danger, size = 18.dp) },
-                )
-                DockNavButton(
-                    label = if (isUz) "Sozlama" else "Настройки",
-                    onClick = onOpenSettings,
-                    icon = { SettingsIcon(tint = colors.textPrimary, size = 18.dp) },
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
         }
@@ -1215,72 +2107,80 @@ fun IdleDock(
 }
 
 @Composable
-private fun QuickPlaceChip(
+private fun IdlePlaceCapsule(
+    icon: String,
     label: String,
-    icon: @Composable () -> Unit,
+    enabled: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val colors = LocalRadarColors.current
-    Surface(
-        onClick = onClick,
-        modifier = Modifier.defaultMinSize(minHeight = 42.dp),
-        shape = RoundedCornerShape(12.dp),
-        color = colors.quietFill,
-        border = BorderStroke(1.dp, colors.hairline),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+    if (enabled) {
+        Surface(
+            onClick = onClick,
+            modifier = modifier.defaultMinSize(minHeight = RadarRadius.controlSize),
+            shape = CircleShape,
+            color = colors.quietFill,
         ) {
-            icon()
-            Text(
-                text = label,
-                style = RadarTypography.bodyMedium,
-                color = colors.textPrimary,
-                maxLines = 1,
-            )
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                RadarUiIcon(name = icon, tint = colors.textPrimary, size = 14.dp, strokeScale = 1.15f)
+                Text(
+                    text = label,
+                    style = RadarTypography.bodyMedium,
+                    color = colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    } else {
+        Surface(
+            modifier = modifier.defaultMinSize(minHeight = RadarRadius.controlSize),
+            shape = CircleShape,
+            color = colors.quietFill,
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                RadarUiIcon(name = icon, tint = colors.textPrimary, size = 14.dp, strokeScale = 1.2f)
+                Text(
+                    text = label,
+                    style = RadarTypography.bodyMedium,
+                    color = colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun DockNavButton(
-    label: String,
+private fun IdleDockCircleButton(
+    icon: String,
     onClick: () -> Unit,
-    icon: @Composable () -> Unit,
 ) {
     val colors = LocalRadarColors.current
     Surface(
         onClick = onClick,
-        modifier = Modifier.defaultMinSize(minWidth = 54.dp, minHeight = 52.dp),
-        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.size(RadarRadius.controlSize),
+        shape = CircleShape,
         color = colors.quietFill,
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            icon()
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = label,
-                style = RadarTypography.caption.copy(fontSize = 11.sp),
-                color = colors.textSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+        Box(contentAlignment = Alignment.Center) {
+            RadarUiIcon(name = icon, tint = colors.textPrimary, size = 19.dp)
         }
     }
 }
 
-// ==================== 6. RoutePanel (режим выбора маршрута CHOOSING) ====================
+// ==================== 10. RoutePanel (1:1 с RoutePanel.swift) ====================
 
-/**
- * Панель выбора маршрута (`NavigationFlow.Phase.CHOOSING`):
- * заголовок цели, альтернативы (время + дистанция + камеры), «Камеры на пути», отмена и CTA «Поехали!».
- */
 @Composable
 fun RoutePanel(
     destinationLabel: String?,
@@ -1288,633 +2188,930 @@ fun RoutePanel(
     selectedIndex: Int,
     cameraCounts: List<Int>,
     isOffline: Boolean,
+    isBuilding: Boolean,
     isUz: Boolean,
     onSelectAlternative: (Int) -> Unit,
     onOpenRouteCameras: () -> Unit,
     onCancel: () -> Unit,
     onStartGuidance: () -> Unit,
     modifier: Modifier = Modifier,
+    trafficDelays: List<Double?> = emptyList(),
 ) {
     val colors = LocalRadarColors.current
     val lang = if (isUz) "uz" else "ru"
+    val selected = alternatives.getOrNull(selectedIndex) ?: alternatives.firstOrNull()
     val selectedCameras = cameraCounts.getOrElse(selectedIndex) { 0 }
+    val nowSec = System.currentTimeMillis() / 1000.0
+    val arrivalText = selected?.let {
+        RadarFormatting.clockTime(ArrivalClock.rounded(ArrivalClock.raw(nowSec, it.durationSeconds)))
+    } ?: ""
 
-    SolidPanel(
+    // Определяем ярлыки вариантов (Быстрый / Меньше камер / Без камер / Короткий)
+    val fastestIdx = alternatives.indices.minByOrNull { alternatives[it].durationSeconds } ?: 0
+    val shortestIdx = alternatives.indices.minByOrNull { alternatives[it].distanceMeters } ?: 0
+    val fastestCams = cameraCounts.getOrElse(fastestIdx) { 0 }
+
+    val variantLabels = remember(alternatives, cameraCounts, isUz) {
+        alternatives.mapIndexed { idx, _ ->
+            val cams = cameraCounts.getOrElse(idx) { 0 }
+            when {
+                idx == fastestIdx -> if (isUz) "Tezroq" else "Быстрый"
+                cams == 0 && fastestCams > 0 -> if (isUz) "Kamerasiz" else "Без камер"
+                cams < fastestCams -> if (isUz) "Kamroq kamera" else "Меньше камер"
+                idx == shortestIdx && idx != fastestIdx -> if (isUz) "Qisqaroq" else "Короткий"
+                else -> if (isUz) "Variant ${idx + 1}" else "Вариант ${idx + 1}"
+            }
+        }
+    }
+
+    MapSurface(
         modifier = modifier.fillMaxWidth(),
-        cornerRadius = 22.dp,
+        cornerRadius = RadarRadius.panel,
         contentPadding = PaddingValues(14.dp),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            // Шапка: цель + CloseButton
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = destinationLabel?.takeIf { it.isNotBlank() }
-                            ?: if (isUz) "Tanlangan manzil" else "Выбранная точка",
-                        style = RadarTypography.headline,
-                        color = colors.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (isOffline) {
-                        Text(
-                            text = if (isUz) "Oflayn marshrut (tarmoqsiz)" else "Оффлайн-маршрут (без сети)",
-                            style = RadarTypography.caption,
-                            color = colors.warning,
-                            maxLines = 1,
-                        )
-                    }
-                }
-                CircleActionButton(
-                    onClick = onCancel,
-                    containerColor = colors.quietFill,
-                    size = 44.dp,
-                ) {
-                    Text("✕", color = colors.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                }
+                Text(
+                    text = destinationLabel?.takeIf { it.isNotBlank() }
+                        ?: if (isUz) "Tanlangan manzil" else "Точка на карте",
+                    style = RadarTypography.headline,
+                    color = colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                CloseButton(onClick = onCancel)
             }
 
-            // Чипы альтернативных маршрутов
-            if (alternatives.isNotEmpty()) {
+            // Варианты или одиночная сводка
+            val anyTraffic = !isOffline && trafficDelays.any { it != null }
+            if (alternatives.size > 1) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     alternatives.forEachIndexed { idx, opt ->
-                        val selected = idx == selectedIndex
+                        val isSelected = idx == selectedIndex
                         val camCount = cameraCounts.getOrElse(idx) { 0 }
+                        val delaySec = trafficDelays.getOrNull(idx)
+                        val cardShape = RoundedCornerShape(RadarRadius.medium)
                         Surface(
-                            onClick = { onSelectAlternative(idx) },
-                            modifier = Modifier.defaultMinSize(minWidth = 112.dp, minHeight = 56.dp),
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (selected) colors.accentFill else colors.quietFill,
-                            border = if (selected) null else BorderStroke(1.dp, colors.hairline),
+                            onClick = { if (!isBuilding) onSelectAlternative(idx) },
+                            modifier = Modifier.weight(1f),
+                            shape = cardShape,
+                            color = if (isSelected) colors.accentFill else colors.surface,
+                            border = if (isSelected) null else BorderStroke(1.dp, colors.stroke),
                         ) {
-                            Column(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
-                            ) {
-                                Text(
-                                    text = RadarFormatting.duration(opt.durationSeconds, lang),
-                                    style = RadarTypography.headline,
-                                    color = if (selected) Color.White else colors.textPrimary,
-                                    maxLines = 1,
-                                )
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            Box(modifier = Modifier.fillMaxWidth()) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 11.dp, end = 11.dp, top = 10.dp, bottom = 14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp),
                                 ) {
                                     Text(
-                                        text = RadarFormatting.distance(opt.distanceMeters, lang),
-                                        style = RadarTypography.caption,
-                                        color = if (selected) Color.White.copy(alpha = 0.85f) else colors.textSecondary,
+                                        text = variantLabels.getOrElse(idx) { "" },
+                                        style = RadarTypography.captionBold,
+                                        color = if (isSelected) colors.onAccentFill else colors.accent,
                                         maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
-                                        text = "·",
-                                        style = RadarTypography.caption,
-                                        color = if (selected) Color.White.copy(alpha = 0.7f) else colors.textTertiary,
-                                    )
-                                    RadarGlyphIcon(
-                                        glyph = "camera",
-                                        tint = if (selected) Color.White else colors.danger,
-                                        size = 12.dp,
+                                        text = RadarFormatting.duration(opt.durationSeconds, lang),
+                                        style = RadarTypography.headlineNumeral,
+                                        color = if (isSelected) colors.onAccentFill else colors.textPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
-                                        text = camCount.toString(),
-                                        style = RadarTypography.caption,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = if (selected) Color.White else colors.textPrimary,
+                                        text = "${RadarFormatting.distance(opt.distanceMeters, lang)} · ${camerasCountLabel(camCount, isUz)}",
+                                        style = RadarTypography.captionSemibold,
+                                        color = if (isSelected) colors.onAccentFillSecondary else colors.textSecondary,
                                         maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (anyTraffic) {
+                                        val isDelayed = delaySec != null && delaySec >= 60.0
+                                        val trafficText = when {
+                                            delaySec == null -> " "
+                                            isDelayed -> "+${RadarFormatting.duration(delaySec, lang)}"
+                                            else -> if (isUz) "tirbandliksiz" else "без пробок"
+                                        }
+                                        val trafficInk = when {
+                                            delaySec == null -> Color.Transparent
+                                            isSelected -> colors.onAccentFillSecondary
+                                            isDelayed -> colors.warning
+                                            else -> colors.success
+                                        }
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            if (delaySec != null) {
+                                                RadarGlyphIcon(glyph = "car", tint = trafficInk, size = 12.dp)
+                                            }
+                                            Text(
+                                                text = trafficText,
+                                                style = RadarTypography.captionBold,
+                                                color = trafficInk,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                }
+                                // Цветная полоска альтернативной линии снизу (у невыбранного)
+                                if (!isSelected) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomCenter)
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp)
+                                            .padding(bottom = 5.dp)
+                                            .height(4.dp)
+                                            .clip(CircleShape)
+                                            .background(RouteColors.alternative(colors.isDaylight)),
                                     )
                                 }
                             }
                         }
                     }
                 }
-            }
 
-            // Нижний ряд: «Камеры на пути» + главная жёлтая CTA «Поехали!»
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                QuietButton(
-                    text = if (isUz) "Kameralar ($selectedCameras)" else "Камеры на пути ($selectedCameras)",
-                    onClick = onOpenRouteCameras,
-                    enabled = selectedCameras >= HudConst.ROUTE_CAMERA_MIN_LIST_BADGE,
-                    modifier = Modifier.weight(1f),
-                )
-                PrimaryButton(
-                    text = if (isUz) "Kettik!" else "Поехали!",
-                    onClick = onStartGuidance,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-    }
-}
-
-// ==================== 7. Карточки RoadPrompt: Undo / Arrival / TripEnd ====================
-
-/** 8-секундная карточка «Отметка отправлена · Отменить». */
-@Composable
-fun UndoReportCard(
-    isUz: Boolean,
-    onUndo: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = LocalRadarColors.current
-    var progress by remember { mutableFloatStateOf(1f) }
-    LaunchedEffect(Unit) {
-        val totalMs = DrivingForegroundService.UNDO_REPORT_WINDOW_MS.toFloat().coerceAtLeast(1f)
-        val started = System.currentTimeMillis()
-        while (true) {
-            val elapsed = (System.currentTimeMillis() - started).toFloat()
-            progress = ((totalMs - elapsed) / totalMs).coerceIn(0f, 1f)
-            if (progress <= 0f) break
-            delay(HudConst.PROGRESS_TICK_MS)
-        }
-    }
-
-    SolidPanel(
-        modifier = modifier.fillMaxWidth(),
-        cornerRadius = 18.dp,
-        contentPadding = PaddingValues(14.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = if (isUz) "Belgi yuborildi" else "Отметка отправлена",
-                    style = RadarTypography.bodyMedium,
-                    color = colors.textPrimary,
-                )
-                Text(
-                    text = if (isUz) "Yaqindagi haydovchilar koʻradi" else "Увидят водители поблизости",
-                    style = RadarTypography.caption,
-                    color = colors.textSecondary,
-                )
-            }
-            QuietButton(
-                text = if (isUz) "Bekor qilish" else "Отменить",
-                onClick = onUndo,
-                textColor = colors.danger,
-            )
-        }
-        Spacer(Modifier.height(8.dp))
-        LinearProgressIndicator(
-            progress = { progress },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(4.dp)
-                .clip(RoundedCornerShape(2.dp)),
-            color = colors.accent,
-            trackColor = colors.quietFill,
-        )
-    }
-}
-
-/** Карточка прибытия «Вы на месте!». */
-@Composable
-fun ArrivalCard(
-    destinationLabel: String?,
-    isTripActive: Boolean,
-    isUz: Boolean,
-    onFinishRoute: () -> Unit,
-    onStopTrip: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = LocalRadarColors.current
-    SolidPanel(
-        modifier = modifier.fillMaxWidth(),
-        cornerRadius = 18.dp,
-        contentPadding = PaddingValues(16.dp),
-    ) {
-        Text(
-            text = if (isUz) "Manzilga yetdingiz!" else "Вы на месте!",
-            style = RadarTypography.headline,
-            color = colors.success,
-        )
-        if (!destinationLabel.isNullOrBlank()) {
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = destinationLabel,
-                style = RadarTypography.body,
-                color = colors.textSecondary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Spacer(Modifier.height(12.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            QuietButton(
-                text = if (isUz) "Yopish" else "Закрыть",
-                onClick = onFinishRoute,
-                modifier = Modifier.weight(1f),
-            )
-            if (isTripActive) {
-                SecondaryButton(
-                    text = if (isUz) "Safarni tugatish" else "Завершить поездку",
-                    onClick = onStopTrip,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-    }
-}
-
-/** Карточка сохранённой поездки с вердиктом, баллом и переходом в детали. */
-@Composable
-fun TripEndCard(
-    trip: TripRecord,
-    isUz: Boolean,
-    onOpenDetail: () -> Unit,
-    onDismiss: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = LocalRadarColors.current
-    val lang = if (isUz) "uz" else "ru"
-    val (verdictLabel, verdictColor) = when (val v = trip.verdict) {
-        is TripRecord.Verdict.Risk -> (
-            if (isUz) "Jarima xavfi: ${RadarFormatting.money(v.sum, lang)}"
-            else "Риск штрафов: ${RadarFormatting.money(v.sum, lang)}"
-            ) to colors.danger
-        is TripRecord.Verdict.Overspeed -> (
-            if (isUz) "Tezlik oshdi: ${v.count}" else "Превышений: ${v.count}"
-            ) to colors.danger
-        is TripRecord.Verdict.Edge -> (
-            if (isUz) "Chegarada: ${v.count}" else "На грани: ${v.count}"
-            ) to colors.warning
-        TripRecord.Verdict.Clean -> (
-            if (isUz) "Barcha kameralar limitda" else "Все камеры в лимите"
-            ) to colors.success
-        TripRecord.Verdict.UnknownLimits -> (
-            if (isUz) "Kameralar: ${trip.camerasPassed}" else "Камер пройдено: ${trip.camerasPassed}"
-            ) to colors.textSecondary
-        TripRecord.Verdict.NoCameras -> (
-            if (isUz) "Yoʻlda kameralar uchramadi" else "Без камер на пути"
-            ) to colors.success
-    }
-
-    SolidPanel(
-        modifier = modifier.fillMaxWidth(),
-        cornerRadius = 18.dp,
-        contentPadding = PaddingValues(16.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = if (isUz) "Safar saqlandi" else "Поездка сохранена",
-                    style = RadarTypography.headline,
-                    color = colors.textPrimary,
-                )
-                Text(
-                    text = verdictLabel,
-                    style = RadarTypography.bodyMedium,
-                    color = verdictColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            trip.score?.let { score ->
-                val rounded = score.roundToInt()
-                val scoreTint = when {
-                    rounded >= 85 -> colors.success
-                    rounded >= 65 -> colors.warning
-                    else -> colors.danger
-                }
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = scoreTint.copy(alpha = 0.14f),
-                ) {
+                // Строка выбора под плитками («Быстрый · прибытие 19:38»)
+                if (selected != null) {
+                    val chosenLabel = variantLabels.getOrElse(selectedIndex) { "" }
+                    val arrivalPhrase = if (isUz) "yetib borish $arrivalText" else "прибытие $arrivalText"
+                    val choiceText = if (chosenLabel.isNotBlank()) "$chosenLabel · $arrivalPhrase" else arrivalPhrase
                     Text(
-                        text = "$rounded/100",
-                        style = RadarTypography.bodyMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = scoreTint,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        text = choiceText,
+                        style = RadarTypography.captionMedium,
+                        color = colors.textSecondary,
+                        maxLines = 2,
+                    )
+                }
+            } else if (selected != null) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = RadarFormatting.duration(selected.durationSeconds, lang),
+                        style = RadarTypography.metric,
+                        color = colors.textPrimary,
+                        maxLines = 1,
+                    )
+                    val arrivalPhrase = if (isUz) "yetib borish $arrivalText" else "прибытие $arrivalText"
+                    Text(
+                        text = "${RadarFormatting.distance(selected.distanceMeters, lang)} · ${camerasCountLabel(selectedCameras, isUz)} · $arrivalPhrase",
+                        style = RadarTypography.bodyMediumRegular.copy(fontFeatureSettings = "tnum"),
+                        color = colors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
-        }
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = "${RadarFormatting.distance(trip.distanceMeters, lang)} · ${RadarFormatting.duration(trip.duration, lang)} · ${
-                if (isUz) "kameralar: ${trip.camerasPassed}" else "камер: ${trip.camerasPassed}"
-            }",
-            style = RadarTypography.caption,
-            color = colors.textSecondary,
-        )
-        Spacer(Modifier.height(12.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            QuietButton(
-                text = if (isUz) "Yopish" else "Закрыть",
-                onClick = onDismiss,
-                modifier = Modifier.weight(1f),
-            )
-            SecondaryButton(
-                text = if (isUz) "Batafsil" else "Подробнее",
-                onClick = onOpenDetail,
-                modifier = Modifier.weight(1f),
-            )
-        }
-    }
-}
 
-// ==================== 8. ReportRadarPromptSheet (быстрый выбор типа с 3с авто-отправкой) ====================
-
-/**
- * Всплывающая панель выбора типа мобильной отметки («Радар!»).
- * Без выбора через 3 секунды автоматически отправляет «Треногу» (`"tripod"`).
- */
-@Composable
-fun ReportRadarPromptSheet(
-    isUz: Boolean,
-    onSubmitType: (String) -> Unit,
-    onCancel: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = LocalRadarColors.current
-    var progress by remember { mutableFloatStateOf(1f) }
-
-    LaunchedEffect(Unit) {
-        val totalMs = HudConst.REPORT_AUTO_SUBMIT_MS.toFloat()
-        val started = System.currentTimeMillis()
-        while (true) {
-            val elapsed = (System.currentTimeMillis() - started).toFloat()
-            progress = ((totalMs - elapsed) / totalMs).coerceIn(0f, 1f)
-            if (progress <= 0f) {
-                onSubmitType("tripod")
-                break
-            }
-            delay(HudConst.PROGRESS_TICK_MS)
-        }
-    }
-
-    SolidPanel(
-        modifier = modifier.fillMaxWidth(),
-        cornerRadius = 20.dp,
-        contentPadding = PaddingValues(14.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = if (isUz) "Yoʻlda nima bor?" else "Что на дороге?",
-                    style = RadarTypography.headline,
-                    color = colors.textPrimary,
-                )
-                Text(
-                    text = if (isUz) "3 soniyadan keyin — uchoyoq radar" else "Через 3 сек отправится «Тренога»",
-                    style = RadarTypography.caption,
-                    color = colors.textSecondary,
-                )
-            }
-            CircleActionButton(
-                onClick = onCancel,
-                containerColor = colors.quietFill,
-                size = 44.dp,
-            ) {
-                Text("✕", color = colors.textPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        LinearProgressIndicator(
-            progress = { progress },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(4.dp)
-                .clip(RoundedCornerShape(2.dp)),
-            color = colors.danger,
-            trackColor = colors.quietFill,
-        )
-        Spacer(Modifier.height(12.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            ReportTypeTile(
-                type = CameraType.Tripod,
-                label = if (isUz) "Uchoyoq" else "Тренога",
-                highlighted = true,
-                onClick = { onSubmitType("tripod") },
-                modifier = Modifier.weight(1f),
-            )
-            ReportTypeTile(
-                type = CameraType.MobileRadar,
-                label = if (isUz) "Radar" else "Радар",
-                highlighted = false,
-                onClick = { onSubmitType("radar") },
-                modifier = Modifier.weight(1f),
-            )
-            ReportTypeTile(
-                type = CameraType.DpsPost,
-                label = if (isUz) "YPX" else "Пост ДПС",
-                highlighted = false,
-                onClick = { onSubmitType("post") },
-                modifier = Modifier.weight(1f),
-            )
-            ReportTypeTile(
-                type = CameraType.Accident,
-                label = if (isUz) "YTH" else "ДТП",
-                highlighted = false,
-                onClick = { onSubmitType("accident") },
-                modifier = Modifier.weight(1f),
-            )
-        }
-    }
-}
-
-@Composable
-private fun ReportTypeTile(
-    type: CameraType,
-    label: String,
-    highlighted: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = LocalRadarColors.current
-    Surface(
-        onClick = onClick,
-        modifier = modifier.defaultMinSize(minHeight = 76.dp),
-        shape = RoundedCornerShape(14.dp),
-        color = if (highlighted) colors.danger.copy(alpha = 0.14f) else colors.quietFill,
-        border = BorderStroke(
-            width = if (highlighted) 1.5.dp else 1.dp,
-            color = if (highlighted) colors.danger else colors.hairline,
-        ),
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            CameraCoinIcon(type = type, size = 32.dp)
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = label,
-                style = RadarTypography.caption,
-                fontWeight = FontWeight.SemiBold,
-                color = colors.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
-// ==================== 9. AddPointCrosshairOverlay (выбор точки / своя камера) ====================
-
-/**
- * Прицел в центре экрана и нижняя панель подтверждения для выбора места или добавления своей камеры.
- * Чтение `mapController.cameraPosition` изолировано внутри листа координат.
- */
-@Composable
-fun AddPointCrosshairOverlay(
-    mapController: RadarMapController,
-    isCustomCamera: Boolean,
-    isUz: Boolean,
-    onConfirmPlace: (GeoPoint) -> Unit,
-    onConfirmCamera: (GeoPoint, CameraType) -> Unit,
-    onCancel: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = LocalRadarColors.current
-    var selectedCameraType by remember { mutableStateOf<CameraType>(CameraType.StationaryCamera) }
-
-    Box(modifier = modifier.fillMaxSize()) {
-        // Прицел строго по центру карты
-        Box(
-            modifier = Modifier.align(Alignment.Center),
-            contentAlignment = Alignment.Center,
-        ) {
-            Canvas(modifier = Modifier.size(48.dp)) {
-                val cx = size.width * 0.5f
-                val cy = size.height * 0.5f
-                val accent = if (isCustomCamera) colors.danger else colors.accent
-                drawCircle(color = Color.White, radius = 16.dp.toPx(), center = Offset(cx, cy))
-                drawCircle(
-                    color = accent,
-                    radius = 16.dp.toPx(),
-                    center = Offset(cx, cy),
-                    style = Stroke(width = 3.dp.toPx()),
-                )
-                drawCircle(color = accent, radius = 4.dp.toPx(), center = Offset(cx, cy))
-                drawLine(accent, Offset(cx, 0f), Offset(cx, 7.dp.toPx()), 2.5.dp.toPx(), StrokeCap.Round)
-                drawLine(accent, Offset(cx, size.height - 7.dp.toPx()), Offset(cx, size.height), 2.5.dp.toPx(), StrokeCap.Round)
-                drawLine(accent, Offset(0f, cy), Offset(7.dp.toPx(), cy), 2.5.dp.toPx(), StrokeCap.Round)
-                drawLine(accent, Offset(size.width - 7.dp.toPx(), cy), Offset(size.width, cy), 2.5.dp.toPx(), StrokeCap.Round)
-            }
-        }
-
-        // Нижняя панель выбора точки (MapPointBar)
-        SolidPanel(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 12.dp),
-            cornerRadius = 22.dp,
-            contentPadding = PaddingValues(16.dp),
-        ) {
-            Text(
-                text = if (isCustomCamera) {
-                    if (isUz) "Kamerani xaritaga joylashtiring" else "Укажите точку камеры"
-                } else {
-                    if (isUz) "Xaritadan joyni tanlang" else "Выберите точку на карте"
-                },
-                style = RadarTypography.headline,
-                color = colors.textPrimary,
-            )
-            Spacer(Modifier.height(4.dp))
-            CrosshairCoordinateLeaf(mapController = mapController)
-
-            if (isCustomCamera) {
-                Spacer(Modifier.height(10.dp))
-                val choices = remember {
-                    listOf(
-                        CameraType.StationaryCamera,
-                        CameraType.StationaryRadar,
-                        CameraType.Tripod,
-                        CameraType.DpsPost,
-                    )
-                }
+            if (isOffline) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.Top,
                 ) {
-                    val lang = if (isUz) "uz" else "ru"
-                    for (t in choices) {
-                        ChoiceChipPill(
-                            label = RadarFormatting.cameraTypeTitle(t, lang),
-                            selected = selectedCameraType == t,
-                            onClick = { selectedCameraType = t },
+                    RadarUiIcon(
+                        name = "warningTriangle",
+                        tint = colors.warning,
+                        size = 16.dp,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = if (isUz) "Tarmoqsiz taxminiy yoʻnalish" else "Маршрут без сети, приблизительно",
+                            style = RadarTypography.bodyMedium,
+                            color = colors.warning,
+                        )
+                        Text(
+                            text = if (isUz) {
+                                "Burilish cheklovlarisiz. Aloqa tiklansa — aniq yoʻnalishga almashtiramiz"
+                            } else {
+                                "Без запретов поворотов и подсказок манёвров. Появится связь — заменю точным"
+                            },
+                            style = RadarTypography.caption,
+                            color = colors.textSecondary,
                         )
                     }
                 }
             }
 
-            Spacer(Modifier.height(14.dp))
-            HorizontalDivider(color = colors.hairline)
-            Spacer(Modifier.height(12.dp))
+            // Нижний ряд: широкая жёлтая PrimaryButton «Поехали» СЛЕВА + 56×54 camerasPlate СПРАВА!
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                QuietButton(
-                    text = if (isUz) "Bekor qilish" else "Отмена",
-                    onClick = onCancel,
+                PrimaryButton(
+                    text = if (isUz) "Ketdik" else "Поехали",
+                    icon = "play",
+                    enabled = !isBuilding,
+                    onClick = onStartGuidance,
                     modifier = Modifier.weight(1f),
                 )
-                PrimaryButton(
-                    text = if (isUz) "Tasdiqlash" else "Подтвердить",
-                    onClick = {
-                        val center = mapController.cameraPosition.value.center
-                        if (isCustomCamera) {
-                            onConfirmCamera(center, selectedCameraType)
+                Surface(
+                    onClick = onOpenRouteCameras,
+                    enabled = !isBuilding,
+                    modifier = Modifier.size(width = 56.dp, height = 54.dp),
+                    shape = RoundedCornerShape(RadarRadius.medium),
+                    color = colors.quietFill,
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+                    ) {
+                        RadarGlyphIcon(
+                            glyph = "camera",
+                            tint = if (selectedCameras == 0) colors.textSecondary else colors.cameraEmblem.calmCircle,
+                            size = 16.dp,
+                        )
+                        Text(
+                            text = selectedCameras.toString(),
+                            style = RadarTypography.bodyBoldNumeral,
+                            color = colors.textPrimary,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ==================== 11. RouteBuildCard (снизу над доком) ====================
+
+@Composable
+fun RouteBuildCard(
+    isBuilding: Boolean,
+    destinationLabel: String?,
+    routeError: String?,
+    canRetry: Boolean,
+    isUz: Boolean,
+    onCancel: () -> Unit,
+    onRetry: () -> Unit,
+    onDismissError: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalRadarColors.current
+    if (!isBuilding && routeError == null) return
+
+    MapSurface(
+        modifier = modifier.fillMaxWidth(),
+        cornerRadius = RadarRadius.medium,
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+    ) {
+        if (isBuilding) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(20.dp),
+                    strokeWidth = 2.2.dp,
+                    color = colors.accent,
+                )
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    val dest = destinationLabel?.takeIf { it.isNotBlank() }
+                    Text(
+                        text = if (dest != null) {
+                            if (isUz) "Yoʻnalish tuzilmoqda: $dest" else "Строим маршрут: $dest"
                         } else {
-                            onConfirmPlace(center)
-                        }
-                    },
+                            if (isUz) "Yoʻnalish tuzilmoqda…" else "Строим маршрут…"
+                        },
+                        style = RadarTypography.bodyMedium,
+                        color = colors.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = if (isUz) "Eng qulay yoʻl izlanmoqda…" else "Ищем маршрут…",
+                        style = RadarTypography.captionMedium,
+                        color = colors.textSecondary,
+                        maxLines = 1,
+                    )
+                }
+                PillButton(
+                    text = if (isUz) "Bekor" else "Отмена",
+                    style = PillButtonStyle.QUIET,
+                    onClick = onCancel,
+                )
+            }
+        } else if (routeError != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                RadarUiIcon(name = "warningTriangle", tint = colors.warning, size = 19.dp)
+                Text(
+                    text = routeError,
+                    style = RadarTypography.bodyMedium,
+                    color = colors.textPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
+                )
+                if (canRetry) {
+                    PillButton(
+                        text = if (isUz) "Qayta" else "Повторить",
+                        style = PillButtonStyle.ACCENT,
+                        onClick = onRetry,
+                    )
+                }
+                CloseButton(onClick = onDismissError)
+            }
+        }
+    }
+}
+
+// ==================== 12. ArrivalCardView (заменяет TripLiveBar, прячет правую колонку и скорость) ====================
+
+@Composable
+fun ArrivalCardLeaf(
+    locationEngine: LocationEngine,
+    destinationLabel: String?,
+    destinationPoint: GeoPoint?,
+    isTripActive: Boolean,
+    autoFinishEnabled: Boolean,
+    isUz: Boolean,
+    onStopTrip: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalRadarColors.current
+    val telemetry by locationEngine.telemetry.collectAsState()
+    val needsConfirm = telemetry.speedKmh >= HudConst.ARRIVAL_CONFIRM_MIN_KMH
+
+    var isArmed by remember { mutableStateOf(false) }
+    LaunchedEffect(isArmed) {
+        if (isArmed) {
+            delay(HudConst.STOP_CONFIRM_TIMEOUT_MS)
+            isArmed = false
+        }
+    }
+
+    // Автосворачивание, если поехали дальше (искать парковку)
+    val shouldCollapse = remember(isTripActive, telemetry.speedKmh, telemetry.coordinate, destinationPoint) {
+        if (!isTripActive) false
+        else if (telemetry.speedKmh >= HudConst.ARRIVAL_COLLAPSE_KMH) true
+        else {
+            val here = telemetry.coordinate
+            val dest = destinationPoint
+            here != null && dest != null && GeoMath.fastDistance(here, dest) > HudConst.ARRIVAL_COLLAPSE_METERS
+        }
+    }
+    LaunchedEffect(shouldCollapse) {
+        if (shouldCollapse) onDismiss()
+    }
+    LaunchedEffect(isTripActive) {
+        if (!isTripActive) {
+            delay(12_000L)
+            onDismiss()
+        }
+    }
+
+    MapSurface(
+        modifier = modifier.fillMaxWidth(),
+        cornerRadius = RadarRadius.panel,
+        contentPadding = PaddingValues(16.dp),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(colors.quietFill),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    RadarGlyphIcon(glyph = "flag", tint = colors.success, size = 20.dp)
+                }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    val dest = destinationLabel?.takeIf { it.isNotBlank() }
+                    Text(
+                        text = if (dest != null) {
+                            if (isUz) "Yetib keldik: $dest" else "Приехали: $dest"
+                        } else {
+                            if (isUz) "Yetib keldik" else "Приехали"
+                        },
+                        style = RadarTypography.headlineNumeral,
+                        color = colors.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (isTripActive && autoFinishEnabled) {
+                        Text(
+                            text = if (isUz) "Toʻxtaganingizda oʻzi yakunlanadi" else "Завершится сама, когда встанете",
+                            style = RadarTypography.captionMedium,
+                            color = colors.textSecondary,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+
+            if (isTripActive) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    PrimaryButton(
+                        text = if (isArmed) {
+                            if (isUz) "Aniqmi? Yana bosing" else "Точно? Нажмите ещё раз"
+                        } else {
+                            if (isUz) "Safarni tugatish" else "Завершить поездку"
+                        },
+                        icon = if (isArmed) "questionCircle" else "stop",
+                        onClick = {
+                            if (!needsConfirm || isArmed) {
+                                isArmed = false
+                                onStopTrip()
+                                onDismiss()
+                            } else {
+                                isArmed = true
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (needsConfirm) {
+                        Text(
+                            text = if (isUz) "Harakatda — ikki marta bosing" else "На ходу — двойным касанием",
+                            style = RadarTypography.captionMedium,
+                            color = colors.textSecondary,
+                        )
+                    }
+                }
+            }
+
+            QuietButton(
+                text = if (isUz) "Yigʻish" else "Свернуть",
+                onClick = onDismiss,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+// ==================== 13. TripEndCard (1:1 с TripEndCard.swift — пороги 75/60, IconBadge 30dp) ====================
+
+@Composable
+fun TripEndCard(
+    trip: TripRecord,
+    isUz: Boolean,
+    onOpenDetail: () -> Unit,
+    onShare: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalRadarColors.current
+    val lang = if (isUz) "uz" else "ru"
+    val (distNum, distUnit) = RadarFormatting.distanceParts(trip.distanceMeters, lang)
+    val scoreInt = trip.score?.roundToInt()
+
+    MapSurface(
+        modifier = modifier.fillMaxWidth(),
+        cornerRadius = RadarRadius.panel,
+        contentPadding = PaddingValues(16.dp),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // Шапка: «Поездка сохранена» + PillButton(«Поделиться») + CloseButton
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = if (isUz) "Safar saqlandi" else "Поездка сохранена",
+                    style = RadarTypography.bodyMedium,
+                    color = colors.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                PillButton(
+                    text = if (isUz) "Ulashish" else "Поделиться",
+                    icon = "share",
+                    style = PillButtonStyle.QUIET,
+                    onClick = onShare,
+                )
+                CloseButton(onClick = onDismiss)
+            }
+
+            // Кликабельная строка пробега + «балл N / из чего ›» (пороги 75 / 60!)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(RadarRadius.small))
+                    .clickable(role = Role.Button, onClick = onOpenDetail)
+                    .padding(vertical = 2.dp),
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = distNum,
+                            style = RadarTypography.speedHud,
+                            color = colors.textPrimary,
+                            maxLines = 1,
+                            modifier = Modifier.alignByBaseline(),
+                        )
+                        Text(
+                            text = distUnit,
+                            style = RadarTypography.headline,
+                            color = colors.textSecondary,
+                            maxLines = 1,
+                            modifier = Modifier.alignByBaseline(),
+                        )
+                    }
+                    val movingDur = RadarFormatting.duration(trip.movingDuration.takeIf { it > 0.0 } ?: trip.duration, lang)
+                    val driveSuffix = if (isUz) " rulda" else " за рулём"
+                    Text(
+                        text = buildAnnotatedString {
+                            withStyle(SpanStyle(color = colors.textPrimary, fontWeight = FontWeight.SemiBold)) {
+                                append(movingDur)
+                            }
+                            withStyle(SpanStyle(color = colors.textSecondary, fontWeight = FontWeight.Normal)) {
+                                append(driveSuffix)
+                            }
+                        },
+                        style = RadarTypography.body,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    if (scoreInt != null) {
+                        Text(
+                            text = if (isUz) "$scoreInt ball" else "балл $scoreInt",
+                            style = RadarTypography.headlineNumeral,
+                            color = colors.scoreColor(scoreInt),
+                            maxLines = 1,
+                        )
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = if (isUz) "nimadan" else "из чего",
+                            style = RadarTypography.captionSemibold,
+                            color = colors.accent,
+                        )
+                        RadarUiIcon(name = "chevronRight", tint = colors.accent, size = 12.dp, strokeScale = 1.2f)
+                    }
+                }
+            }
+
+            // Строка заработанного с нейтральным IconBadge(30dp)
+            val factTint = when {
+                scoreInt == null -> colors.danger
+                scoreInt >= 75 -> colors.warning
+                else -> colors.scoreColor(scoreInt)
+            }
+            val tally = trip.cameraTally
+            val (rewardIcon, rewardIconTint, rewardText, rewardTextColor) = when (val v = trip.verdict) {
+                is TripRecord.Verdict.Risk -> Quad(
+                    "warningTriangle",
+                    factTint,
+                    if (isUz) "≈ ${RadarFormatting.money(v.sum, lang)} kelishi mumkin · taxminiy baho"
+                    else "Могут прийти ≈ ${RadarFormatting.money(v.sum, lang)} · оценка, не постановления",
+                    factTint,
+                )
+                is TripRecord.Verdict.Overspeed -> Quad(
+                    "warningTriangle",
+                    factTint,
+                    if (isUz) "Jarima xavfli oshirishlar: ${v.count}" else "Штрафуемых превышений: ${v.count}",
+                    factTint,
+                )
+                is TripRecord.Verdict.Edge -> Quad(
+                    "exclamationCircle",
+                    colors.warning,
+                    if (tally.clean > 0) {
+                        if (isUz) "Kameralar: limitda ${tally.clean} · chegarada ${v.count}"
+                        else "Камеры: в лимите ${tally.clean} · на грани ${v.count}"
+                    } else {
+                        if (isUz) "Chegaradagi kameralar: ${v.count} — ball kamaydi"
+                        else "Камеры на грани: ${v.count} — штрафа обычно нет, балл снят"
+                    },
+                    colors.textPrimary,
+                )
+                TripRecord.Verdict.Clean -> Quad(
+                    "checkCircle",
+                    colors.success,
+                    if (trip.camerasPassed == 1) {
+                        if (isUz) "Kamera — tezlik oshirmasdan" else "Камера — без превышения"
+                    } else {
+                        if (isUz) "Barcha ${trip.camerasPassed} kamera — tezlik oshirmasdan"
+                        else "Все ${trip.camerasPassed} камер — без превышения"
+                    },
+                    colors.textPrimary,
+                )
+                TripRecord.Verdict.NoCameras -> Quad(
+                    "shieldCheck",
+                    colors.success,
+                    if (isUz) "Yoʻlda kameralar uchramadi" else "Без камер на пути",
+                    colors.textPrimary,
+                )
+                TripRecord.Verdict.UnknownLimits -> Quad(
+                    "camera",
+                    colors.textSecondary,
+                    if (isUz) "Oʻtilgan kameralar: ${trip.camerasPassed}" else "Камер пройдено: ${trip.camerasPassed}",
+                    colors.textPrimary,
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                IconBadge(icon = rewardIcon, tint = rewardIconTint, size = 30.dp)
+                Text(
+                    text = rewardText,
+                    style = RadarTypography.bodyMedium,
+                    color = rewardTextColor,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
     }
 }
 
+private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
+
+// ==================== 14. Правая колонка управления (1:1 с MapScreen+Controls.swift) ====================
+
+/**
+ * Правая колонка `44dp` `CircleControl`s (`spacing = 12dp`), прибитая к верхнему правому углу
+ * ровно на `10dp` ниже `topPanels`:
+ * - `IDLE`: `[⋯]` → `[3-state Orientation]` → `[Compass?]` → `[TrafficScoreChip?]` → `[Zoom capsule?]` → `[Mute]`
+ * - `ROUTE_CHOICE`: `[⋯]` → `[3-state Orientation]` → `[Compass?]` → `[TrafficScoreChip?]` → `[Overview]` → `[Zoom capsule?]` → `[Mute]`
+ * - `FREE_DRIVE`: `[⋯]` → `[3-state Orientation]` → `[Compass?]` → `[TrafficScoreChip?]` → `[Mute]`
+ * - `GUIDING`: `[⋯]` → `[Overview]` → `[3-state Orientation]` → `[Compass?]` → `[TrafficScoreChip?]` → `[Mute]`
+ * НЕТ круга «Слои», НЕТ круга «Рядом», НЕТ красной кнопки «Радар!»!
+ */
 @Composable
-private fun CrosshairCoordinateLeaf(mapController: RadarMapController) {
+internal fun RightControlColumn(
+    isTripActive: Boolean,
+    isGuiding: Boolean,
+    hasRoute: Boolean,
+    isTripMenuOpen: Boolean,
+    orientation: MapOrientation,
+    mapController: RadarMapController,
+    cityTrafficScore: CityTrafficScore?,
+    trafficLayerEnabled: Boolean,
+    showZoomButtons: Boolean,
+    isMuted: Boolean,
+    onToggleTripMenu: () -> Unit,
+    onRouteOverview: () -> Unit,
+    onCycleOrientation: () -> Unit,
+    onResetNorth: () -> Unit,
+    onOpenTrafficLegend: () -> Unit,
+    onZoomIn: () -> Unit,
+    onZoomOut: () -> Unit,
+    onToggleMute: () -> Unit,
+    onOpenQuickToggles: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val colors = LocalRadarColors.current
-    val cam by mapController.cameraPosition.collectAsState()
-    Text(
-        text = String.format(Locale.US, "%.5f, %.5f", cam.center.lat, cam.center.lon),
-        style = RadarTypography.caption,
-        color = colors.textSecondary,
-        maxLines = 1,
-    )
+
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.End,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        // 1. «⋯» Ещё
+        CircleControl(onClick = onToggleTripMenu) {
+            RadarUiIcon(
+                name = "ellipsis",
+                tint = if (isTripMenuOpen) colors.accent else colors.textPrimary,
+                size = 19.dp,
+            )
+        }
+
+        // 2. В GUIDING: «Весь маршрут» сразу под «⋯»
+        if (isGuiding && hasRoute) {
+            CircleControl(onClick = onRouteOverview) {
+                RadarUiIcon(name = "routeOverview", tint = colors.textPrimary, size = 19.dp)
+            }
+        }
+
+        // 3. 3-state Orientation — ВСЕГДА видна (FREE / FOLLOWING / HEADING)
+        val (orientIcon, orientTint) = when (orientation) {
+            MapOrientation.FREE -> "location" to colors.textPrimary
+            MapOrientation.FOLLOWING -> "locationFill" to colors.accent
+            MapOrientation.HEADING -> "locationNorth" to colors.accent
+        }
+        CircleControl(onClick = onCycleOrientation) {
+            RadarUiIcon(name = orientIcon, tint = orientTint, size = 19.dp)
+        }
+
+        // 4. Компас (только когда карта повёрнута руками — изолированный лист!)
+        MapCompassLeaf(
+            mapController = mapController,
+            onResetNorth = onResetNorth,
+        )
+
+        // 5. Балл пробок города с цветным кольцом
+        if (trafficLayerEnabled && cityTrafficScore != null) {
+            TrafficScoreChipControl(
+                score = cityTrafficScore,
+                onClick = onOpenTrafficLegend,
+            )
+        }
+
+        // 6. В ROUTE_CHOICE (без активной поездки): «Весь маршрут»
+        if (!isTripActive && hasRoute) {
+            CircleControl(onClick = onRouteOverview) {
+                RadarUiIcon(name = "routeOverview", tint = colors.textPrimary, size = 19.dp)
+            }
+        }
+
+        // 7. Единая капсула масштаба +/− (только вне поездки, если включена в «Слоях»)
+        if (!isTripActive && showZoomButtons) {
+            MapZoomCapsule(onZoomIn = onZoomIn, onZoomOut = onZoomOut)
+        }
+
+        // 8. Звук (янтарное кольцо 2dp при mute; долгое нажатие -> QuickTogglesBar)
+        MapMuteControl(
+            isMuted = isMuted,
+            onToggleMute = onToggleMute,
+            onOpenQuickToggles = onOpenQuickToggles,
+        )
+    }
+}
+
+@Composable
+private fun MapCompassLeaf(
+    mapController: RadarMapController,
+    onResetNorth: () -> Unit,
+) {
+    val bearingFlow = remember(mapController) {
+        mapController.cameraPosition.map { it.bearing }.distinctUntilChanged()
+    }
+    val bearing by bearingFlow.collectAsState(initial = mapController.cameraPosition.value.bearing)
+    val norm = ((bearing % 360.0) + 360.0) % 360.0
+    val rotated = norm > HudConst.COMPASS_ROTATION_THRESHOLD_DEG && norm < (360.0 - HudConst.COMPASS_ROTATION_THRESHOLD_DEG)
+
+    if (!rotated) return
+    val colors = LocalRadarColors.current
+    CircleControl(onClick = onResetNorth) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier.rotate(-norm.toFloat()),
+        ) {
+            Canvas(modifier = Modifier.size(width = 8.dp, height = 6.dp)) {
+                val p = Path().apply {
+                    moveTo(size.width / 2f, 0f)
+                    lineTo(size.width, size.height)
+                    lineTo(0f, size.height)
+                    close()
+                }
+                drawPath(p, color = colors.textPrimary)
+            }
+            Text(
+                text = "N",
+                style = RadarTypography.bodyBoldNumeral,
+                fontSize = 14.sp,
+                lineHeight = 14.sp,
+                color = colors.textPrimary,
+            )
+        }
+    }
+}
+
+@Composable
+private fun TrafficScoreChipControl(
+    score: CityTrafficScore,
+    onClick: () -> Unit,
+) {
+    val colors = LocalRadarColors.current
+    val ringColor = TrafficColors.levelColor(score.level, colors.isDaylight)
+    CircleControl(onClick = onClick) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val strokePx = 3.5.dp.toPx()
+                val inset = 2.5.dp.toPx() + strokePx / 2f
+                drawCircle(
+                    color = ringColor,
+                    radius = size.minDimension / 2f - inset,
+                    center = Offset(size.width / 2f, size.height / 2f),
+                    style = Stroke(width = strokePx),
+                )
+            }
+            Text(
+                text = score.value.toString(),
+                style = RadarTypography.headlineNumeral,
+                color = colors.textPrimary,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun MapZoomCapsule(
+    onZoomIn: () -> Unit,
+    onZoomOut: () -> Unit,
+) {
+    val colors = LocalRadarColors.current
+    Surface(
+        modifier = Modifier
+            .width(RadarRadius.controlSize)
+            .shadow(
+                elevation = 5.dp,
+                shape = CircleShape,
+                ambientColor = Color(0x2E000000),
+                spotColor = Color(0x2E000000),
+            ),
+        shape = CircleShape,
+        color = colors.surface,
+        border = BorderStroke(1.dp, colors.edgeControl),
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(
+                modifier = Modifier
+                    .size(RadarRadius.controlSize)
+                    .clickable(role = Role.Button, onClick = onZoomIn),
+                contentAlignment = Alignment.Center,
+            ) {
+                RadarUiIcon(name = "plus", tint = colors.textPrimary, size = 19.dp)
+            }
+            Box(
+                modifier = Modifier
+                    .width(24.dp)
+                    .height(1.dp)
+                    .background(colors.stroke),
+            )
+            Box(
+                modifier = Modifier
+                    .size(RadarRadius.controlSize)
+                    .clickable(role = Role.Button, onClick = onZoomOut),
+                contentAlignment = Alignment.Center,
+            ) {
+                RadarUiIcon(name = "minus", tint = colors.textPrimary, size = 19.dp)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun MapMuteControl(
+    isMuted: Boolean,
+    onToggleMute: () -> Unit,
+    onOpenQuickToggles: () -> Unit,
+) {
+    val colors = LocalRadarColors.current
+    Surface(
+        modifier = Modifier
+            .size(RadarRadius.controlSize)
+            .shadow(
+                elevation = 5.dp,
+                shape = CircleShape,
+                ambientColor = Color(0x2E000000),
+                spotColor = Color(0x2E000000),
+            )
+            .clip(CircleShape)
+            .combinedClickable(
+                role = Role.Button,
+                onClick = onToggleMute,
+                onLongClick = onOpenQuickToggles,
+            ),
+        shape = CircleShape,
+        color = colors.surface,
+        border = BorderStroke(
+            width = if (isMuted) 2.dp else 1.dp,
+            color = if (isMuted) colors.warning else colors.edgeControl,
+        ),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            RadarUiIcon(
+                name = if (isMuted) "speakerOff" else "speakerOn",
+                tint = if (isMuted) colors.warning else colors.textPrimary,
+                size = 19.dp,
+            )
+        }
+    }
 }

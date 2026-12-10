@@ -1,16 +1,11 @@
 package uz.radarmap.feature.search
 
-import android.content.Context
-import android.location.Geocoder
-import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,15 +14,10 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -39,38 +29,37 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
-import uz.radarmap.data.AppLanguage
+import kotlinx.coroutines.withTimeoutOrNull
 import uz.radarmap.data.AppSettings
 import uz.radarmap.data.PlaceSlot
 import uz.radarmap.data.SavedPlace
-import uz.radarmap.data.VehicleEnergy
-import uz.radarmap.designsystem.ChoiceChipPill
-import uz.radarmap.designsystem.CircleActionButton
+import uz.radarmap.data.TripStore
+import uz.radarmap.data.UserPlacesAndCarStore
+import uz.radarmap.designsystem.ChoiceChip
+import uz.radarmap.designsystem.EmptyState
+import uz.radarmap.designsystem.FormHeader
+import uz.radarmap.designsystem.InlineNavBar
 import uz.radarmap.designsystem.LocalRadarColors
-import uz.radarmap.designsystem.QuietButton
 import uz.radarmap.designsystem.RadarFormatting
-import uz.radarmap.designsystem.RadarGlyphIcon
-import uz.radarmap.designsystem.RadarTypography
-import uz.radarmap.designsystem.SheetHeader
-import uz.radarmap.designsystem.SolidPanel
+import uz.radarmap.designsystem.RowDivider
+import uz.radarmap.designsystem.RowGroup
 import uz.radarmap.domain.AppConfig
-import uz.radarmap.domain.CngStationDto
 import uz.radarmap.domain.GeoMath
 import uz.radarmap.domain.GeoPoint
 import uz.radarmap.domain.SearchIndex
+import uz.radarmap.domain.SearchRank
+import uz.radarmap.domain.TripRecord
 import uz.radarmap.domain.Venue
+import uz.radarmap.domain.VenueBook
 import uz.radarmap.network.CngService
 import uz.radarmap.network.SearchIndexStore
-import java.util.Locale
-import kotlin.coroutines.resume
+import uz.radarmap.network.TileReleaseStore
 
 data class SearchSelection(
     val title: String,
@@ -78,6 +67,42 @@ data class SearchSelection(
     val coordinate: GeoPoint,
 )
 
+private sealed interface MergedSearchRow {
+    val key: String
+    val icon: String
+    val title: String
+    val subtitle: String
+    val caption: String?
+    val coordinate: GeoPoint
+    val recentId: String
+
+    data class Item(
+        override val key: String,
+        override val icon: String,
+        override val title: String,
+        override val subtitle: String,
+        override val caption: String?,
+        override val coordinate: GeoPoint,
+        override val recentId: String,
+    ) : MergedSearchRow
+}
+
+private sealed interface InlineMapPicker {
+    data class ForSlot(val slot: PlaceSlot, val previous: SavedPlace?) : InlineMapPicker
+    data object ForPoint : InlineMapPicker
+}
+
+/**
+ * Экран поиска 1:1 с `SearchView.swift` и палитрой 31D «Строгий навигатор»:
+ * - `InlineNavBar`: «Поиск» + «Готово» (в обычном режиме) или «Адрес дома» / «Адрес работы» + «Отмена» слева.
+ * - Компактное поле поиска (`12.dp`, `colors.quietFill`, без тяжёлой рамки).
+ * - При пустом запросе — строго 3 секции:
+ *   1) 2-колоночный ряд плиток `PlaceSlotTile` (Дом / Работа) прямо на `colors.background`;
+ *   2) `FormHeader("Рядом")` + горизонтальный ряд 10 капсульных `ChoiceChip` с иконками (топливо машины первым) -> пуш в `SearchCategoryList`;
+ *   3) `FormHeader("Недавние")` + один `RowGroup` (без Избранного — оно живёт в `MyPlacesSheet`).
+ * - При запросе ≥ 2 символов — опциональный ярлык «{Категория} рядом ›» + ОДИН объединённый `RowGroup`
+ *   (оффлайн + VPS + Geocoder без отдельного заголовка), дистанция внутри middot-подписи, иконки `textSecondary`.
+ */
 @Composable
 fun SearchScreen(
     settings: AppSettings,
@@ -88,569 +113,735 @@ fun SearchScreen(
     onSelect: (SearchSelection) -> Unit,
     onPickOnMap: () -> Unit,
     onClose: () -> Unit,
+    onRouteTo: ((SearchSelection) -> Unit)? = null,
+    onAddStop: ((SearchSelection) -> Unit)? = null,
+    hasActiveRoute: Boolean = false,
+    userStore: UserPlacesAndCarStore? = null,
+    tileReleaseStore: TileReleaseStore? = null,
+    tripStore: TripStore? = null,
+    initialCategory: Venue.Kind? = null,
+    favoritePick: Boolean = false,
 ) {
     val colors = LocalRadarColors.current
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
+
     val appState by settings.state.collectAsState()
     val searchIndex by searchIndexStore.searchIndex.collectAsState()
     val cngStations by cngService.stations.collectAsState()
+    val tripHistory by (tripStore?.history?.collectAsState() ?: remember { mutableStateOf<List<TripRecord>>(emptyList()) })
 
-    val isUz = appState.language == AppLanguage.UZ
+    val isUz = isUzbekLanguage(appState.language)
     val lang = if (isUz) "uz" else "ru"
-    val near = userPosition ?: AppConfig.MAP_FALLBACK_CENTER
+    val near = userPosition ?: appState.homePlace?.coordinate ?: AppConfig.MAP_FALLBACK_CENTER
 
     var query by remember { mutableStateOf("") }
-    var selectedCategory by remember { mutableStateOf<Venue.Kind?>(null) }
+    var assigningSlot by remember(pickingSlot) { mutableStateOf(pickingSlot) }
+    var activeCategory by remember(initialCategory) { mutableStateOf(initialCategory) }
+    var inlineMapPicker by remember { mutableStateOf<InlineMapPicker?>(null) }
+    var undoState by remember { mutableStateOf<PlaceUndoState?>(null) }
+
     var offlineAnswer by remember { mutableStateOf(SearchIndex.Answer.EMPTY) }
     var onlineHits by remember { mutableStateOf<List<SearchSelection>>(emptyList()) }
     var isSearchingOnline by remember { mutableStateOf(false) }
+    var hasAnswered by remember { mutableStateOf(false) }
 
-    // Обеспечиваем загрузку оффлайн-индекса для текущей клетки пользователя
+    var hereTitle by remember { mutableStateOf<String?>(null) }
+    var isSavingSlot by remember { mutableStateOf(false) }
+
+    val activeSlot = assigningSlot
+    val isPicking = activeSlot != null || favoritePick
+    val effectiveRoute: (SearchSelection) -> Unit = onRouteTo ?: onSelect
+
+    val personalPoints = remember(appState.homePlace, appState.workPlace, appState.favorites, appState.recents) {
+        buildList {
+            appState.homePlace?.let { add(SearchRank.Personal(it.coordinate, 1.0)) }
+            appState.workPlace?.let { add(SearchRank.Personal(it.coordinate, 1.0)) }
+            appState.favorites.forEach { add(SearchRank.Personal(it.coordinate, 0.9)) }
+            appState.recents.forEach { add(SearchRank.Personal(it.coordinate, 0.6)) }
+        }
+    }
+
+    // Прогреваем оффлайн-индекс для текущей клетки
     LaunchedEffect(near.lat, near.lon) {
         searchIndexStore.ensureIndexFor(near)
     }
 
-    // Мгновенный оффлайн-поиск + отложенный онлайн-допоиск через Android Geocoder
-    LaunchedEffect(query, selectedCategory, searchIndex) {
-        val cat = selectedCategory
-        val idx = searchIndex
-        if (cat != null) {
-            val q = cat.searchWords.firstOrNull().orEmpty()
-            offlineAnswer = withContext(Dispatchers.Default) {
-                idx?.search(q, near = near, streetLimit = 0, venueLimit = 25) ?: SearchIndex.Answer.EMPTY
-            }
-            onlineHits = emptyList()
-            isSearchingOnline = false
-            return@LaunchedEffect
-        }
+    // Определяем адрес «Здесь, где я сейчас» в режиме выбора точки
+    LaunchedEffect(isPicking, userPosition?.lat, userPosition?.lon, isUz) {
+        if (!isPicking) return@LaunchedEffect
+        val pos = userPosition ?: return@LaunchedEffect
+        val res = PlaceTitleResolver.resolveAddress(
+            context = context,
+            searchIndexStore = searchIndexStore,
+            point = pos,
+            isUz = isUz,
+        )
+        hereTitle = res.title
+    }
+
+    // Мгновенный оффлайн-поиск + отложенный онлайн-допоиск (VPS api/search + Android Geocoder)
+    LaunchedEffect(query, searchIndex, near.lat, near.lon, isUz) {
         val trimmed = query.trim()
         if (trimmed.length < 2) {
             offlineAnswer = SearchIndex.Answer.EMPTY
             onlineHits = emptyList()
             isSearchingOnline = false
+            hasAnswered = false
             return@LaunchedEffect
         }
-        offlineAnswer = withContext(Dispatchers.Default) {
-            idx?.search(trimmed, near = near, streetLimit = 14, venueLimit = 10) ?: SearchIndex.Answer.EMPTY
+        hasAnswered = false
+        val idx = searchIndex
+        val offline = if (idx != null) {
+            withContext(Dispatchers.Default) {
+                idx.search(
+                    text = trimmed,
+                    near = near,
+                    personal = personalPoints,
+                    streetLimit = 14,
+                    venueLimit = 10,
+                )
+            }
+        } else {
+            SearchIndex.Answer.EMPTY
         }
-        if (offlineAnswer.rows.size >= 4) {
+        offlineAnswer = offline
+
+        if (offline.rows.size >= 6) {
             onlineHits = emptyList()
             isSearchingOnline = false
+            hasAnswered = true
             return@LaunchedEffect
         }
-        delay(350)
+
+        delay(280L)
         isSearchingOnline = true
-        val vpsHits = searchIndexStore.searchOnline(trimmed, near = near, limit = 8).map { hit ->
+        val vpsHits = searchIndexStore.searchOnline(trimmed, near = near, limit = 8).mapNotNull { hit ->
+            val cleanTitle = PlaceNameHelper.usable(hit.title) ?: return@mapNotNull null
             val kind = Venue.Kind.fromCode(hit.kind)
             SearchSelection(
-                title = hit.title,
-                subtitle = kind?.let { categoryTitle(it, isUz) }.orEmpty(),
+                title = cleanTitle,
+                subtitle = kind?.let { VenueMeta.title(it, isUz) }.orEmpty(),
                 coordinate = GeoPoint(hit.lat, hit.lon),
             )
         }
         onlineHits = if (vpsHits.size >= 4) {
             vpsHits
         } else {
-            val geoHits = geocodeUzbekistan(context, trimmed, near)
-            (vpsHits + geoHits).distinctBy {
-                "${it.title.lowercase()}_${(it.coordinate.lat * 1000).toInt()}_${(it.coordinate.lon * 1000).toInt()}"
+            val geoHits = PlaceTitleResolver.geocodeUzbekistan(context, trimmed, near, isUz)
+            val combined = ArrayList<SearchSelection>(vpsHits.size + geoHits.size)
+            combined.addAll(vpsHits)
+            for (g in geoHits) {
+                if (combined.none { PlaceTitleResolver.isSamePlace(it.title, it.coordinate, g.title, g.coordinate) }) {
+                    combined.add(g)
+                }
             }
+            combined
         }
         isSearchingOnline = false
+        hasAnswered = true
     }
 
     val quickCategories = remember(appState.vehicleEnergy) {
-        buildList {
-            when (appState.vehicleEnergy) {
-                VehicleEnergy.CNG -> add(Venue.Kind.CNG)
-                VehicleEnergy.LPG -> add(Venue.Kind.LPG)
-                VehicleEnergy.ELECTRIC -> add(Venue.Kind.CHARGING)
-                else -> add(Venue.Kind.FUEL)
+        VenueMeta.quickOrder(appState.vehicleEnergy)
+    }
+
+    val trimmedQuery = query.trim()
+    val matchedCategory: Venue.Kind? = remember(trimmedQuery, offlineAnswer.category, isPicking) {
+        if (isPicking || trimmedQuery.length < 2) null
+        else offlineAnswer.category ?: VenueBook.kindMatch(trimmedQuery)?.first
+    }
+
+    // Единый объединённый список (оффлайн + VPS + Geocoder без дублей и без отдельного онлайн-заголовка)
+    val mergedRows = remember(offlineAnswer, onlineHits, cngStations, userPosition, isUz, lang) {
+        val out = ArrayList<MergedSearchRow>(offlineAnswer.rows.size + onlineHits.size)
+        val missingHouse = offlineAnswer.missingHouse
+        for (row in offlineAnswer.rows) {
+            when (row) {
+                is SearchIndex.Row.Addr -> {
+                    val a = row.address
+                    val former = offlineAnswer.formerNames[a.id] ?: offlineAnswer.formerNames[a.street]
+                    val dist = userPosition?.let { GeoMath.fastDistance(it, a.point) }
+                    val caption = SearchCaptionHelper.addressCaption(
+                        address = a,
+                        former = former,
+                        missingHouse = missingHouse,
+                        distanceMeters = dist,
+                        isUz = isUz,
+                        lang = lang,
+                    )
+                    out.add(
+                        MergedSearchRow.Item(
+                            key = "a_${a.id}",
+                            icon = "pin",
+                            title = a.title,
+                            subtitle = former?.let { if (isUz) "sobiq $it" else "бывш. $it" }.orEmpty(),
+                            caption = caption,
+                            coordinate = a.point,
+                            recentId = a.id,
+                        ),
+                    )
+                }
+                is SearchIndex.Row.Place -> {
+                    val v = row.venue
+                    val former = offlineAnswer.formerNames[v.id]
+                    val dist = userPosition?.let { GeoMath.fastDistance(it, v.point) }
+                    val cngCaption = if (v.kind == Venue.Kind.CNG && cngStations.isNotEmpty()) {
+                        CngRulesHelper.stationFor(v.point, cngStations)
+                            ?.let { CngRulesHelper.caption(it, isUz) }
+                    } else null
+                    val caption = SearchCaptionHelper.venueCaption(
+                        kind = v.kind,
+                        former = former,
+                        distanceMeters = dist,
+                        cngCaption = cngCaption,
+                        includeKind = true,
+                        isUz = isUz,
+                        lang = lang,
+                    )
+                    val kindLabel = VenueMeta.title(v.kind, isUz)
+                    out.add(
+                        MergedSearchRow.Item(
+                            key = "v_${v.id}",
+                            icon = VenueMeta.icon(v.kind),
+                            title = v.name,
+                            subtitle = kindLabel,
+                            caption = caption,
+                            coordinate = v.point,
+                            recentId = v.id,
+                        ),
+                    )
+                }
             }
-            for (k in listOf(
-                Venue.Kind.FUEL,
-                Venue.Kind.CNG,
-                Venue.Kind.CHARGING,
-                Venue.Kind.PARKING,
-                Venue.Kind.CAR_WASH,
-                Venue.Kind.TYRES,
-                Venue.Kind.PHARMACY,
-                Venue.Kind.FOOD,
-                Venue.Kind.ATM,
-            )) {
-                if (k !in this) add(k)
+        }
+        for (hit in onlineHits) {
+            if (out.any { PlaceTitleResolver.isSamePlace(it.title, it.coordinate, hit.title, hit.coordinate) }) {
+                continue
             }
+            val dist = userPosition?.let { GeoMath.fastDistance(it, hit.coordinate) }
+            val caption = listOfNotNull(
+                hit.subtitle.takeIf { it.isNotBlank() },
+                dist?.let { RadarFormatting.distance(it, lang) },
+            ).joinToString(" · ").takeIf { it.isNotEmpty() }
+            out.add(
+                MergedSearchRow.Item(
+                    key = "o_${hit.title}_${hit.coordinate.lat}_${hit.coordinate.lon}",
+                    icon = "pin",
+                    title = hit.title,
+                    subtitle = hit.subtitle,
+                    caption = caption,
+                    coordinate = hit.coordinate,
+                    recentId = "o_${hit.coordinate.lat}_${hit.coordinate.lon}",
+                ),
+            )
+        }
+        out
+    }
+
+    fun openMapPicker() {
+        focusManager.clearFocus()
+        if (tileReleaseStore != null) {
+            val slot = activeSlot
+            inlineMapPicker = if (slot != null) {
+                val prev = if (slot == PlaceSlot.HOME) appState.homePlace else appState.workPlace
+                InlineMapPicker.ForSlot(slot, prev)
+            } else {
+                InlineMapPicker.ForPoint
+            }
+        } else {
+            onPickOnMap()
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.background)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-    ) {
-        SheetHeader(
-            title = when (pickingSlot) {
-                PlaceSlot.HOME -> if (isUz) "Uy manzili" else "Адрес дома"
-                PlaceSlot.WORK -> if (isUz) "Ish manzili" else "Адрес работы"
-                null -> if (isUz) "Qayerga boramiz?" else "Куда едем?"
-            },
-            onClose = onClose,
-        )
-
-        OutlinedTextField(
-            value = query,
-            onValueChange = {
-                query = it
-                selectedCategory = null
-            },
-            placeholder = {
-                Text(
-                    text = if (isUz) "Ko‘cha, uy, joy yoki zapravka…" else "Улица, дом, место или АЗС…",
-                    color = colors.textTertiary,
-                )
-            },
-            singleLine = true,
-            shape = RoundedCornerShape(16.dp),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = colors.surface,
-                unfocusedContainerColor = colors.surface,
-                focusedBorderColor = colors.accent,
-                unfocusedBorderColor = colors.hairline,
-                focusedTextColor = colors.textPrimary,
-                unfocusedTextColor = colors.textPrimary,
-            ),
-            trailingIcon = {
-                if (query.isNotEmpty() || selectedCategory != null) {
-                    Text(
-                        text = "✕",
-                        color = colors.textSecondary,
-                        modifier = Modifier
-                            .clickable {
-                                query = ""
-                                selectedCategory = null
-                            }
-                            .padding(10.dp),
-                    )
+    fun assignSlotWithTitle(slot: PlaceSlot, point: GeoPoint, knownTitle: String?, subtitle: String = "") {
+        if (isSavingSlot) return
+        isSavingSlot = true
+        val previous = if (slot == PlaceSlot.HOME) appState.homePlace else appState.workPlace
+        scope.launch {
+            val resolved = PlaceNameHelper.usable(knownTitle)?.takeIf { !PlaceNameHelper.isPlaceholder(it, isUz) }
+                ?: withTimeoutOrNull(1_000L) {
+                    PlaceTitleResolver.resolveAddress(
+                        context = context,
+                        searchIndexStore = searchIndexStore,
+                        point = point,
+                        isUz = isUz,
+                    ).title
                 }
-            },
-            modifier = Modifier.fillMaxWidth(),
-        )
-
-        Spacer(Modifier.height(10.dp))
-
-        // Быстрые категории (с приоритетом топлива машины)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            for (kind in quickCategories) {
-                ChoiceChipPill(
-                    label = categoryTitle(kind, isUz),
-                    selected = selectedCategory == kind,
-                    onClick = {
-                        selectedCategory = if (selectedCategory == kind) null else kind
-                        if (selectedCategory != null) query = ""
+            val finalTitle = PlaceNameHelper.shown(resolved, isUz)
+            saveSlotPlace(
+                settings = settings,
+                userStore = userStore,
+                slot = slot,
+                title = finalTitle,
+                subtitle = subtitle,
+                coordinate = point,
+            )
+            isSavingSlot = false
+            query = ""
+            if (pickingSlot != null) {
+                onSelect(SearchSelection(finalTitle, subtitle, point))
+            } else {
+                assigningSlot = null
+                undoState = PlaceUndoState(
+                    text = "${slotName(slot, isUz)}: $finalTitle",
+                    onUndo = {
+                        scope.launch { restoreSlotPlace(settings, userStore, slot, previous) }
                     },
                 )
             }
         }
+    }
 
-        Spacer(Modifier.height(12.dp))
-
-        LazyColumn(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            contentPadding = PaddingValues(bottom = 16.dp),
-        ) {
-            // Кнопка выбора точки на карте
-            if (query.isBlank() && selectedCategory == null) {
-                item("pick_map") {
-                    QuietButton(
-                        text = if (isUz) "Xaritada nuqtani tanlash" else "Выбрать точку на карте",
-                        onClick = onPickOnMap,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+    fun handlePickHere() {
+        val pos = userPosition ?: return
+        val slot = activeSlot
+        if (slot != null) {
+            assignSlotWithTitle(slot, pos, hereTitle)
+        } else {
+            if (isSavingSlot) return
+            isSavingSlot = true
+            scope.launch {
+                val resolved = hereTitle ?: withTimeoutOrNull(1_000L) {
+                    PlaceTitleResolver.resolveAddress(
+                        context = context,
+                        searchIndexStore = searchIndexStore,
+                        point = pos,
+                        isUz = isUz,
+                    ).title
                 }
+                val finalTitle = PlaceNameHelper.shown(resolved, isUz)
+                isSavingSlot = false
+                onSelect(SearchSelection(finalTitle, "", pos))
+            }
+        }
+    }
 
-                // Дом и Работа (если не выбираем сам слот)
-                if (pickingSlot == null) {
-                    item("home_work") {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            SlotPlaceCard(
-                                title = if (isUz) "Uy" else "Дом",
-                                subtitle = appState.homePlace?.name ?: (if (isUz) "Belgilash" else "Указать"),
-                                glyph = "home",
-                                onClick = {
-                                    appState.homePlace?.let {
-                                        onSelect(SearchSelection(it.name, it.subtitle, it.coordinate))
-                                    } ?: onPickOnMap()
+    // Полноэкранный выбор на карте поверх поиска
+    val activePicker = inlineMapPicker
+    if (activePicker != null) {
+        val pickerSlot = (activePicker as? InlineMapPicker.ForSlot)?.slot
+        PlacePickerMap(
+            settings = settings,
+            searchIndexStore = searchIndexStore,
+            userPosition = userPosition,
+            tileReleaseStore = tileReleaseStore,
+            slot = pickerSlot,
+            userStore = userStore,
+            onConfirm = { sel ->
+                inlineMapPicker = null
+                when (activePicker) {
+                    is InlineMapPicker.ForSlot -> {
+                        query = ""
+                        if (pickingSlot != null) {
+                            onSelect(sel)
+                        } else {
+                            assigningSlot = null
+                            undoState = PlaceUndoState(
+                                text = "${slotName(activePicker.slot, isUz)}: ${sel.title}",
+                                onUndo = {
+                                    scope.launch {
+                                        restoreSlotPlace(settings, userStore, activePicker.slot, activePicker.previous)
+                                    }
                                 },
-                                modifier = Modifier.weight(1f),
-                            )
-                            SlotPlaceCard(
-                                title = if (isUz) "Ish" else "Работа",
-                                subtitle = appState.workPlace?.name ?: (if (isUz) "Belgilash" else "Указать"),
-                                glyph = "work",
-                                onClick = {
-                                    appState.workPlace?.let {
-                                        onSelect(SearchSelection(it.name, it.subtitle, it.coordinate))
-                                    } ?: onPickOnMap()
-                                },
-                                modifier = Modifier.weight(1f),
                             )
                         }
                     }
+                    InlineMapPicker.ForPoint -> {
+                        if (!favoritePick) {
+                            scope.launch {
+                                settings.addRecent(
+                                    SavedPlace(
+                                        id = "map_${sel.coordinate.lat}_${sel.coordinate.lon}",
+                                        name = sel.title,
+                                        subtitle = sel.subtitle,
+                                        lat = sel.coordinate.lat,
+                                        lon = sel.coordinate.lon,
+                                    ),
+                                )
+                            }
+                        }
+                        onSelect(sel)
+                    }
                 }
+            },
+            onCancel = { inlineMapPicker = null },
+        )
+        return
+    }
 
-                // Избранное и недавние
-                if (appState.favorites.isNotEmpty()) {
-                    item("fav_header") {
-                        Text(
-                            text = if (isUz) "Tanlanganlar" else "Избранное",
-                            style = RadarTypography.caption,
-                            color = colors.textSecondary,
-                            modifier = Modifier.padding(top = 6.dp, start = 4.dp),
-                        )
-                    }
-                    items(appState.favorites, key = { "fav_${it.id}" }) { place ->
-                        SearchResultRow(
-                            title = place.name,
-                            subtitle = place.subtitle,
-                            distanceText = RadarFormatting.distance(GeoMath.fastDistance(near, place.coordinate), lang),
-                            glyph = "star",
-                            badge = null,
-                            onClick = { onSelect(SearchSelection(place.name, place.subtitle, place.coordinate)) },
-                        )
-                    }
-                }
+    // Экран категории «{Категория} рядом» поверх поиска
+    val categoryToShow = activeCategory
+    if (categoryToShow != null) {
+        SearchCategoryList(
+            kind = categoryToShow,
+            settings = settings,
+            searchIndexStore = searchIndexStore,
+            cngService = cngService,
+            userPosition = userPosition,
+            hasActiveRoute = hasActiveRoute,
+            onShow = { sel -> onSelect(sel) },
+            onRoute = { sel -> effectiveRoute(sel) },
+            onAddStop = onAddStop,
+            onBack = {
+                if (initialCategory != null) onClose() else activeCategory = null
+            },
+        )
+        return
+    }
 
-                if (appState.recents.isNotEmpty()) {
-                    item("rec_header") {
-                        Text(
-                            text = if (isUz) "So‘nggi qidiruvlar" else "Недавние",
-                            style = RadarTypography.caption,
-                            color = colors.textSecondary,
-                            modifier = Modifier.padding(top = 6.dp, start = 4.dp),
-                        )
-                    }
-                    items(appState.recents, key = { "rec_${it.id}" }) { place ->
-                        SearchResultRow(
-                            title = place.name,
-                            subtitle = place.subtitle,
-                            distanceText = RadarFormatting.distance(GeoMath.fastDistance(near, place.coordinate), lang),
-                            glyph = "clock",
-                            badge = null,
-                            onClick = { onSelect(SearchSelection(place.name, place.subtitle, place.coordinate)) },
-                        )
-                    }
-                }
+    // Системная кнопка «Назад» внутри встроенного режима назначения Дом/Работа
+    BackHandler(enabled = activeSlot != null && pickingSlot == null) {
+        assigningSlot = null
+        query = ""
+    }
+
+    val navTitle = when {
+        activeSlot != null -> slotAssignTitle(activeSlot, isUz)
+        favoritePick -> if (isUz) "Yangi joy" else "Новое место"
+        else -> if (isUz) "Qidiruv" else "Поиск"
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.background)
+            .statusBarsPadding()
+            .navigationBarsPadding(),
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            if (isPicking) {
+                InlineNavBar(
+                    title = navTitle,
+                    leadingLabel = if (isUz) "Bekor" else "Отмена",
+                    onLeading = {
+                        if (!isSavingSlot) {
+                            if (pickingSlot != null || favoritePick) onClose()
+                            else {
+                                assigningSlot = null
+                                query = ""
+                            }
+                        }
+                    },
+                )
             } else {
-                // Результаты оффлайн-индекса
-                items(offlineAnswer.rows, key = { row ->
-                    when (row) {
-                        is SearchIndex.Row.Addr -> "a_${row.address.id}"
-                        is SearchIndex.Row.Place -> "v_${row.venue.id}"
-                    }
-                }) { row ->
-                    when (row) {
-                        is SearchIndex.Row.Addr -> {
-                            val a = row.address
-                            val former = offlineAnswer.formerNames[a.street]
-                            val sub = former?.let {
-                                if (isUz) "sobiq $it" else "бывш. $it"
-                            }.orEmpty()
-                            SearchResultRow(
-                                title = a.title,
-                                subtitle = sub,
-                                distanceText = RadarFormatting.distance(GeoMath.fastDistance(near, a.point), lang),
-                                glyph = "pin",
-                                badge = null,
-                                onClick = {
-                                    val sel = SearchSelection(a.title, sub, a.point)
-                                    scope.launch {
-                                        settings.addRecent(SavedPlace(a.id, a.title, sub, a.point.lat, a.point.lon))
-                                    }
-                                    onSelect(sel)
-                                },
-                            )
-                        }
-                        is SearchIndex.Row.Place -> {
-                            val v = row.venue
-                            val cngBadge = if (v.kind == Venue.Kind.CNG) {
-                                cngStatusBadge(v.point, cngStations, isUz)
-                            } else null
-                            val sub = categoryTitle(v.kind, isUz)
-                            SearchResultRow(
-                                title = v.name,
-                                subtitle = sub,
-                                distanceText = RadarFormatting.distance(GeoMath.fastDistance(near, v.point), lang),
-                                glyph = categoryGlyph(v.kind),
-                                badge = cngBadge,
-                                onClick = {
-                                    val sel = SearchSelection(v.name, sub, v.point)
-                                    scope.launch {
-                                        settings.addRecent(SavedPlace(v.id, v.name, sub, v.point.lat, v.point.lon))
-                                    }
-                                    onSelect(sel)
-                                },
-                            )
-                        }
-                    }
-                }
+                InlineNavBar(
+                    title = navTitle,
+                    trailingLabel = if (isUz) "Tayyor" else "Готово",
+                    onTrailing = onClose,
+                )
+            }
 
-                // Результаты онлайн-допоиска (Android Geocoder)
-                if (onlineHits.isNotEmpty()) {
-                    item("online_hdr") {
-                        Text(
-                            text = if (isUz) "Tarmoqdan topildi" else "Найдено онлайн",
-                            style = RadarTypography.caption,
-                            color = colors.textSecondary,
-                            modifier = Modifier.padding(top = 6.dp, start = 4.dp),
-                        )
+            CompactSearchField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = if (isPicking) {
+                    if (isUz) "Manzil, ko‘cha" else "Адрес, улица"
+                } else {
+                    if (isUz) "Manzil, joy, ko‘cha" else "Адрес, место, улица"
+                },
+                onSearchAction = { focusManager.clearFocus() },
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+            )
+
+            LazyColumn(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
+            ) {
+                if (isPicking) {
+                    item("pick_section") {
+                        val pos = userPosition
+                        RowGroup(modifier = Modifier.padding(horizontal = 16.dp)) {
+                            if (pos != null) {
+                                PlaceActionRow(
+                                    icon = "locationFill",
+                                    iconTint = colors.accent,
+                                    title = if (isUz) "Hozir turgan joyim" else "Здесь, где я сейчас",
+                                    caption = hereTitle,
+                                    onClick = { handlePickHere() },
+                                )
+                                RowDivider(insetStart = 58.dp)
+                            }
+                            PlaceActionRow(
+                                icon = "map",
+                                iconTint = colors.accent,
+                                title = if (isUz) "Xaritadan tanlash" else "Выбрать на карте",
+                                showChevron = true,
+                                onClick = { openMapPicker() },
+                            )
+                        }
                     }
-                    items(onlineHits, key = { "geo_${it.title}_${it.coordinate.lat}" }) { hit ->
-                        SearchResultRow(
-                            title = hit.title,
-                            subtitle = hit.subtitle,
-                            distanceText = RadarFormatting.distance(GeoMath.fastDistance(near, hit.coordinate), lang),
-                            glyph = "pin",
-                            badge = null,
-                            onClick = {
+                    if (trimmedQuery.length >= 2) {
+                        item("pick_spacer") { Spacer(Modifier.height(14.dp)) }
+                    }
+                } else if (query.isEmpty()) {
+                    // 1. Дом и Работа — 2-колоночный ряд плиток прямо на colors.background
+                    item("home_work_slots") {
+                        PlaceSlotRow(
+                            homePlace = appState.homePlace,
+                            workPlace = appState.workPlace,
+                            tripHistory = tripHistory,
+                            isUz = isUz,
+                            lang = lang,
+                            onShow = onSelect,
+                            onRoute = effectiveRoute,
+                            onAssignSlot = { slot ->
+                                focusManager.clearFocus()
+                                assigningSlot = slot
+                            },
+                            onDeleteSlot = { slot, prev ->
                                 scope.launch {
-                                    settings.addRecent(
-                                        SavedPlace(
-                                            id = "geo_${hit.coordinate.lat}_${hit.coordinate.lon}",
-                                            name = hit.title,
-                                            subtitle = hit.subtitle,
-                                            lat = hit.coordinate.lat,
-                                            lon = hit.coordinate.lon,
-                                        ),
+                                    restoreSlotPlace(settings, userStore, slot, null)
+                                    undoState = PlaceUndoState(
+                                        text = when (slot) {
+                                            PlaceSlot.HOME -> if (isUz) "Uy o‘chirildi" else "Дом удалён"
+                                            PlaceSlot.WORK -> if (isUz) "Ish o‘chirildi" else "Работа удалена"
+                                        },
+                                        onUndo = {
+                                            scope.launch { restoreSlotPlace(settings, userStore, slot, prev) }
+                                        },
                                     )
                                 }
-                                onSelect(hit)
                             },
+                            modifier = Modifier.padding(horizontal = 16.dp),
                         )
+                    }
+
+                    // 2. «Рядом» — 10 капсульных ChoiceChip с иконками (топливо машины первым)
+                    item("nearby_header") {
+                        Spacer(Modifier.height(10.dp))
+                        FormHeader(
+                            text = if (isUz) "Yaqin atrofda" else "Рядом",
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                        )
+                    }
+                    item("nearby_chips") {
+                        LazyRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            items(quickCategories, key = { it.code }) { kind ->
+                                ChoiceChip(
+                                    label = VenueMeta.title(kind, isUz),
+                                    icon = VenueMeta.icon(kind),
+                                    selected = false,
+                                    onClick = {
+                                        focusManager.clearFocus()
+                                        query = ""
+                                        activeCategory = kind
+                                    },
+                                )
+                            }
+                        }
+                    }
+
+                    // 3. «Недавние» — один RowGroup (без Избранного!)
+                    if (appState.recents.isNotEmpty()) {
+                        item("recents_header") {
+                            Spacer(Modifier.height(10.dp))
+                            FormHeader(
+                                text = if (isUz) "So‘nggi" else "Недавние",
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                            )
+                        }
+                        item("recents_group") {
+                            RowGroup(modifier = Modifier.padding(horizontal = 16.dp)) {
+                                appState.recents.forEachIndexed { idx, place ->
+                                    val title = PlaceNameHelper.shown(place.name, isUz)
+                                    val dist = userPosition?.let {
+                                        RadarFormatting.distance(GeoMath.fastDistance(it, place.coordinate), lang)
+                                    }
+                                    val sel = SearchSelection(
+                                        title = title,
+                                        subtitle = place.subtitle,
+                                        coordinate = place.coordinate,
+                                    )
+                                    PlaceRow(
+                                        icon = "clock",
+                                        iconTint = colors.textSecondary,
+                                        title = title,
+                                        caption = dist,
+                                        onClick = { onSelect(sel) },
+                                        trailing = {
+                                            RouteActionControl(
+                                                hasActiveRoute = hasActiveRoute,
+                                                onRoute = { effectiveRoute(sel) },
+                                                onAddStop = onAddStop?.let { add -> { add(sel) } },
+                                                isUz = isUz,
+                                            )
+                                        },
+                                    )
+                                    if (idx < appState.recents.lastIndex) {
+                                        RowDivider(insetStart = 58.dp)
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 
-                if (offlineAnswer.rows.isEmpty() && onlineHits.isEmpty() && !isSearchingOnline) {
-                    item("empty") {
-                        SolidPanel(modifier = Modifier.fillMaxWidth()) {
-                            Text(
-                                text = if (isUz) "Hech narsa topilmadi" else "Ничего не найдено",
-                                style = RadarTypography.bodyMedium,
-                                color = colors.textPrimary,
+                // Результаты поиска (при вводе ≥ 2 символов)
+                if (trimmedQuery.length >= 2) {
+                    val catShortcut = matchedCategory
+                    if (catShortcut != null && !isPicking) {
+                        item("category_shortcut") {
+                            val catTitle = VenueMeta.title(catShortcut, isUz)
+                            RowGroup(modifier = Modifier.padding(horizontal = 16.dp)) {
+                                PlaceActionRow(
+                                    icon = VenueMeta.icon(catShortcut),
+                                    iconTint = colors.textSecondary,
+                                    title = if (isUz) "$catTitle yaqin atrofda" else "$catTitle рядом",
+                                    showChevron = true,
+                                    onClick = {
+                                        focusManager.clearFocus()
+                                        query = ""
+                                        activeCategory = catShortcut
+                                    },
+                                )
+                            }
+                            Spacer(Modifier.height(12.dp))
+                        }
+                    }
+
+                    val swapped = offlineAnswer.layoutQuery
+                    if (swapped != null && mergedRows.isNotEmpty()) {
+                        item("layout_swap_header") {
+                            FormHeader(
+                                text = if (isUz) "«$swapped» bo‘yicha natijalar"
+                                else "Показаны результаты для «$swapped»",
+                                modifier = Modifier.padding(horizontal = 16.dp),
                             )
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                text = if (isUz) "Boshqa so‘z bilan qidiring yoki xaritadan tanlang."
-                                else "Попробуйте другой запрос или укажите точку на карте.",
-                                style = RadarTypography.caption,
-                                color = colors.textSecondary,
+                        }
+                    }
+
+                    if (mergedRows.isNotEmpty()) {
+                        item("merged_results") {
+                            RowGroup(modifier = Modifier.padding(horizontal = 16.dp)) {
+                                mergedRows.forEachIndexed { idx, row ->
+                                    val sel = SearchSelection(
+                                        title = row.title,
+                                        subtitle = row.subtitle,
+                                        coordinate = row.coordinate,
+                                    )
+                                    PlaceRow(
+                                        icon = row.icon,
+                                        iconTint = colors.textSecondary,
+                                        title = row.title,
+                                        caption = row.caption,
+                                        onClick = {
+                                            focusManager.clearFocus()
+                                            val slot = activeSlot
+                                            when {
+                                                slot != null -> assignSlotWithTitle(slot, row.coordinate, row.title, row.subtitle)
+                                                favoritePick -> onSelect(sel)
+                                                else -> {
+                                                    scope.launch {
+                                                        settings.addRecent(
+                                                            SavedPlace(
+                                                                id = row.recentId,
+                                                                name = row.title,
+                                                                subtitle = row.subtitle,
+                                                                lat = row.coordinate.lat,
+                                                                lon = row.coordinate.lon,
+                                                            ),
+                                                        )
+                                                    }
+                                                    onSelect(sel)
+                                                }
+                                            }
+                                        },
+                                        trailing = if (!isPicking) {
+                                            {
+                                                RouteActionControl(
+                                                    hasActiveRoute = hasActiveRoute,
+                                                    onRoute = {
+                                                        focusManager.clearFocus()
+                                                        scope.launch {
+                                                            settings.addRecent(
+                                                                SavedPlace(
+                                                                    id = row.recentId,
+                                                                    name = row.title,
+                                                                    subtitle = row.subtitle,
+                                                                    lat = row.coordinate.lat,
+                                                                    lon = row.coordinate.lon,
+                                                                ),
+                                                            )
+                                                        }
+                                                        effectiveRoute(sel)
+                                                    },
+                                                    onAddStop = onAddStop?.let { add -> { add(sel) } },
+                                                    isUz = isUz,
+                                                )
+                                            }
+                                        } else null,
+                                    )
+                                    if (idx < mergedRows.lastIndex) {
+                                        RowDivider(insetStart = 58.dp)
+                                    }
+                                }
+                            }
+                        }
+                    } else if (isSearchingOnline) {
+                        item("searching_spinner") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 32.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(24.dp),
+                                    strokeWidth = 2.dp,
+                                    color = colors.accent,
+                                )
+                            }
+                        }
+                    } else if (hasAnswered && catShortcut == null) {
+                        item("empty_search") {
+                            EmptyState(
+                                icon = "search",
+                                title = if (isUz) "Hech narsa topilmadi" else "Ничего не найдено",
+                                message = if (isUz) "Uy raqamini tekshiring yoki xaritadan nuqta tanlang"
+                                else "Проверьте номер дома или выберите точку на карте",
+                                actionTitle = if (isUz) "Xaritadan tanlash" else "Выбрать на карте",
+                                onAction = { openMapPicker() },
+                                inCard = false,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                             )
                         }
                     }
                 }
             }
         }
-    }
-}
 
-@Composable
-private fun SlotPlaceCard(
-    title: String,
-    subtitle: String,
-    glyph: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = LocalRadarColors.current
-    Surface(
-        onClick = onClick,
-        modifier = modifier,
-        shape = RoundedCornerShape(16.dp),
-        color = colors.surface,
-        shadowElevation = 2.dp,
-    ) {
-        Row(
-            modifier = Modifier.padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            RadarGlyphIcon(glyph = glyph, tint = colors.accent, size = 22.dp)
-            Spacer(Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(title, style = RadarTypography.bodyMedium, color = colors.textPrimary, maxLines = 1)
-                Text(subtitle, style = RadarTypography.caption, color = colors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (isSavingSlot) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(colors.background.copy(alpha = 0.45f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(28.dp),
+                    strokeWidth = 2.5.dp,
+                    color = colors.accent,
+                )
             }
         }
-    }
-}
 
-@Composable
-private fun SearchResultRow(
-    title: String,
-    subtitle: String,
-    distanceText: String,
-    glyph: String,
-    badge: Pair<String, Boolean>?,
-    onClick: () -> Unit,
-) {
-    val colors = LocalRadarColors.current
-    Surface(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        color = colors.surface,
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            RadarGlyphIcon(glyph = glyph, tint = colors.accent, size = 22.dp)
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = RadarTypography.bodyMedium,
-                    color = colors.textPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (subtitle.isNotBlank()) {
-                    Text(
-                        text = subtitle,
-                        style = RadarTypography.caption,
-                        color = colors.textSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                if (badge != null) {
-                    Spacer(Modifier.height(3.dp))
-                    Text(
-                        text = badge.first,
-                        style = RadarTypography.caption,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (badge.second) colors.success else colors.danger,
-                    )
-                }
-            }
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = distanceText,
-                style = RadarTypography.caption,
-                color = colors.textTertiary,
+        val activeUndo = undoState
+        if (activeUndo != null) {
+            PlaceUndoToast(
+                state = activeUndo,
+                isUz = isUz,
+                onDismiss = { undoState = null },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
             )
         }
     }
-}
-
-private fun cngStatusBadge(point: GeoPoint, stations: List<CngStationDto>, isUz: Boolean): Pair<String, Boolean>? {
-    val match = stations.minByOrNull { GeoMath.fastDistance(point.lat, point.lon, it.lat, it.lon) } ?: return null
-    if (GeoMath.fastDistance(point.lat, point.lon, match.lat, match.lon) > 150.0) return null
-    return when (match.status) {
-        "gas" -> {
-            val q = match.queue?.let { if (isUz) " · navbat ~${it} daq" else " · очередь ~${it} мин" }.orEmpty()
-            (if (isUz) "Gaz bor$q" else "Есть газ$q") to true
-        }
-        "nogas" -> (if (isUz) "Gaz yo‘q" else "Нет газа") to false
-        else -> null
-    }
-}
-
-private fun categoryTitle(kind: Venue.Kind, isUz: Boolean): String = when (kind) {
-    Venue.Kind.FUEL -> if (isUz) "AYoQSh" else "АЗС"
-    Venue.Kind.CNG -> if (isUz) "Metan" else "Метан"
-    Venue.Kind.LPG -> if (isUz) "Propan" else "Пропан"
-    Venue.Kind.CHARGING -> if (isUz) "Zaryadka" else "Зарядка"
-    Venue.Kind.PARKING -> if (isUz) "Parkovka" else "Парковка"
-    Venue.Kind.CAR_WASH -> if (isUz) "Avtomoyka" else "Мойка"
-    Venue.Kind.CAR_REPAIR -> if (isUz) "Avtoservis" else "Сервис"
-    Venue.Kind.TYRES -> if (isUz) "Shinomontaj" else "Шиномонтаж"
-    Venue.Kind.FOOD -> if (isUz) "Kafe" else "Кафе"
-    Venue.Kind.PHARMACY -> if (isUz) "Dorixona" else "Аптека"
-    Venue.Kind.ATM -> if (isUz) "Bankomat" else "Банкомат"
-    Venue.Kind.SUPERMARKET -> if (isUz) "Do‘kon" else "Магазин"
-    Venue.Kind.HOTEL -> if (isUz) "Mehmonxona" else "Отель"
-    Venue.Kind.METRO -> if (isUz) "Metro" else "Метро"
-    Venue.Kind.MALL -> if (isUz) "Savdo markazi" else "ТЦ"
-    Venue.Kind.MARKET -> if (isUz) "Bozor" else "Рынок"
-    Venue.Kind.HOSPITAL -> if (isUz) "Shifoxona" else "Больница"
-    Venue.Kind.UNIVERSITY -> if (isUz) "Universitet" else "ВУЗ"
-    Venue.Kind.GOVERNMENT -> if (isUz) "Idora" else "Госучреждение"
-    Venue.Kind.STATION -> if (isUz) "Vokzal" else "Вокзал"
-    Venue.Kind.AIRPORT -> if (isUz) "Aeroport" else "Аэропорт"
-    Venue.Kind.PLACE -> if (isUz) "Joy" else "Район"
-}
-
-private fun categoryGlyph(kind: Venue.Kind): String = when (kind) {
-    Venue.Kind.FUEL, Venue.Kind.CNG, Venue.Kind.LPG -> "fuel"
-    Venue.Kind.CHARGING -> "bolt"
-    Venue.Kind.PARKING -> "parking"
-    Venue.Kind.CAR_WASH, Venue.Kind.CAR_REPAIR, Venue.Kind.TYRES -> "car"
-    Venue.Kind.FOOD -> "cafe"
-    Venue.Kind.PHARMACY, Venue.Kind.HOSPITAL -> "pharmacy"
-    Venue.Kind.ATM -> "atm"
-    Venue.Kind.SUPERMARKET, Venue.Kind.MALL, Venue.Kind.MARKET -> "bazaar"
-    Venue.Kind.HOTEL -> "hotel"
-    Venue.Kind.METRO, Venue.Kind.STATION -> "busStop"
-    else -> "pin"
-}
-
-private suspend fun geocodeUzbekistan(
-    context: Context,
-    query: String,
-    near: GeoPoint,
-): List<SearchSelection> = withContext(Dispatchers.IO) {
-    if (!Geocoder.isPresent()) return@withContext emptyList()
-    val geocoder = Geocoder(context, Locale.getDefault())
-    val raw: List<android.location.Address> = try {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            suspendCancellableCoroutine { cont ->
-                geocoder.getFromLocationName(
-                    query,
-                    6,
-                    AppConfig.UZ_MIN_LAT,
-                    AppConfig.UZ_MIN_LON,
-                    AppConfig.UZ_MAX_LAT,
-                    AppConfig.UZ_MAX_LON,
-                ) { list ->
-                    if (cont.isActive) cont.resume(list)
-                }
-            }
-        } else {
-            @Suppress("DEPRECATION")
-            geocoder.getFromLocationName(
-                query,
-                6,
-                AppConfig.UZ_MIN_LAT,
-                AppConfig.UZ_MIN_LON,
-                AppConfig.UZ_MAX_LAT,
-                AppConfig.UZ_MAX_LON,
-            ).orEmpty()
-        }
-    } catch (_: Exception) {
-        emptyList()
-    }
-    raw.mapNotNull { addr ->
-        if (!addr.hasLatitude() || !addr.hasLongitude()) return@mapNotNull null
-        val pt = GeoPoint(addr.latitude, addr.longitude)
-        val title = addr.featureName?.takeIf { it.isNotBlank() }
-            ?: addr.thoroughfare?.takeIf { it.isNotBlank() }
-            ?: addr.getAddressLine(0)?.takeIf { it.isNotBlank() }
-            ?: return@mapNotNull null
-        val sub = listOfNotNull(addr.locality, addr.subAdminArea, addr.adminArea)
-            .distinct()
-            .joinToString(", ")
-        SearchSelection(title, sub, pt)
-    }.sortedBy { GeoMath.fastDistance(near, it.coordinate) }
 }

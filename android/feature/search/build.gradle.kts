@@ -22,5 +22,6 @@ dependencies {
     implementation(project(":core:network"))
     implementation(project(":core:map"))
     implementation(project(":core:designsystem"))
+    implementation(libs.androidx.activity.compose)
     testImplementation(libs.junit4)
 }

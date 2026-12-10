@@ -103,12 +103,6 @@ final class WidgetPaletteTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(contrast(WidgetPalette.onAction, WidgetPalette.action), 4.5)
     }
 
-    func testScoreTiersMatchTheApp() {
-        for rating in 0...100 {
-            XCTAssertEqual(WidgetPalette.scoreTier(rating), DrivingScore.tier(for: rating), "балл \(rating)")
-        }
-    }
-
     /// Подписи дней — на языке приложения, порядок — от календаря: при
     /// регионе «США» и русском приложении было «S M T W».
     func testDayLabelsFollowTheAppLanguageButTheCalendarOrder() {

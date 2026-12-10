@@ -321,7 +321,7 @@ extension TripStatsSheet {
         }
         return ItogiRowItem(id: "money", symbol: Icon.fines,
                             title: over > 0 ? String(localized: "Штрафы периода отмечены")
-                                            : String(localized: "Штрафов нет"),
+                                            : String(localized: "Штрафуемых превышений нет"),
                             action: open,
                             accessibilityHint: String(localized: "Открыть штрафы"))
     }

@@ -3,31 +3,16 @@
 //  RadarMap
 //
 //  Строка поездки — одна на главный лист «Итогов», страницу «Поездки» и
-//  поездки за всё время — и её правила (место ждущего штрафа, цвет балла).
+//  поездки за всё время — и её правило цвета балла.
 //  Тап по строке открывает деталь поездки.
 //
 
 import SwiftUI
 
-/// Правила строки поездки — место ждущего штрафа и цвет балла; ими
-/// пользуются строка списка, карточка «поделиться» и тесты.
+/// Правило строки поездки — цвет балла.
 enum TripHistorySection {
-    /// Место самого дорогого ЖДУЩЕГО штрафа — пара к сумме риска: проезды с
-    /// отменённым штрафом или предположенным лимитом в неё не входят.
-    static func worstRiskPlace(_ record: TripRecord) -> String? {
-        var best: (fine: Double, place: String)?
-        for pass in record.passed where pass.limitIsCertain && pass.countsTowardFines {
-            guard let limit = pass.limitKmh else { continue }
-            let fine = FineSchedule.fine(overKmh: pass.speedKmh - Double(limit))
-            guard fine > 0, fine > (best?.fine ?? 0) else { continue }
-            best = (fine, pass.location.isEmpty ? pass.kind.displayName : pass.location)
-        }
-        return best?.place
-    }
-
     static func scoreColor(_ score: Int) -> Color { Theme.score(score) }
 }
-
 
 /// Строка поездки — одна на список периода, страницу «Поездки» и архив, на
 /// метриках `ListRow` (поля 16×12, заголовок 15, подпись одной строкой, факт

@@ -36,7 +36,7 @@ struct TripShareCard: View {
             ShareMapFrame(image: mapImage, height: mapHeight)
                 .overlay(alignment: .bottomTrailing) {
                     Text(verbatim: "© OpenStreetMap")
-                        .font(.ui(12, .semibold))
+                        .font(.uiFree(12, .semibold))
                         .foregroundStyle(Theme.textSecondary)
                         .padding(Theme.Space.gap)
                 }

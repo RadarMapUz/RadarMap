@@ -160,17 +160,22 @@ final class NotificationService: NSObject {
     /// Поездка закончилась сама (вышел из машины, телефон в кармане) — короткие
     /// итоги на локскрин: приложение открывать не обязательно, цифры уже тут.
     /// Тап ведёт в деталку (deep link разбирает RootView).
-    func notifyTripSummary(tripID: Double, distance: Double, rating: Int?, verdict: CameraVerdict?) {
-        let content = UNMutableNotificationContent()
-        content.title = String(format: String(localized: "Поездка: %@"),
-                               Formatting.distance(distance))
+    /// «рейтинг 82 · Без превышений у камер». Деньги — только в «Итогах»
+    /// (docs/design_language.md): здесь вердикт словом; камер не было — без него.
+    nonisolated static func tripSummaryBody(rating: Int?, verdict: CameraVerdict?) -> String {
         var parts: [String] = []
         if let rating {
             parts.append(String(format: String(localized: "рейтинг %lld"), rating))
         }
-        // Деньги — только в «Итогах» (docs/design_language.md): здесь вердикт.
         if let verdict { parts.append(verdict.title) }
-        content.body = parts.joined(separator: " · ")
+        return parts.joined(separator: " · ")
+    }
+
+    func notifyTripSummary(tripID: Double, distance: Double, rating: Int?, verdict: CameraVerdict?) {
+        let content = UNMutableNotificationContent()
+        content.title = String(format: String(localized: "Поездка: %@"),
+                               Formatting.distance(distance))
+        content.body = Self.tripSummaryBody(rating: rating, verdict: verdict)
         content.sound = nil   // человек только что вышел из машины — не трезвоним
         // id, а не «последняя»: к тапу последней может стать другая поездка.
         content.userInfo = ["deeplink": DeepLink.trip(tripID).absoluteString]

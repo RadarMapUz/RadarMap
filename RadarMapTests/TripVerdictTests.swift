@@ -100,18 +100,6 @@ final class TripVerdictTests: XCTestCase {
         XCTAssertTrue(PeriodInsights.build(summary).map(\.id).contains("clean"))
     }
 
-    /// Место в «Риск ≈ … · место» — у ждущего штрафа, а не у лидера по
-    /// баллам, чей штраф отменён или лимит предположен.
-    func testRiskPlaceIsThePendingFine() {
-        var dismissed = pass(1, speed: 110, limit: 60, dismissed: true)
-        dismissed.location = "Чиланзар"
-        var assumed = pass(2, speed: 105, limit: 60, assumed: true)
-        assumed.location = "Сергели"
-        var pending = pass(3, speed: 80, limit: 60)
-        pending.location = "Юнусабад"
-        XCTAssertEqual(TripHistorySection.worstRiskPlace(record([dismissed, assumed, pending])), "Юнусабад")
-        XCTAssertNil(TripHistorySection.worstRiskPlace(record([dismissed, assumed])))
-    }
 
     /// Точка без лимита — нейтральная: ни зелёная, ни красная.
     func testMarkerWithoutLimitIsUnknown() {

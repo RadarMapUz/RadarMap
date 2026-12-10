@@ -55,14 +55,14 @@ struct ShareCardShell<Content: View>: View {
     private var header: some View {
         HStack(spacing: Theme.Space.gap) {
             Image(systemName: "dot.radiowaves.left.and.right")
-                .font(.ui(19, .semibold))
+                .font(.uiFree(19, .semibold))
                 .foregroundStyle(Theme.accent)
             Text(verbatim: "RadarMap")
-                .font(.ui(TypeRole.sheetTitle, .bold))
+                .font(.uiFree(TypeRole.sheetTitle, .bold))
                 .foregroundStyle(Theme.textPrimary)
             Spacer(minLength: Theme.Space.gap)
             Text(subtitle)
-                .font(.ui(15, .semibold))
+                .font(.uiFree(15, .semibold))
                 .foregroundStyle(Theme.textSecondary)
         }
         .padding(.horizontal, Theme.Space.section)
@@ -81,6 +81,9 @@ struct ShareCardShell<Content: View>: View {
         .frame(width: format.size.width, height: format.size.height)
         // Ровный фон: ни градиента, ни свечения (docs/design_language.md, 2.4).
         .background(Theme.background)
+        // Рамка жёсткая (540×675/960): системный размер текста не должен
+        // раздувать кегли — и кольцо балла с его числом тоже.
+        .environment(\.dynamicTypeSize, .large)
         // Карточка — картинка для чужих лент, и она ТЁМНАЯ всегда:
         // ImageRenderer рисует вне окружения приложения (по умолчанию в
         // светлой схеме), а токены Theme адаптивные.
@@ -98,13 +101,16 @@ struct ShareInstallFooter: View {
             VStack(alignment: .leading, spacing: Theme.Space.tight) {
                 // Бренд и адрес не переводятся — это имя и домен.
                 Text(verbatim: "RadarMap · \(ShareInstallLink.caption)")
-                    .font(.ui(15, .semibold))
+                    .font(.uiFree(15, .semibold))
                     .foregroundStyle(Theme.textSecondary)
                 Text("Карта камер и навигатор Узбекистана")
-                    .font(.ui(12, .semibold))
+                    .font(.uiFree(12, .semibold))
                     .foregroundStyle(Theme.textTertiary)
             }
-            .fixedSize(horizontal: false, vertical: true)
+            // Картинка фиксированного размера: подвал не переносится и не
+            // выталкивает QR, а ужимается.
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
             Spacer(minLength: Theme.Space.gap)
             ShareInstallQR()
         }
@@ -215,26 +221,28 @@ struct ShareHero: View {
             VStack(alignment: .leading, spacing: Theme.Space.tight) {
                 HStack(alignment: .firstTextBaseline, spacing: Theme.Space.tight) {
                     Text(verbatim: parts.number)
-                        .font(.numeral(TypeRole.hero, .bold))
+                        .font(.numeralFree(TypeRole.hero, .bold))
                         .foregroundStyle(Theme.textPrimary)
                     Text(verbatim: parts.unit)
-                        .font(.ui(15, .semibold))
+                        .font(.uiFree(15, .semibold))
                         .foregroundStyle(Theme.textSecondary)
                 }
                 Text(facts)
-                    .font(.ui(15))
+                    .font(.uiFree(15))
                     .foregroundStyle(Theme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.8)
                 if let verdict {
                     Label {
                         Text(verdict.title)
                             .foregroundStyle(Theme.textPrimary)
-                            .fixedSize(horizontal: false, vertical: true)
+                            .lineLimit(2)
+                            .minimumScaleFactor(0.8)
                     } icon: {
                         Image(systemName: verdict.symbol)
                             .foregroundStyle(verdict.isClean ? Theme.success : Theme.danger)
                     }
-                    .font(.ui(19, .semibold))
+                    .font(.uiFree(19, .semibold))
                     .padding(.top, Theme.Space.tight)
                 }
             }

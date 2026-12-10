@@ -53052,6 +53052,70 @@
           }
         }
       }
+    },
+    "проезд в лимите": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "проезд в лимите"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "limit ichidagi oʻtish"
+          }
+        }
+      }
+    },
+    "проезда в лимите": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "проезда в лимите"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "limit ichidagi oʻtish"
+          }
+        }
+      }
+    },
+    "поездка подряд без штрафа": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "поездка подряд без штрафа"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ketma-ket jarimasiz safar"
+          }
+        }
+      }
+    },
+    "поездки подряд без штрафа": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "поездки подряд без штрафа"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ketma-ket jarimasiz safar"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

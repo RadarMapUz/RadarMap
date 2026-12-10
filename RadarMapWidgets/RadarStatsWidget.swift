@@ -94,16 +94,10 @@ extension SharedDefaults.Snapshot {
     /// Красивая неделя для галереи и превью.
     static var demo: Self {
         .init(weekStart: Calendar.current.dateInterval(of: .weekOfYear, for: .now)?.start,
-              weekDistance: 128_400, weekTrips: 9, weekRating: 67,
+              weekDistance: 128_400, weekTrips: 9,
               dayDistances: [14_000, 22_000, 31_000, 9_000, 27_000, 0, 25_400],
               dayOverspeed: [false, false, true, false, true, false, false],
-              dayScores: [84, 92, 48, 76, 66, -1, 71],
-              dayRoad: [0.7, 1, 1, 0.45, 1, 0, 1],
-              dayPerfect: [false, true, false, false, false, false, false],
-              topRiskPlace: "Юнусабад, Амира Темура", topRiskPasses: 4,
-              usualWeekDistance: 115_000, monthDistance: 486_000,
-              lifetimeDistance: 12_400_000, weekMovingDuration: 4.5 * 3600,
-              weekCommuteDistance: 82_000,
+              usualWeekDistance: 115_000, weekMovingDuration: 4.5 * 3600,
               updatedAt: .now, weekOverPasses: 3, weekCameraPasses: 38)
     }
 }

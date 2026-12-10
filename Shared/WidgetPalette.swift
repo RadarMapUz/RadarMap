@@ -62,13 +62,6 @@ nonisolated enum WidgetPalette {
     static let secondary = Pair(light: 0x5C5B57, dark: 0xAAA9A4)
     static let tertiary = Pair(light: 0x6A6964, dark: 0x9A9993)
 
-    /// Ступень балла — те же пороги, что DrivingScore.tier (тест сверяет):
-    /// виджет не имеет права красить 70 иначе, чем «Итоги».
-    /// 2 — зелёный, 1 — жёлтый, 0 — красный.
-    static func scoreTier(_ rating: Int) -> Int {
-        rating >= 75 ? 2 : rating >= 60 ? 1 : 0
-    }
-
     /// Цвет значка камеры вне тревоги (CameraEmblem) по SF Symbol, который
     /// телефон шлёт часам (CameraType.symbolName): компликация часов красит
     /// диск камеры тем же цветом, что значок в приложении (CameraType.tint;

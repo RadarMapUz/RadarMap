@@ -2336,8 +2336,6 @@ nonisolated enum AppConfig {
     static let insightRatingStep = 3
     /// Сколько выводов показываем: больше трёх за раз никто не читает.
     static let insightsMaxCount = 3
-    /// Столько камер показываем в расшифровке штрафов.
-    static let fineSourcesVisibleRows = 5
     /// Столько мест «где теряете баллы» показываем сразу.
     static let hotspotsVisibleRows = 4
     /// По скольким прошлым окнам считаем «вашу норму» рейтинга.

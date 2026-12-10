@@ -38,22 +38,11 @@ enum SharedDefaults {
         static let weekStart = "widget.weekStart"
         static let weekDistance = "widget.weekDistance"
         static let weekTrips = "widget.weekTrips"
-        static let weekRating = "widget.weekRating"
         static let dayDistances = "widget.dayDistances"
         static let dayOverspeed = "widget.dayOverspeed"
-        static let dayScores = "widget.dayScores"
-        static let dayRoad = "widget.dayRoad"
-        static let dayPerfect = "widget.dayPerfect"
         static let previousWeekDistance = "widget.previousWeekDistance"
-        static let previousWeekRating = "widget.previousWeekRating"
-        static let weekCommuteDistance = "widget.weekCommuteDistance"
-        static let topRiskPlace = "widget.topRiskPlace"
-        static let topRiskPasses = "widget.topRiskPasses"
         static let usualWeekDistance = "widget.usualWeekDistance"
-        static let monthDistance = "widget.monthDistance"
-        static let lifetimeDistance = "widget.lifetimeDistance"
         static let weekMovingDuration = "widget.weekMovingDuration"
-        static let lastTripDistance = "widget.lastTripDistance"
         static let lastTripAt = "widget.lastTripAt"
         static let updatedAt = "widget.updatedAt"
         static let weatherSymbol = "widget.weatherSymbol"
@@ -73,38 +62,17 @@ enum SharedDefaults {
         var weekStart: Date?
         var weekDistance = 0.0
         var weekTrips = 0
-        /// −1 — рейтинга нет (на неделе не ездили): UserDefaults не отличает
-        /// «нет значения» от нуля, а ноль здесь был бы враньём про худшую езду.
-        var weekRating = -1
         /// Километры по дням недели, в порядке календаря пользователя (7 чисел).
         var dayDistances = [Double](repeating: 0, count: 7)
         /// Был ли в этот день хоть один штрафуемый проезд камеры.
         var dayOverspeed = [Bool](repeating: false, count: 7)
-        /// Балл дня, −1 — оценки нет; доля обычного дня 0…1; день без замечаний.
-        /// Это кольца дня, те же, что в календаре «Итогов».
-        var dayScores = [Int](repeating: -1, count: 7)
-        var dayRoad = [Double](repeating: 0, count: 7)
-        var dayPerfect = [Bool](repeating: false, count: 7)
-        /// Место, где за неделю потеряно больше всего, и число проездов там.
-        var topRiskPlace: String?
-        var topRiskPasses = 0
-        /// «Обычная неделя» — медиана километров за предыдущие недели. К ней
-        /// заполняется кольцо: цель, которую человек не ставил, ему и не нужна,
-        /// а своя привычная норма — понятная точка отсчёта.
+        /// «Обычная неделя» — медиана километров за предыдущие недели: без
+        /// неё сравнивать не с чем (`WidgetState.few`).
         var usualWeekDistance = 0.0
         /// Прошлая неделя — чем говорить в понедельник вместо «нет данных».
         var previousWeekDistance = 0.0
-        var previousWeekRating = -1
-        var monthDistance = 0.0
-        /// Пожизненный пробег с приложением — единственное число, которое
-        /// только растёт, и потому приятное.
-        var lifetimeDistance = 0.0
         var weekMovingDuration: TimeInterval = 0
-        /// Из километров недели — дорога дом–работа. Без координат: только сумма.
-        var weekCommuteDistance = 0.0
-        /// Последняя поездка — единственное, что можно честно показать, пока
-        /// неделя ещё не набралась: сравнивать не с чем, а факт уже есть.
-        var lastTripDistance = 0.0
+        /// Когда была последняя поездка: есть ли у водителя история (`newWeek`).
         var lastTripAt: Date?
         var updatedAt: Date?
         /// Доступен ли общий контейнер. false — App Group не выдан подписью
@@ -139,22 +107,11 @@ enum SharedDefaults {
         store.set(snapshot.weekStart, forKey: Keys.weekStart)
         store.set(snapshot.weekDistance, forKey: Keys.weekDistance)
         store.set(snapshot.weekTrips, forKey: Keys.weekTrips)
-        store.set(snapshot.weekRating, forKey: Keys.weekRating)
         store.set(WidgetWeek.padded(snapshot.dayDistances), forKey: Keys.dayDistances)
         store.set(WidgetWeek.padded(snapshot.dayOverspeed), forKey: Keys.dayOverspeed)
-        store.set(WidgetWeek.padded(snapshot.dayScores, fill: -1), forKey: Keys.dayScores)
-        store.set(WidgetWeek.padded(snapshot.dayRoad), forKey: Keys.dayRoad)
-        store.set(WidgetWeek.padded(snapshot.dayPerfect), forKey: Keys.dayPerfect)
         store.set(snapshot.previousWeekDistance, forKey: Keys.previousWeekDistance)
-        store.set(snapshot.previousWeekRating, forKey: Keys.previousWeekRating)
-        store.set(snapshot.weekCommuteDistance, forKey: Keys.weekCommuteDistance)
-        store.set(snapshot.topRiskPlace, forKey: Keys.topRiskPlace)
-        store.set(snapshot.topRiskPasses, forKey: Keys.topRiskPasses)
         store.set(snapshot.usualWeekDistance, forKey: Keys.usualWeekDistance)
-        store.set(snapshot.monthDistance, forKey: Keys.monthDistance)
-        store.set(snapshot.lifetimeDistance, forKey: Keys.lifetimeDistance)
         store.set(snapshot.weekMovingDuration, forKey: Keys.weekMovingDuration)
-        store.set(snapshot.lastTripDistance, forKey: Keys.lastTripDistance)
         store.set(snapshot.lastTripAt, forKey: Keys.lastTripAt)
         store.set(snapshot.weather?.symbol, forKey: Keys.weatherSymbol)
         store.set(snapshot.weather?.line, forKey: Keys.weatherLine)
@@ -167,30 +124,20 @@ enum SharedDefaults {
 
     static func read() -> Snapshot {
         guard hasAppGroup, let store else { return Snapshot(hasAccess: false) }
-        return Snapshot(
+        return read(from: store)
+    }
+
+    /// Чтение из любого хранилища — тест читает снимок старой сборки.
+    static func read(from store: UserDefaults) -> Snapshot {
+        Snapshot(
             weekStart: store.object(forKey: Keys.weekStart) as? Date,
             weekDistance: store.double(forKey: Keys.weekDistance),
             weekTrips: store.integer(forKey: Keys.weekTrips),
-            // Ключа ещё нет (первый запуск после обновления) — integer даёт 0,
-            // а это «настоящий ноль» рейтинга; отличаем отсутствием ключа.
-            weekRating: store.object(forKey: Keys.weekRating) == nil
-                ? -1 : store.integer(forKey: Keys.weekRating),
             dayDistances: WidgetWeek.padded(store.array(forKey: Keys.dayDistances) as? [Double] ?? []),
             dayOverspeed: WidgetWeek.padded(store.array(forKey: Keys.dayOverspeed) as? [Bool] ?? []),
-            dayScores: WidgetWeek.padded(store.array(forKey: Keys.dayScores) as? [Int] ?? [], fill: -1),
-            dayRoad: WidgetWeek.padded(store.array(forKey: Keys.dayRoad) as? [Double] ?? []),
-            dayPerfect: WidgetWeek.padded(store.array(forKey: Keys.dayPerfect) as? [Bool] ?? []),
-            topRiskPlace: store.string(forKey: Keys.topRiskPlace),
-            topRiskPasses: store.integer(forKey: Keys.topRiskPasses),
             usualWeekDistance: store.double(forKey: Keys.usualWeekDistance),
             previousWeekDistance: store.double(forKey: Keys.previousWeekDistance),
-            previousWeekRating: store.object(forKey: Keys.previousWeekRating) == nil
-                ? -1 : store.integer(forKey: Keys.previousWeekRating),
-            monthDistance: store.double(forKey: Keys.monthDistance),
-            lifetimeDistance: store.double(forKey: Keys.lifetimeDistance),
             weekMovingDuration: store.double(forKey: Keys.weekMovingDuration),
-            weekCommuteDistance: store.double(forKey: Keys.weekCommuteDistance),
-            lastTripDistance: store.double(forKey: Keys.lastTripDistance),
             lastTripAt: store.object(forKey: Keys.lastTripAt) as? Date,
             updatedAt: store.object(forKey: Keys.updatedAt) as? Date,
             weather: readWeather(store),
@@ -298,7 +245,7 @@ nonisolated enum WidgetWeek {
     static func state(_ snapshot: SharedDefaults.Snapshot) -> WidgetState {
         guard snapshot.hasAccess else { return .noAccess }
         guard snapshot.weekTrips > 0 || snapshot.weekDistance > 0 else {
-            let hasHistory = snapshot.lifetimeDistance > 0 || snapshot.previousWeekDistance > 0
+            let hasHistory = snapshot.previousWeekDistance > 0
                 || snapshot.usualWeekDistance > 0 || snapshot.lastTripAt != nil
             return hasHistory ? .newWeek : .empty
         }
@@ -342,34 +289,6 @@ nonisolated enum WidgetWeek {
         else { return false }
         return calendar.isDate(weekStart, inSameDayAs: interval.start)
             || (weekStart >= interval.start && weekStart < interval.end)
-    }
-
-    /// Сколько дней назад: 0 — сегодня, 1 — вчера. Для абсолютной подписи:
-    /// виджет перерисовывается раз в сутки, «2 часа назад» замерло бы.
-    static func daysAgo(_ date: Date, now: Date, calendar: Calendar = .current) -> Int {
-        calendar.dateComponents([.day], from: calendar.startOfDay(for: date),
-                                to: calendar.startOfDay(for: now)).day ?? 0
-    }
-
-    /// Кольца дня; nil — в этот день не ездили.
-    struct DayRing: Equatable {
-        let score: Int?
-        let road: Double
-        let fine: Bool
-        let perfect: Bool
-    }
-
-    static func dayRings(_ snapshot: SharedDefaults.Snapshot) -> [DayRing?] {
-        let distances = padded(snapshot.dayDistances), scores = padded(snapshot.dayScores, fill: -1)
-        let road = padded(snapshot.dayRoad), fines = padded(snapshot.dayOverspeed)
-        let perfect = padded(snapshot.dayPerfect)
-        let marks = marksOverspeedDays(distances)
-        return (0..<7).map { index in
-            guard distances[index] > 0 else { return nil }
-            return DayRing(score: scores[index] >= 0 ? scores[index] : nil,
-                           road: min(1, max(0, road[index])),
-                           fine: marks && fines[index], perfect: perfect[index])
-        }
     }
 
     /// Высоты столбиков 0…1 от самого длинного дня. День без поездок — 0

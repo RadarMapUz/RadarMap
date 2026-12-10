@@ -32,6 +32,8 @@ enum ItogiRoute: Hashable {
     case shifts, expenses, expensesJournal, expensesSettings
     /// «Все разделы»: смены и свои отметки радаров — то, что открывают редко.
     case sections
+    /// «Как считаем» — одна страница раздела (снимки `-itogiPage method`).
+    case method
     case trip(Double)
     case pass(trip: Double, pass: UUID)
     /// DEBUG: сетка значков раздела (`-itogiIcons`); в релизе пусто.
@@ -444,6 +446,7 @@ struct TripStatsSheet: View {
         case .road(let kind):
             RoadHabitPage(payload: payload(kind, current))
         case .shifts: shiftsPage
+        case .method: ItogiMethodPage()
         case .sections:
             ScrollView {
                 ItogiRowGroup(items: sectionItems())
@@ -500,7 +503,7 @@ struct TripStatsSheet: View {
     #if DEBUG
     /// Скриншот-автоматизация: открыть вложенные экраны и страницы (с паузой —
     /// sheet поверх ещё анимирующегося sheet молча не показывается).
-    /// `-itogiPage trips|lifetime|shifts|archive|calendar|jams|overLimit|icons`.
+    /// `-itogiPage trips|lifetime|shifts|archive|calendar|jams|overLimit|icons|sections|method`.
     func debugOpen() {
         let args = ProcessInfo.processInfo.arguments
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
@@ -528,6 +531,8 @@ struct TripStatsSheet: View {
                 case "shifts": path = [.shifts]
                 case "expenses": path = [.expenses]
                 case "icons": path = [.iconGallery]
+                case "sections": path = [.sections]
+                case "method": path = [.method]
                 default: break
                 }
             }

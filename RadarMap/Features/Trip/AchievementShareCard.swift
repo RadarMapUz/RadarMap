@@ -35,19 +35,20 @@ struct AchievementShareCard: View {
             }
             .accessibilityHidden(true)
             Text(badge.title)
-                .font(.ui(TypeRole.figure, .bold))
+                .font(.uiFree(TypeRole.figure, .bold))
                 .foregroundStyle(Theme.textPrimary)
                 .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
+                .lineLimit(2)
+                .minimumScaleFactor(0.6)
                 .padding(.top, Theme.Space.section)
                 .padding(.horizontal, Theme.Space.section)
             Text("Достижение получено")
-                .font(.ui(19, .semibold))
+                .font(.uiFree(19, .semibold))
                 .foregroundStyle(Theme.textSecondary)
                 .padding(.top, Theme.Space.gap)
             Spacer(minLength: Theme.Space.edge)
             Text(facts)
-                .font(.ui(15))
+                .font(.uiFree(15))
                 .foregroundStyle(Theme.textSecondary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
@@ -56,11 +57,32 @@ struct AchievementShareCard: View {
         }
     }
 
-    /// «12 400 км всего · 350 проездов в лимите · 18 поездок подряд без штрафа».
+    /// «12 400 км всего · 350 проездов в лимите · 18 поездок подряд без штрафа»:
+    /// число — по локали приложения, слово — по правилам множественного числа.
     private var facts: String {
         [Formatting.distance(lifetime.distanceMeters) + " " + String(localized: "всего"),
-         "\(lifetime.camerasInLimit) " + String(localized: "проездов в лимите"),
-         "\(lifetime.bestStreak) " + String(localized: "поездок подряд без штрафа")]
+         Self.count(lifetime.camerasInLimit) + " " + Self.inLimitLabel(lifetime.camerasInLimit),
+         Self.count(lifetime.bestStreak) + " " + Self.streakLabel(lifetime.bestStreak)]
             .joined(separator: " · ")
+    }
+
+    private static func count(_ value: Int) -> String {
+        Formatting.unbreakable(Formatting.decimal(Double(value), digits: 0))
+    }
+
+    static func inLimitLabel(_ count: Int) -> String {
+        switch PluralRu.form(count) {
+        case .one:  String(localized: "проезд в лимите")
+        case .few:  String(localized: "проезда в лимите")
+        case .many: String(localized: "проездов в лимите")
+        }
+    }
+
+    static func streakLabel(_ count: Int) -> String {
+        switch PluralRu.form(count) {
+        case .one:  String(localized: "поездка подряд без штрафа")
+        case .few:  String(localized: "поездки подряд без штрафа")
+        case .many: String(localized: "поездок подряд без штрафа")
+        }
     }
 }

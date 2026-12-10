@@ -281,9 +281,11 @@ private struct TripFinishView: View {
     let finish: CameraActivityAttributes.TripFinish
     let compact: Bool
 
+    /// В малом месте (Smart Stack часов, машина) — без «за рулём»: там и так
+    /// тесно, а узбекская строка длиннее.
     private var numbers: String {
-        "\(format(finish.distanceMeters)) · \(String(format: String(localized: "%lld мин"), finish.minutes)) "
-            + String(localized: "за рулём")
+        let head = "\(format(finish.distanceMeters)) · \(String(format: String(localized: "%lld мин"), finish.minutes))"
+        return compact ? head : head + " " + String(localized: "за рулём")
     }
 
     private var verdict: CameraVerdict? {
@@ -300,6 +302,7 @@ private struct TripFinishView: View {
                 .font(.widgetNumeral(compact ? 19 : 24, .bold))
                 .foregroundStyle(WTheme.primary)
                 .lineLimit(1)
+                .minimumScaleFactor(0.8)
             if let verdict {
                 HStack(spacing: Theme.Space.tight) {
                     Image(systemName: verdict.symbol)
@@ -309,6 +312,7 @@ private struct TripFinishView: View {
                 }
                 .font(.widget(compact ? 12 : 15, .semibold))
                 .lineLimit(1)
+                .minimumScaleFactor(0.8)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

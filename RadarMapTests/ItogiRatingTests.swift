@@ -113,21 +113,6 @@ final class ItogiRatingTests: XCTestCase {
 
     // MARK: - Карточка периода
 
-    /// Наружу не уходит зелёная печать при «на грани» — и при превышениях без
-    /// названия камеры (ревью 05.11, №1).
-    func testShareChip() {
-        var summary = PeriodSummary()
-        summary.trips = 3
-        XCTAssertNil(ItogiRating.shareChip(summary), "у камер не проезжали — без строки")
-        summary.cleanPasses = 5
-        XCTAssertEqual(ItogiRating.shareChip(summary), .clean)
-        summary.edgePasses = 2
-        XCTAssertEqual(ItogiRating.shareChip(summary), .edge(2), "на грани — не «ни одного превышения»")
-        summary.overPasses = 1
-        XCTAssertEqual(ItogiRating.shareChip(summary), .overspeed(1))
-        summary.topOverLocation = "Юнусабад"
-        XCTAssertEqual(ItogiRating.shareChip(summary), .risk(place: "Юнусабад"))
-    }
 
     /// Советов не больше двух, первым — тот, что возвращает больше.
     func testTipsOrderedByGain() {

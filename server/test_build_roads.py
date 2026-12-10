@@ -3292,6 +3292,16 @@ class JunctionOutlineTests(unittest.TestCase):
         groups = build_roads.cluster_junctions(self.overpass_over_street(True))
         self.assertEqual(sorted(len(g) for g in groups), [3, 3])
 
+    def test_node_on_the_overpass_puts_no_area_on_the_ground(self):
+        # Площадь узла рисуется на земле, под мостами: узел развязки целиком
+        # на эстакаде заливал зазор между её настилами (Бабура, 41.26933,
+        # 69.26101 — клякса цвета проспекта над Малой кольцевой).
+        groups = build_roads.cluster_junctions(self.overpass_over_street(True))
+        upper = next(g for g in groups if all(leg.bridge for leg in g))
+        self.assertEqual(list(build_roads._junction_figures(upper, set())), [])
+        lower = next(g for g in groups if not any(leg.bridge for leg in g))
+        self.assertTrue(list(build_roads._junction_figures(lower, set())))
+
     def test_bridge_end_still_joins_the_junction_on_the_ground(self):
         # Торец моста (ноги и на мосту, и на земле) — на уровне земли.
         arms = self.overpass_over_street(False)

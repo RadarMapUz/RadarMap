@@ -6636,6 +6636,10 @@ def _makes_figure(legs):
     """Даст ли кластер площадь узла (_junction_figures)."""
     if len(legs) < MIN_JUNCTION_ARMS and not _seam_needs_patch(legs):
         return False
+    # Площадь узла лежит на земле, под мостами: у узла, все ноги которого на
+    # эстакаде, она заливала асфальтом зазор между её настилами.
+    if all(getattr(leg, "bridge", False) for leg in legs):
+        return False
     return max(leg[2] for leg in legs) >= JUNCTION_MIN_WIDEST_METERS
 
 

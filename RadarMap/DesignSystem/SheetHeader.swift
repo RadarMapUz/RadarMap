@@ -41,7 +41,7 @@ struct SheetHeader<Accessory: View>: View {
                 }
             }
             .padding(.top, Theme.Space.tight)
-            Spacer(minLength: 8)
+            Spacer(minLength: Theme.Space.gap)
             accessory
             switch close {
             case .done:

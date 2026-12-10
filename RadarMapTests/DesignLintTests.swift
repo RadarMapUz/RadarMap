@@ -79,18 +79,12 @@ final class DesignLintTests: XCTestCase {
             "RadarMapWidgets/WidgetStyle.swift": "этап 6",
             "RadarWatch/WatchHUDView.swift": "этап 6",
         ],
-        "R8": [
-            "RadarMap/DesignSystem/CameraMarkerArt.swift": "??",
-            "RadarMap/DesignSystem/PlaceIconArt.swift": "??",
-        ],
         "R9": [
             "RadarMap/CarPlay/CarPlayDashboardView.swift": "этап 2",
             "RadarMap/CarPlay/CarPlayEngineLayer.swift": "этап 2",
             "RadarMap/CarPlay/CarPlayInstrumentClusterSceneDelegate.swift": "этап 2",
             "RadarMap/CarPlay/CarPlayOverlay.swift": "этап 2",
             "RadarMap/CarPlay/Components/CarPlayStatusChips.swift": "этап 2",
-            "RadarMap/DesignSystem/ListRows.swift": "??",
-            "RadarMap/DesignSystem/SheetHeader.swift": "??",
             "RadarMap/Features/Fines/FineEntrySheet+Match.swift": "этап 5",
             "RadarMap/Features/Fines/FineEntrySheet+Sections.swift": "этап 5",
             "RadarMap/Features/Fines/FinesScreen+Possible.swift": "этап 5",

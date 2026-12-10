@@ -64,7 +64,7 @@ struct RowContent: View {
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: RowMetrics.gap) {
                             titleText
-                            Spacer(minLength: 8)
+                            Spacer(minLength: Theme.Space.gap)
                             valueText(value).fixedSize()
                         }
                         VStack(alignment: .leading, spacing: Theme.Space.tight) {
@@ -79,7 +79,7 @@ struct RowContent: View {
                 }
             } else {
                 texts
-                Spacer(minLength: 8)
+                Spacer(minLength: Theme.Space.gap)
                 if let value {
                     // Факт — число целиком: ему ширина в первую очередь.
                     valueText(value)
@@ -240,7 +240,7 @@ struct CardHeader<Accessory: View>: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            Spacer(minLength: 8)
+            Spacer(minLength: Theme.Space.gap)
             accessory
         }
     }

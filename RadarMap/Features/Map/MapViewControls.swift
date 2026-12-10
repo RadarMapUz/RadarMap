@@ -28,7 +28,7 @@ struct MapCompassButton: View {
                 // Нейтральная «N» с остриём на север, а не красная стрелка:
                 // красное на этой карте значит камеру, а стрелка путалась с
                 // соседней кнопкой «по ходу» (аудит 19.10, 4.1).
-                VStack(spacing: -1) {
+                VStack(spacing: 0) {
                     Image(systemName: "arrowtriangle.up.fill")
                         .font(.dense(12, .bold))
                     Text(verbatim: "N")
@@ -57,7 +57,7 @@ struct MapZoomButtons: View {
             Rectangle().fill(Theme.stroke).frame(width: 24, height: 1)
             zoomButton("minus", delta: -1, label: "Отдалить")
         }
-        .background(Theme.surface, in: Capsule())
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
         .overlay(Capsule().strokeBorder(Theme.edgeOverMap, lineWidth: 1))
     }
 
@@ -79,7 +79,7 @@ struct MapZoomButtons: View {
 
 /// Круг звука (решение владельца 08.12): одно касание — «Без звука до конца
 /// поездки» (тот же TripMute, что кнопка в окне камеры) и плашка «Вернуть»
-/// внизу; звук выключен — круг янтарный, перечёркнутый, касание возвращает
+/// внизу; звук выключен — глиф янтарный, перечёркнутый, касание возвращает
 /// звук. Долгое нажатие — меню звука («Оповещения»). Вибрация и окно камеры
 /// остаются: камера не пропадает, она молчит.
 struct MapMuteButton: View {
@@ -106,11 +106,9 @@ struct MapMuteButton: View {
                 .font(.dense(19, .semibold))
                 // Охра `warning`, а не красный (33H3): красный на карте — только
                 // камера и штраф; выключенный звук — «внимание», не «опасность».
+                // Без кольца (docs/design_language.md, 4.1): янтарный глиф и есть сигнал.
                 .foregroundStyle(muted ? Theme.warning : Theme.textPrimary)
                 .controlCircle()
-                .overlay {
-                    if muted { Circle().strokeBorder(Theme.warning, lineWidth: 2) }
-                }
         }
         .buttonStyle(PressableStyle())
         .tapTarget()

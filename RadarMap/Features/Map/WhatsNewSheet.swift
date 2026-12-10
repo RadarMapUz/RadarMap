@@ -18,7 +18,7 @@ struct WhatsNewSheet: View {
         // прокруткой, всегда на виду.
         SheetPage(title: Text("Что нового"), close: .cross) {
             ForEach(WhatsNew.items) { item in
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: Theme.Space.tight) {
                     RowContent(symbol: item.symbol, title: item.title)
                     // Абзац — от левого края: отступ под значок съедал ширину на SE.
                     Text(item.text)
@@ -31,9 +31,9 @@ struct WhatsNewSheet: View {
         }
         .safeAreaInset(edge: .bottom) {
             PrimaryButton(title: "Понятно", systemImage: "checkmark") { dismiss() }
-                .padding(.horizontal, 16)
-                .padding(.top, 12)
-                .padding(.bottom, 24)
+                .padding(.horizontal, Theme.Space.edge)
+                .padding(.top, Theme.Space.inset)
+                .padding(.bottom, Theme.Space.section)
                 .background(Theme.background)
         }
         .presentationDetents([.large])

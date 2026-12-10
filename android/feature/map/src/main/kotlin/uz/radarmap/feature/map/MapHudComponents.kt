@@ -102,6 +102,7 @@ import uz.radarmap.domain.VoiceLanguage
 import uz.radarmap.domain.WeatherTodayFeed
 import uz.radarmap.location.LocationEngine
 import uz.radarmap.location.PendingDriverCheck
+import uz.radarmap.location.PendingTripodVote
 import uz.radarmap.location.ReportFlowState
 import uz.radarmap.map.RadarMapController
 import uz.radarmap.network.RouteOption
@@ -930,6 +931,7 @@ internal enum class TripAnnouncementSlot {
     CRITICAL_SYSTEM_BANNER,
     PASSENGER,
     FAMILY,
+    TRIPOD_VOTE,
     JAM_AHEAD,
     DESTINATION_GUESS,
     SYSTEM_BANNER,
@@ -937,7 +939,8 @@ internal enum class TripAnnouncementSlot {
 
 /**
  * Выбор единственного слота объявления под верхней карточкой поездки (1:1 с iOS `51dc1fb1`):
- * критический системный баннер (UPDATE/ACCESS/CAMERAS_FAILED) -> пассажир -> семья ->
+ * подтверждение автостарта -> нулевая громкость -> критический системный баннер (UPDATE/ACCESS/CAMERAS_FAILED) ->
+ * пассажир -> семья -> подтверждение треноги после проезда ->
  * пробка впереди -> «Куда едем?» -> прочие системные статусы (OFFLINE/SERVER_DOWN/OVERHEATED/SAVING_BATTERY).
  */
 internal fun resolveTripAnnouncementSlot(
@@ -946,6 +949,7 @@ internal fun resolveTripAnnouncementSlot(
     systemBannerItem: MapTopQueue.Item?,
     isPassengerMode: Boolean,
     isFamilyWatching: Boolean,
+    hasTripodVote: Boolean = false,
     hasJamAhead: Boolean,
     hasDestinationGuess: Boolean,
 ): TripAnnouncementSlot? {
@@ -958,6 +962,7 @@ internal fun resolveTripAnnouncementSlot(
         isCritical -> TripAnnouncementSlot.CRITICAL_SYSTEM_BANNER
         isPassengerMode -> TripAnnouncementSlot.PASSENGER
         isFamilyWatching -> TripAnnouncementSlot.FAMILY
+        hasTripodVote -> TripAnnouncementSlot.TRIPOD_VOTE
         hasJamAhead -> TripAnnouncementSlot.JAM_AHEAD
         hasDestinationGuess -> TripAnnouncementSlot.DESTINATION_GUESS
         systemBannerItem != null -> TripAnnouncementSlot.SYSTEM_BANNER
@@ -972,9 +977,10 @@ internal fun resolveTripAnnouncementSlot(
  * 2. Критический системный статус (`UPDATE`, `ACCESS`, `CAMERAS_FAILED`)
  * 3. Режим пассажира («Вы пассажир» + «Я за рулём»)
  * 4. Трансляция близким («Близкие видят прибытие» + «Пауза»)
- * 5. Пробка впереди (`alertState.jamAhead`) — ВЫШЕ «Нет сети»!
- * 6. Стояночная подсказка «Куда едем?» (`destinationGuess`) — ВЫШЕ «Нет сети» (поиск работает офлайн)!
- * 7. Прочие системные статусы (`OFFLINE`, `SERVER_DOWN`, `OVERHEATED`, `SAVING_BATTERY`)
+ * 5. Подтверждение треноги / мобильного радара после проезда (`pendingTripodVote`)
+ * 6. Пробка впереди (`alertState.jamAhead`) — ВЫШЕ «Нет сети»!
+ * 7. Стояночная подсказка «Куда едем?» (`destinationGuess`) — ВЫШЕ «Нет сети» (поиск работает офлайн)!
+ * 8. Прочие системные статусы (`OFFLINE`, `SERVER_DOWN`, `OVERHEATED`, `SAVING_BATTERY`)
  */
 @Composable
 internal fun TripAnnouncementRowLeaf(
@@ -1000,6 +1006,7 @@ internal fun TripAnnouncementRowLeaf(
         locationEngine.alertState.map { it.jamAhead }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = locationEngine.alertState.value.jamAhead)
     val driverCheck by locationEngine.pendingDriverCheck.collectAsStateWithLifecycle()
+    val pendingTripodVote by locationEngine.pendingTripodVote.collectAsStateWithLifecycle()
 
     val slot = resolveTripAnnouncementSlot(
         hasDriverCheck = driverCheck != null,
@@ -1007,6 +1014,7 @@ internal fun TripAnnouncementRowLeaf(
         systemBannerItem = systemBannerItem,
         isPassengerMode = isPassengerMode,
         isFamilyWatching = isFamilyWatching,
+        hasTripodVote = pendingTripodVote != null,
         hasJamAhead = jamAhead != null,
         hasDestinationGuess = destinationGuess != null,
     )
@@ -1100,6 +1108,17 @@ internal fun TripAnnouncementRowLeaf(
                     )
                 }
             }
+        }
+
+        TripAnnouncementSlot.TRIPOD_VOTE -> {
+            val vote = pendingTripodVote ?: return
+            TripodVoteCard(
+                vote = vote,
+                isUz = isUz,
+                onVote = { id, stillThere -> locationEngine.submitTripodVote(id, stillThere) },
+                onDismiss = { locationEngine.dismissTripodVote() },
+                modifier = modifier,
+            )
         }
 
         TripAnnouncementSlot.JAM_AHEAD -> {
@@ -3043,6 +3062,104 @@ internal fun DriverCheckPromptCard(
                             text = if (isUz) "Yoʻlovchiman" else "Я пассажир",
                             style = RadarTypography.bodyMedium,
                             color = colors.textPrimary,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Однотаповая карточка подтверждения треноги / передвижного радара после проезда
+ * (`cornerPanel = 20.dp`, `edgeOverMap`, 0 теней, в едином слоте объявлений):
+ * «Нет» (`quietFill`, `textPrimary`) и «Да» (`accentFill`, `onAccentFill` — не жёлтая).
+ */
+@Composable
+internal fun TripodVoteCard(
+    vote: PendingTripodVote,
+    isUz: Boolean,
+    onVote: (cameraId: Int, stillThere: Boolean) -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalRadarColors.current
+    val haptic = LocalHapticFeedback.current
+
+    MapSurface(
+        modifier = modifier.fillMaxWidth(),
+        cornerRadius = RadarRadius.cornerPanel,
+        borderColor = colors.edgeOverMap,
+        contentPadding = PaddingValues(RadarSpace.inset),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(RadarSpace.gap)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap),
+            ) {
+                CameraCoinIcon(
+                    type = vote.kind,
+                    size = 30.dp,
+                    active = true,
+                )
+                Text(
+                    text = if (isUz) "Radar hali turibdimi?" else "Радар ещё стоит?",
+                    style = RadarTypography.bodyMedium,
+                    color = colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                CloseButton(onClick = onDismiss)
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap),
+            ) {
+                Surface(
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onVote(vote.cameraId, false)
+                    },
+                    shape = RoundedCornerShape(RadarRadius.cornerInner),
+                    color = colors.quietFill,
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = RadarRadius.controlSize),
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.padding(horizontal = RadarSpace.inset, vertical = RadarSpace.gap),
+                    ) {
+                        Text(
+                            text = if (isUz) "Yoʻq" else "Нет",
+                            style = RadarTypography.bodyMedium,
+                            color = colors.textPrimary,
+                            maxLines = 1,
+                        )
+                    }
+                }
+                Surface(
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onVote(vote.cameraId, true)
+                    },
+                    shape = RoundedCornerShape(RadarRadius.cornerInner),
+                    color = colors.accentFill,
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = RadarRadius.controlSize),
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.padding(horizontal = RadarSpace.inset, vertical = RadarSpace.gap),
+                    ) {
+                        Text(
+                            text = if (isUz) "Ha" else "Да",
+                            style = RadarTypography.bodyMedium,
+                            color = colors.onAccentFill,
                             maxLines = 1,
                         )
                     }

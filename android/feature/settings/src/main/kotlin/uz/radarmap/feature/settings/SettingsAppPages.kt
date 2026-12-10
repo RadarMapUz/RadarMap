@@ -78,6 +78,7 @@ import uz.radarmap.data.AppSettings
 import uz.radarmap.data.AppSettingsState
 import uz.radarmap.data.BackgroundAlertMode
 import uz.radarmap.data.CameraStore
+import uz.radarmap.data.CrashReporter
 import uz.radarmap.data.Storage
 import uz.radarmap.data.TripStore
 import uz.radarmap.designsystem.EmptyState
@@ -1301,6 +1302,16 @@ private fun HelpFaqDisclosureRow(
 
 private enum class FeedbackSendState { IDLE, SENDING, SENT, FAILED }
 
+internal fun buildFeedbackMessageWithCrash(
+    userMessage: String,
+    attachCrashLog: Boolean,
+    crashSummary: String?,
+): String {
+    val trimmed = userMessage.trim()
+    val summary = crashSummary?.trim()?.takeIf { attachCrashLog && it.isNotEmpty() }
+    return if (summary != null) "$trimmed\n\n$summary" else trimmed
+}
+
 @Composable
 internal fun FeedbackFormSheet(
     isUz: Boolean,
@@ -1311,9 +1322,11 @@ internal fun FeedbackFormSheet(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val appVersionShort = remember { resolveAppVersionName(context) }
+    val hasCrashLog = remember { CrashReporter.hasLastCrash(context) }
 
     var message by remember { mutableStateOf("") }
     var contact by remember { mutableStateOf("") }
+    var attachCrashLog by remember { mutableStateOf(true) }
     var sendState by remember { mutableStateOf(FeedbackSendState.IDLE) }
     var confirmDiscard by remember { mutableStateOf(false) }
 
@@ -1453,18 +1466,47 @@ internal fun FeedbackFormSheet(
                     }
                 }
 
+                if (hasCrashLog) {
+                    RowGroup {
+                        SettingsToggleRow(
+                            title = if (isUz) "Oxirgi xatolik hisobotini ilova qilish" else "Приложить отчёт о последнем сбое",
+                            subtitle = if (isUz) "joylashuv va safarlarsiz — faqat texnik xatolik" else "без координат и поездок — только техническая ошибка",
+                            checked = attachCrashLog,
+                            enabled = sendState != FeedbackSendState.SENDING,
+                            onCheckedChange = { attachCrashLog = it },
+                        )
+                    }
+                }
+
                 PrimaryButton(
                     text = if (isUz) "Yuborish" else "Отправить",
                     enabled = canSend,
                     onClick = {
                         scope.launch {
                             sendState = FeedbackSendState.SENDING
+                            val crashSummary = if (hasCrashLog && attachCrashLog) {
+                                withContext(Dispatchers.IO) {
+                                    CrashReporter.readLastCrashSummary(context)
+                                }
+                            } else {
+                                null
+                            }
+                            val payloadMessage = buildFeedbackMessageWithCrash(
+                                userMessage = message,
+                                attachCrashLog = hasCrashLog && attachCrashLog,
+                                crashSummary = crashSummary,
+                            )
                             val ok = shareService.sendFeedback(
-                                message = message.trim(),
+                                message = payloadMessage,
                                 contact = contact.trim().ifEmpty { null },
                                 appVersion = appVersionShort,
                             )
                             if (ok) {
+                                if (hasCrashLog && attachCrashLog) {
+                                    withContext(Dispatchers.IO) {
+                                        CrashReporter.clearLastCrash(context)
+                                    }
+                                }
                                 sendState = FeedbackSendState.SENT
                                 delay(1500)
                                 onDismiss()

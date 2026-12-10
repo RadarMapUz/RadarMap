@@ -18,6 +18,7 @@ import uz.radarmap.data.VoiceMode
 import uz.radarmap.domain.AlertContext
 import uz.radarmap.domain.AlertPolicy
 import uz.radarmap.domain.AutoStartPolicy
+import uz.radarmap.domain.Camera
 import uz.radarmap.domain.CameraBeepPolicy
 import uz.radarmap.domain.DeepLink
 import uz.radarmap.domain.MaintenanceItem
@@ -537,6 +538,105 @@ class DrivingLifecycleTest {
                 overKmh = overL1,
                 toleranceKmh = tol,
                 decelerationKmhPerSec = noBrakeDecel,
+            ),
+        )
+    }
+
+    // ==================== P3: Post-pass tripod / mobile radar confirm policy ====================
+
+    @Test
+    fun shouldPromptTripodVoteAllowsOnlyOtherDriversLiveTripodOrMobileRadarInActiveTrip() {
+        fun cam(id: Int, type: String) = Camera(
+            id = id,
+            lat = 41.3111,
+            lon = 69.2797,
+            type = type,
+            mobileConfirmed = true,
+        )
+
+        val tripod = cam(2_000_001, "Тренога")
+        val mobileRadar = cam(2_000_002, "Передвижной радар")
+        val stationaryCam = cam(101, "Стационар камера")
+        val stationaryRadar = cam(102, "Стационар радар")
+        val intelligentRadar = cam(103, "Интеллектуал + радар")
+        val dpsPost = cam(2_000_003, "Пост ДПС")
+        val accident = cam(2_000_004, "ДТП")
+
+        // Живая тренога и передвижной радар в активной поездке -> спрашиваем
+        assertTrue(
+            shouldPromptTripodVote(
+                camera = tripod,
+                isTripActive = true,
+                isOwnReport = false,
+                alreadyVoted = false,
+                isPassengerMode = false,
+            ),
+        )
+        assertTrue(
+            shouldPromptTripodVote(
+                camera = mobileRadar,
+                isTripActive = true,
+                isOwnReport = false,
+                alreadyVoted = false,
+                isPassengerMode = false,
+            ),
+        )
+
+        // Стационарные камеры, посты и ДТП -> никогда не спрашиваем
+        for (other in listOf(stationaryCam, stationaryRadar, intelligentRadar, dpsPost, accident)) {
+            assertFalse(
+                "Не должны спрашивать про ${other.type}",
+                shouldPromptTripodVote(
+                    camera = other,
+                    isTripActive = true,
+                    isOwnReport = false,
+                    alreadyVoted = false,
+                    isPassengerMode = false,
+                ),
+            )
+        }
+
+        // Своя отметка -> не спрашиваем
+        assertFalse(
+            shouldPromptTripodVote(
+                camera = tripod,
+                isTripActive = true,
+                isOwnReport = true,
+                alreadyVoted = false,
+                isPassengerMode = false,
+            ),
+        )
+
+        // Уже проголосовали/скрыли за эту поездку -> не спрашиваем
+        assertFalse(
+            shouldPromptTripodVote(
+                camera = tripod,
+                isTripActive = true,
+                isOwnReport = false,
+                alreadyVoted = true,
+                isPassengerMode = false,
+            ),
+        )
+
+        // Режим пассажира -> не спрашиваем
+        assertFalse(
+            shouldPromptTripodVote(
+                camera = tripod,
+                isTripActive = true,
+                isOwnReport = false,
+                alreadyVoted = false,
+                isPassengerMode = true,
+            ),
+        )
+
+        // Вне поездки (покой) -> не спрашиваем
+        assertFalse(
+            shouldPromptTripodVote(
+                camera = tripod,
+                isTripActive = false,
+                isOwnReport = false,
+                alreadyVoted = false,
+                isPassengerMode = false,
             ),
         )
     }

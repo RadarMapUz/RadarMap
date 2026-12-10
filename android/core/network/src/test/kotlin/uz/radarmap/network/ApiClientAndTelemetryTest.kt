@@ -21,6 +21,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import uz.radarmap.data.CrashReport
 import uz.radarmap.data.Storage
 
 class ApiClientAndTelemetryTest {
@@ -259,5 +260,127 @@ class ApiClientAndTelemetryTest {
         assertNull("Latitude must never be sent in usage stats", obj["lat"])
         assertNull("Longitude must never be sent in usage stats", obj["lon"])
         assertNull("PII must never be sent in usage stats", obj["phone"])
+    }
+
+    // --- TelemetryAndShareService.sendCrashDiagnostic ---
+
+    @Test
+    fun buildCrashDiagnosticBodyMatchesVpsMetricsSchemaWithZeroPii() {
+        val rawReport = CrashReport(
+            appVersion = "2.5.0",
+            versionCode = 4L,
+            sdkInt = 35,
+            manufacturer = "Google",
+            model = "Pixel 8",
+            abi = "arm64-v8a",
+            threadName = "main",
+            timestampSec = 1_796_920_000L,
+            exceptionClass = "java.lang.IllegalStateException",
+            message = "Crash near 41.311081, 69.240562 for +998 90 123 45 67 (driver@example.com)",
+            stackTrace = "java.lang.IllegalStateException: near 41.311081, 69.240562 t=abcdef1234567890\n\tat uz.radarmap.Map.render(Map.kt:88)",
+        )
+
+        val body = TelemetryAndShareService.buildCrashDiagnosticBody(
+            deviceId = "metrics-anon-uuid-42",
+            report = rawReport,
+        )
+
+        assertFalse("Coordinates must never appear in diagnostic body", body.contains("41.311081"))
+        assertFalse("Coordinates must never appear in diagnostic body", body.contains("69.240562"))
+        assertFalse("Phone must never appear in diagnostic body", body.contains("+998 90 123 45 67"))
+        assertFalse("Email must never appear in diagnostic body", body.contains("driver@example.com"))
+        assertFalse("Secret token must never appear in diagnostic body", body.contains("abcdef1234567890"))
+
+        val root = Json.parseToJsonElement(body).jsonObject
+        assertEquals("metrics-anon-uuid-42", root["device"]?.jsonPrimitive?.content)
+        assertEquals("diagnostic", root["kind"]?.jsonPrimitive?.content)
+
+        val payload = root["payload"]!!.jsonObject
+        assertEquals("android_crash", payload["type"]?.jsonPrimitive?.content)
+        assertEquals("2.5.0", payload["app"]?.jsonPrimitive?.content)
+        assertEquals(4L, payload["code"]?.jsonPrimitive?.long)
+        assertEquals(35, payload["sdk"]?.jsonPrimitive?.int)
+        assertEquals("Google", payload["manufacturer"]?.jsonPrimitive?.content)
+        assertEquals("Pixel 8", payload["model"]?.jsonPrimitive?.content)
+        assertEquals("arm64-v8a", payload["abi"]?.jsonPrimitive?.content)
+        assertEquals("main", payload["thread"]?.jsonPrimitive?.content)
+        assertEquals(1_796_920_000L, payload["at"]?.jsonPrimitive?.long)
+        assertEquals("java.lang.IllegalStateException", payload["exception"]?.jsonPrimitive?.content)
+        assertTrue(payload["message"]!!.jsonPrimitive.content.contains("<coord>"))
+        assertTrue(payload["stack"]!!.jsonPrimitive.content.contains("uz.radarmap.Map.render(Map.kt:88)"))
+        assertTrue(payload["stack"]!!.jsonPrimitive.content.contains("t=<redacted>"))
+        assertNull("No top-level lat allowed", root["lat"])
+        assertNull("No top-level lon allowed", root["lon"])
+        assertNull("No payload lat allowed", payload["lat"])
+        assertNull("No payload lon allowed", payload["lon"])
+    }
+
+    @Test
+    fun sendCrashDiagnosticPostsToApiMetricsWithMetricsScope() = runTest {
+        val captured = ArrayList<CapturedRequest>()
+        val requestedScopes = ArrayList<Storage.AnonScope>()
+        val api = ApiClient(
+            baseUrl = "https://soulmed.uz/radarmap",
+            client = stubClient(statusCode = 200) { captured.add(it) },
+        )
+        val service = TelemetryAndShareService(api) { scope ->
+            requestedScopes.add(scope)
+            "metrics-anon-crash-id"
+        }
+
+        val report = CrashReport(
+            appVersion = "2.5.0",
+            versionCode = 4L,
+            sdkInt = 35,
+            manufacturer = "Samsung",
+            model = "SM-S921B",
+            abi = "arm64-v8a",
+            threadName = "DefaultDispatcher-worker-1",
+            timestampSec = 1_796_920_123L,
+            exceptionClass = "java.lang.RuntimeException",
+            message = "Tile parse error",
+            stackTrace = "java.lang.RuntimeException: Tile parse error\n\tat uz.radarmap.Tile.load(Tile.kt:12)",
+        )
+
+        val ok = service.sendCrashDiagnostic(report)
+        assertTrue(ok)
+        assertEquals(listOf(Storage.AnonScope.METRICS), requestedScopes)
+        assertEquals(1, captured.size)
+        assertEquals("https://soulmed.uz/radarmap/api/metrics", captured[0].url)
+        assertEquals("POST", captured[0].method)
+
+        val root = Json.parseToJsonElement(captured[0].body).jsonObject
+        assertEquals("metrics-anon-crash-id", root["device"]?.jsonPrimitive?.content)
+        assertEquals("diagnostic", root["kind"]?.jsonPrimitive?.content)
+        assertEquals("android_crash", root["payload"]?.jsonObject?.get("type")?.jsonPrimitive?.content)
+    }
+
+    @Test
+    fun sendCrashDiagnosticReturnsFalseOnRateLimitOrServerError() = runTest {
+        val report = CrashReport(
+            appVersion = "2.5.0",
+            versionCode = 4L,
+            sdkInt = 35,
+            manufacturer = "Google",
+            model = "Pixel 8",
+            abi = "arm64-v8a",
+            threadName = "main",
+            timestampSec = 1_796_920_123L,
+            exceptionClass = "java.lang.RuntimeException",
+            message = "Oops",
+            stackTrace = "trace",
+        )
+
+        val rateLimited = TelemetryAndShareService(
+            api = ApiClient(baseUrl = "https://soulmed.uz/radarmap", client = stubClient(statusCode = 429)),
+            anonIdProvider = { "metrics-anon-id" },
+        )
+        assertFalse(rateLimited.sendCrashDiagnostic(report))
+
+        val serverError = TelemetryAndShareService(
+            api = ApiClient(baseUrl = "https://soulmed.uz/radarmap", client = stubClient(statusCode = 503)),
+            anonIdProvider = { "metrics-anon-id" },
+        )
+        assertFalse(serverError.sendCrashDiagnostic(report))
     }
 }

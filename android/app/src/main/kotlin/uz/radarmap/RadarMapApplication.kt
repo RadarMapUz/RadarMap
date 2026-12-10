@@ -4,6 +4,7 @@ import android.app.Application
 import uz.radarmap.auto.CarEnvironmentAccess
 import uz.radarmap.data.AppSettings
 import uz.radarmap.data.CameraStore
+import uz.radarmap.data.CrashReporter
 import uz.radarmap.data.FineStore
 import uz.radarmap.data.Storage
 import uz.radarmap.data.TripStore
@@ -26,6 +27,11 @@ class RadarMapApplication : Application(), CarEnvironmentAccess, HeadlessRuntime
 
     override fun onCreate() {
         super.onCreate()
+        CrashReporter.install(
+            context = this,
+            appVersion = BuildConfig.VERSION_NAME,
+            versionCode = BuildConfig.VERSION_CODE.toLong(),
+        )
         environment = AppEnvironment(this)
         ensureHeadlessStarted()
         ReminderWorker.schedule(this)

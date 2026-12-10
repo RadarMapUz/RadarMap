@@ -221,6 +221,36 @@ data class PendingDriverCheck(
 )
 
 /**
+ * Одноразовый запрос после проезда треноги / передвижного радара
+ * «Радар ещё стоит? Да / Нет» с автоскрытием по [expiresAtEpochSec].
+ */
+data class PendingTripodVote(
+    val cameraId: Int,
+    val kind: CameraType,
+    val passedAtEpochSec: Double,
+    val expiresAtEpochSec: Double,
+    val courseDeg: Double?,
+)
+
+/**
+ * Чистая политика показа карточки подтверждения после проезда мобильного радара / треноги:
+ * спрашиваем только в активной поездке, не в режиме пассажира, не о собственной отметке,
+ * не повторно и только для треноги или передвижного радара.
+ */
+internal fun shouldPromptTripodVote(
+    camera: Camera,
+    isTripActive: Boolean,
+    isOwnReport: Boolean,
+    alreadyVoted: Boolean,
+    isPassengerMode: Boolean,
+): Boolean =
+    isTripActive &&
+        !isPassengerMode &&
+        !isOwnReport &&
+        !alreadyVoted &&
+        (camera.kind is CameraType.Tripod || camera.kind is CameraType.MobileRadar)
+
+/**
  * Центральный MV-координатор геолокации, камер, оповещений, поездок и ведения маршрута
  * (зеркало `LocationService.swift` + `RouteService.swift`, чистый state-holder на `StateFlow`).
  */
@@ -269,6 +299,9 @@ class LocationEngine(
 
     private val _pendingDriverCheck = MutableStateFlow<PendingDriverCheck?>(null)
     val pendingDriverCheck: StateFlow<PendingDriverCheck?> = _pendingDriverCheck.asStateFlow()
+
+    private val _pendingTripodVote = MutableStateFlow<PendingTripodVote?>(null)
+    val pendingTripodVote: StateFlow<PendingTripodVote?> = _pendingTripodVote.asStateFlow()
 
     private val _familySharingActive = MutableStateFlow(false)
     val familySharingActive: StateFlow<Boolean> =
@@ -322,6 +355,7 @@ class LocationEngine(
     private var settingsSyncJob: Job? = null
     private var familiarCamerasJob: Job? = null
     private var driverCheckJob: Job? = null
+    private var tripodVoteDelayJob: Job? = null
     private var routeBuildJob: Job? = null
     private var routeCameraPrecomputeJob: Job? = null
     private var undoReportJob: Job? = null
@@ -367,6 +401,8 @@ class LocationEngine(
 
     private val speedSamples = ArrayDeque<Double>()
     private val dismissedCameraIds = HashSet<Int>()
+    private val votedTripodIdsThisTrip: MutableSet<Int> = ConcurrentHashMap.newKeySet()
+    private val ownReportedServerIds: MutableSet<Int> = ConcurrentHashMap.newKeySet()
 
     // --- Аккумулятор активной поездки ---
     private var tripStartedByCarLink = false
@@ -672,6 +708,7 @@ class LocationEngine(
         settingsSyncJob?.cancel()
         familiarCamerasJob?.cancel()
         driverCheckJob?.cancel()
+        tripodVoteDelayJob?.cancel()
         routeBuildJob?.cancel()
         routeCameraPrecomputeJob?.cancel()
         undoReportJob?.cancel()
@@ -684,6 +721,8 @@ class LocationEngine(
         familiarCamerasJob = null
         driverCheckJob = null
         _pendingDriverCheck.value = null
+        tripodVoteDelayJob = null
+        _pendingTripodVote.value = null
         routeCameraPrecomputeJob = null
         undoReportJob = null
         reportChoiceJob = null
@@ -895,6 +934,37 @@ class LocationEngine(
                     )
                 }
             }
+        }
+    }
+
+    /** Отправка голоса «Радар ещё стоит? Да / Нет» после проезда треноги / передвижного радара. */
+    fun submitTripodVote(cameraId: Int, stillThere: Boolean) {
+        val pending = _pendingTripodVote.value
+        _pendingTripodVote.value = null
+        votedTripodIdsThisTrip.add(cameraId)
+        val voteCourse = pending?.takeIf { it.cameraId == cameraId }?.courseDeg
+            ?: _telemetry.value.course.takeIf { it.isFinite() && it >= 0.0 }
+        val serverId = mobileServerId(cameraId) ?: cameraId
+        if (serverId <= 0) return
+        scope.launch(Dispatchers.IO) {
+            val response = mobileCameraService?.vote(
+                id = serverId,
+                value = if (stillThere) 1 else -1,
+                kind = "pass",
+                courseDeg = voteCourse,
+            )
+            if (response != null) {
+                mobileCameraService?.poll()
+            }
+        }
+    }
+
+    /** Скрыть карточку подтверждения треноги и не спрашивать повторно за эту поездку. */
+    fun dismissTripodVote() {
+        val pending = _pendingTripodVote.value
+        _pendingTripodVote.value = null
+        if (pending != null) {
+            votedTripodIdsThisTrip.add(pending.cameraId)
         }
     }
 
@@ -1253,6 +1323,14 @@ class LocationEngine(
         var serverId: Int? = null
         when (outcome) {
             is MobileCameraService.QuickOutcome.Sent -> {
+                outcome.result.serverId?.let { id ->
+                    if (id > 0) {
+                        if (ownReportedServerIds.size >= MAX_OWN_REPORTED_IDS) {
+                            ownReportedServerIds.clear()
+                        }
+                        ownReportedServerIds.add(id)
+                    }
+                }
                 val created = outcome.result as? MobileCameraService.ReportResult.Created
                 if (created != null) {
                     serverId = created.id
@@ -1504,6 +1582,10 @@ class LocationEngine(
             passTracker.reset()
             alertEngine.reset()
             dismissedCameraIds.clear()
+            votedTripodIdsThisTrip.clear()
+            tripodVoteDelayJob?.cancel()
+            tripodVoteDelayJob = null
+            _pendingTripodVote.value = null
             lastMovementEpochSec = nowSec
             familyPausedThisTrip = false
             shareService?.resetTripFamilyPause()
@@ -1656,6 +1738,10 @@ class LocationEngine(
             autoStopStationarySinceSec = null
             autoStopWalkingSinceSec = null
             autoStopTriggered = false
+            votedTripodIdsThisTrip.clear()
+            tripodVoteDelayJob?.cancel()
+            tripodVoteDelayJob = null
+            _pendingTripodVote.value = null
             speedAutoStartDetector.reset()
             speedDecelerationTracker.reset()
             trafficProbeBuffer.clear()
@@ -1754,6 +1840,9 @@ class LocationEngine(
         val untilSec = nowSec + AutoStartPolicy.PASSENGER_SESSION_SECONDS
         val (shouldStopActive, discardIfTiny) = engineMutex.withLock {
             passengerUntilEpochSec = untilSec
+            tripodVoteDelayJob?.cancel()
+            tripodVoteDelayJob = null
+            _pendingTripodVote.value = null
             speedAutoStartDetector.reset()
             _tripState.value = _tripState.value.copy(isPassengerMode = true)
             val active = _tripState.value.isActive
@@ -2275,6 +2364,11 @@ class LocationEngine(
         alertOut.passedCameraId?.let { passedId ->
             alertRecall.notePassed(passedId)
             notificationController.clearCameraApproaching()
+            maybeScheduleTripodVoteLocked(
+                passedId = passedId,
+                candidates = candidates,
+                displayCourse = displayCourse,
+            )
         }
 
         val firedLevel = alertOut.firedLevel
@@ -2455,6 +2549,10 @@ class LocationEngine(
     private fun housekeepingTickLocked() {
         val nowSec = nowEpochSec()
         expirePassengerIfNeededLocked(nowSec)
+        val pendingVote = _pendingTripodVote.value
+        if (pendingVote != null && nowSec >= pendingVote.expiresAtEpochSec) {
+            _pendingTripodVote.value = null
+        }
         if (_tripState.value.isActive && tripStartedAutomatically && !tripStartedByCarLink) {
             checkAutoStopLocked(_telemetry.value.speedKmh, nowSec)
         }
@@ -3341,6 +3439,71 @@ class LocationEngine(
 
     private fun nowEpochSec(): Double = System.currentTimeMillis() / 1000.0
 
+    private fun mobileServerId(cameraId: Int): Int? {
+        val offset = AppConfig.MOBILE_CAMERA_ID_OFFSET.toInt()
+        return if (cameraId > offset) cameraId - offset else null
+    }
+
+    private fun isOwnMobileReportLocked(cameraId: Int): Boolean {
+        val serverId = mobileServerId(cameraId) ?: cameraId
+        if (serverId in ownReportedServerIds || cameraId in ownReportedServerIds) return true
+        val lastSub = lastSubmittedReportId
+        if (lastSub != null && (lastSub == serverId || lastSub == cameraId)) return true
+        val svcLastId = mobileCameraService?.lastSentId
+        if (svcLastId != null && (svcLastId == serverId || svcLastId == cameraId)) return true
+        val svcLastSent = mobileCameraService?.lastSent?.serverId
+        if (svcLastSent != null && (svcLastSent == serverId || svcLastSent == cameraId)) return true
+        return false
+    }
+
+    private fun maybeScheduleTripodVoteLocked(
+        passedId: Int,
+        candidates: List<LocationGates.Candidate>,
+        displayCourse: Double,
+    ) {
+        if (mobileCameraService?.isEnabled != true) return
+        val passedCam = candidates.firstOrNull { it.camera.id == passedId }?.camera
+            ?: cameraStore.cameras.value.firstOrNull { it.id == passedId }
+            ?: return
+        val isCrowdsourced = passedCam.mobileConfirmed != null || passedCam.id > AppConfig.MOBILE_CAMERA_ID_OFFSET
+        if (!isCrowdsourced) return
+        val trip = _tripState.value
+        if (!shouldPromptTripodVote(
+                camera = passedCam,
+                isTripActive = trip.isActive,
+                isOwnReport = isOwnMobileReportLocked(passedId),
+                alreadyVoted = passedId in votedTripodIdsThisTrip,
+                isPassengerMode = trip.isPassengerMode,
+            )
+        ) {
+            return
+        }
+        val passedKind = passedCam.kind
+        val passedCourse = displayCourse.takeIf { it.isFinite() && it >= 0.0 }
+        tripodVoteDelayJob?.cancel()
+        tripodVoteDelayJob = scope.launch(Dispatchers.Default) {
+            val thisJob = currentCoroutineContext()[Job]
+            delay(TRIPOD_VOTE_DELAY_MS)
+            currentCoroutineContext().ensureActive()
+            engineMutex.withLock {
+                if (tripodVoteDelayJob !== thisJob) return@withLock
+                tripodVoteDelayJob = null
+                val curTrip = _tripState.value
+                if (!curTrip.isActive || curTrip.isPassengerMode) return@withLock
+                if (passedId in votedTripodIdsThisTrip) return@withLock
+                if (_alertState.value.isApproaching) return@withLock
+                val now = nowEpochSec()
+                _pendingTripodVote.value = PendingTripodVote(
+                    cameraId = passedId,
+                    kind = passedKind,
+                    passedAtEpochSec = now,
+                    expiresAtEpochSec = now + TRIPOD_VOTE_TTL_SECONDS,
+                    courseDeg = passedCourse,
+                )
+            }
+        }
+    }
+
     internal enum class SoundToggleAction {
         ENABLE_GLOBAL_AND_UNMUTE,
         MUTE_THIS_TRIP,
@@ -3362,6 +3525,9 @@ class LocationEngine(
         private const val OVERSPEED_SPEECH_COOLDOWN_SEC = 30.0
         private const val AUTO_STARTED_OPT_OUT_BANNER_SECONDS = 20
         private const val ASK_ONLY_BANNER_SECONDS = 30
+        private const val TRIPOD_VOTE_DELAY_MS = 3_500L
+        private const val TRIPOD_VOTE_TTL_SECONDS = 15.0
+        private const val MAX_OWN_REPORTED_IDS = 200
         private const val PASSENGER_DISCARD_MAX_METERS = 500.0
         private const val AUTO_STOP_STATIONARY_MAX_SPEED_KMH = 3.0
         private const val AUTO_STOP_WALKING_MAX_SPEED_KMH = 8.0

@@ -26,6 +26,7 @@ import uz.radarmap.auto.CarSessionBridge
 import uz.radarmap.data.AppSettings
 import uz.radarmap.data.AppSettingsState
 import uz.radarmap.data.CameraStore
+import uz.radarmap.data.CrashReporter
 import uz.radarmap.data.FineStore
 import uz.radarmap.data.LocalAutoBackup
 import uz.radarmap.data.SecretStore
@@ -270,6 +271,7 @@ class AppEnvironment(context: Context) {
                 appScope.launch { mobileCameraService.flushPending() }
             }
             appScope.launch { maybeSendDailyUsageStat() }
+            appScope.launch { maybeUploadPendingCrash() }
             netScheduler.triggerAsync(SyncPlan.Trigger.ONLINE)
         }
         networkMonitor.start()
@@ -615,6 +617,7 @@ class AppEnvironment(context: Context) {
             launch { offlineRegionService.loadCatalog(forceRefresh = false) }
             launch { mobileCameraService.loadQueue() }
             launch { maybeSendDailyUsageStat() }
+            launch { maybeUploadPendingCrash() }
             netScheduler.start()
             netScheduler.triggerAsync(SyncPlan.Trigger.ACTIVATION)
         }
@@ -638,6 +641,17 @@ class AppEnvironment(context: Context) {
         }.getOrDefault(false)
         if (sent) {
             runCatching { storage.set(KEY_USAGE_STAT_LAST_DAY, today) }
+        }
+    }
+
+    private suspend fun maybeUploadPendingCrash() {
+        if (!networkMonitor.isOnline.value) return
+        val currentSettings = runCatching { settings.snapshot() }.getOrElse { settings.current }
+        if (!currentSettings.anonymousUsageStatsEnabled) return
+        val pending = CrashReporter.readPendingCrash(appContext) ?: return
+        val uploaded = runCatching { shareService.sendCrashDiagnostic(pending) }.getOrDefault(false)
+        if (uploaded) {
+            CrashReporter.clearPendingCrash(appContext)
         }
     }
 

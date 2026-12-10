@@ -195,4 +195,84 @@ class MapPolishPolicyTest {
             ),
         )
     }
+
+    @Test
+    fun tripAnnouncementSlotRanksTripodVoteAboveJamAndOfflineButBelowDriverCheckAndFamily() {
+        // TRIPOD_VOTE выше пробки, «Куда едем?» и офлайн-баннера
+        assertEquals(
+            TripAnnouncementSlot.TRIPOD_VOTE,
+            resolveTripAnnouncementSlot(
+                hasDriverCheck = false,
+                showZeroVolumeHint = false,
+                systemBannerItem = MapTopQueue.Item.OFFLINE,
+                isPassengerMode = false,
+                isFamilyWatching = false,
+                hasTripodVote = true,
+                hasJamAhead = true,
+                hasDestinationGuess = true,
+            ),
+        )
+
+        // Но ниже DRIVER_CHECK
+        assertEquals(
+            TripAnnouncementSlot.DRIVER_CHECK,
+            resolveTripAnnouncementSlot(
+                hasDriverCheck = true,
+                showZeroVolumeHint = false,
+                systemBannerItem = null,
+                isPassengerMode = false,
+                isFamilyWatching = false,
+                hasTripodVote = true,
+                hasJamAhead = true,
+                hasDestinationGuess = true,
+            ),
+        )
+
+        // Ниже критических баннеров (UPDATE / ACCESS / CAMERAS_FAILED)
+        for (critical in listOf(MapTopQueue.Item.UPDATE, MapTopQueue.Item.ACCESS, MapTopQueue.Item.CAMERAS_FAILED)) {
+            assertEquals(
+                TripAnnouncementSlot.CRITICAL_SYSTEM_BANNER,
+                resolveTripAnnouncementSlot(
+                    hasDriverCheck = false,
+                    showZeroVolumeHint = false,
+                    systemBannerItem = critical,
+                    isPassengerMode = false,
+                    isFamilyWatching = false,
+                    hasTripodVote = true,
+                    hasJamAhead = true,
+                    hasDestinationGuess = true,
+                ),
+            )
+        }
+
+        // Ниже PASSENGER
+        assertEquals(
+            TripAnnouncementSlot.PASSENGER,
+            resolveTripAnnouncementSlot(
+                hasDriverCheck = false,
+                showZeroVolumeHint = false,
+                systemBannerItem = MapTopQueue.Item.OFFLINE,
+                isPassengerMode = true,
+                isFamilyWatching = false,
+                hasTripodVote = true,
+                hasJamAhead = true,
+                hasDestinationGuess = true,
+            ),
+        )
+
+        // Ниже FAMILY
+        assertEquals(
+            TripAnnouncementSlot.FAMILY,
+            resolveTripAnnouncementSlot(
+                hasDriverCheck = false,
+                showZeroVolumeHint = false,
+                systemBannerItem = MapTopQueue.Item.OFFLINE,
+                isPassengerMode = false,
+                isFamilyWatching = true,
+                hasTripodVote = true,
+                hasJamAhead = true,
+                hasDestinationGuess = true,
+            ),
+        )
+    }
 }

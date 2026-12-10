@@ -1,8 +1,10 @@
 package uz.radarmap
 
+import com.google.android.play.core.install.model.AppUpdateType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import uz.radarmap.data.AppLanguage
@@ -157,6 +159,57 @@ class AppWiringAndLanguageTest {
                 nowEpochSec = now,
                 recipients = listOf(everyTrip),
                 goingHome = true,
+            ),
+        )
+    }
+
+    @Test
+    fun playUpdatePolicyRespectsActiveTripAnd72hCooldown() {
+        val now = 1_800_000_000_000L
+        // Active trip suppresses flexible updates
+        assertNull(
+            PlayUpdateController.decideUpdateFlow(
+                forceImmediate = false,
+                isTripActive = true,
+                immediateAllowed = true,
+                flexibleAllowed = true,
+                lastPromptEpochMs = 0L,
+                nowEpochMs = now,
+            ),
+        )
+        // Forced minVersion update uses IMMEDIATE even if trip is active
+        assertEquals(
+            AppUpdateType.IMMEDIATE,
+            PlayUpdateController.decideUpdateFlow(
+                forceImmediate = true,
+                isTripActive = true,
+                immediateAllowed = true,
+                flexibleAllowed = true,
+                lastPromptEpochMs = now - 1_000L,
+                nowEpochMs = now,
+            ),
+        )
+        // Within 72h cooldown suppresses flexible prompt
+        assertNull(
+            PlayUpdateController.decideUpdateFlow(
+                forceImmediate = false,
+                isTripActive = false,
+                immediateAllowed = true,
+                flexibleAllowed = true,
+                lastPromptEpochMs = now - (PlayUpdateController.FLEXIBLE_COOLDOWN_MS - 60_000L),
+                nowEpochMs = now,
+            ),
+        )
+        // After 72h cooldown in idle triggers FLEXIBLE
+        assertEquals(
+            AppUpdateType.FLEXIBLE,
+            PlayUpdateController.decideUpdateFlow(
+                forceImmediate = false,
+                isTripActive = false,
+                immediateAllowed = true,
+                flexibleAllowed = true,
+                lastPromptEpochMs = now - (PlayUpdateController.FLEXIBLE_COOLDOWN_MS + 60_000L),
+                nowEpochMs = now,
             ),
         )
     }

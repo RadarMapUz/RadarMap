@@ -43,4 +43,25 @@ class SettingsSummaryAndVoiceParityTest {
         val whenOff = SettingsSearchIndex.filter("ночь", voiceMode = VoiceMode.OFF)
         assertFalse(whenOff.any { it.titleRu == "Ночью короче" })
     }
+
+    @Test
+    fun feedbackMessageWithCrash_appendsOnlyWhenOptedInAndPresent() {
+        val summary = "--- Crash Diagnostic ---\nException: java.lang.IllegalStateException: boom"
+        assertEquals(
+            "Вылетает на карте\n\n$summary",
+            buildFeedbackMessageWithCrash("  Вылетает на карте  ", attachCrashLog = true, crashSummary = summary),
+        )
+        assertEquals(
+            "Вылетает на карте",
+            buildFeedbackMessageWithCrash("  Вылетает на карте  ", attachCrashLog = false, crashSummary = summary),
+        )
+        assertEquals(
+            "Вылетает на карте",
+            buildFeedbackMessageWithCrash("Вылетает на карте", attachCrashLog = true, crashSummary = null),
+        )
+        assertEquals(
+            "Вылетает на карте",
+            buildFeedbackMessageWithCrash("Вылетает на карте", attachCrashLog = true, crashSummary = "   "),
+        )
+    }
 }

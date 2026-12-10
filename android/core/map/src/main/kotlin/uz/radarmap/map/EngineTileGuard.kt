@@ -8,6 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.runBlocking
 import okhttp3.Interceptor
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Request
@@ -25,6 +26,7 @@ import uz.radarmap.network.TileReleaseStore
 import uz.radarmap.network.TileServerHealth
 import java.io.IOException
 import java.net.URI
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
@@ -40,6 +42,8 @@ import java.util.concurrent.atomic.AtomicReference
  */
 object EngineTileGuard {
     private const val TAG = "EngineTileGuard"
+    private const val GLYPHS_ASSET_DIR = "Glyphs"
+    private const val MAX_MISSING_GLYPH_CACHE = 256
 
     private val registeredStoreRef = AtomicReference<TileReleaseStore?>(null)
     private val installedStoreRef = AtomicReference<TileReleaseStore?>(null)
@@ -47,6 +51,8 @@ object EngineTileGuard {
     private val appContextRef = AtomicReference<Context?>(null)
     private val isOnlineProviderRef = AtomicReference<(() -> Boolean)?>(null)
     private val cacheConfigured = AtomicBoolean(false)
+    private val glyphAssetCache = ConcurrentHashMap<String, ByteArray>()
+    private val missingGlyphAssets = ConcurrentHashMap.newKeySet<String>()
 
     val isInstalled: Boolean
         get() = installedStoreRef.get() != null
@@ -150,8 +156,9 @@ object EngineTileGuard {
      * Настраивает потолок ambient-кэша MapLibre один раз за жизнь процесса.
      */
     fun configureCacheOnce(context: Context) {
-        if (!cacheConfigured.compareAndSet(false, true)) return
         val appContext = context.applicationContext
+        appContextRef.compareAndSet(null, appContext)
+        if (!cacheConfigured.compareAndSet(false, true)) return
         if (!MapLibre.hasInstance()) {
             MapLibre.getInstance(appContext)
         }
@@ -187,13 +194,47 @@ object EngineTileGuard {
             store.bucketFor(tile)
     }
 
+    /**
+     * Загружает вшитый Noto Sans glyph PBF из `assets/Glyphs/<rangeFile>` с потокобезопасным кэшем в памяти.
+     * Все 3 диапазона (`0-255`, `256-511`, `1024-1279`) весят ~329 КБ и читаются из assets максимум один раз.
+     */
+    internal fun loadBundledGlyph(rangeFile: String): ByteArray? {
+        if (!TileGuardInterceptor.isValidGlyphRangeFile(rangeFile)) return null
+        glyphAssetCache[rangeFile]?.let { return it }
+        if (missingGlyphAssets.contains(rangeFile)) return null
+        val assets = appContextRef.get()?.assets ?: return null
+        return try {
+            val bytes = assets.open("$GLYPHS_ASSET_DIR/$rangeFile").use { it.readBytes() }
+            if (bytes.isEmpty()) {
+                if (missingGlyphAssets.size < MAX_MISSING_GLYPH_CACHE) {
+                    missingGlyphAssets.add(rangeFile)
+                }
+                null
+            } else {
+                glyphAssetCache.putIfAbsent(rangeFile, bytes) ?: bytes
+            }
+        } catch (_: IOException) {
+            if (missingGlyphAssets.size < MAX_MISSING_GLYPH_CACHE) {
+                missingGlyphAssets.add(rangeFile)
+            }
+            null
+        }
+    }
+
     /** Собирает OkHttpClient со сторожем тайлов и отключённым OkHttp-кэшем. */
     fun buildGuardedClient(
         tileReleaseStore: TileReleaseStore,
         baseOkHttpClient: OkHttpClient = ApiClient.sharedClient,
     ): OkHttpClient = baseOkHttpClient.newBuilder()
         .cache(null)
-        .addInterceptor(TileGuardInterceptor(StoreProvider(tileReleaseStore), legacyIndexRef, ::checkNetworkOnline))
+        .addInterceptor(
+            TileGuardInterceptor(
+                tileReleaseStore = StoreProvider(tileReleaseStore),
+                legacyIndexRef = legacyIndexRef,
+                isOnlineProvider = ::checkNetworkOnline,
+                glyphAssetProvider = ::loadBundledGlyph,
+            ),
+        )
         .build()
 
     /**
@@ -204,6 +245,7 @@ object EngineTileGuard {
         private val tileReleaseStore: TileReleaseProvider,
         private val legacyIndexRef: AtomicReference<TileDigestIndex?>,
         private val isOnlineProvider: () -> Boolean = { true },
+        private val glyphAssetProvider: (String) -> ByteArray? = ::loadBundledGlyph,
     ) : Interceptor {
 
         private val syncHost: String? = try {
@@ -228,7 +270,15 @@ object EngineTileGuard {
                 return interceptLegacyTile(chain, request, path, legacyKey)
             }
 
-            // 3. Остальные ресурсы стиля (glyphs, sprites) — пропускаем БЕЗ учёта в TileServerHealth,
+            // 3. Глифы шрифтов карты: .../glyphs/<fontstack>/<range>.pbf —
+            //    мгновенная оффлайн-отдача из вшитых Noto Sans PBF и прозрачный фоллбэк при сбое сети
+            //    (никогда не помечает TileServerHealth упавшим).
+            val glyphFile = extractGlyphRangeFile(path)
+            if (glyphFile != null) {
+                return interceptGlyph(chain, request, glyphFile)
+            }
+
+            // 4. Остальные ресурсы стиля (glyphs вне формата, sprites) — пропускаем БЕЗ учёта в TileServerHealth,
             //    чтобы оффлайн-рендеринг PMTiles не вызывал ложный каскад "сервер тайлов недоступен".
             val tracksHealth = isRadarMapHost(request.url.host) && !isStyleAssetPath(path)
             val response = try {
@@ -243,6 +293,43 @@ object EngineTileGuard {
                 when (response.code) {
                     in 200..299 -> tileReleaseStore.health.recordSuccess()
                     in 500..599 -> tileReleaseStore.health.recordFailure()
+                }
+            }
+            return response
+        }
+
+        private fun interceptGlyph(
+            chain: Interceptor.Chain,
+            request: Request,
+            glyphFile: String,
+        ): Response {
+            // Case A (Offline): сразу отдаём вшитый Noto Sans PBF без сетевого запроса и таймаутов.
+            // Для диапазонов вне вшитых 3 файлов (например CJK 20480-20735.pbf) отдаём минимальный
+            // валидный пустой protobuf (0 байт — `glyphs {}`) с кодом 200, не дёргая сеть и TileServerHealth.
+            if (!isOnlineProvider()) {
+                val localBytes = glyphAssetProvider(glyphFile)
+                return syntheticGlyphResponse(request, localBytes ?: ByteArray(0))
+            }
+
+            // Case B (Online): пробуем сеть, чтобы загружать настоящие Bold/Italic с сервера;
+            // при IOException или неуспешном HTTP-ответе закрываем ответ и откатываемся на вшитый PBF,
+            // никогда не помечая TileServerHealth упавшим.
+            val response = try {
+                chain.proceed(request)
+            } catch (ioe: IOException) {
+                if (!chain.call().isCanceled()) {
+                    glyphAssetProvider(glyphFile)?.let { localBytes ->
+                        return syntheticGlyphResponse(request, localBytes)
+                    }
+                }
+                throw ioe
+            }
+
+            if (!response.isSuccessful) {
+                val localBytes = glyphAssetProvider(glyphFile)
+                if (localBytes != null) {
+                    response.close()
+                    return syntheticGlyphResponse(request, localBytes)
                 }
             }
             return response
@@ -371,6 +458,9 @@ object EngineTileGuard {
         }
 
         companion object {
+            private val GLYPH_RANGE_REGEX = Regex("^\\d+-\\d+\\.pbf$")
+            private val PROTOBUF_MEDIA_TYPE = "application/x-protobuf".toMediaType()
+
             fun stripConditionalHeaders(request: Request): Request = request.newBuilder()
                 .removeHeader("If-None-Match")
                 .removeHeader("If-Modified-Since")
@@ -385,6 +475,36 @@ object EngineTileGuard {
             fun isStyleAssetPath(rawPath: String): Boolean {
                 val clean = rawPath.substringBefore('?').lowercase()
                 return clean.contains("/glyphs/") || clean.contains("/sprite/")
+            }
+
+            fun isValidGlyphRangeFile(rangeFile: String): Boolean = GLYPH_RANGE_REGEX.matches(rangeFile)
+
+            /**
+             * Извлекает имя файла диапазона глифов (`"<start>-<end>.pbf"`) из пути вида
+             * `/glyphs/<fontstack>/<range>.pbf` или `/<prefix>/glyphs/<fontstack>/<range>.pbf`.
+             *
+             * Поддерживает URL-кодированные пробелы (`%20`) в `<fontstack>`, строго валидирует
+             * `<range>.pbf` по `^\d+-\d+\.pbf$` и отклоняет любые попытки path traversal (`..`).
+             */
+            fun extractGlyphRangeFile(path: String): String? {
+                val clean = path.substringBefore('?')
+                if (!clean.startsWith('/') || clean.contains("..")) return null
+                val segments = clean.trimStart('/').split('/')
+                val glyphsIdx = segments.indexOfLast { it.equals("glyphs", ignoreCase = true) }
+                if (glyphsIdx < 0 || segments.size - glyphsIdx != 3) return null
+                val fontstack = segments[glyphsIdx + 1]
+                val rangeFile = segments[glyphsIdx + 2]
+                if (fontstack.isEmpty() || fontstack == "." || fontstack == "..") return null
+                if (
+                    fontstack.contains("%2e", ignoreCase = true) ||
+                    fontstack.contains("%2f", ignoreCase = true) ||
+                    fontstack.contains("%5c", ignoreCase = true) ||
+                    fontstack.contains('\\')
+                ) {
+                    return null
+                }
+                if (!GLYPH_RANGE_REGEX.matches(rangeFile)) return null
+                return rangeFile
             }
 
             /** Извлекает `"z/x/y"` из legacy-путей `.../mvt/z/x/y.mvt` или `.../tiles/z/x/y.(pbf|mvt)`. */
@@ -403,6 +523,17 @@ object EngineTileGuard {
                 if (x < 0 || y < 0 || x >= limit || y >= limit) return null
                 return "$z/$x/$y"
             }
+
+            private fun syntheticGlyphResponse(request: Request, bytes: ByteArray): Response = Response.Builder()
+                .request(request)
+                .protocol(Protocol.HTTP_1_1)
+                .code(200)
+                .message("OK")
+                .header("Content-Type", "application/x-protobuf")
+                .header("Content-Length", bytes.size.toString())
+                .header("Cache-Control", "no-store")
+                .body(bytes.toResponseBody(PROTOBUF_MEDIA_TYPE))
+                .build()
 
             private fun syntheticNoContent(request: Request): Response = Response.Builder()
                 .request(request)

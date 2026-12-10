@@ -9,7 +9,10 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
+import okhttp3.ResponseBody
 import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
+import okio.BufferedSource
 import okio.Timeout
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -23,10 +26,12 @@ import uz.radarmap.crypto.TileDigestIndex
 import uz.radarmap.domain.TileRelease
 import uz.radarmap.network.TileReleaseStore
 import uz.radarmap.network.TileServerHealth
+import java.io.File
 import java.io.IOException
 import java.net.ConnectException
 import java.net.UnknownHostException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
@@ -279,5 +284,191 @@ class EngineTileGuardTest {
         assertTrue(EngineTileGuard.TileGuardInterceptor.isStyleAssetPath("/radarmap/sprite/sprite@2x.png?v=1"))
         assertFalse(EngineTileGuard.TileGuardInterceptor.isStyleAssetPath("/radarmap/v/7/omt/14/11339/6102.pbf"))
         assertFalse(EngineTileGuard.TileGuardInterceptor.isStyleAssetPath("/radarmap/mvt/14/11339/6102.mvt"))
+    }
+
+    @Test
+    fun extractGlyphRangeFileParsesValidGlyphPathsAndRejectsTraversal() {
+        assertEquals(
+            "0-255.pbf",
+            EngineTileGuard.TileGuardInterceptor.extractGlyphRangeFile("/glyphs/Noto%20Sans%20Regular/0-255.pbf"),
+        )
+        assertEquals(
+            "1024-1279.pbf",
+            EngineTileGuard.TileGuardInterceptor.extractGlyphRangeFile("/glyphs/Noto%20Sans%20Bold/1024-1279.pbf"),
+        )
+        assertEquals(
+            "256-511.pbf",
+            EngineTileGuard.TileGuardInterceptor.extractGlyphRangeFile("/radarmap/glyphs/Noto%20Sans%20Italic/256-511.pbf?v=1"),
+        )
+
+        // Path traversal & malformed ranges must be strictly rejected
+        assertNull(EngineTileGuard.TileGuardInterceptor.extractGlyphRangeFile("/glyphs/foo/../../secret.pbf"))
+        assertNull(EngineTileGuard.TileGuardInterceptor.extractGlyphRangeFile("/glyphs/foo/../0-255.pbf"))
+        assertNull(EngineTileGuard.TileGuardInterceptor.extractGlyphRangeFile("/glyphs/../0-255.pbf"))
+        assertNull(EngineTileGuard.TileGuardInterceptor.extractGlyphRangeFile("/glyphs/Noto%20Sans%20Regular/..%2F0-255.pbf"))
+        assertNull(EngineTileGuard.TileGuardInterceptor.extractGlyphRangeFile("/glyphs/foo%2fbar/0-255.pbf"))
+        assertNull(EngineTileGuard.TileGuardInterceptor.extractGlyphRangeFile("/glyphs/0-255.pbf"))
+        assertNull(EngineTileGuard.TileGuardInterceptor.extractGlyphRangeFile("/glyphs/Noto%20Sans%20Regular/secret.pbf"))
+        assertNull(EngineTileGuard.TileGuardInterceptor.extractGlyphRangeFile("/glyphs/Noto%20Sans%20Regular/0-255.json"))
+        assertNull(EngineTileGuard.TileGuardInterceptor.extractGlyphRangeFile("/radarmap/mvt/14/11339/6102.mvt"))
+    }
+
+    @Test
+    fun offlineGlyphRequestServesLocalPbfWithoutNetworkCallOrHealthTrip() {
+        val localCyrillic = byteArrayOf(0x0A, 0x10, 0x20, 0x30, 0x40)
+        val provider = FakeProvider()
+        val interceptor = EngineTileGuard.TileGuardInterceptor(
+            tileReleaseStore = provider,
+            legacyIndexRef = AtomicReference(null),
+            isOnlineProvider = { false },
+            glyphAssetProvider = { range -> if (range == "1024-1279.pbf") localCyrillic else null },
+        )
+
+        val bundledReq = Request.Builder()
+            .url("https://soulmed.uz/radarmap/glyphs/Noto%20Sans%20Bold/1024-1279.pbf")
+            .build()
+        val bundledChain = FakeChain(bundledReq) {
+            fail("Offline glyph request must never touch the network")
+            error("unreachable")
+        }
+
+        val bundledRes = interceptor.intercept(bundledChain)
+        assertEquals(200, bundledRes.code)
+        assertEquals("application/x-protobuf", bundledRes.header("Content-Type"))
+        assertEquals("application/x-protobuf", bundledRes.body?.contentType().toString())
+        assertArrayEquals(localCyrillic, bundledRes.body?.bytes())
+        assertEquals(0, bundledChain.proceedCount.get())
+        assertFalse(provider.health.isDown.value)
+
+        // Unbundled range (e.g. CJK) offline returns valid empty 200 protobuf without network or health trip
+        val cjkReq = Request.Builder()
+            .url("https://soulmed.uz/radarmap/glyphs/Noto%20Sans%20Regular/20480-20735.pbf")
+            .build()
+        val cjkChain = FakeChain(cjkReq) {
+            fail("Offline unbundled glyph request must never touch the network")
+            error("unreachable")
+        }
+
+        val cjkRes = interceptor.intercept(cjkChain)
+        assertEquals(200, cjkRes.code)
+        assertEquals("application/x-protobuf", cjkRes.header("Content-Type"))
+        assertEquals(0, cjkRes.body?.bytes()?.size)
+        assertEquals(0, cjkChain.proceedCount.get())
+        assertFalse(provider.health.isDown.value)
+    }
+
+    @Test
+    fun onlineGlyphIoExceptionFallsBackToLocalPbfWithoutTrippingHealth() {
+        val localLatin = byteArrayOf(0x0A, 0x01, 0x02, 0x03, 0x04)
+        val provider = FakeProvider()
+        val interceptor = EngineTileGuard.TileGuardInterceptor(
+            tileReleaseStore = provider,
+            legacyIndexRef = AtomicReference(null),
+            isOnlineProvider = { true },
+            glyphAssetProvider = { range -> if (range == "0-255.pbf") localLatin else null },
+        )
+
+        val req = Request.Builder()
+            .url("https://soulmed.uz/radarmap/glyphs/Noto%20Sans%20Regular/0-255.pbf")
+            .build()
+        repeat(5) {
+            val chain = FakeChain(req) { throw ConnectException("Connection timed out") }
+            val res = interceptor.intercept(chain)
+            assertEquals(200, res.code)
+            assertEquals("application/x-protobuf", res.header("Content-Type"))
+            assertArrayEquals(localLatin, res.body?.bytes())
+            assertEquals(1, chain.proceedCount.get())
+        }
+        assertFalse("Online glyph fallback must never trip TileServerHealth", provider.health.isDown.value)
+    }
+
+    @Test
+    fun onlineGlyphHttpFailureClosesUpstreamAndFallsBackToLocalPbf() {
+        val localExt = byteArrayOf(0x0A, 0x55, 0x66, 0x77)
+        val provider = FakeProvider()
+        val interceptor = EngineTileGuard.TileGuardInterceptor(
+            tileReleaseStore = provider,
+            legacyIndexRef = AtomicReference(null),
+            isOnlineProvider = { true },
+            glyphAssetProvider = { range -> if (range == "256-511.pbf") localExt else null },
+        )
+
+        val upstreamClosed = AtomicBoolean(false)
+        val trackingBody = object : ResponseBody() {
+            override fun contentType() = "text/plain".toMediaType()
+            override fun contentLength(): Long = 5L
+            override fun source(): BufferedSource = Buffer().writeUtf8("error")
+            override fun close() {
+                upstreamClosed.set(true)
+                super.close()
+            }
+        }
+
+        val req = Request.Builder()
+            .url("https://soulmed.uz/radarmap/glyphs/Noto%20Sans%20Italic/256-511.pbf")
+            .build()
+        val chain = FakeChain(req) {
+            Response.Builder()
+                .request(it)
+                .protocol(Protocol.HTTP_1_1)
+                .code(503)
+                .message("Service Unavailable")
+                .body(trackingBody)
+                .build()
+        }
+
+        val res = interceptor.intercept(chain)
+        assertTrue("Failed upstream glyph response must be closed before fallback", upstreamClosed.get())
+        assertEquals(200, res.code)
+        assertEquals("application/x-protobuf", res.header("Content-Type"))
+        assertArrayEquals(localExt, res.body?.bytes())
+        assertEquals(1, chain.proceedCount.get())
+        assertFalse(provider.health.isDown.value)
+    }
+
+    @Test
+    fun onlineGlyphSuccessServesServerBytesDirectly() {
+        val serverBold = byteArrayOf(0x0A, 0x7F, 0x7E)
+        val localRegular = byteArrayOf(0x0A, 0x01, 0x02)
+        val provider = FakeProvider()
+        val assetCalls = AtomicInteger(0)
+        val interceptor = EngineTileGuard.TileGuardInterceptor(
+            tileReleaseStore = provider,
+            legacyIndexRef = AtomicReference(null),
+            isOnlineProvider = { true },
+            glyphAssetProvider = {
+                assetCalls.incrementAndGet()
+                localRegular
+            },
+        )
+
+        val req = Request.Builder()
+            .url("https://soulmed.uz/radarmap/glyphs/Noto%20Sans%20Bold/0-255.pbf")
+            .build()
+        val chain = FakeChain(req) { okResponse(it, serverBold) }
+
+        val res = interceptor.intercept(chain)
+        assertEquals(200, res.code)
+        assertArrayEquals(serverBold, res.body?.bytes())
+        assertEquals(1, chain.proceedCount.get())
+        assertEquals(0, assetCalls.get())
+    }
+
+    @Test
+    fun bundledGlyphPbfAssetsExistAndAreNonEmptyProtobufs() {
+        val glyphsDir = listOf(
+            File("src/main/assets/Glyphs"),
+            File("core/map/src/main/assets/Glyphs"),
+        ).firstOrNull { it.isDirectory }
+            ?: error("Bundled Glyphs assets directory not found from ${System.getProperty("user.dir")}")
+
+        val expectedRanges = listOf("0-255.pbf", "256-511.pbf", "1024-1279.pbf")
+        for (name in expectedRanges) {
+            val file = File(glyphsDir, name)
+            assertTrue("Missing bundled glyph asset: ${file.path}", file.isFile)
+            assertTrue("Bundled glyph asset is empty: ${file.path}", file.length() > 1024L)
+            val firstByte = file.inputStream().use { it.read() }
+            assertEquals("Expected Mapbox Glyph PBF field 1 wire tag (0x0a) in $name", 0x0A, firstByte)
+        }
     }
 }

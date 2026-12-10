@@ -2103,6 +2103,9 @@ fun MapScreen(
                     )
                 },
                 onVoteMobile = { cam, value ->
+                    if (locationEngine.pendingTripodVote.value?.cameraId == cam.id) {
+                        locationEngine.dismissTripodVote()
+                    }
                     val sid = cam.id - AppConfig.MOBILE_CAMERA_ID_OFFSET.toInt()
                     val course = locationEngine.telemetry.value.course.takeIf { it >= 0.0 }
                     if (mobileCameraService != null && sid > 0) {

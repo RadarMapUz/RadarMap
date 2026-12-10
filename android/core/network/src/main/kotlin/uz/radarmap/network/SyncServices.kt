@@ -31,6 +31,8 @@ import kotlinx.serialization.json.put
 import uz.radarmap.crypto.OtaSignature
 import uz.radarmap.crypto.SignedPayloadVerifier
 import uz.radarmap.data.CameraStore
+import uz.radarmap.data.CrashReport
+import uz.radarmap.data.CrashReporter
 import uz.radarmap.data.JsonFile
 import uz.radarmap.data.Storage
 import uz.radarmap.domain.AddressBook
@@ -1794,6 +1796,17 @@ class TelemetryAndShareService private constructor(
         return api.postOutcome("api/stat", body) == ApiClient.PostOutcome.ACCEPTED
     }
 
+    /**
+     * Анонимная диагностика падений (`POST api/metrics`, `kind = "diagnostic"`).
+     * Использует 30-дневный анонимный UUID из [Storage.AnonScope.METRICS] и гарантирует отсутствие PII/координат.
+     */
+    suspend fun sendCrashDiagnostic(report: CrashReport): Boolean {
+        val device = anonIdProvider(Storage.AnonScope.METRICS)
+        if (device.isBlank()) return false
+        val body = buildCrashDiagnosticBody(deviceId = device, report = report)
+        return api.postOutcome("api/metrics", body) == ApiClient.PostOutcome.ACCEPTED
+    }
+
     suspend fun probeEtaBot(): String? {
         val res = runCatching { api.getRaw("api/eta/AAAAAAAAAAAAAAAAAAAAAA", extractHeader = "X-Eta-Bot") }.getOrNull()
         val bot = res?.headerValue?.takeIf { it.length in 5..32 }
@@ -1957,6 +1970,28 @@ class TelemetryAndShareService private constructor(
                 }
             }.toString()
         }
+
+        internal fun buildCrashDiagnosticBody(
+            deviceId: String,
+            report: CrashReport,
+        ): String = buildJsonObject {
+            put("device", deviceId.trim().take(64))
+            put("kind", "diagnostic")
+            put("payload", buildJsonObject {
+                put("type", "android_crash")
+                put("app", CrashReporter.sanitize(report.appVersion, 64).trim())
+                put("code", report.versionCode)
+                put("sdk", report.sdkInt)
+                put("manufacturer", CrashReporter.sanitize(report.manufacturer, 64).trim())
+                put("model", CrashReporter.sanitize(report.model, 64).trim())
+                put("abi", CrashReporter.sanitize(report.abi, 32).trim())
+                put("thread", CrashReporter.sanitize(report.threadName, 64).trim())
+                put("at", report.timestampSec)
+                put("exception", CrashReporter.sanitize(report.exceptionClass, 128).trim())
+                put("message", CrashReporter.sanitize(report.message, CrashReporter.MAX_MESSAGE_CHARS))
+                put("stack", CrashReporter.sanitize(report.stackTrace, CrashReporter.MAX_STACK_TRACE_CHARS))
+            })
+        }.toString()
 
         private fun clampCount(value: Any?, maxVal: Int = MAX_STAT_COUNT): Int = when (value) {
             is Int -> value.coerceIn(0, maxVal)

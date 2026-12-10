@@ -74,11 +74,18 @@ private struct CursorStyleTile: View {
                             .transition(.scale.combined(with: .opacity))
                     }
                 }
-                Text(style.title)
-                    .font(.ui(12, isSelected ? .semibold : .regular))
-                    .foregroundStyle(isSelected ? Theme.textPrimary : Theme.textSecondary)
-                    .lineLimit(2, reservesSpace: true)
-                    .multilineTextAlignment(.center)
+                // Одно длинное слово не рвётся по буквам («Внедорожни/к»):
+                // ему одна строка с небольшим сжатием, высота та же.
+                let oneWord = !style.title.contains(" ")
+                ZStack(alignment: .top) {
+                    Text(verbatim: "A\nA").hidden()
+                    Text(style.title)
+                        .foregroundStyle(isSelected ? Theme.textPrimary : Theme.textSecondary)
+                        .lineLimit(oneWord ? 1 : 2)
+                        .minimumScaleFactor(oneWord ? 0.8 : 1)
+                        .multilineTextAlignment(.center)
+                }
+                .font(.ui(12, isSelected ? .semibold : .regular))
             }
             .frame(maxWidth: .infinity)
             .contentShape(Rectangle())

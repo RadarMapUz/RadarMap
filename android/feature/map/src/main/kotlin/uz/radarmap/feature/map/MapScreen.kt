@@ -101,6 +101,7 @@ import uz.radarmap.domain.TripodHotspot
 import uz.radarmap.domain.WeatherTodayFeed
 import uz.radarmap.location.LocationEngine
 import uz.radarmap.map.AlternativeRoute
+import uz.radarmap.map.CameraMotionPolicy
 import uz.radarmap.map.CursorStyle as MapCursorStyle
 import uz.radarmap.map.MapFpsMode
 import uz.radarmap.map.MapStyleConfig
@@ -955,36 +956,56 @@ fun MapScreen(
         }
     }
 
+    val lastAppliedInsets = remember(mapController) { mutableStateOf<Triple<Double, Double, Boolean>?>(null) }
     LaunchedEffect(clearTopShare, clearBottomShare, isTripActive) {
-        if (!isTripActive || !mapController.isFollowing.value || orientation == MapOrientation.FREE || isPickingActive) {
+        if (!isTripActive) {
+            lastAppliedInsets.value = null
+            return@LaunchedEffect
+        }
+        val prev = lastAppliedInsets.value
+        val meaningfulChange = prev == null ||
+            prev.third != isTripActive ||
+            abs(prev.first - clearTopShare) >= CameraMotionPolicy.ANCHOR_Y_THRESHOLD ||
+            abs(prev.second - clearBottomShare) >= CameraMotionPolicy.ANCHOR_Y_THRESHOLD
+        if (!meaningfulChange) return@LaunchedEffect
+
+        // Короткий debounce, чтобы многокадровые промеры панелей не боролись с 1 Гц телеметрией
+        delay(60L)
+        if (!mapController.isFollowing.value ||
+            orientationLatest == MapOrientation.FREE ||
+            isPickingPlaceLatest ||
+            isAddingCustomCameraLatest
+        ) {
             return@LaunchedEffect
         }
         val tel = locationEngine.telemetry.value
         val pt = tel.snappedCoordinate ?: tel.coordinate ?: return@LaunchedEffect
-        val vh = viewHeightDp
+        val vh = viewHeightDpLatest
         if (vh <= 1.0) return@LaunchedEffect
-        val headingUp = orientation == MapOrientation.HEADING
+        val headingUp = orientationLatest == MapOrientation.HEADING
         val cameraBearing = if (headingUp) {
             RouteHeading.course(tel.course, locationEngine.routeHeadingAhead()).takeIf { it >= 0.0 }
         } else {
             null
         }
         val halo = locationEngine.accuracyHaloMeters(allowed = true)
+        val curSettings = settings.current
         val carY = TripScreenLayout.phoneMeY(
             viewHeight = vh,
             clearTop = clearTopShare,
             clearBottom = clearBottomShare,
-            cursorHalf = appState.cursorStyle.screenHalfHeightDp(),
+            cursorHalf = curSettings.cursorStyle.screenHalfHeightDp(),
         )
+        lastAppliedInsets.value = Triple(clearTopShare, clearBottomShare, isTripActive)
         mapController.followLocation(
             point = pt,
             bearingDeg = tel.course,
             speedKmh = tel.speedKmh,
             maneuverDistanceMeters = locationEngine.routeState.value.distanceToManeuverMeters.takeIf { it.isFinite() },
-            pitchAllowed = headingUp && deviceHealth.pitchAllowed && appState.drive3DEnabled,
+            pitchAllowed = headingUp && locationEngine.deviceHealth.value.pitchAllowed && curSettings.drive3DEnabled,
             northUp = !headingUp,
             accuracyMeters = tel.accuracyMeters.takeIf { it.isFinite() } ?: 0.0,
-            durationMs = 300,
+            durationMs = 250,
             cameraBearingDeg = cameraBearing,
             clearTop = clearTopShare,
             clearBottom = clearBottomShare,
@@ -1186,7 +1207,7 @@ fun MapScreen(
         }
         mapController.recenter(
             point = pt,
-            bearingDeg = if (headingUp && tel.course >= 0.0) tel.course else 0.0,
+            bearingDeg = if (headingUp) tel.course else 0.0,
             zoom = zoom,
             pitchDeg = pitch,
         )

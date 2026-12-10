@@ -42,14 +42,17 @@ import uz.radarmap.domain.ArrivalClock
 import uz.radarmap.domain.ArrivalFinish
 import uz.radarmap.domain.AutoStartPolicy
 import uz.radarmap.domain.Camera
+import uz.radarmap.domain.CameraBeepPolicy
 import uz.radarmap.domain.CameraDirection
 import uz.radarmap.domain.CameraType
+import uz.radarmap.domain.DisplayPositionSmoother
 import uz.radarmap.domain.DrivingScore
 import uz.radarmap.domain.EnforcedLimit
 import uz.radarmap.domain.FineSchedule
 import uz.radarmap.domain.GeoMath
 import uz.radarmap.domain.GeoPoint
 import uz.radarmap.domain.GpsTiers
+import uz.radarmap.domain.HeadingSmoother
 import uz.radarmap.domain.JamAhead
 import uz.radarmap.domain.LaneHint
 import uz.radarmap.domain.LimitAhead
@@ -76,6 +79,7 @@ import uz.radarmap.domain.RouteHeading
 import uz.radarmap.domain.RouteProjection
 import uz.radarmap.domain.SpeedAutoStartDetector
 import uz.radarmap.domain.SpeedBound
+import uz.radarmap.domain.SpeedDecelerationTracker
 import uz.radarmap.domain.SpeedRingGate
 import uz.radarmap.domain.SpeedSmoother
 import uz.radarmap.domain.Standstill
@@ -278,6 +282,9 @@ class LocationEngine(
     private val standstill = Standstill()
     private val speedSmoother = SpeedSmoother()
     private val roadSnapper = RoadSnapper()
+    private val headingSmoother = HeadingSmoother()
+    private val displayPositionSmoother = DisplayPositionSmoother()
+    private val speedDecelerationTracker = SpeedDecelerationTracker()
     private val contextDetector = AlertPolicy.ContextDetector()
     private val alertEngine = AlertEngine()
     private val passTracker = PassTracker()
@@ -684,6 +691,8 @@ class LocationEngine(
         cameraAlongRouteCache = null
         gpsRunning = false
         speedAutoStartDetector.reset()
+        speedDecelerationTracker.reset()
+        displayPositionSmoother.reset()
         locationProvider.stop()
         motionActivityService.stop()
         carLinkService.stop()
@@ -1490,6 +1499,7 @@ class LocationEngine(
             autoStopWalkingSinceSec = null
             autoStopTriggered = false
             speedAutoStartDetector.reset()
+            speedDecelerationTracker.reset()
             alertRecall.reset()
             passTracker.reset()
             alertEngine.reset()
@@ -1647,6 +1657,7 @@ class LocationEngine(
             autoStopWalkingSinceSec = null
             autoStopTriggered = false
             speedAutoStartDetector.reset()
+            speedDecelerationTracker.reset()
             trafficProbeBuffer.clear()
             trafficProbeBatchStartSec = 0.0
             _familySharingActive.value = false
@@ -2112,6 +2123,7 @@ class LocationEngine(
             rawKmh >= 0.0 -> speedSmoother.update(rawKmh, speedAccKmh, nowSec)
             else -> lastSmoothedSpeedKmh
         }
+        speedDecelerationTracker.record(smoothedKmh, nowSec)
 
         lastFixEpochSec = nowSec
         lastKnownCoord = coord
@@ -2168,8 +2180,18 @@ class LocationEngine(
             null
         }
         val snapped = roadSnapper.update(effectiveCourse, roadHit)
-        val displayCoord = snapped?.coordinate ?: coord
-        val displayCourse = snapped?.courseDegrees ?: effectiveCourse
+        val displayCoord = displayPositionSmoother.update(
+            raw = coord,
+            snapped = snapped?.coordinate,
+            isStopped = standstill.isStopped,
+            anchor = standstill.anchor,
+        )
+        val displayCourse = headingSmoother.update(
+            rawCourse = snapped?.courseDegrees ?: effectiveCourse,
+            speedKmh = smoothedKmh,
+            isStopped = standstill.isStopped,
+            isSnappedToRoad = snapped != null,
+        )
 
         val roadLimit = roadHit?.limit ?: limitIdx?.limitNear(coord)
         val assumedLimit = if (roadLimit == null) roadHit?.cls?.assumedLimitKmhOffline else null
@@ -2288,8 +2310,29 @@ class LocationEngine(
                     ),
                 )
 
-                alertPlayer.vibrate(firedLevel)
-                if (voicePlan.beeps || firedLevel >= 2 || voicePlan.voice == VoiceDirector.Voice.NONE) {
+                val voiceMode = mapVoiceMode(settings.current.voiceMode)
+                val decelKmhPerSec = speedDecelerationTracker.decelerationKmhPerSec(nowSec)
+                val exceedsLimit = over != null && over > tolKmh
+                if (CameraBeepPolicy.shouldVibrate(
+                        mode = voiceMode,
+                        firedLevel = firedLevel,
+                        voicePlan = voicePlan,
+                        exceedsLimit = exceedsLimit,
+                        isSudden = approachingCam.kind.isSudden,
+                    )
+                ) {
+                    alertPlayer.vibrate(firedLevel)
+                }
+                if (CameraBeepPolicy.shouldBeep(
+                        mode = voiceMode,
+                        firedLevel = firedLevel,
+                        voicePlan = voicePlan,
+                        isSudden = approachingCam.kind.isSudden,
+                        overKmh = over,
+                        toleranceKmh = tolKmh,
+                        decelerationKmhPerSec = decelKmhPerSec,
+                    )
+                ) {
                     alertPlayer.beep(firedLevel)
                 }
                 if (alertOut.isFirstAlertForCamera && voicePlan.voice != VoiceDirector.Voice.NONE) {

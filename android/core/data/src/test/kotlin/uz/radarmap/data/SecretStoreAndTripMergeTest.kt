@@ -148,7 +148,7 @@ class SecretStoreAndTripMergeTest {
             val settings = AppSettings(ds, scope)
 
             val initial = settings.snapshot()
-            assertEquals(VoiceMode.ALWAYS, initial.voiceMode)
+            assertEquals(VoiceMode.SMART, initial.voiceMode)
             assertEquals(AudioOutputRoute.AUTO, initial.audioOutputRoute)
             assertEquals("auto", AudioOutputRoute.AUTO.wire)
             assertEquals("hfp", AudioOutputRoute.BLUETOOTH_HFP.wire)
@@ -162,11 +162,11 @@ class SecretStoreAndTripMergeTest {
             assertTrue(muted.muteUntilTripEnd)
             assertFalse(muted.soundEnabled)
 
-            settings.enableSoundForTrip(VoiceMode.SMART)
+            settings.enableSoundForTrip(VoiceMode.ALWAYS)
             val restored = settings.snapshot()
             assertFalse(restored.muteUntilTripEnd)
             assertTrue(restored.soundEnabled)
-            assertEquals(VoiceMode.SMART, restored.voiceMode)
+            assertEquals(VoiceMode.ALWAYS, restored.voiceMode)
         } finally {
             scope.cancel()
             dir.deleteRecursively()

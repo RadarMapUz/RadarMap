@@ -149,6 +149,133 @@ object VoiceDirector {
 }
 
 /**
+ * Кольцевой буфер замедления скорости за последние 3 с:
+ * позволяет отличить водителя, который уже активно сбрасывает скорость перед камерой,
+ * от водителя, который продолжает лететь с превышением.
+ */
+class SpeedDecelerationTracker {
+    private data class Sample(val atSec: Double, val speedKmh: Double)
+
+    private val samples = ArrayDeque<Sample>(MAX_SAMPLES)
+
+    fun record(speedKmh: Double, nowSec: Double) {
+        if (!speedKmh.isFinite() || speedKmh < 0.0 || !nowSec.isFinite()) return
+        if (samples.isNotEmpty()) {
+            val lastAt = samples.last().atSec
+            if (nowSec < lastAt) {
+                samples.clear()
+            } else if (nowSec == lastAt) {
+                samples.removeLast()
+            }
+        }
+        samples.addLast(Sample(atSec = nowSec, speedKmh = speedKmh))
+        val cutoff = nowSec - WINDOW_SECONDS - EPS
+        while (samples.isNotEmpty() && samples.first().atSec < cutoff) {
+            samples.removeFirst()
+        }
+        while (samples.size > MAX_SAMPLES) {
+            samples.removeFirst()
+        }
+    }
+
+    /**
+     * Темп замедления в км/ч за секунду (> 0 при торможении, 0.0 при постоянной скорости,
+     * разгоне или нехватке окна наблюдений < 0.8 с).
+     */
+    fun decelerationKmhPerSec(nowSec: Double): Double {
+        if (!nowSec.isFinite() || samples.size < 2) return 0.0
+        val cutoff = nowSec - WINDOW_SECONDS - EPS
+        var firstAt = Double.NaN
+        var lastAt = Double.NaN
+        var count = 0
+        var sumT = 0.0
+        var sumV = 0.0
+        for (s in samples) {
+            if (s.atSec < cutoff || s.atSec > nowSec + EPS) continue
+            if (count == 0) firstAt = s.atSec
+            lastAt = s.atSec
+            sumT += s.atSec
+            sumV += s.speedKmh
+            count++
+        }
+        if (count < 2) return 0.0
+        val span = lastAt - firstAt
+        if (span < MIN_SPAN_SECONDS) return 0.0
+
+        val meanT = sumT / count
+        val meanV = sumV / count
+        var num = 0.0
+        var den = 0.0
+        for (s in samples) {
+            if (s.atSec < cutoff || s.atSec > nowSec + EPS) continue
+            val dt = s.atSec - meanT
+            num += dt * (s.speedKmh - meanV)
+            den += dt * dt
+        }
+        if (den <= 1e-9) return 0.0
+        val slope = num / den
+        return max(0.0, -slope)
+    }
+
+    fun reset() {
+        samples.clear()
+    }
+
+    companion object {
+        const val WINDOW_SECONDS: Double = 3.0
+        const val MIN_SPAN_SECONDS: Double = 0.8
+        private const val MAX_SAMPLES: Int = 64
+        private const val EPS: Double = 1e-9
+    }
+}
+
+/**
+ * Политика звукового бипа и тактильной вибрации при эскалации L1 → L2 → L3 перед камерой:
+ * - в пределах лимита (+ допуск) — ноль бипов и ноль захвата AudioFocus (музыка не прерывается);
+ * - при превышении на L1 — немедленный бип;
+ * - на L2/L3 — эскалация бипом, если водитель НЕ тормозит достаточно быстро к лимиту.
+ */
+object CameraBeepPolicy {
+    const val L2_BRAKING_DECEL_KMH_PER_SEC: Double = 3.5
+    const val L2_BRAKING_MAX_MARGIN_KMH: Double = 8.0
+    const val L3_BRAKING_DECEL_KMH_PER_SEC: Double = 5.0
+    const val L3_BRAKING_MAX_MARGIN_KMH: Double = 3.0
+
+    fun shouldBeep(
+        mode: AlertPolicy.VoiceMode,
+        firedLevel: Int,
+        voicePlan: VoiceDirector.Plan,
+        isSudden: Boolean,
+        overKmh: Double?,
+        toleranceKmh: Double,
+        decelerationKmhPerSec: Double,
+    ): Boolean {
+        if (firedLevel <= 0) return false
+        val exceedsLimit = overKmh != null && overKmh.isFinite() && overKmh > toleranceKmh
+        if (!exceedsLimit) return false
+
+        val decel = if (decelerationKmhPerSec.isFinite()) max(0.0, decelerationKmhPerSec) else 0.0
+        return when {
+            firedLevel == 1 -> true
+            firedLevel == 2 -> !(decel >= L2_BRAKING_DECEL_KMH_PER_SEC && overKmh!! <= toleranceKmh + L2_BRAKING_MAX_MARGIN_KMH)
+            else -> !(decel >= L3_BRAKING_DECEL_KMH_PER_SEC && overKmh!! <= toleranceKmh + L3_BRAKING_MAX_MARGIN_KMH)
+        }
+    }
+
+    fun shouldVibrate(
+        mode: AlertPolicy.VoiceMode,
+        firedLevel: Int,
+        voicePlan: VoiceDirector.Plan,
+        exceedsLimit: Boolean,
+        isSudden: Boolean,
+    ): Boolean {
+        if (firedLevel <= 0) return false
+        if (firedLevel == 1) return true
+        return exceedsLimit || isSudden
+    }
+}
+
+/**
  * Конечный автомат приближения к камере (`AlertEngine.swift`):
  * уровни 1 → 2 → 3, гистерезис выхода +80 м, подтверждение проезда (2 фикса позади),
  * повторный подход после разворота (U-turn rearm).

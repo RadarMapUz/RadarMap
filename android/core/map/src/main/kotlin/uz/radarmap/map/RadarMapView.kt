@@ -1,9 +1,13 @@
 package uz.radarmap.map
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.RectF
+import android.view.animation.LinearInterpolator
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
@@ -255,6 +259,22 @@ class RadarMapController {
     private var cachedUserAccuracyMeters: Double = 0.0
     private var cachedCursorStyle: CursorStyle = CursorStyle.ARROW
 
+    // Синхронный 60fps glide курсора и состояние мёртвой зоны камеры слежения
+    private var displayedUserPoint: GeoPoint? = null
+    private var displayedUserBearing: Double = 0.0
+    private var displayedUserAccuracyMeters: Double = 0.0
+    private var puckGlideAnimator: ValueAnimator? = null
+
+    private var cameraPlaced: Boolean = false
+    private var lastFollowElapsedMs: Long? = null
+    private var lastCamPoint: GeoPoint? = null
+    private var lastCamBearing: Double = 0.0
+    private var lastCamZoom: Double = 0.0
+    private var lastCamPitch: Double = 0.0
+    private var lastCamAnchorY: Double = DEFAULT_CAR_ANCHOR_Y.toDouble()
+    private var lastCamNorthUp: Boolean = true
+    private var hasEverHadCourse: Boolean = false
+
     internal fun attach(
         context: Context,
         view: MapView,
@@ -270,6 +290,11 @@ class RadarMapController {
         if (!controllerScope.isActive) {
             controllerScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         }
+        stopPositionGlide()
+        cameraPlaced = false
+        lastFollowElapsedMs = null
+        lastCamPoint = null
+        hasEverHadCourse = false
         val appCtx = context.applicationContext
         appContext = appCtx
         mapView = view
@@ -302,6 +327,7 @@ class RadarMapController {
 
         mapLibreMap.addOnCameraMoveStartedListener { reason ->
             if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) {
+                stopPositionGlide()
                 if (_isFollowing.value) {
                     _isFollowing.value = false
                     resetCameraDirector()
@@ -329,7 +355,16 @@ class RadarMapController {
         loadStyleNow(force = true)
     }
 
+    internal fun onPause() {
+        stopPositionGlide()
+    }
+
     internal fun detach() {
+        stopPositionGlide()
+        cameraPlaced = false
+        lastFollowElapsedMs = null
+        lastCamPoint = null
+        hasEverHadCourse = false
         styleLoadJob?.cancel()
         styleLoadJob = null
         pendingStyleReloadJob?.cancel()
@@ -359,6 +394,8 @@ class RadarMapController {
     /** Сбрасывает режиссёра камеры поездки и флаг замороженного стоячего кадра. */
     fun resetCameraDirector() {
         driveDirector.reset()
+        lastFollowElapsedMs = null
+        lastCamPoint = null
         if (_isFrameParked.value) {
             _isFrameParked.value = false
         }
@@ -428,7 +465,7 @@ class RadarMapController {
         pitchAllowed: Boolean = true,
         northUp: Boolean = false,
         accuracyMeters: Double = 0.0,
-        durationMs: Int = DEFAULT_FOLLOW_DURATION_MS,
+        durationMs: Int? = null,
         cameraBearingDeg: Double? = null,
         clearTop: Double = 0.0,
         clearBottom: Double = 0.0,
@@ -436,10 +473,17 @@ class RadarMapController {
         isTripActive: Boolean = false,
         accuracyHaloMeters: Double? = null,
     ) {
-        setUserPosition(point, bearingDeg, accuracyHaloMeters ?: accuracyMeters)
-        if (!_isFollowing.value) return
-        val m = map ?: return
-        val view = mapView ?: return
+        val accHalo = accuracyHaloMeters ?: accuracyMeters
+        if (!_isFollowing.value) {
+            setUserPosition(point, bearingDeg, accHalo)
+            return
+        }
+        val m = map
+        val view = mapView
+        if (m == null || view == null) {
+            setUserPosition(point, bearingDeg, accHalo)
+            return
+        }
 
         if (wasTripActive != isTripActive) {
             driveDirector.onTripChanged(wasTrip = wasTripActive, isTrip = isTripActive, isCar = false)
@@ -449,7 +493,9 @@ class RadarMapController {
         val density = max(1f, view.resources.displayMetrics.density)
         val viewHeightDp = max(300.0, view.height.toDouble() / density)
         val viewWidthDp = max(200.0, view.width.toDouble() / density)
-        val nowSec = System.nanoTime() / 1_000_000_000.0
+        val nowNanos = System.nanoTime()
+        val nowSec = nowNanos / 1_000_000_000.0
+        val nowElapsedMs = nowNanos / 1_000_000L
 
         val rawCamBearing = cameraBearingDeg ?: bearingDeg
         val directedCourse = driveDirector.observe(
@@ -458,10 +504,11 @@ class RadarMapController {
             atSec = nowSec,
             standsAtStart = isTripActive,
         )
-        val standingNow = driveDirector.standing
-        if (_isFrameParked.value != standingNow) {
-            _isFrameParked.value = standingNow
+        val frameParked = driveDirector.standing
+        if (_isFrameParked.value != frameParked) {
+            _isFrameParked.value = frameParked
         }
+        val standingNow = frameParked || !speedKmh.isFinite() || speedKmh < STANDING_SPEED_THRESHOLD_KMH
 
         val resolvedCourse = when {
             directedCourse.isFinite() && directedCourse >= 0.0 -> directedCourse
@@ -469,7 +516,16 @@ class RadarMapController {
             else -> -1.0
         }
         val hasCourse = resolvedCourse.isFinite() && resolvedCourse >= 0.0
-        val mapBearing = if (northUp || !hasCourse) 0.0 else ((resolvedCourse % 360.0) + 360.0) % 360.0
+        if (hasCourse) hasEverHadCourse = true
+        val effectiveHasCourse = hasCourse || (!northUp && hasEverHadCourse)
+        val mapBearing = when {
+            northUp -> 0.0
+            hasCourse -> CameraMotionPolicy.normalizeBearing(
+                CameraMotionPolicy.continuousHeading(resolvedCourse, lastCamBearing),
+            )
+            // Удерживаем последний курс вместо рывка на север (0°) при краткой потере курса GPS
+            else -> lastCamBearing
+        }
 
         val clear = DriveCamera.Clear(
             top = clearTop.coerceIn(0.0, 0.5),
@@ -507,27 +563,128 @@ class RadarMapController {
         _liveCarAnchorY.floatValue = anchorShare
         _carAnchorYFraction.value = anchorShare
 
-        val spanMeters = DriveCamera.span(smooth.zoom, viewHeightDp, point.lat)
-        val aheadMeters = if (hasCourse && !northUp) {
-            DriveCamera.centreAhead(spanMeters, effectiveCarY, smooth.pitchDegrees)
-        } else {
-            0.0
-        }
-        val targetCenter = if (aheadMeters > 0.5) {
-            GeoMath.destination(point, mapBearing, aheadMeters)
-        } else {
-            point
-        }
+        val targetZoom = smooth.zoom.coerceIn(MIN_ZOOM, ENGINE_MAX_ZOOM)
+        val targetPitch = smooth.pitchDegrees.coerceIn(0.0, AppConfig.ENGINE_MAP_PITCH_DEGREES)
+        val targetPuckBearing = CameraMotionPolicy.normalizeBearing(
+            CameraMotionPolicy.continuousHeading(bearingDeg, cachedUserBearing),
+        )
 
-        val cameraPos = CameraPosition.Builder()
-            .target(LatLng(targetCenter.lat, targetCenter.lon))
-            .zoom(smooth.zoom.coerceIn(MIN_ZOOM, ENGINE_MAX_ZOOM))
-            .bearing(mapBearing)
-            .tilt(smooth.pitchDegrees.coerceIn(0.0, AppConfig.ENGINE_MAP_PITCH_DEGREES))
-            .build()
+        val cameraChanged = CameraMotionPolicy.shouldUpdateFollowCamera(
+            prevPoint = lastCamPoint,
+            nextPoint = point,
+            prevBearing = lastCamBearing,
+            nextBearing = mapBearing,
+            prevZoom = lastCamZoom,
+            nextZoom = targetZoom,
+            prevPitch = lastCamPitch,
+            nextPitch = targetPitch,
+            prevAnchorY = lastCamAnchorY,
+            nextAnchorY = effectiveCarY,
+            prevNorthUp = lastCamNorthUp,
+            nextNorthUp = northUp,
+            isStanding = standingNow,
+        )
 
-        // КРИТИЧНО: easingInterpolator = false -> линейное движение в темпе GPS-фиксов (никогда не animateCamera!)
-        m.easeCamera(CameraUpdateFactory.newCameraPosition(cameraPos), durationMs.coerceAtLeast(0), false)
+        if (cameraChanged) {
+            val actualDurationMs = if (durationMs != null) {
+                if (cameraPlaced) durationMs.coerceAtLeast(0) else 0
+            } else {
+                CameraMotionPolicy.computeFollowDurationMs(
+                    lastFollowMs = lastFollowElapsedMs,
+                    nowMs = nowElapsedMs,
+                    cameraPlaced = cameraPlaced,
+                )
+            }
+
+            val spanMeters = DriveCamera.span(targetZoom, viewHeightDp, point.lat)
+            val aheadMeters = if (effectiveHasCourse && !northUp) {
+                DriveCamera.centreAhead(spanMeters, effectiveCarY, targetPitch)
+            } else {
+                0.0
+            }
+            val targetCenter = if (aheadMeters > 0.5) {
+                GeoMath.destination(point, mapBearing, aheadMeters)
+            } else {
+                point
+            }
+
+            val cameraPos = CameraPosition.Builder()
+                .target(LatLng(targetCenter.lat, targetCenter.lon))
+                .zoom(targetZoom)
+                .bearing(mapBearing)
+                .tilt(targetPitch)
+                .build()
+
+            val update = CameraUpdateFactory.newCameraPosition(cameraPos)
+            if (actualDurationMs == 0) {
+                m.moveCamera(update)
+            } else {
+                // КРИТИЧНО: easingInterpolator = false -> линейное движение в темпе GPS-фиксов (никогда не animateCamera!)
+                m.easeCamera(update, actualDurationMs, false)
+            }
+
+            cameraPlaced = true
+            if (durationMs == null || lastFollowElapsedMs == null) {
+                lastFollowElapsedMs = nowElapsedMs
+            }
+            lastCamPoint = point
+            lastCamBearing = mapBearing
+            lastCamZoom = targetZoom
+            lastCamPitch = targetPitch
+            lastCamAnchorY = effectiveCarY
+            lastCamNorthUp = northUp
+
+            // Не обрываем активный glide курсора, если пришёл интерфейсный сдвиг инсетов с той же точкой
+            val isInsetOnlyReshift = durationMs != null &&
+                puckGlideAnimator != null &&
+                cachedUserPoint != null &&
+                GeoMath.fastDistance(cachedUserPoint!!, point) < CameraMotionPolicy.PUCK_GLIDE_MIN_METERS
+            if (!isInsetOnlyReshift) {
+                val fromPoint = displayedUserPoint
+                val fromBearing = displayedUserBearing
+                updateCachedUserState(point, targetPuckBearing, accHalo)
+                if (fromPoint != null && !CameraMotionPolicy.shouldSkipPuckGlide(fromPoint, point, actualDurationMs)) {
+                    startPositionGlide(
+                        fromPoint = fromPoint,
+                        toPoint = point,
+                        fromBearing = fromBearing,
+                        toBearing = targetPuckBearing,
+                        accuracyMeters = accHalo,
+                        durationMs = actualDurationMs,
+                    )
+                } else {
+                    stopPositionGlide()
+                    renderUserPositionNow(point, targetPuckBearing, accHalo)
+                }
+            }
+        } else if (!standingNow) {
+            // Камера не вышла из мёртвой зоны — НЕ перезапускаем easeCamera, мягко подправляем курсор на ходу
+            val curPt = displayedUserPoint
+            val movedMeters = if (curPt != null) GeoMath.fastDistance(curPt, point) else Double.POSITIVE_INFINITY
+            val bearingDiff = GeoMath.angleDifference(displayedUserBearing, targetPuckBearing)
+            if (movedMeters >= SUB_DEADBAND_PUCK_MOVE_METERS || bearingDiff >= SUB_DEADBAND_PUCK_BEARING_DEG) {
+                updateCachedUserState(point, targetPuckBearing, accHalo)
+                if (curPt != null && !CameraMotionPolicy.shouldSkipPuckGlide(curPt, point, SUB_DEADBAND_PUCK_GLIDE_MS)) {
+                    startPositionGlide(
+                        fromPoint = curPt,
+                        toPoint = point,
+                        fromBearing = displayedUserBearing,
+                        toBearing = targetPuckBearing,
+                        accuracyMeters = accHalo,
+                        durationMs = SUB_DEADBAND_PUCK_GLIDE_MS,
+                    )
+                } else {
+                    stopPositionGlide()
+                    renderUserPositionNow(point, targetPuckBearing, accHalo)
+                }
+            }
+        } else if (puckGlideAnimator == null &&
+            displayedUserPoint != null &&
+            abs(accHalo - displayedUserAccuracyMeters) >= ACCURACY_HALO_EPS_METERS
+        ) {
+            cachedUserAccuracyMeters = accHalo
+            renderUserPositionNow(displayedUserPoint, displayedUserBearing, accHalo)
+        }
     }
 
     /** Возвращает камеру в режим слежения и центрирует на точке [point]. */
@@ -538,13 +695,20 @@ class RadarMapController {
         pitchDeg: Double = 0.0,
         durationMs: Int = DEFAULT_TRANSITION_MS,
     ) {
+        stopPositionGlide()
         _isFollowing.value = true
         resetCameraDirector()
         val m = map ?: return
+        val resolvedBearing = if (bearingDeg.isFinite() && bearingDeg >= 0.0) {
+            CameraMotionPolicy.normalizeBearing(bearingDeg)
+        } else {
+            lastCamBearing
+        }
+        lastCamBearing = resolvedBearing
         val pos = CameraPosition.Builder()
             .target(LatLng(point.lat, point.lon))
             .zoom(zoom.coerceIn(MIN_ZOOM, ENGINE_MAX_ZOOM))
-            .bearing(if (bearingDeg.isFinite() && bearingDeg >= 0.0) bearingDeg % 360.0 else 0.0)
+            .bearing(resolvedBearing)
             .tilt(pitchDeg.coerceIn(0.0, AppConfig.ENGINE_MAP_PITCH_DEGREES))
             .build()
         m.easeCamera(CameraUpdateFactory.newCameraPosition(pos), durationMs.coerceAtLeast(0), false)
@@ -559,6 +723,9 @@ class RadarMapController {
         animated: Boolean = true,
         durationMs: Int = DEFAULT_TRANSITION_MS,
     ) {
+        stopPositionGlide()
+        lastFollowElapsedMs = null
+        lastCamPoint = null
         val m = map ?: return
         val cur = m.cameraPosition
         val pos = CameraPosition.Builder()
@@ -606,6 +773,7 @@ class RadarMapController {
     ) {
         val valid = points.filter { it.isValid }
         if (valid.isEmpty()) return
+        stopPositionGlide()
         _isFollowing.value = false
         resetCameraDirector()
         val m = map ?: return
@@ -625,7 +793,13 @@ class RadarMapController {
 
     fun setFollowing(enabled: Boolean) {
         _isFollowing.value = enabled
-        if (!enabled) resetCameraDirector()
+        if (!enabled) {
+            stopPositionGlide()
+            resetCameraDirector()
+        } else {
+            lastFollowElapsedMs = null
+            lastCamPoint = null
+        }
     }
 
     fun setMaxFps(fps: Int) {
@@ -957,8 +1131,16 @@ class RadarMapController {
     }
 
     fun setUserPosition(point: GeoPoint?, bearingDeg: Double, accuracyMeters: Double = 0.0) {
+        stopPositionGlide()
+        updateCachedUserState(point, bearingDeg, accuracyMeters)
+        renderUserPositionNow(point, cachedUserBearing, accuracyMeters)
+    }
+
+    private fun updateCachedUserState(point: GeoPoint?, bearingDeg: Double, accuracyMeters: Double) {
         cachedUserPoint = point
-        cachedUserBearing = bearingDeg
+        if (bearingDeg.isFinite() && bearingDeg >= 0.0) {
+            cachedUserBearing = CameraMotionPolicy.normalizeBearing(bearingDeg)
+        }
         cachedUserAccuracyMeters = accuracyMeters
         if (point == null && _speedRingVisible.value) {
             speedRingGate.reset()
@@ -966,9 +1148,64 @@ class RadarMapController {
             speedRingRecheckJob?.cancel()
             speedRingRecheckJob = null
         }
+    }
+
+    private fun renderUserPositionNow(point: GeoPoint?, bearingDeg: Double, accuracyMeters: Double) {
+        displayedUserPoint = point
+        if (bearingDeg.isFinite() && bearingDeg >= 0.0) {
+            displayedUserBearing = CameraMotionPolicy.normalizeBearing(bearingDeg)
+        }
+        displayedUserAccuracyMeters = accuracyMeters
         val st = style?.takeIf { it.isFullyLoaded } ?: return
         val accPx = computeAccuracyPx(point, accuracyMeters)
-        routeLayers.updateUserPosition(st, point, bearingDeg, accPx, cachedCursorStyle)
+        routeLayers.updateUserPosition(st, point, displayedUserBearing, accPx, cachedCursorStyle)
+    }
+
+    private fun stopPositionGlide() {
+        val anim = puckGlideAnimator ?: return
+        puckGlideAnimator = null
+        anim.cancel()
+    }
+
+    private fun startPositionGlide(
+        fromPoint: GeoPoint,
+        toPoint: GeoPoint,
+        fromBearing: Double,
+        toBearing: Double,
+        accuracyMeters: Double,
+        durationMs: Int,
+    ) {
+        stopPositionGlide()
+        if (durationMs <= 0) {
+            renderUserPositionNow(toPoint, toBearing, accuracyMeters)
+            return
+        }
+        val startBearing = CameraMotionPolicy.normalizeBearing(fromBearing)
+        val endBearing = CameraMotionPolicy.normalizeBearing(toBearing)
+        val animator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = durationMs.toLong()
+            interpolator = LinearInterpolator()
+            addUpdateListener { anim ->
+                if (puckGlideAnimator !== anim) return@addUpdateListener
+                val fraction = anim.animatedValue as Float
+                val t = fraction.toDouble()
+                val interpPoint = GeoPoint(
+                    lat = fromPoint.lat + (toPoint.lat - fromPoint.lat) * t,
+                    lon = fromPoint.lon + (toPoint.lon - fromPoint.lon) * t,
+                )
+                val interpBearing = CameraMotionPolicy.interpolateBearing(startBearing, endBearing, fraction)
+                renderUserPositionNow(interpPoint, interpBearing, accuracyMeters)
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    if (puckGlideAnimator === animation) {
+                        puckGlideAnimator = null
+                    }
+                }
+            })
+        }
+        puckGlideAnimator = animator
+        animator.start()
     }
 
     fun setCursorStyle(cursorStyle: CursorStyle) {
@@ -980,8 +1217,11 @@ class RadarMapController {
         val ctx = appContext ?: return
         val applyPuck = { targetStyle: Style ->
             EngineRuntimeIcons.ensureCursorRegistered(ctx, targetStyle, cursorStyle)
-            val accPx = computeAccuracyPx(cachedUserPoint, cachedUserAccuracyMeters)
-            routeLayers.updateUserPosition(targetStyle, cachedUserPoint, cachedUserBearing, accPx, cursorStyle)
+            val renderPt = displayedUserPoint ?: cachedUserPoint
+            val renderBearing = if (displayedUserPoint != null) displayedUserBearing else cachedUserBearing
+            val renderAcc = if (displayedUserPoint != null) displayedUserAccuracyMeters else cachedUserAccuracyMeters
+            val accPx = computeAccuracyPx(renderPt, renderAcc)
+            routeLayers.updateUserPosition(targetStyle, renderPt, renderBearing, accPx, cursorStyle)
             uploadedCursorStyle = targetStyle
         }
         if (cursorStyle.drawableRes == null || st.getImage(cursorStyle.iconName) != null) {
@@ -1234,8 +1474,11 @@ class RadarMapController {
         uploadedCngStyle = st
         routeLayers.updatePois(st, cachedPois)
         uploadedPoisStyle = st
-        val accPx = computeAccuracyPx(cachedUserPoint, cachedUserAccuracyMeters)
-        routeLayers.updateUserPosition(st, cachedUserPoint, cachedUserBearing, accPx, cachedCursorStyle)
+        val renderPt = displayedUserPoint ?: cachedUserPoint
+        val renderBearing = if (displayedUserPoint != null) displayedUserBearing else cachedUserBearing
+        val renderAcc = if (displayedUserPoint != null) displayedUserAccuracyMeters else cachedUserAccuracyMeters
+        val accPx = computeAccuracyPx(renderPt, renderAcc)
+        routeLayers.updateUserPosition(st, renderPt, renderBearing, accPx, cachedCursorStyle)
         uploadedCursorStyle = st
 
         scheduleTrafficUpload(st)
@@ -1330,10 +1573,14 @@ class RadarMapController {
     companion object {
         private const val MIN_ZOOM = 3.0
         private const val ENGINE_MAX_ZOOM = 19.5
-        private const val DEFAULT_FOLLOW_DURATION_MS = 950
         private const val DEFAULT_TRANSITION_MS = 450
         private const val ZOOM_STEP_DURATION_MS = 280
         private const val FIT_BOUNDS_DURATION_MS = 600
+        private const val STANDING_SPEED_THRESHOLD_KMH = 3.0
+        private const val SUB_DEADBAND_PUCK_MOVE_METERS = 0.5
+        private const val SUB_DEADBAND_PUCK_BEARING_DEG = 3.0
+        private const val SUB_DEADBAND_PUCK_GLIDE_MS = 220
+        private const val ACCURACY_HALO_EPS_METERS = 5.0
         private const val DEFAULT_CAR_ANCHOR_Y = 0.72f
         private const val DEFAULT_CURSOR_HALF_DP = 23.0
         private const val TAP_HIT_RADIUS_DP = 24f
@@ -1432,12 +1679,14 @@ fun RadarMapView(
                     }
                 }
                 Lifecycle.Event.ON_PAUSE -> {
+                    controller.onPause()
                     if (resumed) {
                         mapView.onPause()
                         resumed = false
                     }
                 }
                 Lifecycle.Event.ON_STOP -> {
+                    controller.onPause()
                     if (resumed) {
                         mapView.onPause()
                         resumed = false

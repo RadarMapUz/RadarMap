@@ -437,6 +437,153 @@ class RoadSnapper {
     }
 }
 
+/**
+ * Адаптивное сглаживание курса автомобиля для курсора и камеры карты:
+ * - замораживает курс на стоянке и при ползании (< 6 км/ч);
+ * - отсекает мелкую дрожь ±2° на малых городских скоростях (< 25 км/ч);
+ * - сильно демпфирует шум GPS на 6–20 км/ч, но быстро догоняет реальные повороты (≥ 40°).
+ */
+class HeadingSmoother {
+    var smoothedCourse: Double = -1.0
+        private set
+
+    fun update(
+        rawCourse: Double,
+        speedKmh: Double,
+        isStopped: Boolean,
+        isSnappedToRoad: Boolean = false,
+    ): Double {
+        if (!rawCourse.isFinite() || rawCourse < 0.0) return smoothedCourse
+        val raw = ((rawCourse % 360.0) + 360.0) % 360.0
+        if (smoothedCourse < 0.0) {
+            smoothedCourse = raw
+            return smoothedCourse
+        }
+        if (isStopped || !speedKmh.isFinite() || speedKmh < FREEZE_SPEED_KMH) {
+            return smoothedCourse
+        }
+
+        var delta = (raw - smoothedCourse) % 360.0
+        if (delta > 180.0) delta -= 360.0
+        if (delta <= -180.0) delta += 360.0
+
+        if (abs(delta) < DEADBAND_DEGREES && speedKmh < DEADBAND_MAX_SPEED_KMH) {
+            return smoothedCourse
+        }
+
+        val alpha = when {
+            abs(delta) >= TURN_SNAP_DEGREES -> ALPHA_TURN
+            speedKmh < LOW_SPEED_KMH -> if (isSnappedToRoad) ALPHA_LOW_SNAPPED else ALPHA_LOW_RAW
+            speedKmh < MID_SPEED_KMH -> if (isSnappedToRoad) ALPHA_MID_SNAPPED else ALPHA_MID_RAW
+            else -> ALPHA_FAST
+        }
+        smoothedCourse = ((smoothedCourse + delta * alpha) % 360.0 + 360.0) % 360.0
+        return smoothedCourse
+    }
+
+    fun reset() {
+        smoothedCourse = -1.0
+    }
+
+    companion object {
+        const val FREEZE_SPEED_KMH: Double = 6.0
+        const val DEADBAND_DEGREES: Double = 2.0
+        const val DEADBAND_MAX_SPEED_KMH: Double = 25.0
+        const val TURN_SNAP_DEGREES: Double = 40.0
+        const val LOW_SPEED_KMH: Double = 20.0
+        const val MID_SPEED_KMH: Double = 45.0
+        const val ALPHA_TURN: Double = 0.65
+        const val ALPHA_LOW_SNAPPED: Double = 0.35
+        const val ALPHA_LOW_RAW: Double = 0.22
+        const val ALPHA_MID_SNAPPED: Double = 0.48
+        const val ALPHA_MID_RAW: Double = 0.36
+        const val ALPHA_FAST: Double = 0.58
+    }
+}
+
+/**
+ * Плавное сглаживание поперечного смещения при включении/выключении прижима к дороге (`RoadSnapper`):
+ * убирает мгновенные 15–22 м прыжки курсора вбок на перекрёстках, удерживает якорь на стоянке
+ * и мгновенно перепрыгивает при телепорте > 60 м.
+ */
+class DisplayPositionSmoother(
+    private val blendFactor: Double = DEFAULT_BLEND_FACTOR,
+) {
+    private var lastDisplay: GeoPoint? = null
+    private var lastRaw: GeoPoint? = null
+    private var offsetLat: Double = 0.0
+    private var offsetLon: Double = 0.0
+    private var stoppedAnchor: GeoPoint? = null
+
+    fun update(
+        raw: GeoPoint,
+        snapped: GeoPoint?,
+        isStopped: Boolean = false,
+        anchor: GeoPoint? = null,
+    ): GeoPoint {
+        if (!raw.isValid) {
+            return lastDisplay ?: snapped?.takeIf { it.isValid } ?: raw
+        }
+        val validSnapped = snapped?.takeIf { it.isValid }
+        val target = validSnapped ?: raw
+        val desiredLat = target.lat - raw.lat
+        val desiredLon = target.lon - raw.lon
+
+        val prevDisplay = lastDisplay
+        val prevRaw = lastRaw
+
+        val isTeleport = (prevRaw != null && GeoMath.fastDistance(prevRaw, raw) > TELEPORT_METERS) ||
+            (prevDisplay != null && GeoMath.fastDistance(prevDisplay, target) > TELEPORT_METERS)
+
+        if (prevDisplay == null || isTeleport) {
+            offsetLat = desiredLat
+            offsetLon = desiredLon
+            val initial = if (isStopped && prevDisplay == null && validSnapped == null && anchor != null && anchor.isValid) {
+                anchor
+            } else {
+                target
+            }
+            stoppedAnchor = if (isStopped) initial else null
+            lastRaw = raw
+            lastDisplay = initial
+            return initial
+        }
+
+        if (isStopped) {
+            val held = stoppedAnchor ?: prevDisplay
+            stoppedAnchor = held
+            lastRaw = raw
+            lastDisplay = held
+            return held
+        }
+
+        stoppedAnchor = null
+        val nextLat = offsetLat + (desiredLat - offsetLat) * blendFactor
+        val nextLon = offsetLon + (desiredLon - offsetLon) * blendFactor
+        offsetLat = if (abs(desiredLat - nextLat) < CONVERGE_EPS_DEG) desiredLat else nextLat
+        offsetLon = if (abs(desiredLon - nextLon) < CONVERGE_EPS_DEG) desiredLon else nextLon
+
+        val blended = GeoPoint(raw.lat + offsetLat, raw.lon + offsetLon)
+        lastRaw = raw
+        lastDisplay = blended
+        return blended
+    }
+
+    fun reset() {
+        lastDisplay = null
+        lastRaw = null
+        offsetLat = 0.0
+        offsetLon = 0.0
+        stoppedAnchor = null
+    }
+
+    companion object {
+        const val DEFAULT_BLEND_FACTOR: Double = 0.35
+        const val TELEPORT_METERS: Double = 60.0
+        private const val CONVERGE_EPS_DEG: Double = 1e-6
+    }
+}
+
 object GpsTiers {
     enum class Accuracy { BEST, TEN_METERS, HUNDRED_METERS }
 

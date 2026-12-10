@@ -390,9 +390,9 @@ private fun CamerasSoundPage(
             "Говорит о каждой камере впереди."
         }
         VoiceMode.SMART -> if (isUz) {
-            "Chegarada jim, tezlik oshirganda va kutilmagan radarlar haqida aytadi."
+            "Chegarada musiqani uzmaydi. Tezlik oshganda (sekinlashmasangiz signal beradi) va kutilmagan radarlarda ogohlantiradi."
         } else {
-            "Молчит в лимите, говорит при превышении и о внезапных радарах."
+            "Не перебивает музыку в лимите. Предупреждает при превышении (пиликает, если не сбрасываете) и о внезапных радарах."
         }
         VoiceMode.OFF -> if (isUz) {
             "Soʻzsiz: kamerani panel koʻrsatadi, tebranish bildiradi."

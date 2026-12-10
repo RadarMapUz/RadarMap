@@ -13,12 +13,16 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import uz.radarmap.data.AppSettingsState
+import uz.radarmap.data.VoiceMode
 import uz.radarmap.domain.AlertContext
 import uz.radarmap.domain.AlertPolicy
 import uz.radarmap.domain.AutoStartPolicy
+import uz.radarmap.domain.CameraBeepPolicy
 import uz.radarmap.domain.DeepLink
 import uz.radarmap.domain.MaintenanceItem
 import uz.radarmap.domain.PassedCamera
+import uz.radarmap.domain.SpeedDecelerationTracker
 import uz.radarmap.domain.TripRecord
 import uz.radarmap.domain.VoiceDirector
 import java.time.ZoneOffset
@@ -425,5 +429,115 @@ class DrivingLifecycleTest {
         assertTrue(urgent[0].overdue)
         assertEquals("soon-days", urgent[1].item.id)
         assertFalse(urgent[1].overdue)
+    }
+
+    // ==================== Quiet City & Braking-Aware Escalation ====================
+
+    @Test
+    fun quietCityDefaultLeavesMusicUninterruptedInLimitAndEscalatesWhenNotBraking() {
+        val defaults = AppSettingsState()
+        assertEquals(VoiceMode.SMART, defaults.voiceMode)
+        val tol = defaults.overspeedToleranceKmh.toDouble()
+
+        // Сценарий 1: город, 55 км/ч при лимите 60 км/ч -> ни голоса, ни бипов на L1/L2/L3 (музыка играет на 100%)
+        val inLimitPlan = VoiceDirector.decide(
+            VoiceDirector.Situation(
+                mode = AlertPolicy.VoiceMode.SMART,
+                context = AlertContext.CITY,
+                overKmh = -5.0,
+                limitKmh = 60,
+                toleranceKmh = tol,
+            ),
+        )
+        assertEquals(VoiceDirector.Voice.NONE, inLimitPlan.voice)
+        for (level in 1..3) {
+            assertFalse(
+                CameraBeepPolicy.shouldBeep(
+                    mode = AlertPolicy.VoiceMode.SMART,
+                    firedLevel = level,
+                    voicePlan = inLimitPlan,
+                    isSudden = false,
+                    overKmh = -5.0,
+                    toleranceKmh = tol,
+                    decelerationKmhPerSec = 0.0,
+                ),
+            )
+        }
+        assertTrue(CameraBeepPolicy.shouldVibrate(AlertPolicy.VoiceMode.SMART, 1, inLimitPlan, exceedsLimit = false, isSudden = false))
+        assertFalse(CameraBeepPolicy.shouldVibrate(AlertPolicy.VoiceMode.SMART, 2, inLimitPlan, exceedsLimit = false, isSudden = false))
+        assertFalse(CameraBeepPolicy.shouldVibrate(AlertPolicy.VoiceMode.SMART, 3, inLimitPlan, exceedsLimit = false, isSudden = false))
+
+        // Сценарий 2: 72 км/ч перед камерой 60 км/ч -> L1 голос + бип; водитель тормозит к L2 -> L2 молчит
+        val tracker = SpeedDecelerationTracker()
+        tracker.record(72.0, 10.0)
+        tracker.record(72.0, 11.0)
+        val overL1 = 72.0 - 60.0
+        val overPlan = VoiceDirector.decide(
+            VoiceDirector.Situation(
+                mode = AlertPolicy.VoiceMode.SMART,
+                context = AlertContext.CITY,
+                overKmh = overL1,
+                limitKmh = 60,
+                toleranceKmh = tol,
+            ),
+        )
+        assertEquals(VoiceDirector.Voice.URGENT, overPlan.voice)
+        assertTrue(
+            CameraBeepPolicy.shouldBeep(
+                mode = AlertPolicy.VoiceMode.SMART,
+                firedLevel = 1,
+                voicePlan = overPlan,
+                isSudden = false,
+                overKmh = overL1,
+                toleranceKmh = tol,
+                decelerationKmhPerSec = tracker.decelerationKmhPerSec(11.0),
+            ),
+        )
+
+        // Водитель нажал на тормоз: 72 -> 67 -> 63 -> 60 за 3 с (сбросил до лимита) -> L2/L3 тихо
+        tracker.record(67.0, 12.0)
+        tracker.record(63.0, 13.0)
+        tracker.record(60.0, 14.0)
+        assertFalse(
+            CameraBeepPolicy.shouldBeep(
+                mode = AlertPolicy.VoiceMode.SMART,
+                firedLevel = 2,
+                voicePlan = VoiceDirector.Plan.SILENT,
+                isSudden = false,
+                overKmh = 0.0,
+                toleranceKmh = tol,
+                decelerationKmhPerSec = tracker.decelerationKmhPerSec(14.0),
+            ),
+        )
+
+        // Сценарий 3: водитель НЕ тормозит (держит 72 км/ч) -> L2 и L3 срочно бипают
+        tracker.reset()
+        tracker.record(72.0, 20.0)
+        tracker.record(72.0, 21.0)
+        tracker.record(72.0, 22.0)
+        val noBrakeDecel = tracker.decelerationKmhPerSec(22.0)
+        assertEquals(0.0, noBrakeDecel, 1e-6)
+        assertTrue(
+            CameraBeepPolicy.shouldBeep(
+                mode = AlertPolicy.VoiceMode.SMART,
+                firedLevel = 2,
+                voicePlan = overPlan,
+                isSudden = false,
+                overKmh = overL1,
+                toleranceKmh = tol,
+                decelerationKmhPerSec = noBrakeDecel,
+            ),
+        )
+        assertTrue(
+            CameraBeepPolicy.shouldBeep(
+                mode = AlertPolicy.VoiceMode.SMART,
+                firedLevel = 3,
+                voicePlan = overPlan,
+                isSudden = false,
+                overKmh = overL1,
+                toleranceKmh = tol,
+                decelerationKmhPerSec = noBrakeDecel,
+            ),
+        )
     }
 }

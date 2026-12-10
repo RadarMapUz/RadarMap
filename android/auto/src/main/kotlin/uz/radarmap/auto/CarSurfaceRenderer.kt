@@ -1,5 +1,8 @@
 package uz.radarmap.auto
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.app.Presentation
 import android.content.Context
 import android.graphics.Canvas
@@ -22,6 +25,7 @@ import android.view.Display
 import android.view.Surface
 import android.view.View
 import android.view.ViewGroup
+import android.view.animation.LinearInterpolator
 import android.widget.FrameLayout
 import androidx.car.app.CarContext
 import androidx.car.app.CarToast
@@ -76,6 +80,7 @@ import uz.radarmap.location.LiveRouteState
 import uz.radarmap.location.LiveTelemetry
 import uz.radarmap.location.LiveTripState
 import uz.radarmap.map.AlternativeRoute
+import uz.radarmap.map.CameraMotionPolicy
 import uz.radarmap.map.CursorStyle as MapCursorStyle
 import uz.radarmap.map.EngineDriveAsphalt
 import uz.radarmap.map.EngineModernStyle
@@ -89,6 +94,7 @@ import uz.radarmap.network.NetworkMonitor
 import uz.radarmap.network.OfflineRegionService
 import java.io.File
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.ln
 import kotlin.math.max
@@ -196,6 +202,22 @@ class CarSurfaceRenderer(
     private var cachedCameraSnapshot: EngineRouteLayers.CameraFeatureSnapshot? = null
     private var lastFallbackDrawMs: Long = 0L
 
+    // Синхронный glide курсора и состояние мёртвой зоны камеры слежения
+    private var displayedUserPoint: GeoPoint? = null
+    private var displayedUserBearing: Double = 0.0
+    private var displayedUserAccuracyMeters: Double? = null
+    private var puckGlideAnimator: ValueAnimator? = null
+    private var loadingCursorStyle: MapCursorStyle? = null
+
+    private var cameraPlaced: Boolean = false
+    private var lastFollowElapsedMs: Long? = null
+    private var lastCamPoint: GeoPoint? = null
+    private var lastCamBearing: Double = 0.0
+    private var lastCamZoom: Double = 0.0
+    private var lastCamPitch: Double = 0.0
+    private var lastCamAnchorY: Double = 0.72
+    private var hasEverHadCourse: Boolean = false
+
     // Переиспользуемые примитивы резервного Canvas-рендерера (0 аллокаций в кадре)
     private val fallbackHudPainter = CarHudPainter()
     private val fallbackGridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 2f }
@@ -253,6 +275,7 @@ class CarSurfaceRenderer(
         if (visibleArea.width() <= 0 || visibleArea.height() <= 0) return
         this.visibleArea = Rect(visibleArea)
         applyMapPadding()
+        lastCamPoint = null
         hudOverlayView?.updateSafeArea(effectiveStableArea())
         if (useFallbackCanvas) renderFallbackCanvas(force = true)
     }
@@ -358,10 +381,12 @@ class CarSurfaceRenderer(
     }
 
     override fun onPause(owner: LifecycleOwner) {
+        stopPositionGlide()
         mapView?.onPause()
     }
 
     override fun onStop(owner: LifecycleOwner) {
+        stopPositionGlide()
         mapView?.onStop()
     }
 
@@ -386,19 +411,23 @@ class CarSurfaceRenderer(
     }
 
     fun recenter() {
+        stopPositionGlide()
         isInRouteOverview = false
         _isFollowing.value = true
         driveDirector.reset()
+        lastFollowElapsedMs = null
+        lastCamPoint = null
         val tel = latestTelemetry
         val pt = tel.snappedCoordinate ?: tel.coordinate ?: AppConfig.MAP_FALLBACK_CENTER
-        followTelemetryOnMap(tel.copy(snappedCoordinate = pt), durationMs = RECENTER_DURATION_MS)
+        followTelemetryOnMap(tel.copy(snappedCoordinate = pt), durationMsOverride = RECENTER_DURATION_MS)
         if (useFallbackCanvas) renderFallbackCanvas(force = true)
     }
 
     fun zoomIn() {
         if (_isFollowing.value && !isInPanMode && !isInRouteOverview) {
             driveDirector.stepZoomBias(zoomIn = true)
-            followTelemetryOnMap(latestTelemetry, durationMs = ZOOM_STEP_DURATION_MS)
+            lastCamPoint = null
+            followTelemetryOnMap(latestTelemetry, durationMsOverride = ZOOM_STEP_DURATION_MS)
             return
         }
         breakFollowMode()
@@ -410,7 +439,8 @@ class CarSurfaceRenderer(
     fun zoomOut() {
         if (_isFollowing.value && !isInPanMode && !isInRouteOverview) {
             driveDirector.stepZoomBias(zoomIn = false)
-            followTelemetryOnMap(latestTelemetry, durationMs = ZOOM_STEP_DURATION_MS)
+            lastCamPoint = null
+            followTelemetryOnMap(latestTelemetry, durationMsOverride = ZOOM_STEP_DURATION_MS)
             return
         }
         breakFollowMode()
@@ -423,9 +453,12 @@ class CarSurfaceRenderer(
     fun fitRouteOverview(points: List<GeoPoint>) {
         val valid = points.filter { it.isValid }
         if (valid.isEmpty()) return
+        stopPositionGlide()
         isInRouteOverview = true
         _isFollowing.value = false
         driveDirector.reset()
+        lastFollowElapsedMs = null
+        lastCamPoint = null
         pushHudStateToOverlay()
         val m = mapLibreMap ?: run {
             if (useFallbackCanvas) renderFallbackCanvas(force = true)
@@ -544,10 +577,18 @@ class CarSurfaceRenderer(
         val pad = computeInsetsPx()
         map.setPadding(pad[0], pad[1], pad[2], pad[3])
         val initTilt = if (latestSettings.drive3DEnabled) AppConfig.DRIVE_FOLLOW_PITCH_DEGREES else 0.0
+        val initBearing = latestTelemetry.course.takeIf { it.isFinite() && it >= 0.0 }?.let {
+            CameraMotionPolicy.normalizeBearing(it)
+        }
+        if (initBearing != null) {
+            lastCamBearing = initBearing
+            displayedUserBearing = initBearing
+            hasEverHadCourse = true
+        }
         val initPos = CameraPosition.Builder()
             .target(LatLng(initial.lat, initial.lon))
             .zoom(AppConfig.DRIVE_TIER_ZOOM_CAR_FAST)
-            .bearing(latestTelemetry.course.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0)
+            .bearing(initBearing ?: 0.0)
             .tilt(initTilt)
             .padding(pad[0].toDouble(), pad[1].toDouble(), pad[2].toDouble(), pad[3].toDouble())
             .build()
@@ -555,6 +596,14 @@ class CarSurfaceRenderer(
     }
 
     private fun teardownSurfaceOnly() {
+        stopPositionGlide()
+        cameraPlaced = false
+        lastFollowElapsedMs = null
+        lastCamPoint = null
+        hasEverHadCourse = false
+        displayedUserPoint = null
+        displayedUserAccuracyMeters = null
+        loadingCursorStyle = null
         styleLoadJob?.cancel()
         styleLoadJob = null
         pendingStyleReloadJob?.cancel()
@@ -1017,49 +1066,136 @@ class CarSurfaceRenderer(
         val st = styleArg ?: return
         if (!st.isFullyLoaded) return
         val tel = latestTelemetry
-        val pt = tel.snappedCoordinate ?: tel.coordinate
-        val haloMeters = env?.locationEngine?.accuracyHaloMeters(allowed = true)
-        val accPx = computeAccuracyPx(pt, haloMeters)
+        val pt = displayedUserPoint ?: (tel.snappedCoordinate ?: tel.coordinate)
+        val bearing = if (displayedUserPoint != null) {
+            displayedUserBearing
+        } else {
+            CameraMotionPolicy.normalizeBearing(
+                CameraMotionPolicy.continuousHeading(tel.course, displayedUserBearing),
+            )
+        }
+        val haloMeters = if (displayedUserPoint != null) {
+            displayedUserAccuracyMeters
+        } else {
+            env?.locationEngine?.accuracyHaloMeters(allowed = true)
+        }
+        renderCarUserPositionNow(pt, bearing, haloMeters, styleArg = st)
+    }
+
+    private fun renderCarUserPositionNow(
+        point: GeoPoint?,
+        bearingDeg: Double,
+        accuracyMeters: Double?,
+        styleArg: Style? = mapStyle,
+    ) {
+        displayedUserPoint = point
+        if (bearingDeg.isFinite() && bearingDeg >= 0.0) {
+            displayedUserBearing = CameraMotionPolicy.normalizeBearing(bearingDeg)
+        }
+        displayedUserAccuracyMeters = accuracyMeters
+        val st = styleArg ?: return
+        if (!st.isFullyLoaded) return
         val cursor = toMapCursorStyle(latestSettings.cursorStyle)
         if (cursor.drawableRes != null && st.getImage(cursor.iconName) == null) {
+            if (cursorLoadJob?.isActive == true && loadingCursorStyle == cursor) return
+            loadingCursorStyle = cursor
             cursorLoadJob?.cancel()
             cursorLoadJob = lifecycle.coroutineScope.launch(Dispatchers.Main.immediate) {
                 withContext(Dispatchers.IO) {
                     EngineRuntimeIcons.preloadCursor(appContext, cursor)
                 }
+                if (loadingCursorStyle == cursor) loadingCursorStyle = null
                 val curSt = mapStyle?.takeIf { it === st && it.isFullyLoaded } ?: return@launch
                 EngineRuntimeIcons.ensureCursorRegistered(appContext, curSt, cursor)
-                val curTel = latestTelemetry
-                val curPt = curTel.snappedCoordinate ?: curTel.coordinate
-                val curHaloMeters = env?.locationEngine?.accuracyHaloMeters(allowed = true)
+                val curPt = displayedUserPoint ?: (latestTelemetry.snappedCoordinate ?: latestTelemetry.coordinate)
+                val curHalo = displayedUserAccuracyMeters ?: env?.locationEngine?.accuracyHaloMeters(allowed = true)
                 routeLayers.updateUserPosition(
                     style = curSt,
                     point = curPt,
-                    bearingDeg = curTel.course,
-                    accuracyPx = computeAccuracyPx(curPt, curHaloMeters),
+                    bearingDeg = displayedUserBearing,
+                    accuracyPx = computeAccuracyPx(curPt, curHalo),
                     cursorStyle = toMapCursorStyle(latestSettings.cursorStyle),
                 )
             }
             return
         }
-        // Стрелка автомобиля ВСЕГДА использует живой GPS-курс `tel.course`
+        val accPx = computeAccuracyPx(point, accuracyMeters)
         routeLayers.updateUserPosition(
             style = st,
-            point = pt,
-            bearingDeg = tel.course,
+            point = point,
+            bearingDeg = displayedUserBearing,
             accuracyPx = accPx,
             cursorStyle = cursor,
         )
     }
 
+    private fun stopPositionGlide() {
+        val anim = puckGlideAnimator ?: return
+        puckGlideAnimator = null
+        anim.cancel()
+    }
+
+    private fun startPositionGlide(
+        fromPoint: GeoPoint,
+        toPoint: GeoPoint,
+        fromBearing: Double,
+        toBearing: Double,
+        accuracyMeters: Double?,
+        durationMs: Int,
+    ) {
+        stopPositionGlide()
+        if (durationMs <= 0) {
+            renderCarUserPositionNow(toPoint, toBearing, accuracyMeters)
+            return
+        }
+        val startBearing = CameraMotionPolicy.normalizeBearing(fromBearing)
+        val endBearing = CameraMotionPolicy.normalizeBearing(toBearing)
+        val animator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = durationMs.toLong()
+            interpolator = LinearInterpolator()
+            addUpdateListener { anim ->
+                if (puckGlideAnimator !== anim) return@addUpdateListener
+                val fraction = anim.animatedValue as Float
+                val t = fraction.toDouble()
+                val interpPoint = GeoPoint(
+                    lat = fromPoint.lat + (toPoint.lat - fromPoint.lat) * t,
+                    lon = fromPoint.lon + (toPoint.lon - fromPoint.lon) * t,
+                )
+                val interpBearing = CameraMotionPolicy.interpolateBearing(startBearing, endBearing, fraction)
+                renderCarUserPositionNow(interpPoint, interpBearing, accuracyMeters)
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    if (puckGlideAnimator === animation) {
+                        puckGlideAnimator = null
+                    }
+                }
+            })
+        }
+        puckGlideAnimator = animator
+        animator.start()
+    }
+
     // ==================== Слежение за GPS (DriveCamera.Director, Screen.CAR, 55°) ====================
 
-    private fun followTelemetryOnMap(tel: LiveTelemetry, durationMs: Int = FOLLOW_DURATION_MS) {
+    private fun followTelemetryOnMap(tel: LiveTelemetry, durationMsOverride: Int? = null) {
         val pt = tel.snappedCoordinate ?: tel.coordinate
-        mapStyle?.let { syncUserPuckLayer(it) }
+        val haloMeters = env?.locationEngine?.accuracyHaloMeters(allowed = true)
+        val targetPuckBearing = CameraMotionPolicy.normalizeBearing(
+            CameraMotionPolicy.continuousHeading(tel.course, displayedUserBearing),
+        )
         probeStreetNameIfNeeded(pt)
-        if (!_isFollowing.value || isInRouteOverview || pt == null || !pt.isValid) return
-        val m = mapLibreMap ?: return
+        if (!_isFollowing.value || isInRouteOverview || pt == null || !pt.isValid) {
+            stopPositionGlide()
+            renderCarUserPositionNow(pt, targetPuckBearing, haloMeters)
+            return
+        }
+        val m = mapLibreMap
+        if (m == null) {
+            stopPositionGlide()
+            renderCarUserPositionNow(pt, targetPuckBearing, haloMeters)
+            return
+        }
 
         val density = max(1f, surfaceDpi.toFloat() / DisplayMetrics.DENSITY_DEFAULT)
         val effVis = effectiveVisibleArea()
@@ -1077,13 +1213,16 @@ class CarSurfaceRenderer(
         } else {
             tel.course
         }
-        val nowSec = System.nanoTime() / 1_000_000_000.0
+        val nowNanos = System.nanoTime()
+        val nowSec = nowNanos / 1_000_000_000.0
+        val nowElapsedMs = nowNanos / 1_000_000L
         val observedCourse = driveDirector.observe(
             speedKmh = tel.speedKmh,
             course = rawCameraCourse,
             atSec = nowSec,
             standsAtStart = latestTrip.isActive,
         )
+        val standingNow = driveDirector.standing || !tel.speedKmh.isFinite() || tel.speedKmh < STANDING_SPEED_THRESHOLD_KMH
 
         val maneuverDist = latestRoute.distanceToManeuverMeters.takeIf { it.isFinite() && it >= 0.0 }
         val pitchAllowed = latestSettings.drive3DEnabled || latestSettings.tilt3DEnabled
@@ -1100,32 +1239,128 @@ class CarSurfaceRenderer(
         ).frame
 
         val hasCourse = observedCourse.isFinite() && observedCourse >= 0.0
-        val mapBearing = if (hasCourse) observedCourse % 360.0 else 0.0
-        val carShare = if (hasCourse) smooth.carShare else AppConfig.CAR_NO_COURSE_ME_SHARE
-
-        val spanMeters = DriveCamera.span(smooth.zoom, viewHeightDp, pt.lat)
-        val aheadMeters = if (hasCourse) {
-            DriveCamera.centreAhead(spanMeters, carShare, smooth.pitchDegrees)
+        if (hasCourse) hasEverHadCourse = true
+        val effectiveHasCourse = hasCourse || hasEverHadCourse
+        val mapBearing = if (hasCourse) {
+            CameraMotionPolicy.normalizeBearing(
+                CameraMotionPolicy.continuousHeading(observedCourse, lastCamBearing),
+            )
         } else {
-            0.0
+            // Удерживаем последний курс вместо рывка на север (0°) при краткой потере курса GPS
+            lastCamBearing
         }
-        val targetCenter = if (aheadMeters > 0.5) {
-            GeoMath.destination(pt, mapBearing, aheadMeters)
-        } else {
-            pt
+        val carShare = if (effectiveHasCourse) smooth.carShare else AppConfig.CAR_NO_COURSE_ME_SHARE
+        val targetZoom = smooth.zoom.coerceIn(MIN_ZOOM, MAX_ZOOM)
+        val targetPitch = smooth.pitchDegrees.coerceIn(0.0, AppConfig.ENGINE_MAP_PITCH_DEGREES)
+
+        val cameraChanged = CameraMotionPolicy.shouldUpdateFollowCamera(
+            prevPoint = lastCamPoint,
+            nextPoint = pt,
+            prevBearing = lastCamBearing,
+            nextBearing = mapBearing,
+            prevZoom = lastCamZoom,
+            nextZoom = targetZoom,
+            prevPitch = lastCamPitch,
+            nextPitch = targetPitch,
+            prevAnchorY = lastCamAnchorY,
+            nextAnchorY = carShare,
+            prevNorthUp = false,
+            nextNorthUp = false,
+            isStanding = standingNow,
+        )
+
+        if (cameraChanged) {
+            val actualDurationMs = if (durationMsOverride != null) {
+                if (cameraPlaced) durationMsOverride.coerceAtLeast(0) else 0
+            } else {
+                CameraMotionPolicy.computeFollowDurationMs(
+                    lastFollowMs = lastFollowElapsedMs,
+                    nowMs = nowElapsedMs,
+                    cameraPlaced = cameraPlaced,
+                )
+            }
+
+            val spanMeters = DriveCamera.span(targetZoom, viewHeightDp, pt.lat)
+            val aheadMeters = if (effectiveHasCourse) {
+                DriveCamera.centreAhead(spanMeters, carShare, targetPitch)
+            } else {
+                0.0
+            }
+            val targetCenter = if (aheadMeters > 0.5) {
+                GeoMath.destination(pt, mapBearing, aheadMeters)
+            } else {
+                pt
+            }
+
+            val pad = computeInsetsPx()
+            val cameraPos = CameraPosition.Builder()
+                .target(LatLng(targetCenter.lat, targetCenter.lon))
+                .zoom(targetZoom)
+                .bearing(mapBearing)
+                .tilt(targetPitch)
+                .padding(pad[0].toDouble(), pad[1].toDouble(), pad[2].toDouble(), pad[3].toDouble())
+                .build()
+
+            val update = CameraUpdateFactory.newCameraPosition(cameraPos)
+            if (actualDurationMs == 0) {
+                m.moveCamera(update)
+            } else {
+                // КРИТИЧНО: easingInterpolator = false — линейное движение в темпе GPS-фиксов
+                m.easeCamera(update, actualDurationMs, false)
+            }
+
+            cameraPlaced = true
+            if (durationMsOverride == null || lastFollowElapsedMs == null) {
+                lastFollowElapsedMs = nowElapsedMs
+            }
+            lastCamPoint = pt
+            lastCamBearing = mapBearing
+            lastCamZoom = targetZoom
+            lastCamPitch = targetPitch
+            lastCamAnchorY = carShare
+
+            val fromPoint = displayedUserPoint
+            val fromBearing = displayedUserBearing
+            if (fromPoint != null && !CameraMotionPolicy.shouldSkipPuckGlide(fromPoint, pt, actualDurationMs)) {
+                startPositionGlide(
+                    fromPoint = fromPoint,
+                    toPoint = pt,
+                    fromBearing = fromBearing,
+                    toBearing = targetPuckBearing,
+                    accuracyMeters = haloMeters,
+                    durationMs = actualDurationMs,
+                )
+            } else if (!(durationMsOverride != null && puckGlideAnimator != null && fromPoint != null &&
+                    GeoMath.fastDistance(fromPoint, pt) < CameraMotionPolicy.PUCK_GLIDE_MIN_METERS)
+            ) {
+                stopPositionGlide()
+                renderCarUserPositionNow(pt, targetPuckBearing, haloMeters)
+            }
+        } else if (!standingNow) {
+            val curPt = displayedUserPoint
+            val movedMeters = if (curPt != null) GeoMath.fastDistance(curPt, pt) else Double.POSITIVE_INFINITY
+            val bearingDiff = GeoMath.angleDifference(displayedUserBearing, targetPuckBearing)
+            if (movedMeters >= SUB_DEADBAND_PUCK_MOVE_METERS || bearingDiff >= SUB_DEADBAND_PUCK_BEARING_DEG) {
+                if (curPt != null && !CameraMotionPolicy.shouldSkipPuckGlide(curPt, pt, SUB_DEADBAND_PUCK_GLIDE_MS)) {
+                    startPositionGlide(
+                        fromPoint = curPt,
+                        toPoint = pt,
+                        fromBearing = displayedUserBearing,
+                        toBearing = targetPuckBearing,
+                        accuracyMeters = haloMeters,
+                        durationMs = SUB_DEADBAND_PUCK_GLIDE_MS,
+                    )
+                } else {
+                    stopPositionGlide()
+                    renderCarUserPositionNow(pt, targetPuckBearing, haloMeters)
+                }
+            }
+        } else if (puckGlideAnimator == null &&
+            displayedUserPoint != null &&
+            abs((haloMeters ?: 0.0) - (displayedUserAccuracyMeters ?: 0.0)) >= ACCURACY_HALO_EPS_METERS
+        ) {
+            renderCarUserPositionNow(displayedUserPoint, displayedUserBearing, haloMeters)
         }
-
-        val pad = computeInsetsPx()
-        val cameraPos = CameraPosition.Builder()
-            .target(LatLng(targetCenter.lat, targetCenter.lon))
-            .zoom(smooth.zoom.coerceIn(MIN_ZOOM, MAX_ZOOM))
-            .bearing(mapBearing)
-            .tilt(smooth.pitchDegrees.coerceIn(0.0, AppConfig.ENGINE_MAP_PITCH_DEGREES))
-            .padding(pad[0].toDouble(), pad[1].toDouble(), pad[2].toDouble(), pad[3].toDouble())
-            .build()
-
-        // КРИТИЧНО: easingInterpolator = false — линейное движение в темпе GPS-фиксов
-        m.easeCamera(CameraUpdateFactory.newCameraPosition(cameraPos), durationMs.coerceAtLeast(0), false)
     }
 
     /**
@@ -1262,10 +1497,13 @@ class CarSurfaceRenderer(
     }
 
     private fun breakFollowMode() {
+        stopPositionGlide()
         if (_isFollowing.value) {
             _isFollowing.value = false
             driveDirector.reset()
         }
+        lastFollowElapsedMs = null
+        lastCamPoint = null
     }
 
     // ==================== Потоки данных из CarEnvironmentAccess ====================
@@ -2039,9 +2277,13 @@ class CarSurfaceRenderer(
         private const val CAR_MAX_FPS = 30
         private const val MIN_ZOOM = 4.0
         private const val MAX_ZOOM = 19.0
-        private const val FOLLOW_DURATION_MS = 950
         private const val RECENTER_DURATION_MS = 450
         private const val ZOOM_STEP_DURATION_MS = 260
+        private const val STANDING_SPEED_THRESHOLD_KMH = 3.0
+        private const val SUB_DEADBAND_PUCK_MOVE_METERS = 0.5
+        private const val SUB_DEADBAND_PUCK_BEARING_DEG = 3.0
+        private const val SUB_DEADBAND_PUCK_GLIDE_MS = 220
+        private const val ACCURACY_HALO_EPS_METERS = 5.0
         private const val OVERVIEW_DURATION_MS = 550
         private const val FLING_DURATION_MS = 320
         private const val FLING_TIME_SECONDS = 0.22f

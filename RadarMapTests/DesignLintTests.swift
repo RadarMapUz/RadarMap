@@ -61,20 +61,6 @@ final class DesignLintTests: XCTestCase {
             "RadarMap/Features/Map/TripDestinationRow.swift": "этап 2",
             "RadarMap/Features/Onboarding/OnboardingPermissionStep.swift": "онбординг — вне этапов 1–6",
             "RadarMap/Features/Onboarding/OnboardingView.swift": "онбординг — вне этапов 1–6",
-            "RadarMapWidgets/CameraActivityWidget.swift": "этап 6",
-            "RadarWatch/WatchHUDView.swift": "этап 6",
-        ],
-        "R5": [
-            "RadarMapWidgets/RadarCommuteWidget.swift": "этап 6",
-            "RadarMapWidgets/RadarStatsWidget.swift": "этап 6",
-        ],
-        "R7": [
-            "RadarMapWidgets/CameraActivityWidget.swift": "этап 6",
-            "RadarMapWidgets/RadarCommuteWidget.swift": "этап 6",
-            "RadarMapWidgets/RadarStatsWidget.swift": "этап 6",
-            "RadarMapWidgets/RadarWeekWidget.swift": "этап 6",
-            "RadarMapWidgets/WidgetStyle.swift": "этап 6",
-            "RadarWatch/WatchHUDView.swift": "этап 6",
         ],
         "R9": [
             "RadarMap/CarPlay/CarPlayDashboardView.swift": "этап 2",
@@ -154,12 +140,6 @@ final class DesignLintTests: XCTestCase {
             "RadarMap/Features/Settings/SettingsPages.swift": "этап 4",
             "RadarMap/Features/Settings/SettingsView.swift": "этап 4",
             "RadarMap/Features/Settings/TripHistorySettingsPage.swift": "этап 4",
-            "RadarMapWidgets/CameraActivityWidget.swift": "этап 6",
-            "RadarMapWidgets/RadarCommuteWidget.swift": "этап 6",
-            "RadarMapWidgets/RadarStatsWidget.swift": "этап 6",
-            "RadarMapWidgets/RadarWeekWidget.swift": "этап 6",
-            "RadarMapWidgets/WidgetStyle.swift": "этап 6",
-            "RadarWatch/WatchHUDView.swift": "этап 6",
         ],
     ]
 

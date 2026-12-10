@@ -2090,7 +2090,6 @@ final class AppEnvironment {
         case "few":
             return SharedDefaults.Snapshot(
                 weekStart: start, weekDistance: 12_400, weekTrips: 1, weekRating: 55,
-                weekFineRisk: 2_200_000,
                 dayDistances: [12_400, 0, 0, 0, 0, 0, 0],
                 dayOverspeed: [true, false, false, false, false, false, false],
                 topRiskPlace: "Юнусабад", topRiskPasses: 1,
@@ -2101,7 +2100,6 @@ final class AppEnvironment {
         default:   // full — богатая неделя; weather — она же с гололёдом (3.7)
             return SharedDefaults.Snapshot(
                 weekStart: start, weekDistance: 128_400, weekTrips: 9, weekRating: 67,
-                weekFineRisk: 2_200_000,
                 dayDistances: [14_000, 22_000, 31_000, 9_000, 27_000, 0, 25_400],
                 dayOverspeed: [false, false, true, false, true, false, false],
                 topRiskPlace: "Юнусабад, Амира Темура", topRiskPasses: 4,
@@ -2115,7 +2113,7 @@ final class AppEnvironment {
                                 + String(format: String(localized: "до %@"), Formatting.clock(Date().addingTimeInterval(3 * 3600))),
                             cold: true, until: Date().addingTimeInterval(3 * 3600))
                     : nil,
-                weekOverPasses: 3)
+                weekOverPasses: 3, weekCameraPasses: 38)
         }
     }
     #endif
@@ -2217,7 +2215,6 @@ final class AppEnvironment {
             weekDistance: week.distance,
             weekTrips: week.trips,
             weekRating: week.rating ?? -1,
-            weekFineRisk: week.fineRisk,
             dayDistances: distances,
             dayOverspeed: overspeed,
             dayScores: dayScores,
@@ -2238,7 +2235,8 @@ final class AppEnvironment {
             lastTripDistance: trip.history.first?.distanceMeters ?? 0,
             lastTripAt: trip.history.first?.startedAt,
             weather: widgetWeather(now: now),
-            weekOverPasses: week.overPasses
+            weekOverPasses: week.overPasses,
+            weekCameraPasses: week.cleanPasses + week.overPasses
         )
         // Сравниваем с тем, что виджет уже видит: перезагрузка без новых цифр
         // тратит дневной бюджет WidgetKit (см. WidgetWeek.needsRefresh).

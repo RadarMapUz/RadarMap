@@ -39,7 +39,6 @@ enum SharedDefaults {
         static let weekDistance = "widget.weekDistance"
         static let weekTrips = "widget.weekTrips"
         static let weekRating = "widget.weekRating"
-        static let weekFineRisk = "widget.weekFineRisk"
         static let dayDistances = "widget.dayDistances"
         static let dayOverspeed = "widget.dayOverspeed"
         static let dayScores = "widget.dayScores"
@@ -62,6 +61,7 @@ enum SharedDefaults {
         static let weatherCold = "widget.weatherCold"
         static let weatherUntil = "widget.weatherUntil"
         static let weekOverPasses = "widget.weekOverPasses"
+        static let weekCameraPasses = "widget.weekCameraPasses"
     }
 
     /// nonisolated: снимок сравнивает чистый WidgetWeek.needsRefresh.
@@ -76,7 +76,6 @@ enum SharedDefaults {
         /// −1 — рейтинга нет (на неделе не ездили): UserDefaults не отличает
         /// «нет значения» от нуля, а ноль здесь был бы враньём про худшую езду.
         var weekRating = -1
-        var weekFineRisk = 0.0
         /// Километры по дням недели, в порядке календаря пользователя (7 чисел).
         var dayDistances = [Double](repeating: 0, count: 7)
         /// Был ли в этот день хоть один штрафуемый проезд камеры.
@@ -116,9 +115,11 @@ enum SharedDefaults {
         /// Главное явление погоды (план 03.12, 3.7); nil — явления нет или
         /// снимок старой сборки.
         var weather: Weather?
-        /// Проезды камер с превышением за неделю — большой виджет говорит
-        /// число вместо суммы штрафов (решение владельца 08.12).
+        /// Проезды камер с превышением за неделю и все проезды с известным
+        /// исходом — вердикт словом, как в «Итогах» (`CameraVerdict`); денег
+        /// на виджете нет (решение владельца 10.12).
         var weekOverPasses = 0
+        var weekCameraPasses = 0
 
         /// Готовые значок, строка и тон: виджет их только рисует.
         nonisolated struct Weather: Equatable {
@@ -139,7 +140,6 @@ enum SharedDefaults {
         store.set(snapshot.weekDistance, forKey: Keys.weekDistance)
         store.set(snapshot.weekTrips, forKey: Keys.weekTrips)
         store.set(snapshot.weekRating, forKey: Keys.weekRating)
-        store.set(snapshot.weekFineRisk, forKey: Keys.weekFineRisk)
         store.set(WidgetWeek.padded(snapshot.dayDistances), forKey: Keys.dayDistances)
         store.set(WidgetWeek.padded(snapshot.dayOverspeed), forKey: Keys.dayOverspeed)
         store.set(WidgetWeek.padded(snapshot.dayScores, fill: -1), forKey: Keys.dayScores)
@@ -161,6 +161,7 @@ enum SharedDefaults {
         store.set(snapshot.weather?.cold, forKey: Keys.weatherCold)
         store.set(snapshot.weather?.until, forKey: Keys.weatherUntil)
         store.set(snapshot.weekOverPasses, forKey: Keys.weekOverPasses)
+        store.set(snapshot.weekCameraPasses, forKey: Keys.weekCameraPasses)
         store.set(Date(), forKey: Keys.updatedAt)
     }
 
@@ -174,7 +175,6 @@ enum SharedDefaults {
             // а это «настоящий ноль» рейтинга; отличаем отсутствием ключа.
             weekRating: store.object(forKey: Keys.weekRating) == nil
                 ? -1 : store.integer(forKey: Keys.weekRating),
-            weekFineRisk: store.double(forKey: Keys.weekFineRisk),
             dayDistances: WidgetWeek.padded(store.array(forKey: Keys.dayDistances) as? [Double] ?? []),
             dayOverspeed: WidgetWeek.padded(store.array(forKey: Keys.dayOverspeed) as? [Bool] ?? []),
             dayScores: WidgetWeek.padded(store.array(forKey: Keys.dayScores) as? [Int] ?? [], fill: -1),
@@ -194,7 +194,8 @@ enum SharedDefaults {
             lastTripAt: store.object(forKey: Keys.lastTripAt) as? Date,
             updatedAt: store.object(forKey: Keys.updatedAt) as? Date,
             weather: readWeather(store),
-            weekOverPasses: store.integer(forKey: Keys.weekOverPasses)
+            weekOverPasses: store.integer(forKey: Keys.weekOverPasses),
+            weekCameraPasses: store.integer(forKey: Keys.weekCameraPasses)
         )
     }
 
@@ -320,13 +321,6 @@ nonisolated enum WidgetWeek {
         activeDayCount(distances) >= 2
     }
 
-    /// Показывать ли «всего». Пока пожизненный пробег не ощутимо больше
-    /// месячного, это то же число другими словами — а у нового пользователя
-    /// так всегда: счёт начался с установки.
-    static func showsLifetime(month: Double, lifetime: Double) -> Bool {
-        lifetime > month * 1.5 && lifetime > 0
-    }
-
     /// Ровно семь значений: короткий массив дополняется, длинный обрезается.
     /// Данные приходят из App Group, то есть из другого процесса и, возможно,
     /// из прошлой версии приложения — доверять их длине нельзя.
@@ -348,23 +342,6 @@ nonisolated enum WidgetWeek {
         else { return false }
         return calendar.isDate(weekStart, inSameDayAs: interval.start)
             || (weekStart >= interval.start && weekStart < interval.end)
-    }
-
-    /// Подпись к норме. Идущая неделя сравнивается с целой обычной только
-    /// как «118 из обычных 165»: «на 28 % меньше» в четверг неправда, водитель
-    /// не отстаёт, неделя просто не кончилась. «Больше» — уже факт.
-    enum UsualLine: Equatable {
-        case none
-        case asUsual
-        case ofUsual(Double)
-        case above(percent: Int)
-    }
-
-    static func usualLine(distance: Double, usual: Double) -> UsualLine {
-        guard usual > 1000, distance > 0 else { return .none }
-        let share = distance / usual
-        if share > 1.05 { return .above(percent: Int(((share - 1) * 100).rounded())) }
-        return share >= 0.95 ? .asUsual : .ofUsual(usual)
     }
 
     /// Сколько дней назад: 0 — сегодня, 1 — вчера. Для абсолютной подписи:
@@ -395,32 +372,6 @@ nonisolated enum WidgetWeek {
         }
     }
 
-    enum DayDot: Equatable {
-        case none, driven, today
-    }
-
-    /// Дни точками на экране блокировки: сегодня, если ездили, ярче остальных.
-    static func dayDots(_ distances: [Double], today: Int?) -> [DayDot] {
-        padded(distances).enumerated().map { index, distance in
-            guard distance > 0 else { return .none }
-            return index == today ? .today : .driven
-        }
-    }
-
-    struct Split: Equatable {
-        let commute: Double
-        let other: Double
-        var commuteShare: Double { commute / (commute + other) }
-    }
-
-    /// Дорога дом–работа и всё остальное. Показывать только когда есть оба:
-    /// полоса из одной половины — это не сравнение.
-    static func split(_ snapshot: SharedDefaults.Snapshot) -> Split? {
-        let total = snapshot.weekDistance, commute = min(snapshot.weekCommuteDistance, total)
-        guard commute >= 1000, total - commute >= 1000 else { return nil }
-        return Split(commute: commute, other: total - commute)
-    }
-
     /// Высоты столбиков 0…1 от самого длинного дня. День без поездок — 0
     /// (рисуется тонкой полоской: день был, просто не ездили — исчезнуть он
     /// не должен, иначе неделя выглядит короче, чем была).
@@ -443,14 +394,6 @@ nonisolated enum WidgetWeek {
               (0...6).contains(days)
         else { return nil }
         return days
-    }
-
-    /// Заполнение кольца к обычной неделе, 0…1. Перепробег НЕ переполняет
-    /// кольцо: полное кольцо означает «как обычно», а «в полтора раза больше»
-    /// говорится цифрой рядом, а не вторым витком, который читается как ошибка.
-    static func usualWeekProgress(distance: Double, usual: Double) -> Double {
-        guard usual > 0, distance > 0 else { return 0 }
-        return min(1, distance / usual)
     }
 
     /// Средний день недели — по дням, КОГДА ЕЗДИЛИ. Делить на семь нечестно:

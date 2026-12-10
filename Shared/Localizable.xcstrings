@@ -53036,6 +53036,38 @@
           }
         }
       }
+    },
+    "Неделя за рулём: километры, превышения у камер и дни. На экране блокировки — старт поездки": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Неделя за рулём: километры, превышения у камер и дни. На экране блокировки — старт поездки"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rul ortidagi hafta: kilometrlar, kameralardagi tezlik oshirishlari va kunlar. Qulf ekranida — safarni boshlash"
+          }
+        }
+      }
+    },
+    "Километры недели и превышения у камер на экране блокировки": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Километры недели и превышения у камер на экране блокировки"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Haftalik kilometrlar va kameralardagi tezlik oshirishlari qulf ekranida"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -124,8 +124,8 @@ private struct RadarCommuteView: View {
 
     @ViewBuilder
     private func smallZone(_ zone: WidgetCommute.Zone) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 5) {
+        VStack(alignment: .leading, spacing: Theme.Space.tight) {
+            HStack(spacing: Theme.Space.tight) {
                 Image(systemName: icon(zone))
                     .font(.widget(15, .bold))
                     .ink(SW.accent, accent: true)
@@ -135,10 +135,10 @@ private struct RadarCommuteView: View {
                     .ink(SW.secondary, mono: 0.72)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
-                Spacer(minLength: 2)
+                Spacer(minLength: Theme.Space.tight)
                 WidgetGo()
             }
-            Spacer(minLength: 2)
+            Spacer(minLength: Theme.Space.tight)
             bigValue(zone, size: 38, color: SW.primary)
             Text(captionText(zone))
                 .font(.widget(12))
@@ -163,8 +163,8 @@ private struct RadarCommuteView: View {
     }
 
     private var setupSmall: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: Theme.Space.tight) {
+            HStack(spacing: Theme.Space.tight) {
                 Image(systemName: "house.fill")
                 Image(systemName: "briefcase.fill")
             }
@@ -173,7 +173,7 @@ private struct RadarCommuteView: View {
             .accessibilityHidden(true)
             Spacer(minLength: 0)
             Text("Домой — одним касанием")
-                .font(.widget(15, .heavy))
+                .font(.widget(15, .bold))
                 .ink(SW.primary)
                 .lineLimit(3)
                 .minimumScaleFactor(0.8)
@@ -192,7 +192,7 @@ private struct RadarCommuteView: View {
     /// акцента в одной карточке спорили. Без отрицательного отступа: он
     /// выводил карточки в поля виджета.
     private var medium: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Theme.Space.gap) {
             Link(destination: url(panel.primary)) { zoneCard(panel.primary, main: true) }
             Link(destination: url(panel.secondary)) {
                 zoneCard(panel.secondary, main: false)
@@ -209,8 +209,8 @@ private struct RadarCommuteView: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(Text(verbatim: "\(place(zone)). \(String(localized: "Указать"))"))
         } else {
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 5) {
+            VStack(alignment: .leading, spacing: Theme.Space.tight) {
+                HStack(spacing: Theme.Space.tight) {
                     Image(systemName: icon(zone))
                         .font(.widget(12, .bold))
                         .ink(SW.primary, accent: main)
@@ -232,22 +232,22 @@ private struct RadarCommuteView: View {
                     .minimumScaleFactor(0.8)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(11)
+            .padding(Theme.Space.inset)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            .wash(SW.quiet, in: RoundedRectangle(cornerRadius: SW.cornerTile, style: .continuous), mono: 0.1)
+            .wash(SW.quiet, in: RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous), mono: 0.1)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(verbatim: spoken(zone)))
         }
     }
 
     private func setupCard(_ zone: WidgetCommute.Zone) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: Theme.Space.tight) {
             Image(systemName: icon(zone))
                 .font(.widget(15, .bold))
                 .ink(SW.accent, accent: true)
             Spacer(minLength: 0)
             Text(place(zone))
-                .font(.widget(15, .heavy))
+                .font(.widget(15, .bold))
                 .ink(SW.primary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
@@ -256,9 +256,9 @@ private struct RadarCommuteView: View {
                 .ink(SW.accent, accent: true)
                 .lineLimit(1)
         }
-        .padding(11)
+        .padding(Theme.Space.inset)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: SW.cornerTile, style: .continuous)
+        .background(RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous)
             .strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
             .ink(SW.primary.opacity(0.22), mono: 0.3))
     }
@@ -279,15 +279,15 @@ private struct RadarCommuteView: View {
     private func bigValue(_ zone: WidgetCommute.Zone, size: CGFloat, color: Color) -> some View {
         Group {
             if case .time = zone.state {
-                HStack(alignment: .firstTextBaseline, spacing: 3) {
+                HStack(alignment: .firstTextBaseline, spacing: Theme.Space.tight) {
                     Text(verbatim: minutesNumber(zone))
-                        .font(.widgetNumeral(size, .heavy))
+                        .font(.widgetNumeral(size, .bold))
                     Text("мин")
                         .font(.widgetNumeral(size * 0.45, .bold))
                 }
             } else {
                 Text("Маршрут")
-                    .font(.widget(size * 0.66, .heavy))
+                    .font(.widget(size * 0.66, .bold))
             }
         }
         .ink(color)
@@ -311,7 +311,7 @@ private struct RadarCommuteView: View {
                         .accessibilityHidden(true)
                     if case .time = panel.primary.state {
                         Text(verbatim: minutesNumber(panel.primary))
-                            .font(.widgetNumeral(15, .heavy))
+                            .font(.widgetNumeral(15, .bold))
                             .minimumScaleFactor(0.6)
                     } else {
                         Image(systemName: "arrow.up.right")
@@ -327,13 +327,13 @@ private struct RadarCommuteView: View {
 
     private var rectangular: some View {
         let zone = panel.primary
-        return VStack(alignment: .leading, spacing: 1) {
+        return VStack(alignment: .leading, spacing: Theme.Space.tight) {
             switch zone.state {
             case .time:
                 Text(lockTitle(zone))
                     .font(.widget(12, .semibold))
                 Text(verbatim: "\(minutesNumber(zone)) \(String(localized: "мин"))")
-                    .font(.widget(19, .heavy))
+                    .font(.widget(19, .bold))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                 if let note = lockNote(zone) {
@@ -347,7 +347,7 @@ private struct RadarCommuteView: View {
                 Text(lockTitle(zone))
                     .font(.widget(12, .semibold))
                 Text("Маршрут")
-                    .font(.widget(19, .heavy))
+                    .font(.widget(19, .bold))
             case .setup:
                 Text("Дорога")
                     .font(.widget(12, .semibold))

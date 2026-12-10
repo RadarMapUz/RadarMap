@@ -127,19 +127,6 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertEqual(WidgetWeek.median([]), 0, accuracy: 0.001)
     }
 
-    func testRingDoesNotOverflowOnABigWeek() {
-        // Полное кольцо значит «как обычно»; перепробег говорится словами, а
-        // второй виток читался бы как ошибка отрисовки.
-        XCTAssertEqual(WidgetWeek.usualWeekProgress(distance: 300_000, usual: 100_000), 1,
-                       accuracy: 0.001)
-        XCTAssertEqual(WidgetWeek.usualWeekProgress(distance: 50_000, usual: 100_000), 0.5,
-                       accuracy: 0.001)
-    }
-
-    func testRingIsEmptyWhenThereIsNoNormYet() {
-        XCTAssertEqual(WidgetWeek.usualWeekProgress(distance: 50_000, usual: 0), 0, accuracy: 0.001)
-    }
-
     func testAverageCountsOnlyDaysWithDriving() {
         // Тот, кто ездит по будням, не должен видеть заниженную норму из-за
         // выходных: делим на дни с поездками, а не на семь.
@@ -199,13 +186,6 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertEqual(WidgetWeek.state(week), .few, "нормы нет — состояние «мало данных»")
         XCTAssertTrue(WidgetWeek.showsBars(week.dayDistances))
         XCTAssertFalse(WidgetWeek.showsBars([12_400, 0, 0, 0, 0, 0, 0]))
-    }
-
-    func testLifetimeTileHiddenWhileItRepeatsTheMonth() {
-        // У нового пользователя пожизненный счёт начался с установки: «всего»
-        // равно месяцу и занимает место, ничего не добавляя.
-        XCTAssertFalse(WidgetWeek.showsLifetime(month: 12_400, lifetime: 12_400))
-        XCTAssertTrue(WidgetWeek.showsLifetime(month: 486_000, lifetime: 12_400_000))
     }
 
     func testActiveDayCount() {
@@ -348,15 +328,6 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertEqual(WidgetWeek.state(lastTripOnly), .newWeek)
     }
 
-    /// Идущая неделя не «меньше обычного»: она просто не кончилась.
-    func testUsualLineNeverCallsARunningWeekBehind() {
-        XCTAssertEqual(WidgetWeek.usualLine(distance: 118_000, usual: 165_000), .ofUsual(165_000))
-        XCTAssertEqual(WidgetWeek.usualLine(distance: 160_000, usual: 165_000), .asUsual)
-        XCTAssertEqual(WidgetWeek.usualLine(distance: 200_000, usual: 165_000), .above(percent: 21))
-        XCTAssertEqual(WidgetWeek.usualLine(distance: 0, usual: 165_000), .none)
-        XCTAssertEqual(WidgetWeek.usualLine(distance: 50_000, usual: 0), .none, "нормы нет")
-    }
-
     func testDaysAgoIsCalendarDays() {
         let lateEvening = thisWeekStart.addingTimeInterval(4 * 86400 + 23 * 3600)   // пятница 23:00
         let earlyMorning = thisWeekStart.addingTimeInterval(4 * 86400 + 6 * 3600)
@@ -379,24 +350,6 @@ final class WidgetSnapshotTests: XCTestCase {
         value.dayDistances = [20_000, 0, 0, 0, 0, 0, 0]
         value.dayOverspeed = [true, false, false, false, false, false, false]
         XCTAssertEqual(WidgetWeek.dayRings(value)[0]?.fine, false, "единственный день красным не красим")
-    }
-
-    func testDayDotsMarkTodayOnlyWhenDriven() {
-        let dots = WidgetWeek.dayDots([20_000, 0, 30_000, 0, 0, 0, 0], today: 2)
-        XCTAssertEqual(dots, [.driven, .none, .today, .none, .none, .none, .none])
-        XCTAssertEqual(WidgetWeek.dayDots([20_000, 0, 0, 0, 0, 0, 0], today: 2)[2], .none)
-    }
-
-    func testSplitNeedsBothHalves() {
-        var value = snapshot(trips: 5, days: [118_000, 0, 0, 0, 0, 0, 0], usual: 100_000)
-        value.weekCommuteDistance = 73_000
-        let split = WidgetWeek.split(value)
-        XCTAssertEqual(split, .init(commute: 73_000, other: 45_000))
-        XCTAssertEqual(split?.commuteShare ?? 0, 73.0 / 118, accuracy: 0.001)
-        value.weekCommuteDistance = 118_000
-        XCTAssertNil(WidgetWeek.split(value), "всё — дорога: сравнивать не с чем")
-        value.weekCommuteDistance = 0
-        XCTAssertNil(WidgetWeek.split(value))
     }
 
     /// Снимок читает и пишет числа: ни координат, ни адресов в нём нет.

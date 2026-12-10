@@ -24,7 +24,7 @@ extension Font {
     }
 
     /// Цифра виджета — скруглённая, как числа приложения.
-    nonisolated static func widgetNumeral(_ size: CGFloat, _ weight: Font.Weight = .heavy) -> Font {
+    nonisolated static func widgetNumeral(_ size: CGFloat, _ weight: Font.Weight = .bold) -> Font {
         .system(size: widgetStep(size), weight: weight, design: .rounded)
     }
 

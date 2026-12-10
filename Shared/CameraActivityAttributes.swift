@@ -19,7 +19,10 @@ nonisolated struct CameraActivityAttributes: ActivityAttributes {
         var minutes: Int
         var cameras: Int
         var score: Int?
-        var fineRisk: Double
+        /// Штрафуемые и все проезды с известным исходом — вердикт словом
+        /// (`CameraVerdict`); денег на плашке нет. nil у старых состояний.
+        var overPasses: Int? = nil
+        var judgedPasses: Int? = nil
     }
 
     nonisolated struct ContentState: Codable, Hashable {

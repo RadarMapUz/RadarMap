@@ -1116,10 +1116,6 @@ class PlantedTreeTests(unittest.TestCase):
         self.assertEqual(len(light[0][0]), 5, "ствол четырёхгранный")
 
 
-if __name__ == "__main__":
-    unittest.main(verbosity=1)
-
-
 class JunctionClassPropsTests(unittest.TestCase):
     def test_junction_props_carry_the_class(self):
         flags = build_roads.with_junction_class(build_roads.AREA_FLAG_CLOSED, 2)
@@ -1263,3 +1259,7 @@ class ZebraStepTests(unittest.TestCase):
         self.assertAlmostEqual((out[1][1][1] - out[0][1][1]) * 111_320, 5.0, delta=0.05)
         out = self.align(18.0, {"w": "Навои", "e": "Навои"})
         self.assertAlmostEqual((out[1][1][1] - out[0][1][1]) * 111_320, 18.0, delta=0.05)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=1)

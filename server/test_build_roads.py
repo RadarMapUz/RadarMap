@@ -2488,9 +2488,6 @@ class MouthAreaTests(unittest.TestCase):
         strip = self.ring(110, 15)                # 1650 м², полоса вдоль проспекта
         self.assertFalse(build_roads._mouth_fits(legs, strip))
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class SurfaceTests(unittest.TestCase):
     """Контур полотна считается в сборке, а не в браузере на каждый кадр."""
@@ -4389,3 +4386,7 @@ class JunctionMergeTests(unittest.TestCase):
                 y = (p[1] - node[1]) * build_roads.LAT_METERS
                 x = (p[0] - node[0]) * kx
                 self.assertFalse(abs(y) < 5.0 - 0.8 and abs(x) > 0.5, "бордюр поперёк устья подхода")
+
+
+if __name__ == "__main__":
+    unittest.main()

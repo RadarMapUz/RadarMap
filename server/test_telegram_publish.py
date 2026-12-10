@@ -342,6 +342,35 @@ class GoneTests(Stand):
         self.run_once(now=NOW + 120)
         self.assertEqual(len(self.calls), 1)
 
+    def test_post_already_gone_counts_as_done(self):
+        first, second = self.post_two()
+        self.set_report(first, active=0)
+        self.call_error = tg.TelegramError("Bad Request: message to edit not found")
+        self.run_once(now=NOW + 60)
+        self.call_error = None
+        self.run_once(now=NOW + 120)
+        self.assertEqual(len(self.calls), 1)
+
+    def test_chat_not_found_is_a_failure_and_is_retried(self):
+        first, _ = self.post_two()
+        self.set_report(first, active=0)
+        self.call_error = tg.TelegramError("Bad Request: chat not found")
+        self.run_once(now=NOW + 60)
+        self.call_error = None
+        self.run_once(now=NOW + 120)
+        self.assertEqual(len(self.calls), 2, "«chat not found» — не «сообщения уже нет»")
+
+    def test_delete_of_a_missing_post_counts_as_done(self):
+        first, second = self.post_two()
+        self.set_report(first, active=0)
+        self.set_report(second, active=0)
+        self.call_error = tg.TelegramError("Bad Request: message to delete not found")
+        self.run_once(now=NOW + 60)
+        self.assertEqual([m for m, _ in self.calls], ["deleteMessage"])
+        self.call_error = None
+        self.run_once(now=NOW + 120)
+        self.assertEqual(len(self.calls), 1)
+
     def test_merged_line_is_dropped_not_called_gone(self):
         first, _ = self.post_two()
         self.set_report(first, active=0, closed="merged")

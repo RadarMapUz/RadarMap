@@ -389,7 +389,7 @@ def close_gone(reports, journal, config, *, now, caller=telegram_call, dry_run=F
                 try:
                     caller(config["token"], "deleteMessage", {"chat_id": chat_id, "message_id": message_id})
                 except TelegramError as error:
-                    if not _harmless(error, "not found"):
+                    if not _harmless(error, "message to delete not found"):
                         # Старше 48 ч или нет права удалять — остаётся правка.
                         _edit(caller, config, chat_id, message_id, kept, states)
             else:
@@ -410,7 +410,7 @@ def _edit(caller, config, chat_id, message_id, kept, states):
         caller(config["token"], "editMessageText", {"chat_id": chat_id, "message_id": message_id,
                                                     "text": text, "disable_web_page_preview": True})
     except TelegramError as error:
-        if not _harmless(error, "not modified", "not found"):
+        if not _harmless(error, "message is not modified", "message to edit not found"):
             raise
 
 

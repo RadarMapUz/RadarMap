@@ -145,7 +145,7 @@ struct MyPlacesSheet: View {
     @ViewBuilder private var favoritesSection: some View {
         if env.settings.favoritePlaces.isEmpty {
             Section {
-                EmptyState(symbol: Icon.myPlaces, tone: .money,
+                EmptyState(symbol: Icon.myPlaces, tone: .neutral,
                            title: String(localized: "Избранного пока нет"),
                            message: String(localized: "Дача, спортзал, родители — маршрут в одно касание"),
                            actionTitle: "Добавить место", action: { searchingFavorite = true }, card: false)
@@ -158,7 +158,7 @@ struct MyPlacesSheet: View {
                 // По позиции, не по имени: два места с одним именем в разных
                 // концах страны давали одинаковый id (ревью 19.10).
                 ForEach(Array(env.settings.favoritePlaces.enumerated()), id: \.offset) { _, place in
-                    placeRow(symbol: Icon.myPlaces, tone: .money, place: place)
+                    placeRow(symbol: Icon.myPlaces, tone: .neutral, place: place)
                 }
                 .onDelete { offsets in
                     env.settings.favoritePlaces.remove(atOffsets: offsets)
@@ -251,7 +251,7 @@ struct PlaceAssignLabel: View {
 
     var body: some View {
         Text(isSet ? String(localized: "Изменить") : String(localized: "Задать"))
-            .font(.rounded(15, .semibold))
+            .font(.ui(15, .semibold))
             .foregroundStyle(Theme.accent)
             .lineLimit(1)
             .minimumScaleFactor(0.8)

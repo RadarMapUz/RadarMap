@@ -35,10 +35,10 @@ struct OnboardingSetupPage: View {
         VStack(alignment: .leading, spacing: 20) {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Настроим под вас")
-                    .font(.rounded(24, .bold))
+                    .font(.ui(24, .bold))
                     .foregroundStyle(Theme.textPrimary)
                 Text("Поменять можно в Настройках")
-                    .font(.rounded(15))
+                    .font(.ui(15))
                     .foregroundStyle(Theme.textSecondary)
             }
 
@@ -78,7 +78,7 @@ struct OnboardingSetupPage: View {
     }
 
     private func header(_ text: LocalizedStringKey) -> some View {
-        Text(text).font(.rounded(15, .semibold)).foregroundStyle(Theme.textPrimary)
+        Text(text).font(.ui(15, .semibold)).foregroundStyle(Theme.textPrimary)
     }
 
     /// Без «Всегда» — обычным текстом и ссылкой, без жёлтого: жёлтая на
@@ -94,7 +94,7 @@ struct OnboardingSetupPage: View {
                 UIApplication.shared.open(url)
             } label: {
                 Text("Настройки")
-                    .font(.rounded(15, .semibold))
+                    .font(.ui(15, .semibold))
                     .foregroundStyle(Theme.accent)
                     .tapTarget()
             }
@@ -145,16 +145,16 @@ struct OnboardingChoiceList<Option: Hashable>: View {
                     HStack(spacing: RowMetrics.gap) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(title(option))
-                                .font(.rounded(15, .semibold))
+                                .font(.ui(15, .semibold))
                                 .foregroundStyle(Theme.textPrimary)
                             Text(note(option))
-                                .font(.rounded(12))
+                                .font(.ui(12))
                                 .foregroundStyle(Theme.textSecondary)
                         }
                         .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 8)
                         Image(systemName: "checkmark")
-                            .font(.rounded(15, .bold))
+                            .font(.ui(15, .bold))
                             .foregroundStyle(Theme.accent)
                             .opacity(isOn ? 1 : 0)
                             .accessibilityHidden(true)
@@ -182,11 +182,11 @@ private struct OnboardingVoicePreview: View {
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: mode == .off ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                .font(.rounded(19, .semibold))
+                .font(.ui(19, .semibold))
                 .foregroundStyle(mode == .off ? Theme.textSecondary : Theme.accent)
                 .frame(width: 26)
             Text(phrase)
-                .font(.rounded(15, .semibold))
+                .font(.ui(15, .semibold))
                 .foregroundStyle(Theme.textPrimary)
                 .lineLimit(2)
                 .minimumScaleFactor(0.8)
@@ -201,7 +201,7 @@ private struct OnboardingVoicePreview: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
         .frame(minHeight: 60)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 

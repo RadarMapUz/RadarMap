@@ -27,25 +27,25 @@ struct EnergyChoiceCard: View {
     let action: () -> Void
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous)
         Button(action: action) {
             HStack(spacing: RowMetrics.gap) {
                 IconBadge(symbol: symbol, size: RowMetrics.badge, tone: tone)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .font(.rounded(15, .semibold))
+                        .font(.ui(15, .semibold))
                         .foregroundStyle(Theme.textPrimary)
                         .fixedSize(horizontal: false, vertical: true)
                     if let subtitle {
                         Text(subtitle)
-                            .font(.rounded(12))
+                            .font(.ui(12))
                             .foregroundStyle(Theme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 Spacer(minLength: 8)
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                    .font(.rounded(19, .semibold))
+                    .font(.ui(19, .semibold))
                     .foregroundStyle(selected ? Theme.accent : Theme.textTertiary)
                     .accessibilityHidden(true)
             }
@@ -87,24 +87,24 @@ struct EnergyNumberCard: View {
                     .font(.numeral(30, .bold))
                     .accessibilityLabel(Text(verbatim: EnergyText.spokenTitle(number, energy: energy)))
                 Text(EnergyText.unit(number))
-                    .font(.rounded(15))
+                    .font(.ui(15))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize()
                     .accessibilityHidden(true)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous)
                 .strokeBorder(verdict == .ok ? Theme.stroke : Theme.warning, lineWidth: 1))
             if verdict != .ok {
                 Label(EnergyText.warning(verdict, number: number), systemImage: "exclamationmark.circle")
-                    .font(.rounded(12, .semibold))
+                    .font(.ui(12, .semibold))
                     .foregroundStyle(Theme.warning)
                     .fixedSize(horizontal: false, vertical: true)
             } else if let hint = EnergyText.hint(number, energy: energy) {
                 Text(hint)
-                    .font(.rounded(12))
+                    .font(.ui(12))
                     .foregroundStyle(Theme.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -137,7 +137,7 @@ struct EnergyRangeEditor: View {
                 }
                 .pickerStyle(.segmented)
                 Text("У китайских машин обычно CLTC, у европейских — WLTP. Он есть в документах или на сайте производителя.")
-                    .font(.rounded(12))
+                    .font(.ui(12))
                     .foregroundStyle(Theme.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -147,7 +147,7 @@ struct EnergyRangeEditor: View {
                                  title: String(localized: "Свой реальный запас в городе"))
             }
             Label("Зимой запас меньше на 20–30 % — учтите, если считаете по зиме.", systemImage: "snowflake")
-                .font(.rounded(12))
+                .font(.ui(12))
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -158,7 +158,7 @@ struct EnergyRangeEditor: View {
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("В городе реально")
-                        .font(.rounded(15, .semibold))
+                        .font(.ui(15, .semibold))
                         .foregroundStyle(Theme.textSecondary)
                     // «≈» не отрывается от числа: «≈ / 90 км» на двух строках
                     // читалось как обрыв (снимок 21.10).
@@ -166,7 +166,7 @@ struct EnergyRangeEditor: View {
                         .font(.numeral(30, .bold))
                         .foregroundStyle(Theme.textPrimary)
                     Text(EnergyText.realSource(profile))
-                        .font(.rounded(12))
+                        .font(.ui(12))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -198,7 +198,7 @@ struct EnergyElectricityEditor: View {
                     .foregroundStyle(Theme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(EnergyText.kWhSource(profile))
-                    .font(.rounded(12))
+                    .font(.ui(12))
                     .foregroundStyle(kWh.isEstimate ? Theme.warning : Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }

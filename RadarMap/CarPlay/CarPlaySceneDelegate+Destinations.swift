@@ -38,7 +38,7 @@ extension CarPlaySceneDelegate {
         let image = UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format).image { _ in
             let rect = CGRect(x: 0, y: 0, width: side, height: side)
             Theme.rgb(colors.plate).setFill()
-            UIBezierPath(roundedRect: rect, cornerRadius: Theme.cornerTile(side)).fill()
+            UIBezierPath(roundedRect: rect, cornerRadius: Theme.cornerSmall).fill()
             if let glyph {
                 let size = glyph.size
                 glyph.draw(in: CGRect(x: (side - size.width) / 2, y: (side - size.height) / 2,
@@ -223,13 +223,13 @@ extension CarPlaySceneDelegate {
         let items: [CPListItem] = rows.map { row in
             switch row {
             case .typeAddress:
-                return movingItem(String(localized: "Ввести адрес"), symbol: "keyboard", tone: .route) { [weak self] in
+                return movingItem(String(localized: "Ввести адрес"), symbol: "keyboard", tone: .neutral) { [weak self] in
                     self?.presentSearch()
                 }
             case .voice:
                 let hint = String(localized: "Скажите Siri: «Найди адрес в RadarMap»")
                 return movingItem(String(localized: "Сказать адрес"), detail: hint, symbol: "mic.fill",
-                                  tone: .sound) { [weak self] in
+                                  tone: .neutral) { [weak self] in
                     self?.env.alerts.speak(hint)
                 }
             case .category(let index):

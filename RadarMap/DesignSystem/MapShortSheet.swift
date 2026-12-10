@@ -29,17 +29,17 @@ struct MapShortSheet<Content: View>: View {
     private static var fallbackHeight: CGFloat { 280 }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Theme.Space.gap) {
             // Та же шапка, что у остальных листов с карты: заголовок 24 слева,
             // крестик справа — короткая справка закрывается одним касанием.
             SheetHeader(title: Text(title), close: .cross, onClose: { dismiss() })
-                .padding(.trailing, -8)
+                .padding(.trailing, -Theme.Space.gap)
             content
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 14)
-        .padding(.bottom, 24)
+        .padding(.horizontal, Theme.Space.edge)
+        .padding(.top, Theme.Space.edge)
+        .padding(.bottom, Theme.Space.section)
         .fixedSize(horizontal: false, vertical: true)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)

@@ -370,7 +370,7 @@ final class CarPlaySearchEntryTests: XCTestCase {
     /// Плитка «Поиска на ходу»: тема машины главнее, неизвестная — по дню
     /// карты; ночью никогда не светлый тинт.
     func testMovingTileFollowsTheCarTheme() {
-        let tone = IconTone.route
+        let tone = IconTone.blue
         let day = (tone.fillPair.light, tone.glyphPair.light), night = (tone.fillPair.dark, tone.glyphPair.dark)
         func tile(_ car: Bool?, _ daylight: Bool) -> (UInt32, UInt32) {
             let t = E.movingTile(tone, carIsDark: car, isDaylight: daylight)

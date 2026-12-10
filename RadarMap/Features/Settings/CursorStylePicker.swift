@@ -46,7 +46,7 @@ private struct CursorStyleTile: View {
         Button(action: action) {
             VStack(spacing: 6) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous)
+                    RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous)
                         .fill(Theme.background)
                     road
                     MeCursor(style: style)
@@ -58,16 +58,16 @@ private struct CursorStyleTile: View {
                                          value: isSelected)
                 }
                 .frame(height: 72)
-                .clipShape(RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
                 .overlay {
-                    RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous)
+                    RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous)
                         .strokeBorder(isSelected ? Theme.accent : Theme.stroke,
                                       lineWidth: isSelected ? 2 : 1)
                 }
                 .overlay(alignment: .topTrailing) {
                     if isSelected {
                         Image(systemName: "checkmark.circle.fill")
-                            .font(.roundedFree(15, .semibold))
+                            .font(.uiFree(15, .semibold))
                             .symbolRenderingMode(.palette)
                             .foregroundStyle(Theme.onAccentFill, Theme.accentFill)
                             .padding(4)
@@ -75,7 +75,7 @@ private struct CursorStyleTile: View {
                     }
                 }
                 Text(style.title)
-                    .font(.rounded(12, isSelected ? .semibold : .regular))
+                    .font(.ui(12, isSelected ? .semibold : .regular))
                     .foregroundStyle(isSelected ? Theme.textPrimary : Theme.textSecondary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)

@@ -20,7 +20,7 @@ struct ItogiIconGallery: View {
                     VStack(spacing: 4) {
                         IconBadge(symbol: name, tint: tint(name), size: 30)
                         Text(verbatim: name)
-                            .font(.roundedFree(8))
+                            .font(.uiFree(8))
                             .foregroundStyle(Theme.textTertiary)
                             .multilineTextAlignment(.center)
                             .lineLimit(2)

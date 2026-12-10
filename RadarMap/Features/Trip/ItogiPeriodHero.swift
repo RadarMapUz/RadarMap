@@ -42,7 +42,7 @@ struct ItogiPeriodHero<MapRow: View>: View {
             mapRow
         }
         .padding(16)
-        .statCard(padding: 0, radius: Theme.cornerMedium)
+        .statCard(padding: 0)
     }
 
     // MARK: - Заголовок и чип дня
@@ -50,7 +50,7 @@ struct ItogiPeriodHero<MapRow: View>: View {
     private var titleRow: some View {
         HStack(spacing: 8) {
             Text("Пробег")
-                .font(.rounded(15, .semibold))
+                .font(.ui(15, .semibold))
                 .foregroundStyle(Theme.textSecondary)
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 8)
@@ -61,9 +61,9 @@ struct ItogiPeriodHero<MapRow: View>: View {
                     HStack(spacing: 6) {
                         Text(Self.shortDay(day))
                         Image(systemName: "xmark")
-                            .font(.rounded(12, .bold))
+                            .font(.ui(12, .bold))
                     }
-                    .font(.rounded(12, .semibold))
+                    .font(.ui(12, .semibold))
                     .foregroundStyle(Theme.onAccentFill)
                     .padding(.horizontal, 10)
                     .frame(minHeight: 28)
@@ -89,11 +89,11 @@ struct ItogiPeriodHero<MapRow: View>: View {
         return VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(parts.number)
-                    .font(.numeral(38, .heavy))
+                    .font(.numeral(38, .bold))
                     .foregroundStyle(selectedDay == nil ? Theme.textPrimary : Theme.accent)
                     .contentTransition(.numericText())
                 Text(parts.unit)
-                    .font(.rounded(19, .semibold))
+                    .font(.ui(19, .semibold))
                     .foregroundStyle(Theme.textSecondary)
             }
             .motionAnimation(Motion.quick, value: meters)
@@ -101,13 +101,13 @@ struct ItogiPeriodHero<MapRow: View>: View {
             factsLine(moving: moving, count: count)
             if selectedDay != nil {
                 Text(totalLine)
-                    .font(.rounded(12))
+                    .font(.ui(12))
                     .foregroundStyle(Theme.textTertiary)
             } else {
                 jamsLink
                 if let comparison {
                     Text(comparison)
-                        .font(.rounded(12))
+                        .font(.ui(12))
                         .foregroundStyle(Theme.textTertiary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -120,9 +120,9 @@ struct ItogiPeriodHero<MapRow: View>: View {
     private func factsLine(moving: TimeInterval, count: Int) -> some View {
         let rest = " " + String(localized: "за рулём") + " · \(count)\u{00A0}" + Formatting.tripsLabel(count)
         return (Text(Formatting.unbreakable(Formatting.duration(moving)))
-                    .font(.rounded(15, .semibold)).foregroundStyle(Theme.textPrimary)
+                    .font(.ui(15, .semibold)).foregroundStyle(Theme.textPrimary)
                 + Text(rest).foregroundStyle(Theme.textSecondary))
-            .font(.rounded(15))
+            .font(.ui(15))
             .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -141,9 +141,9 @@ struct ItogiPeriodHero<MapRow: View>: View {
                 HStack(spacing: 4) {
                     Text(String(format: String(localized: "из них %@ в пробках"),
                                 Formatting.unbreakable(Formatting.duration(jamSeconds))))
-                        .font(.rounded(12, .semibold))
+                        .font(.ui(12, .semibold))
                     Image(systemName: "chevron.right")
-                        .font(.rounded(12, .bold))
+                        .font(.ui(12, .bold))
                         .accessibilityHidden(true)
                 }
                 .foregroundStyle(Theme.accent)

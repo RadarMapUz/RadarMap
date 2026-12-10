@@ -48,7 +48,7 @@ extension TripStatsSheet {
         return ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Text(period.rangeTitle(containing: anchor))
-                    .font(.rounded(12))
+                    .font(.ui(12))
                     .foregroundStyle(Theme.textSecondary)
                     .padding(.horizontal, 4)
                 HStack(spacing: 8) {

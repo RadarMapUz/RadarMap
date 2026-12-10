@@ -101,13 +101,13 @@ struct SearchCategoryList: View {
                     }
                 } label: {
                     Text("Заехать")
-                        .font(.rounded(15, .semibold))
+                        .font(.ui(15, .semibold))
                         .foregroundStyle(Theme.accent)
                         .lineLimit(1)
                         .padding(.horizontal, 14)
                         .frame(minHeight: Theme.controlSize)
-                        .background(Theme.quietFill, in: Capsule())
-                        .contentShape(Capsule())
+                        .background(Theme.quietFill, in: Capsule())  // lint:allow чип выбора
+                        .contentShape(Capsule())  // lint:allow чип выбора
                 } primaryAction: {
                     onAddStop(venue.point, venue.title)
                 }

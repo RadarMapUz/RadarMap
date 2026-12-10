@@ -218,7 +218,7 @@ struct ItogiBarsChart: View {
     private var header: some View {
         HStack(spacing: 8) {
             Text(unit == .hour ? String(localized: "По часам, км") : String(localized: "Километры по дням"))
-                .font(.rounded(12, .semibold))
+                .font(.ui(12, .semibold))
                 .foregroundStyle(Theme.textSecondary)
             Spacer(minLength: 8)
             if let average {
@@ -228,7 +228,7 @@ struct ItogiBarsChart: View {
                                 style: StrokeStyle(lineWidth: 1.5, dash: ChartStyle.referenceDash))
                         .frame(width: 14, height: 2)
                     Text(String(localized: "в среднем \(Formatting.distance(average * 1000)) за день"))
-                        .font(.rounded(12, .semibold))
+                        .font(.ui(12, .semibold))
                         .foregroundStyle(Theme.textTertiary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.85)
@@ -320,7 +320,7 @@ struct ItogiBarsChart: View {
                 ForEach(bars) { bar in
                     let today = Calendar.current.isDate(bar.day, inSameDayAs: now)
                     Text(Self.weekday(bar.day))
-                        .font(today ? .rounded(12, .heavy) : ChartStyle.axisFont)
+                        .font(today ? .ui(12, .bold) : ChartStyle.axisFont)
                         .foregroundStyle(today ? Theme.textPrimary
                                          : (state(of: bar) == .future ? ChartStyle.future : ChartStyle.axisColor))
                         .frame(maxWidth: .infinity)

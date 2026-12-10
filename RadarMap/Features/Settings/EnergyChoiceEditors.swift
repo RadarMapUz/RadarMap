@@ -190,11 +190,11 @@ struct EnergyShareSlider: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text(title)
-                    .font(.rounded(15, .semibold))
+                    .font(.ui(15, .semibold))
                     .foregroundStyle(Theme.textPrimary)
                 Spacer(minLength: 8)
                 Text(EnergyText.percent(value))
-                    .font(.rounded(15, .bold).monospacedDigit())
+                    .font(.ui(15, .bold).monospacedDigit())
                     .foregroundStyle(Theme.textPrimary)
             }
             .accessibilityHidden(true)
@@ -224,7 +224,7 @@ struct EnergyGasShareEditor: View {
                 settings.fuelProfile = profile
             }
             Text("Обычно 5–10 % — когда АГНКС нет рядом или там очередь.")
-                .font(.rounded(12))
+                .font(.ui(12))
                 .foregroundStyle(Theme.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
         }

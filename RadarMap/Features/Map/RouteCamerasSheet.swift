@@ -80,7 +80,7 @@ struct RouteCamerasSheet: View {
                 row(item, value: value(item))
             }
         }
-        .statCard(padding: 0, radius: Theme.cornerMedium)
+        .statCard(padding: 0)
     }
 
     private func row(_ item: RouteService.RouteCamera, value: (String, Bool)) -> some View {
@@ -116,6 +116,6 @@ struct RouteCamerasSheet: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(PressableStyle(.row))
-        .statCard(padding: 0, radius: Theme.cornerMedium)
+        .statCard(padding: 0)
     }
 }

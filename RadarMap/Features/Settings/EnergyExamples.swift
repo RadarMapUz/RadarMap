@@ -60,18 +60,18 @@ struct EnergyExamples: View {
 
     private func row(title: String, line: String, caption: String, symbol: String) -> some View {
         HStack(alignment: .top, spacing: 12) {
-            IconBadge(symbol: symbol, tint: Theme.Icon.money, size: RowMetrics.badge)
+            IconBadge(symbol: symbol, size: RowMetrics.badge)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.rounded(15, .semibold))
+                    .font(.ui(15, .semibold))
                     .foregroundStyle(Theme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(line)
-                    .font(.rounded(15, .bold))
+                    .font(.ui(15, .bold))
                     .foregroundStyle(Theme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(caption)
-                    .font(.rounded(12))
+                    .font(.ui(12))
                     .foregroundStyle(Theme.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
             }

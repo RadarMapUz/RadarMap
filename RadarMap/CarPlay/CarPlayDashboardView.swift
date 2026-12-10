@@ -161,7 +161,7 @@ private struct CarPlayDashboardGauge: View {
             // (OverspeedThreshold.showsOverspeed): без показанного знака цифра
             // не краснеет (аудит C15).
             Text("\(Int(env.location.speedKmh.rounded()))")
-                .font(.denseNumeral(24, .heavy).monospacedDigit())
+                .font(.denseNumeral(24, .bold).monospacedDigit())
                 .foregroundStyle(isOver ? Theme.danger : Theme.textPrimary)
                 .liveNumber()
             if env.settings.speedLimitsEnabled, let limit = env.speedLimits.currentLimit {
@@ -196,7 +196,7 @@ private struct CarPlayDashboardGauge: View {
                 Rectangle().fill(Theme.stroke).frame(width: 1, height: 24)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(verbatim: Formatting.clock(ghost.arrival))
-                        .font(.dense(15, .heavy).monospacedDigit())
+                        .font(.dense(15, .bold).monospacedDigit())
                         .foregroundStyle(Theme.textPrimary)
                     Text(verbatim: GhostText.tail(ghost))
                         .font(.dense(12, .semibold))
@@ -273,7 +273,7 @@ private struct CarPlayTileArrival: View {
 
     var body: some View {
         Text(verbatim: env.route.arrivalText)
-            .font(.dense(15, .heavy).monospacedDigit())
+            .font(.dense(15, .bold).monospacedDigit())
             .foregroundStyle(Theme.textPrimary)
             .minimumScaleFactor(0.7)
             .frame(maxWidth: narrow ? CGFloat(AppConfig.carPlayGaugeAheadWidth - 10) : nil, alignment: .leading)
@@ -302,7 +302,7 @@ private struct CarPlayTileTripDistance: View {
     var body: some View {
         let meters = env.trip.distanceMeters
         Text(verbatim: narrow ? TripProgressText.shortDistance(meters) : TripProgressText.distance(meters))
-            .font(.dense(15, .heavy).monospacedDigit())
+            .font(.dense(15, .bold).monospacedDigit())
             .foregroundStyle(Theme.textPrimary)
             .minimumScaleFactor(0.7)
             .liveNumber()

@@ -47,7 +47,7 @@ struct MaintenanceEditSheet: View {
                     HStack(spacing: 12) {
                         IconBadge(symbol: kind.symbol, size: 44)
                         Text(kind.title)
-                            .font(.rounded(19, .semibold))
+                            .font(.ui(19, .semibold))
                             .foregroundStyle(Theme.textPrimary)
                             .fixedSize(horizontal: false, vertical: true)
                             .accessibilityAddTraits(.isHeader)

@@ -151,27 +151,27 @@ struct RatingDetailSheet: View {
             }
             VStack(alignment: .leading, spacing: 4) {
                 Text(period.rangeTitle(containing: anchor))
-                    .font(.rounded(12, .medium))
+                    .font(.ui(12, .regular))
                     .foregroundStyle(Theme.textSecondary)
                 if let rating = summary.rating {
                     Text(ItogiRating.Level(rating: rating).title)
-                        .font(.rounded(19, .semibold))
+                        .font(.ui(19, .semibold))
                         .foregroundStyle(Theme.score(rating))
                     if let usual = ItogiRating.baselineWords(data.baseline, rating: rating, period: period) {
                         Text(usual)
-                            .font(.rounded(15))
+                            .font(.ui(15))
                             .foregroundStyle(Theme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     if let words = ItogiRating.deltaWords(summary.ratingDelta, period: period) {
                         Text(words)
-                            .font(.rounded(15))
+                            .font(.ui(15))
                             .foregroundStyle((summary.ratingDelta ?? 0) > 0 ? Theme.success : Theme.danger)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 } else {
                     Text("Пока не из чего считать рейтинг")
-                        .font(.rounded(15, .semibold))
+                        .font(.ui(15, .semibold))
                         .foregroundStyle(Theme.textPrimary)
                 }
             }
@@ -238,8 +238,7 @@ struct RatingDetailSheet: View {
                 // Проезды, снявшие баллы, — и «на грани» тоже: не «превышения».
                 : top.location + " · " + "\(top.times)\u{00A0}" + Formatting.passesLabel(top.times)
             rows.append((cameras, ItogiRowItem(
-                id: "cameras", symbol: Icon.cameras, tint: Theme.Icon.camera,
-                title: String(localized: "Камеры: выше лимита"),
+                id: "cameras", symbol: Icon.cameras, title: String(localized: "Камеры: выше лимита"),
                 caption: caption,
                 value: Formatting.points(cameras), valueTint: Theme.danger,
                 action: { path.append(.cameras) })))
@@ -318,12 +317,11 @@ struct RatingDetailSheet: View {
             VStack(alignment: .leading, spacing: 14) {
                 Text(String(format: String(localized: "Сняли за камеры: %@ из %lld"),
                             Formatting.points(parts.camerasTotal), total))
-                    .font(.rounded(15))
+                    .font(.ui(15))
                     .foregroundStyle(Theme.textSecondary)
                     .padding(.horizontal, 4)
                 ItogiRowGroup(items: shown.map { hotspot, points in
-                    ItogiRowItem(id: "cam\(hotspot.id)", symbol: Icon.cameras, tint: Theme.Icon.camera,
-                                 title: hotspot.location,
+                    ItogiRowItem(id: "cam\(hotspot.id)", symbol: Icon.cameras, title: hotspot.location,
                                  caption: hotspotDetail(hotspot),
                                  value: Formatting.points(points), valueTint: Theme.danger,
                                  action: {
@@ -392,16 +390,16 @@ struct RatingDetailSheet: View {
             SectionHeader(String(localized: "Из чего сложилось число"))
             HStack(spacing: 6) {
                 Text(verbatim: "100")
-                    .font(.rounded(19, .medium).monospacedDigit())
+                    .font(.ui(19, .regular).monospacedDigit())
                     .foregroundStyle(Theme.textSecondary)
                 Text(Formatting.points(100 - rating))
-                    .font(.rounded(19, .medium).monospacedDigit())
+                    .font(.ui(19, .semibold).monospacedDigit())
                     .foregroundStyle(Theme.danger)
                 Text(verbatim: "=")
-                    .font(.rounded(15, .medium))
+                    .font(.ui(15, .regular))
                     .foregroundStyle(Theme.textTertiary)
                 Text("\(rating)")
-                    .font(.numeral(24, .heavy).monospacedDigit())
+                    .font(.numeral(24, .bold).monospacedDigit())
                     .foregroundStyle(Theme.textPrimary)
                 Spacer(minLength: 0)
             }
@@ -419,7 +417,7 @@ struct RatingDetailSheet: View {
             if let next = ItogiRating.Level(rating: rating).next(from: rating) {
                 Text(String(format: String(localized: "До уровня «%1$@» — %2$@"), next.level.title,
                             String(localized: "\(next.points) баллов")))
-                    .font(.rounded(15))
+                    .font(.ui(15))
                     .foregroundStyle(Theme.textSecondary)
             }
         }
@@ -434,11 +432,11 @@ struct RatingDetailSheet: View {
                 HStack(spacing: 10) {
                     Circle().fill(Theme.scoreMark(level.range.lowerBound)).frame(width: 10, height: 10)
                     Text(verbatim: "\(level.range.lowerBound)–\(level.range.upperBound)")
-                        .font(.rounded(15, .medium).monospacedDigit())
+                        .font(.ui(15, .semibold).monospacedDigit())
                         .foregroundStyle(Theme.textPrimary)
                         .frame(width: 72, alignment: .leading)
                     Text(level.title)
-                        .font(.rounded(15))
+                        .font(.ui(15))
                         .foregroundStyle(Theme.textSecondary)
                     Spacer(minLength: 0)
                 }
@@ -464,8 +462,8 @@ struct RatingDetailSheet: View {
         HStack(alignment: .top, spacing: 12) {
             IconBadge(symbol: icon, tint: Theme.textSecondary, size: 30)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.rounded(15, .semibold)).foregroundStyle(Theme.textPrimary)
-                Text(text).font(.rounded(15)).foregroundStyle(Theme.textSecondary)
+                Text(title).font(.ui(15, .semibold)).foregroundStyle(Theme.textPrimary)
+                Text(text).font(.ui(15)).foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
@@ -485,7 +483,7 @@ struct RatingDetailSheet: View {
                 SectionHeader(title: String(localized: "Как менялся рейтинг")) {
                     if let baseline = data.baseline {
                         Text(period.baselineTitle(periods: baseline.periods))
-                            .font(.rounded(12, .medium))
+                            .font(.ui(12, .regular))
                             .foregroundStyle(Theme.textTertiary)
                     }
                 }
@@ -531,7 +529,7 @@ struct RatingDetailSheet: View {
             .chartYAxis(.hidden)
             .frame(height: 110)
             Text("Недели без поездок пропущены")
-                .font(.rounded(12))
+                .font(.ui(12))
                 .foregroundStyle(Theme.textTertiary)
         }
     }
@@ -679,7 +677,7 @@ private struct ContributionFormula: View {
         let math = Formatting.unbreakable(
             "\(item.deficit) × \(Int((item.weightShare * 100).rounded())) % ≈ \(Formatting.decimal(item.points))")
         Text(String(format: String(localized: "Сколько поездка сняла = недобор её балла до 100 × её доля пути: %@"), math))
-            .font(.rounded(15))
+            .font(.ui(15))
             .foregroundStyle(Theme.textSecondary)
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -701,28 +699,28 @@ private struct ContributionRow: View {
                     // Даты — как в списке поездок: «Вчера, 19:00», «12 октября»;
                     // было «19 окт. 2026 г., 19:00» — другой экран, другой язык.
                     Text(item.isTrip ? Formatting.tripTitle(item.date) : Formatting.dayTitle(item.date))
-                        .font(.rounded(15, .semibold))
+                        .font(.ui(15, .semibold))
                         .foregroundStyle(Theme.textPrimary)
                     Text(String(format: String(localized: "балл %lld"), item.score)
                          + " · \(Formatting.distance(item.distanceMeters))")
-                        .font(.rounded(12))
+                        .font(.ui(12))
                         .foregroundStyle(Theme.textTertiary)
                 }
                 Spacer(minLength: 8)
                 // Сколько сняла у периода — без «18 × 23 %»: формула живёт
                 // в «Как считаем рейтинг» (аудит 05.11, п. 4).
                 Text(Formatting.points(item.points))
-                    .font(.rounded(15, .heavy).monospacedDigit())
+                    .font(.ui(15, .bold).monospacedDigit())
                     .foregroundStyle(item.points >= 1 ? Theme.danger : Theme.textSecondary)
                 if item.isTrip {
                     Image(systemName: "chevron.right")
-                        .font(.rounded(12, .semibold))
+                        .font(.ui(12, .semibold))
                         .foregroundStyle(Theme.textTertiary)
                 }
             }
             .padding(.vertical, 2)
             .background(highlighted ? Theme.quietFill : .clear,
-                        in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
+                        in: RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(PressableStyle(.row))
@@ -771,13 +769,13 @@ private struct AllContributionsView: View {
             LazyVStack(spacing: 10) {
                 controls
                 Text("Длинные поездки весят больше коротких: справа — сколько каждая сняла с рейтинга.")
-                    .font(.rounded(15))
+                    .font(.ui(15))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if shown.isEmpty {
                     Text("В этом периоде нет поездок с превышениями — это хорошая новость.")
-                        .font(.rounded(15))
+                        .font(.ui(15))
                         .foregroundStyle(Theme.textSecondary)
                         .multilineTextAlignment(.center)
                         .padding(.top, 24)
@@ -789,7 +787,7 @@ private struct AllContributionsView: View {
                                 dayDetail(item)
                             }
                         }
-                        .statCard(padding: 12, radius: Theme.cornerMedium)
+                        .statCard(padding: 12)
                     }
                     total(shown)
                 }
@@ -811,7 +809,7 @@ private struct AllContributionsView: View {
                         withMotion(Motion.quick) { sort = item }
                     } label: {
                         Text(item.title)
-                            .font(.rounded(15, .semibold))
+                            .font(.ui(15, .semibold))
                             // Белое на accentFill: ночью accent светлый, и
                             // графитовый Theme.background на нём не читался.
                             .foregroundStyle(selected ? Theme.onAccentFill : Theme.textSecondary)
@@ -837,7 +835,7 @@ private struct AllContributionsView: View {
             } label: {
                 Label("Только с превышениями",
                       systemImage: onlyViolations ? "checkmark.circle.fill" : "circle")
-                    .font(.rounded(15, .medium))
+                    .font(.ui(15, .semibold))
                     .foregroundStyle(onlyViolations ? Theme.accent : Theme.textSecondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
@@ -852,11 +850,11 @@ private struct AllContributionsView: View {
     private func total(_ shown: [RatingContribution]) -> some View {
         HStack {
             Text(String(format: String(localized: "Показано вкладов: %lld"), shown.count))
-                .font(.rounded(15))
+                .font(.ui(15))
                 .foregroundStyle(Theme.textTertiary)
             Spacer(minLength: 0)
             Text(Formatting.points(shown.reduce(0) { $0 + $1.points }))
-                .font(.rounded(15, .heavy).monospacedDigit())
+                .font(.ui(15, .bold).monospacedDigit())
                 .foregroundStyle(Theme.textSecondary)
         }
         .padding(.top, 4)
@@ -886,7 +884,7 @@ private struct AllContributionsView: View {
                     Spacer(minLength: 0)
                 }
                 Text("Полные записи за этот день уже удалены — остались дневные итоги.")
-                    .font(.rounded(15))
+                    .font(.ui(15))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -896,10 +894,10 @@ private struct AllContributionsView: View {
     private func dayMetric(_ value: String, _ label: String) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             Text(value)
-                .font(.rounded(15, .bold).monospacedDigit())
+                .font(.ui(15, .bold).monospacedDigit())
                 .foregroundStyle(Theme.textPrimary)
             Text(label)
-                .font(.rounded(12))
+                .font(.ui(12))
                 .foregroundStyle(Theme.textTertiary)
         }
     }

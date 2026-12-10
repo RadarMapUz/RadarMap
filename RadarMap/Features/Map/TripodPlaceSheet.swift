@@ -20,17 +20,17 @@ struct TripodPlaceSheet: View {
                     Image(uiImage: icon)
                         .accessibilityHidden(true)
                     Text(verbatim: caption)
-                        .font(.rounded(15))
+                        .font(.ui(15))
                         .foregroundStyle(Theme.textPrimary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Text("Память о прошлом: стоит ли тренога сейчас, неизвестно")
-                    .font(.rounded(12))
+                    .font(.ui(12))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                 if place.own {
                     Text("По вашим отметкам — хранится только на телефоне")
-                        .font(.rounded(12))
+                        .font(.ui(12))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }

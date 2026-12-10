@@ -238,12 +238,12 @@ struct FinesScreen: View {
         return VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Могут прийти")
-                    .font(.rounded(12, .semibold))
+                    .font(.ui(12, .semibold))
                     .foregroundStyle(Theme.textSecondary)
                 // Оценка — тем же форматом, что в «Итогах» (Formatting.money):
                 // одно число не пишется на двух экранах по-разному.
                 Text(possibleSum > 0 ? "≈\u{00A0}" + Formatting.money(possibleSum) : String(localized: "ничего"))
-                    .font(.numeral(30, .heavy))
+                    .font(.numeral(30, .bold))
                     .foregroundStyle(possibleSum > 0 ? Theme.danger : Theme.textPrimary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.55)
@@ -252,11 +252,11 @@ struct FinesScreen: View {
                       ? String(format: String(localized: "оценка по %@"), ItogiWords.passesDative(possibleCount))
                       : String(localized: "оценка по проездам с достоверным лимитом"))
                      + " · " + windowTitle)
-                    .font(.rounded(12))
+                    .font(.ui(12))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(windowSource)
-                    .font(.rounded(12))
+                    .font(.ui(12))
                     .foregroundStyle(Theme.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -304,16 +304,16 @@ struct FinesScreen: View {
     private func figure(title: String, value: String, caption: String?) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
-                .font(.rounded(12))
+                .font(.ui(12))
                 .foregroundStyle(Theme.textTertiary)
             Text(value)
-                .font(.rounded(15, .bold).monospacedDigit())
+                .font(.ui(15, .bold).monospacedDigit())
                 .foregroundStyle(Theme.textPrimary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
             if let caption {
                 Text(caption)
-                    .font(.rounded(12))
+                    .font(.ui(12))
                     .foregroundStyle(Theme.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -345,7 +345,7 @@ struct FinesScreen: View {
             // Где хранится — по iCloud: штрафы уходят в личный iCloud, когда он включён.
             (env.cloud.isEnabled ? Text("Хранится на телефоне и в вашем iCloud")
                                  : Text("Хранится только на телефоне"))
-                .font(.rounded(12))
+                .font(.ui(12))
                 .foregroundStyle(Theme.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 4)

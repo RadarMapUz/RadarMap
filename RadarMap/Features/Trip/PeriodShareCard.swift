@@ -30,7 +30,7 @@ struct PeriodShareCard: View {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
                         Text(Formatting.distance(summary.distance))
-                            .font(.numeralFree(52, .heavy))
+                            .font(.numeralFree(52, .bold))
                             .foregroundStyle(.white)
                         // Процент — только у сопоставимых периодов, иначе
                         // километры (31E): «↗ 178 %» от девяти км уходило друзьям.
@@ -93,7 +93,7 @@ struct PeriodShareCard: View {
                 ShareMetricDivider()
                 ShareMetric(value: Formatting.duration(summary.movingDuration),
                             label: String(localized: "за рулём"),
-                            icon: "clock.fill", tint: Theme.Icon.time)
+                            icon: "clock.fill", tint: Theme.textSecondary)
             }
             .shareMetricsTile()
             .padding(.bottom, 4)
@@ -105,7 +105,7 @@ struct PeriodShareCard: View {
             Image(systemName: symbol)
                 .font(.system(size: 17, weight: .bold))
             Text(text)
-                .font(.system(size: 18, weight: .heavy))
+                .font(.system(size: 18, weight: .bold))
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
         }

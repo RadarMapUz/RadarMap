@@ -62,7 +62,7 @@ struct RouteArrowButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: "arrow.triangle.turn.up.right.circle.fill")
-                .font(.rounded(24))
+                .font(.ui(24))
                 .foregroundStyle(Theme.accent)
                 .tapTarget()
         }
@@ -138,7 +138,7 @@ struct PlaceSlotTile<Menu: View>: View {
     let title: String
     /// Значок места в плитке тона (Дом — синий, Работа — янтарь); у пустого — тихий.
     var symbol: String? = nil
-    var tone: IconTone = .system
+    var tone: IconTone = .neutral
     /// Подписи: «обычно 39 мин», «по вашим поездкам» или адрес.
     var lines: [String] = []
     /// Пустое место: подпись «задать» цветом действия.
@@ -150,7 +150,7 @@ struct PlaceSlotTile<Menu: View>: View {
     @ViewBuilder var menu: Menu
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous)
         Button(action: onOpen) {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 8) {
@@ -159,7 +159,7 @@ struct PlaceSlotTile<Menu: View>: View {
                                   size: RowMetrics.badge, tone: isEmpty ? nil : tone)
                     }
                     Text(title)
-                        .font(.rounded(19, .semibold))
+                        .font(.ui(19, .semibold))
                         .foregroundStyle(Theme.textPrimary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
@@ -168,12 +168,12 @@ struct PlaceSlotTile<Menu: View>: View {
                 .padding(.trailing, Menu.self == EmptyView.self ? 0 : Theme.controlSize - 8)
                 if isEmpty {
                     Text("задать")
-                        .font(.rounded(15, .semibold))
+                        .font(.ui(15, .semibold))
                         .foregroundStyle(Theme.accent)
                 }
                 ForEach(lines, id: \.self) { line in
                     Text(line)
-                        .font(.rounded(12))
+                        .font(.ui(12))
                         .foregroundStyle(Theme.textSecondary)
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
@@ -207,7 +207,7 @@ struct PlaceSlotTile<Menu: View>: View {
 struct PlaceMoreLabel: View {
     var body: some View {
         Image(systemName: "ellipsis")
-            .font(.rounded(15, .semibold))
+            .font(.ui(15, .semibold))
             .foregroundStyle(Theme.textSecondary)
             .tapTarget()
             .accessibilityLabel(Text("Ещё"))
@@ -314,7 +314,7 @@ private struct PlaceUndoToast: View {
     var body: some View {
         HStack(spacing: 12) {
             Text(undo.text)
-                .font(.rounded(15, .semibold))
+                .font(.ui(15, .semibold))
                 .foregroundStyle(Theme.textPrimary)
                 .lineLimit(2)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -326,7 +326,7 @@ private struct PlaceUndoToast: View {
         .padding(.leading, 16)
         .padding(.trailing, 8)
         .padding(.vertical, 8)
-        .liftedBackground(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
+        .mapSurface(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
         .task {
             await Task.pause(seconds: AppConfig.placeUndoSeconds)
             // Снятый тост (его сменил новый) не закрывает чужой.

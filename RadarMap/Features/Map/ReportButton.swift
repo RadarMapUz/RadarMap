@@ -94,7 +94,7 @@ struct ReportButton: View {
 
     private var square: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: Theme.cornerControl, style: .continuous)
+            RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous)
                 .fill(refusedFlash ? Theme.textTertiary : (quiet ? Theme.quietFill : Theme.action))
             if draft.isInFlight {
                 ProgressView().controlSize(.small).tint(ink)
@@ -103,7 +103,7 @@ struct ReportButton: View {
                 VStack(spacing: 3) {
                     ProgressView().controlSize(.mini).tint(ink)
                     Text(verbatim: "GPS")
-                        .font(.dense(12, .heavy))
+                        .font(.dense(12, .bold))
                 }
                 .foregroundStyle(ink)
                 .accessibilityLabel(Text("Ищу GPS"))
@@ -132,7 +132,7 @@ struct ReportButton: View {
             Image(systemName: Icon.reportRadar)
                 .font(.dense(19, .bold))
             Text("Радар!")
-                .font(.dense(12, .heavy))
+                .font(.dense(12, .bold))
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
         }

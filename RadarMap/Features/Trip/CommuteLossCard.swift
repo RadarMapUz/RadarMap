@@ -55,11 +55,11 @@ struct CommuteLossCard: View {
                 IconBadge(symbol: "hourglass", tint: Theme.textSecondary, size: 30)
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Где ушло время")
-                        .font(.rounded(15, .bold))
+                        .font(.ui(15, .bold))
                         .foregroundStyle(Theme.textPrimary)
                     Text(String(format: String(localized: "Последняя поездка, %@ · сверх обычного в это время"),
                                 CommuteCard.dayLine(lastDeparture).lowercased()))
-                        .font(.rounded(12))
+                        .font(.ui(12))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -95,19 +95,19 @@ struct CommuteLossCard: View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             VStack(alignment: .leading, spacing: 1) {
                 Text(title)
-                    .font(.rounded(15, .semibold))
+                    .font(.ui(15, .semibold))
                     .foregroundStyle(Theme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
                 if let caption {
                     Text(caption)
-                        .font(.rounded(12))
+                        .font(.ui(12))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
             Spacer(minLength: 8)
             Text(Formatting.unbreakable(String(format: String(localized: "%@ мин"), "+\(minutes)")))
-                .font(.rounded(15, .bold))
+                .font(.ui(15, .bold))
                 .monospacedDigit()
                 .foregroundStyle(tint)
                 .fixedSize()

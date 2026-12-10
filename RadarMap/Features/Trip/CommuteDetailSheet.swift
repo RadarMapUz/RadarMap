@@ -49,7 +49,7 @@ struct CommuteDetailSheet: View {
                     if !lossCard.isEmpty { lossCard }
                     tripsCard
                     Text("Считается на телефоне по вашим поездкам между домом и работой. Наружу эти данные не уходят.")
-                        .font(.rounded(12))
+                        .font(.ui(12))
                         .foregroundStyle(Theme.textSecondary)
                         .padding(.horizontal, 4)
                 }
@@ -122,7 +122,7 @@ struct CommuteDetailSheet: View {
             if let week = summary.week, week.isNoticeable {
                 // Неделя (8.8.15) — только когда она вне обычного разброса.
                 Text(Self.weekLine(week))
-                    .font(.rounded(12, .semibold))
+                    .font(.ui(12, .semibold))
                     .foregroundStyle(CommuteCard.tint(week.delta > 0 ? .slower : .faster,
                                                       confident: summary.range != nil))
                     .fixedSize(horizontal: false, vertical: true)
@@ -138,11 +138,11 @@ struct CommuteDetailSheet: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(String(format: String(localized: "Поездок за 30 дней: %1$lld · %2$@ · топливо ≈ %3$@"),
                                 month.trips, Formatting.distance(month.meters), Formatting.money(month.cost)))
-                        .font(.rounded(12, .semibold))
+                        .font(.ui(12, .semibold))
                         .foregroundStyle(Theme.textPrimary)
                         .fixedSize(horizontal: false, vertical: true)
                     Text("Топливо — по расходу и цене из настроек машины")
-                        .font(.rounded(12))
+                        .font(.ui(12))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -164,14 +164,14 @@ struct CommuteDetailSheet: View {
                        value: Formatting.duration(trip.duration))
             if let usual = summary.usual {
                 Text(Self.shortDelta(Commute.shownDelta(trip.duration, usual)))
-                    .font(.rounded(12, .semibold).monospacedDigit())
+                    .font(.ui(12, .semibold).monospacedDigit())
                     .foregroundStyle(CommuteCard.tint(verdict, confident: summary.range != nil))
             }
             if let place {
                 Text(String(format: String(localized: "больше всего — %@"),
                             place.street ?? CommuteLossCard.fromStartText(place.fromStart,
                                                                           direction: summary.direction)))
-                    .font(.rounded(12, .medium))
+                    .font(.ui(12, .semibold))
                     .foregroundStyle(Theme.warning)
                     .fixedSize(horizontal: false, vertical: true)
             }

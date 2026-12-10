@@ -131,19 +131,16 @@ struct TripMenuPanel: View {
         }
     }
 
-    /// Тон плитки по смыслу действия (IconTone): камеры красные, поездка и
-    /// «Итоги» зелёные, места синие, слои — карта, «Мои места» — избранное.
+    /// Тон плитки: цвет только у смысловых групп (docs/design_language.md, 3) —
+    /// камеры и «Добавить камеру» красные, топливо и места по виду; прочее нейтрально.
     static func tone(_ action: TripMenuSlots.Action, stopKind: Venue.Kind,
                      alongTone: IconTone = Venue.Kind.fuel.tone) -> IconTone {
         switch action {
-        case .layers:                       return .map
-        case .startTrip, .stats:            return .trip
-        case .search, .shareArrival, .shareChoice, .goingHome: return .route
-        case .myPlaces:                     return .money
         case .alongRoute:                   return alongTone
         case .nearbyStops:                  return stopKind.tone
-        case .routeCameras, .nearbyCameras, .addCamera: return .camera
-        case .back, .stopSharing, .settings, .pauseFamily: return .system
+        case .routeCameras, .nearbyCameras, .addCamera: return .red
+        case .layers, .startTrip, .stats, .search, .shareArrival, .shareChoice, .goingHome, .myPlaces,
+             .back, .stopSharing, .settings, .pauseFamily: return .neutral
         }
     }
 

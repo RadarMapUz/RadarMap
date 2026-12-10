@@ -248,7 +248,7 @@ struct PlacePickerMap: View {
     private func mapButton(_ symbol: String, label: LocalizedStringKey, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.rounded(19, .semibold))
+                .font(.ui(19, .semibold))
                 .foregroundStyle(Theme.accent)
                 .controlCircle()
         }
@@ -303,7 +303,7 @@ struct PlacePickerMap: View {
                 .frame(width: 12, height: 5)
             VStack(spacing: 0) {
                 Image(systemName: pinSymbol)
-                    .font(.rounded(19, .bold))
+                    .font(.ui(19, .bold))
                     .foregroundStyle(Theme.onAccentFill)
                     .frame(width: Self.pinHead, height: Self.pinHead)
                     .background(Theme.accentFill, in: Circle())
@@ -312,11 +312,6 @@ struct PlacePickerMap: View {
                     .fill(Theme.accentFill)
                     .frame(width: 3, height: Self.pinStem)
             }
-            // Одна тень на всю булавку: без группы `.shadow` ложился на
-            // каждую часть (глиф, круг, ножку) и пересчитывался при каждом
-            // сдвиге карты (4.3).
-            .compositingGroup()
-            .shadow(color: .black.opacity(0.25), radius: 6, y: 3) // lint:allow тень булавки
             // Остриё — ровно в центре карты: фигура поднята на полувысоту.
             .offset(y: -(Self.pinHead + Self.pinStem) / 2 - (isMoving ? Self.pinLift : 0))
         }
@@ -334,12 +329,12 @@ struct PlacePickerMap: View {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(titleText)
-                        .font(.rounded(19, .semibold))
+                        .font(.ui(19, .semibold))
                         .foregroundStyle(Theme.textPrimary)
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
                     Text("Сдвиньте карту, чтобы поправить")
-                        .font(.rounded(12))
+                        .font(.ui(12))
                         .foregroundStyle(Theme.textSecondary)
                 }
                 Spacer(minLength: 8)

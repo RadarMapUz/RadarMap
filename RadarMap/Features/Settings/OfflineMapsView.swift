@@ -59,7 +59,7 @@ struct OfflineMapsView: View {
                 }
             } else {
                 Section {
-                    RowContent(symbol: "wifi.slash", tint: Theme.warning,
+                    RowContent(symbol: "wifi.slash", tone: Theme.attentionTone,
                                title: String(localized: "Не удалось загрузить список областей."),
                                titleWeight: .regular)
                     Button("Повторить") {
@@ -87,10 +87,10 @@ struct OfflineMapsView: View {
         return HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(region.title(language: Self.language(env.settings.appLanguage)))
-                    .font(.rounded(15, .semibold))
+                    .font(.ui(15, .semibold))
                     .foregroundStyle(Theme.textPrimary)
                 Text(caption(region, state: state))
-                    .font(.rounded(12))
+                    .font(.ui(12))
                     .foregroundStyle(Theme.textSecondary)
             }
             Spacer(minLength: 8)
@@ -137,7 +137,7 @@ struct OfflineMapsView: View {
                 service.download(region)
             } label: {
                 Image(systemName: "arrow.down.circle.fill")
-                    .font(.rounded(24))
+                    .font(.ui(24))
                     .foregroundStyle(Theme.accent)
             }
             .buttonStyle(PressableStyle())
@@ -153,7 +153,7 @@ struct OfflineMapsView: View {
             PillButton(title: String(localized: "Обновить")) { service.download(region) }
         case .ready:
             Image(systemName: "checkmark.circle.fill")
-                .font(.rounded(24))
+                .font(.ui(24))
                 .foregroundStyle(Theme.success)
                 .accessibilityLabel(Text("Скачано"))
         }

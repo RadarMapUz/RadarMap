@@ -72,8 +72,8 @@ struct StopTripButton: View {
             .foregroundStyle(Theme.textPrimary)
             .frame(maxWidth: .infinity)
             .frame(minHeight: 52)
-            .background(Theme.quietFill, in: RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
+            .background(Theme.quietFill, in: RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
         }
         // Взвод и подтверждение звучат по-разному — отклик ведёт сама кнопка.
         .buttonStyle(PressableStyle(.ownFeedback))
@@ -92,7 +92,7 @@ struct StopTripButton: View {
                     .contentTransition(.symbolEffect(.replace))
                 if isArmed {
                     Text("Точно?")
-                        .font(.dense(15, .heavy))
+                        .font(.dense(15, .bold))
                         .foregroundStyle(Theme.textPrimary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
@@ -102,8 +102,8 @@ struct StopTripButton: View {
             .frame(minWidth: 44)
             .frame(height: 44)
             .background(Theme.quietFill,
-                        in: RoundedRectangle(cornerRadius: Theme.cornerControl, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Theme.cornerControl, style: .continuous)
+                        in: RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous)
                 .stroke(Theme.stroke, lineWidth: 1))
         }
         .buttonStyle(PressableStyle(.ownFeedback))

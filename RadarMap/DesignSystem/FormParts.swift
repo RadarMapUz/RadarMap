@@ -17,7 +17,7 @@ struct FormHeader: View {
 
     var body: some View {
         text
-            .font(.rounded(12, .semibold))
+            .font(.ui(12, .semibold))
             .foregroundStyle(Theme.textSecondary)
             .textCase(nil)
             .accessibilityAddTraits(.isHeader)
@@ -33,7 +33,7 @@ struct FormFooter: View {
 
     var body: some View {
         text
-            .font(.rounded(12))
+            .font(.ui(12))
             .foregroundStyle(Theme.textTertiary)
             .textCase(nil)
             .fixedSize(horizontal: false, vertical: true)
@@ -59,15 +59,15 @@ struct FormNote: View {
     }
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
+        HStack(alignment: .firstTextBaseline, spacing: Theme.Space.gap) {
             if let symbol {
                 Image(systemName: symbol)
-                    .font(.rounded(12, .semibold))
+                    .font(.ui(12, .semibold))
                     .foregroundStyle(tint)
                     .accessibilityHidden(true)
             }
             text
-                .font(.rounded(12))
+                .font(.ui(12))
                 .foregroundStyle(symbol == nil ? tint : Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }

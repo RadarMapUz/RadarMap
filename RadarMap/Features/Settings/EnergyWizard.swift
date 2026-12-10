@@ -97,15 +97,15 @@ struct EnergyWizard: View {
     private func header(energy: VehicleEnergy, index: Int, count: Int) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(String(format: String(localized: "Шаг %1$lld из %2$lld"), index + 1, count))
-                .font(.rounded(12, .semibold))
+                .font(.ui(12, .semibold))
                 .foregroundStyle(Theme.textSecondary)
             Text(step.title(energy))
-                .font(.rounded(24, .bold))
+                .font(.ui(24, .bold))
                 .foregroundStyle(Theme.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
             Text(step.subtitle(energy))
-                .font(.rounded(15))
+                .font(.ui(15))
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -154,7 +154,7 @@ struct EnergyWizard: View {
                 }
                 .tapTarget()
             }
-            .font(.rounded(15, .semibold))
+            .font(.ui(15, .semibold))
             .foregroundStyle(Theme.accent)
         }
         .padding(.horizontal, 16)
@@ -218,7 +218,7 @@ struct EnergyPricesEditor: View {
                 EnergyNumberCard(number: number)
             }
             Text("Цен по умолчанию нет: они меняются, своя цена честнее. Через два месяца приложение напомнит их проверить.")
-                .font(.rounded(12))
+                .font(.ui(12))
                 .foregroundStyle(Theme.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
         }

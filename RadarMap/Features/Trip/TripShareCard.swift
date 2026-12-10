@@ -73,7 +73,7 @@ struct TripShareCard: View {
             }
             if mapImage != nil {
                 Text(verbatim: "© OpenStreetMap")
-                    .font(.system(size: 10, weight: .medium))
+                    .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.55))
                     .padding(.trailing, 32)
                     .padding(.top, 58)
@@ -94,7 +94,7 @@ struct TripShareCard: View {
                 .font(.system(size: 22, weight: .bold))
                 .foregroundStyle(verdict.tint)
             Text(verdict.text)
-                .font(.rounded(23, .heavy))
+                .font(.ui(23, .bold))
                 .foregroundStyle(.white)
                 .lineLimit(3)
                 .minimumScaleFactor(0.7)
@@ -148,12 +148,12 @@ struct ShareStatTile: View {
                 .frame(width: 32, height: 32)
                 .background(tint.opacity(0.18), in: Circle())
             Text(value)
-                .font(.numeralFree(22, .heavy))
+                .font(.numeralFree(22, .bold))
                 .foregroundStyle(.white)
                 .lineLimit(1)
                 .minimumScaleFactor(0.65)
             Text(label)
-                .font(.system(size: 13, weight: .medium))
+                .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.55))
                 .lineLimit(1)
         }

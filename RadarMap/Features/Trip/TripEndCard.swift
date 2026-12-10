@@ -50,7 +50,7 @@ struct TripEndCard: View {
     @State private var width: CGFloat = 0
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Theme.cornerLarge, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous)
         VStack(alignment: .leading, spacing: 12) {
             topBar
             if record.hasTrack {
@@ -67,8 +67,7 @@ struct TripEndCard: View {
             reportsRow
         }
         .padding(16)
-        .liftedBackground(Theme.surface, in: shape)
-        .overlay(shape.strokeBorder(Theme.edgePanel, lineWidth: 1))
+        .mapSurface(shape)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .transition(.move(edge: .bottom).combined(with: .opacity))
         .sheet(item: $shareSubject) { box in
@@ -92,7 +91,7 @@ struct TripEndCard: View {
     /// карты поверх живой карты и в прокрутке). На SE ниже: карточка вместе
     /// с доком не должна закрыть больше половины экрана.
     private var picture: some View {
-        let shape = RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous)
         return MapPictureView(key: "tripend|\(record.id)|\(record.passed.count)",
                               picture: Self.picture(record),
                               height: width > 0 && width < AppConfig.tripEndCompactWidth ? 88 : 120)
@@ -171,7 +170,7 @@ struct TripEndCard: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
                         Text(verbatim: parts.number)
-                            .font(.denseNumeral(38, .heavy).monospacedDigit())
+                            .font(.denseNumeral(38, .bold).monospacedDigit())
                             .foregroundStyle(Theme.textPrimary)
                         Text(verbatim: parts.unit)
                             .font(.dense(19, .semibold))
@@ -251,7 +250,7 @@ struct TripEndCard: View {
     private func rewardRow(_ line: TripReward.Line) -> some View {
         let face = rewardFace(line)
         return HStack(spacing: 12) {
-            IconBadge(symbol: face.symbol, tint: face.tint, size: RowMetrics.badge)
+            IconBadge(symbol: face.symbol, tint: face.tint, size: RowMetrics.badge, tone: Self.rewardTone(line))
             Text(verbatim: face.text)
                 .font(.dense(15, .semibold))
                 .foregroundStyle(face.textTint)
@@ -265,6 +264,14 @@ struct TripEndCard: View {
 
     /// Факт превышения — цветом балла, без похвалы; похвала — спокойным
     /// текстом с зелёным значком.
+    /// Плитка «требует внимания» — у штрафуемого и «на грани»; прочее нейтрально.
+    static func rewardTone(_ line: TripReward.Line) -> IconTone? {
+        switch line {
+        case .camerasEdge, .risk, .overspeed: return Theme.attentionTone
+        default: return nil
+        }
+    }
+
     private func rewardFace(_ line: TripReward.Line) -> (symbol: String, tint: Color, text: String, textTint: Color) {
         // Цвет балла, но никогда не зелёный: штрафуемое превышение при высоком
         // балле зелёным читалось бы одобрением.
@@ -333,7 +340,7 @@ struct TripEndCard: View {
             confirmsMerge = true
         } label: {
             HStack(spacing: 12) {
-                IconBadge(symbol: "arrow.triangle.merge", size: RowMetrics.badge, tone: .trip)
+                IconBadge(symbol: "arrow.triangle.merge", size: RowMetrics.badge)
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Похоже, это продолжение прошлой")
                         .font(.dense(15, .semibold))
@@ -350,7 +357,7 @@ struct TripEndCard: View {
             }
             .padding(12)
             .background(Theme.quietFill,
-                        in: RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
+                        in: RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(PressableStyle())
@@ -382,7 +389,7 @@ struct TripEndCard: View {
             }
             .padding(12)
             .background(Theme.quietFill,
-                        in: RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
+                        in: RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
             .accessibilityElement(children: .combine)
         }
     }
@@ -439,7 +446,7 @@ struct TripEndCard: View {
                         }
                         .frame(maxWidth: .infinity, minHeight: Theme.controlSize)
                         .background(Theme.background,
-                                    in: RoundedRectangle(cornerRadius: Theme.cornerControl, style: .continuous))
+                                    in: RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(PressableStyle())
@@ -449,7 +456,7 @@ struct TripEndCard: View {
             }
             .padding(12)
             .background(Theme.quietFill,
-                        in: RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
+                        in: RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
             .transition(.opacity)
         }
     }

@@ -168,12 +168,12 @@ enum MapPictureRenderer {
                 if let symbol = dot.symbol,
                    let image = UIImage(systemName: symbol,
                                        withConfiguration: UIImage.SymbolConfiguration(pointSize: dot.diameter * 0.46,
-                                                                                      weight: .heavy))?
+                                                                                      weight: .bold))?
                     .withTintColor(ui(dot.labelColor), renderingMode: .alwaysOriginal) {
                     let box = image.size
                     image.draw(at: CGPoint(x: center.x - box.width / 2, y: center.y - box.height / 2))
                 } else if let label = dot.label {
-                    let font = UIFont.systemFont(ofSize: dot.diameter * 0.42, weight: .heavy)
+                    let font = UIFont.systemFont(ofSize: dot.diameter * 0.42, weight: .bold)
                     let rounded = font.fontDescriptor.withDesign(.rounded)
                         .map { UIFont(descriptor: $0, size: font.pointSize) } ?? font
                     let text = NSAttributedString(string: label, attributes: [

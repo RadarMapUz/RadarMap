@@ -44,20 +44,20 @@ struct CommuteCard: View {
     private func usualBlock(_ usual: TimeInterval) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("Обычно")
-                .font(.rounded(12, .semibold))
+                .font(.ui(12, .semibold))
                 .foregroundStyle(Theme.textSecondary)
             Text(Formatting.duration(usual))
-                .font(.numeral(30, .heavy))
+                .font(.numeral(30, .bold))
                 .monospacedDigit()
                 .foregroundStyle(Theme.textPrimary)
             if let range = summary.range {
                 Text(Self.rangeLine(range))
-                    .font(.rounded(15))
+                    .font(.ui(15))
                     .foregroundStyle(Theme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Text(Self.sampleLine(summary))
-                .font(.rounded(12))
+                .font(.ui(12))
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -67,11 +67,11 @@ struct CommuteCard: View {
     /// крупном шрифте — столбиком, чтобы фраза не обрезалась.
     private var lastTrip: some View {
         let when = Text(Self.whenLine(summary.last))
-            .font(.rounded(12))
+            .font(.ui(12))
             .monospacedDigit()
             .foregroundStyle(Theme.textSecondary)
         let verdict = Text(Self.verdictPhrase(summary))
-            .font(.rounded(15, .semibold))
+            .font(.ui(15, .semibold))
             .foregroundStyle(Self.verdictTint(summary))
             .fixedSize(horizontal: false, vertical: true)
         let duration = Text(Formatting.duration(summary.last.duration))
@@ -92,22 +92,22 @@ struct CommuteCard: View {
     private var firstTrips: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(Self.whenLine(summary.last))
-                .font(.rounded(12))
+                .font(.ui(12))
                 .monospacedDigit()
                 .foregroundStyle(Theme.textSecondary)
             Text(Formatting.duration(summary.last.duration))
-                .font(.numeral(30, .heavy))
+                .font(.numeral(30, .bold))
                 .monospacedDigit()
                 .foregroundStyle(Theme.textPrimary)
             if let crowdUsual {
                 // Чужое «обычно» — с названным источником, своё его сменит.
                 Text(Self.crowdLine(crowdUsual))
-                    .font(.rounded(12))
+                    .font(.ui(12))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Text(Self.untilUsualLine(summary))
-                .font(.rounded(12))
+                .font(.ui(12))
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -237,16 +237,16 @@ struct CommuteAdvice: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            IconBadge(symbol: "lightbulb.fill", tint: Theme.success, size: 30)
+            IconBadge(symbol: "lightbulb.fill", size: 30)
             VStack(alignment: .leading, spacing: 2) {
                 // Число не отрывается от «мин» (unbreakable): «на 7 / мин» через
                 // перенос читалось как две разные вещи.
                 Text(Self.line(best, usual: usual))
-                    .font(.rounded(15, .semibold))
+                    .font(.ui(15, .semibold))
                     .foregroundStyle(Theme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(String(format: String(localized: "По %lld поездкам с выездом в это время"), best.trips))
-                    .font(.rounded(12))
+                    .font(.ui(12))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -254,7 +254,7 @@ struct CommuteAdvice: View {
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.quietFill,
-                    in: RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
+                    in: RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
     }
 
     /// «Лучше выезжать в 18:00 — обычно 45 мин, на 7 мин быстрее»; экономия —

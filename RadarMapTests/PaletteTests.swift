@@ -323,7 +323,7 @@ final class PaletteTests: XCTestCase {
     /// собственной плашке (14 % того же цвета поверх карточки), в обеих темах.
     func testIconTintsAreReadable() {
         let tints: [(String, Color)] = [
-            ("time", Theme.Icon.time), ("distance", Theme.Icon.distance), ("speed", Theme.Icon.speed),
+            ("speed", Theme.Icon.speed),
             ("money", Theme.Icon.money), ("rating", Theme.Icon.rating), ("camera", Theme.Icon.camera),
             ("home", Theme.Icon.home), ("work", Theme.Icon.work), ("streak", Theme.Icon.streak),
         ]
@@ -345,7 +345,7 @@ extension PaletteTests {
     func testOnlyTheCameraIsRed() {
         let others: [(String, Color)] = [
             ("accent", Theme.accent), ("accentFill", Theme.accentFill), ("action", Theme.action),
-            ("time", Theme.Icon.time), ("distance", Theme.Icon.distance), ("speed", Theme.Icon.speed),
+            ("speed", Theme.Icon.speed),
             ("money", Theme.Icon.money), ("rating", Theme.Icon.rating), ("home", Theme.Icon.home),
             ("work", Theme.Icon.work), ("streak", Theme.Icon.streak), ("route", Theme.route),
         ]
@@ -977,21 +977,36 @@ extension PaletteTests {
     }
 }
 
-// MARK: - Плитки значков (IconTone, 09.12)
+// MARK: - Плитки значков (IconTone; с 10.12 — смысловые группы + нейтральная)
 
 extension PaletteTests {
 
     private var tileTones: [IconTone] { IconTone.allCases }
 
-    /// Стиль D «Тонированные» (10.12): глиф тона на своей подложке ≥ 4,5:1 в
-    /// обеих темах. Подложке выделяться на листе не обязательно — тинт мягкий,
-    /// плитку держит глиф.
+    /// Подложка плитки как её видит глаз: нейтральная — `quietFill` поверх
+    /// листа (сама она полупрозрачная), цветные — свой тинт.
+    private func plate(_ tone: IconTone) -> Color { tone == .neutral ? quietOnSurface : tone.fill }
+
+    /// Стиль D: глиф тона на своей подложке ≥ 4,5:1 в обеих темах, и на листе
+    /// тоже. Нейтральная плитка — `quietFill` и глиф `textSecondary`.
     func testTileGlyphIsReadableOnItsTint() {
         inBothThemes { theme in
             for tone in tileTones {
-                XCTAssertGreaterThanOrEqual(contrast(tone.glyph, tone.fill), 4.5, "глиф на \(tone) \(theme)")
+                XCTAssertGreaterThanOrEqual(contrast(tone.glyph, plate(tone)), 4.5, "глиф на \(tone) \(theme)")
                 XCTAssertGreaterThanOrEqual(contrast(tone.glyph, Theme.surface), 4.5, "глиф \(tone) на листе \(theme)")
             }
+        }
+    }
+
+    /// Нейтральная плитка — ровно тихая плашка и вторичный текст (раздел 3),
+    /// а её числа для CarPlay — та же плашка поверх листа.
+    func testNeutralTileIsQuietFillAndSecondaryText() {
+        XCTAssertEqual(IconTone.neutral.fill, Theme.quietFill)
+        XCTAssertEqual(IconTone.neutral.glyphPair, WidgetPalette.secondary)
+        inBothThemes { theme in
+            XCTAssertEqual(contrast(IconTone.neutral.glyph, Theme.textSecondary), 1, accuracy: 0.01, "глиф \(theme)")
+            XCTAssertLessThan(deltaE(Theme.adaptive(IconTone.neutral.fillPair), quietOnSurface), 2,
+                              "числа нейтральной подложки \(theme)")
         }
     }
 
@@ -1017,7 +1032,7 @@ extension PaletteTests {
                 XCTAssertGreaterThanOrEqual(contrast(tone.ink, quietOnSurface), 4.5, "чернила \(tone) на тихой плашке \(theme)")
             }
         }
-        for tone in [IconTone.route, .map, .money, .system] {
+        for tone in [IconTone.neutral, .blue, .teal, .amber] {
             XCTAssertEqual(tone.inkPair, tone.glyphPair, "чернила \(tone) — глиф плитки")
         }
     }
@@ -1033,30 +1048,33 @@ extension PaletteTests {
         return Color(red: qr * a + sr * (1 - a), green: qg * a + sg * (1 - a), blue: qb * a + sb * (1 - a))
     }
 
-    /// Ни один глиф тона, кроме камеры, не читается красным камеры, ДТП,
+    /// Ни один глиф тона, кроме красного, не читается красным камеры, ДТП,
     /// постом ДПС (фиолетового среди тонов нет), «прочим», янтарём свежей
-    /// треноги или жёлтым действия (ΔE ≥ 25); графит погасшей треноги — тоже,
-    /// а графит системы от него — ΔE ≥ 15: оба нейтральные, отличаются ещё и формой.
+    /// треноги или жёлтым действия (ΔE ≥ 25); цветные — и графитом погасшей
+    /// треноги. Нейтральный глиф — `textSecondary` (раздел 3), он графит по
+    /// определению, как и тренога: от неё — не меньше ΔE 8, а различает их
+    /// прежде всего форма (ромб монеты против квадрата плитки).
     func testTilesAreNotCamerasOrTheAction() {
         let types: [(String, Color)] = [("camera", Theme.Types.camera), ("accident", Theme.Types.accident),
                                         ("post", Theme.Types.post), ("other", Theme.Types.other),
                                         ("liveActive", Theme.Types.liveActive)]
         inBothThemes { theme in
-            for tone in tileTones where tone != .camera {
+            for tone in tileTones where tone != .red {
                 for colour in [tone.glyph, tone.ink] {
                     for (name, type) in types {
                         XCTAssertGreaterThanOrEqual(deltaE(colour, type), 25, "\(tone) ≈ \(name) \(theme)")
                     }
                     XCTAssertGreaterThanOrEqual(deltaE(colour, Theme.action), 25, "\(tone) ≈ жёлтый действия \(theme)")
-                    XCTAssertGreaterThanOrEqual(deltaE(colour, Theme.Types.live), tone == .system ? 15 : 25,
+                    // Нейтральный — графит, как и тренога: держит хотя бы ΔE 8, остальное — форма.
+                    XCTAssertGreaterThanOrEqual(deltaE(colour, Theme.Types.live), tone == .neutral ? 8 : 25,
                                                 "\(tone) ≈ тренога \(theme)")
                 }
             }
         }
     }
 
-    /// Тона различимы между собой по глифу (ΔE ≥ 25), в обеих темах; камера —
-    /// тоже среди них, так что красный не путается ни с одной группой.
+    /// Тона различимы между собой по глифу (ΔE ≥ 25), в обеих темах; красный —
+    /// тоже среди них, так что камера не путается ни с одной группой.
     func testTilesAreDistinguishable() {
         inBothThemes { theme in
             for (i, a) in tileTones.enumerated() {
@@ -1067,45 +1085,52 @@ extension PaletteTests {
         }
     }
 
-    /// Тон из цвета смысла: те же смыслы, что `Theme.Icon` (время синее,
-    /// деньги янтарные, оценка зелёная, камера красная); графит — символом.
-    func testToneFollowsTheMeaningColour() {
-        XCTAssertEqual(IconTone.of(tint: Theme.Icon.time, symbol: "clock.fill"), .route)
-        XCTAssertEqual(IconTone.of(tint: Theme.Icon.money, symbol: Icon.fines), .money)
-        XCTAssertEqual(IconTone.of(tint: Theme.Icon.rating, symbol: "checkmark.seal.fill"), .trip)
-        XCTAssertEqual(IconTone.of(tint: Theme.Icon.camera, symbol: Icon.cameras), .camera)
-        XCTAssertEqual(IconTone.of(tint: Theme.Icon.home, symbol: "house.fill"), .route)
-        XCTAssertEqual(IconTone.of(tint: Theme.Icon.work, symbol: "briefcase.fill"), .money)
-        XCTAssertNil(IconTone.of(tint: Theme.textSecondary, symbol: "gearshape.fill"))
-        XCTAssertEqual(IconTone.look(symbol: "house.fill", tint: Theme.textTertiary, tone: nil), .quiet)
-        XCTAssertEqual(IconTone.look(symbol: "camera.fill", tint: Theme.textSecondary, tone: nil), .camera(.camera))
-        XCTAssertEqual(IconTone.look(symbol: "mappin", tint: Theme.textSecondary, tone: nil), .tile(.route),
+    /// Тон задаётся только явно: ни символ, ни цвет смысла его не выбирают.
+    /// Без тона — нейтральная плитка; глиф типа камеры — монета своего типа.
+    func testToneIsExplicitOnly() {
+        XCTAssertEqual(IconTone.look(symbol: "house.fill", tint: Theme.Icon.home, tone: nil), .tile(.neutral))
+        XCTAssertEqual(IconTone.look(symbol: "clock.fill", tint: Theme.accent, tone: nil), .tile(.neutral))
+        XCTAssertEqual(IconTone.look(symbol: Icon.fines, tint: Theme.Icon.money, tone: nil), .tile(.neutral))
+        XCTAssertEqual(IconTone.look(symbol: "trash", tint: Theme.danger, tone: nil), .tile(.neutral),
+                       "«Удалить» красной плиткой — нет (2.4)")
+        XCTAssertEqual(IconTone.look(symbol: "speaker.wave.2.fill", tint: Theme.textSecondary, tone: nil),
+                       .tile(.neutral))
+        XCTAssertEqual(IconTone.look(symbol: "mappin", tint: Theme.textSecondary, tone: nil), .tile(.neutral),
                        "адрес — не «прочая» камера")
+        XCTAssertEqual(IconTone.look(symbol: "camera.fill", tint: Theme.textSecondary, tone: nil), .camera(.camera))
+        XCTAssertEqual(IconTone.look(symbol: "house.fill", tint: Theme.textTertiary, tone: nil), .quiet)
+        XCTAssertEqual(IconTone.look(symbol: "house.fill", tint: Theme.textSecondary, tone: PlaceSlot.home.tone),
+                       .tile(.blue))
+        XCTAssertEqual(IconTone.look(symbol: Icon.ownCamera, tint: Theme.textSecondary, tone: .red), .tile(.red))
     }
 
-    /// Тон из символа: смысл не путается из-за общих частей имени.
-    func testToneFromSymbol() {
-        let cases: [(String, IconTone)] = [
-            ("gearshape.fill", .system), ("globe", .system), ("info.circle.fill", .system),
-            ("square.3.layers.3d", .map), ("map.fill", .map), ("mappin", .route), ("mappin.and.ellipse", .route),
-            ("house.fill", .route), ("briefcase.fill", .money), ("creditcard", .money), ("cart.fill", .money),
-            ("car.fill", .trip), ("play.fill", .trip), ("chart.bar.fill", .trip), ("bolt.car.fill", .trip),
-            ("speaker.wave.2.fill", .sound), ("bell.fill", .sound), ("waveform.path.ecg", .trip),
-            ("plus.viewfinder", .camera), ("exclamationmark.triangle.fill", .camera), ("trash", .camera),
-            ("star.fill", .money), ("square.and.arrow.up", .route), ("car.2.fill", .map),
-        ]
-        for (symbol, tone) in cases {
-            XCTAssertEqual(IconTone.of(symbol: symbol), tone, symbol)
+    /// Цвет у плитки — только у четырёх групп со смыслом (раздел 3): место,
+    /// топливо, камера, «требует внимания». Каждый цветной тон кому-то из них
+    /// нужен, и тон «требует внимания» один — янтарь.
+    func testColouredTonesBelongToMeaningGroups() {
+        XCTAssertEqual(Theme.attentionTone, .amber)
+        XCTAssertEqual(PlaceSlot.home.tone, .blue, "Дом — синий")
+        XCTAssertEqual(PlaceSlot.work.tone, .amber, "Работа — янтарь")
+        XCTAssertEqual(Venue.Kind.fuel.tone, .blue, "бензин синий")
+        XCTAssertEqual(Venue.Kind.cng.tone, .teal, "метан бирюзовый")
+        XCTAssertEqual(Venue.Kind.lpg.tone, .amber, "пропан янтарь")
+        XCTAssertEqual(Venue.Kind.charging.tone, .green, "ток зелёный")
+        let used = Set(Venue.Kind.allCases.map(\.tone) + [PlaceSlot.home.tone, PlaceSlot.work.tone,
+                                                           Theme.attentionTone, .red, .neutral])
+        XCTAssertEqual(used, Set(IconTone.allCases), "цвет без группы — украшение")
+    }
+
+    /// Плитки «Ещё»: цветные только камеры, «Добавить камеру» и топливо/места
+    /// по виду; остальное нейтрально.
+    func testMenuTilesAreNeutralOutsideMeaningGroups() {
+        let neutral: [TripMenuSlots.Action] = [.layers, .startTrip, .stats, .search, .shareArrival, .myPlaces,
+                                               .settings]
+        for action in neutral {
+            XCTAssertEqual(TripMenuPanel.tone(action, stopKind: .fuel), .neutral, "\(action)")
         }
-    }
-
-    /// Красный состояния — срочность, не группа: «могут прийти штрафы» и
-    /// просроченное обслуживание остаются своим тоном; камерный символ — красный.
-    func testDangerTintIsUrgencyNotGroup() {
-        XCTAssertEqual(IconTone.look(symbol: Icon.fines, tint: Theme.danger, tone: nil), .tile(.money))
-        XCTAssertEqual(IconTone.look(symbol: Icon.maintenance, tint: Theme.danger, tone: nil), .tile(.money))
-        XCTAssertEqual(IconTone.look(symbol: Icon.ownCamera, tint: Theme.danger, tone: nil), .tile(.camera))
-        XCTAssertEqual(IconTone.look(symbol: "trash", tint: Theme.danger, tone: nil), .tile(.camera))
+        for action in [TripMenuSlots.Action.routeCameras, .nearbyCameras, .addCamera] {
+            XCTAssertEqual(TripMenuPanel.tone(action, stopKind: .fuel), .red, "\(action)")
+        }
     }
 
     /// Прежний облик вопроса на карте: глиф типа камеры — нашим рисунком
@@ -1133,6 +1158,41 @@ extension PaletteTests {
     func testFuelKindsHaveTheirOwnTones() {
         let fuel: [Venue.Kind] = [.fuel, .cng, .lpg, .charging]
         XCTAssertEqual(Set(fuel.map(\.tone)).count, fuel.count)
-        XCTAssertFalse(Venue.Kind.allCases.contains { $0.tone == .camera }, "место не красится камерой")
+        XCTAssertFalse(Venue.Kind.allCases.contains { $0.tone == .red }, "место не красится камерой")
+    }
+}
+
+// MARK: - Кромка над картой (10.12)
+
+extension PaletteTests {
+
+    /// Полупрозрачный `top` поверх непрозрачного `base` — как его видит глаз.
+    private func composite(_ top: Color, over base: Color) -> Color {
+        let (tr, tg, tb) = components(top)
+        let (br, bg, bb) = components(base)
+        var alpha: CGFloat = 0
+        UIColor(top).resolvedColor(with: UITraitCollection(userInterfaceStyle: style))
+            .getRed(nil, green: nil, blue: nil, alpha: &alpha)
+        let a = Double(alpha)
+        return Color(red: tr * a + br * (1 - a), green: tg * a + bg * (1 - a), blue: tb * a + bb * (1 - a))
+    }
+
+    /// Панель и круг над картой отделяются от земли: заливка или кромка
+    /// `edgeOverMap` (пиксель кромки — она поверх заливки) ≥ 1,3:1 к земле
+    /// карты в обеих темах. Белая панель на светлой земле — 1,1:1, и кромка
+    /// 8–10 % её не спасала.
+    func testSurfaceOverMapIsSeparatedFromTheGround() {
+        let wasDaylight = MapPalette.daylight
+        defer { MapPalette.daylight = wasDaylight }
+        inBothThemes { theme in
+            MapPalette.daylight = theme == "днём"
+            var grounds: [(String, Color)] = [("MapPalette.ground", MapPalette.ground)]
+            if theme == "днём" { grounds.append(("земля карты выпуска", Color(uiColor: Theme.rgb(0xF2F3F5)))) }
+            let edge = composite(Theme.edgeOverMap, over: Theme.surface)
+            for (name, ground) in grounds {
+                let best = max(contrast(Theme.surface, ground), contrast(edge, ground))
+                XCTAssertGreaterThanOrEqual(best, 1.3, "панель на «\(name)» \(theme)")
+            }
+        }
     }
 }

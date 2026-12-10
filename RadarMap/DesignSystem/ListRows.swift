@@ -36,7 +36,7 @@ enum RowValueKind {
 struct RowContent: View {
     var symbol: String? = nil
     var tint: Color = Theme.textSecondary
-    /// Тон плитки, если смысл не выводится из символа и цвета (IconTone).
+    /// Тон плитки (IconTone) — только явно; без него плитка нейтральная.
     var tone: IconTone? = nil
     /// Свежая отметка водителей — значок типа янтарный (IconBadge.cameraActive).
     var cameraActive = false
@@ -60,14 +60,14 @@ struct RowContent: View {
                 // с заголовком — уходит под него (снимок 08.12: «Д/о/м и
                 // р/а/б/о/т/а»). Меряется только заголовок со значением —
                 // длинная подпись ниже не гонит значение вниз.
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: Theme.Space.tight) {
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: RowMetrics.gap) {
                             titleText
-                            Spacer(minLength: 8)
+                            Spacer(minLength: Theme.Space.gap)
                             valueText(value).fixedSize()
                         }
-                        VStack(alignment: .leading, spacing: 2) {
+                        VStack(alignment: .leading, spacing: Theme.Space.tight) {
                             titleText
                             valueText(value)
                                 .lineLimit(2)
@@ -79,7 +79,7 @@ struct RowContent: View {
                 }
             } else {
                 texts
-                Spacer(minLength: 8)
+                Spacer(minLength: Theme.Space.gap)
                 if let value {
                     // Факт — число целиком: ему ширина в первую очередь.
                     valueText(value)
@@ -90,7 +90,7 @@ struct RowContent: View {
             }
             if chevron {
                 Image(systemName: expanded == nil ? "chevron.right" : "chevron.down")
-                    .font(.rounded(12, .semibold))
+                    .font(.ui(12, .semibold))
                     .foregroundStyle(Theme.textTertiary)
                     .rotationEffect(.degrees(expanded == true ? 180 : 0))
                     .accessibilityHidden(true)
@@ -99,7 +99,7 @@ struct RowContent: View {
     }
 
     private var texts: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: Theme.Space.tight) {
             titleText
             captionText
         }
@@ -107,7 +107,7 @@ struct RowContent: View {
 
     private var titleText: some View {
         Text(title)
-            .font(.rounded(15, titleWeight))
+            .font(.ui(TypeRole.body, titleWeight))
             .foregroundStyle(Theme.textPrimary)
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -116,7 +116,7 @@ struct RowContent: View {
     private var captionText: some View {
         if let caption, !caption.isEmpty {
             Text(caption)
-                .font(.rounded(12))
+                .font(.ui(12))
                 .foregroundStyle(Theme.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -125,8 +125,8 @@ struct RowContent: View {
     private func valueText(_ value: String) -> some View {
         Text(value)
             .font(valueKind == .fact
-                  ? .rounded(15, .bold).monospacedDigit()
-                  : .rounded(15))
+                  ? .ui(15, .bold).monospacedDigit()
+                  : .ui(15))
             .foregroundStyle(valueTint ?? (valueKind == .fact ? Theme.textPrimary : Theme.textSecondary))
     }
 }
@@ -163,7 +163,7 @@ struct RowGroup: View {
                 ListRow(item: item)
             }
         }
-        .statCard(padding: 0, radius: Theme.cornerMedium)
+        .statCard(padding: 0)
     }
 }
 
@@ -203,12 +203,12 @@ struct GroupTitle: View {
 
     var body: some View {
         Text(title)
-            .font(.rounded(12, .semibold))
+            .font(.ui(12, .semibold))
             .foregroundStyle(Theme.textSecondary)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 4)
-            .padding(.top, 8)
-            .padding(.bottom, -6)
+            .padding(.horizontal, Theme.Space.tight)
+            .padding(.top, Theme.Space.gap)
+            .padding(.bottom, -Theme.Space.tight)
             .accessibilityAddTraits(.isHeader)
     }
 }
@@ -227,20 +227,20 @@ struct CardHeader<Accessory: View>: View {
             if let symbol {
                 IconBadge(symbol: symbol, tint: tint, size: RowMetrics.badge, tone: tone)
             }
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Theme.Space.tight) {
                 Text(title)
-                    .font(.rounded(15, .semibold))
+                    .font(.ui(15, .semibold))
                     .foregroundStyle(Theme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
                 if let caption, !caption.isEmpty {
                     Text(caption)
-                        .font(.rounded(12))
+                        .font(.ui(12))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            Spacer(minLength: 8)
+            Spacer(minLength: Theme.Space.gap)
             accessory
         }
     }
@@ -266,15 +266,15 @@ struct EmptyState: View {
     var card: Bool = true
 
     var body: some View {
-        let stack = VStack(spacing: 10) {
+        let stack = VStack(spacing: Theme.Space.inset) {
             IconBadge(symbol: symbol, tint: tint, size: 44, tone: tone)
             Text(title)
-                .font(.rounded(15, .semibold))
+                .font(.ui(15, .semibold))
                 .foregroundStyle(Theme.textPrimary)
                 .multilineTextAlignment(.center)
             if let message, !message.isEmpty {
                 Text(message)
-                    .font(.rounded(15))
+                    .font(.ui(15))
                     .foregroundStyle(Theme.textSecondary)
                     .multilineTextAlignment(.center)
             }

@@ -17,11 +17,6 @@ struct SpeedLimitSign: View {
     /// и со знаком «≈»: цифра без пометки читается как факт, а это догадка,
     /// и водитель имеет право видеть разницу.
     var isAssumed = false
-    /// Тень знака (в HUD — красное свечение при превышении). Ложится на
-    /// КРУГ, а не на весь знак: `.shadow` снаружи давал свою тень каждой
-    /// цифре и пересчитывался над живой картой каждый кадр (4.3).
-    var glow: Color? = nil
-    var glowRadius: CGFloat = 3
 
     /// Толщина обводки и кегль подписи масштабируются от диаметра —
     /// знак одинаково читается и в HUD (42), и в карточке проезда (44).
@@ -31,14 +26,13 @@ struct SpeedLimitSign: View {
     var body: some View {
         ZStack {
             Circle().fill(.white)
-                .shadow(color: glow ?? .clear, radius: glow == nil ? 0 : glowRadius)
             Circle()
                 .strokeBorder(Theme.signRed,
                               style: StrokeStyle(lineWidth: borderWidth,
                                                  dash: isAssumed ? [diameter * 0.14] : []))
             Text(isAssumed ? "≈\(limit)" : "\(limit)")
                 .font(.system(size: isAssumed ? fontSize * 0.82 : fontSize,
-                              weight: .heavy, design: .rounded))
+                              weight: .bold, design: .rounded))
                 .foregroundStyle(.black)
                 .contentTransition(.numericText())
         }

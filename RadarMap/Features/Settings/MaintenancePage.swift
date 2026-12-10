@@ -144,7 +144,7 @@ struct MaintenancePage: View {
                         // Тем же шрифтом, что и число: системный кегль рос на
                         // крупном шрифте вдвое, а число — по шкале приложения.
                         Text("Пробег")
-                            .font(.rounded(15))
+                            .font(.ui(15))
                             .foregroundStyle(Theme.textPrimary)
                         Spacer(minLength: 8)
                         Text(Formatting.distance(odometer * 1000))
@@ -154,7 +154,7 @@ struct MaintenancePage: View {
                     if added >= 1 {
                         Text(String(format: String(localized: "%@ — по поездкам после ввода"),
                                     Formatting.distance(added * 1000)))
-                            .font(.rounded(12))
+                            .font(.ui(12))
                             .foregroundStyle(Theme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -201,8 +201,8 @@ struct MaintenanceRow: View {
         VStack(alignment: .leading, spacing: 8) {
             Button { onEdit(state.kind) } label: {
                 HStack(alignment: .top, spacing: 12) {
-                    // Тон — группа «деньги и обслуживание»; срочность говорит чип состояния.
-                    IconBadge(symbol: state.kind.symbol, size: RowMetrics.badge, tone: .money)
+                    // Срочность говорит чип состояния; плитка нейтральная (этап 4 — «требует внимания»).
+                    IconBadge(symbol: state.kind.symbol, size: RowMetrics.badge, tone: .neutral)
                     VStack(alignment: .leading, spacing: 6) {
                         ViewThatFits(in: .horizontal) {
                             HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -221,7 +221,7 @@ struct MaintenanceRow: View {
                                 .accessibilityHidden(true)
                         }
                         Text(MaintenanceText.detail(state))
-                            .font(.rounded(12))
+                            .font(.ui(12))
                             .foregroundStyle(Theme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -248,7 +248,7 @@ struct MaintenanceRow: View {
 
     private var title: some View {
         Text(state.kind.title)
-            .font(.rounded(15, .semibold))
+            .font(.ui(15, .semibold))
             .foregroundStyle(Theme.textPrimary)
             .fixedSize(horizontal: false, vertical: true)
     }

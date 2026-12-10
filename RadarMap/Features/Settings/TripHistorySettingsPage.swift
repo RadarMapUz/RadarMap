@@ -76,7 +76,7 @@ struct TripHistorySettingsPage: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Восстановить из файла")
                         Text("добавит недостающие, ничего не сотрёт")
-                            .font(.rounded(12))
+                            .font(.ui(12))
                             .foregroundStyle(Theme.textTertiary)
                     }
                 }
@@ -88,7 +88,7 @@ struct TripHistorySettingsPage: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Таблица поездок")
                             Text("архив ZIP для Excel, с треками")
-                                .font(.rounded(12))
+                                .font(.ui(12))
                                 .foregroundStyle(Theme.textTertiary)
                         }
                         Spacer()

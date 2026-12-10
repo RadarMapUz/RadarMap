@@ -549,10 +549,9 @@ private struct LiveTripRow: View {
         TimelineView(.periodic(from: .now, by: 30)) { _ in
             let trip = env.trip
             ListRow(item: ListRowItem(
-                id: "live", symbol: "record.circle", tint: Theme.success,
-                title: String(localized: "Поездка идёт"),
+                id: "live", symbol: "record.circle", title: String(localized: "Поездка идёт"),
                 caption: caption(trip) + "\n" + String(localized: "в итоги войдёт после финиша")))
-                .statCard(padding: 0, radius: Theme.cornerMedium)
+                .statCard(padding: 0)
         }
     }
 

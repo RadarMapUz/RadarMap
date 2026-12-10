@@ -23,20 +23,20 @@ struct WorkShiftsCard: View {
                 row(shift)
             }
         }
-        .statCard(padding: 14, radius: Theme.cornerMedium)
+        .statCard(padding: 14)
     }
 
     private func row(_ shift: WorkShift) -> some View {
         let day = Text(shift.start.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)
             .locale(Formatting.numberLocale)))
-            .font(.rounded(15, .semibold))
+            .font(.ui(15, .semibold))
             .foregroundStyle(Theme.textPrimary)
         let hours = Text(String(format: String(localized: "%1$@–%2$@"),
                                 Formatting.clock(shift.start), Formatting.clock(shift.end)))
-            .font(.rounded(12).monospacedDigit())
+            .font(.ui(12).monospacedDigit())
             .foregroundStyle(Theme.textSecondary)
         let length = Text(Formatting.duration(shift.duration))
-            .font(.rounded(15, .bold).monospacedDigit())
+            .font(.ui(15, .bold).monospacedDigit())
             .foregroundStyle(Theme.textPrimary)
         return VStack(alignment: .leading, spacing: 4) {
             // День, часы и длина — строкой, пока влезают. Крупный шрифт и
@@ -65,7 +65,7 @@ struct WorkShiftsCard: View {
                 }
             }
             Text(details(shift))
-                .font(.rounded(12))
+                .font(.ui(12))
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }

@@ -156,7 +156,7 @@ struct PassDetailView: View {
             // нажатий не перехватывает: работает вся площадь снимка.
             .overlay(alignment: .topTrailing) {
                 Image(systemName: "arrow.up.left.and.arrow.down.right")
-                    .font(.rounded(15, .bold))
+                    .font(.ui(15, .bold))
                     .foregroundStyle(Theme.textPrimary)
                     .controlCircle(size: 36)
                     .padding(12)
@@ -168,8 +168,8 @@ struct PassDetailView: View {
     /// вся поездка: на 20 км камера была бы точкой.
     private var mapCanvas: some View {
         MapPictureView(key: "pass:\(pass.id.uuidString)", picture: passPicture, height: 200)
-            .clipShape(RoundedRectangle(cornerRadius: Theme.cornerLarge, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Theme.cornerLarge, style: .continuous)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous)
                 .stroke(Theme.stroke, lineWidth: 1))
             .allowsHitTesting(false)
     }
@@ -239,7 +239,7 @@ struct PassDetailView: View {
         VStack(alignment: .leading, spacing: 8) {
             if !missedSent {
                 Text("Что-то не так с этим проездом?")
-                    .font(.rounded(12))
+                    .font(.ui(12))
                     .foregroundStyle(Theme.textSecondary)
                     .padding(.horizontal, 4)
             }
@@ -250,7 +250,7 @@ struct PassDetailView: View {
     @ViewBuilder private func missedAction(style: PillButton.Style) -> some View {
         if missedSent {
             Label(String(localized: "Спасибо — разберёмся"), systemImage: "checkmark.circle.fill")
-                .font(.rounded(15, .semibold))
+                .font(.ui(15, .semibold))
                 .foregroundStyle(Theme.textSecondary)
                 .padding(.horizontal, 4)
         } else {
@@ -289,11 +289,11 @@ struct PassDetailView: View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(pass.location.isEmpty ? pass.kind.displayName : pass.location)
-                    .font(.rounded(19, .semibold))
+                    .font(.ui(19, .semibold))
                     .foregroundStyle(Theme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
                 Text("\(pass.kind.displayName) · \(Formatting.dateAndClock(pass.date, .dateTime.weekday(.abbreviated).day().month(.abbreviated)))")
-                    .font(.rounded(12))
+                    .font(.ui(12))
                     .foregroundStyle(Theme.textTertiary)
             }
             HStack(spacing: 12) {
@@ -303,7 +303,7 @@ struct PassDetailView: View {
                 // Десятые у границы вердикта (PassVerdict.speedText).
                 Text(String(format: String(localized: "%@ км/ч"),
                             PassVerdict.speedText(speedKmh: pass.speedKmh, limitKmh: pass.limitKmh)))
-                    .font(.numeral(30, .heavy).monospacedDigit())
+                    .font(.numeral(30, .bold).monospacedDigit())
                     .foregroundStyle(honestyColor)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
@@ -334,7 +334,7 @@ struct PassDetailView: View {
 
     private func note(_ text: String) -> some View {
         Text(text)
-            .font(.rounded(12))
+            .font(.ui(12))
             .foregroundStyle(Theme.textSecondary)
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -389,7 +389,7 @@ struct PassDetailView: View {
                             .rowPadding()
                     }
                 }
-                .statCard(padding: 0, radius: Theme.cornerMedium)
+                .statCard(padding: 0)
             }
         }
     }
@@ -440,7 +440,7 @@ struct PassDetailView: View {
                 // там же сумма, срок и оплата.
                 RowFooter {
                     Text("Постановление внесено — в «Штрафах»")
-                        .font(.rounded(12))
+                        .font(.ui(12))
                         .foregroundStyle(Theme.textSecondary)
                 }
             } else if let record {
@@ -524,17 +524,17 @@ struct PassDetailView: View {
     private func whatIfRow(title: String, from: Int, to: Int) -> some View {
         HStack(spacing: 12) {
             Text(title)
-                .font(.rounded(15))
+                .font(.ui(15))
                 .foregroundStyle(Theme.textSecondary)
             Spacer(minLength: 8)
             Text("\(from)")
-                .font(.rounded(15, .bold).monospacedDigit())
+                .font(.ui(15, .bold).monospacedDigit())
                 .foregroundStyle(Theme.textTertiary)
             Image(systemName: "arrow.right")
-                .font(.rounded(12, .bold))
+                .font(.ui(12, .bold))
                 .foregroundStyle(Theme.textTertiary)
             Text("\(to)")
-                .font(.numeral(19, .heavy).monospacedDigit())
+                .font(.numeral(19, .bold).monospacedDigit())
                 .foregroundStyle(Theme.textPrimary)
         }
         .accessibilityElement(children: .combine)
@@ -546,11 +546,11 @@ struct PassDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Берём минимальную скорость в зоне 80 м перед камерой — так же, как измеряет она сама. Разгон сразу после проезда в расчёт не идёт.")
-                    .font(.rounded(15))
+                    .font(.ui(15))
                     .foregroundStyle(Theme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
                 Text("Лимит дороги — из OpenStreetMap, но ниже 60 км/ч мы по нему не судим: камеры в городе с меньшей скорости не фиксируют. Штраф — оценка первой фиксации: повторность нарушений и допуски конкретной камеры нам неизвестны.")
-                    .font(.rounded(15))
+                    .font(.ui(15))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }

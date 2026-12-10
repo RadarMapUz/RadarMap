@@ -105,19 +105,19 @@ struct CameraDetailSheet: View {
                        active: camera.isActiveLiveMark(now: Date()))
             VStack(alignment: .leading, spacing: 4) {
                 Text(isMobile ? camera.kind.displayName : camera.displayTitle)
-                    .font(.rounded(19, .semibold))
+                    .font(.ui(19, .semibold))
                     .foregroundStyle(Theme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
                 if let place = placeLine {
                     Text(place)
-                        .font(.rounded(15))
+                        .font(.ui(15))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 // Доверие — данные отметки, у камеры реестра его нет.
                 if isMobile, let trust = trustLine {
                     Text(trust)
-                        .font(.rounded(12, .medium))
+                        .font(.ui(12, .regular))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -128,7 +128,7 @@ struct CameraDetailSheet: View {
                 VStack(spacing: 2) {
                     SpeedLimitSign(limit: limit, diameter: 46)
                     Text("лимит")
-                        .font(.rounded(12))
+                        .font(.ui(12))
                         .foregroundStyle(Theme.textTertiary)
                 }
                 .accessibilityElement(children: .combine)
@@ -183,7 +183,7 @@ struct CameraDetailSheet: View {
     /// Адрес из реестра не привязан к дороге: одна строка, абзац — по «Подробнее».
     private var reviewRow: some View {
         expandable(title: String(localized: "Место уточняется — предупреждаем с запасом"),
-                   symbol: "exclamationmark.triangle.fill", tint: Theme.warning,
+                   symbol: "exclamationmark.triangle.fill", tint: Theme.warning, tone: Theme.attentionTone,
                    more: String(localized: "Подробнее"), isOpen: $showsReview) {
             Text("Позиция уточняется: адрес из реестра не удалось привязать к дороге. Предупреждаем о такой камере с запасом.")
         }
@@ -221,7 +221,7 @@ struct CameraDetailSheet: View {
                             .foregroundStyle(Theme.textPrimary)
                     }
                     Text("Список по каждой камере МВД не публикует — показываем возможности типа")
-                        .font(.rounded(12))
+                        .font(.ui(12))
                         .foregroundStyle(Theme.textTertiary)
                 }
             }
@@ -230,13 +230,14 @@ struct CameraDetailSheet: View {
 
     /// Строка-раскрывашка в карточке. `more` — слово справа вместо шеврона.
     private func expandable<Detail: View>(title: String, symbol: String, tint: Color,
+                                          tone: IconTone? = nil,
                                           more: String? = nil, isOpen: Binding<Bool>,
                                           @ViewBuilder detail: () -> Detail) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Button {
                 withMotion(Motion.standard) { isOpen.wrappedValue.toggle() }
             } label: {
-                RowContent(symbol: symbol, tint: tint, title: title, titleWeight: .regular,
+                RowContent(symbol: symbol, tint: tint, tone: tone, title: title, titleWeight: .regular,
                            value: isOpen.wrappedValue ? nil : more, valueKind: .choice,
                            valueTint: Theme.accent,
                            chevron: more == nil, expanded: isOpen.wrappedValue)
@@ -249,7 +250,7 @@ struct CameraDetailSheet: View {
             .accessibilityAddTraits(isOpen.wrappedValue ? .isSelected : [])
             if isOpen.wrappedValue {
                 detail()
-                    .font(.rounded(15))
+                    .font(.ui(15))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -258,7 +259,7 @@ struct CameraDetailSheet: View {
                     .padding(.bottom, RowMetrics.vertical)
             }
         }
-        .statCard(padding: 0, radius: Theme.cornerMedium)
+        .statCard(padding: 0)
     }
 
     // MARK: - Действия
@@ -281,7 +282,7 @@ struct CameraDetailSheet: View {
                     confirmation = .hide
                 }
                 Text("Камера замолчит. Спросим подтверждение")
-                    .font(.rounded(12))
+                    .font(.ui(12))
                     .foregroundStyle(Theme.textTertiary)
                     .frame(maxWidth: .infinity)
             }
@@ -310,7 +311,7 @@ struct CameraDetailSheet: View {
             }
         } label: {
             Image(systemName: "ellipsis")
-                .font(.rounded(15, .semibold))
+                .font(.ui(15, .semibold))
                 .foregroundStyle(Theme.accent)
                 .frame(width: 30, height: 30)
                 .background(Theme.quietFill, in: Circle())
@@ -361,7 +362,7 @@ struct CameraDetailSheet: View {
                     ])
                 } else {
                     Label("Ответить «Стоит» или «Уже нет» можно рядом с отметкой", systemImage: "location")
-                        .font(.rounded(15))
+                        .font(.ui(15))
                         .foregroundStyle(Theme.textSecondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -397,7 +398,7 @@ struct CameraDetailSheet: View {
                         .padding(.leading, RowMetrics.dividerLeading)
                 }
                 Button(action: answer.action) {
-                    RowContent(symbol: answer.symbol, tint: Theme.accent, title: answer.title)
+                    RowContent(symbol: answer.symbol, title: answer.title)
                         .padding(.horizontal, RowMetrics.horizontal)
                         .padding(.vertical, RowMetrics.vertical)
                         .frame(minHeight: Theme.controlSize)
@@ -406,7 +407,7 @@ struct CameraDetailSheet: View {
                 .buttonStyle(PressableStyle(.row))
             }
         }
-        .statCard(padding: 0, radius: Theme.cornerMedium)
+        .statCard(padding: 0)
     }
 
     // MARK: - Репорт об ошибке в базе
@@ -426,16 +427,16 @@ struct CameraDetailSheet: View {
                       ? "Спасибо! Проверим и обновим базу."
                       : "Спасибо! Отправим, когда появится связь.",
                       systemImage: "checkmark.circle.fill")
-                    .font(.rounded(15, .semibold))
+                    .font(.ui(15, .semibold))
                     .foregroundStyle(Theme.success)
                     .frame(maxWidth: .infinity)
-                    .statePanel(Theme.success, radius: Theme.cornerMedium, padding: 14)
+                    .statePanel(Theme.success, padding: 14)
                     .transition(.scale(scale: 0.9).combined(with: .opacity))
             case .sending:
                 HStack(spacing: 10) {
                     ProgressView().controlSize(.small)
                     Text("Отправляем…")
-                        .font(.rounded(15, .medium))
+                        .font(.ui(15, .regular))
                         .foregroundStyle(Theme.textSecondary)
                 }
                 .frame(maxWidth: .infinity)

@@ -39,21 +39,21 @@ extension TripStatsSheet {
         let rest = " " + String(localized: "за рулём") + " · \(facts.trips)\u{00A0}" + Formatting.tripsLabel(facts.trips)
         return VStack(alignment: .leading, spacing: 4) {
             Text("Пробег")
-                .font(.rounded(15, .semibold))
+                .font(.ui(15, .semibold))
                 .foregroundStyle(Theme.textSecondary)
                 .accessibilityAddTraits(.isHeader)
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(parts.number)
-                    .font(.numeral(38, .heavy))
+                    .font(.numeral(38, .bold))
                     .foregroundStyle(Theme.textPrimary)
                 Text(parts.unit)
-                    .font(.rounded(19, .semibold))
+                    .font(.ui(19, .semibold))
                     .foregroundStyle(Theme.textSecondary)
             }
             (Text(Formatting.unbreakable(Formatting.duration(moving)))
-                .font(.rounded(15, .semibold)).foregroundStyle(Theme.textPrimary)
+                .font(.ui(15, .semibold)).foregroundStyle(Theme.textPrimary)
              + Text(rest).foregroundStyle(Theme.textSecondary))
-                .font(.rounded(15))
+                .font(.ui(15))
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -89,8 +89,7 @@ extension TripStatsSheet {
         if !earned.isEmpty {
             group(String(format: String(localized: "Достижения · получено %lld"), earned.count),
                   earned.map { badge in
-                      ItogiRowItem(id: badge.id, symbol: badge.icon, tint: Theme.success,
-                                   title: badge.title,
+                      ItogiRowItem(id: badge.id, symbol: badge.icon, title: badge.title,
                                    action: { selectedBadge = badge })
                   })
         }
@@ -105,7 +104,7 @@ extension TripStatsSheet {
                         aheadRow(badge)
                     }
                 }
-                .statCard(padding: 0, radius: Theme.cornerMedium)
+                .statCard(padding: 0)
             }
         }
     }

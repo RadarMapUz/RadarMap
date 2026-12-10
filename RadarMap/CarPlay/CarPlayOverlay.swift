@@ -206,7 +206,7 @@ struct CarPlayOverlay: View {
             .symbolRenderingMode(.hierarchical)
             .foregroundStyle(glyph)
             .frame(width: 40, height: 40)
-            .background(fill, in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
+            .background(fill, in: RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
     }
 
     /// Призрак: «9:12» крупно, «Работа · +4 мин к обычному» мелко — те же
@@ -216,7 +216,7 @@ struct CarPlayOverlay: View {
             Self.glyphTile(GhostText.symbol(ghost), fill: Theme.quietFill, glyph: Theme.accent)
             VStack(alignment: .leading, spacing: 1) {
                 Text(verbatim: Formatting.clock(ghost.arrival))
-                    .font(.denseNumeral(24, .heavy).monospacedDigit())
+                    .font(.denseNumeral(24, .bold).monospacedDigit())
                     .foregroundStyle(Theme.textPrimary)
                     .contentTransition(.numericText())
                 // Длинная подпись («Работа · на 12 мин позже 9:00 · пробка») не
@@ -249,7 +249,7 @@ struct CarPlayOverlay: View {
                 .foregroundStyle(Theme.onAccentFill)
                 .frame(width: 50, height: 50)
                 .background(Theme.onAccentFill.opacity(0.18),
-                            in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
+                            in: RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
             VStack(alignment: .leading, spacing: 1) {
                 CarManeuverDistance()
                 Text(step.compactInstruction)
@@ -262,12 +262,7 @@ struct CarPlayOverlay: View {
         .padding(.vertical, 10)
         .frame(maxWidth: 360, alignment: .leading)
         .layoutPriority(0)
-        // Подъём карточки без размытия (см. круг скорости).
-        .background {
-            CarPlayLift(shape: RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous), fill: Theme.accentFill)
-        }
-        .overlay(RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous)
-            .stroke(Theme.onAccentFill.opacity(0.12), lineWidth: 1))
+        .carPanel(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous), fill: Theme.accentFill)
         .transition(.move(edge: .top).combined(with: .opacity))
     }
 
@@ -326,7 +321,7 @@ private struct CarSpeedBadge: View {
             // Одна цифра 46 в круге 78 со знаком на углу (каркас C1): «км/ч»
             // под ней — подпись, которую за рулём не читают, а цифру она мельчила.
             Text("\(Int(env.location.speedKmh.rounded()))")
-                .font(.denseNumeral(46, .heavy).monospacedDigit())
+                .font(.denseNumeral(46, .bold).monospacedDigit())
                 .foregroundStyle(speedColor)
                 .lineLimit(1)
                 .minimumScaleFactor(0.55)
@@ -386,7 +381,7 @@ private struct CarManeuverDistance: View {
 
     var body: some View {
         Text(Formatting.distance(env.route.nextStepDistance))
-            .font(.denseNumeral(24, .heavy).monospacedDigit())
+            .font(.denseNumeral(24, .bold).monospacedDigit())
             .foregroundStyle(Theme.onAccentFill)
             .liveNumber()
     }
@@ -412,7 +407,7 @@ private struct CarEtaCell: View {
                 // дрожит туда-обратно, а в последнюю идут секунды — numericText
                 // крутил бы размытие на каждом тике.
                 Text(Formatting.duration(env.route.remainingTime))
-                    .font(.denseNumeral(24, .heavy).monospacedDigit())
+                    .font(.denseNumeral(24, .bold).monospacedDigit())
                     .foregroundStyle(Theme.textPrimary)
                     .liveNumber()
                 HStack(spacing: 6) {
@@ -451,7 +446,7 @@ private struct CarTripCell: View {
         let textWidth = CGFloat(CarPlaySurface.tripTextWidth(compact ? .compact : .full))
         HStack(spacing: 10) {
             if !compact {
-                CarPlayOverlay.glyphTile("road.lanes", fill: Theme.quietFill, glyph: Theme.Icon.distance)
+                CarPlayOverlay.glyphTile("road.lanes", fill: Theme.quietFill, glyph: Theme.textSecondary)
             }
             VStack(alignment: .leading, spacing: 1) {
                 CarTripDistance(maxWidth: textWidth)
@@ -468,7 +463,7 @@ private struct CarTripDistance: View {
 
     var body: some View {
         Text(verbatim: TripProgressText.distance(env.trip.distanceMeters))
-            .font(.denseNumeral(24, .heavy).monospacedDigit())
+            .font(.denseNumeral(24, .bold).monospacedDigit())
             .foregroundStyle(Theme.textPrimary)
             .lineLimit(1)
             .minimumScaleFactor(0.7)

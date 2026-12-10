@@ -78,13 +78,13 @@ struct RoadHabitPage: View {
     private var headline: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(payload.periodTitle)
-                .font(.rounded(12))
+                .font(.ui(12))
                 .foregroundStyle(Theme.textSecondary)
             Text(headlineValue)
-                .font(.numeral(30, .heavy))
+                .font(.numeral(30, .bold))
                 .foregroundStyle(Theme.textPrimary)
             Text(headlineCaption)
-                .font(.rounded(12))
+                .font(.ui(12))
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -126,23 +126,23 @@ struct RoadHabitPage: View {
                         if index > 0 { Divider().overlay(Theme.stroke) }
                         HStack(alignment: .firstTextBaseline) {
                             Text(rows[index].street ?? String(localized: "Улица не определена"))
-                                .font(.rounded(15, .semibold))
+                                .font(.ui(15, .semibold))
                                 .foregroundStyle(Theme.textPrimary)
                                 .fixedSize(horizontal: false, vertical: true)
                             Spacer(minLength: 8)
                             Text(rows[index].value(kind))
-                                .font(.rounded(15, .bold).monospacedDigit())
+                                .font(.ui(15, .bold).monospacedDigit())
                                 .foregroundStyle(Theme.textPrimary)
                         }
                         .padding(.vertical, 10)
                         Text(rows[index].caption(kind))
-                            .font(.rounded(12))
+                            .font(.ui(12))
                             .foregroundStyle(Theme.textSecondary)
                             .padding(.bottom, 10)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
-                .statCard(padding: 14, radius: Theme.cornerMedium)
+                .statCard(padding: 14)
             }
         }
     }
@@ -199,12 +199,12 @@ struct RoadHabitPage: View {
                 Text(String(format: String(localized: "Больше всего — %1$@: %2$@ всех пробок"),
                             PeakBlock(index: peak.index, count: 0, share: peak.share).title,
                             TripStatsSheet.percentText(peak.share)))
-                    .font(.rounded(15, .medium))
+                    .font(.ui(15, .semibold))
                     .foregroundStyle(Theme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
             }
-            .statCard(padding: 14, radius: Theme.cornerMedium)
+            .statCard(padding: 14)
             .accessibilityElement(children: .combine)
         }
     }
@@ -215,7 +215,7 @@ struct RoadHabitPage: View {
         Text(kind == .jams
              ? String(localized: "Считаем по вашим трекам на телефоне: три минуты подряд медленнее 10 км/ч — пробка, короткий светофор — нет. Заезды по пути (магазин, заправка) не входят. Места и часы — по поездкам этого периода.")
              : String(localized: "Это не про штрафы: путь у камер сюда не входит, у них своя карточка. Считаем по лимиту дороги из OpenStreetMap, когда он известен, и только заметные превышения — на 10 км/ч и больше. С телефона ничего не уходит."))
-            .font(.rounded(12))
+            .font(.ui(12))
             .foregroundStyle(Theme.textSecondary)
             .fixedSize(horizontal: false, vertical: true)
     }

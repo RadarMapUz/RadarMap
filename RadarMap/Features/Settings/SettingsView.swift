@@ -321,15 +321,6 @@ enum SettingsItem {
         }
     }
 
-    var tint: Color { self == .alerts ? Theme.Icon.camera : Theme.textSecondary }
-
-    /// Тон плитки там, где символ значит другое (документ — не штраф, печать — не достижение).
-    var tone: IconTone? {
-        switch self {
-        case .openData, .licenses, .version, .about: return .system
-        default: return nil
-        }
-    }
 }
 
 struct SettingsRow: View {
@@ -347,12 +338,11 @@ struct SettingsRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            RowContent(symbol: item.symbol, tint: attention ? Theme.warning : item.tint,
-                       tone: attention ? .money : item.tone, title: item.title,
+            RowContent(symbol: item.symbol, tone: attention ? Theme.attentionTone : .neutral, title: item.title,
                        value: value, valueKind: .choice, valueTint: attention ? Theme.warning : nil)
             if let accessory {
                 Image(systemName: accessory)
-                    .font(.rounded(12, .semibold))
+                    .font(.ui(12, .semibold))
                     .foregroundStyle(Theme.textTertiary)
                     .accessibilityHidden(true)
             }
@@ -407,7 +397,7 @@ extension View {
     /// фон приложения, заголовок посередине.
     func settingsPage(_ title: LocalizedStringKey? = nil) -> some View {
         self
-            .font(.rounded(15))
+            .font(.ui(15))
             .listSectionSpacing(16)
             .contentMargins(.horizontal, 16, for: .scrollContent)
             .scrollContentBackground(.hidden)
@@ -509,7 +499,7 @@ struct SettingsChoiceRow: View {
                 // Выбор — галочкой, тон плитки — по смыслу варианта, не по выбору.
                 RowContent(symbol: symbol, title: title, titleWeight: .regular, caption: caption)
                 Image(systemName: "checkmark")
-                    .font(.rounded(15, .semibold))
+                    .font(.ui(15, .semibold))
                     .foregroundStyle(Theme.accent)
                     .opacity(selected ? 1 : 0)
                     .accessibilityHidden(true)
@@ -548,7 +538,7 @@ struct SettingsExternalRow: View {
             HStack(spacing: 8) {
                 RowContent(title: title, titleWeight: .regular, caption: caption)
                 Image(systemName: "arrow.up.right")
-                    .font(.rounded(12, .semibold))
+                    .font(.ui(12, .semibold))
                     .foregroundStyle(Theme.textTertiary)
                     .accessibilityHidden(true)
             }
@@ -608,7 +598,7 @@ struct SettingsExplainer: View {
                 .padding(.vertical, 6)
         } label: {
             Label(title, systemImage: symbol)
-                .font(.rounded(15))
+                .font(.ui(15))
                 .foregroundStyle(Theme.accent)
         }
         .tint(Theme.accent)
@@ -626,7 +616,7 @@ struct ExplainerBullets: View {
                     Circle().fill(Theme.textTertiary).frame(width: 5, height: 5)
                         .padding(.top, 6)
                     line
-                        .font(.rounded(15))
+                        .font(.ui(15))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }

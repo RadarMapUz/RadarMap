@@ -27,12 +27,7 @@ struct TripStopsSection: View {
 
     var body: some View {
         if !stops.isEmpty {
-            // `.statCard()`, а не `GlassCard`: это единственный блок деталки,
-            // который заворачивался в стекло, а `GlassCard` внутренних отступов
-            // НЕ ДАЁТ вовсе — он только рисует подложку и кромку. Отсюда текст
-            // вплотную к границам и обрезанное «Разделить здесь». Соседние
-            // карточки Итогов идут через statCard, у которого padding и фон
-            // общие для всех, — ровно ради этого он и заведён.
+            // `.statCard()`: поля и фон общие с соседними карточками «Итогов».
             VStack(alignment: .leading, spacing: 12) {
                 header
                 ForEach(stops) { stop in
@@ -69,7 +64,7 @@ struct TripStopsSection: View {
     private var header: some View {
         CardHeader(symbol: "pause.circle.fill", title: String(localized: "Остановки в пути")) {
             Text("\(stops.count)")
-                .font(.rounded(15, .bold).monospacedDigit())
+                .font(.ui(15, .bold).monospacedDigit())
                 .foregroundStyle(Theme.textPrimary)
         }
     }
@@ -83,7 +78,7 @@ struct TripStopsSection: View {
                 // Мишень внутри label: модификаторы снаружи кнопки область
                 // касания не растят, и строка в 15 pt оставалась ~20 pt.
                 Text("Разделить здесь")
-                    .font(.rounded(15, .semibold))
+                    .font(.ui(15, .semibold))
                     .foregroundStyle(Theme.accent)
                     .tapTarget()
             }

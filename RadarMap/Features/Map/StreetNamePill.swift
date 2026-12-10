@@ -59,7 +59,7 @@ struct TripStreetLine: View {
     var body: some View {
         let name = map.streetName
         Text(verbatim: name ?? " ")
-            .font(.dense(15, .medium))
+            .font(.dense(15, .regular))
             .foregroundStyle(Theme.textSecondary)
             .lineLimit(1)
             .truncationMode(.tail)

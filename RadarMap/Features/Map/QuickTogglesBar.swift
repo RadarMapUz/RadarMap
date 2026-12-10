@@ -62,7 +62,7 @@ struct QuickTogglesBar: View {
             // экране. Не запрещаем, но говорим прямо.
             if settings.voiceMode == .off && !settings.soundEnabled && !settings.hapticsEnabled {
                 Label("У камер — только экран", systemImage: "eye.fill")
-                    .font(.dense(15, .medium))
+                    .font(.dense(15, .semibold))
                     .foregroundStyle(Theme.warning)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -87,7 +87,7 @@ struct QuickTogglesBar: View {
         .padding(14)
         // Сплошная панель, не стекло: над картой, которая едет, стекло
         // пересчитывает размытие каждый её кадр (правило 13.10, 4.2).
-        .mapSurface(RoundedRectangle(cornerRadius: Theme.cornerLarge, style: .continuous))
+        .mapSurface(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
         // Таймер простоя — от любого переключения внутри (MapPopoverCard).
         .mapPopoverCard(activity: Activity(sound: settings.soundEnabled, haptics: settings.hapticsEnabled,
                                            voice: settings.voiceMode),

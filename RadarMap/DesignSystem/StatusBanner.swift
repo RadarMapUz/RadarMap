@@ -28,11 +28,11 @@ struct StatusBanner: View {
     var onDismiss: (() -> Void)?
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
+        HStack(alignment: .top, spacing: Theme.Space.inset) {
             Image(systemName: symbol)
                 .foregroundStyle(tint)
                 .font(.dense(19, .semibold))
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: Theme.Space.tight) {
                 Text(title)
                     .font(.dense(15, .semibold))
                     .foregroundStyle(Theme.textPrimary)
@@ -48,7 +48,7 @@ struct StatusBanner: View {
                     PillButton(title: action.isBusy ? String(localized: "Загружаю…") : action.title,
                                isBusy: action.isBusy, action: action.perform)
                     .typeDensity(.dense)
-                    .padding(.top, 4)
+                    .padding(.top, Theme.Space.tight)
                 }
             }
             Spacer(minLength: 0)
@@ -56,9 +56,9 @@ struct StatusBanner: View {
                 CloseButton(label: "Закрыть объявление", action: onDismiss)
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .liftedBackground(Theme.surface,
+        .padding(.horizontal, Theme.Space.edge)
+        .padding(.vertical, Theme.Space.inset)
+        .background(Theme.surface,
                           in: RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous)
             .stroke(tint.opacity(0.35), lineWidth: 1))

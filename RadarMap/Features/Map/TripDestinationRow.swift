@@ -77,7 +77,7 @@ struct TripDestinationRowContent: View {
             Button(action: onMyPlaces) {
                 Image(systemName: Icon.myPlaces)
                     .font(.dense(15, .bold))
-                    .foregroundStyle(IconTone.money.ink)
+                    .foregroundStyle(IconTone.neutral.ink)
                     .frame(width: Theme.controlSize, height: Theme.controlSize)
                     .background(Theme.quietFill, in: Circle())
                     .contentShape(Circle())
@@ -88,7 +88,7 @@ struct TripDestinationRowContent: View {
     }
 
     private var searchField: some View {
-        let shape = RoundedRectangle(cornerRadius: Theme.cornerControl, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous)
         return Button(action: onSearch) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")

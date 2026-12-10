@@ -23,7 +23,8 @@ Endpoints:
                             независимым «Стоит»)
                            (amend_id не своей или ушедшей точки -> 409 "nothing to amend")
                            (429 -> {"error": "rate_limited", "reason": too_soon |
-                            too_many_active | daily_cap | ip_cap | other})
+                            too_many_active | daily_cap | ip_cap | other};
+                            у too_soon ещё "retry_after": секунды до конца паузы)
   POST /api/vote           {id, device, value: 1|-1 [, kind: "pass", age, course]} -> {"ok": true}
                            («на месте» старше 10 мин — голос без продления; «убрали»
                            от встречного по курсу срок не режет)
@@ -173,6 +174,15 @@ def merge_family(rtype):
 # рода, а не дребезг пальца.
 REPORT_MIN_INTERVAL = 120
 MAX_ACTIVE_OWN = 3
+
+
+def too_soon_wait(received, now, pause=REPORT_MIN_INTERVAL):
+    """Сколько целых секунд ждать до конца паузы после последнего приёма
+    (`created`, часы сервера) своей отметки той же семьи; 0 — можно."""
+    if not received:
+        return 0
+    left = max(received) + pause - now
+    return int(math.ceil(left)) if left > 0 else 0
 
 # Причины 429 у /api/report — контракт с клиентом: {"error": "rate_limited",
 # "reason": код}. Старые сборки читают только статус.
@@ -1963,8 +1973,11 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def _rate_limited(self, reason):
-        return self._json(429, {"error": "rate_limited", "reason": reason})
+    def _rate_limited(self, reason, retry_after=None):
+        body = {"error": "rate_limited", "reason": reason}
+        if retry_after is not None:
+            body["retry_after"] = retry_after
+        return self._json(429, body)
 
     def _json_cached(self, body, etag):
         """Готовое тело с отпечатком: 304, если у телефона уже есть это самое.
@@ -2728,19 +2741,22 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, {"id": r[0], "merged": True, "own": False,
                                         "confirmed": fresh_independent})
 
-            # Личные лимиты новой точки. Пауза — между моментами ОТМЕТОК, а не
-            # приёма: досланная из очереди отметка десятиминутной давности не
-            # запирает живой тап у новой засады, и наоборот (ловец багов, 40a).
+            # Личные лимиты новой точки. Пауза — между моментами ПРИЁМА
+            # (`created`, часы сервера), а не отметок (10.12): по `observed`
+            # повтор из очереди получал «рано» вечно — момент касания у него не
+            # меняется, — а ложный свежий `age` обходил паузу. Сколько ждать —
+            # `retry_after`; клиент кладёт отметку в очередь и шлёт её позже
+            # с прежним моментом касания.
             # Пауза — внутри семьи, кап живых — внутри категории (камеры / дорога).
             own_live = conn.execute(
-                "SELECT type, CASE WHEN observed > 0 THEN observed ELSE created END FROM reports "
+                "SELECT type, created FROM reports "
                 "WHERE device = ? AND active = 1 AND expires > ? AND (type IN (?, ?)) = ?",
                 (device, now, ROAD_TYPES[0], ROAD_TYPES[1], 1 if road else 0)).fetchall()
             if len(own_live) >= MAX_ACTIVE_OWN:
                 return self._rate_limited(RATE_TOO_MANY_ACTIVE)
-            if any(merge_family(t) == merge_family(rtype) and abs(observed - at) < REPORT_MIN_INTERVAL
-                   for t, at in own_live):
-                return self._rate_limited(RATE_TOO_SOON)
+            wait = too_soon_wait([at for t, at in own_live if merge_family(t) == merge_family(rtype)], now)
+            if wait > 0:
+                return self._rate_limited(RATE_TOO_SOON, retry_after=wait)
             # Глобальный кап: ротация device не должна ни заваливать карту
             # фейками, ни раздувать O(N)-скан дедупликации выше. По категории:
             # недельный ремонт не съедает место радаров.

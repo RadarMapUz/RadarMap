@@ -3106,7 +3106,46 @@ class ReportLimitsTest(ServerTestBase):
     def assertLimited(self, answer, reason):
         status, body = answer
         self.assertEqual(status, 429)
+        body = dict(body)
+        wait = body.pop("retry_after", None)
         self.assertEqual(body, {"error": "rate_limited", "reason": reason})
+        if reason == api.RATE_TOO_SOON:
+            self.assertIsInstance(wait, int, "«рано» говорит, сколько ждать")
+            self.assertTrue(0 < wait <= api.REPORT_MIN_INTERVAL, wait)
+        else:
+            self.assertIsNone(wait, "ждать имеет смысл только «рано»")
+
+    def age_receipts(self, seconds):
+        conn = sqlite3.connect(api.DB_PATH)
+        conn.execute("UPDATE reports SET created = created - ?", (seconds,))
+        conn.commit()
+        conn.close()
+
+    def test_too_soon_pause_counts_from_receipt_not_from_age(self):
+        """Пауза — по приёму (10.12): повтор из очереди с прежним (старым)
+        моментом касания проходит, как только пауза после прошлого ПРИЁМА
+        вышла; свежий «age» паузу не обходит."""
+        self.assertEqual(self.report(age=900)[0], 200)
+        queued = {"lat": 41.9, "lon": 69.9, "age": 60}
+        status, body = self.report(**queued)
+        self.assertLimited((status, body), api.RATE_TOO_SOON)
+        self.assertGreater(body["retry_after"], 100)
+        self.age_receipts(130)
+        queued["age"] = 190   # тот же момент касания, прошло 130 с
+        self.assertEqual(self.report(**queued)[0], 200, "пауза после приёма вышла — повтор принят")
+
+    def test_retry_after_counts_down_from_receipt(self):
+        self.report()
+        self.age_receipts(30)
+        _, body = self.report(lat=41.50)
+        self.assertTrue(89 <= body["retry_after"] <= 91, body)
+
+    def test_too_soon_wait_rounds_up_and_ends(self):
+        self.assertEqual(api.too_soon_wait([], 1000.0), 0)
+        self.assertEqual(api.too_soon_wait([990.0], 1000.0), 110)
+        self.assertEqual(api.too_soon_wait([990.0, 900.0], 1000.5), 110)
+        self.assertEqual(api.too_soon_wait([880.0], 1000.0), 0)
+        self.assertEqual(api.too_soon_wait([879.0], 1000.0), 0)
 
     def test_tripod_then_post_a_minute_later_both_land(self):
         self.assertEqual(self.report(rtype="tripod")[0], 200)
@@ -3143,6 +3182,7 @@ class ReportLimitsTest(ServerTestBase):
     def test_fourth_report_on_a_long_trip_confirms_a_foreign_point(self):
         for index, age in enumerate((900, 600, 300)):
             self.assertEqual(self.report(lat=41.0 + index * 0.2, age=age)[0], 200)
+            self.age_receipts(api.REPORT_MIN_INTERVAL + 5)   # пауза — от приёма
         _, theirs = self.report(device="other", ip="10.60.2.2", lat=42.0)
         status, body = self.report(lat=42.0003)
         self.assertEqual(status, 200, "три своих живых не мешают подтвердить чужую")

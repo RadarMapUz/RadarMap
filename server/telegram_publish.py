@@ -3,10 +3,12 @@
 
 Водители уже сидят в Telegram-чатах «где стоят» и переписывают друг у друга
 точки руками. Наш сервер знает их раньше и точнее: отметка, которую
-подтвердил НЕЗАВИСИМЫЙ водитель (другое устройство И другой адрес — тот же
-критерий, что у api.confirmed_independently), и есть то, что стоит
-публиковать. Канал — бесплатный приток туда, где люди уже есть, и честный:
-только подтверждённое, ничего из слухов.
+подтвердили ДВА НЕЗАВИСИМЫХ водителя (другое устройство И другой адрес — тот
+же критерий, что у api.confirmed_independently, голос из бота отметке
+приложения не свидетель), и есть то, что стоит публиковать. Канал —
+бесплатный приток туда, где люди уже есть, и честный: только подтверждённое,
+ничего из слухов. Погасла отметка (скрыта, «уже нет», истекла) — её строка в
+посте становится «уже нет», погасли все — пост удаляется.
 
 ПРИВАТНОСТЬ. В канал уходит: город, тип, адрес (если есть в наших адресных
 клетках) или координаты, округлённые до 4 знаков (~10 м), число подтвердивших
@@ -17,6 +19,8 @@
 Идемпотентность: отправленные id лежат в отдельной telegram.db (таблица
 telegram_posted); повторный запуск, упавший прогон, крон дважды — ничего не
 шлют второй раз. Отметка помечается отправленной только после ответа API.
+Там же — строка отметки в посте и gone_at: погасшая убирается из поста один
+раз, после ответа Telegram.
 
 Конфиг: /opt/radarmap/telegram.conf, строки `token=…` и `chat_id=…`
 (создаёт владелец; в git не лежит). Нет конфига — выход 0 с сообщением:
@@ -42,7 +46,6 @@ import time
 import urllib.error
 import urllib.request
 
-API = "https://api.telegram.org/bot{token}/sendMessage"
 DEFAULT_CONFIG = "/opt/radarmap/telegram.conf"
 DEFAULT_REPORTS_DB = "/opt/radarmap/api/reports.db"
 DEFAULT_TELEGRAM_DB = "/opt/radarmap/api/telegram.db"
@@ -51,8 +54,15 @@ DEFAULT_ROADS_DIR = "/opt/radarmap/www/roads"
 
 #: Какие типы публикуются. ДТП — нет: это не то, ради чего канал.
 KINDS = {"radar": "радар", "tripod": "тренога", "post": "пост ДПС"}
-#: Сколько независимых подтверждений нужно. Одно — порог самого api.
+#: Сколько независимых подтверждений нужно. Одно — порог самого api (так
+#: читает /city бота); канал публичный — ему двое (CHANNEL_MIN_CONFIRMATIONS).
 MIN_CONFIRMATIONS = 1
+CHANNEL_MIN_CONFIRMATIONS = 2
+#: Независимый лайк (алиасы v — votes, r — reports) — та же строка, что
+#: api.INDEPENDENT_VOTE_SQL (тест сверяет): голос из бота («tg-…») — свидетель
+#: только отметкам бота.
+INDEPENDENT_VOTE_SQL = ("v.device != r.device AND v.ip != '' AND v.ip != r.ip "
+                        "AND (v.ip NOT LIKE 'tg-%' OR r.ip LIKE 'tg-%')")
 #: Окно выборки: отметка старше — не новость. Крон ходит каждые 5 минут,
 #: подтверждение приходит через полчаса-час после отметки.
 LOOKBACK_MINUTES = 180
@@ -126,7 +136,7 @@ def select_confirmed(conn, *, now, lookback_minutes=LOOKBACK_MINUTES,
         f"""SELECT r.id, r.lat, r.lon, r.type, r.created,
                    (SELECT COUNT(DISTINCT v.ip) FROM votes v
                      WHERE v.report_id = r.id AND v.value = 1 AND v.stale = 0
-                       AND v.device != r.device AND v.ip != '' AND v.ip != r.ip)
+                       AND {INDEPENDENT_VOTE_SQL})
                    AS confirmations
             FROM reports r
             WHERE r.active = 1 AND r.expires > ? AND r.created >= ? AND r.created <= ?
@@ -248,12 +258,25 @@ def messages(reports, roads_dir=None, per_message=PER_MESSAGE):
 
 # --- отправка и журнал -----------------------------------------------------
 
+#: Сколько часов после отправки следим, не погасли ли отметки поста: радар и
+#: тренога живут не дольше 10 ч, пост — 6 ч; удалить своё Telegram даёт 48 ч.
+TRACK_HOURS = 24
+#: Погасшая отметка в посте — первая строка без ссылки, с этой пометкой.
+GONE_MARK = "✖️ уже нет · "
+
+
 def ensure_posted_table(conn):
     conn.execute("""CREATE TABLE IF NOT EXISTS telegram_posted(
         report_id INTEGER PRIMARY KEY,
         posted_at REAL NOT NULL,
         chat_id TEXT NOT NULL,
         message_id INTEGER)""")
+    # line и pos — чтобы пересобрать пост, когда отметка погасла; gone_at —
+    # погасшая уже убрана из поста (идемпотентность правок).
+    have = {row[1] for row in conn.execute("PRAGMA table_info(telegram_posted)")}
+    for column, kind in (("line", "TEXT"), ("pos", "INTEGER"), ("gone_at", "REAL")):
+        if column not in have:
+            conn.execute(f"ALTER TABLE telegram_posted ADD COLUMN {column} {kind}")
     conn.commit()
 
 
@@ -261,31 +284,131 @@ def already_posted(conn):
     return {row[0] for row in conn.execute("SELECT report_id FROM telegram_posted")}
 
 
-def mark_posted(conn, report_ids, chat_id, message_id, now):
+def mark_posted(conn, report_ids, chat_id, message_id, now, lines=None):
+    lines = lines or [None] * len(report_ids)
     conn.executemany(
-        "INSERT OR IGNORE INTO telegram_posted(report_id, posted_at, chat_id, message_id) "
-        "VALUES(?,?,?,?)",
-        [(rid, now, str(chat_id), message_id) for rid in report_ids])
+        "INSERT OR IGNORE INTO telegram_posted(report_id, posted_at, chat_id, message_id, line, pos) "
+        "VALUES(?,?,?,?,?,?)",
+        [(rid, now, str(chat_id), message_id, line, pos)
+         for pos, (rid, line) in enumerate(zip(report_ids, lines))])
     conn.commit()
+
+
+class TelegramError(RuntimeError):
+    """Telegram ответил ok=false; description — его объяснение."""
+
+
+def telegram_call(token, method, payload, timeout=30):
+    """Метод Bot API. Возвращает result; TelegramError — отказ, OSError — сеть."""
+    request = urllib.request.Request(f"https://api.telegram.org/bot{token}/{method}",
+                                     data=json.dumps(payload).encode(),
+                                     headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            answer = json.load(response)
+    except urllib.error.HTTPError as error:
+        try:
+            answer = json.load(error)
+        except ValueError:
+            raise TelegramError(f"HTTP {error.code}") from None
+    if not answer.get("ok"):
+        raise TelegramError(str(answer.get("description") or answer))
+    return answer.get("result")
 
 
 def send_message(token, chat_id, text, timeout=30):
     """Bot API sendMessage. Возвращает message_id; исключение — не дошло."""
-    body = json.dumps({"chat_id": chat_id, "text": text,
-                       "disable_web_page_preview": True}).encode()
-    request = urllib.request.Request(API.format(token=token), data=body,
-                                     headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(request, timeout=timeout) as response:
-        payload = json.load(response)
-    if not payload.get("ok"):
-        raise RuntimeError(f"Telegram: {payload.get('description') or payload}")
-    return int((payload.get("result") or {}).get("message_id") or 0)
+    result = telegram_call(token, "sendMessage", {"chat_id": chat_id, "text": text,
+                                                   "disable_web_page_preview": True}, timeout)
+    return int((result or {}).get("message_id") or 0)
+
+
+def gone_line(line):
+    """Строка погасшей отметки: первая строка без значка и ссылки."""
+    head = line.split("\n", 1)[0]
+    return GONE_MARK + (head[len("📍 "):] if head.startswith("📍 ") else head)
+
+
+def report_states(conn, report_ids, now):
+    """{id: "live" | "gone" | "merged"}: скрытая, истёкшая и стёртая — gone;
+    влитая в соседнюю (closed = merged) — merged, её строку просто убираем:
+    сама засада никуда не делась."""
+    states = {rid: "gone" for rid in report_ids}
+    marks = ",".join("?" for _ in report_ids)
+    for rid, active, expires, closed in conn.execute(
+            f"SELECT id, active, expires, COALESCE(closed, '') FROM reports WHERE id IN ({marks})",
+            list(report_ids)):
+        if active and expires > now:
+            states[rid] = "live"
+        elif closed == "merged":
+            states[rid] = "merged"
+    return states
+
+
+def _harmless(error, *needles):
+    text = str(error).lower()
+    return any(needle in text for needle in needles)
+
+
+def close_gone(reports, journal, config, *, now, caller=telegram_call, dry_run=False, out=sys.stdout):
+    """Посты, где отметка погасла: правим (строка «уже нет»), а погасли все —
+    удаляем. Сделанное помечается gone_at только после ответа Telegram, так
+    что повтор прогона ничего не правит дважды. Возвращает число правок."""
+    rows = journal.execute(
+        "SELECT chat_id, message_id, report_id, line, gone_at FROM telegram_posted "
+        "WHERE posted_at > ? AND message_id > 0 AND line IS NOT NULL ORDER BY chat_id, message_id, pos",
+        (now - TRACK_HOURS * 3600,)).fetchall()
+    posts = {}
+    for chat_id, message_id, rid, line, gone_at in rows:
+        posts.setdefault((chat_id, message_id), []).append((rid, line, gone_at))
+    done = 0
+    for (chat_id, message_id), items in posts.items():
+        open_ids = [rid for rid, _, gone_at in items if gone_at is None]
+        if not open_ids:
+            continue
+        states = report_states(reports, [rid for rid, _, _ in items], now)
+        fresh = [rid for rid in open_ids if states[rid] != "live"]
+        if not fresh:
+            continue
+        kept = [(rid, line) for rid, line, _ in items if states[rid] != "merged"]
+        if dry_run:
+            print(f"--- погасли {fresh} в сообщении {message_id}", file=out)
+            continue
+        try:
+            if all(states[rid] != "live" for rid, _ in kept):
+                try:
+                    caller(config["token"], "deleteMessage", {"chat_id": chat_id, "message_id": message_id})
+                except TelegramError as error:
+                    if not _harmless(error, "not found"):
+                        # Старше 48 ч или нет права удалять — остаётся правка.
+                        _edit(caller, config, chat_id, message_id, kept, states)
+            else:
+                _edit(caller, config, chat_id, message_id, kept, states)
+        except (urllib.error.URLError, OSError, TelegramError, ValueError) as error:
+            print(f"пост {message_id} не исправлен: {error}", file=sys.stderr)
+            continue
+        journal.executemany("UPDATE telegram_posted SET gone_at = ? WHERE report_id = ?",
+                            [(now, rid) for rid in fresh])
+        journal.commit()
+        done += 1
+    return done
+
+
+def _edit(caller, config, chat_id, message_id, kept, states):
+    text = "\n\n".join(line if states[rid] == "live" else gone_line(line) for rid, line in kept)
+    try:
+        caller(config["token"], "editMessageText", {"chat_id": chat_id, "message_id": message_id,
+                                                    "text": text, "disable_web_page_preview": True})
+    except TelegramError as error:
+        if not _harmless(error, "not modified", "not found"):
+            raise
 
 
 def run(reports_db, telegram_db, config, *, now, roads_dir=None, dry_run=False,
-        sender=send_message, lookback_minutes=LOOKBACK_MINUTES,
-        min_confirmations=MIN_CONFIRMATIONS, out=sys.stdout):
-    """Один прогон. Возвращает число отправленных сообщений."""
+        sender=send_message, caller=telegram_call, lookback_minutes=LOOKBACK_MINUTES,
+        min_confirmations=CHANNEL_MIN_CONFIRMATIONS, out=sys.stdout):
+    """Один прогон: новые подтверждённые — в канал, погасшие — из постов.
+    Возвращает число отправленных сообщений."""
     reports = sqlite3.connect(reports_db)
     journal = sqlite3.connect(telegram_db)
     try:
@@ -306,8 +429,11 @@ def run(reports_db, telegram_db, config, *, now, roads_dir=None, dry_run=False,
                 # города тоже ждут — у Telegram это, как правило, один сбой.
                 print(f"не отправлено ({len(ids)} отм.): {error}", file=sys.stderr)
                 break
-            mark_posted(journal, ids, config["chat_id"], message_id, now)
+            lines = text.split("\n\n")
+            mark_posted(journal, ids, config["chat_id"], message_id, now,
+                        lines if len(lines) == len(ids) else None)
             sent += 1
+        close_gone(reports, journal, config, now=now, caller=caller, dry_run=dry_run, out=out)
         return sent
     finally:
         reports.close()
@@ -321,7 +447,7 @@ def main():
     ap.add_argument("--journal", default=DEFAULT_TELEGRAM_DB, help="telegram.db (что отправлено)")
     ap.add_argument("--roads", default=DEFAULT_ROADS_DIR, help="каталог адресных клеток")
     ap.add_argument("--lookback-minutes", type=int, default=LOOKBACK_MINUTES)
-    ap.add_argument("--min-confirmations", type=int, default=MIN_CONFIRMATIONS)
+    ap.add_argument("--min-confirmations", type=int, default=CHANNEL_MIN_CONFIRMATIONS)
     ap.add_argument("--dry-run", action="store_true", help="печатать, не слать и не помечать")
     ap.add_argument("--now", type=float, default=None, help="метка времени для воспроизводимости")
     args = ap.parse_args()

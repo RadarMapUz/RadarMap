@@ -2,11 +2,11 @@
 //  IconTone.swift
 //  RadarMap
 //
-//  Тон плитки значка (09.12, владелец: «красочность добавь»): белый глиф в
-//  залитой скруглённой плитке, цвет — по смыслу, семь тонов. Квадрат, а не
-//  круг: круг с глифом камеры — это камера на карте, и значок типа камеры в
-//  строке остаётся значком CameraEmblem (круг или ромб с кантом). Макет и таблица цветов —
-//  docs/design_catalog.md, правило 1.4.
+//  Тон плитки значка (09.12, владелец: «красочность добавь»; 10.12 — стиль D
+//  «Тонированные»): мягкая подложка цвета группы и насыщенный глиф того же
+//  тона, семь тонов. Квадрат, а не круг: круг с глифом камеры — это камера на
+//  карте, и значок типа камеры в строке остаётся значком CameraEmblem (круг или
+//  ромб с кантом). Таблица цветов — docs/design_catalog.md, правило 1.4.
 //
 
 import SwiftUI
@@ -27,44 +27,62 @@ enum IconTone: String, CaseIterable, Sendable {
     /// Только камеры и опасное действие (удалить, скрыть).
     case camera
 
-    /// Заливка плитки, «день / ночь». Белый глиф на ней ≥ 4,5:1, ночью
-    /// плитка ≥ 2,7:1 к листу; ни один тон, кроме камеры, не ближе ΔE 25 к
-    /// красному камеры, посту ДПС и «прочему» (PaletteTests).
+    /// Подложка плитки, «день / ночь»: мягкий тинт группы. С листом ей
+    /// отличаться не обязательно — плитку держит глиф (PaletteTests).
     nonisolated var fillPair: WidgetPalette.Pair {
         switch self {
-        case .route:  return .init(light: 0x1F66D1, dark: 0x2F6FD6)
-        case .map:    return .init(light: 0x0A6E9E, dark: 0x0E72A3)
-        case .trip:   return .init(light: 0x1C7A43, dark: 0x23804A)
-        case .money:  return .init(light: 0x9A5B00, dark: 0xA05F00)
-        case .sound:  return .init(light: 0xB0306E, dark: 0xB33873)
-        case .system: return .init(light: 0x6B6760, dark: 0x726E67)
-        case .camera: return WidgetPalette.dangerFill
+        case .route:  return .init(light: 0xDBECFF, dark: 0x183557)
+        case .map:    return .init(light: 0xDDF5FF, dark: 0x184956)
+        case .trip:   return .init(light: 0xDBFBE8, dark: 0x18502E)
+        case .money:  return .init(light: 0xFFEDDC, dark: 0x573418)
+        case .sound:  return .init(light: 0xFFDCEF, dark: 0x57183B)
+        case .system: return .init(light: 0xEFEFF0, dark: 0x3B3B3C)
+        case .camera: return .init(light: 0xFFDCDF, dark: 0x56181F)
         }
     }
 
-    /// Тот же тон без плитки — глиф на подложке (чип дока, капсула):
-    /// ≥ 4,5:1 к поверхности и тихой плашке в обеих темах.
+    /// Глиф на своей подложке: ≥ 4,5:1 к ней в обеих темах, тона различимы
+    /// между собой и с цветами камер на карте (ΔE ≥ 25, PaletteTests).
+    nonisolated var glyphPair: WidgetPalette.Pair {
+        switch self {
+        case .route:  return .init(light: 0x0163D7, dark: 0x5C9EFF)
+        case .map:    return .init(light: 0x0274A1, dark: 0x0FC0F3)
+        case .trip:   return .init(light: 0x037F31, dark: 0x33D05F)
+        case .money:  return .init(light: 0xAC5304, dark: 0xFF8745)
+        case .sound:  return .init(light: 0xC6026D, dark: 0xFD60A1)
+        case .system: return .init(light: 0x6A6B72, dark: 0xA5A6AE)
+        case .camera: return .init(light: 0xCC0316, dark: 0xFE6358)
+        }
+    }
+
+    /// Тот же тон без плитки — глиф на листе (чип дока, капсула): ≥ 4,5:1 к
+    /// листу и тихой плашке. Это глиф плитки, кроме трёх ночных: зелёный и
+    /// розовый без своей подложки приглушены до OKLCH 0,18 (тот же тон и
+    /// светлота), красный камеры — `danger`: глиф плитки на тихой плашке 4,4:1.
     nonisolated var inkPair: WidgetPalette.Pair {
         switch self {
-        case .route:  return .init(light: 0x1F66D1, dark: 0x5FA2FF)
-        case .map:    return .init(light: 0x0A6E9E, dark: 0x5CC0EA)
-        case .trip:   return .init(light: 0x177A41, dark: 0x4CC27A)
-        // Ночью не #E59A40: тот был в ΔE 23 от янтаря свежей треноги.
-        case .money:  return .init(light: 0x9A5800, dark: 0xDA9240)
-        case .sound:  return .init(light: 0xB0306E, dark: 0xF27BB0)
-        case .system: return WidgetPalette.secondary
+        case .trip:   return .init(light: glyphPair.light, dark: 0x4CCD69)
+        case .sound:  return .init(light: glyphPair.light, dark: 0xF569A1)
         case .camera: return WidgetPalette.danger
+        default:      return glyphPair
         }
     }
 
     var fill: Color { Self.fills[self] ?? Theme.quietFill }
+    var glyph: Color { Self.glyphs[self] ?? Theme.textSecondary }
     var ink: Color { Self.inks[self] ?? Theme.textSecondary }
+    /// Дневной глиф в любой теме — на белой плитке выбранного чипа.
+    var glyphOnWhite: Color { Self.glyphsOnWhite[self] ?? Theme.textSecondary }
 
     // Один Color на тон: адаптивный цвет собирается один раз, а не в каждом body.
     private static let fills: [IconTone: Color] =
         Dictionary(uniqueKeysWithValues: allCases.map { ($0, Theme.adaptive($0.fillPair)) })
+    private static let glyphs: [IconTone: Color] =
+        Dictionary(uniqueKeysWithValues: allCases.map { ($0, Theme.adaptive($0.glyphPair)) })
     private static let inks: [IconTone: Color] =
         Dictionary(uniqueKeysWithValues: allCases.map { ($0, Theme.adaptive($0.inkPair)) })
+    private static let glyphsOnWhite: [IconTone: Color] =
+        Dictionary(uniqueKeysWithValues: allCases.map { ($0, Color(uiColor: Theme.rgb($0.glyphPair.light))) })
 
     // MARK: - Тон по смыслу
 
@@ -198,24 +216,23 @@ extension FrequentPlaces.Kind {
 
 // MARK: - Плитка
 
-/// Значок в плитке: белый глиф на заливке тона, радиус по размеру
+/// Значок в плитке: глиф тона на его мягкой подложке, радиус по размеру
 /// (`Theme.cornerTile`). Без тени и материала — плитка стоит и над картой.
 struct IconTile: View {
     let symbol: String
     let tone: IconTone
     var size: CGFloat = RowMetrics.badge
-    /// Белая кайма — плитка на синей заливке выбранного чипа (иначе синяя
-    /// плитка маршрута сливается с `accentFill`).
-    var rim = false
+    /// Плитка на синей заливке выбранного чипа: белая подложка и дневной
+    /// глиф тона в обеих темах — ночной тёмный тинт на `accentFill` теряется.
+    var onAccent = false
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Theme.cornerTile(size), style: .continuous)
         Image(systemName: symbol)
             .font(.system(size: size * 0.5, weight: .semibold))
-            .foregroundStyle(Theme.onAccentFill)
+            .foregroundStyle(onAccent ? tone.glyphOnWhite : tone.glyph)
             .frame(width: size, height: size)
-            .background(tone.fill, in: shape)
-            .overlay { if rim { shape.strokeBorder(Theme.onAccentFill, lineWidth: 1.5) } }
+            .background(onAccent ? Theme.onAccentFill : tone.fill,
+                        in: RoundedRectangle(cornerRadius: Theme.cornerTile(size), style: .continuous))
             .accessibilityHidden(true)
     }
 }

@@ -347,6 +347,8 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         CarThemeSource.shared.signal(dark: dark, fromMain: true)
         model.carIsDark = dark
         model.refreshDaylight(appearance: env.settings.mapAppearance, sunDay: env.sunIsUp)
+        // Плитки «Поиска на ходу» нарисованы под прежнюю тему.
+        movingList?.updateSections([movingSection()])
     }
 
     /// Сторож застывшего окна. 11.10 кнопки шаблона жили, а картинка в окне

@@ -6663,6 +6663,10 @@ def _junction_figures(legs, outlined, retry=True, colour=_UNSET):
     if report.get("hole") and len(keys) > 1:
         outline = None
         way = "nodes"
+    # Цепочка без контура по устьям — тоже по узлам: её оболочка и есть та
+    # полоса вдоль улицы, ради которой цепочку не строят объединением.
+    if not outline and len(keys) > 1 and _is_chain(legs):
+        way = "nodes"
     if not outline and way != "nodes" and report.get("parts"):
         parts = [(ring, found) for ring, found in report["parts"]
                  if uncovered_share(legs, ring) <= JUNCTION_MAX_UNCOVERED]

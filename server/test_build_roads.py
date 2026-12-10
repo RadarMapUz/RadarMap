@@ -3209,10 +3209,8 @@ class JunctionOutlineTests(unittest.TestCase):
         self.assertEqual((len(outer), len(holes)), (1, 1))
         self.assertAlmostEqual(-build_roads._ring_area([p for p, _l in holes[0]]), 400.0, places=6)
 
-    def test_chain_of_nodes_along_a_street_is_not_one_area(self):
-        # Ряд примыканий вдоль улицы — не один перекрёсток: объединением такой
-        # кластер не строится (площадь легла бы на всю улицу), а контуры его
-        # узлов по отдельности встают встык по середине кусков, не внахлёст.
+    def chain_arms(self):
+        """Четыре примыкания к улице в 10 м через 25 м — цепочка узлов."""
         arms = {}
         keys = [build_roads._node_key(self.p(x, 0)) for x in (0, 25, 50, 75)]
         for i, x in enumerate((0, 25, 50, 75)):
@@ -3226,6 +3224,13 @@ class JunctionOutlineTests(unittest.TestCase):
         for legs in arms.values():
             for leg in legs:
                 leg.far_arms = len(arms.get(leg.far, ()))
+        return arms
+
+    def test_chain_of_nodes_along_a_street_is_not_one_area(self):
+        # Ряд примыканий вдоль улицы — не один перекрёсток: объединением такой
+        # кластер не строится (площадь легла бы на всю улицу), а контуры его
+        # узлов по отдельности встают встык по середине кусков, не внахлёст.
+        arms = self.chain_arms()
         chain = [leg for legs in arms.values() for leg in legs]
         self.assertTrue(build_roads._is_chain(chain))
         self.assertFalse(build_roads._is_chain(build_roads.cluster_junctions(self.crossing())[0]))
@@ -3243,6 +3248,22 @@ class JunctionOutlineTests(unittest.TestCase):
                         edge = min(build_roads._distance_to_segment(q, a, b)
                                    for a, b in zip(other, other[1:] + other[:1]))
                         self.assertLess(edge, 0.5, "площади соседних узлов внахлёст")
+
+    def test_chain_without_mouth_outline_is_built_node_by_node(self):
+        # Цепочка, у которой не вышел контур по устьям, уходила в оболочку —
+        # асфальтовую полосу на всю улицу между узлами без примыканий и
+        # бордюров (Х. Джураева, 41.24249, 69.25594; разворот на Абдуллы
+        # Кадыри, 41.32157, 69.28098). Теперь — фигура на каждый узел.
+        arms = self.chain_arms()
+        chain = [leg for legs in arms.values() for leg in legs]
+        self.assertIsNone(build_roads._mouth_figure(chain))
+        areas = [ring for kind, _flags, ring in build_roads._junction_figures(chain, set())
+                 if kind == build_roads.AREA_JUNCTION]
+        self.assertEqual(len(areas), len(arms))
+        for ring in areas:
+            xs = [self.xy(q)[0] for q in ring]
+            self.assertLess(max(xs) - min(xs), 25.0, "фигура тянется вдоль улицы через соседний узел")
+            self.assertGreater(max(self.xy(q)[1] for q in ring), 6.0, "примыкание не вошло в фигуру")
 
     def median_locked_by_a_u_turn(self, apart):
         """Две ленты проспекта (оси в apart м) от перекрёстка с улицей до

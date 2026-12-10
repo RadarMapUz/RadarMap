@@ -37,7 +37,7 @@ internal object WidgetPalette {
     val accentFill = ColorProvider(day = Color(0xFF0B62D0), night = Color(0xFF1E5DC4))
     val action = ColorProvider(day = Color(0xFFFFD43B), night = Color(0xFFFFD43B))
     val onAction = ColorProvider(day = Color(0xFF1C1C1E), night = Color(0xFF1C1C1E))
-    val warning = ColorProvider(day = Color(0xFFD97706), night = Color(0xFFFFB020))
+    val warning = ColorProvider(day = Color(0xFF9A5800), night = Color(0xFFFFB020))
     val danger = ColorProvider(day = Color(0xFFC62828), night = Color(0xFFFF7A70))
     val success = ColorProvider(day = Color(0xFF177A41), night = Color(0xFF4CC27A))
     val white = ColorProvider(day = Color(0xFFFFFFFF), night = Color(0xFFFFFFFF))

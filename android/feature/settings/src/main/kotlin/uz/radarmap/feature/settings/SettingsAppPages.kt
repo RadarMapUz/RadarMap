@@ -306,12 +306,14 @@ internal fun TripHistorySettingsPage(
     }
 
     if (eraseConfirmStep == 1) {
+        val tripsRu = ruPlural(trips.size, "поездка", "поездки", "поездок")
+        val daysRu = ruPlural(days.size, "день", "дня", "дней")
         SettingsConfirmDialog(
             title = if (isUz) "Butun tarix oʻchirilsinmi?" else "Удалить всю историю?",
             message = if (isUz) {
                 "Hozir ${trips.size} ta safar va ${days.size} kun saqlangan. Avval nusxani faylga saqlashni tavsiya qilamiz."
             } else {
-                "Сейчас сохранено ${trips.size} поездок и ${days.size} дней. Советуем сначала сохранить копию в файл."
+                "Сейчас сохранено $tripsRu и $daysRu. Советуем сначала сохранить копию в файл."
             },
             confirmLabel = if (isUz) "Davom etish" else "Продолжить",
             cancelLabel = if (isUz) "Bekor qilish" else "Отмена",
@@ -2151,4 +2153,17 @@ private fun splitLicenseParagraphs(raw: String): List<String> {
     }
     if (cur.isNotEmpty()) out.add(cur.joinToString("\n"))
     return out
+}
+
+private fun ruPlural(count: Int, one: String, few: String, many: String): String {
+    val n = kotlin.math.abs(count)
+    val mod100 = n % 100
+    val mod10 = n % 10
+    val word = when {
+        mod100 in 11..14 -> many
+        mod10 == 1 -> one
+        mod10 in 2..4 -> few
+        else -> many
+    }
+    return "$count\u00A0$word"
 }

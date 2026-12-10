@@ -87,6 +87,7 @@ import uz.radarmap.domain.GeoMath
 import uz.radarmap.domain.GeoPoint
 import uz.radarmap.domain.MapTopQueue
 import uz.radarmap.domain.NavigationFlow
+import uz.radarmap.domain.ParkedCar
 import uz.radarmap.domain.ReportDraft
 import uz.radarmap.domain.RoadWeatherFeed
 import uz.radarmap.domain.RouteCorridor
@@ -142,6 +143,8 @@ private object MapScreenConst {
     const val HOTSPOT_TAP_RADIUS_METERS = 120.0
     const val FAMILIAR_MIN_PASSES = 6
     const val FAMILIAR_WINDOW_DAYS = 30
+    const val PARKED_CAR_MAX_DISTANCE_METERS = 5_000.0
+    const val PARKED_CAR_MAX_AGE_SECONDS = 72 * 3_600.0
     val TILT_3D_PREF_KEY = booleanPreferencesKey("tilt_3d")
 }
 
@@ -355,6 +358,26 @@ fun MapScreen(
     val sentReportServerIdFlow = remember(locationEngine) {
         locationEngine.reportFlowState.map { it.sent?.serverId }.distinctUntilChanged()
     }
+    val isMovingFlow = remember(locationEngine) {
+        locationEngine.telemetry.map { !it.isStopped }.distinctUntilChanged()
+    }
+    val hasPendingDriverCheckFlow = remember(locationEngine) {
+        locationEngine.pendingDriverCheck.map { it != null }.distinctUntilChanged()
+    }
+    val parkedCarEligibleFlow = remember(locationEngine, parkedCar) {
+        val car = parkedCar
+        if (car == null) {
+            MutableStateFlow(false)
+        } else {
+            locationEngine.telemetry.map { tel ->
+                isParkedCarVisible(
+                    parkedCar = car,
+                    userCoord = tel.coordinate,
+                    nowEpochSec = System.currentTimeMillis() / 1000.0,
+                )
+            }.distinctUntilChanged()
+        }
+    }
 
     val deviceHealth by deviceHealthUiFlow.collectAsStateWithLifecycle(
         initialValue = locationEngine.deviceHealth.value.let {
@@ -403,6 +426,21 @@ fun MapScreen(
     )
     val sentReportServerId by sentReportServerIdFlow.collectAsStateWithLifecycle(
         initialValue = locationEngine.reportFlowState.value.sent?.serverId,
+    )
+    val isMoving by isMovingFlow.collectAsStateWithLifecycle(
+        initialValue = !locationEngine.telemetry.value.isStopped,
+    )
+    val hasPendingDriverCheck by hasPendingDriverCheckFlow.collectAsStateWithLifecycle(
+        initialValue = locationEngine.pendingDriverCheck.value != null,
+    )
+    val isParkedCarEligible by parkedCarEligibleFlow.collectAsStateWithLifecycle(
+        initialValue = parkedCar?.let { car ->
+            isParkedCarVisible(
+                parkedCar = car,
+                userCoord = locationEngine.telemetry.value.coordinate,
+                nowEpochSec = System.currentTimeMillis() / 1000.0,
+            )
+        } ?: false,
     )
 
     val isUz = remember(appState.language) { resolveIsUz(appState.language) }
@@ -1318,6 +1356,14 @@ fun MapScreen(
 
         // 2. Верхний слой HUD + правая колонка (НОЛЬ градиентов, НОЛЬ теней, 8pt сетка!)
         if (!isPickingActive) {
+            val weatherCardHazard = if (showWeatherCard) activeWeatherHazard else null
+            val hasIdleFullWidthBanner = !isTripActive && (
+                hasPendingDriverCheck ||
+                    showZeroVolumeHint ||
+                    weatherCardHazard != null ||
+                    systemBannerItem != null
+                )
+
             Column(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
@@ -1326,28 +1372,30 @@ fun MapScreen(
                     .padding(start = RadarSpace.edge, end = RadarSpace.edge, top = RadarSpace.gap),
                 verticalArrangement = Arrangement.spacedBy(RadarSpace.gap),
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .onGloballyPositioned { coords ->
-                            val edge = (coords.positionInRoot().y + coords.size.height).roundToInt()
-                            if (abs(edge - topPanelsBottomPx) > 2) {
-                                topPanelsBottomPx = edge
-                            }
-                        },
-                    verticalArrangement = Arrangement.spacedBy(RadarSpace.gap),
-                ) {
-                    if (isTripActive) {
+                if (isTripActive) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onGloballyPositioned { coords ->
+                                val edge = (coords.positionInRoot().y + coords.size.height).roundToInt()
+                                if (abs(edge - topPanelsBottomPx) > 2) {
+                                    topPanelsBottomPx = edge
+                                }
+                            },
+                        verticalArrangement = Arrangement.spacedBy(RadarSpace.gap),
+                    ) {
                         // Stage 2: ОДНА объединённая верхняя карточка поездки
                         TripTopCardLeaf(
                             locationEngine = locationEngine,
                             isGuiding = isGuiding,
                             speedLimitsEnabled = appState.speedLimitsEnabled,
+                            overspeedToleranceKmh = appState.overspeedToleranceKmh,
                             isUz = isUz,
                             liveLookRevision = liveLookRevision,
                             familiarCameraIds = familiarCameraIds,
                             isMuted = effectiveMuted,
                             showNextCameraInPanel = appState.showNextCameraInPanel,
+                            alertCardShown = showsBottomCardAlert || showsTopCardAlert || showsFullScreenAlert,
                             onTapCamera = { cam -> activeSheet = MapSheet.CameraDetail(cam) },
                         )
 
@@ -1371,8 +1419,103 @@ fun MapScreen(
                             showZeroVolumeHint = showZeroVolumeHint,
                             onDismissZeroVolumeHint = { showZeroVolumeHint = false },
                         )
-                    } else {
-                        // Stage 1: Покой / Выбор маршрута — чип ближайшей камеры + взаимоисключающая погода
+                    }
+
+                    // Правая колонка управления — под полноширинной карточкой поездки
+                    if (showsControlColumn) {
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            RightControlColumn(
+                                isTripActive = true,
+                                isTripMenuOpen = activePopover == MapPopover.TRIP_MENU,
+                                orientation = orientation,
+                                showZoomButtons = appState.showZoomButtons,
+                                isMuted = effectiveMuted,
+                                onToggleTripMenu = {
+                                    activePopover = if (activePopover == MapPopover.TRIP_MENU) null
+                                    else MapPopover.TRIP_MENU
+                                },
+                                onCycleOrientation = ::cycleMapOrientation,
+                                onZoomIn = { mapController.zoomIn() },
+                                onZoomOut = { mapController.zoomOut() },
+                                onToggleMute = ::toggleMuteWithNotice,
+                                modifier = Modifier.align(Alignment.TopEnd),
+                            )
+                        }
+                    }
+                } else if (!hasIdleFullWidthBanner) {
+                    // Stage 1: Покой без полноширинных баннеров — чипы слева и правая колонка на одной верхней линии!
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .onGloballyPositioned { coords ->
+                                    val edge = (coords.positionInRoot().y + coords.size.height).roundToInt()
+                                    if (abs(edge - topPanelsBottomPx) > 2) {
+                                        topPanelsBottomPx = edge
+                                    }
+                                },
+                            horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            IdleCameraChipLeaf(
+                                locationEngine = locationEngine,
+                                hasLocationPermission = hasLocationPermission,
+                                familiarCameraIds = familiarCameraIds,
+                                isMuted = effectiveMuted,
+                                showNextCameraInPanel = appState.showNextCameraInPanel,
+                                isUz = isUz,
+                                liveLookRevision = liveLookRevision,
+                                onTapCamera = { cam -> activeSheet = MapSheet.CameraDetail(cam) },
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            WeatherTodayChip(
+                                weatherToday = weatherToday,
+                                userPosition = coarseUserCoord,
+                                enabled = appState.weatherTodayEnabled,
+                                cardShown = showWeatherCard,
+                                onClick = if (activeWeatherHazard != null) {
+                                    { dismissedWeatherKey = null }
+                                } else {
+                                    null
+                                },
+                            )
+                        }
+
+                        if (showsControlColumn) {
+                            RightControlColumn(
+                                isTripActive = false,
+                                isTripMenuOpen = activePopover == MapPopover.TRIP_MENU,
+                                orientation = orientation,
+                                showZoomButtons = appState.showZoomButtons,
+                                isMuted = effectiveMuted,
+                                onToggleTripMenu = {
+                                    activePopover = if (activePopover == MapPopover.TRIP_MENU) null
+                                    else MapPopover.TRIP_MENU
+                                },
+                                onCycleOrientation = ::cycleMapOrientation,
+                                onZoomIn = { mapController.zoomIn() },
+                                onZoomOut = { mapController.zoomOut() },
+                                onToggleMute = ::toggleMuteWithNotice,
+                            )
+                        }
+                    }
+                } else {
+                    // Stage 1: Покой с полноширинным баннером — колонка кнопок строго ниже баннера (без перекрытий)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onGloballyPositioned { coords ->
+                                val edge = (coords.positionInRoot().y + coords.size.height).roundToInt()
+                                if (abs(edge - topPanelsBottomPx) > 2) {
+                                    topPanelsBottomPx = edge
+                                }
+                            },
+                        verticalArrangement = Arrangement.spacedBy(RadarSpace.gap),
+                    ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap),
@@ -1409,7 +1552,6 @@ fun MapScreen(
                         )
 
                         // Единая поверхность погоды: либо карточка опасности, либо компактный чип (НИКОГДА оба!)
-                        val weatherCardHazard = if (showWeatherCard) activeWeatherHazard else null
                         if (showZeroVolumeHint) {
                             ZeroVolumeHintBanner(
                                 isUz = isUz,
@@ -1430,27 +1572,26 @@ fun MapScreen(
                             )
                         }
                     }
-                }
 
-                // Правая колонка управления — ровно 3 постоянных круга 44dp (+ опциональный масштаб в покое)
-                if (showsControlColumn) {
-                    Box(modifier = Modifier.fillMaxWidth()) {
-                        RightControlColumn(
-                            isTripActive = isTripActive,
-                            isTripMenuOpen = activePopover == MapPopover.TRIP_MENU,
-                            orientation = orientation,
-                            showZoomButtons = appState.showZoomButtons,
-                            isMuted = effectiveMuted,
-                            onToggleTripMenu = {
-                                activePopover = if (activePopover == MapPopover.TRIP_MENU) null
-                                else MapPopover.TRIP_MENU
-                            },
-                            onCycleOrientation = ::cycleMapOrientation,
-                            onZoomIn = { mapController.zoomIn() },
-                            onZoomOut = { mapController.zoomOut() },
-                            onToggleMute = ::toggleMuteWithNotice,
-                            modifier = Modifier.align(Alignment.TopEnd),
-                        )
+                    if (showsControlColumn) {
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            RightControlColumn(
+                                isTripActive = false,
+                                isTripMenuOpen = activePopover == MapPopover.TRIP_MENU,
+                                orientation = orientation,
+                                showZoomButtons = appState.showZoomButtons,
+                                isMuted = effectiveMuted,
+                                onToggleTripMenu = {
+                                    activePopover = if (activePopover == MapPopover.TRIP_MENU) null
+                                    else MapPopover.TRIP_MENU
+                                },
+                                onCycleOrientation = ::cycleMapOrientation,
+                                onZoomIn = { mapController.zoomIn() },
+                                onZoomOut = { mapController.zoomOut() },
+                                onToggleMute = ::toggleMuteWithNotice,
+                                modifier = Modifier.align(Alignment.TopEnd),
+                            )
+                        }
                     }
                 }
             }
@@ -1481,6 +1622,7 @@ fun MapScreen(
                         locationEngine = locationEngine,
                         layout = ApproachAlertLayout.BOTTOM_CARD,
                         speedLimitsEnabled = appState.speedLimitsEnabled,
+                        overspeedToleranceKmh = appState.overspeedToleranceKmh,
                         isTripActive = isTripActive,
                         isMuted = effectiveMuted,
                         isUz = isUz,
@@ -1643,7 +1785,13 @@ fun MapScreen(
 
                                 !isTripActive -> {
                                     val car = parkedCar
-                                    if (appState.parkedCarHintEnabled && car != null && freshFinishedTrip == null) {
+                                    val showMoreMenu = activePopover == MapPopover.TRIP_MENU
+                                    if (appState.parkedCarHintEnabled &&
+                                        car != null &&
+                                        freshFinishedTrip == null &&
+                                        !showMoreMenu &&
+                                        isParkedCarEligible
+                                    ) {
                                         ParkedCarChipLeaf(
                                             parkedCar = car,
                                             locationEngine = locationEngine,
@@ -1793,6 +1941,9 @@ fun MapScreen(
                                     hasFamilyRecipients = hasFamilyRecipients,
                                     isUz = isUz,
                                     maxHeight = availableHeight,
+                                    isMuted = effectiveMuted,
+                                    voiceMode = appState.voiceMode,
+                                    isMoving = isMoving,
                                     onAction = { action ->
                                         activePopover = null
                                         when (action) {
@@ -1846,6 +1997,7 @@ fun MapScreen(
                 locationEngine = locationEngine,
                 layout = ApproachAlertLayout.TOP_CARD,
                 speedLimitsEnabled = appState.speedLimitsEnabled,
+                overspeedToleranceKmh = appState.overspeedToleranceKmh,
                 isTripActive = isTripActive,
                 isMuted = effectiveMuted,
                 isUz = isUz,
@@ -1865,6 +2017,7 @@ fun MapScreen(
                 locationEngine = locationEngine,
                 layout = ApproachAlertLayout.FULL_SCREEN,
                 speedLimitsEnabled = appState.speedLimitsEnabled,
+                overspeedToleranceKmh = appState.overspeedToleranceKmh,
                 isTripActive = isTripActive,
                 isMuted = effectiveMuted,
                 isUz = isUz,
@@ -2135,6 +2288,26 @@ internal fun isMapSoundEffectivelyMuted(
     isMutedThisTrip: Boolean,
     muteUntilTripEnd: Boolean,
 ): Boolean = !soundEnabled || isMutedThisTrip || muteUntilTripEnd
+
+/**
+ * Показываем баннер «Машина припаркована» только в пределах пешей/городской дистанции (<= 5 км,
+ * если текущая координата известна) и не старше 72 часов — исключает «Машина припаркована · 719 км».
+ */
+internal fun isParkedCarVisible(
+    parkedCar: ParkedCar,
+    userCoord: GeoPoint?,
+    nowEpochSec: Double = System.currentTimeMillis() / 1000.0,
+): Boolean {
+    if (parkedCar.parkedAtEpochSec <= 0.0) return false
+    val ageSec = nowEpochSec - parkedCar.parkedAtEpochSec
+    if (ageSec > MapScreenConst.PARKED_CAR_MAX_AGE_SECONDS) return false
+    if (userCoord != null &&
+        GeoMath.fastDistance(userCoord, parkedCar.coordinate) > MapScreenConst.PARKED_CAR_MAX_DISTANCE_METERS
+    ) {
+        return false
+    }
+    return true
+}
 
 private fun isDeviceOutputVolumeMuted(
     context: Context,

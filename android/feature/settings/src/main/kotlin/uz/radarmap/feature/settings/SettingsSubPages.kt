@@ -385,11 +385,19 @@ private fun CamerasSoundPage(
 
     val hiddenCount = remember(cameras) { cameraStore.hiddenCameraIds().size }
 
+    // Паритет с iOS 3d81daa5: при «При превышении» скрытая «Длина фраз» держится на «Авто»,
+    // чтобы прежний выбор «Коротко» (CITY) не глушил трассовый контекст.
+    LaunchedEffect(appState.voiceMode, appState.alertMode) {
+        if (appState.voiceMode == VoiceMode.SMART && appState.alertMode != AlertMode.AUTO) {
+            settings.setAlertMode(AlertMode.AUTO)
+        }
+    }
+
     val voiceDetailFooter = when (appState.voiceMode) {
         VoiceMode.ALWAYS -> if (isUz) {
-            "Oldindagi har bir kamera haqida aytadi."
+            "Oldindagi har bir kamera haqida aytadi. Ibora uzunligi — pastda: «Avto» shahar va trassani oʻzi ajratadi."
         } else {
-            "Говорит о каждой камере впереди."
+            "Говорит о каждой камере. Длина фраз — ниже: «Авто» сама различает город и трассу."
         }
         VoiceMode.SMART -> if (isUz) {
             "Chegarada musiqani uzmaydi. Tezlik oshganda (sekinlashmasangiz signal beradi) va kutilmagan radarlarda ogohlantiradi."
@@ -456,27 +464,34 @@ private fun CamerasSoundPage(
                             settings.setMuteUntilTripEnd(false)
                             settings.setSoundEnabled(true)
                             settings.setVoiceMode(mode)
+                            if (mode == VoiceMode.SMART) {
+                                settings.setAlertMode(AlertMode.AUTO)
+                            }
                         }
                     },
                 )
             }
         }
 
-        // Секция «Как говорить»: Длина фраз («Авто / Коротко / Подробно») + Ночью короче + Голос диктора
+        // Секция «Как говорить»: «Длина фраз» — только при «Обо всех» (паритет с iOS aea827f5 + 3d81daa5),
+        // «Ночью короче» и голос диктора — при включённом голосе.
         if (appState.voiceMode != VoiceMode.OFF) {
             SettingsSection(header = if (isUz) "Qanday aytish" else "Как говорить") {
-                val lengthModes = listOf(AlertMode.AUTO, AlertMode.CITY, AlertMode.HIGHWAY)
-                SettingsSegmentRow(
-                    title = if (isUz) "Ibora uzunligi" else "Длина фраз",
-                    options = listOf(
-                        if (isUz) "Avto" else "Авто",
-                        if (isUz) "Qisqa" else "Коротко",
-                        if (isUz) "Batafsil" else "Подробно",
-                    ),
-                    selectedIndex = lengthModes.indexOf(appState.alertMode).coerceAtLeast(0),
-                    onSelect = { idx -> scope.launch { settings.setAlertMode(lengthModes[idx]) } },
-                )
-                RowDivider(insetStart = RadarSpace.edge)
+                val showAlertLength = appState.voiceMode == VoiceMode.ALWAYS
+                if (showAlertLength) {
+                    val lengthModes = listOf(AlertMode.AUTO, AlertMode.CITY, AlertMode.HIGHWAY)
+                    SettingsSegmentRow(
+                        title = if (isUz) "Ibora uzunligi" else "Длина фраз",
+                        options = listOf(
+                            if (isUz) "Avto" else "Авто",
+                            if (isUz) "Qisqa" else "Коротко",
+                            if (isUz) "Batafsil" else "Подробно",
+                        ),
+                        selectedIndex = lengthModes.indexOf(appState.alertMode).coerceAtLeast(0),
+                        onSelect = { idx -> scope.launch { settings.setAlertMode(lengthModes[idx]) } },
+                    )
+                    RowDivider(insetStart = RadarSpace.edge)
+                }
                 SettingsToggleRow(
                     title = if (isUz) "Kechasi qisqaroq" else "Ночью короче",
                     subtitle = if (isUz) "quyosh botgach «Kamera, 300 metr»" else "после заката «Камера, 300 метров»",

@@ -1517,7 +1517,7 @@ private fun TripOverviewContent(
                             TripsPreviewGroup(
                                 title = title,
                                 trips = recentPeriodTrips,
-                                showsAllLink = true,
+                                showsAllLink = periodTrips.size > recentPeriodTrips.size,
                                 totalCount = periodTrips.size,
                                 showClockOnly = false,
                                 langCode = langCode,
@@ -1669,7 +1669,7 @@ private fun ItogiPeriodHeroCard(
 
         // График столбцов ВНУТРИ той же карточки
         if (bars.isNotEmpty()) {
-            Spacer(Modifier.height(RadarSpace.edge))
+            Spacer(Modifier.height(if (bars.any { it.km > 0.0 }) RadarSpace.edge else RadarSpace.inset))
             ItogiBarsChart(
                 bars = bars,
                 period = period,
@@ -1703,7 +1703,7 @@ private fun ItogiPeriodHeroCard(
                     modifier = Modifier
                         .size(56.dp)
                         .clip(thumbShape)
-                        .background(if (colors.isDaylight) Color(0xFFE7EEF6) else Color(0xFF18202C))
+                        .background(colors.quietFill)
                         .border(1.dp, colors.stroke, thumbShape),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -1817,6 +1817,10 @@ fun ItogiBarsChart(
         }
     }
 
+    val maxMeters = remember(preparedBars) {
+        (preparedBars.maxOfOrNull { if (it.isFuture) 0.0 else it.km } ?: 0.0) * 1000.0
+    }
+    val isEmptyChart = maxMeters <= 0.0
     val peakKm = remember(preparedBars) { max(0.1, preparedBars.maxOfOrNull { it.km } ?: 0.1) }
 
     val selectedDate = remember(selectedDayEpochSec, zone) {
@@ -1888,11 +1892,18 @@ fun ItogiBarsChart(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(RadarSpace.tight),
     ) {
-        // Поле столбцов (barMax = 72dp + 20dp зона подписи/точки сверху + 20dp ось X для месяца)
+        // Поле столбцов: при пустом периоде (0 м по всем дням) — компактная полоса,
+        // иначе barMax = 72dp + 20dp зона подписи/точки сверху (+ 20dp ось X для месяца).
+        val chartHeight = when {
+            isWeek && isEmptyChart -> 32.dp
+            !isWeek && isEmptyChart -> 44.dp
+            isWeek -> 92.dp
+            else -> 112.dp
+        }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(if (isWeek) 92.dp else 112.dp)
+                .height(chartHeight)
                 .pointerInput(preparedBars, today) {
                     if (preparedBars.isEmpty()) return@pointerInput
                     detectTapGestures { offset ->
@@ -2195,8 +2206,9 @@ private fun PossibleMoneyRow(
     val over = summary.overPasses
 
     if (over > 0 && summary.fineRisk > 0.0) {
+        val verbRu = if (abs(over) % 10 == 1 && abs(over) % 100 != 11) "Может прийти" else "Могут прийти"
         RowItem(
-            title = if (uz) "$over ta jarima kelishi mumkin" else "Могут прийти ${finesWordRu(over)}",
+            title = if (uz) "$over ta jarima kelishi mumkin" else "$verbRu ${finesWordRu(over)}",
             subtitle = "≈\u00A0${RadarFormatting.money(summary.fineRisk, langCode)}",
             icon = "doc",
             iconTone = RadarTheme.attentionTone,
@@ -2253,7 +2265,7 @@ private fun TripsPreviewGroup(
                     onClick = { onOpenTrip(trip) },
                 )
             }
-            if (showsAllLink) {
+            if (showsAllLink && totalCount > trips.size) {
                 RowDivider(insetStart = 0.dp)
                 Row(
                     modifier = Modifier
@@ -2264,11 +2276,7 @@ private fun TripsPreviewGroup(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = if (uz) {
-                            "Barcha $totalCount safar"
-                        } else {
-                            "Все ${formatTripsCount(totalCount, false)}"
-                        },
+                        text = pluralTripsAll(totalCount, uz),
                         style = RadarTypography.bodyMedium,
                         color = colors.accent,
                         modifier = Modifier.weight(1f),
@@ -3436,10 +3444,11 @@ private fun formatDayGroupHeader(date: LocalDate, langCode: String, zone: ZoneId
     }
 }
 
-internal fun formatTripsCount(count: Int, uz: Boolean): String {
+internal fun pluralTrips(count: Int, uz: Boolean): String {
     if (uz) return "$count\u00A0safar"
-    val mod100 = count % 100
-    val mod10 = count % 10
+    val n = abs(count)
+    val mod100 = n % 100
+    val mod10 = n % 10
     val word = when {
         mod100 in 11..14 -> "поездок"
         mod10 == 1 -> "поездка"
@@ -3449,10 +3458,46 @@ internal fun formatTripsCount(count: Int, uz: Boolean): String {
     return "$count\u00A0$word"
 }
 
+internal fun pluralTripsAll(count: Int, uz: Boolean): String {
+    if (uz) return "Barcha $count ta safar"
+    val n = abs(count)
+    val mod100 = n % 100
+    val mod10 = n % 10
+    val word = when {
+        mod100 in 11..14 -> "поездок"
+        mod10 == 1 -> "поездку"
+        mod10 in 2..4 -> "поездки"
+        else -> "поездок"
+    }
+    return "Все $count\u00A0$word"
+}
+
+internal fun pluralTripsDativeRu(count: Int): String {
+    val n = abs(count)
+    val word = if (n % 10 == 1 && n % 100 != 11) "поездке" else "поездкам"
+    return "$count\u00A0$word"
+}
+
+internal fun pluralDaysRu(count: Int): String {
+    val n = abs(count)
+    val mod100 = n % 100
+    val mod10 = n % 10
+    val word = when {
+        mod100 in 11..14 -> "дней"
+        mod10 == 1 -> "день"
+        mod10 in 2..4 -> "дня"
+        else -> "дней"
+    }
+    return "$count\u00A0$word"
+}
+
+internal fun formatTripsCount(count: Int, uz: Boolean): String = pluralTrips(count, uz)
+
 internal fun formatPassesCount(count: Int, uz: Boolean): String {
     if (uz) return "$count\u00A0ta kamera oʻtishi"
-    val mod100 = count % 100
-    val mod10 = count % 10
+    val n = abs(count)
+    val mod100 = n % 100
+    val mod10 = n % 10
     val word = when {
         mod100 in 11..14 -> "проездов камер"
         mod10 == 1 -> "проезд камеры"
@@ -3463,8 +3508,9 @@ internal fun formatPassesCount(count: Int, uz: Boolean): String {
 }
 
 private fun finesWordRu(count: Int): String {
-    val mod100 = count % 100
-    val mod10 = count % 10
+    val n = abs(count)
+    val mod100 = n % 100
+    val mod10 = n % 10
     val word = when {
         mod100 in 11..14 -> "штрафов"
         mod10 == 1 -> "штраф"

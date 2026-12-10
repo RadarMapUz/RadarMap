@@ -7,6 +7,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
@@ -44,6 +45,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -71,6 +73,7 @@ import uz.radarmap.designsystem.PrimaryButton
 import uz.radarmap.designsystem.QuietButton
 import uz.radarmap.designsystem.RadarFormatting
 import uz.radarmap.designsystem.RadarMapTheme
+import uz.radarmap.designsystem.RadarPalette
 import uz.radarmap.designsystem.RadarRadius
 import uz.radarmap.designsystem.RadarSpace
 import uz.radarmap.designsystem.RadarTypography
@@ -137,6 +140,27 @@ internal data class ActiveWeatherHazard(
 private const val NEAREST_CHIP_VISIBLE_METERS = 1_200.0
 private const val WEATHER_MAX_RANGE_METERS = 50_000.0
 private const val HOME_WORK_HERE_METERS = 150.0
+private const val OVERSPEED_FILL_RELEASE_KMH = 2.0
+
+/**
+ * Гистерезис красной заливки превышения (1:1 с iOS `3b4ae141` `TripScreenLayout.speedIsOver`):
+ * - без показанного знака лимита или при устаревшем GPS заливка всегда выключена;
+ * - включается при `overKmh > toleranceKmh` (или `isOverspeeding`);
+ * - гаснет только при `overKmh <= toleranceKmh - 2.0` (убирает мигание на границе порога).
+ */
+internal fun computeOverspeedFill(
+    speedKmh: Double,
+    limitKmh: Int?,
+    toleranceKmh: Double,
+    isOverspeeding: Boolean,
+    isGpsStale: Boolean,
+    wasOver: Boolean,
+): Boolean {
+    if (isGpsStale || limitKmh == null || limitKmh <= 0) return false
+    val overKmh = speedKmh - limitKmh.toDouble()
+    if (isOverspeeding || overKmh > toleranceKmh) return true
+    return wasOver && overKmh > toleranceKmh - OVERSPEED_FILL_RELEASE_KMH
+}
 
 // ==================== Общая капсула поверх карты (edgeOverMap, НОЛЬ тени) ====================
 
@@ -275,6 +299,7 @@ fun IdleCameraChipLeaf(
                         style = RadarTypography.bodyMedium,
                         color = colors.textSecondary,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -290,6 +315,7 @@ fun IdleCameraChipLeaf(
                         style = RadarTypography.bodyMedium,
                         color = colors.textSecondary,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -305,6 +331,7 @@ fun IdleCameraChipLeaf(
                         style = RadarTypography.bodyMedium,
                         color = colors.textSecondary,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -485,6 +512,8 @@ internal fun TripTopCardLeaf(
     familiarCameraIds: Set<Int> = emptySet(),
     isMuted: Boolean = false,
     showNextCameraInPanel: Boolean = true,
+    alertCardShown: Boolean = false,
+    overspeedToleranceKmh: Int = FineSchedule.TOLERANCE_KMH.toInt(),
 ) {
     val colors = LocalRadarColors.current
     MapSurface(
@@ -502,11 +531,13 @@ internal fun TripTopCardLeaf(
         TripSpeedAndCameraRowLeaf(
             locationEngine = locationEngine,
             speedLimitsEnabled = speedLimitsEnabled,
+            overspeedToleranceKmh = overspeedToleranceKmh,
             isUz = isUz,
             liveLookRevision = liveLookRevision,
             familiarCameraIds = familiarCameraIds,
             isMuted = isMuted,
             showNextCameraInPanel = showNextCameraInPanel,
+            alertCardShown = alertCardShown,
             onTapCamera = onTapCamera,
         )
     }
@@ -597,21 +628,40 @@ private fun TripManeuverSectionLeaf(
 private fun TripSpeedAndCameraRowLeaf(
     locationEngine: LocationEngine,
     speedLimitsEnabled: Boolean,
+    overspeedToleranceKmh: Int,
     isUz: Boolean,
     liveLookRevision: Int,
     familiarCameraIds: Set<Int>,
     isMuted: Boolean,
     showNextCameraInPanel: Boolean,
+    alertCardShown: Boolean,
     onTapCamera: (Camera) -> Unit,
 ) {
     val colors = LocalRadarColors.current
+    val fontScale = LocalDensity.current.fontScale
     val tel by locationEngine.telemetry.collectAsStateWithLifecycle()
     val alert by locationEngine.alertState.collectAsStateWithLifecycle()
     val lang = if (isUz) "uz" else "ru"
 
     val speedInt = tel.speedKmh.roundToInt().coerceAtLeast(0)
-    val limit = if (speedLimitsEnabled) tel.currentLimitKmh else null
-    val isOver = tel.isOverspeeding || (limit != null && tel.speedKmh > limit + FineSchedule.TOLERANCE_KMH)
+    val effectiveLimit = if (speedLimitsEnabled && !tel.isGpsStale) {
+        tel.currentLimitKmh?.takeIf { it > 0 }
+    } else {
+        null
+    }
+    var wasOver by remember { mutableStateOf(false) }
+    val isOver = computeOverspeedFill(
+        speedKmh = tel.speedKmh,
+        limitKmh = effectiveLimit,
+        toleranceKmh = overspeedToleranceKmh.toDouble(),
+        isOverspeeding = tel.isOverspeeding,
+        isGpsStale = tel.isGpsStale,
+        wasOver = wasOver,
+    )
+    LaunchedEffect(isOver) {
+        wasOver = isOver
+    }
+
     val speedBg = if (isOver) colors.dangerFill else Color.Transparent
     val speedFg = if (isOver) Color.White else colors.textPrimary
     val unitFg = if (isOver) Color.White.copy(alpha = 0.85f) else colors.textSecondary
@@ -619,133 +669,222 @@ private fun TripSpeedAndCameraRowLeaf(
     val cam = alert.displayCamera
     val dist = alert.distanceMeters
     val visibleCam = cam?.takeIf { dist.isFinite() && dist <= NEAREST_CHIP_VISIBLE_METERS }
-    val showCameraPanel = showNextCameraInPanel || alert.isApproaching
+    // Когда на экране крупная карточка приближения к камере — дистанцию сверху не дублируем (iOS 3b4ae141)
+    val showCameraPanel = !alertCardShown && (showNextCameraInPanel || alert.isApproaching)
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(IntrinsicSize.Min),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        // Левая половина: скорость 46sp Bold + «км/ч» 15sp SemiBold + SpeedLimitSign (БЕЗ клика!)
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
-                .background(speedBg)
-                .padding(horizontal = RadarSpace.edge, vertical = RadarSpace.inset),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap),
-        ) {
-            Row(
-                verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(RadarSpace.tight),
-                modifier = Modifier.weight(1f),
-            ) {
-                Text(
-                    text = speedInt.toString(),
-                    style = RadarTypography.alertHero,
-                    color = speedFg,
-                    maxLines = 1,
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val stackVertically = showCameraPanel &&
+            effectiveLimit != null &&
+            (maxWidth < 360.dp || fontScale > 1.15f)
+
+        if (stackVertically) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                TripSpeedBlockCell(
+                    speedInt = speedInt,
+                    limit = effectiveLimit,
+                    limitAssumed = tel.limitAssumed,
+                    speedBg = speedBg,
+                    speedFg = speedFg,
+                    unitFg = unitFg,
+                    isUz = isUz,
+                    modifier = Modifier.fillMaxWidth(),
                 )
-                Text(
-                    text = if (isUz) "km/s" else "км/ч",
-                    style = RadarTypography.bodyMedium,
-                    color = unitFg,
-                    maxLines = 1,
-                    modifier = Modifier.padding(bottom = RadarSpace.gap),
+                HorizontalDivider(thickness = 1.dp, color = colors.stroke)
+                TripCameraBlockCell(
+                    visibleCam = visibleCam,
+                    dist = dist,
+                    isApproaching = alert.isApproaching,
+                    isMuted = isMuted,
+                    familiarCameraIds = familiarCameraIds,
+                    liveLookRevision = liveLookRevision,
+                    lang = lang,
+                    isUz = isUz,
+                    horizontalPadding = RadarSpace.edge,
+                    onTapCamera = onTapCamera,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
-            if (limit != null && limit > 0) {
-                SpeedLimitSign(
-                    limitKmh = limit,
-                    size = 40.dp,
-                    isAssumed = tel.limitAssumed,
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TripSpeedBlockCell(
+                    speedInt = speedInt,
+                    limit = effectiveLimit,
+                    limitAssumed = tel.limitAssumed,
+                    speedBg = speedBg,
+                    speedFg = speedFg,
+                    unitFg = unitFg,
+                    isUz = isUz,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
                 )
+
+                if (showCameraPanel) {
+                    Box(
+                        modifier = Modifier
+                            .width(1.dp)
+                            .fillMaxHeight()
+                            .background(colors.stroke),
+                    )
+                    TripCameraBlockCell(
+                        visibleCam = visibleCam,
+                        dist = dist,
+                        isApproaching = alert.isApproaching,
+                        isMuted = isMuted,
+                        familiarCameraIds = familiarCameraIds,
+                        liveLookRevision = liveLookRevision,
+                        lang = lang,
+                        isUz = isUz,
+                        horizontalPadding = RadarSpace.inset,
+                        onTapCamera = onTapCamera,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                    )
+                }
             }
         }
+    }
+}
 
-        if (showCameraPanel) {
-            // Вертикальный 1dp разделитель
-            Box(
-                modifier = Modifier
-                    .width(1.dp)
-                    .fillMaxHeight()
-                    .background(colors.stroke),
+@Composable
+private fun TripSpeedBlockCell(
+    speedInt: Int,
+    limit: Int?,
+    limitAssumed: Boolean,
+    speedBg: Color,
+    speedFg: Color,
+    unitFg: Color,
+    isUz: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    // Скорость 46sp Bold + «км/ч» 15sp SemiBold + SpeedLimitSign (БЕЗ клика!)
+    Row(
+        modifier = modifier
+            .background(speedBg)
+            .padding(horizontal = RadarSpace.edge, vertical = RadarSpace.inset),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap),
+    ) {
+        Row(
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(RadarSpace.tight),
+            modifier = Modifier.weight(1f),
+        ) {
+            Text(
+                text = speedInt.toString(),
+                style = RadarTypography.alertHero,
+                color = speedFg,
+                maxLines = 1,
+                softWrap = false,
             )
+            Text(
+                text = if (isUz) "km/s" else "км/ч",
+                style = RadarTypography.bodyMedium,
+                color = unitFg,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.padding(bottom = RadarSpace.gap),
+            )
+        }
+        if (limit != null && limit > 0) {
+            SpeedLimitSign(
+                limitKmh = limit,
+                size = 40.dp,
+                isAssumed = limitAssumed,
+            )
+        }
+    }
+}
 
-            // Правая половина: монетка камеры + 30sp Bold расстояние
-            val camModifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
-                .then(
-                    if (visibleCam != null) {
-                        Modifier.clickable(role = Role.Button) { onTapCamera(visibleCam) }
-                    } else {
-                        Modifier
-                    },
-                )
-                .padding(horizontal = RadarSpace.inset, vertical = RadarSpace.inset)
+@Composable
+private fun TripCameraBlockCell(
+    visibleCam: Camera?,
+    dist: Double,
+    isApproaching: Boolean,
+    isMuted: Boolean,
+    familiarCameraIds: Set<Int>,
+    liveLookRevision: Int,
+    lang: String,
+    isUz: Boolean,
+    horizontalPadding: Dp,
+    onTapCamera: (Camera) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalRadarColors.current
+    val camModifier = modifier
+        .then(
+            if (visibleCam != null) {
+                Modifier.clickable(role = Role.Button) { onTapCamera(visibleCam) }
+            } else {
+                Modifier
+            },
+        )
+        .padding(horizontal = horizontalPadding, vertical = RadarSpace.inset)
 
-            Row(
-                modifier = camModifier,
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap),
+    Row(
+        modifier = camModifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap),
+    ) {
+        if (visibleCam != null) {
+            val silentBadge = isMuted || visibleCam.id in familiarCameraIds
+            CameraCoinIcon(
+                type = visibleCam.kind,
+                size = 30.dp,
+                alert = isApproaching,
+                dashedRim = visibleCam.isUnconfirmedLiveMark,
+                active = liveLookRevision >= 0 && visibleCam.isActiveLiveMark(),
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(RadarSpace.tight),
             ) {
-                if (visibleCam != null) {
-                    val silentBadge = isMuted || visibleCam.id in familiarCameraIds
-                    CameraCoinIcon(
-                        type = visibleCam.kind,
-                        size = 30.dp,
-                        alert = alert.isApproaching,
-                        dashedRim = visibleCam.isUnconfirmedLiveMark,
-                        active = liveLookRevision >= 0 && visibleCam.isActiveLiveMark(),
-                    )
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(RadarSpace.tight),
+                Text(
+                    text = RadarFormatting.distance(dist, lang),
+                    style = RadarTypography.metric,
+                    color = if (isApproaching) colors.danger else colors.textPrimary,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+                if (silentBadge) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(RadarSpace.tight),
                     ) {
+                        RadarUiIcon(name = "speakerOff", tint = colors.textSecondary, size = 12.dp)
                         Text(
-                            text = RadarFormatting.distance(dist, lang),
-                            style = RadarTypography.metric,
-                            color = if (alert.isApproaching) colors.danger else colors.textPrimary,
+                            text = if (isUz) "ovozsiz" else "без голоса",
+                            style = RadarTypography.caption,
+                            color = colors.textSecondary,
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
-                        if (silentBadge) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(RadarSpace.tight),
-                            ) {
-                                RadarUiIcon(name = "speakerOff", tint = colors.textSecondary, size = 12.dp)
-                                Text(
-                                    text = if (isUz) "ovozsiz" else "без голоса",
-                                    style = RadarTypography.caption,
-                                    color = colors.textSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        } else {
-                            Text(
-                                text = cameraGenitiveCaption(visibleCam.kind, isUz),
-                                style = RadarTypography.caption,
-                                color = colors.textSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
                     }
                 } else {
-                    RadarUiIcon(name = "shieldCheck", tint = colors.textSecondary, size = 20.dp)
                     Text(
-                        text = if (isUz) "Oldinda tinch" else "Камер нет",
-                        style = RadarTypography.bodyMedium,
+                        text = cameraGenitiveCaption(visibleCam.kind, isUz),
+                        style = RadarTypography.caption,
                         color = colors.textSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
+        } else {
+            RadarUiIcon(name = "shieldCheck", tint = colors.textSecondary, size = 20.dp)
+            Text(
+                text = if (isUz) "Oldinda tinch" else "Камер нет",
+                style = RadarTypography.bodyMedium,
+                color = colors.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -785,14 +924,57 @@ fun LaneRowView(
 
 // ==================== 4. Stage 2: Единая строка объявлений под верхней карточкой (TripAnnouncementRowLeaf) ====================
 
+internal enum class TripAnnouncementSlot {
+    DRIVER_CHECK,
+    ZERO_VOLUME_HINT,
+    CRITICAL_SYSTEM_BANNER,
+    PASSENGER,
+    FAMILY,
+    JAM_AHEAD,
+    DESTINATION_GUESS,
+    SYSTEM_BANNER,
+}
+
 /**
- * ОДНА строка объявлений под `TripTopCardLeaf` (Stage 2, `docs/design_language.md`, §4.2):
+ * Выбор единственного слота объявления под верхней карточкой поездки (1:1 с iOS `51dc1fb1`):
+ * критический системный баннер (UPDATE/ACCESS/CAMERAS_FAILED) -> пассажир -> семья ->
+ * пробка впереди -> «Куда едем?» -> прочие системные статусы (OFFLINE/SERVER_DOWN/OVERHEATED/SAVING_BATTERY).
+ */
+internal fun resolveTripAnnouncementSlot(
+    hasDriverCheck: Boolean,
+    showZeroVolumeHint: Boolean,
+    systemBannerItem: MapTopQueue.Item?,
+    isPassengerMode: Boolean,
+    isFamilyWatching: Boolean,
+    hasJamAhead: Boolean,
+    hasDestinationGuess: Boolean,
+): TripAnnouncementSlot? {
+    val isCritical = systemBannerItem == MapTopQueue.Item.UPDATE ||
+        systemBannerItem == MapTopQueue.Item.ACCESS ||
+        systemBannerItem == MapTopQueue.Item.CAMERAS_FAILED
+    return when {
+        hasDriverCheck -> TripAnnouncementSlot.DRIVER_CHECK
+        showZeroVolumeHint -> TripAnnouncementSlot.ZERO_VOLUME_HINT
+        isCritical -> TripAnnouncementSlot.CRITICAL_SYSTEM_BANNER
+        isPassengerMode -> TripAnnouncementSlot.PASSENGER
+        isFamilyWatching -> TripAnnouncementSlot.FAMILY
+        hasJamAhead -> TripAnnouncementSlot.JAM_AHEAD
+        hasDestinationGuess -> TripAnnouncementSlot.DESTINATION_GUESS
+        systemBannerItem != null -> TripAnnouncementSlot.SYSTEM_BANNER
+        else -> null
+    }
+}
+
+/**
+ * ОДНА строка объявлений под `TripTopCardLeaf` (Stage 2, `docs/design_language.md`, §4.2; 1:1 с iOS `51dc1fb1`):
  * единая очередь с приоритетом (НИКОГДА две стопки!):
- * 1. Системный статус (`ACCESS`, `CAMERAS_FAILED`, `OFFLINE`, `SERVER_DOWN`, `OVERHEATED`, `SAVING_BATTERY`)
- * 2. Режим пассажира («Вы пассажир» + «Я за рулём»)
- * 3. Пробка впереди (`alertState.jamAhead`)
- * 4. Стояночная подсказка «Куда едем?» (`destinationGuess` + «Поехали» + закрыть)
- * 5. Трансляция близким («Близкие видят прибытие» + «Пауза»)
+ * 1. Подтверждение автостарта (`driverCheck`) / Нулевая громкость (`showZeroVolumeHint`)
+ * 2. Критический системный статус (`UPDATE`, `ACCESS`, `CAMERAS_FAILED`)
+ * 3. Режим пассажира («Вы пассажир» + «Я за рулём»)
+ * 4. Трансляция близким («Близкие видят прибытие» + «Пауза»)
+ * 5. Пробка впереди (`alertState.jamAhead`) — ВЫШЕ «Нет сети»!
+ * 6. Стояночная подсказка «Куда едем?» (`destinationGuess`) — ВЫШЕ «Нет сети» (поиск работает офлайн)!
+ * 7. Прочие системные статусы (`OFFLINE`, `SERVER_DOWN`, `OVERHEATED`, `SAVING_BATTERY`)
  */
 @Composable
 internal fun TripAnnouncementRowLeaf(
@@ -819,10 +1001,21 @@ internal fun TripAnnouncementRowLeaf(
     }.collectAsStateWithLifecycle(initialValue = locationEngine.alertState.value.jamAhead)
     val driverCheck by locationEngine.pendingDriverCheck.collectAsStateWithLifecycle()
 
-    when {
-        driverCheck != null -> {
+    val slot = resolveTripAnnouncementSlot(
+        hasDriverCheck = driverCheck != null,
+        showZeroVolumeHint = showZeroVolumeHint,
+        systemBannerItem = systemBannerItem,
+        isPassengerMode = isPassengerMode,
+        isFamilyWatching = isFamilyWatching,
+        hasJamAhead = jamAhead != null,
+        hasDestinationGuess = destinationGuess != null,
+    )
+
+    when (slot) {
+        TripAnnouncementSlot.DRIVER_CHECK -> {
+            val prompt = driverCheck ?: return
             DriverCheckPromptCard(
-                prompt = driverCheck!!,
+                prompt = prompt,
                 isUz = isUz,
                 onConfirmDriver = { locationEngine.confirmDriverFromPrompt() },
                 onConfirmPassenger = { locationEngine.confirmPassengerFromPrompt() },
@@ -830,7 +1023,7 @@ internal fun TripAnnouncementRowLeaf(
             )
         }
 
-        showZeroVolumeHint -> {
+        TripAnnouncementSlot.ZERO_VOLUME_HINT -> {
             ZeroVolumeHintBanner(
                 isUz = isUz,
                 onDismiss = onDismissZeroVolumeHint,
@@ -838,17 +1031,20 @@ internal fun TripAnnouncementRowLeaf(
             )
         }
 
-        systemBannerItem != null -> {
+        TripAnnouncementSlot.CRITICAL_SYSTEM_BANNER,
+        TripAnnouncementSlot.SYSTEM_BANNER,
+        -> {
+            val item = systemBannerItem ?: return
             SystemStatusBannerCard(
-                item = systemBannerItem,
+                item = item,
                 isUz = isUz,
                 onOpenAppSettings = onOpenAppSettings,
-                onDismiss = { onDismissSystemBanner(systemBannerItem) },
+                onDismiss = { onDismissSystemBanner(item) },
                 modifier = modifier,
             )
         }
 
-        isPassengerMode -> {
+        TripAnnouncementSlot.PASSENGER -> {
             AnnouncementBarSurface(modifier = modifier) {
                 RadarUiIcon(name = "seatbelt", tint = colors.textSecondary, size = 18.dp)
                 Text(
@@ -877,8 +1073,37 @@ internal fun TripAnnouncementRowLeaf(
             }
         }
 
-        jamAhead != null -> {
-            val jam = jamAhead!!
+        TripAnnouncementSlot.FAMILY -> {
+            AnnouncementBarSurface(modifier = modifier) {
+                RadarUiIcon(name = "locationFill", tint = colors.accent, size = 16.dp)
+                Text(
+                    text = if (isUz) "Yaqinlar yetib borishni koʻrmoqda" else "Близкие видят прибытие",
+                    style = RadarTypography.bodyMedium,
+                    color = colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Box(
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = RadarRadius.controlSize)
+                        .clip(RoundedCornerShape(RadarRadius.cornerSmall))
+                        .clickable(role = Role.Button, onClick = onPauseFamily)
+                        .padding(horizontal = RadarSpace.gap),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = if (isUz) "Pauza" else "Пауза",
+                        style = RadarTypography.bodyMedium,
+                        color = colors.accent,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+
+        TripAnnouncementSlot.JAM_AHEAD -> {
+            val jam = jamAhead ?: return
             val starts = RadarFormatting.distance(jam.startsIn, lang)
             val delayMin = (jam.delay / 60.0).roundToInt().coerceAtLeast(1)
             val text = if (isUz) {
@@ -899,8 +1124,8 @@ internal fun TripAnnouncementRowLeaf(
             }
         }
 
-        destinationGuess != null -> {
-            val guess = destinationGuess
+        TripAnnouncementSlot.DESTINATION_GUESS -> {
+            val guess = destinationGuess ?: return
             val label = if (guess.minutes != null) {
                 if (isUz) "${guess.title} · ${guess.minutes} daq" else "${guess.title} · ${guess.minutes} мин"
             } else {
@@ -936,34 +1161,7 @@ internal fun TripAnnouncementRowLeaf(
             }
         }
 
-        isFamilyWatching -> {
-            AnnouncementBarSurface(modifier = modifier) {
-                RadarUiIcon(name = "locationFill", tint = colors.accent, size = 16.dp)
-                Text(
-                    text = if (isUz) "Yaqinlar yetib borishni koʻrmoqda" else "Близкие видят прибытие",
-                    style = RadarTypography.bodyMedium,
-                    color = colors.textPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                Box(
-                    modifier = Modifier
-                        .defaultMinSize(minHeight = RadarRadius.controlSize)
-                        .clip(RoundedCornerShape(RadarRadius.cornerSmall))
-                        .clickable(role = Role.Button, onClick = onPauseFamily)
-                        .padding(horizontal = RadarSpace.gap),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = if (isUz) "Pauza" else "Пауза",
-                        style = RadarTypography.bodyMedium,
-                        color = colors.accent,
-                        maxLines = 1,
-                    )
-                }
-            }
-        }
+        null -> Unit
     }
 }
 
@@ -1087,8 +1285,8 @@ internal fun ReportFlowCard(
     val voiceLang = if (isUz) VoiceLanguage.UZ else VoiceLanguage.RU
     var otherExpanded by remember(state.serial) { mutableStateOf(false) }
 
-    val cardBg = if (darkSurface) Color(0xFF1F2124) else colors.surface
-    val cardBorder = if (darkSurface) Color(0x24FFFFFF) else colors.edgeOverMap
+    val cardBg = if (darkSurface) RadarPalette.Dark.surface else colors.surface
+    val cardBorder = if (darkSurface) RadarPalette.Dark.edgeOverMap else colors.edgeOverMap
 
     val choosing = state.choosing
     val sent = state.sent
@@ -1459,6 +1657,7 @@ fun ApproachAlertOverlayLeaf(
     onDismiss: (Int) -> Unit,
     onToggleMute: () -> Unit,
     modifier: Modifier = Modifier,
+    overspeedToleranceKmh: Int = FineSchedule.TOLERANCE_KMH.toInt(),
 ) {
     val alert by locationEngine.alertState.collectAsStateWithLifecycle()
     val tel by locationEngine.telemetry.collectAsStateWithLifecycle()
@@ -1480,8 +1679,19 @@ fun ApproachAlertOverlayLeaf(
     if (!dist.isFinite()) return
 
     val lang = if (isUz) "uz" else "ru"
-    val limit = if (speedLimitsEnabled) tel.currentLimitKmh else null
-    val isOver = tel.isOverspeeding || (limit != null && tel.speedKmh > limit + FineSchedule.TOLERANCE_KMH)
+    val limit = if (speedLimitsEnabled && !tel.isGpsStale) tel.currentLimitKmh?.takeIf { it > 0 } else null
+    var wasOver by remember { mutableStateOf(false) }
+    val isOver = computeOverspeedFill(
+        speedKmh = tel.speedKmh,
+        limitKmh = limit,
+        toleranceKmh = overspeedToleranceKmh.toDouble(),
+        isOverspeeding = tel.isOverspeeding,
+        isGpsStale = tel.isGpsStale,
+        wasOver = wasOver,
+    )
+    LaunchedEffect(isOver) {
+        wasOver = isOver
+    }
     val speedInt = tel.speedKmh.roundToInt().coerceAtLeast(0)
     val distText = RadarFormatting.distance(dist, lang)
     val dirText = approachDirectionText(alert.relativeBearing, isUz)
@@ -1492,7 +1702,7 @@ fun ApproachAlertOverlayLeaf(
         ApproachAlertLayout.FULL_SCREEN -> {
             RadarMapTheme(daylight = false) {
                 val dark = LocalRadarColors.current
-                val bgColor = if (isOver) dark.dangerFill else Color(0xFF141517)
+                val bgColor = if (isOver) dark.dangerFill else RadarPalette.Dark.alertSurface
                 val primaryFg = Color.White
                 val secondaryFg = Color.White.copy(alpha = 0.78f)
 

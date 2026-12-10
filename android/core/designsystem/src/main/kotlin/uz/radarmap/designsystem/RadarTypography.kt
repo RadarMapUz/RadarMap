@@ -1,5 +1,6 @@
 package uz.radarmap.designsystem
 
+import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -44,28 +45,31 @@ object TypeRole {
  * Все живые цифры и крупные KPI используют табличные цифры (`tnum`).
  */
 object RadarTypography {
-    /** 12 sp Regular — сноски, детали баннеров, таймер отсчёта. */
+    /** 12 sp Regular (`tnum`) — сноски, детали баннеров, таймер отсчёта. */
     val caption = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontSize = TypeRole.axis,
         lineHeight = 16.sp,
         fontWeight = FontWeight.Normal,
+        fontFeatureSettings = "tnum",
     )
 
-    /** 12 sp Regular — алиас для заметок приватности, «из 100», таймера отсчёта. */
+    /** 12 sp Regular (`tnum`) — алиас для заметок приватности, «из 100», таймера отсчёта. */
     val captionMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontSize = TypeRole.axis,
         lineHeight = 16.sp,
         fontWeight = FontWeight.Normal,
+        fontFeatureSettings = "tnum",
     )
 
-    /** 12 sp SemiBold — оси графиков, `GroupTitle`, `FormHeader`, `StatusTag`. */
+    /** 12 sp SemiBold (`tnum`) — оси графиков, `GroupTitle`, `FormHeader`, `StatusTag`. */
     val captionSemibold = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontSize = TypeRole.axis,
         lineHeight = 16.sp,
         fontWeight = FontWeight.SemiBold,
+        fontFeatureSettings = "tnum",
     )
 
     /** 12 sp Bold (`tnum`) — `RU`/`UZ` переключатель, бейджи на плашках, метки выбора маршрута. */
@@ -85,12 +89,13 @@ object RadarTypography {
         fontWeight = FontWeight.Normal,
     )
 
-    /** 15 sp Regular — вторичные подписи HUD и счётчики. */
+    /** 15 sp Regular (`tnum`) — вторичные подписи HUD и счётчики. */
     val bodyMediumRegular = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontSize = TypeRole.body,
         lineHeight = 20.sp,
         fontWeight = FontWeight.Normal,
+        fontFeatureSettings = "tnum",
     )
 
     /** 15 sp SemiBold — заголовки строк, `PillButton`, `ChoiceChip`, `MapChip`, «Готово». */
@@ -186,5 +191,27 @@ object RadarTypography {
         lineHeight = 98.sp,
         fontWeight = FontWeight.Bold,
         fontFeatureSettings = "tnum",
+    )
+
+    /**
+     * Material 3 [Typography] на базе [FontFamily.SansSerif]: защищает любые стандартные
+     * `Text` / диалоги от декоративных системных шрифтов (MIUI/HyperOS, Samsung One UI).
+     */
+    val materialTypography = Typography(
+        displayLarge = alertHero,
+        displayMedium = speedHud,
+        displaySmall = metric,
+        headlineLarge = title,
+        headlineMedium = title,
+        headlineSmall = headline,
+        titleLarge = title,
+        titleMedium = headline,
+        titleSmall = bodyMedium,
+        bodyLarge = body,
+        bodyMedium = body,
+        bodySmall = caption,
+        labelLarge = bodyMedium,
+        labelMedium = captionSemibold,
+        labelSmall = caption,
     )
 }

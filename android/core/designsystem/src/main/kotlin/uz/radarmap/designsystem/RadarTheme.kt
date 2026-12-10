@@ -174,7 +174,7 @@ data class RadarColors(
     val signRed: Color,
     /** Делители строк, неактивные точки, рамка `SecondaryButton` (8% Light / 10% Dark). */
     val stroke: Color,
-    /** 1dp обводка карточек в листах `.statCard`, `RowGroup`, `MetricsCard` (8% Light / 12% Dark). */
+    /** 1dp обводка карточек в листах `.statCard`, `RowGroup`, `MetricsCard` (11% Light / 14% Dark). */
     val edgePanel: Color,
     /** 1dp обводка круглых кнопок и вставок (10% Light / 16% Dark). */
     val edgeControl: Color,
@@ -317,7 +317,7 @@ object RadarPalette {
         weatherCold = Color(0xFF0B7285),
         signRed = Color(0xFFD90D1A),
         stroke = Color(0x14000000),
-        edgePanel = Color(0x14000000),
+        edgePanel = Color(0x1C000000),
         edgeControl = Color(0x1A000000),
         edgeOverMap = Color(0x2E000000),
         trafficUnknown = Color(0xFFCFCFCB),
@@ -342,8 +342,8 @@ object RadarPalette {
             liveFaded = CameraEmblem.liveFadedFill,
         ),
         chart = ChartColors(
-            bar = Color(0xFFCFCAC2),
-            barMuted = Color(0xFFE4E2DD),
+            bar = Color(0xFF7D7A74),
+            barMuted = Color(0xFFC4C1BA),
             grid = Color(0x14000000),
             over = Color(0xFFC62828),
         ),
@@ -373,7 +373,7 @@ object RadarPalette {
         weatherCold = Color(0xFF5ED1EA),
         signRed = Color(0xFFD90D1A),
         stroke = Color(0x1AFFFFFF),
-        edgePanel = Color(0x1FFFFFFF),
+        edgePanel = Color(0x24FFFFFF),
         edgeControl = Color(0x29FFFFFF),
         edgeOverMap = Color(0x24FFFFFF),
         trafficUnknown = Color(0xFF4A4A4A),
@@ -398,8 +398,8 @@ object RadarPalette {
             liveFaded = CameraEmblem.liveFadedFill,
         ),
         chart = ChartColors(
-            bar = Color(0xFF4A4A48),
-            barMuted = Color(0xFF333332),
+            bar = Color(0xFF8C8B86),
+            barMuted = Color(0xFF555450),
             grid = Color(0x1AFFFFFF),
             over = Color(0xFFFF7A70),
         ),
@@ -464,6 +464,7 @@ fun RadarMapTheme(
     CompositionLocalProvider(LocalRadarColors provides palette) {
         MaterialTheme(
             colorScheme = materialColors,
+            typography = RadarTypography.materialTypography,
             content = content,
         )
     }

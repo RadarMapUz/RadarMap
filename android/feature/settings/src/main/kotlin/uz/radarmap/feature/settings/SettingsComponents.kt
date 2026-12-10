@@ -41,6 +41,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -63,6 +64,7 @@ import uz.radarmap.designsystem.RowGroup
 import uz.radarmap.designsystem.RowItem
 import uz.radarmap.designsystem.RowMetrics
 import uz.radarmap.designsystem.SheetHeader
+import kotlin.math.max
 
 /**
  * Единый каркас подстраницы Настроек (единый язык дизайна, §4.7):
@@ -118,6 +120,104 @@ internal fun SettingsSubPageScaffold(
         ) {
             content()
             Spacer(Modifier.height(RadarSpace.section))
+        }
+    }
+}
+
+/**
+ * Однострочная корневая строка настроек с приоритетом заголовка (как SwiftUI `layoutPriority(1)`):
+ * короткий заголовок («Камеры и звук», «Поездка», «Карта и тема» и т.п.) всегда остаётся на 1 строке
+ * и никогда не сжимается в две строки из-за правого значения.
+ */
+@Composable
+internal fun SettingsSingleLineRow(
+    title: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    trailingValue: String? = null,
+    icon: String? = null,
+    iconTint: Color? = null,
+    attention: Boolean = false,
+    showChevron: Boolean = true,
+    iconTone: IconTone? = null,
+) {
+    val colors = LocalRadarColors.current
+    val resolvedIconTint = if (attention) colors.warning else (iconTint ?: colors.textSecondary)
+    val resolvedTone = if (attention) (iconTone ?: RadarTheme.attentionTone) else iconTone
+    val resolvedTrailingColor = if (attention) colors.warning else colors.textSecondary
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = RadarRadius.controlSize)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = RowMetrics.horizontal, vertical = RowMetrics.vertical),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(RowMetrics.gap),
+    ) {
+        if (icon != null) {
+            IconBadge(
+                icon = icon,
+                tint = resolvedIconTint,
+                size = RowMetrics.badge,
+                tone = resolvedTone,
+            )
+        }
+        if (trailingValue.isNullOrBlank()) {
+            Text(
+                text = title,
+                style = RadarTypography.bodyMedium,
+                color = colors.textPrimary,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+        } else {
+            Layout(
+                modifier = Modifier.weight(1f),
+                content = {
+                    Text(
+                        text = title,
+                        style = RadarTypography.bodyMedium,
+                        color = colors.textPrimary,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = trailingValue,
+                        style = RadarTypography.body,
+                        color = resolvedTrailingColor,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+            ) { measurables, constraints ->
+                val gapPx = RowMetrics.gap.roundToPx()
+                val titlePlaceable = measurables[0].measure(
+                    constraints.copy(minWidth = 0, minHeight = 0),
+                )
+                val trailingMaxWidth = (constraints.maxWidth - titlePlaceable.width - gapPx).coerceAtLeast(0)
+                val trailingPlaceable = measurables[1].measure(
+                    constraints.copy(minWidth = 0, maxWidth = trailingMaxWidth, minHeight = 0),
+                )
+                val width = constraints.maxWidth
+                val height = max(titlePlaceable.height, trailingPlaceable.height)
+                layout(width, height) {
+                    titlePlaceable.placeRelative(0, (height - titlePlaceable.height) / 2)
+                    if (trailingPlaceable.width > 0) {
+                        trailingPlaceable.placeRelative(
+                            width - trailingPlaceable.width,
+                            (height - trailingPlaceable.height) / 2,
+                        )
+                    }
+                }
+            }
+        }
+        if (showChevron) {
+            RadarUiIcon(name = "chevronRight", tint = colors.textTertiary, size = 13.dp, strokeScale = 1.2f)
         }
     }
 }

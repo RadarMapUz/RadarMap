@@ -1356,7 +1356,7 @@ fun PeriodExportDialog(
 
             ExportOptionRow(
                 title = "CSV · ${if (uz) "Safarlar jadvali" else "Таблица поездок"}",
-                subtitle = if (uz) "${trips.size} ta safar (Excel / Numbers)" else "${trips.size} поездок (Excel / Google Таблицы)",
+                subtitle = if (uz) "${trips.size} ta safar (Excel / Numbers)" else "${pluralTrips(trips.size, false)} (Excel / Google Таблицы)",
                 icon = "archive",
                 iconTone = IconTone.NEUTRAL,
                 enabled = trips.isNotEmpty(),

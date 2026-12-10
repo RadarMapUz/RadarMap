@@ -419,10 +419,12 @@ internal object SettingsSearchIndex {
         ),
     )
 
-    fun filter(query: String): List<SettingsSearchEntry> {
+    fun filter(query: String, voiceMode: VoiceMode = VoiceMode.ALWAYS): List<SettingsSearchEntry> {
         val tokens = query.trim().lowercase().split(Regex("\\s+")).filter { it.isNotBlank() }
         if (tokens.isEmpty()) return emptyList()
         return entries.filter { item ->
+            if (item.titleRu == "Длина фраз" && voiceMode != VoiceMode.ALWAYS) return@filter false
+            if (item.titleRu == "Ночью короче" && voiceMode == VoiceMode.OFF) return@filter false
             val haystack = buildString {
                 append(item.titleRu.lowercase()).append(' ')
                 append(item.titleUz.lowercase()).append(' ')
@@ -868,7 +870,9 @@ fun SettingsScreen(
         }
     }
 
-    val searchResults = remember(searchQuery) { SettingsSearchIndex.filter(searchQuery) }
+    val searchResults = remember(searchQuery, appState.voiceMode) {
+        SettingsSearchIndex.filter(searchQuery, appState.voiceMode)
+    }
     val mainListState = rememberLazyListState()
     val searchListState = rememberLazyListState()
     val isSearching = searchQuery.isNotBlank()
@@ -973,7 +977,7 @@ fun SettingsScreen(
                 if (!permissionsOK) {
                     item("perm_attention") {
                         RowGroup {
-                            SettingsRow(
+                            SettingsSingleLineRow(
                                 title = if (isUz) "Ruxsatlar" else "Разрешения",
                                 icon = "shieldCheck",
                                 iconTone = RadarTheme.attentionTone,
@@ -990,7 +994,7 @@ fun SettingsScreen(
                     Column(modifier = Modifier.fillMaxWidth()) {
                         FormHeader(if (isUz) "Yoʻlda" else "В дороге")
                         RowGroup {
-                            SettingsRow(
+                            SettingsSingleLineRow(
                                 title = if (isUz) "Kameralar va ovoz" else "Камеры и звук",
                                 icon = "bellBadge",
                                 iconTone = IconTone.NEUTRAL,
@@ -998,7 +1002,7 @@ fun SettingsScreen(
                                 onClick = { navigateToPage(SettingsPage.CAMERAS_AND_SOUND) },
                             )
                             RowDivider(insetStart = RowMetrics.dividerLeading)
-                            SettingsRow(
+                            SettingsSingleLineRow(
                                 title = if (isUz) "Safar" else "Поездка",
                                 icon = "car",
                                 iconTone = IconTone.NEUTRAL,
@@ -1013,7 +1017,7 @@ fun SettingsScreen(
                                 onClick = { navigateToPage(SettingsPage.ROUTE) },
                             )
                             RowDivider(insetStart = RowMetrics.dividerLeading)
-                            SettingsRow(
+                            SettingsSingleLineRow(
                                 title = if (isUz) "Xarita va mavzu" else "Карта и тема",
                                 icon = "map",
                                 iconTone = IconTone.NEUTRAL,
@@ -1021,7 +1025,7 @@ fun SettingsScreen(
                                 onClick = { navigateToPage(SettingsPage.MAP_AND_CURSOR) },
                             )
                             RowDivider(insetStart = RowMetrics.dividerLeading)
-                            SettingsRow(
+                            SettingsSingleLineRow(
                                 title = if (isUz) "Oflayn xaritalar" else "Офлайн-карты",
                                 icon = "download",
                                 iconTone = IconTone.NEUTRAL,
@@ -1037,7 +1041,7 @@ fun SettingsScreen(
                     Column(modifier = Modifier.fillMaxWidth()) {
                         FormHeader(if (isUz) "Mening" else "Моё")
                         RowGroup {
-                            SettingsRow(
+                            SettingsSingleLineRow(
                                 title = if (isUz) "Mashina" else "Машина",
                                 icon = "fuel",
                                 iconTone = IconTone.NEUTRAL,
@@ -1068,7 +1072,7 @@ fun SettingsScreen(
                     Column(modifier = Modifier.fillMaxWidth()) {
                         FormHeader(if (isUz) "Maʼlumotlar va maxfiylik" else "Данные и приватность")
                         RowGroup {
-                            SettingsRow(
+                            SettingsSingleLineRow(
                                 title = if (isUz) "Safarlar tarixi" else "История поездок",
                                 icon = "clock",
                                 iconTone = IconTone.NEUTRAL,
@@ -1091,7 +1095,7 @@ fun SettingsScreen(
                     Column(modifier = Modifier.fillMaxWidth()) {
                         FormHeader(if (isUz) "Ilova" else "Приложение")
                         RowGroup {
-                            SettingsRow(
+                            SettingsSingleLineRow(
                                 title = "Язык · Til",
                                 icon = "globe",
                                 iconTone = IconTone.NEUTRAL,
@@ -1099,7 +1103,7 @@ fun SettingsScreen(
                                 onClick = { navigateToPage(SettingsPage.LANGUAGE) },
                             )
                             RowDivider(insetStart = RowMetrics.dividerLeading)
-                            SettingsRow(
+                            SettingsSingleLineRow(
                                 title = if (isUz) "Bildirishnomalar" else "Уведомления",
                                 icon = "bell",
                                 iconTone = if (notifAttention) RadarTheme.attentionTone else IconTone.NEUTRAL,
@@ -1109,7 +1113,7 @@ fun SettingsScreen(
                             )
                             if (permissionsOK) {
                                 RowDivider(insetStart = RowMetrics.dividerLeading)
-                                SettingsRow(
+                                SettingsSingleLineRow(
                                     title = if (isUz) "Ruxsatlar" else "Разрешения",
                                     icon = "shieldCheck",
                                     iconTone = IconTone.NEUTRAL,
@@ -1126,7 +1130,7 @@ fun SettingsScreen(
                                 onClick = { showFeedbackSheet = true },
                             )
                             RowDivider(insetStart = RowMetrics.dividerLeading)
-                            SettingsRow(
+                            SettingsSingleLineRow(
                                 title = if (isUz) "Ilova haqida" else "О приложении",
                                 icon = "infoCircle",
                                 iconTone = IconTone.NEUTRAL,
@@ -1159,13 +1163,16 @@ internal fun formatAlertsSummary(state: AppSettingsState, isUz: Boolean): String
     if (state.muteUntilTripEnd || !state.soundEnabled) {
         return if (isUz) "Ovozsiz" else "Без звука"
     }
-    val voice = voiceModeLabel(state.voiceMode, isUz)
-    if (!state.speedLimitsEnabled) return voice
-    val tol = if (state.overspeedToleranceKmh == 0) {
-        if (isUz) "0 km/s" else "0 км/ч"
-    } else {
-        if (isUz) "+${state.overspeedToleranceKmh} km/s" else "+${state.overspeedToleranceKmh} км/ч"
+    if (state.voiceMode == VoiceMode.OFF) {
+        return if (isUz) "Ovozsiz" else "Без голоса"
     }
+    val voice = when (state.voiceMode) {
+        VoiceMode.ALWAYS -> if (isUz) "Barchasi" else "Обо всех"
+        VoiceMode.SMART -> if (isUz) "Oshganda" else "Умный"
+        VoiceMode.OFF -> if (isUz) "Ovozsiz" else "Без голоса"
+    }
+    if (!state.speedLimitsEnabled) return voice
+    val tol = if (state.overspeedToleranceKmh > 0) "+${state.overspeedToleranceKmh}" else "0"
     return "$voice · $tol"
 }
 

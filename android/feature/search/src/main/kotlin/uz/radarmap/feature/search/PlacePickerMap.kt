@@ -36,7 +36,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -480,8 +479,9 @@ private fun PickerCenterPin(
         contentAlignment = Alignment.Center,
     ) {
         // Неподвижная метка точки на земле (показывает, куда опустится булавка)
+        val groundMarkColor = colors.textPrimary.copy(alpha = 0.25f)
         Canvas(modifier = Modifier.size(width = 12.dp, height = 5.dp)) {
-            drawOval(color = Color(0x40000000))
+            drawOval(color = groundMarkColor)
         }
 
         // Головка + ножка поднимаются вверх при сдвиге карты (ноль .shadow())

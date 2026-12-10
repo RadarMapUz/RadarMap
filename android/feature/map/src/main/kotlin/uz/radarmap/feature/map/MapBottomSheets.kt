@@ -133,6 +133,7 @@ import kotlin.math.roundToInt
 
 private const val NEARBY_CAMERAS_LIMIT = 25
 private const val POPOVER_IDLE_CLOSE_MS = 8_000L
+private const val PASSENGER_CONFIRM_MS = 3_000L
 
 // ==================== 1. Поповер «Ещё» (Stage 1 / Stage 2: чисто текстовые строки БЕЗ плиток значков!) ====================
 
@@ -160,11 +161,11 @@ private data class MenuTextRow(
 )
 
 /**
- * Меню «Ещё» (Stage 1 / Stage 2, `docs/design_language.md`, §4.1, §4.2, §4.11):
+ * Меню «Ещё» (Stage 1 / Stage 2, `docs/design_language.md`, §4.1, §4.2, §4.11; 1:1 с iOS `ad66afc7`):
  * - Заголовок «Ещё» `19sp Bold` + `CloseButton` в `MapSurface` (`cornerPanel = 20.dp`, `edgeOverMap`, БЕЗ тени).
  * - Только текстовые строки БЕЗ плиток иконок и БЕЗ заблокированных пунктов.
- * - В покое: Слои, Мои места, Добавить камеру, Еду домой (если есть близкие), Начать поездку (если автостарт), Настройки.
- * - В поездке: По пути, Поделиться прибытием (если ведение), Весь маршрут (если ведение), Звук и сигнал, Я пассажир, Настройки.
+ * - В покое: Слои, Мои места, Добавить камеру, Еду домой (если есть близкие), Начать поездку (если автостарт), Звук и сигнал, Настройки.
+ * - В поездке: По пути, Поделиться прибытием (если ведение), Весь маршрут (если ведение), Звук и сигнал, Настройки, Я пассажир (всегда последней; на ходу — двумя касаниями).
  */
 @Composable
 internal fun TripMenuPopoverHost(
@@ -177,16 +178,44 @@ internal fun TripMenuPopoverHost(
     onAction: (TripMenuAction) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    isMuted: Boolean = false,
+    voiceMode: VoiceMode = VoiceMode.SMART,
+    isMoving: Boolean = false,
 ) {
     val latestOnClose by rememberUpdatedState(onClose)
+    val haptic = LocalHapticFeedback.current
+    val twoStepPassenger = isTripActive && isMoving
+    var passengerArmed by remember(isTripActive) { mutableStateOf(false) }
 
-    LaunchedEffect(isTripActive, isGuiding, isManualStartMode, hasFamilyRecipients) {
+    LaunchedEffect(passengerArmed) {
+        if (!passengerArmed) return@LaunchedEffect
+        delay(PASSENGER_CONFIRM_MS)
+        passengerArmed = false
+    }
+
+    LaunchedEffect(isTripActive, isGuiding, isManualStartMode, hasFamilyRecipients, passengerArmed) {
         if (!isTripActive) return@LaunchedEffect
         delay(POPOVER_IDLE_CLOSE_MS)
         latestOnClose()
     }
 
-    val rows = remember(isTripActive, isGuiding, isManualStartMode, hasFamilyRecipients, isUz) {
+    val soundSubtitle = remember(isMuted, voiceMode, isUz) {
+        if (isMuted) {
+            if (isUz) "Oʻchirilgan" else "Выключен"
+        } else {
+            voiceModeTitle(voiceMode, isUz)
+        }
+    }
+
+    val rows = remember(
+        isTripActive,
+        isGuiding,
+        isManualStartMode,
+        hasFamilyRecipients,
+        soundSubtitle,
+        passengerArmed,
+        isUz,
+    ) {
         buildList {
             if (!isTripActive) {
                 add(MenuTextRow(TripMenuAction.LAYERS, if (isUz) "Qatlamlar" else "Слои"))
@@ -210,6 +239,13 @@ internal fun TripMenuPopoverHost(
                         ),
                     )
                 }
+                add(
+                    MenuTextRow(
+                        action = TripMenuAction.QUICK_TOGGLES,
+                        title = if (isUz) "Ovoz va signal" else "Звук и сигнал",
+                        subtitle = soundSubtitle,
+                    ),
+                )
                 add(MenuTextRow(TripMenuAction.SETTINGS, if (isUz) "Sozlamalar" else "Настройки"))
             } else {
                 add(MenuTextRow(TripMenuAction.ALONG_ROUTE, if (isUz) "Yoʻl-yoʻlakay" else "По пути"))
@@ -217,9 +253,30 @@ internal fun TripMenuPopoverHost(
                     add(MenuTextRow(TripMenuAction.SHARE, if (isUz) "Yetib borishni ulashish" else "Поделиться прибытием"))
                     add(MenuTextRow(TripMenuAction.ROUTE_OVERVIEW, if (isUz) "Butun yoʻnalish" else "Весь маршрут"))
                 }
-                add(MenuTextRow(TripMenuAction.QUICK_TOGGLES, if (isUz) "Ovoz va signal" else "Звук и сигнал"))
-                add(MenuTextRow(TripMenuAction.PASSENGER, if (isUz) "Men yoʻlovchiman" else "Я пассажир"))
+                add(
+                    MenuTextRow(
+                        action = TripMenuAction.QUICK_TOGGLES,
+                        title = if (isUz) "Ovoz va signal" else "Звук и сигнал",
+                        subtitle = soundSubtitle,
+                    ),
+                )
                 add(MenuTextRow(TripMenuAction.SETTINGS, if (isUz) "Sozlamalar" else "Настройки"))
+                add(
+                    MenuTextRow(
+                        action = TripMenuAction.PASSENGER,
+                        title = if (passengerArmed) {
+                            if (isUz) "Aniqmi? Yana bir bosing" else "Точно? Нажмите ещё раз"
+                        } else {
+                            if (isUz) "Men yoʻlovchiman" else "Я пассажир"
+                        },
+                        subtitle = if (passengerArmed) {
+                            if (isUz) "Ogohlantirishlar oʻchadi, safar saqlanmaydi"
+                            else "Оповещения выключатся, поездка не сохранится"
+                        } else {
+                            if (isUz) "Safar saqlanmaydi" else "Поездка не сохранится"
+                        },
+                    ),
+                )
             }
         }
     }
@@ -260,18 +317,26 @@ internal fun TripMenuPopoverHost(
                     title = row.title,
                     subtitle = row.subtitle,
                     showChevron = false,
-                    onClick = { onAction(row.action) },
+                    onClick = {
+                        if (row.action == TripMenuAction.PASSENGER && twoStepPassenger && !passengerArmed) {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            passengerArmed = true
+                        } else {
+                            passengerArmed = false
+                            onAction(row.action)
+                        }
+                    },
                 )
             }
         }
     }
 }
 
-// ==================== 2. Поповер «Звук и сигнал» (QuickTogglesBar, открывается строго из Trip «…») ====================
+// ==================== 2. Поповер «Звук и сигнал» (QuickTogglesBar, открывается из «…» в покое и поездке) ====================
 
 /**
- * Поповер «Звук и сигнал» (Stage 2, `docs/design_language.md`, §4.2, §4.7):
- * открывается ТОЛЬКО из меню поездки «…» (без скрытых жестов по скорости или звуку);
+ * Поповер «Звук и сигнал» (`docs/design_language.md`, §4.2, §4.7):
+ * открывается из меню «…» (без скрытых жестов по скорости или звуку);
  * единый словарь голоса: «Обо всех / При превышении / Без голоса».
  */
 @Composable
@@ -386,8 +451,8 @@ private fun PopoverSwitchRow(
 ) {
     val colors = LocalRadarColors.current
     val haptic = LocalHapticFeedback.current
-    val uncheckedTrack = if (colors.isDaylight) Color(0xFFDCE0E5) else Color(0xFF39393D)
-    val uncheckedBorder = if (colors.isDaylight) Color(0x1F000000) else Color(0x29FFFFFF)
+    val uncheckedTrack = if (colors.isDaylight) Color(0xFFDAD8D2) else Color(0xFF3A3A38)
+    val uncheckedBorder = colors.edgeControl
 
     Row(
         modifier = Modifier
@@ -1040,13 +1105,13 @@ fun CameraDetailSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(RadarSpace.inset),
         ) {
-            // Единая шапка: тип + адрес (БЕЗ второго заголовка в теле!)
+            // Единая шапка: тип + адрес (БЕЗ второго заголовка в теле!), отступ под шапкой строго RadarSpace.gap (8.dp)
             SheetHeader(
                 title = typeTitle,
                 subtitle = addressSubtitle,
                 onClose = onDismiss,
+                contentPadding = PaddingValues(bottom = RadarSpace.gap),
                 accessory = {
                     Box {
                         Box(
@@ -1119,6 +1184,10 @@ fun CameraDetailSheet(
                 },
             )
 
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(RadarSpace.inset),
+            ) {
             // ОДИН RowGroup для всех фактов (15sp), монетка камеры — единственное цветовое пятно
             RowGroup {
                 Row(
@@ -1359,6 +1428,7 @@ fun CameraDetailSheet(
                 },
                 modifier = Modifier.fillMaxWidth(),
             )
+            }
         }
     }
 

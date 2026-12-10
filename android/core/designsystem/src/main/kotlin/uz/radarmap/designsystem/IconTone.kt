@@ -56,10 +56,10 @@ enum class IconTone(
     BLUE(
         fillLight = Color(0xFFDBECFF),
         fillDark = Color(0xFF183557),
-        glyphLight = Color(0xFF0163D7),
-        glyphDark = Color(0xFF5C9EFF),
-        inkLight = Color(0xFF0163D7),
-        inkDark = Color(0xFF5C9EFF),
+        glyphLight = Color(0xFF0B62D0),
+        glyphDark = Color(0xFF5FA2FF),
+        inkLight = Color(0xFF0B62D0),
+        inkDark = Color(0xFF5FA2FF),
     ),
 
     /** Метан. */

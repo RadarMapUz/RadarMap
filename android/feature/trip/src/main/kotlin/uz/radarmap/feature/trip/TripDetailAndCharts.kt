@@ -603,7 +603,7 @@ fun TripDetailView(
                                 .fillMaxWidth()
                                 .height(220.dp)
                                 .clip(mapShape)
-                                .background(if (colors.isDaylight) Color(0xFFE7EEF6) else Color(0xFF18202C))
+                                .background(colors.quietFill)
                                 .border(1.dp, colors.edgePanel, mapShape)
                                 .clickable(role = Role.Button, onClick = onOpenFullMap),
                         ) {
@@ -1550,7 +1550,7 @@ fun PassDetailView(
                         .fillMaxWidth()
                         .height(176.dp)
                         .clip(shape)
-                        .background(if (colors.isDaylight) Color(0xFFE7EEF6) else Color(0xFF18202C))
+                        .background(colors.quietFill)
                         .border(1.dp, colors.edgePanel, shape)
                         .clickable(role = Role.Button, onClick = onOpenFullMap),
                 ) {
@@ -2193,13 +2193,13 @@ private fun CommuteCard(
                     if (uz) {
                         "${AppConfig.COMMUTE_WINDOW_DAYS} kundagi ${analysis.trips.size} safar boʻyicha, chiqish taxminan $clock"
                     } else {
-                        "По ${analysis.trips.size} поездкам за ${AppConfig.COMMUTE_WINDOW_DAYS} дней, выезд около $clock"
+                        "По ${pluralTripsDativeRu(analysis.trips.size)} за ${pluralDaysRu(AppConfig.COMMUTE_WINDOW_DAYS)}, выезд около $clock"
                     }
                 } else {
                     if (uz) {
                         "${AppConfig.COMMUTE_WINDOW_DAYS} kundagi ${analysis.trips.size} safar boʻyicha"
                     } else {
-                        "По ${analysis.trips.size} поездкам за ${AppConfig.COMMUTE_WINDOW_DAYS} дней"
+                        "По ${pluralTripsDativeRu(analysis.trips.size)} за ${pluralDaysRu(AppConfig.COMMUTE_WINDOW_DAYS)}"
                     }
                 }
                 Text(
@@ -2286,7 +2286,7 @@ private fun CommuteCard(
                         text = if (uz) {
                             "Shu vaqtda chiqilgan ${best.tripsCount} safar boʻyicha"
                         } else {
-                            "По ${best.tripsCount} поездкам с выездом в это время"
+                            "По ${pluralTripsDativeRu(best.tripsCount)} с выездом в это время"
                         },
                         style = RadarTypography.caption,
                         color = colors.textSecondary,
@@ -2310,7 +2310,7 @@ private fun CommuteCard(
                     text = if (uz) {
                         "Yana $remaining safar — va «odatda» koʻrinadi"
                     } else {
-                        "Ещё $remaining — и появится «обычно»"
+                        "Ещё ${pluralTrips(remaining, false)} — и появится «обычно»"
                     },
                     style = RadarTypography.caption,
                     color = colors.textSecondary,

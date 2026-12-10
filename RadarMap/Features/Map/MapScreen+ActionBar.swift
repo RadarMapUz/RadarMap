@@ -18,18 +18,31 @@ extension MapScreen {
         TripStartPrompt.prominence(startsByItself: env.settings.tripStartMode.usesMotion) == .secondary
     }
 
-    /// Док главного экрана (этап 45, вариант A, выбор владельца 05.11):
-    /// поле «Куда едем?», под ним чипы «Домой» / «На работу» и круги «Мои
-    /// места» и «Итоги» (IdleDock, каркас 1). «Слои», «Добавить камеру» и
-    /// Настройки — строки круга «…» в колонке справа, те же, что в поездке.
-    /// При ручном старте — «Начать поездку» второй кнопкой дока.
+    /// Док главного экрана (docs/design_language.md, 4.1): поле «Куда
+    /// едем?» и плитка «Итоги», под ними чипы мест (IdleDock). Слои, Мои
+    /// места, «Добавить камеру» и Настройки — строки «…» (4.4).
     var actionBar: some View {
         IdleDock(onSearch: { map.showSearch = true },
                  onStats: { map.showStats = true },
                  onRoute: { coordinate, name in buildRoute(to: coordinate, name: name) },
                  onMyPlaces: { showMyPlaces = true },
-                 // Не под карточкой «Поездка сохранена»: только что приехали.
-                 onStartTrip: tripStartsByItself || tripEndRecord != nil ? nil : { toggleTrip() })
+                 onStartTrip: dockStartsTrip ? { toggleTrip() } : nil)
+    }
+
+    /// Док на экране: в покое, без карточки «Карта по пути» и без маршрута.
+    var dockShown: Bool {
+        mode.showsActionBar && !map.corridorCardShown && !env.route.isActive
+    }
+
+    /// «Начать поездку» в доке — только при ручном старте (дубль 6) и не под
+    /// карточкой «Поездка сохранена»: только что приехали.
+    var dockStartsTrip: Bool { !tripStartsByItself && tripEndRecord == nil }
+
+    /// Что меню «…» должно знать о доке (TripMenuSlots.Dock); nil — дока нет.
+    var menuDock: TripMenuSlots.Dock? {
+        guard dockShown else { return nil }
+        return .init(startButton: dockStartsTrip, tripStartsItself: tripStartsByItself,
+                     drivingHint: bottomHint == .driving && bottomSlot.driving)
     }
 
     // MARK: - Действия

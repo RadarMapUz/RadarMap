@@ -237,4 +237,16 @@ final class DestinationGuessTests: XCTestCase {
         guess = DestinationGuess(kind: .work, coordinate: atHome, placeTitle: nil, usual: 10)
         XCTAssertEqual(guess.minutes, 1, "меньше минуты — «1 мин», не ноль")
     }
+
+    /// Док — одна цифра из Commute (дубль 16): оценка «сейчас» её не меняет.
+    func testDockTimeIsTheCommuteMedian() {
+        var guess = DestinationGuess(kind: .work, coordinate: atHome, placeTitle: nil, usual: 53 * 60, crowdUsual: 60 * 60)
+        guess.estimate = CommuteEstimate.Estimate(seconds: 54 * 60, jamSeconds: 60)
+        XCTAssertEqual(guess.commuteSeconds, 53 * 60)
+        XCTAssertEqual(guess.spokenCommuteText,
+                       String(format: String(localized: "обычно %@"), SpokenUnits.duration(53 * 60)))
+        guess = DestinationGuess(kind: .work, coordinate: atHome, placeTitle: nil, usual: nil, crowdUsual: 60 * 60)
+        XCTAssertEqual(guess.commuteSeconds, 60 * 60)
+        XCTAssertNil(DestinationGuess(kind: .work, coordinate: atHome, placeTitle: nil, usual: nil).commuteSeconds)
+    }
 }

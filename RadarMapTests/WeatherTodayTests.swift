@@ -176,6 +176,20 @@ final class WeatherTodayTests: XCTestCase {
         XCTAssertEqual(parts, [String(localized: "тормозной путь длиннее")])
     }
 
+    /// Карточка несёт и градусы («Ливень · 6°»): погода на экране одна.
+    /// У мороза и жары градусы уже в заголовке — второй раз не пишем.
+    func testCardTitleCarriesTemperatureOnce() {
+        XCTAssertEqual(window(.rainHeavy).cardTitle(now: now, current: 6.2),
+                       String(localized: "Ливень") + " · 6°")
+        XCTAssertEqual(window(.rainHeavy).cardTitle(now: now, current: nil), String(localized: "Ливень"))
+        var frost = window(.frost)
+        frost.temperature = -15
+        XCTAssertEqual(frost.cardTitle(now: now, current: -12), frost.title(now: now))
+        var heat = window(.heat)
+        heat.temperature = 42
+        XCTAssertEqual(heat.cardTitle(now: now, current: 40), heat.title(now: now))
+    }
+
     func testDegreesUseRealMinus() {
         XCTAssertEqual(W.degrees(-2.4), "\u{2212}2°")
         XCTAssertEqual(W.degrees(3.6), "4°")

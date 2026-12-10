@@ -21,7 +21,7 @@ extension MapScreen {
     /// панелей — у стопки с распоркой высота всегда во весь экран.
     @ViewBuilder
     var bottomPanels: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: Theme.Space.gap) {
             RouteBuildCard { target in
                 buildRoute(to: CLLocationCoordinate2D(latitude: target.latitude, longitude: target.longitude),
                            name: target.name)
@@ -54,11 +54,6 @@ extension MapScreen {
                         }
                     },
                     radarNote: { reportReach(at: point.coordinate).note },
-                    onOwnCamera: {
-                        // Прицел встаёт на выбранную точку — пользователь при
-                        // желании доводит позицию вручную.
-                        startAddingPoint(at: point.coordinate)
-                    },
                     onCancel: {
                         withMotion { map.pressedPoint = nil }
                     }
@@ -194,7 +189,7 @@ extension MapScreen {
                 // кнопки колонки под себя (CorridorOfferPlacement).
                 // Пока выбирают маршрут, док уступает место панели маршрута:
                 // два слоя по 140 pt зажимали карту маршрута (этап 31).
-                if mode.showsActionBar, !map.corridorCardShown, !env.route.isActive {
+                if dockShown {
                     actionBar
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                             if abs(height - map.actionBarHeight) > 0.5 { map.actionBarHeight = height }
@@ -285,7 +280,7 @@ extension MapScreen {
     }
 
     var bottomLayer: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: Theme.Space.gap) {
             Spacer()
             // Над панелью поездки ничего не стоит (10.12): скорость — в строке
             // под манёвром, улица — строкой в самой панели. Здесь машина.
@@ -304,8 +299,8 @@ extension MapScreen {
             }
             .onChange(of: map.tripRowExtra) { applyBottomEdge() }
         }
-        .padding(.horizontal, 16)
-        .padding(.bottom, 8)
+        .padding(.horizontal, Theme.Space.edge)
+        .padding(.bottom, Theme.Space.gap)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         .motionAnimation(Motion.standard, value: map.isAddingCamera)
         .motionAnimation(Motion.standard, value: map.pressedPoint)

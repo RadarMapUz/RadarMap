@@ -293,12 +293,27 @@ def already_posted(conn):
 
 
 def mark_posted(conn, report_ids, chat_id, message_id, now, lines=None):
+    """Строки поста в журнал. message_id = None — намерение: пишется ДО
+    отправки, и упавший между отправкой и записью прогон не шлёт пост второй
+    раз (лучше потерять пост, чем оставить в канале вечную копию)."""
     lines = lines or [None] * len(report_ids)
     conn.executemany(
         "INSERT OR IGNORE INTO telegram_posted(report_id, posted_at, chat_id, message_id, line, pos) "
         "VALUES(?,?,?,?,?,?)",
         [(rid, now, str(chat_id), message_id, line, pos)
          for pos, (rid, line) in enumerate(zip(report_ids, lines))])
+    conn.commit()
+
+
+def set_message_id(conn, report_ids, message_id):
+    conn.executemany("UPDATE telegram_posted SET message_id = ? WHERE report_id = ?",
+                     [(message_id, rid) for rid in report_ids])
+    conn.commit()
+
+
+def forget_intent(conn, report_ids):
+    conn.executemany("DELETE FROM telegram_posted WHERE report_id = ? AND message_id IS NULL",
+                     [(rid,) for rid in report_ids])
     conn.commit()
 
 
@@ -432,16 +447,25 @@ def run(reports_db, telegram_db, config, *, now, roads_dir=None, dry_run=False,
             if dry_run:
                 print(f"--- [{len(ids)} отм.]\n{text}\n", file=out)
                 continue
+            lines = text.split("\n\n")
+            mark_posted(journal, ids, config["chat_id"], None, now,
+                        lines if len(lines) == len(ids) else None)
             try:
                 message_id = sender(config["token"], config["chat_id"], text)
-            except (urllib.error.URLError, OSError, RuntimeError, ValueError) as error:
-                # Не помечаем: следующий прогон попробует снова. Остальные
-                # города тоже ждут — у Telegram это, как правило, один сбой.
+            except (urllib.error.URLError, RuntimeError, ValueError) as error:
+                # Запрос не ушёл (URLError — сбой до ответа на отправку) или
+                # Telegram отказал: намерение снимаем, следующий прогон
+                # попробует снова. Остальные города тоже ждут.
+                forget_intent(journal, ids)
                 print(f"не отправлено ({len(ids)} отм.): {error}", file=sys.stderr)
                 break
-            lines = text.split("\n\n")
-            mark_posted(journal, ids, config["chat_id"], message_id, now,
-                        lines if len(lines) == len(ids) else None)
+            except OSError as error:
+                # Запрос ушёл, ответа нет: пост мог появиться. Повтор дал бы
+                # копию — намерение остаётся, пост, возможно, потерян.
+                print(f"судьба поста неизвестна ({len(ids)} отм.), повтора не будет: {error}",
+                      file=sys.stderr)
+                break
+            set_message_id(journal, ids, message_id)
             sent += 1
         close_gone(reports, journal, config, now=now, caller=caller, dry_run=dry_run, out=out)
         return sent

@@ -218,10 +218,37 @@ class RunTests(Stand):
         self.confirm(rid)
 
         def broken(token, chat_id, text):
-            raise OSError("timeout")
+            raise tg.urllib.error.URLError("connection refused")
         self.assertEqual(tg.run(self.reports, self.journal, CONFIG, now=NOW, sender=broken,
                                 caller=self.caller), 0)
         self.assertEqual(self.run_once(), 1)
+
+    def test_lost_answer_never_makes_a_second_copy(self):
+        """Запрос ушёл, ответа нет (или прогон упал до записи): повтор не шлёт."""
+        rid = self.add(41.3111, 69.2797)
+        self.confirm(rid)
+
+        def silent(token, chat_id, text):
+            raise TimeoutError("read timed out")
+        self.assertEqual(tg.run(self.reports, self.journal, CONFIG, now=NOW, sender=silent,
+                                caller=self.caller), 0)
+        self.assertEqual(self.run_once(), 0)
+        self.assertEqual(self.sent, [])
+
+    def test_intent_is_written_before_the_send(self):
+        rid = self.add(41.3111, 69.2797)
+        self.confirm(rid)
+        seen = []
+
+        def crashing(token, chat_id, text):
+            journal = sqlite3.connect(self.journal)
+            seen.extend(journal.execute("SELECT report_id, message_id FROM telegram_posted").fetchall())
+            journal.close()
+            raise KeyboardInterrupt
+        with self.assertRaises(KeyboardInterrupt):
+            tg.run(self.reports, self.journal, CONFIG, now=NOW, sender=crashing, caller=self.caller)
+        self.assertEqual(seen, [(rid, None)])
+        self.assertEqual(self.run_once(), 0, "после падения посреди отправки копии нет")
 
     def test_dry_run_prints_and_marks_nothing(self):
         rid = self.add(41.3111, 69.2797)

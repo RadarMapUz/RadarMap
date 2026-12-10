@@ -374,8 +374,12 @@ enum Theme {
 
     /// Кромка панели: карточка, бар действий, панель слоёв.
     static let edgePanel = adaptive(0x000000, 0xFFFFFF, lightAlpha: 0.08, darkAlpha: 0.12)
-    /// Кромка круглой кнопки поверх карты.
+    /// Кромка круглой кнопки (экран тревоги, вставки).
     static let edgeControl = adaptive(0x000000, 0xFFFFFF, lightAlpha: 0.10, darkAlpha: 0.16)
+    /// Кромка панели и круга ПОВЕРХ КАРТЫ — телефон и машина. Белая панель на
+    /// светлой земле карты отличается от неё на 1,1:1, и кромка 8–10 % её не
+    /// отделяла; 18 % днём держит ≥ 1,3:1 (PaletteTests), ночью — как прежде.
+    static let edgeOverMap = adaptive(0x000000, 0xFFFFFF, lightAlpha: 0.18, darkAlpha: 0.14)
 
     // MARK: - Плашки
 

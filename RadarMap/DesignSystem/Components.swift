@@ -93,7 +93,7 @@ extension View {
     /// кромка 1 pt, без тени (docs/design_language.md, принцип 3).
     func mapSurface<S: InsettableShape>(_ shape: S) -> some View {
         background(Theme.surface, in: shape)
-            .overlay(shape.strokeBorder(Theme.edgePanel, lineWidth: 1))
+            .overlay(shape.strokeBorder(Theme.edgeOverMap, lineWidth: 1))
     }
 }
 
@@ -196,7 +196,7 @@ extension View {
     func controlCircle(size: CGFloat = Theme.controlSize) -> some View {
         frame(width: size, height: size)
             .background(Theme.surface, in: Circle())
-            .overlay(Circle().strokeBorder(Theme.edgeControl, lineWidth: 1))
+            .overlay(Circle().strokeBorder(Theme.edgeOverMap, lineWidth: 1))
     }
 }
 

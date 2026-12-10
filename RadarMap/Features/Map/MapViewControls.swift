@@ -58,7 +58,7 @@ struct MapZoomButtons: View {
             zoomButton("minus", delta: -1, label: "Отдалить")
         }
         .background(Theme.surface, in: Capsule())
-        .overlay(Capsule().strokeBorder(Theme.edgeControl, lineWidth: 1))
+        .overlay(Capsule().strokeBorder(Theme.edgeOverMap, lineWidth: 1))
     }
 
     private func zoomButton(_ symbol: String, delta: Double, label: LocalizedStringKey) -> some View {

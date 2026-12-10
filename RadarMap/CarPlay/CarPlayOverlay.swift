@@ -262,12 +262,7 @@ struct CarPlayOverlay: View {
         .padding(.vertical, 10)
         .frame(maxWidth: 360, alignment: .leading)
         .layoutPriority(0)
-        // Подъём карточки без размытия (см. круг скорости).
-        .background {
-            CarPlayLift(shape: RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous), fill: Theme.accentFill)
-        }
-        .overlay(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous)
-            .stroke(Theme.onAccentFill.opacity(0.12), lineWidth: 1))
+        .carPanel(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous), fill: Theme.accentFill)
         .transition(.move(edge: .top).combined(with: .opacity))
     }
 

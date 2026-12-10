@@ -1161,3 +1161,38 @@ extension PaletteTests {
         XCTAssertFalse(Venue.Kind.allCases.contains { $0.tone == .red }, "место не красится камерой")
     }
 }
+
+// MARK: - Кромка над картой (10.12)
+
+extension PaletteTests {
+
+    /// Полупрозрачный `top` поверх непрозрачного `base` — как его видит глаз.
+    private func composite(_ top: Color, over base: Color) -> Color {
+        let (tr, tg, tb) = components(top)
+        let (br, bg, bb) = components(base)
+        var alpha: CGFloat = 0
+        UIColor(top).resolvedColor(with: UITraitCollection(userInterfaceStyle: style))
+            .getRed(nil, green: nil, blue: nil, alpha: &alpha)
+        let a = Double(alpha)
+        return Color(red: tr * a + br * (1 - a), green: tg * a + bg * (1 - a), blue: tb * a + bb * (1 - a))
+    }
+
+    /// Панель и круг над картой отделяются от земли: заливка или кромка
+    /// `edgeOverMap` (пиксель кромки — она поверх заливки) ≥ 1,3:1 к земле
+    /// карты в обеих темах. Белая панель на светлой земле — 1,1:1, и кромка
+    /// 8–10 % её не спасала.
+    func testSurfaceOverMapIsSeparatedFromTheGround() {
+        let wasDaylight = MapPalette.daylight
+        defer { MapPalette.daylight = wasDaylight }
+        inBothThemes { theme in
+            MapPalette.daylight = theme == "днём"
+            var grounds: [(String, Color)] = [("MapPalette.ground", MapPalette.ground)]
+            if theme == "днём" { grounds.append(("земля карты выпуска", Color(uiColor: Theme.rgb(0xF2F3F5)))) }
+            let edge = composite(Theme.edgeOverMap, over: Theme.surface)
+            for (name, ground) in grounds {
+                let best = max(contrast(Theme.surface, ground), contrast(edge, ground))
+                XCTAssertGreaterThanOrEqual(best, 1.3, "панель на «\(name)» \(theme)")
+            }
+        }
+    }
+}

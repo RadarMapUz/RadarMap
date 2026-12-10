@@ -8,7 +8,8 @@
 //  и файл с `// lint:allow-file <причина>` не проверяются; комментарии тоже.
 //
 //  С 10.12 (этап 0) — правила R5 (три радиуса), R7 (три веса), R8 (без
-//  теней) и R9 (отступы только токенами сетки). Нарушения, которые чистят
+//  теней), R9 (отступы только токенами сетки), R10 (цвет плитки — только
+//  `tone:`, не `tint:`) и R11 (капсула — только у чипов выбора). Нарушения, которые чистят
 //  этапы 1–6, перечислены в `pending` по файлам с пометкой этапа; файл,
 //  ставший чистым, обязан уйти из списка (`testPendingListIsNotStale`).
 //
@@ -45,6 +46,25 @@ final class DesignLintTests: XCTestCase {
     /// раздел 5): правило → файл → этап. Новый файл сюда не добавляют — он
     /// пишется по токенам сразу. TODO(этапы 1–6): вычистить и убрать строку.
     private let pending: [String: [String: String]] = [
+        "R11": [
+            "RadarMap/CarPlay/CarPlayDashboardView.swift": "этап 2",
+            "RadarMap/CarPlay/CarPlayOverlay.swift": "этап 2",
+            "RadarMap/CarPlay/Components/CarPlayStatusChips.swift": "этап 2",
+            "RadarMap/Features/Map/ApproachAlertView.swift": "этап 2",
+            "RadarMap/Features/Map/MapScreen+TopPanels.swift": "этапы 1–2",
+            "RadarMap/Features/Map/MapViewControls.swift": "этап 1",
+            "RadarMap/Features/Map/OfflineOfferCard.swift": "этап 1",
+            "RadarMap/Features/Map/ParkedCarChip.swift": "этап 1",
+            "RadarMap/Features/Map/QuickTogglesBar.swift": "этап 2",
+            "RadarMap/Features/Map/StreetNamePill.swift": "этап 2",
+            "RadarMap/Features/Map/TripDestinationRow.swift": "этап 2",
+            "RadarMap/Features/Onboarding/OnboardingPermissionStep.swift": "онбординг — вне этапов 1–6",
+            "RadarMap/Features/Onboarding/OnboardingView.swift": "онбординг — вне этапов 1–6",
+            "RadarMap/Features/Trip/ItogiPeriodHero.swift": "этап 5",
+            "RadarMap/Features/Trip/RatingDetailSheet.swift": "этап 5",
+            "RadarMapWidgets/CameraActivityWidget.swift": "этап 6",
+            "RadarWatch/WatchHUDView.swift": "этап 6",
+        ],
         "R5": [
             "RadarMap/Features/Trip/ItogiBarsChart.swift": "этап 5",
             "RadarMap/Features/Trip/RatingDetailSheet.swift": "этап 5",
@@ -59,12 +79,18 @@ final class DesignLintTests: XCTestCase {
             "RadarMapWidgets/WidgetStyle.swift": "этап 6",
             "RadarWatch/WatchHUDView.swift": "этап 6",
         ],
+        "R8": [
+            "RadarMap/DesignSystem/CameraMarkerArt.swift": "??",
+            "RadarMap/DesignSystem/PlaceIconArt.swift": "??",
+        ],
         "R9": [
             "RadarMap/CarPlay/CarPlayDashboardView.swift": "этап 2",
             "RadarMap/CarPlay/CarPlayEngineLayer.swift": "этап 2",
             "RadarMap/CarPlay/CarPlayInstrumentClusterSceneDelegate.swift": "этап 2",
             "RadarMap/CarPlay/CarPlayOverlay.swift": "этап 2",
             "RadarMap/CarPlay/Components/CarPlayStatusChips.swift": "этап 2",
+            "RadarMap/DesignSystem/ListRows.swift": "??",
+            "RadarMap/DesignSystem/SheetHeader.swift": "??",
             "RadarMap/Features/Fines/FineEntrySheet+Match.swift": "этап 5",
             "RadarMap/Features/Fines/FineEntrySheet+Sections.swift": "этап 5",
             "RadarMap/Features/Fines/FinesScreen+Possible.swift": "этап 5",
@@ -253,18 +279,67 @@ final class DesignLintTests: XCTestCase {
                  regex: re(#"(?<![A-Za-z])Color\.(white|black)\b|\.foregroundStyle\(\.(white|black|secondary|primary)\b|(?<![\w)\].])\.(white|black)\b|(?<![A-Za-z])Color\((white:|UIColor\.(white|black)\b)"#)),
             // Три веса: bold / semibold / regular (2.3).
             Rule(name: "R7 вес heavy/medium/black",
-                 regex: re(#"(?:(?:weight:|fontWeight\()\s*\.|Weight\s*=\s*\.|Weight\.|\.(?:ui|uiFree|dense|numeral|denseNumeral|numeralFree|widget|widgetNumeral|widgetFigure)\([^()\n]*,[^()\n]*\.)(heavy|medium|black)\b"#)),
+                 regex: re(#"(?:(?:weight:|fontWeight\(|\.weight\()\s*\.|Weight\s*=\s*\.|Weight\.|\.(?:ui|uiFree|dense|numeral|denseNumeral|numeralFree|widget|widgetNumeral|widgetFigure)\([^()\n]*,[^()\n]*\.)(heavy|medium|black)\b"#)),
             // Без теней (принцип 3): поверхность отделяют кромка и фон.
             Rule(name: "R8 тень",
-                 regex: re(#"\bshadow\("#)),
+                 regex: re(#"\bshadow\(|\bsetShadow\("#)),
             // Отступы — только `Theme.Space` (2.1); ноль — не отступ.
             Rule(name: "R9 отступ числом",
-                 regex: re(#"\b(?:padding|safeAreaPadding)\(((?:[^()\n]|\((?:[^()\n]|\([^()\n]*\))*\))*)\)|\bspacing:\s*((?:[^,()\n]|\([^()\n]*\))*)"#),
+                 regex: re(#"\b(?:padding|safeAreaPadding|contentMargins|listSectionSpacing|listRowInsets)\(((?:[^()\n]|\((?:[^()\n]|\([^()\n]*\))*\))*)\)|\b(?:spacing|horizontalSpacing|verticalSpacing|minLength):\s*((?:[^,()\n]|\([^()\n]*\))*)"#),
                  isViolation: { match, line in
                      let argument = self.group(match, 1, in: line) + " " + self.group(match, 2, in: line)
                      return self.hasNonZeroNumber(argument)
                  }),
+            // Капсула — форма только чипа выбора (2.2): чип — в `ChoiceChip` и
+            // `MapChip`, остальное — `// lint:allow чип выбора` по строке.
+            Rule(name: "R11 капсула не у чипа выбора",
+                 regex: re(#"in: Capsule\(\)|(?:clipShape|contentShape|mapSurface|carPanel|background)\(Capsule\(\)"#),
+                 appliesTo: { !$0.hasSuffix("DesignSystem/Controls.swift") && !$0.hasSuffix("DesignSystem/MapChip.swift") }),
         ]
+    }
+
+    /// R10: цвет плитки берётся только из `tone:`. Цветной `tint:` у строки или
+    /// значка без облика `.glyph` плитку не красит (тон выбирается только явно) —
+    /// значит, его пишут по ошибке. Вызов многострочный, поэтому разбор по скобкам.
+    private static let tileConstructor = try! NSRegularExpression(  // swiftlint:disable:this force_try
+        pattern: #"\b(IconBadge|RowContent|ListRowItem|ItogiRowItem|CardHeader|EmptyState|PlaceRow|PlaceActionRow)\("#)
+
+    /// Номера строк, где у конструктора плитки цветной `tint:`.
+    static func tileTintLines(_ text: String) -> [Int] {
+        let chars = Array(text.utf16)
+        var lines: [Int] = []
+        for match in tileConstructor.matches(in: text, range: NSRange(location: 0, length: chars.count)) {
+            var index = match.range.upperBound, depth = 1
+            while index < chars.count, depth > 0 {
+                if chars[index] == 40 { depth += 1 } else if chars[index] == 41 { depth -= 1 }
+                index += 1
+            }
+            let body = String(utf16CodeUnits: Array(chars[match.range.upperBound..<max(match.range.upperBound, index - 1)]),
+                              count: max(0, index - 1 - match.range.upperBound))
+            guard !body.contains("style: .glyph"), let tint = body.range(of: #"\btint:\s*"#, options: .regularExpression)
+            else { continue }
+            var argument = "", level = 0
+            for char in body[tint.upperBound...] {
+                if "([".contains(char) { level += 1 } else if ")]".contains(char) { level -= 1 }
+                if char == ",", level == 0 { break }
+                argument.append(char)
+            }
+            let colour = argument.replacingOccurrences(of: #"Theme\.text(Secondary|Tertiary|Primary)"#, with: "",
+                                                       options: .regularExpression)
+            guard colour.range(of: #"Theme\.|PassVerdict\."#, options: .regularExpression) != nil else { continue }
+            let prefix = String(utf16CodeUnits: Array(chars[0..<match.range.upperBound]), count: match.range.upperBound)
+                + body[..<tint.lowerBound]
+            lines.append(prefix.filter { $0 == "\n" }.count + 1)
+        }
+        return lines
+    }
+
+    func testTileTintRuleCatchesColourWithoutTone() {
+        XCTAssertEqual(Self.tileTintLines("RowContent(symbol: \"x\",\n    tint: Theme.warning, title: t)"), [2])
+        XCTAssertEqual(Self.tileTintLines("ItogiRowItem(id: \"a\", symbol: s, tint: PassVerdict.edge.tint, title: t)"), [1])
+        XCTAssertTrue(Self.tileTintLines("RowContent(symbol: s, tint: isEmpty ? Theme.textTertiary : Theme.textSecondary)").isEmpty)
+        XCTAssertTrue(Self.tileTintLines("IconBadge(symbol: s, tint: tint, size: side, style: .glyph)").isEmpty)
+        XCTAssertTrue(Self.tileTintLines("RowContent(symbol: s, tone: Theme.attentionTone, title: t)").isEmpty)
     }
 
     private let numberLiteral = try! NSRegularExpression(pattern: #"(?<![\w.$])\d+(?:\.\d+)?(?![\w.])"#)  // swiftlint:disable:this force_try
@@ -318,6 +393,15 @@ final class DesignLintTests: XCTestCase {
             ("HStack(spacing: 6) {", "R9"),
             ("VStack(spacing: tone == nil ? 6 : Theme.Space.gap) {", "R9"),
             (".padding(EdgeInsets(top: 8, leading: 0, bottom: 0, trailing: 0))", "R9"),
+            ("Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 10) {", "R9"),
+            (".contentMargins(.horizontal, 16, for: .scrollContent)", "R9"),
+            (".listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))", "R9"),
+            (".listSectionSpacing(16)", "R9"),
+            ("Spacer(minLength: 8)", "R9"),
+            ("cg.setShadow(offset: .zero, blur: 2, color: ink)", "R8"),
+            (".font(.ui(15).weight(.medium))", "R7"),
+            (".background(Theme.quietFill, in: Capsule())", "R11"),
+            (".mapSurface(Capsule())", "R11"),
         ]
         for (code, rule) in samples {
             XCTAssertTrue(hits(code).contains { $0.hasPrefix(rule) }, "не пойман: \(code)")
@@ -331,7 +415,9 @@ final class DesignLintTests: XCTestCase {
                      ".font(.ui(15, .semibold))", ".presentationDetents([.medium, .large])",
                      "UIImpactFeedbackGenerator(style: .medium)", "VStack(spacing: 0) {",
                      ".padding(Theme.Space.edge)", ".padding(.horizontal, RowMetrics.horizontal)",
-                     "HStack(spacing: Theme.Space.gap) {", ".padding(.top, compact ? 0 : Theme.Space.tight)"]
+                     "HStack(spacing: Theme.Space.gap) {", ".padding(.top, compact ? 0 : Theme.Space.tight)",
+                     ".listRowInsets(EdgeInsets())", "Spacer(minLength: 0)", ".listSectionSpacing(.compact)",
+                     "Capsule().fill(Theme.accentFill).frame(width: 3, height: 12)"]
         for code in clean {
             XCTAssertTrue(hits(code).isEmpty, "ложное срабатывание: \(code) → \(hits(code))")
         }
@@ -398,7 +484,13 @@ final class DesignLintTests: XCTestCase {
             // `lint:allow-file R6 <причина>` снимает только своё правило, голое
             // `lint:allow-file <причина>` — все (рисунок, отладка).
             guard let fileAllowed = Self.fileAllowedRules(text) else { continue }
-            for (index, line) in text.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
+            let allLines = text.split(separator: "\n", omittingEmptySubsequences: false)
+            if !fileAllowed.contains("R10"), keeps?.contains("R10") ?? true {
+                for number in Self.tileTintLines(text) where !allLines[number - 1].contains("lint:allow") {
+                    found[relative, default: [:]]["R10", default: []].append(number)
+                }
+            }
+            for (index, line) in allLines.enumerated() {
                 let code = String(line)
                 if code.trimmingCharacters(in: .whitespaces).hasPrefix("//") || code.contains("lint:allow") { continue }
                 let whole = NSRange(code.startIndex..., in: code)
@@ -425,14 +517,28 @@ final class DesignLintTests: XCTestCase {
         XCTAssertTrue(offenders.isEmpty, "нарушения единого дизайна:\n" + offenders.joined(separator: "\n"))
     }
 
-    /// Этап вычистил файл — строка уходит из `pending`, иначе грязь вернётся молча.
+    /// Файлы `pending`, которых на стенде тестов нет (там только приложение):
+    /// их отсутствие — не опечатка.
+    private let outsideStand: Set<String> = [
+        "RadarMapWidgets/CameraActivityWidget.swift",
+        "RadarMapWidgets/RadarCommuteWidget.swift",
+        "RadarMapWidgets/RadarStatsWidget.swift",
+        "RadarMapWidgets/RadarWeekWidget.swift",
+        "RadarMapWidgets/WidgetStyle.swift",
+        "RadarWatch/WatchHUDView.swift",
+    ]
+
+    /// Этап вычистил файл — строка уходит из `pending`, иначе грязь вернётся
+    /// молча; путь с опечаткой — тоже ошибка, а не тихий пропуск.
     func testPendingListIsNotStale() throws {
         let found = try violations()
         var stale: [String] = []
         for (rule, files) in pending {
-            // Стенд без виджетов и часов: файла нет — нечего и проверять.
-            for (file, stage) in files where found[file]?[rule] == nil
-                && FileManager.default.fileExists(atPath: root.appendingPathComponent(file).path) {
+            for (file, stage) in files where found[file]?[rule] == nil {
+                if !FileManager.default.fileExists(atPath: root.appendingPathComponent(file).path) {
+                    if !outsideStand.contains(file) { stale.append("\(rule) \(file) — нет такого файла") }
+                    continue
+                }
                 stale.append("\(rule) \(file) (\(stage))")
             }
         }

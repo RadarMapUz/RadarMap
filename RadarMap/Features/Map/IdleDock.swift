@@ -179,7 +179,7 @@ struct IdleDockContent: View {
                 .compactMap { $0 }.joined(separator: " · ")
             Button { onChip(chip) } label: {
                 chipFace(symbol: chip.kind.symbol, tone: chip.kind.tone, title: title)
-                    .contentShape(Capsule())
+                    .contentShape(Capsule())  // lint:allow чип выбора
             }
             .buttonStyle(PressableStyle())
             .layoutPriority(chip.guessed ? 1 : 0)
@@ -208,7 +208,7 @@ struct IdleDockContent: View {
         .foregroundStyle(Theme.textPrimary)
         .padding(.horizontal, 14)
         .frame(minHeight: Theme.controlSize)
-        .background(Theme.quietFill, in: Capsule())
+        .background(Theme.quietFill, in: Capsule())  // lint:allow чип выбора
     }
 
     private func circleButton(_ symbol: String, tint: Color, label: LocalizedStringKey,

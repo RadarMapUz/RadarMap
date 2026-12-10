@@ -106,8 +106,8 @@ struct SearchCategoryList: View {
                         .lineLimit(1)
                         .padding(.horizontal, 14)
                         .frame(minHeight: Theme.controlSize)
-                        .background(Theme.quietFill, in: Capsule())
-                        .contentShape(Capsule())
+                        .background(Theme.quietFill, in: Capsule())  // lint:allow чип выбора
+                        .contentShape(Capsule())  // lint:allow чип выбора
                 } primaryAction: {
                     onAddStop(venue.point, venue.title)
                 }

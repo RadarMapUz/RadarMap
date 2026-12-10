@@ -104,7 +104,7 @@ struct EnergyCheckView: View {
     private func field(_ title: String, unit: String, decimals: Bool, value: Double?,
                        onChange: @escaping (Double?) -> Void) -> some View {
         VStack(alignment: .leading, spacing: Theme.Space.tight) {
-            GroupTitle(title: title)
+            FieldLabel(title: title)
             HStack(alignment: .firstTextBaseline, spacing: Theme.Space.gap) {
                 NumberField(placeholder: "—", decimals: decimals, optional: value, alignment: .leading,
                             onChange: onChange)

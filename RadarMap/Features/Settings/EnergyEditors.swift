@@ -78,7 +78,7 @@ struct EnergyNumberCard: View {
         let value = number.value(in: settings.fuelProfile)
         let verdict = EnergyHints.check(value, number.hint(energy))
         VStack(alignment: .leading, spacing: Theme.Space.gap) {
-            GroupTitle(title: title ?? EnergyText.title(number, energy: energy))
+            FieldLabel(title: title ?? EnergyText.title(number, energy: energy))
             HStack(alignment: .firstTextBaseline, spacing: Theme.Space.gap) {
                 NumberField(placeholder: EnergyText.placeholder(number, energy: energy),
                             decimals: number.decimals, value: value, alignment: .leading) {
@@ -125,7 +125,7 @@ struct EnergyRangeEditor: View {
         VStack(alignment: .leading, spacing: Theme.Space.edge) {
             EnergyNumberCard(number: .passport)
             VStack(alignment: .leading, spacing: Theme.Space.gap) {
-                GroupTitle(title: String(localized: "Цикл из паспорта"))
+                FieldLabel(title: String(localized: "Цикл из паспорта"))
                 Picker(String(localized: "Цикл из паспорта"), selection: Binding(
                     get: { profile.evCycle ?? .cltc },
                     set: { cycle in

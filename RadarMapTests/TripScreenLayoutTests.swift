@@ -19,11 +19,12 @@ final class TripScreenLayoutTests: XCTestCase {
         XCTAssertTrue(MapMode.navigating.keepsMapToolsInMenu)
     }
 
-    /// Верх в навигации — только манёвр; скорость уходит вниз влево.
+    /// В поездке скорость — в строке под манёвром (10.12): низ экрана —
+    /// машине и дороге впереди. Вне поездки — прибор сверху.
     func testSpeedPlacement() {
         XCTAssertEqual(MapMode.idle.speedPlacement, .top)
-        XCTAssertEqual(MapMode.driving.speedPlacement, .top)
-        XCTAssertEqual(MapMode.navigating.speedPlacement, .bottomLeading)
+        XCTAssertEqual(MapMode.driving.speedPlacement, .tripRow)
+        XCTAssertEqual(MapMode.navigating.speedPlacement, .tripRow)
     }
 
     // MARK: - Колонка справа: сколько кнопок помещается
@@ -280,16 +281,14 @@ final class TripScreenLayoutTests: XCTestCase {
         XCTAssertFalse(car.standing)
     }
 
-    /// Кадр вычитает строку, только пока она видна, а кадр уже не заморожен.
-    func testFrameClearsTheRowOnlyWhileMoving() {
+    /// Кадр вычитает строку, пока она видна: машина стоит прямо над панелью,
+    /// и строка «Куда едем?» иначе накрыла бы её (10.12).
+    func testFrameClearsTheRowWhileItIsShown() {
         let base = 0.2, row = 60.0, height = 600.0
         XCTAssertEqual(TripScreenLayout.frameClearBottom(base: base, rowHeight: row, viewHeight: height,
-                                                         rowShown: true, frameParked: true), base,
-                       "замер — стрелка не прыгает на светофоре")
+                                                         rowShown: true), 0.3, accuracy: 1e-9)
         XCTAssertEqual(TripScreenLayout.frameClearBottom(base: base, rowHeight: row, viewHeight: height,
-                                                         rowShown: true, frameParked: false), 0.3, accuracy: 1e-9)
-        XCTAssertEqual(TripScreenLayout.frameClearBottom(base: base, rowHeight: row, viewHeight: height,
-                                                         rowShown: false, frameParked: false), base)
+                                                         rowShown: false), base)
     }
 
     /// Строка на экране — плитка поиска в «…» становится «Настройками», и
@@ -324,5 +323,106 @@ final class TripScreenLayoutTests: XCTestCase {
     func testColumnRoomUnmeasuredUntilBothEdges() {
         XCTAssertNil(TripScreenLayout.columnRoom(top: 0, bottom: 470, tripRow: 52))
         XCTAssertNil(TripScreenLayout.columnRoom(top: 230, bottom: 0, tripRow: 0))
+    }
+
+    // MARK: - Машина внизу (10.12): SE, Pro Max, крупный шрифт
+
+    /// Модель экрана поездки: высоты панелей при обычном и крупном шрифте
+    /// (кегль панелей на карте растёт не больше ×1,3 — Theme.typeFactor).
+    private struct Screen {
+        let name: String
+        let height: Double, safeTop: Double, safeBottom: Double
+    }
+    private struct Panels {
+        var maneuver = 96.0, row = 44.0, bar = 76.0, street = 22.0, whereTo = 52.0
+        static let regular = Panels()
+        static let large = Panels(maneuver: 124, row: 52, bar: 92, street: 28, whereTo: 64)
+    }
+    private let screens = [Screen(name: "SE", height: 667, safeTop: 20, safeBottom: 0),
+                           Screen(name: "Pro Max", height: 956, safeTop: 62, safeBottom: 34)]
+    private let cursorHalf = CursorStyle.largestHalfHeight
+
+    /// Кромки в точках окна, как их мерит экран: верхняя стопка + 8, верх
+    /// панели поездки − 8 (applyBottomEdge).
+    private func edges(_ screen: Screen, _ p: Panels, maneuver: Bool = true) -> (top: Double, bottom: Double) {
+        let top = screen.safeTop + 6 + (maneuver ? p.maneuver + 10 : 0) + p.row + 8
+        let barTop = screen.height - screen.safeBottom - 8 - (p.bar + p.street)
+        return (top, barTop - 8)
+    }
+
+    private func carY(_ screen: Screen, top: Double, bottom: Double, row: Double = 0) -> Double {
+        let clearBottom = TripScreenLayout.frameClearBottom(base: (screen.height - bottom) / screen.height,
+                                                            rowHeight: row, viewHeight: screen.height,
+                                                            rowShown: row > 0)
+        return TripScreenLayout.phoneMeY(viewHeight: screen.height, clearTop: top / screen.height,
+                                         clearBottom: clearBottom, cursorHalf: cursorHalf) * screen.height
+    }
+
+    /// Машина прямо над панелью поездки и ни на одной панели: с маршрутом и
+    /// без, обычным и крупным шрифтом, на SE и Pro Max; колонке хватает места
+    /// на все обязательные кнопки навигации.
+    func testCarSitsRightAboveTheTripBarAndNothingOverlaps() {
+        for screen in screens {
+            for (panels, label) in [(Panels.regular, "обычный"), (Panels.large, "крупный")] {
+                for maneuver in [true, false] {
+                    let e = edges(screen, panels, maneuver: maneuver)
+                    let y = carY(screen, top: e.top, bottom: e.bottom)
+                    let tag = "\(screen.name), \(label), манёвр \(maneuver)"
+                    XCTAssertEqual(y + cursorHalf + AppConfig.phoneCarGapPoints, e.bottom, accuracy: 0.5,
+                                   "\(tag): низ значка — над панелью поездки")
+                    XCTAssertGreaterThanOrEqual(y - cursorHalf, e.top, "\(tag): машина не под верхними панелями")
+                    XCTAssertGreaterThan(y / screen.height, 0.7, "\(tag): машина внизу")
+                    let slots = TripScreenLayout.columnSlots(room: TripScreenLayout.columnRoom(
+                        top: CGFloat(e.top), bottom: CGFloat(e.bottom), tripRow: 0)) ?? 0
+                    XCTAssertGreaterThanOrEqual(slots, AppConfig.mapColumnFixedButtons(navigating: maneuver), tag)
+                }
+            }
+        }
+    }
+
+    /// Строка «Куда едем?» (стоим, без маршрута) — машина поднимается над
+    /// ней, а не прячется под неё.
+    func testWhereToRowLiftsTheCarAboveIt() {
+        for screen in screens {
+            for panels in [Panels.regular, Panels.large] {
+                let e = edges(screen, panels, maneuver: false)
+                let y = carY(screen, top: e.top, bottom: e.bottom, row: panels.whereTo)
+                XCTAssertLessThanOrEqual(y + cursorHalf, e.bottom - panels.whereTo, screen.name)
+                XCTAssertGreaterThanOrEqual(y - cursorHalf, e.top, screen.name)
+            }
+        }
+    }
+
+    /// Панели сошлись (вопрос на ходу, крупный шрифт, SE) — машина не уходит
+    /// под верхнюю стопку: середина просвета.
+    func testCrowdedScreenKeepsTheCarBetweenThePanels() {
+        let y = TripScreenLayout.phoneMeY(viewHeight: 600, clearTop: 0.45, clearBottom: 0.45, cursorHalf: 30)
+        XCTAssertEqual(y, 0.5, accuracy: 1e-9)
+        XCTAssertEqual(TripScreenLayout.phoneMeY(viewHeight: 0, clearTop: 0, clearBottom: 0, cursorHalf: 30),
+                       AppConfig.mapMeY)
+    }
+
+    /// До/после 10.12 — метры дороги впереди на одной ступени (город z17 в
+    /// 3D и плоский z16,5): до — «я» на 0,78 видимой части между верхней
+    /// стопкой и стопкой «скорость, Видят, панель»; после — над панелью.
+    func testLowCarSeesMoreRoadAhead() {
+        for screen in screens {
+            let p = Panels.regular
+            // До: сверху манёвр (+ чип камеры на подходе), снизу «Видят» и панель без улицы.
+            let oldTop = screen.safeTop + 6 + p.maneuver + 10 + 42 + 8
+            let oldBottom = screen.height - screen.safeBottom - 8 - p.bar - 10 - 44 - 8
+            let oldInsets = MapViewport.Insets(top: oldTop / screen.height,
+                                               bottom: (screen.height - oldBottom) / screen.height)
+            let e = edges(screen, p)
+            let newY = carY(screen, top: e.top, bottom: e.bottom) / screen.height
+            for (zoom, pitch) in [(17.0, AppConfig.driveFollowPitchDegrees), (16.5, 0.0)] {
+                let before = DriveCamera.visibleAhead(zoom: zoom, pitchDegrees: pitch, viewHeight: screen.height,
+                                                      carY: oldInsets.meY, latitude: 41.31, clearTop: oldInsets.safeTop)
+                let after = DriveCamera.visibleAhead(zoom: zoom, pitchDegrees: pitch, viewHeight: screen.height,
+                                                     carY: newY, latitude: 41.31, clearTop: e.top / screen.height)
+                print("ДО/ПОСЛЕ \(screen.name) z\(zoom) \(Int(pitch))°: машина \(Int((oldInsets.meY * 100).rounded()))% → \(Int((newY * 100).rounded()))%, впереди \(Int(before)) → \(Int(after)) м")
+                XCTAssertGreaterThan(after, before, "\(screen.name) z\(zoom)")
+            }
+        }
     }
 }

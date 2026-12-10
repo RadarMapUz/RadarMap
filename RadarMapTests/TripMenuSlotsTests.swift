@@ -149,6 +149,20 @@ final class TripMenuSlotsTests: XCTestCase {
         XCTAssertEqual(live.action, .shareChoice(arrivalEnabled: true, sharing: true))
     }
 
+    /// Капсулы «Видят: Мама» с паузой над панелью нет (10.12): пауза — строкой
+    /// «Поделиться». Видят — пауза вместо «Еду домой»; с маршрутом — в выборе.
+    func testFamilyPauseLivesInTheShareRow() {
+        let alone = Slots.tiles(Slots.Situation(offersGoingHome: true, familyWatching: true))[5]
+        XCTAssertEqual(alone.action, .pauseFamily)
+        XCTAssertTrue(alone.enabled)
+        let noHome = Slots.tiles(Slots.Situation(familyWatching: true))[5]
+        XCTAssertEqual(noHome.action, .pauseFamily, "видят по «каждой поездке» — пауза и без «Еду домой»")
+        let route = Slots.tiles(Slots.Situation(hasRoute: true, canShareArrival: true, familyWatching: true))[5]
+        XCTAssertEqual(route.action, .shareChoice(arrivalEnabled: true, sharing: false, watching: true))
+        XCTAssertEqual(Slots.tiles(Slots.Situation(hasRoute: true, canShareArrival: true))[5].action, .shareArrival,
+                       "никто не видит — как было")
+    }
+
     /// Третий ряд не мигает у 20 км/ч: встаёт ниже 15, уходит от 20.
     func testParkedRowHysteresis() {
         XCTAssertFalse(Slots.parked(speedKmh: 17, wasParked: false, enter: 15, leave: 20))

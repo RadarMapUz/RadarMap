@@ -2,10 +2,10 @@
 //  StreetNamePill.swift
 //  RadarMap
 //
-//  Плашка «по какой улице едем» внизу по центру (29.F, как у Amap): имя
-//  ленты под значком «я» (EngineStreetProbe → StreetPill). На карте само
-//  имя улицы под машиной закрыто значком и линией маршрута, а плашка
-//  читается одним взглядом.
+//  «По какой улице едем» (29.F, как у Amap): имя ленты под значком «я»
+//  (EngineStreetProbe → StreetPill). На карте само имя улицы под машиной
+//  закрыто значком и линией маршрута. В машине — плашка, на телефоне в
+//  поездке — строка в панели поездки (10.12).
 //
 //  Сплошная заливка, а не стекло: стекло над движущейся картой размывается
 //  заново каждый кадр (аудит 11.10). Имя меняется раз в сотни метров —
@@ -49,8 +49,24 @@ struct StreetNamePill: View {
     }
 }
 
-/// Телефон: имя из MapState — читается только здесь.
-struct PhoneStreetNamePill: View {
+/// Телефон в поездке: имя улицы тонкой строкой в панели поездки (10.12) —
+/// плашка над панелью стояла бы на машине. Высота строки держится и без
+/// имени: панель не прыгает, а с ней и машина, стоящая прямо над ней.
+/// Имя из MapState читается только здесь.
+struct TripStreetLine: View {
     let map: MapState
-    var body: some View { StreetNamePill(name: map.streetName) }
+
+    var body: some View {
+        let name = map.streetName
+        Text(verbatim: name ?? " ")
+            .font(.dense(15, .medium))
+            .foregroundStyle(Theme.textSecondary)
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .opacity(name == nil ? 0 : 1)
+            .motionAnimation(Motion.standard, value: name)
+            .accessibilityHidden(name == nil)
+            .accessibilityLabel(Text("Улица: \(name ?? "")"))
+    }
 }

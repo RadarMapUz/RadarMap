@@ -160,6 +160,7 @@ extension MapScreen {
         case .shareArrival:  shareArrival()
         case .stopSharing:   env.etaShare.stop()
         case .goingHome:     env.family.goingHome()
+        case .pauseFamily:   env.family.pause()
         case .stats:         map.showStats = true
         case .addCamera:     startAddingPoint()
         case .settings:      map.showSettings = true

@@ -26,7 +26,7 @@ struct TripMenuPanel: View {
     let onClose: () -> Void
 
     /// Открыт короткий выбор «Поделиться»: прибытием или «Еду домой».
-    @State private var shareChoice: (arrivalEnabled: Bool, sharing: Bool)?
+    @State private var shareChoice: (arrivalEnabled: Bool, sharing: Bool, watching: Bool)?
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous)
@@ -72,13 +72,13 @@ struct TripMenuPanel: View {
     }
 
     /// Строки на экране: плитки меню или короткий выбор «Поделиться» —
-    /// прибытием (или «Не делиться»), «Еду домой» и «Назад».
+    /// прибытием (или «Не делиться»), «Еду домой» (или пауза для близких) и «Назад».
     private var shownTiles: [TripMenuSlots.Tile] {
         guard let choice = shareChoice else { return tiles }
         let arrival: TripMenuSlots.Action = choice.sharing ? .stopSharing : .shareArrival
         return [.init(slot: .search, action: .back, enabled: true),
                 .init(slot: .myPlaces, action: arrival, enabled: choice.arrivalEnabled),
-                .init(slot: .along, action: .goingHome, enabled: true)]
+                .init(slot: .along, action: choice.watching ? .pauseFamily : .goingHome, enabled: true)]
     }
 
     private func row(_ tile: TripMenuSlots.Tile) -> some View {
@@ -115,8 +115,8 @@ struct TripMenuPanel: View {
 
     private func pick(_ action: TripMenuSlots.Action) {
         switch action {
-        case .shareChoice(let arrivalEnabled, let sharing):
-            withMotion(Motion.standard) { shareChoice = (arrivalEnabled, sharing) }
+        case .shareChoice(let arrivalEnabled, let sharing, let watching):
+            withMotion(Motion.standard) { shareChoice = (arrivalEnabled, sharing, watching) }
         case .back:
             withMotion(Motion.standard) { shareChoice = nil }
         default:
@@ -143,7 +143,7 @@ struct TripMenuPanel: View {
         case .alongRoute:                   return alongTone
         case .nearbyStops:                  return stopKind.tone
         case .routeCameras, .nearbyCameras, .addCamera: return .camera
-        case .back, .stopSharing, .settings: return .system
+        case .back, .stopSharing, .settings, .pauseFamily: return .system
         }
     }
 
@@ -166,6 +166,7 @@ struct TripMenuPanel: View {
         case .back:          return ("chevron.backward", Text("Назад"))
         case .stopSharing:   return ("person.crop.circle.badge.xmark", Text("Не делиться"))
         case .goingHome:     return ("house.fill", Text("Еду домой"))
+        case .pauseFamily:   return ("eye.slash.fill", Text("Пауза для близких"))
         case .stats:         return ("chart.bar.fill", Text("Итоги"))
         case .addCamera:     return (Icon.ownCamera, Text("Добавить камеру"))
         case .settings:      return ("gearshape.fill", Text("Настройки"))
@@ -218,7 +219,8 @@ struct TripMenuHost: View {
             parked: parked ?? TripScreenLayout.tripMenuShowsParkedItems(speedKmh: location.speedKmh),
             searchOnScreen: dockSearchOnScreen || rowOnScreen,
             placesOnScreen: rowOnScreen,
-            canStartTrip: !location.isTripActive)
+            canStartTrip: !location.isTripActive,
+            familyWatching: location.isTripActive && !env.family.liveNames.isEmpty)
     }
 }
 

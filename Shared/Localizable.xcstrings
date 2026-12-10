@@ -52652,6 +52652,38 @@
           }
         }
       }
+    },
+    "В поездке — глаз у времени прибытия, пауза — в меню «…». «Я пассажир» — не видит никто.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В поездке — глаз у времени прибытия, пауза — в меню «…». «Я пассажир» — не видит никто."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Safarda — yetib kelish vaqti yonida koʻz belgisi, pauza — «…» menyusida. «Men yoʻlovchiman» — hech kim koʻrmaydi."
+          }
+        }
+      }
+    },
+    "Пауза для близких": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пауза для близких"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yaqinlar uchun pauza"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

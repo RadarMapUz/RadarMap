@@ -2924,11 +2924,15 @@ nonisolated enum AppConfig {
     /// (телефон или машина) — AppEnvironment, один расчёт на все сцены.
     static let interfaceThemeRefreshSeconds: TimeInterval = 300
     /// Где стоит «я» по высоте вида: ниже середины, впереди видно больше.
+    /// Обзор вне поездки; в поездке машина над нижней панелью (TripScreenLayout.phoneMeY).
     static let mapMeY: Double = 0.78
     /// Курса нет — карта поворачивается по линии маршрута на столько метров
     /// впереди машины (RouteHeading): ближе — шум излома под машиной, дальше —
     /// поворот карты до поворота дороги.
     static let routeHeadingAheadMeters: Double = 20
+    /// Телефон в поездке: низ значка «я» на столько выше верха панели поездки
+    /// (TripScreenLayout.phoneMeY) — как зазор над полем HUD в машине.
+    static let phoneCarGapPoints: Double = 12
     /// Долгий тап по карте — точка с баром действий.
     static let mapLongPressSeconds: TimeInterval = 0.45
     /// Зум, к которому карта подъезжает по команде «в точку» (крестик камеры).
@@ -3140,11 +3144,6 @@ nonisolated enum AppConfig {
     /// Сколько секунд подпись «© OpenStreetMap» видна при показе карты:
     /// правила OSMF разрешают свернуть её «после пяти секунд».
     static let mapAttributionSeconds: TimeInterval = 5
-    /// На сколько «i» с подписью поднимается в навигации: там внизу слева
-    /// стоит круг скорости (TripSpeedCluster, 62 pt + 10 pt отступа стека
-    /// нижних панелей). «i» встаёт НАД ним — не ближе к пальцу, чем
-    /// спидометр, и не под ним, как стояла подпись до 28.F.
-    static let mapAttributionSpeedLift: CGFloat = 76
     /// Строка лицензии не короче этого — оборвана по ширине и склеивается со
     /// следующей (LicenseText.reflow). Оригиналы свёрстаны под 72–80 знаков;
     /// строки короче 55 — копирайты и заголовки, их конец — конец мысли.
@@ -4284,9 +4283,6 @@ nonisolated enum AppConfig {
     static let maneuverCalloutMarginPoints = 8.0
     static let maneuverCalloutCursorRadius: CGFloat = 30
     static let maneuverCalloutCameraRadius: CGFloat = 22
-    /// Строка над нижней панелью — круг скорости (62 pt и поля) и плашка
-    /// улицы 29.F: выноска её не закрывает, высота строки, pt.
-    static let maneuverCalloutSpeedBlockHeight = 84.0
     /// Над значком «я» и камерами — но под знаком лимита
     /// (zPosition: engineCursorZPosition − 30).
     static let maneuverCalloutZPosition: CGFloat = 370

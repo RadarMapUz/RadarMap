@@ -211,10 +211,8 @@ extension MapScreen {
             // копией в другой ветке, SwiftUI считал их разными видами — на
             // 0,3 с анимации на экране было две панели и сбрасывался
             // взведённый «Стоп».
-            // «Сейчас видят: Мама» — над строкой поездки, пока ссылка живая (12б.6).
-            // Только в поездке — и демо для снимков тоже: капсула вне поездки
-            // висела под нижней панелью простого экрана (ревью 22).
-            if env.location.isTripActive { FamilyLiveChip() }
+            // «Видят: Мама» — значок-глаз в самой панели поездки (10.12), пауза —
+            // строкой «…»: капсула над панелью закрывала дорогу за машиной.
             if !map.isAddingCamera,
                TripScreenLayout.showsTripBar(mode: mode, arrivalShown: arrivalShown) {
                 TripLiveBar(
@@ -251,9 +249,9 @@ extension MapScreen {
         }
     }
 
-    /// Нижняя кромка для кадра поездки — без строки «Куда едем?»: она
-    /// появляется на каждом светофоре, и стрелка прыгала бы вместе с ней.
-    /// Колонка строку вычитает сама (TripScreenLayout.columnRoom).
+    /// Нижняя кромка панелей — без строки «Куда едем?»: строка живёт своим
+    /// замером (tripRowExtra) без склейки полей; кадр поездки прибавляет её
+    /// сам (TripScreenLayout.frameClearBottom), колонка — вычитает (columnRoom).
     func applyBottomEdge() {
         bottomPanelEdge = bottomStackTop - 8 + map.tripRowExtra
         applySketchInsets()
@@ -289,26 +287,8 @@ extension MapScreen {
     var bottomLayer: some View {
         VStack(spacing: 10) {
             Spacer()
-            // Скорость и лимит в навигации — внизу слева, над панелью поездки.
-            // Вне замера кромки: это угол, а не полоса поперёк экрана, и
-            // карта под ним видна справа.
-            // Плашка улицы (29.F) — в той же строке, по центру свободного места
-            // справа от скорости; без маршрута (скорость сверху) — по центру.
-            if mode.speedPlacement == .bottomLeading || env.location.isTripActive,
-               !arrivalShown, !map.isAddingCamera {
-                HStack(spacing: 8) {
-                    // Карточка камеры несёт скорость и знак сама (6б): одно
-                    // число в одном месте.
-                    if mode.speedPlacement == .bottomLeading, !alertPanelShown {
-                        hudGestures(SpeedHUDView())
-                            .transition(.move(edge: .leading).combined(with: .opacity))
-                    }
-                    // Полоса хода маршрута с 29.G — в самой нижней панели, под
-                    // этой строкой: справа место больше не держим.
-                    PhoneStreetNamePill(map: map)
-                        .frame(maxWidth: .infinity)
-                }
-            }
+            // Над панелью поездки ничего не стоит (10.12): скорость — в строке
+            // под манёвром, улица — строкой в самой панели. Здесь машина.
             // Карточка камеры в навигации — над панелью поездки, а не поверх
             // неё: «Радар!» и «Стоп» остаются под рукой (каркас 6б). В своей
             // стопке без отступа: пустой гейт не оставляет зазора.

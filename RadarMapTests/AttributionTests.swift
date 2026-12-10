@@ -43,18 +43,6 @@ final class AttributionTests: XCTestCase {
         XCTAssertEqual(DataSource.wikipedia.url.host(), "ru.wikipedia.org")
     }
 
-    /// В навигации угол занят кругом скорости — «i» встаёт над ним, а не под
-    /// ним; в остальных режимах — прямо над нижней панелью.
-    func testAttributionClearsSpeedClusterInNavigation() {
-        XCTAssertEqual(MapAttributionPlacement.lift(speedPlacement: .bottomLeading, isAddingCamera: false),
-                       AppConfig.mapAttributionSpeedLift)
-        XCTAssertGreaterThanOrEqual(AppConfig.mapAttributionSpeedLift, 62 + 10, "круг скорости 62 pt + отступ")
-        XCTAssertEqual(MapAttributionPlacement.lift(speedPlacement: .top, isAddingCamera: false), 0)
-        XCTAssertEqual(MapAttributionPlacement.lift(speedPlacement: .bottomLeading, isAddingCamera: true), 0,
-                       "при добавлении камеры круга скорости нет")
-        XCTAssertEqual(MapMode.navigating.speedPlacement, .bottomLeading)
-    }
-
     /// Абзацы режутся по пустым строкам, отступы и переносы внутри абзаца
     /// сохраняются — в тексте лицензии они значимы.
     func testBlocksSplitOnBlankLinesOnly() {

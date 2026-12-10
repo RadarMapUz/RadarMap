@@ -67,16 +67,18 @@ nonisolated enum MapMode: Equatable {
     /// дорогу (docs/plan_drive_ux_2026-10-07.md, п. 4).
     var keepsMapToolsInMenu: Bool { self != .idle }
 
-    /// Где скорость. В навигации верх отдан манёвру, и скорость со знаком
-    /// лимита уходит вниз влево, как у навигаторов; без маршрута HUD остаётся
-    /// сверху — на экране нет ничего главнее его.
+    /// Где скорость. Вне поездки — прибор сверху («похоже, едем»). В поездке
+    /// (10.12, владелец: «нижние компоненты наверх, машина максимально
+    /// внизу») — компактная скорость со знаком в одной строке с чипом камеры
+    /// под карточкой манёвра; без маршрута — та же строка без карточки. Низ
+    /// экрана — только панель поездки, над ней машина и дорога впереди.
     var speedPlacement: SpeedPlacement {
-        self == .navigating ? .bottomLeading : .top
+        self == .idle ? .top : .tripRow
     }
 
     enum SpeedPlacement: Equatable {
         case top
-        case bottomLeading
+        case tripRow
     }
 
     /// Главный элемент экрана: на нём держится иерархия внимания, всё
@@ -165,14 +167,32 @@ nonisolated enum TripScreenLayout {
         speedKmh < leave && (wasShown || frameParked)
     }
 
-    /// Нижняя кромка «держать в кадре» (DriveCamera.Clear.bottom, доля
-    /// высоты): пока кадр заморожен, строку он не вычитает (стрелка не
-    /// прыгает на светофоре); строка видна, а кадр уже ведёт — вычитает,
-    /// иначе камера в кадре уходит под неё.
+    /// Нижняя кромка кадра поездки (доля высоты): верх панели поездки, со
+    /// строкой «Куда едем?», пока она видна. Одна на «держать в кадре»
+    /// (DriveCamera.Clear.bottom) и на место машины (`phoneMeY`): машина
+    /// стоит прямо над панелью, и строка накрыла бы её — на стоянке машина
+    /// плавно поднимается над строкой (кадр заморожен, едет только якорь).
     static func frameClearBottom(base: Double, rowHeight: Double, viewHeight: Double,
-                                 rowShown: Bool, frameParked: Bool) -> Double {
-        guard rowShown, !frameParked, viewHeight > 0 else { return base }
+                                 rowShown: Bool) -> Double {
+        guard rowShown, viewHeight > 0 else { return base }
         return base + max(0, rowHeight) / viewHeight
+    }
+
+    /// Где машина в поездке на телефоне (0 — верх вида, 1 — низ): прямо над
+    /// нижней панелью, как в машине (CarPlaySurface.carMeY) — низ значка
+    /// (`cursorHalf`, CursorStyle.screenHalfHeight) на `gap` выше кромки
+    /// `clearBottom`. До 10.12 — 0,78 видимой части, и под машиной оставалось
+    /// ~200 pt карты за спиной. Тесный экран (крупный шрифт, вопрос на ходу):
+    /// машина не заходит под верхние панели — не выше середины просвета.
+    static func phoneMeY(viewHeight: Double, clearTop: Double, clearBottom: Double,
+                         cursorHalf: Double, gap: Double = AppConfig.phoneCarGapPoints) -> Double {
+        guard viewHeight > 0 else { return AppConfig.mapMeY }
+        let top = min(max(0, clearTop), 1) * viewHeight
+        let bottom = (1 - min(max(0, clearBottom), 1)) * viewHeight
+        let wanted = bottom - max(0, cursorHalf) - gap
+        let lowest = top + max(0, cursorHalf) + gap
+        let y = wanted >= lowest ? wanted : max(wanted, (top + bottom) / 2)
+        return min(1, max(0, y / viewHeight))
     }
 
     /// Колонка кнопок справа. Под прибытием прячется: карточка — последний

@@ -2,9 +2,10 @@
 //  TripLiveBar.swift
 //  RadarMap
 //
-//  Нижняя панель поездки (каркасы 2, 3, 3б): слева сведения о пути двумя
-//  строками — прибытие и «24 мин · 12,4 км» с маршрутом, «4,2 км» и «в пути
-//  12 мин» без него, — справа «Стоп» и «Радар!». На вопрос на ходу панель
+//  Нижняя панель поездки (каркасы 2, 3, 3б): сверху тонкой строкой улица
+//  (10.12), слева сведения о пути двумя строками — прибытие и «24 мин ·
+//  12,4 км» с маршрутом, «4,2 км» и «в пути 12 мин» без него, — справа «Стоп»
+//  и «Радар!»; глаз у прибытия — его видят близкие. На вопрос на ходу панель
 //  становится им (этап 45).
 //
 import SwiftUI
@@ -48,7 +49,13 @@ struct TripLiveBar: View {
                             .onDisappear { map.tripRowExtra = 0 }
                             .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
-                    tripRow
+                    // Улица — тонкой строкой над сведениями (10.12): плашка
+                    // над панелью стояла бы на машине.
+                    VStack(alignment: .leading, spacing: 2) {
+                        TripStreetLine(map: map)
+                            .padding(.leading, 2)
+                        tripRow
+                    }
                 }
                 .padding(.horizontal, 12).padding(.vertical, 8)
                 .transition(.opacity)
@@ -112,12 +119,16 @@ struct TripLiveBar: View {
         let route = env.route
         VStack(alignment: .leading, spacing: 0) {
             if route.isActive {
-                // Прибытие меняется раз в минуту — numericText можно.
-                Text(verbatim: route.arrivalText)
-                    .font(.denseNumeral(24, .heavy).monospacedDigit())
-                    .foregroundStyle(Theme.textPrimary)
-                    .contentTransition(.numericText())
-                    .accessibilityLabel(Text(String(format: String(localized: "Прибытие %@"), route.arrivalText)))
+                // Прибытие меняется раз в минуту — numericText можно. Глаз
+                // рядом — близкие видят это время (пауза — в «…»).
+                HStack(spacing: 6) {
+                    Text(verbatim: route.arrivalText)
+                        .font(.denseNumeral(24, .heavy).monospacedDigit())
+                        .foregroundStyle(Theme.textPrimary)
+                        .contentTransition(.numericText())
+                        .accessibilityLabel(Text(String(format: String(localized: "Прибытие %@"), route.arrivalText)))
+                    FamilyWatchMark()
+                }
                 // «Едем вашей дорогой» (3.6) — на секунды после тихого перехода
                 // вместо остатка. Гаснет по сроку сам: расписание из одной
                 // даты — одна перерисовка в момент `until`.
@@ -137,10 +148,13 @@ struct TripLiveBar: View {
             } else if let ghost = env.commuteLive.display {
                 // Дорога на работу без маршрута (этап 8): прибытие по своим
                 // прошлым поездкам. Меняется раз в минуту — numericText можно.
-                Text(verbatim: Formatting.clock(ghost.arrival))
-                    .font(.denseNumeral(24, .heavy).monospacedDigit())
-                    .foregroundStyle(Theme.textPrimary)
-                    .contentTransition(.numericText())
+                HStack(spacing: 6) {
+                    Text(verbatim: Formatting.clock(ghost.arrival))
+                        .font(.denseNumeral(24, .heavy).monospacedDigit())
+                        .foregroundStyle(Theme.textPrimary)
+                        .contentTransition(.numericText())
+                    FamilyWatchMark()
+                }
                 Text(verbatim: GhostText.caption(ghost))
                     .font(.dense(15, .medium).monospacedDigit())
                     .foregroundStyle(GhostText.tint(ghost))
@@ -150,10 +164,13 @@ struct TripLiveBar: View {
                 // тикающих секунд (Text(timerInterval:) пересчитывался каждую
                 // секунду всю поездку ради цифры, на которую не смотрят).
                 // Слова — TripProgressText, те же в доке и на плитке машины.
-                Text(verbatim: TripProgressText.distance(env.trip.distanceMeters))
-                    .font(.denseNumeral(19, .bold).monospacedDigit())
-                    .foregroundStyle(Theme.textPrimary)
-                    .liveNumber()
+                HStack(spacing: 6) {
+                    Text(verbatim: TripProgressText.distance(env.trip.distanceMeters))
+                        .font(.denseNumeral(19, .bold).monospacedDigit())
+                        .foregroundStyle(Theme.textPrimary)
+                        .liveNumber()
+                    FamilyWatchMark()
+                }
                 if let started = env.trip.startedAt {
                     TimelineView(.periodic(from: started, by: 60)) { context in
                         Text(verbatim: TripProgressText.elapsed(since: started, now: context.date))

@@ -187,6 +187,6 @@ final class LiveActivityButtonsTests: XCTestCase {
         XCTAssertTrue(Outcome.queued(.offline).pointExists, "ждёт сети — тап принят")
         XCTAssertFalse(Outcome.refused(.noPosition).pointExists)
         XCTAssertFalse(Outcome.refused(.notDriving).pointExists)
-        XCTAssertFalse(Outcome.sent(.failed(.tooOften)).pointExists)
+        XCTAssertFalse(Outcome.sent(.failed(.rateLimited(.dailyCap))).pointExists)
     }
 }

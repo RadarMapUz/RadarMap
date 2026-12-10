@@ -202,6 +202,8 @@ nonisolated enum VoiceEvent: Hashable, Sendable {
         case reportAccepted, reportConfirmed, reportAmended, reportDuplicate
         case reportNoPosition, reportNotDriving, reportQueuedOffline, reportQueuedServer
         case offline, tooOften, reportRefused, serverDown, reportsDisabled, badAnswer
+        /// Причины 429 своими фразами (10.12, ReportRateLimit).
+        case reportTooSoon, reportTooSoonQueued, reportTooManyActive, reportDailyCap, reportIpCap
         case thanks, reportRemoved, notSent, closure, roadworkShort
         case routeNoPosition, routeFailed, tripStarted, tripEnded, routeFinished
         /// «Камера, триста метров» — кнопка «Прослушать оповещение».

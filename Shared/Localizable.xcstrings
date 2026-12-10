@@ -52700,6 +52700,150 @@
           }
         }
       }
+    },
+    "Только что отмечали, подождите пару минут": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Только что отмечали, подождите пару минут"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hozirgina belgilangan, bir-ikki daqiqa kuting"
+          }
+        }
+      }
+    },
+    "Ваших отметок на карте уже много": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ваших отметок на карте уже много"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xaritada belgilaringiz allaqachon koʻp"
+          }
+        }
+      }
+    },
+    "На сегодня лимит отметок исчерпан": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "На сегодня лимит отметок исчерпан"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bugungi belgilar limiti tugadi"
+          }
+        }
+      }
+    },
+    "С этой сети слишком много отметок": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "С этой сети слишком много отметок"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu tarmoqdan belgilar juda koʻp"
+          }
+        }
+      }
+    },
+    "Только что отмечали — отправлю через пару минут": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Только что отмечали — отправлю через пару минут"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hozirgina belgilangan — bir-ikki daqiqadan soʻng yuboraman"
+          }
+        }
+      }
+    },
+    "Уйдёт через пару минут": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Уйдёт через пару минут"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir-ikki daqiqadan soʻng yuboriladi"
+          }
+        }
+      }
+    },
+    "Отметить другое": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отметить другое"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Boshqasini belgilash"
+          }
+        }
+      }
+    },
+    "Тренога, пост ДПС или ДТП рядом — не эта камера. Открывает выбор": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Тренога, пост ДПС или ДТП рядом — не эта камера. Открывает выбор"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yaqinda uch oyoq, YPX posti yoki YTH — bu kamera emas. Tanlov ochiladi"
+          }
+        }
+      }
+    },
+    "закроется само": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "закроется само"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "oʻzi yopiladi"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

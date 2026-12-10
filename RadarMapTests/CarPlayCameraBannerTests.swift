@@ -67,4 +67,21 @@ final class CarPlayCameraBannerTests: XCTestCase {
         XCTAssertFalse(T.keepsThroughDropout(sameCamera: true, lostFor: 2, grace: 2))
         XCTAssertFalse(T.keepsThroughDropout(sameCamera: false, lostFor: 0, grace: 2))
     }
+
+    /// Баннер камеры, уступивший выбору отметки поверх неё, возвращается на
+    /// том же экране; закрытый водителем — нет (10.12).
+    func testDisplacedCameraBannerComesBack() {
+        XCTAssertTrue(T.reshows(closedByDriver: false, sameScreen: true, displaced: true))
+        XCTAssertFalse(T.reshows(closedByDriver: false, sameScreen: true, displaced: false), "истёк — не напоминаем")
+        XCTAssertTrue(T.reshows(closedByDriver: false, sameScreen: false, displaced: false), "экран сменился")
+        XCTAssertFalse(T.reshows(closedByDriver: true, sameScreen: false, displaced: true), "закрыт водителем")
+    }
+
+    /// «Отменить» поверх камеры — не дольше системного минимума, вне камеры — всё окно.
+    func testUndoOverCameraIsCapped() {
+        typealias C = CarPlayReportChoice
+        XCTAssertEqual(C.sentBannerSeconds(remaining: 8, overCamera: true, minimum: 5, overCameraCap: 5), 5)
+        XCTAssertEqual(C.sentBannerSeconds(remaining: 8, overCamera: false, minimum: 5, overCameraCap: 5), 8)
+        XCTAssertEqual(C.sentBannerSeconds(remaining: 2, overCamera: false, minimum: 5, overCameraCap: 5), 5)
+    }
 }

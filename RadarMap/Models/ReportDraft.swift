@@ -37,8 +37,9 @@ nonisolated struct ReportDraft: Equatable {
     enum Source: String, Equatable, Sendable {
         /// Кнопка «Отметить» в панели поездки.
         case phone
-        /// Та же кнопка на экране оповещения о камере: экран занят камерой,
-        /// выбор не встаёт — тренога уходит сразу.
+        /// Та же кнопка на экране оповещения о камере. С 10.12 — тот же выбор:
+        /// мгновенная тренога у стационарной камеры читалась «подтверждаю
+        /// камеру» и ставила треногу там, где её нет.
         case phoneAlert
         /// Круглая кнопка карты в машине.
         case carMap
@@ -50,8 +51,8 @@ nonisolated struct ReportDraft: Equatable {
         /// тренога уходит сразу, «Отменить» — после.
         var offersChoice: Bool {
             switch self {
-            case .phone, .carMap: return true
-            case .phoneAlert, .watch, .liveActivity, .siri: return false
+            case .phone, .phoneAlert, .carMap: return true
+            case .watch, .liveActivity, .siri: return false
             }
         }
 
@@ -109,6 +110,9 @@ nonisolated struct ReportDraft: Equatable {
         var serverID: Int?
         /// Ждёт связи в очереди — «Отменить» снимает её оттуда.
         var queued: Bool
+        /// В очереди не из-за связи: сервер ответил «рано» — уйдёт через
+        /// пару минут сама (ReportRateLimit).
+        var waitsForPause = false
         /// Время касания: им отметка помечена в очереди.
         var touchedAt: Date
         var undoUntil: Date
@@ -141,14 +145,32 @@ nonisolated struct ReportDraft: Equatable {
     /// Тип по умолчанию: главный случай владельца — тренога.
     static let defaultKind: ReportKind = .tripod
 
-    private(set) var phase: Phase = .idle
+    /// Смена стадии (выбор → отправка → «Отменить») снимает паузу: стоять
+    /// могут только часы той стадии, что была под оповещением.
+    private(set) var phase: Phase = .idle {
+        didSet { if Self.stage(oldValue) != Self.stage(phase) { pausedLeft = nil } }
+    }
+
+    private static func stage(_ phase: Phase) -> Int {
+        switch phase {
+        case .idle: return 0
+        case .choosing: return 1
+        case .sending: return 2
+        case .sent: return 3
+        }
+    }
     /// Номер черновика: машина и плитки узнают «свой» выбор и не показывают
     /// его дважды.
     private(set) var serial = 0
-    /// Остаток срока выбора, пока экран телефона занят оповещением о камере
-    /// (этап 45); nil — часы идут. Выбор под оповещением не виден, и тренога
-    /// не должна уходить молчанием, которого водитель не мог прервать «✕».
+    /// Остаток срока выбора или окна «Отменить», пока экран телефона занят
+    /// оповещением о камере (этап 45, 10.12); nil — часы идут. Под оповещением
+    /// их не видно: тренога не должна уходить молчанием, которого водитель не
+    /// мог прервать «✕», а «Отменить» — истекать незаметно.
     private(set) var pausedLeft: TimeInterval?
+    /// Откуда начат текущий черновик. Начатый в машине телефон не держит:
+    /// выбор и «Отменить» видны на экране машины, а оповещение на телефоне
+    /// продлевало бы их баннер поверх камеры на весь подъезд.
+    private(set) var origin: Source?
 
     // MARK: - Состояние
 
@@ -190,6 +212,7 @@ nonisolated struct ReportDraft: Equatable {
             // Отказ не трогает прошлую отметку: её «Отменить» ещё работает.
             if let refusal { return .refused(refusal) }
             serial &+= 1
+            origin = touch.source
             guard showsChoice else {
                 phase = .sending(touch, kind: Self.defaultKind)
                 return .send(touch, Self.defaultKind)
@@ -221,6 +244,7 @@ nonisolated struct ReportDraft: Equatable {
         case .idle, .sent:
             if let refusal { return .refused(refusal) }
             serial &+= 1
+            origin = touch.source
             phase = .sending(touch, kind: kind)
             return .send(touch, kind)
         }
@@ -241,24 +265,44 @@ nonisolated struct ReportDraft: Equatable {
         pausedLeft = nil
     }
 
-    /// Экран занят оповещением о камере: срок выбора встаёт с тем, что
-    /// осталось. false — останавливать нечего (не выбор или уже стоит).
+    /// Экран занят оповещением о камере: срок выбора или окно «Отменить»
+    /// встаёт с тем, что осталось. false — останавливать нечего.
     mutating func pause(now: Date) -> Bool {
-        guard pausedLeft == nil, case .choosing(_, let deadline, _) = phase else { return false }
-        pausedLeft = max(0, deadline.timeIntervalSince(now))
+        guard pausedLeft == nil, origin != .carMap else { return false }
+        switch phase {
+        case .choosing(_, let deadline, _):
+            pausedLeft = max(0, deadline.timeIntervalSince(now))
+        case .sent(let sent) where now < sent.undoUntil:
+            pausedLeft = sent.undoUntil.timeIntervalSince(now)
+        default:
+            return false
+        }
         return true
     }
 
     /// Экран освободился: выбор возвращается с прежним остатком, но не меньше
-    /// `minimum` — за полсекунды «✕» не нажать. nil — возвращать нечего.
-    mutating func resume(now: Date, minimum: TimeInterval) -> Date? {
+    /// `minimum` — за полсекунды «✕» не нажать; окно «Отменить» — не меньше
+    /// `undoMinimum`. nil — возвращать нечего.
+    mutating func resume(now: Date, minimum: TimeInterval,
+                         undoMinimum: TimeInterval = AppConfig.reportUndoResumeSeconds) -> Date? {
         guard let left = pausedLeft else { return nil }
         pausedLeft = nil
-        guard case .choosing(let touch, _, let silence) = phase else { return nil }
-        let deadline = now.addingTimeInterval(max(left, minimum))
-        phase = .choosing(touch, deadline: deadline, silence: silence)
-        return deadline
+        switch phase {
+        case .choosing(let touch, _, let silence):
+            let deadline = now.addingTimeInterval(max(left, minimum))
+            phase = .choosing(touch, deadline: deadline, silence: silence)
+            return deadline
+        case .sent(var sent):
+            sent.undoUntil = now.addingTimeInterval(max(left, undoMinimum))
+            phase = .sent(sent)
+            return sent.undoUntil
+        default:
+            return nil
+        }
     }
+
+    /// Стоят ли часы черновика (выбор или «Отменить» под оповещением).
+    var isPaused: Bool { pausedLeft != nil }
 
     /// Такт часов: вышел ли срок выбора.
     mutating func expire(now: Date) -> Effect {
@@ -276,21 +320,22 @@ nonisolated struct ReportDraft: Equatable {
 
     /// Ответ сервера (или очереди) на отправку. `serverID` — своя новая
     /// точка; nil у влитой в чужую. Неудача — черновика больше нет.
-    mutating func finished(delivered: Bool, serverID: Int?, queued: Bool, now: Date,
-                           undoSeconds: TimeInterval = AppConfig.reportUndoSeconds) {
+    mutating func finished(delivered: Bool, serverID: Int?, queued: Bool, waitsForPause: Bool = false,
+                           now: Date, undoSeconds: TimeInterval = AppConfig.reportUndoSeconds) {
         guard case .sending(let touch, let kind) = phase else { return }
         guard delivered else {
             phase = .idle
             return
         }
-        phase = .sent(Sent(kind: kind, serverID: serverID, queued: queued, touchedAt: touch.at,
-                           undoUntil: now.addingTimeInterval(undoSeconds)))
+        phase = .sent(Sent(kind: kind, serverID: serverID, queued: queued, waitsForPause: waitsForPause,
+                           touchedAt: touch.at, undoUntil: now.addingTimeInterval(undoSeconds)))
     }
 
-    /// Окно «Отменить» вышло. true — закрыто сейчас.
+    /// Окно «Отменить» вышло. true — закрыто сейчас. Под оповещением окно
+    /// стоит и не закрывается.
     @discardableResult
     mutating func closeUndo(now: Date) -> Bool {
-        guard case .sent(let sent) = phase, now >= sent.undoUntil else { return false }
+        guard pausedLeft == nil, case .sent(let sent) = phase, now >= sent.undoUntil else { return false }
         phase = .idle
         return true
     }
@@ -320,6 +365,13 @@ extension ReportKind {
 /// каждого типа свой, поэтому и ключи свои («Пост ДПС отмечен», «Тренога
 /// отмечена»), а не «%@ отмечен(а)».
 nonisolated enum ReportWords {
+
+    /// Подпись под «Тренога отмечена»: где отметка сейчас. Одна на телефон и машину.
+    static func sentDetail(_ sent: ReportDraft.Sent) -> String {
+        if sent.waitsForPause { return String(localized: "Уйдёт через пару минут") }
+        return sent.queued ? String(localized: "Уйдёт, когда появится связь")
+                           : String(localized: "Увидят другие водители")
+    }
 
     /// Короткое имя типа по словарю (маркетолог, 02.11): Радар / Тренога /
     /// Пост ДПС / ДТП; uz Radar / Uch oyoq / YPX posti / YTH. Длинное

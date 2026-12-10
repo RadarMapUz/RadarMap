@@ -512,10 +512,20 @@
    "file": "p.report_confirmed.m4a",
    "sha256": "e80c5f1355045f800bc3664815a8a62b146bd60ed3114b873103fdc46726245f"
   },
+  "p.report_daily_cap": {
+   "duration": 2.022,
+   "file": "p.report_daily_cap.m4a",
+   "sha256": "d9f5144ee71723ee7d8e1ad430fccca2bbfd82684f14d69d82976b6cff07261c"
+  },
   "p.report_duplicate": {
    "duration": 2.302,
    "file": "p.report_duplicate.m4a",
    "sha256": "f9d7582b2215fc0fe862dd4d9f4258aef2f0d6d2f6101e69b666d93fac21b677"
+  },
+  "p.report_ip_cap": {
+   "duration": 2.187,
+   "file": "p.report_ip_cap.m4a",
+   "sha256": "3420afcfc97ea96384ae09cf25935ee9f979b3d69ff1def5cfa40c9041091331"
   },
   "p.report_no_position": {
    "duration": 2.41,
@@ -536,6 +546,21 @@
    "duration": 1.552,
    "file": "p.report_removed.m4a",
    "sha256": "07ea59ba07b977e1638051e17b982bdacf900f032c7b678bcc8c0ee41097f9d1"
+  },
+  "p.report_too_many_active": {
+   "duration": 2.692,
+   "file": "p.report_too_many_active.m4a",
+   "sha256": "182f65d5e3ecea6f043b497dafe8fed37a234db2438b0961b0ba79c44afdee84"
+  },
+  "p.report_too_soon": {
+   "duration": 3.492,
+   "file": "p.report_too_soon.m4a",
+   "sha256": "a4f209cd0f85852d186167d445925df2660434bdfd28bc3016168d9db4729e1f"
+  },
+  "p.report_too_soon_queued": {
+   "duration": 4.192,
+   "file": "p.report_too_soon_queued.m4a",
+   "sha256": "c95588340a68154f859e501ba7edb538b397e38b6f9dd595dd58913103234083"
   },
   "p.reports_disabled": {
    "duration": 1.825,

@@ -116,12 +116,13 @@ class Hunt40a(ServerTestBase):
 
 class Hunt40aQueue(ServerTestBase):
 
-    def test_live_tap_after_queue_flush_is_not_too_fast(self):
+    def test_live_tap_after_queue_flush_waits_instead_of_being_lost(self):
         """Выехали из мёртвой зоны: «связь вернулась» досылает отметку A,
         поставленную 10 мин назад; через 30 с водитель жмёт «Тренога» у новой
-        засады B в 2 км. «120 с между отметками» считается от ПРИЁМА A, а не
-        от её времени — B получает 429 «Слишком часто» и теряется (в очередь
-        отказ сервера не кладётся)."""
+        засады B в 2 км. С 10.12 пауза считается от ПРИЁМА (по `age` повтор из
+        очереди получал «рано» вечно, а ложный свежий `age` обходил паузу):
+        B получает 429 too_soon с `retry_after`, клиент кладёт её в очередь и
+        шлёт через столько с прежним моментом касания — не теряется."""
         s1, a = _post(self.port, 41.3000, 69.2500, "tripod", device="q", ip="10.70.0.1", age=600)
         self.assertEqual(s1, 200)
         conn = sqlite3.connect(api.DB_PATH)
@@ -129,8 +130,15 @@ class Hunt40aQueue(ServerTestBase):
         conn.commit()
         conn.close()
         s2, b = _post(self.port, 41.3180, 69.2500, "tripod", device="q", ip="10.70.0.1")
-        self.assertEqual(s2, 200, f"живая отметка B отвергнута: {b}")
-
+        self.assertEqual(s2, 429)
+        self.assertEqual(b.get("reason"), "too_soon")
+        self.assertTrue(85 <= b["retry_after"] <= 91, b)
+        conn = sqlite3.connect(api.DB_PATH)
+        conn.execute("UPDATE reports SET created = created - 95 WHERE id = ?", (a["id"],))
+        conn.commit()
+        conn.close()
+        s3, _ = _post(self.port, 41.3180, 69.2500, "tripod", device="q", ip="10.70.0.1", age=95)
+        self.assertEqual(s3, 200, "через retry_after B принята со своим моментом касания")
 
 if __name__ == "__main__":
     unittest.main()

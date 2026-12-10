@@ -1710,6 +1710,12 @@ nonisolated enum AppConfig {
     nonisolated static let reportChooseResumeSeconds: TimeInterval = 1.5
     /// Окно «Отменить» после отправки (спецификация владельца).
     nonisolated static let reportUndoSeconds: TimeInterval = 8
+    /// «Отменить», пережившая оповещение о камере, возвращается с остатком
+    /// окна, но не меньше этого — не меньше порога возврата вопроса
+    /// (`roadPromptMinReturnSeconds`), иначе она истекла бы под окном незаметно.
+    nonisolated static let reportUndoResumeSeconds: TimeInterval = 5
+    /// Карточка «не ушло» с причиной отказа сервера — столько на экране.
+    nonisolated static let reportFailureNoticeSeconds: TimeInterval = 5
     /// Сетка «Пост ДПС / ДТП» в машине до iOS 27: без выбора столько —
     /// закрыть, ничего не отправив (водитель уже сказал «не тренога»).
     static let reportGridIdleSeconds: TimeInterval = 10
@@ -1733,6 +1739,9 @@ nonisolated enum AppConfig {
     /// возвращается, только если от окна осталось не меньше системного
     /// минимума показа баннера (CPNavigationAlertMinimumDuration = 5).
     static let reportUndoBannerMinSeconds: TimeInterval = 5
+    /// «Отменить» в машине поверх баннера камеры — не дольше этого: потом
+    /// камера возвращается (окно отмены на телефоне и голосом идёт дальше).
+    nonisolated static let carPlayReportOverCameraUndoSeconds: TimeInterval = 5
     /// «Отменить» отметки, которую досылка шлёт прямо сейчас: ждём ответа не
     /// дольше этого (таймаут запроса), потом отзыв по id.
     static let reportQueuedCancelWaitSeconds: TimeInterval = 15
@@ -1740,6 +1749,20 @@ nonisolated enum AppConfig {
     /// улице и треногу не видели: вопрос «Тренога ещё стоит?» не задаём.
     /// Попутный и встречный спрашиваются оба (владелец, 02.11).
     nonisolated static let mobilePassSameAxisDegrees: Double = 50
+
+    // MARK: - Отметка: отказ сервера «рано» (429 too_soon, 10.12)
+
+    /// Старый сервер не говорит, сколько ждать после «рано», — ждём его
+    /// полную паузу (120 с от приёма прошлой отметки) с запасом.
+    nonisolated static let reportTooSoonFallbackSeconds: TimeInterval = 125
+    /// Запас к `retry_after` сервера: округление и дорога ответа.
+    nonisolated static let reportTooSoonMarginSeconds: TimeInterval = 3
+    /// Повтор после «рано» — не раньше этого, что бы ни сказал сервер:
+    /// второй отказ подряд через секунду — это залп.
+    nonisolated static let reportTooSoonRetryMinSeconds: TimeInterval = 5
+    /// Сколько раз отметка может услышать «рано», прежде чем очередь сдастся
+    /// и честно скажет «не ушла» (живой ответ — первый раз).
+    nonisolated static let reportTooSoonMaxAttempts = 4
 
     // MARK: - Удалённый конфиг («пульт»)
 

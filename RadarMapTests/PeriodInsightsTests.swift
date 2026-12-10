@@ -259,7 +259,8 @@ final class PeriodInsightsTests: XCTestCase {
 
         let next = Achievements.next(for: stats)
         XCTAssertEqual(next?.id, "km1000")
-        XCTAssertEqual(next?.progressText, "950 / 1000")
+        let thousand = 1000.formatted(.number.grouping(.automatic).locale(Formatting.numberLocale))
+        XCTAssertEqual(next?.progressText, Formatting.unbreakable("950 / \(thousand)"))
         XCTAssertFalse(next?.earned ?? true)
     }
 

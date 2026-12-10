@@ -342,7 +342,7 @@ struct MapSettingsPage: View {
                 SettingsSegment("Камеры на карте", selection: $settings.filter,
                                 options: [.init(value: .all, label: String(localized: "Все")),
                                           .init(value: .radars, label: String(localized: "Радары")),
-                                          .init(value: .cameras, label: String(localized: "Камеры нарушений"))])
+                                          .init(value: .cameras, label: String(localized: "Нарушения"))])
                 SettingsToggle("Следующая камера в панели", isOn: $settings.showNextCamera)
                 #if DEBUG && canImport(MapLibre)
                 NavigationLink(value: "roadpilot") { Text(verbatim: "Пилот дорог · черновик") }

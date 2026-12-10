@@ -29,7 +29,7 @@ struct OnboardingPermissionStep: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if let number = OnboardingPermissions.number(of: step, motionRelevant: motionRelevant) {
-                Text("Шаг \(number.index) из \(number.total)")
+                Text("Разрешение \(number.index) из \(number.total)")
                     .font(.ui(12, .semibold))
                     .foregroundStyle(Theme.textSecondary)
                     .padding(.bottom, Theme.Space.tight)

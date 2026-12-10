@@ -50,6 +50,9 @@ struct RowContent: View {
     /// Раскрывашка: шеврон вниз, повёрнут, когда открыто; nil — переход.
     var expanded: Bool? = nil
 
+    /// Значение длиннее — фраза, а не число: ей разрешено уйти под заголовок.
+    private static let wordyValueLength = 8
+
     var body: some View {
         HStack(spacing: RowMetrics.gap) {
             if let symbol {
@@ -66,6 +69,26 @@ struct RowContent: View {
                             titleText
                             Spacer(minLength: Theme.Space.gap)
                             valueText(value).fixedSize()
+                        }
+                        VStack(alignment: .leading, spacing: Theme.Space.tight) {
+                            titleText
+                            valueText(value)
+                                .lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    captionText
+                }
+            } else if let value, value.count > Self.wordyValueLength {
+                // Значение-фраза («обо всех заранее») не рвёт заголовок посреди
+                // слова: не влезло рядом — уходит под заголовок (снимок 390 pt).
+                VStack(alignment: .leading, spacing: Theme.Space.tight) {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: RowMetrics.gap) {
+                            titleText.lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                            Spacer(minLength: Theme.Space.gap)
+                            valueText(value).lineLimit(1).fixedSize()
                         }
                         VStack(alignment: .leading, spacing: Theme.Space.tight) {
                             titleText

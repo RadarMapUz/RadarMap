@@ -320,7 +320,7 @@ struct ItogiBarsChart: View {
                 ForEach(bars) { bar in
                     let today = Calendar.current.isDate(bar.day, inSameDayAs: now)
                     Text(Self.weekday(bar.day))
-                        .font(today ? .ui(12, .heavy) : ChartStyle.axisFont)
+                        .font(today ? .ui(12, .bold) : ChartStyle.axisFont)
                         .foregroundStyle(today ? Theme.textPrimary
                                          : (state(of: bar) == .future ? ChartStyle.future : ChartStyle.axisColor))
                         .frame(maxWidth: .infinity)

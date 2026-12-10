@@ -60,7 +60,7 @@ struct FamilyRecipientPage: View {
                     } icon: {
                         Image(systemName: "exclamationmark.triangle.fill")
                     }
-                    .font(.ui(15, .medium))
+                    .font(.ui(15, .semibold))
                     .foregroundStyle(Theme.warning)
                 }
             } header: {
@@ -92,12 +92,12 @@ struct FamilyRecipientPage: View {
                     // Восстановление на новый телефон: ключ старой ссылки не
                     // переехал, выдана новая (FamilyKeys).
                     Text("Ссылка не перенеслась на этот телефон — отправьте её заново: старая у близкого больше не обновляется.")
-                        .font(.ui(15, .medium))
+                        .font(.ui(15, .semibold))
                         .foregroundStyle(Theme.warning)
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
                     Text("Ссылка ещё не отправлена — пока ничего не видно.")
-                        .font(.ui(15, .medium))
+                        .font(.ui(15, .semibold))
                         .foregroundStyle(Theme.warning)
                         .fixedSize(horizontal: false, vertical: true)
                 }

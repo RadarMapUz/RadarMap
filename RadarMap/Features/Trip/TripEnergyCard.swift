@@ -106,7 +106,7 @@ struct TripEnergyCard: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .statCard(padding: 14, radius: Theme.cornerMedium)
+        .statCard(padding: 14)
         #if DEBUG
         .onAppear { if ProcessInfo.processInfo.arguments.contains("-energyFormula") { expanded = true } }
         #endif
@@ -160,7 +160,7 @@ struct PeriodEnergyRow: View {
                     .accessibilityHidden(true)
             }
         }
-        .statCard(padding: 14, radius: Theme.cornerMedium)
+        .statCard(padding: 14)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: EnergyText.spoken(
             [lines.title, lines.detail, lines.estimate, lines.allPetrol, lines.measured].compactMap { $0 }.joined(separator: ". "))))

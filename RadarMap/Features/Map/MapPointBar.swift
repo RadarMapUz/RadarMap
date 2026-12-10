@@ -52,7 +52,7 @@ struct MapPointBar: View {
                         .lineLimit(1)
                     if let meters {
                         Text(verbatim: String(format: String(localized: "%@ от вас"), Formatting.distance(meters)))
-                            .font(.dense(12, .medium))
+                            .font(.dense(12, .regular))
                             .foregroundStyle(Theme.textSecondary)
                     }
                 }
@@ -79,7 +79,7 @@ struct MapPointBar: View {
         }
         .padding(12)
         .typeDensity(.dense)
-        .mapSurface(RoundedRectangle(cornerRadius: Theme.cornerLarge, style: .continuous))
+        .mapSurface(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
         .transition(.move(edge: .bottom).combined(with: .opacity))
         .task(id: coordinate.map { "\($0.latitude),\($0.longitude)" }) { await resolve() }
     }
@@ -134,8 +134,8 @@ struct MapPointBar: View {
             // Тихая заливка, как у кнопок дока: на `background` ночью плитка
             // была чёрной дырой, и отключённая выглядела светлее включённой.
             .background(Theme.quietFill,
-                        in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
+                        in: RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
         }
         .buttonStyle(PressableStyle())
     }
@@ -168,7 +168,7 @@ struct ReportPickerBar: View {
             if !roadKinds.isEmpty { row(roadKinds) }
         }
         .padding(12)
-        .mapSurface(RoundedRectangle(cornerRadius: Theme.cornerLarge, style: .continuous))
+        .mapSurface(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
         .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 
@@ -184,7 +184,7 @@ struct ReportPickerBar: View {
                         TypeChipGlyph(symbol: kind.symbol, camera: kind.cameraGlyph,
                                       fill: kind.tint, glyph: kind.glyphTint)
                         Text(kind == .radar ? kind.title : ReportWords.title(kind))
-                            .font(.dense(15, .medium))
+                            .font(.dense(15, .semibold))
                             .lineLimit(2)
                             .minimumScaleFactor(0.7)
                             .multilineTextAlignment(.center)
@@ -193,8 +193,8 @@ struct ReportPickerBar: View {
                     .frame(maxWidth: .infinity, minHeight: Theme.controlSize)
                     .padding(.vertical, 6)
                     .background(Theme.quietFill,
-                                in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
-                    .contentShape(RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
+                                in: RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
+                    .contentShape(RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
                 }
                 .buttonStyle(PressableStyle(.primary))
             }

@@ -79,9 +79,9 @@ struct SpeedHUDView: View {
         .padding(.vertical, compact ? 3 : 0)
         .frame(minHeight: compact ? Theme.controlSize : 62)
         // Сплошная, не стекло: под прибором едет карта (см. SolidPanel).
-        .liftedBackground(over ? AnyShapeStyle(Theme.dangerFill) : AnyShapeStyle(Theme.surface),
-                          in: RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous)
+        .background(over ? AnyShapeStyle(Theme.dangerFill) : AnyShapeStyle(Theme.surface),
+                          in: RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous)
             .strokeBorder(Theme.edgePanel, lineWidth: 1))
         .fixedSize()
         .motionAnimation(Motion.standard, value: env.speedLimits.currentLimit)

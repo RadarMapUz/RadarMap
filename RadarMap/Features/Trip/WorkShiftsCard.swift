@@ -23,7 +23,7 @@ struct WorkShiftsCard: View {
                 row(shift)
             }
         }
-        .statCard(padding: 14, radius: Theme.cornerMedium)
+        .statCard(padding: 14)
     }
 
     private func row(_ shift: WorkShift) -> some View {

@@ -118,8 +118,8 @@ struct EnergyCheckView: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous)
                 .strokeBorder(Theme.stroke, lineWidth: 1))
         }
     }

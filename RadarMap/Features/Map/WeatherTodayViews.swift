@@ -115,7 +115,7 @@ struct WeatherTodayCard: View {
                 .buttonStyle(PressableStyle(.cancel))
             }
             .padding(.leading, 10).padding(.trailing, 4).padding(.vertical, 6)
-            .mapSurface(RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
+            .mapSurface(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
             .transition(.move(edge: .top).combined(with: .opacity))
         }
     }

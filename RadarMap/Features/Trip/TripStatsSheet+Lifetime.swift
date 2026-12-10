@@ -44,7 +44,7 @@ extension TripStatsSheet {
                 .accessibilityAddTraits(.isHeader)
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(parts.number)
-                    .font(.numeral(38, .heavy))
+                    .font(.numeral(38, .bold))
                     .foregroundStyle(Theme.textPrimary)
                 Text(parts.unit)
                     .font(.ui(19, .semibold))
@@ -105,7 +105,7 @@ extension TripStatsSheet {
                         aheadRow(badge)
                     }
                 }
-                .statCard(padding: 0, radius: Theme.cornerMedium)
+                .statCard(padding: 0)
             }
         }
     }

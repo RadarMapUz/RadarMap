@@ -103,15 +103,15 @@ struct PassRow: View {
                             // У одного проезда — «штраф ≈» (аудит 05.11, п. 3).
                             Text(String(format: String(localized: "штраф ≈ %@"),
                                         Formatting.money(fine)))
-                                .font(.ui(12, .medium))
+                                .font(.ui(12, .semibold))
                                 .foregroundStyle(Theme.danger)
                         case .paid:
                             Text(String(localized: "штраф пришёл"))
-                                .font(.ui(12, .medium))
+                                .font(.ui(12, .semibold))
                                 .foregroundStyle(Theme.warning)
                         case .dismissed:
                             Text(String(localized: "штраф не пришёл"))
-                                .font(.ui(12, .medium))
+                                .font(.ui(12, .regular))
                                 .foregroundStyle(Theme.textTertiary)
                         }
                     }
@@ -404,11 +404,11 @@ struct TripDetailContent: View {
         let tail = rest.isEmpty ? "" : " · " + rest.joined(separator: " · ")
         return VStack(alignment: .leading, spacing: 4) {
             Text(Formatting.clock(record.startedAt) + " → " + Formatting.clock(record.endedAt))
-                .font(.ui(12, .medium))
+                .font(.ui(12, .regular))
                 .foregroundStyle(Theme.textSecondary)
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(parts.number)
-                    .font(.numeral(38, .heavy))
+                    .font(.numeral(38, .bold))
                     .foregroundStyle(Theme.textPrimary)
                 Text(parts.unit)
                     .font(.ui(19, .semibold))
@@ -436,8 +436,8 @@ struct TripDetailContent: View {
             VStack(alignment: .leading, spacing: 8) {
                 MapPictureView(key: "trip|\(record.id)|\(record.passed.count)",
                                picture: tripPicture(points), height: 220)
-                    .clipShape(RoundedRectangle(cornerRadius: Theme.cornerLarge, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: Theme.cornerLarge, style: .continuous)
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous)
                         .strokeBorder(Theme.stroke, lineWidth: 1))
                 mapLegend
                     .padding(.horizontal, 4)
@@ -521,7 +521,7 @@ struct TripDetailContent: View {
                             .foregroundStyle(Theme.score(score))
                         if let formula = Self.formula(items, score: score) {
                             Text(verbatim: formula)
-                                .font(.ui(12, .medium).monospacedDigit())
+                                .font(.ui(12, .regular).monospacedDigit())
                                 .foregroundStyle(Theme.textSecondary)
                         }
                     }
@@ -575,7 +575,7 @@ struct TripDetailContent: View {
             }
             Spacer(minLength: 8)
             Text(returned ? "+\(-item.points)" : "−\(item.points)")
-                .font(.ui(15, .heavy).monospacedDigit())
+                .font(.ui(15, .bold).monospacedDigit())
                 .foregroundStyle(returned ? Theme.success : Theme.textPrimary)
                 .padding(.top, 4)
         }
@@ -601,7 +601,7 @@ struct TripDetailContent: View {
             }
             Spacer(minLength: 8)
             Text(Formatting.points(item.points))
-                .font(.ui(15, .heavy).monospacedDigit())
+                .font(.ui(15, .bold).monospacedDigit())
                 .foregroundStyle(Theme.textPrimary)
         }
         .accessibilityElement(children: .combine)
@@ -666,7 +666,7 @@ struct TripDetailContent: View {
                                   points: points[pass.id].flatMap { $0 > 0 ? $0 : nil })
                 }
             }
-            .statCard(padding: 0, radius: Theme.cornerMedium)
+            .statCard(padding: 0)
         }
     }
 

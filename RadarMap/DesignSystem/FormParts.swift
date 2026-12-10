@@ -59,7 +59,7 @@ struct FormNote: View {
     }
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
+        HStack(alignment: .firstTextBaseline, spacing: Theme.Space.gap) {
             if let symbol {
                 Image(systemName: symbol)
                     .font(.ui(12, .semibold))

@@ -90,7 +90,7 @@ struct LongTripSheet: View {
                 .foregroundStyle(Theme.textSecondary)
                 .lineLimit(2)
             Text(verbatim: env.route.distanceText + " · " + env.route.etaText)
-                .font(.numeral(24, .heavy))
+                .font(.numeral(24, .bold))
                 .foregroundStyle(Theme.textPrimary)
             if let line = tallyLine {
                 Text(verbatim: line)
@@ -101,7 +101,7 @@ struct LongTripSheet: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .statCard(padding: 16, radius: Theme.cornerMedium)
+        .statCard(padding: 16)
     }
 
     /// «28 камер · 4 поста ДПС · 3 заправки с метаном»: заправки — своего топлива.
@@ -132,7 +132,7 @@ struct LongTripSheet: View {
                         checkpointRow(checkpoint)
                     }
                 }
-                .statCard(padding: 0, radius: Theme.cornerMedium)
+                .statCard(padding: 0)
             }
         }
     }
@@ -201,7 +201,7 @@ struct LongTripSheet: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .statCard(padding: 16, radius: Theme.cornerMedium)
+            .statCard(padding: 16)
             .accessibilityElement(children: .combine)
         } else {
             // Данных на весь путь нет — «дальше нет» не обещаем.
@@ -217,7 +217,7 @@ struct LongTripSheet: View {
                     venueRow(item)
                 }
             }
-            .statCard(padding: 0, radius: Theme.cornerMedium)
+            .statCard(padding: 0)
         }
         if plan.items.count > AppConfig.longTripFuelRows {
             note(String(format: String(localized: "Ещё %@ дальше по пути"),
@@ -284,7 +284,7 @@ struct LongTripSheet: View {
                 .foregroundStyle(Theme.textSecondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .statCard(padding: 16, radius: Theme.cornerMedium)
+        .statCard(padding: 16)
     }
 
     private func note(_ text: String) -> some View {
@@ -293,7 +293,7 @@ struct LongTripSheet: View {
             .foregroundStyle(Theme.textSecondary)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .statCard(padding: 16, radius: Theme.cornerMedium)
+            .statCard(padding: 16)
     }
 
     /// Один футер в конце листа: что собрано на телефоне, радиус поиска заправок

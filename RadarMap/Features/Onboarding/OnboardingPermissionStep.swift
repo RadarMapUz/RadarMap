@@ -152,7 +152,7 @@ struct OnboardingPermissionStep: View {
 
     private var privacyNote: some View {
         Label("История, дом и работа остаются на этом iPhone", systemImage: "lock.shield.fill")
-            .font(.ui(12, .medium))
+            .font(.ui(12, .regular))
             .foregroundStyle(Theme.textSecondary)
     }
 
@@ -256,7 +256,7 @@ struct SystemDialogPicture: View {
                 }
                 if let precise {
                     ZStack(alignment: .topLeading) {
-                        RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous)
+                        RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous)
                             .fill(Theme.Scene.grass)
                         Image(systemName: "location.fill")
                             .font(.ui(15))
@@ -293,11 +293,7 @@ struct SystemDialogPicture: View {
             }
         }
         .frame(maxWidth: 290)
-        .background {
-            RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous)
-                .fill(Theme.surface)
-                .shadow(color: Theme.shadowInk.opacity(0.1), radius: 8, y: 2)
-        }
+        .mapSurface(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: ([title] + buttons).joined(separator: ". ")))
     }

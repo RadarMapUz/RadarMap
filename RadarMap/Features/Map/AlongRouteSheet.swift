@@ -137,13 +137,13 @@ struct AlongRouteSheet: View {
                     .foregroundStyle(Theme.textSecondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .statCard(padding: 16, radius: Theme.cornerMedium)
+            .statCard(padding: 16)
         } else if found == nil {
             Text("Маршрута нет")
                 .font(.ui(15))
                 .foregroundStyle(Theme.textSecondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .statCard(padding: 16, radius: Theme.cornerMedium)
+                .statCard(padding: 16)
         } else {
             if rows.isEmpty {
                 emptyState
@@ -157,7 +157,7 @@ struct AlongRouteSheet: View {
                         row(item)
                     }
                 }
-                .statCard(padding: 0, radius: Theme.cornerMedium)
+                .statCard(padding: 0)
             }
             if let found, found.missingCells > 0 { dataNote(found) }
         }
@@ -197,7 +197,7 @@ struct AlongRouteSheet: View {
         .foregroundStyle(Theme.textSecondary)
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .statCard(padding: 16, radius: Theme.cornerMedium)
+        .statCard(padding: 16)
     }
 
     private func noteButton(_ title: String, consent: Bool) -> some View {

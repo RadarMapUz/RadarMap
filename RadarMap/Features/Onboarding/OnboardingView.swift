@@ -304,7 +304,7 @@ struct OnboardingView: View {
                 VStack(spacing: 10) {
                     row(0, "iphone.radiowaves.left.and.right", "Покажет камеру и дрогнет заранее")
                     row(1, "speaker.wave.2.fill", "Голосом — при превышении и о внезапном радаре")
-                    row(2, "moon.fill", "С погашенным экраном — если дать геопозицию «Всегда»", tone: .trip)
+                    row(2, "moon.fill", "С погашенным экраном — если дать геопозицию «Всегда»")
                 }
                 .padding(.horizontal, 24)
                 Spacer(minLength: 8)

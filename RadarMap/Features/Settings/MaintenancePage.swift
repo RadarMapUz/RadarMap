@@ -201,8 +201,8 @@ struct MaintenanceRow: View {
         VStack(alignment: .leading, spacing: 8) {
             Button { onEdit(state.kind) } label: {
                 HStack(alignment: .top, spacing: 12) {
-                    // Тон — группа «деньги и обслуживание»; срочность говорит чип состояния.
-                    IconBadge(symbol: state.kind.symbol, size: RowMetrics.badge, tone: .money)
+                    // Срочность говорит чип состояния; плитка нейтральная (этап 4 — «требует внимания»).
+                    IconBadge(symbol: state.kind.symbol, size: RowMetrics.badge, tone: .neutral)
                     VStack(alignment: .leading, spacing: 6) {
                         ViewThatFits(in: .horizontal) {
                             HStack(alignment: .firstTextBaseline, spacing: 8) {

@@ -73,7 +73,7 @@ extension TripStatsSheet {
     @ViewBuilder var windowNotice: some View {
         if autoShifted, let text = ItogiWindow.notice(period: period, shown: anchor, now: Date()) {
             Text(text)
-                .font(.ui(12, .medium))
+                .font(.ui(12, .regular))
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .center)

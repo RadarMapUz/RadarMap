@@ -47,7 +47,7 @@ struct CommuteCard: View {
                 .font(.ui(12, .semibold))
                 .foregroundStyle(Theme.textSecondary)
             Text(Formatting.duration(usual))
-                .font(.numeral(30, .heavy))
+                .font(.numeral(30, .bold))
                 .monospacedDigit()
                 .foregroundStyle(Theme.textPrimary)
             if let range = summary.range {
@@ -96,7 +96,7 @@ struct CommuteCard: View {
                 .monospacedDigit()
                 .foregroundStyle(Theme.textSecondary)
             Text(Formatting.duration(summary.last.duration))
-                .font(.numeral(30, .heavy))
+                .font(.numeral(30, .bold))
                 .monospacedDigit()
                 .foregroundStyle(Theme.textPrimary)
             if let crowdUsual {
@@ -254,7 +254,7 @@ struct CommuteAdvice: View {
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.quietFill,
-                    in: RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
+                    in: RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
     }
 
     /// «Лучше выезжать в 18:00 — обычно 45 мин, на 7 мин быстрее»; экономия —

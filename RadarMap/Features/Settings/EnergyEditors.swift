@@ -27,7 +27,7 @@ struct EnergyChoiceCard: View {
     let action: () -> Void
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous)
         Button(action: action) {
             HStack(spacing: RowMetrics.gap) {
                 IconBadge(symbol: symbol, size: RowMetrics.badge, tone: tone)
@@ -94,8 +94,8 @@ struct EnergyNumberCard: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous)
                 .strokeBorder(verdict == .ok ? Theme.stroke : Theme.warning, lineWidth: 1))
             if verdict != .ok {
                 Label(EnergyText.warning(verdict, number: number), systemImage: "exclamationmark.circle")

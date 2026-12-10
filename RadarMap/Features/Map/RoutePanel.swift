@@ -55,7 +55,7 @@ struct RoutePanel: View {
                 variantChips
                 if let selected = route.selected {
                     Text(verbatim: Self.choiceLine(selected, among: route.variants, arrival: route.arrivalText))
-                        .font(.dense(12, .medium))
+                        .font(.dense(12, .regular))
                         .foregroundStyle(Theme.textSecondary)
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
@@ -106,7 +106,7 @@ struct RoutePanel: View {
         let route = env.route
         return VStack(alignment: .leading, spacing: 2) {
             Text(verbatim: route.etaText)
-                .font(.denseNumeral(30, .heavy))
+                .font(.denseNumeral(30, .bold))
                 .foregroundStyle(Theme.textPrimary)
                 .lineLimit(1)
                 .contentTransition(.numericText())
@@ -114,20 +114,20 @@ struct RoutePanel: View {
                             Self.camerasText(route.ourCameraCount),
                             String(format: String(localized: "прибытие %@"), route.arrivalText)]
                 .joined(separator: " · "))
-                .font(.dense(15, .medium).monospacedDigit())
+                .font(.dense(15, .regular).monospacedDigit())
                 .foregroundStyle(Theme.textSecondary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
             if let note = route.trafficNote, route.selected?.isOffline != true {
                 Text(verbatim: note)
-                    .font(.dense(15, .medium))
+                    .font(.dense(15, .semibold))
                     .foregroundStyle(Self.trafficTint(route.trafficTintDelay))
                     .lineLimit(1)
             }
             // Один вариант (без выбора, 3.1): откуда он — одной строкой.
             if !env.location.isTripActive, let line = Self.builtLine(route.selected) {
                 Text(line)
-                    .font(.dense(12, .medium))
+                    .font(.dense(12, .regular))
                     .foregroundStyle(Theme.textSecondary)
                     .lineLimit(2)
             }
@@ -163,7 +163,7 @@ struct RoutePanel: View {
                 .foregroundStyle(Theme.textSecondary)
                 .accessibilityHidden(true)
             Text(verbatim: title)
-                .font(.dense(15, .medium).monospacedDigit())
+                .font(.dense(15, .semibold).monospacedDigit())
                 .foregroundStyle(Theme.textPrimary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
@@ -257,11 +257,11 @@ struct RoutePanel: View {
                 SymbolIcon(Icon.cameras, size: 15, weight: .bold)
                     .foregroundStyle(route.ourCameraCount == 0 ? Theme.textSecondary : Theme.Types.camera)
                 Text(verbatim: "\(route.ourCameraCount)")
-                    .font(.dense(15, .heavy).monospacedDigit())
+                    .font(.dense(15, .bold).monospacedDigit())
                     .foregroundStyle(Theme.textPrimary)
             }
             .frame(width: 56, height: 54)
-            .background(Theme.quietFill, in: RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
+            .background(Theme.quietFill, in: RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
         }
         .buttonStyle(PressableStyle())
         .disabled(route.camerasOnRoute.isEmpty)
@@ -314,7 +314,7 @@ struct RoutePanel: View {
                 // Время — цифрой интерфейса: пробки сказаны словами ниже,
                 // красный в приложении — только камеры и штрафы.
                 Text(variant.etaText)
-                    .font(.denseNumeral(19, .heavy))
+                    .font(.denseNumeral(19, .bold))
                     .foregroundStyle(isSelected ? Theme.onAccentFill : Theme.textPrimary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
@@ -339,7 +339,7 @@ struct RoutePanel: View {
             .padding(.top, 10)
             .padding(.bottom, 13)
             .background(isSelected ? Theme.accentFill : Theme.surface,
-                        in: RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
+                        in: RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
             .overlay(alignment: .bottom) {
                 // Цвет линии этого варианта на карте. У выбранного линия того
                 // же синего, что заливка карточки, — полоска не нужна.
@@ -351,13 +351,9 @@ struct RoutePanel: View {
                         .padding(.bottom, 5)
                 }
             }
-            .overlay(RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous)
+            .overlay(RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous)
                 .stroke(isSelected ? .clear : Theme.stroke, lineWidth: 1))
-            .background {
-                RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous)
-                    .fill(Theme.surface)
-                    .shadow(color: Theme.panelShadow, radius: 8, y: 2)
-            }
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
         }
         .buttonStyle(PressableStyle(.choice))
         .accessibilityElement(children: .combine)
@@ -528,7 +524,7 @@ struct ManeuverBanner: View {
                     .font(.dense(38, .bold))
                     .foregroundStyle(ink)
                     .frame(width: 56, height: 56)
-                    .background(ink.opacity(0.18), in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
+                    .background(ink.opacity(0.18), in: RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 0) {
                     // Моноширинные цифры — как у CarPlay: дистанция тает
@@ -553,7 +549,7 @@ struct ManeuverBanner: View {
                                     .font(.dense(15, .semibold))
                                     .foregroundStyle(Theme.onAccentFillSecondary)
                                 Image(systemName: then.icon)
-                                    .font(.dense(19, .heavy))
+                                    .font(.dense(19, .bold))
                                     .foregroundStyle(ink)
                             }
                             .fixedSize()
@@ -567,7 +563,7 @@ struct ManeuverBanner: View {
             .padding(12)
             laneSection
         }
-        .liftedBackground(fill, in: RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
+        .background(fill, in: RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous).stroke(ink.opacity(0.12), lineWidth: 1))
         .transition(.move(edge: .top).combined(with: .opacity))
         .onChange(of: distance <= LaneAdvice.showDistance(speedKmh: speedKmh), initial: true) { _, near in
@@ -593,10 +589,10 @@ struct ManeuverBanner: View {
             // ряд» — правило ПДД для многополосного подъезда (20.3).
             HStack(spacing: 10) {
                 Image(systemName: LaneAdvice.symbol(edge))
-                    .font(.dense(19, .heavy))
+                    .font(.dense(19, .bold))
                     .foregroundStyle(fill)
                     .frame(width: 44, height: 32)
-                    .background(ink, in: RoundedRectangle(cornerRadius: Theme.cornerTiny, style: .continuous))
+                    .background(ink, in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
                 Text(LaneAdvice.spoken(edge))
                     .font(.dense(15, .bold))
                     .foregroundStyle(ink)
@@ -660,11 +656,11 @@ struct LaneRowView: View {
                             .frame(width: 1.5, height: 24)
                     }
                     Image(systemName: lane.primaryArrow(for: kind).symbolName)
-                        .font(.dense(19, lane.isValid ? .heavy : .regular))
+                        .font(.dense(19, lane.isValid ? .bold : .regular))
                         .foregroundStyle(lane.isValid ? fill : ink.opacity(0.45))
                         .frame(maxWidth: .infinity, minHeight: 32)
                         .background(lane.isValid ? ink : .clear,
-                                    in: RoundedRectangle(cornerRadius: Theme.cornerTiny, style: .continuous))
+                                    in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
                         .padding(.horizontal, 2)
                         .accessibilityLabel(Text("Полоса \(index + 1)"))
                         .accessibilityValue(lane.isValid ? Text("Подходит для манёвра") : Text("Не подходит для манёвра"))
@@ -672,7 +668,7 @@ struct LaneRowView: View {
             }
             .padding(2)
             .background(ink.opacity(0.12),
-                        in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
+                        in: RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
         }
         .padding(.horizontal, 12)
         .padding(.bottom, 10)
@@ -691,7 +687,7 @@ struct LaneNoticeCard: View {
                     phrase: LaneAdvice.phrase(lanes) ?? String(localized: "Ряд для проезда прямо"),
                     distance: distance)
             .padding(.top, 10)
-            .liftedBackground(Theme.accentFill, in: RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
+            .background(Theme.accentFill, in: RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
             .transition(.move(edge: .top).combined(with: .opacity))
     }
 }

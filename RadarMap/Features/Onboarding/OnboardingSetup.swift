@@ -201,7 +201,7 @@ private struct OnboardingVoicePreview: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
         .frame(minHeight: 60)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 

@@ -29,7 +29,7 @@ struct NearbyCamerasSheet: View {
                         row(camera)
                     }
                 }
-                .statCard(padding: 0, radius: Theme.cornerMedium)
+                .statCard(padding: 0)
             }
         }
         .onAppear { env.usage.noteScreen("nearby") }

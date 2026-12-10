@@ -62,7 +62,7 @@ struct DataSourceRow: View {
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                     Text(verbatim: source.licenseName)
-                        .font(.ui(12, .medium))
+                        .font(.ui(12, .regular))
                         .foregroundStyle(Theme.textTertiary)
                 }
                 Spacer(minLength: 8)
@@ -170,7 +170,7 @@ struct LicenseTextPage: View {
                     } icon: {
                         Image(systemName: "arrow.up.right")
                     }
-                    .font(.ui(15, .medium))
+                    .font(.ui(15, .semibold))
                     .foregroundStyle(Theme.accent)
                 }
                 .padding(.bottom, 4)

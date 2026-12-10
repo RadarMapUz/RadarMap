@@ -168,8 +168,8 @@ struct PassDetailView: View {
     /// вся поездка: на 20 км камера была бы точкой.
     private var mapCanvas: some View {
         MapPictureView(key: "pass:\(pass.id.uuidString)", picture: passPicture, height: 200)
-            .clipShape(RoundedRectangle(cornerRadius: Theme.cornerLarge, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Theme.cornerLarge, style: .continuous)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous)
                 .stroke(Theme.stroke, lineWidth: 1))
             .allowsHitTesting(false)
     }
@@ -303,7 +303,7 @@ struct PassDetailView: View {
                 // Десятые у границы вердикта (PassVerdict.speedText).
                 Text(String(format: String(localized: "%@ км/ч"),
                             PassVerdict.speedText(speedKmh: pass.speedKmh, limitKmh: pass.limitKmh)))
-                    .font(.numeral(30, .heavy).monospacedDigit())
+                    .font(.numeral(30, .bold).monospacedDigit())
                     .foregroundStyle(honestyColor)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
@@ -389,7 +389,7 @@ struct PassDetailView: View {
                             .rowPadding()
                     }
                 }
-                .statCard(padding: 0, radius: Theme.cornerMedium)
+                .statCard(padding: 0)
             }
         }
     }
@@ -534,7 +534,7 @@ struct PassDetailView: View {
                 .font(.ui(12, .bold))
                 .foregroundStyle(Theme.textTertiary)
             Text("\(to)")
-                .font(.numeral(19, .heavy).monospacedDigit())
+                .font(.numeral(19, .bold).monospacedDigit())
                 .foregroundStyle(Theme.textPrimary)
         }
         .accessibilityElement(children: .combine)

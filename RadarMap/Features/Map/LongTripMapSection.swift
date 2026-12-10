@@ -41,7 +41,7 @@ struct LongTripMapSection: View {
                         }
                     }
                 }
-                .statCard(padding: 0, radius: Theme.cornerMedium)
+                .statCard(padding: 0)
             } else {
                 Text(env.offlineMaps.catalog == nil
                      ? String(localized: "Список областей не загрузился — проверьте интернет.")
@@ -49,7 +49,7 @@ struct LongTripMapSection: View {
                     .font(.ui(15))
                     .foregroundStyle(Theme.textSecondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .statCard(padding: 16, radius: Theme.cornerMedium)
+                    .statCard(padding: 16)
             }
             if pending {
                 downloadButton(total: (offer?.totalBytes ?? 0) + Int64(missingBytes), offer: offer)

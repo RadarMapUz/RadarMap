@@ -149,7 +149,7 @@ struct ApproachAlertView: View {
                     VStack(spacing: 6) {
                         HStack(alignment: .lastTextBaseline, spacing: 6) {
                             Text(verbatim: distanceParts.number)
-                                .font(.numeralFree(96, .heavy))
+                                .font(.numeralFree(96, .bold))
                                 .foregroundStyle(Theme.textPrimary)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.6)
@@ -224,7 +224,7 @@ struct ApproachAlertView: View {
             }
             VStack(alignment: .leading, spacing: 0) {
                 Text(verbatim: "\(speed)")
-                    .font(.denseNumeral(38, .heavy).monospacedDigit())
+                    .font(.denseNumeral(38, .bold).monospacedDigit())
                     .foregroundStyle(isOverspeeding ? Theme.danger : Theme.textPrimary)
                     .liveNumber()
                 Text(verbatim: speedCaption)
@@ -282,7 +282,7 @@ struct ApproachAlertView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(alignment: .lastTextBaseline, spacing: 4) {
                         Text(verbatim: distanceParts.number)
-                            .font(.denseNumeral(38, .heavy))
+                            .font(.denseNumeral(38, .bold))
                             .foregroundStyle(Theme.textPrimary)
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
@@ -292,7 +292,7 @@ struct ApproachAlertView: View {
                             .foregroundStyle(Theme.textSecondary)
                     }
                     Text(verbatim: [title, detail].compactMap { $0 }.joined(separator: " · "))
-                        .font(.dense(12, .medium))
+                        .font(.dense(12, .regular))
                         .foregroundStyle(Theme.textSecondary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.85)
@@ -300,7 +300,7 @@ struct ApproachAlertView: View {
                 Spacer(minLength: 6)
                 if showsSpeed {
                     Text(verbatim: "\(speed)")
-                        .font(.denseNumeral(24, .heavy).monospacedDigit())
+                        .font(.denseNumeral(24, .bold).monospacedDigit())
                         .foregroundStyle(isOverspeeding ? Theme.danger : Theme.textPrimary)
                         .liveNumber()
                 }
@@ -316,8 +316,8 @@ struct ApproachAlertView: View {
         }
         .padding(12)
         .background(Theme.alertSurface,
-                    in: RoundedRectangle(cornerRadius: Theme.cornerLarge, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Theme.cornerLarge, style: .continuous)
+                    in: RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous)
             .strokeBorder(Theme.edgePanel, lineWidth: 1))
         .contentShape(Rectangle())
         .onTapGesture {}
@@ -356,7 +356,7 @@ struct ApproachAlertView: View {
             CameraGlyphView(glyph: camera.kind.glyph, ink: camera.kind.alertGlyphTint, side: side * 0.5)
                 .frame(width: side, height: side)
                 .background(camera.kind.alertTint,
-                            in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
+                            in: RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
                 .accessibilityHidden(true)
         }
     }
@@ -366,7 +366,7 @@ struct ApproachAlertView: View {
         let lit = Self.litSegments(distance: distance, radius: alertRadius, count: count)
         return HStack(spacing: 3) {
             ForEach(0..<count, id: \.self) { index in
-                RoundedRectangle(cornerRadius: Theme.spacingStep, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous)
                     .fill(index < lit ? camera.kind.alertTint : Theme.edgeControl)
                     .frame(height: 6)
             }
@@ -385,8 +385,8 @@ struct ApproachAlertView: View {
                 .minimumScaleFactor(0.8)
                 .frame(maxWidth: .infinity, minHeight: height)
                 .background(Theme.quietFill,
-                            in: RoundedRectangle(cornerRadius: Theme.cornerControl, style: .continuous))
-                .contentShape(RoundedRectangle(cornerRadius: Theme.cornerControl, style: .continuous))
+                            in: RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
         }
         .buttonStyle(PressableStyle(.ownFeedback))
     }
@@ -397,7 +397,7 @@ struct ApproachAlertView: View {
     /// `fill` — во всю ширину (карточки); на весь экран — по своему тексту.
     private func muteButton(fill: Bool) -> some View {
         let muted = env.settings.isMuted
-        let shape = RoundedRectangle(cornerRadius: Theme.cornerControl, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous)
         return Button {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             env.settings.setMuted(!muted, untilTripEnd: true)
@@ -409,7 +409,7 @@ struct ApproachAlertView: View {
             } icon: {
                 Image(systemName: muted ? "speaker.wave.2.fill" : "speaker.slash.fill")
             }
-            .font(.dense(15, .medium))
+            .font(.dense(15, .semibold))
             .foregroundStyle(muted ? Theme.warning : Theme.textSecondary)
             .lineLimit(1)
             .minimumScaleFactor(0.8)
@@ -439,8 +439,8 @@ struct ApproachAlertView: View {
                 .foregroundStyle(Theme.textPrimary)
                 .frame(maxWidth: .infinity, minHeight: 46)
                 .background(Theme.quietFill,
-                            in: RoundedRectangle(cornerRadius: Theme.cornerControl, style: .continuous))
-                .contentShape(RoundedRectangle(cornerRadius: Theme.cornerControl, style: .continuous))
+                            in: RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
         }
         .buttonStyle(PressableStyle(.ownFeedback))
     }

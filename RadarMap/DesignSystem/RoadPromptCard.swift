@@ -87,9 +87,9 @@ struct RoadPromptCard<Trailing: View>: View {
     static var buttonHeight: CGFloat { 56 }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Theme.Space.inset) {
             header
-            HStack(alignment: .bottom, spacing: 8) {
+            HStack(alignment: .bottom, spacing: Theme.Space.gap) {
                 ForEach(model.actions) { action in
                     button(action)
                 }
@@ -100,7 +100,7 @@ struct RoadPromptCard<Trailing: View>: View {
             // а молчание там ничего не шлёт.
             silenceLine
         }
-        .padding(12)
+        .padding(Theme.Space.inset)
         .accessibilityElement(children: .contain)
         .onAppear {
             // Вопрос встаёт сам, без касания: VoiceOver о нём не узнал бы, пока
@@ -112,9 +112,9 @@ struct RoadPromptCard<Trailing: View>: View {
     // MARK: - Шапка
 
     private var header: some View {
-        HStack(alignment: .top, spacing: 10) {
+        HStack(alignment: .top, spacing: Theme.Space.gap) {
             glyph
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Theme.Space.tight) {
                 Text(verbatim: model.question)
                     .font(.dense(19, .bold))
                     .foregroundStyle(Theme.textPrimary)
@@ -123,7 +123,7 @@ struct RoadPromptCard<Trailing: View>: View {
                     .fixedSize(horizontal: false, vertical: true)
                 if let detail = model.detail {
                     Text(verbatim: detail)
-                        .font(.dense(12, .medium))
+                        .font(.dense(12, .regular))
                         .foregroundStyle(Theme.textSecondary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.85)
@@ -175,7 +175,7 @@ struct RoadPromptCard<Trailing: View>: View {
                 Text(verbatim: silence)
             }
         }
-        .font(.dense(12, .medium).monospacedDigit())
+        .font(.dense(12, .regular).monospacedDigit())
         .foregroundStyle(Theme.textTertiary)
         .lineLimit(2)
         .fixedSize(horizontal: false, vertical: true)
@@ -189,7 +189,7 @@ struct RoadPromptCard<Trailing: View>: View {
     // MARK: - Кнопки
 
     private func button(_ action: RoadPromptModel.Action) -> some View {
-        let shape = RoundedRectangle(cornerRadius: Theme.cornerControl, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous)
         let agree = action.style == .agree
         let ink = agree ? Theme.onAccentFill : Theme.textPrimary
         return Button(action: action.perform) {
@@ -197,7 +197,7 @@ struct RoadPromptCard<Trailing: View>: View {
                 .frame(maxWidth: action.narrow ? nil : .infinity)
                 .frame(width: action.narrow ? Theme.controlSize : nil)
                 .frame(minHeight: model.tiles ? 72 : Self.buttonHeight)
-                .padding(.horizontal, action.narrow ? 0 : (model.tiles ? 3 : 6))
+                .padding(.horizontal, action.narrow ? 0 : (model.tiles ? Theme.Space.tight : Theme.Space.gap))
                 .background(agree ? Theme.accentFill : Theme.quietFill, in: shape)
                 .overlay(shape.strokeBorder(agree ? Color.clear : Theme.stroke, lineWidth: 1))
                 .contentShape(shape)
@@ -211,15 +211,15 @@ struct RoadPromptCard<Trailing: View>: View {
         if action.narrow {
             icon(action, ink: Theme.textSecondary, side: 20)
         } else if model.tiles {
-            VStack(spacing: 6) {
+            VStack(spacing: Theme.Space.tight) {
                 icon(action, ink: ink, side: 26)
                 // Две строки: на SE рядом с «✕» и «Отметить» плитке ≈ 60 pt, и
                 // «YPX posti» / «Uch oyoq» в одну строку обрезались.
                 title(action, ink: ink, lines: 2, size: 15)
             }
-            .padding(.vertical, 6)
+            .padding(.vertical, Theme.Space.gap)
         } else {
-            HStack(spacing: 6) {
+            HStack(spacing: Theme.Space.tight) {
                 icon(action, ink: ink, side: 20)
                 title(action, ink: ink, lines: 2)
             }
@@ -261,9 +261,9 @@ struct RoadPromptPanel<Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Theme.cornerLarge, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous)
         content
-            .liftedBackground(Theme.surface, in: shape)
+            .background(Theme.surface, in: shape)
             .overlay(shape.stroke(Theme.stroke, lineWidth: 1))
     }
 }
@@ -279,7 +279,7 @@ private struct RoadPromptPreview: View {
     var body: some View {
         let deadline = Date().addingTimeInterval(14)
         ScrollView {
-            VStack(spacing: 12) {
+            VStack(spacing: Theme.Space.inset) {
                 RoadPromptPanel {
                     RoadPromptCard(model: RoadPromptModel(
                         glyph: .coin(CameraType.tripod.glyph, fill: CameraType.tripod.tint,
@@ -336,7 +336,7 @@ private struct RoadPromptPreview: View {
                         ]))
                 }
             }
-            .padding(16)
+            .padding(Theme.Space.edge)
         }
         .frame(width: 375, height: 900)
         .background(Theme.background)
@@ -365,7 +365,7 @@ extension RoadPromptPreview {
 /// Место «Отметить» в превью — без окружения приложения.
 private struct PreviewReportButton: View {
     var body: some View {
-        RoundedRectangle(cornerRadius: Theme.cornerControl, style: .continuous)
+        RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous)
             .fill(Theme.action)
             .frame(width: 56, height: 56)
     }

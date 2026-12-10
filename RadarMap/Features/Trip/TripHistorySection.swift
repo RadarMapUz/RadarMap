@@ -89,7 +89,7 @@ struct TripListRow: View {
                 if let worst = TripHistorySection.worstPenalty(record) {
                     Text(String(format: String(localized: "%1$@ к баллу · %2$@"),
                                 Formatting.points(worst.points), worst.place))
-                        .font(.ui(12, .medium))
+                        .font(.ui(12, .semibold))
                         .foregroundStyle(worst.edge ? PassVerdict.edge.tint : PassVerdict.over.tint)
                         .lineLimit(2)
                 }
@@ -97,7 +97,7 @@ struct TripListRow: View {
                 if let stops = record.stops, !stops.isEmpty {
                     Label(String(format: String(localized: "Остановок в пути: %lld"), stops.count),
                           systemImage: "pause.circle.fill")
-                        .font(.ui(12, .medium))
+                        .font(.ui(12, .regular))
                         .foregroundStyle(Theme.textTertiary)
                 }
             }
@@ -106,7 +106,7 @@ struct TripListRow: View {
             if let score = record.score {
                 VStack(spacing: 0) {
                     Text("\(Int(score))")
-                        .font(.ui(15, .heavy).monospacedDigit())
+                        .font(.ui(15, .bold).monospacedDigit())
                         .foregroundStyle(TripHistorySection.scoreColor(Int(score)))
                     Text("балл")
                         .font(.ui(12))
@@ -157,7 +157,7 @@ struct TripListRow: View {
         }
         .frame(width: 44, height: 44)
         .background(Theme.background.opacity(0.6),
-                    in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
+                    in: RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
     }
 }
 
@@ -177,7 +177,7 @@ struct TripListRow: View {
                     title: Formatting.dateAndClock(record.startedAt, .dateTime.day().month(.abbreviated)),
                     finish: .work)
     }
-    .statCard(padding: 0, radius: Theme.cornerMedium)
+    .statCard(padding: 0)
     .padding(20)
     .frame(width: 375)
     .background(Theme.background)

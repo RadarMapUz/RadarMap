@@ -72,7 +72,7 @@ extension TripStatsSheet {
             let dayKey = selectedDay.map { Int($0.timeIntervalSince1970) } ?? 0
             let passes = selectedDay.map { Self.daySummary($0, days: env.trip.days).cameras }
                 ?? itogi.summary.cameras
-            let shape = RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous)
+            let shape = RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous)
             Divider().overlay(Theme.stroke).padding(.top, 14)
             Button {
                 openMap(focus: nil)
@@ -510,8 +510,8 @@ extension TripStatsSheet {
                         .buttonStyle(PressableStyle(.row))
                     }
                 }
-                .clipShape(RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
-                .statCard(padding: 0, radius: Theme.cornerMedium)
+                .clipShape(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
+                .statCard(padding: 0)
             }
         }
     }

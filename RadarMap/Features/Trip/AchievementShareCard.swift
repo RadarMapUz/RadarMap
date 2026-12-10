@@ -32,14 +32,13 @@ struct AchievementShareCard: View {
                 Circle()
                     .fill(Theme.accent)
                     .frame(width: 150, height: 150)
-                    .shadow(color: Theme.accent.opacity(0.55), radius: 26)
                 Image(systemName: badge.icon)
                     .font(.system(size: 66, weight: .semibold))
                     .foregroundStyle(Theme.background)
             }
 
             Text(badge.title)
-                .font(.system(size: 40, weight: .heavy))
+                .font(.system(size: 40, weight: .bold))
                 .foregroundStyle(.white)
                 .multilineTextAlignment(.center)
                 .lineLimit(2)

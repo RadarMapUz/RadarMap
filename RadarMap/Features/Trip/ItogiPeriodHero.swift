@@ -42,7 +42,7 @@ struct ItogiPeriodHero<MapRow: View>: View {
             mapRow
         }
         .padding(16)
-        .statCard(padding: 0, radius: Theme.cornerMedium)
+        .statCard(padding: 0)
     }
 
     // MARK: - Заголовок и чип дня
@@ -89,7 +89,7 @@ struct ItogiPeriodHero<MapRow: View>: View {
         return VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(parts.number)
-                    .font(.numeral(38, .heavy))
+                    .font(.numeral(38, .bold))
                     .foregroundStyle(selectedDay == nil ? Theme.textPrimary : Theme.accent)
                     .contentTransition(.numericText())
                 Text(parts.unit)

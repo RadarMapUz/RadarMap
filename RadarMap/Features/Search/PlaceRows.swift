@@ -138,7 +138,7 @@ struct PlaceSlotTile<Menu: View>: View {
     let title: String
     /// Значок места в плитке тона (Дом — синий, Работа — янтарь); у пустого — тихий.
     var symbol: String? = nil
-    var tone: IconTone = .system
+    var tone: IconTone = .neutral
     /// Подписи: «обычно 39 мин», «по вашим поездкам» или адрес.
     var lines: [String] = []
     /// Пустое место: подпись «задать» цветом действия.
@@ -150,7 +150,7 @@ struct PlaceSlotTile<Menu: View>: View {
     @ViewBuilder var menu: Menu
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous)
         Button(action: onOpen) {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 8) {
@@ -326,7 +326,7 @@ private struct PlaceUndoToast: View {
         .padding(.leading, 16)
         .padding(.trailing, 8)
         .padding(.vertical, 8)
-        .liftedBackground(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous))
+        .mapSurface(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
         .task {
             await Task.pause(seconds: AppConfig.placeUndoSeconds)
             // Снятый тост (его сменил новый) не закрывает чужой.

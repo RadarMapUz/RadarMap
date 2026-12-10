@@ -76,7 +76,7 @@ struct NearestCameraReadout: View {
                 .foregroundStyle(alerting ? Theme.danger : Theme.textPrimary)
                 .liveNumber()
             SpeedHUDView.caption(for: camera, location: location)
-                .font(.dense(15, .medium))
+                .font(.dense(15, .semibold))
                 .lineLimit(1)
                 .truncationMode(.tail)
             // Мёртвая зона: почти по курсу — строго вверх, без дрожи.
@@ -118,7 +118,7 @@ struct NearestCameraReadout: View {
                 .font(.dense(15, .semibold))
                 .foregroundStyle(Theme.textSecondary)
             Text("Камер рядом нет")
-                .font(.dense(15, .medium))
+                .font(.dense(15, .regular))
                 .foregroundStyle(Theme.textSecondary)
         }
         .padding(.leading, 7)

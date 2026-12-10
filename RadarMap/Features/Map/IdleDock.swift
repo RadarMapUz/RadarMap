@@ -121,8 +121,8 @@ struct IdleDockContent: View {
             HStack(spacing: 8) {
                 ForEach(chips) { chip in chipButton(chip) }
                 Spacer(minLength: 0)
-                circleButton(Icon.myPlaces, tint: IconTone.money.ink, label: "Мои места", action: onMyPlaces)
-                circleButton("chart.bar.fill", tint: IconTone.trip.ink, label: "Итоги", action: onStats)
+                circleButton(Icon.myPlaces, tint: IconTone.neutral.ink, label: "Мои места", action: onMyPlaces)
+                circleButton("chart.bar.fill", tint: IconTone.neutral.ink, label: "Итоги", action: onStats)
             }
             // Ручной старт: без нажатия поездки не будет — второй кнопкой
             // дока, не жёлтой (1в); где поездка начнётся сама, кнопки нет.
@@ -142,7 +142,7 @@ struct IdleDockContent: View {
     // MARK: - Поле
 
     private var searchField: some View {
-        let shape = RoundedRectangle(cornerRadius: Theme.cornerControl, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous)
         return Button(action: onSearch) {
             HStack(spacing: 10) {
                 Image(systemName: "magnifyingglass")

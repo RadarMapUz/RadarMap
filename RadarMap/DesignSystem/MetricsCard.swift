@@ -31,21 +31,21 @@ struct MetricsCard: View {
         VStack(spacing: 0) {
             ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
                 if index > 0 { Divider().overlay(Theme.stroke) }
-                HStack(alignment: .top, spacing: 12) {
+                HStack(alignment: .top, spacing: Theme.Space.inset) {
                     cell(row[0])
                     if row.count > 1 { cell(row[1]) } else { Color.clear.frame(maxWidth: .infinity) }
                 }
-                .padding(.vertical, 12)
+                .padding(.vertical, Theme.Space.inset)
             }
         }
-        .padding(.vertical, -4)
-        .statCard(padding: 16, radius: Theme.cornerMedium)
+        .padding(.vertical, -Theme.Space.tight)
+        .statCard(padding: 16)
     }
 
     private func cell(_ item: Item) -> some View {
-        HStack(alignment: .center, spacing: 10) {
+        HStack(alignment: .center, spacing: Theme.Space.gap) {
             IconBadge(symbol: item.icon, tint: item.tint, size: 30)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Theme.Space.tight) {
                 Text(item.value)
                     .font(.numeral(19, .bold).monospacedDigit())
                     .foregroundStyle(Theme.textPrimary)
@@ -73,16 +73,16 @@ struct ShareMetric: View {
     var tint: Color = Theme.accent
 
     var body: some View {
-        VStack(spacing: 4) {
+        VStack(spacing: Theme.Space.tight) {
             if let icon {
                 SymbolIcon(icon, size: 13, weight: .bold)
                     .foregroundStyle(tint)
             }
             Text(value)
-                .font(.numeralFree(22, .heavy))
+                .font(.numeralFree(22, .bold))
                 .foregroundStyle(.white)  // lint:allow карточка шеринга, тёмный фон
             Text(label)
-                .font(.ui(12, .medium))
+                .font(.ui(12, .semibold))
                 .foregroundStyle(.white.opacity(0.5))  // lint:allow карточка шеринга, тёмный фон
         }
         .frame(maxWidth: .infinity)

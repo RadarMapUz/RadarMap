@@ -180,7 +180,7 @@ struct PeriodMapSheet: View {
                 .frame(width: size, height: size)
             if marker.times > 1 {
                 Text("\(marker.times)")
-                    .font(.numeralFree(size * 0.42, .heavy))
+                    .font(.numeralFree(size * 0.42, .bold))
                     // Заливки состояний ночью светлые — белая цифра на них не
                     // читалась бы; Theme.background контрастен в обеих темах.
                     .foregroundStyle(Theme.background)

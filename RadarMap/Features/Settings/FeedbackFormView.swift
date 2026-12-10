@@ -78,7 +78,7 @@ struct FeedbackFormView: View {
             .focused($messageFocused)
             .frame(minHeight: 140)
             .padding(12)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
             .overlay(alignment: .topLeading) {
                 if message.isEmpty {
                     Text("Опишите проблему или идею…")
@@ -102,13 +102,13 @@ struct FeedbackFormView: View {
             .autocorrectionDisabled()
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
 
         if state == .sending {
             HStack(spacing: 10) {
                 ProgressView().controlSize(.small)
                 Text("Отправляем…")
-                    .font(.ui(15, .medium))
+                    .font(.ui(15, .regular))
                     .foregroundStyle(Theme.textSecondary)
             }
             .frame(maxWidth: .infinity)

@@ -46,7 +46,7 @@ private struct CursorStyleTile: View {
         Button(action: action) {
             VStack(spacing: 6) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous)
+                    RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous)
                         .fill(Theme.background)
                     road
                     MeCursor(style: style)
@@ -58,9 +58,9 @@ private struct CursorStyleTile: View {
                                          value: isSelected)
                 }
                 .frame(height: 72)
-                .clipShape(RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
                 .overlay {
-                    RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous)
+                    RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous)
                         .strokeBorder(isSelected ? Theme.accent : Theme.stroke,
                                       lineWidth: isSelected ? 2 : 1)
                 }

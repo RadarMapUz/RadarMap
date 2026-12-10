@@ -60,14 +60,14 @@ struct RowContent: View {
                 // с заголовком — уходит под него (снимок 08.12: «Д/о/м и
                 // р/а/б/о/т/а»). Меряется только заголовок со значением —
                 // длинная подпись ниже не гонит значение вниз.
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: Theme.Space.tight) {
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: RowMetrics.gap) {
                             titleText
                             Spacer(minLength: 8)
                             valueText(value).fixedSize()
                         }
-                        VStack(alignment: .leading, spacing: 2) {
+                        VStack(alignment: .leading, spacing: Theme.Space.tight) {
                             titleText
                             valueText(value)
                                 .lineLimit(2)
@@ -99,7 +99,7 @@ struct RowContent: View {
     }
 
     private var texts: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: Theme.Space.tight) {
             titleText
             captionText
         }
@@ -163,7 +163,7 @@ struct RowGroup: View {
                 ListRow(item: item)
             }
         }
-        .statCard(padding: 0, radius: Theme.cornerMedium)
+        .statCard(padding: 0)
     }
 }
 
@@ -206,9 +206,9 @@ struct GroupTitle: View {
             .font(.ui(12, .semibold))
             .foregroundStyle(Theme.textSecondary)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 4)
-            .padding(.top, 8)
-            .padding(.bottom, -6)
+            .padding(.horizontal, Theme.Space.tight)
+            .padding(.top, Theme.Space.gap)
+            .padding(.bottom, -Theme.Space.tight)
             .accessibilityAddTraits(.isHeader)
     }
 }
@@ -227,7 +227,7 @@ struct CardHeader<Accessory: View>: View {
             if let symbol {
                 IconBadge(symbol: symbol, tint: tint, size: RowMetrics.badge, tone: tone)
             }
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Theme.Space.tight) {
                 Text(title)
                     .font(.ui(15, .semibold))
                     .foregroundStyle(Theme.textPrimary)
@@ -266,7 +266,7 @@ struct EmptyState: View {
     var card: Bool = true
 
     var body: some View {
-        let stack = VStack(spacing: 10) {
+        let stack = VStack(spacing: Theme.Space.inset) {
             IconBadge(symbol: symbol, tint: tint, size: 44, tone: tone)
             Text(title)
                 .font(.ui(15, .semibold))

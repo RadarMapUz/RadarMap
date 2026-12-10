@@ -243,7 +243,7 @@ struct FinesScreen: View {
                 // Оценка — тем же форматом, что в «Итогах» (Formatting.money):
                 // одно число не пишется на двух экранах по-разному.
                 Text(possibleSum > 0 ? "≈\u{00A0}" + Formatting.money(possibleSum) : String(localized: "ничего"))
-                    .font(.numeral(30, .heavy))
+                    .font(.numeral(30, .bold))
                     .foregroundStyle(possibleSum > 0 ? Theme.danger : Theme.textPrimary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.55)

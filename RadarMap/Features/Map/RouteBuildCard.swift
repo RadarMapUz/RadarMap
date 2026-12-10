@@ -13,7 +13,7 @@ struct RouteBuildCard: View {
     @Environment(AppEnvironment.self) private var env
     let onRetry: (RouteBuildFlow.Target) -> Void
 
-    private let shape = RoundedRectangle(cornerRadius: Theme.cornerMedium, style: .continuous)
+    private let shape = RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous)
 
     var body: some View {
         Group {
@@ -42,7 +42,7 @@ struct RouteBuildCard: View {
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1)
                 Text(verbatim: slow ? String(localized: "Сеть медленная, ещё немного…") : stage.title)
-                    .font(.dense(12, .medium))
+                    .font(.dense(12, .semibold))
                     .foregroundStyle(slow ? Theme.warning : Theme.textSecondary)
                     .lineLimit(1)
                     .contentTransition(.opacity)
@@ -72,7 +72,7 @@ struct RouteBuildCard: View {
                     .minimumScaleFactor(0.85)
                 if let hint = failure.hint {
                     Text(verbatim: hint)
-                        .font(.dense(12, .medium))
+                        .font(.dense(12, .regular))
                         .foregroundStyle(Theme.textSecondary)
                         .lineLimit(2)
                 }

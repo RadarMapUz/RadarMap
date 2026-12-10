@@ -323,13 +323,6 @@ enum SettingsItem {
 
     var tint: Color { self == .alerts ? Theme.Icon.camera : Theme.textSecondary }
 
-    /// Тон плитки там, где символ значит другое (документ — не штраф, печать — не достижение).
-    var tone: IconTone? {
-        switch self {
-        case .openData, .licenses, .version, .about: return .system
-        default: return nil
-        }
-    }
 }
 
 struct SettingsRow: View {
@@ -348,7 +341,7 @@ struct SettingsRow: View {
     var body: some View {
         HStack(spacing: 8) {
             RowContent(symbol: item.symbol, tint: attention ? Theme.warning : item.tint,
-                       tone: attention ? .money : item.tone, title: item.title,
+                       tone: attention ? Theme.attentionTone : .neutral, title: item.title,
                        value: value, valueKind: .choice, valueTint: attention ? Theme.warning : nil)
             if let accessory {
                 Image(systemName: accessory)

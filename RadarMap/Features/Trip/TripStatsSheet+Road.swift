@@ -81,7 +81,7 @@ struct RoadHabitPage: View {
                 .font(.ui(12))
                 .foregroundStyle(Theme.textSecondary)
             Text(headlineValue)
-                .font(.numeral(30, .heavy))
+                .font(.numeral(30, .bold))
                 .foregroundStyle(Theme.textPrimary)
             Text(headlineCaption)
                 .font(.ui(12))
@@ -142,7 +142,7 @@ struct RoadHabitPage: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
-                .statCard(padding: 14, radius: Theme.cornerMedium)
+                .statCard(padding: 14)
             }
         }
     }
@@ -199,12 +199,12 @@ struct RoadHabitPage: View {
                 Text(String(format: String(localized: "Больше всего — %1$@: %2$@ всех пробок"),
                             PeakBlock(index: peak.index, count: 0, share: peak.share).title,
                             TripStatsSheet.percentText(peak.share)))
-                    .font(.ui(15, .medium))
+                    .font(.ui(15, .semibold))
                     .foregroundStyle(Theme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
             }
-            .statCard(padding: 14, radius: Theme.cornerMedium)
+            .statCard(padding: 14)
             .accessibilityElement(children: .combine)
         }
     }

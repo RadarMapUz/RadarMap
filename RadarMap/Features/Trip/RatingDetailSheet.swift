@@ -151,7 +151,7 @@ struct RatingDetailSheet: View {
             }
             VStack(alignment: .leading, spacing: 4) {
                 Text(period.rangeTitle(containing: anchor))
-                    .font(.ui(12, .medium))
+                    .font(.ui(12, .regular))
                     .foregroundStyle(Theme.textSecondary)
                 if let rating = summary.rating {
                     Text(ItogiRating.Level(rating: rating).title)
@@ -392,16 +392,16 @@ struct RatingDetailSheet: View {
             SectionHeader(String(localized: "Из чего сложилось число"))
             HStack(spacing: 6) {
                 Text(verbatim: "100")
-                    .font(.ui(19, .medium).monospacedDigit())
+                    .font(.ui(19, .regular).monospacedDigit())
                     .foregroundStyle(Theme.textSecondary)
                 Text(Formatting.points(100 - rating))
-                    .font(.ui(19, .medium).monospacedDigit())
+                    .font(.ui(19, .semibold).monospacedDigit())
                     .foregroundStyle(Theme.danger)
                 Text(verbatim: "=")
-                    .font(.ui(15, .medium))
+                    .font(.ui(15, .regular))
                     .foregroundStyle(Theme.textTertiary)
                 Text("\(rating)")
-                    .font(.numeral(24, .heavy).monospacedDigit())
+                    .font(.numeral(24, .bold).monospacedDigit())
                     .foregroundStyle(Theme.textPrimary)
                 Spacer(minLength: 0)
             }
@@ -434,7 +434,7 @@ struct RatingDetailSheet: View {
                 HStack(spacing: 10) {
                     Circle().fill(Theme.scoreMark(level.range.lowerBound)).frame(width: 10, height: 10)
                     Text(verbatim: "\(level.range.lowerBound)–\(level.range.upperBound)")
-                        .font(.ui(15, .medium).monospacedDigit())
+                        .font(.ui(15, .semibold).monospacedDigit())
                         .foregroundStyle(Theme.textPrimary)
                         .frame(width: 72, alignment: .leading)
                     Text(level.title)
@@ -485,7 +485,7 @@ struct RatingDetailSheet: View {
                 SectionHeader(title: String(localized: "Как менялся рейтинг")) {
                     if let baseline = data.baseline {
                         Text(period.baselineTitle(periods: baseline.periods))
-                            .font(.ui(12, .medium))
+                            .font(.ui(12, .regular))
                             .foregroundStyle(Theme.textTertiary)
                     }
                 }
@@ -712,7 +712,7 @@ private struct ContributionRow: View {
                 // Сколько сняла у периода — без «18 × 23 %»: формула живёт
                 // в «Как считаем рейтинг» (аудит 05.11, п. 4).
                 Text(Formatting.points(item.points))
-                    .font(.ui(15, .heavy).monospacedDigit())
+                    .font(.ui(15, .bold).monospacedDigit())
                     .foregroundStyle(item.points >= 1 ? Theme.danger : Theme.textSecondary)
                 if item.isTrip {
                     Image(systemName: "chevron.right")
@@ -722,7 +722,7 @@ private struct ContributionRow: View {
             }
             .padding(.vertical, 2)
             .background(highlighted ? Theme.quietFill : .clear,
-                        in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
+                        in: RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(PressableStyle(.row))
@@ -789,7 +789,7 @@ private struct AllContributionsView: View {
                                 dayDetail(item)
                             }
                         }
-                        .statCard(padding: 12, radius: Theme.cornerMedium)
+                        .statCard(padding: 12)
                     }
                     total(shown)
                 }
@@ -837,7 +837,7 @@ private struct AllContributionsView: View {
             } label: {
                 Label("Только с превышениями",
                       systemImage: onlyViolations ? "checkmark.circle.fill" : "circle")
-                    .font(.ui(15, .medium))
+                    .font(.ui(15, .semibold))
                     .foregroundStyle(onlyViolations ? Theme.accent : Theme.textSecondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
@@ -856,7 +856,7 @@ private struct AllContributionsView: View {
                 .foregroundStyle(Theme.textTertiary)
             Spacer(minLength: 0)
             Text(Formatting.points(shown.reduce(0) { $0 + $1.points }))
-                .font(.ui(15, .heavy).monospacedDigit())
+                .font(.ui(15, .bold).monospacedDigit())
                 .foregroundStyle(Theme.textSecondary)
         }
         .padding(.top, 4)

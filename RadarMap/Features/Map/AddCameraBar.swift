@@ -49,7 +49,7 @@ struct AddCameraBar: View {
                     .textFieldStyle(.plain)
                     .padding(.horizontal, 12)
                     .frame(minHeight: Theme.controlSize)
-                    .background(Theme.background, in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
+                    .background(Theme.background, in: RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
                     .foregroundStyle(Theme.textPrimary)
             }
 
@@ -68,7 +68,7 @@ struct AddCameraBar: View {
         }
         .padding(14)
         .typeDensity(.dense)
-        .mapSurface(RoundedRectangle(cornerRadius: Theme.cornerLarge, style: .continuous))
+        .mapSurface(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
     }
 
     /// Строка 44: значок и полное имя. Выбранная залита `accentFill`.
@@ -77,7 +77,7 @@ struct AddCameraBar: View {
     private func tile(_ option: AddPointKind, tripod: TripodAvailability) -> some View {
         let selected = option == kind
         let open = option != .tripod || tripod.isAvailable
-        let shape = RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous)
         return Button {
             withMotion { kind = option }
         } label: {
@@ -162,7 +162,6 @@ struct AddPointCrosshair: View {
         ZStack {
             Circle()
                 .stroke(Theme.onAccentFill, lineWidth: 6)
-                .shadow(color: Theme.panelShadow, radius: 3, y: 1)
             Circle()
                 .stroke(Theme.accentFill, lineWidth: 3)
             ForEach(0..<4, id: \.self) { quarter in
@@ -177,7 +176,6 @@ struct AddPointCrosshair: View {
                 .fill(Theme.accentFill)
                 .overlay(Circle().stroke(Theme.onAccentFill, lineWidth: 2))
                 .frame(width: Self.dot, height: Self.dot)
-                .shadow(color: Theme.panelShadow, radius: 2)
         }
         .frame(width: Self.ring, height: Self.ring)
     }

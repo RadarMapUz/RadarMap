@@ -59,14 +59,14 @@ struct ShareCardShell<Content: View>: View {
     private var header: some View {
         HStack(spacing: 10) {
             Image(systemName: "dot.radiowaves.left.and.right")
-                .font(.system(size: 22, weight: .heavy))
+                .font(.system(size: 22, weight: .bold))
                 .foregroundStyle(headerOverHero ? Color.white : Theme.accent)
             Text("RadarMap")
-                .font(.system(size: 26, weight: .heavy))
+                .font(.system(size: 26, weight: .bold))
                 .foregroundStyle(.white)
             Spacer()
             Text(subtitle)
-                .font(.system(size: 15, weight: .medium))
+                .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(.white.opacity(headerOverHero ? 0.8 : 0.55))
         }
         .padding(.horizontal, 32)
@@ -114,7 +114,7 @@ struct ShareInstallFooter: View {
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.62))
                 Text("Карта камер и навигатор Узбекистана")
-                    .font(.system(size: 12.5, weight: .medium))
+                    .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.4))
             }
             .lineLimit(1)

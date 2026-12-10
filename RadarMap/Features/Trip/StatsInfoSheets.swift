@@ -106,7 +106,7 @@ struct FinesExplainer: View {
                 .foregroundStyle(Theme.textPrimary)
             Spacer()
             Text(brv == 1 ? String(localized: "1 БРВ") : String(format: String(localized: "%lld БРВ"), Int(brv)))
-                .font(.ui(15, .medium))
+                .font(.ui(15, .regular))
                 .foregroundStyle(Theme.textTertiary)
             Text(Formatting.money(brv * FineSchedule.brv))
                 .font(.ui(15, .bold).monospacedDigit())
@@ -281,11 +281,11 @@ struct AlertRecallInfoSheet: View {
     private func row(_ title: String, _ value: String, _ tint: Color) -> some View {
         HStack {
             Text(title)
-                .font(.ui(15, .medium))
+                .font(.ui(15, .regular))
                 .foregroundStyle(Theme.textSecondary)
             Spacer(minLength: 8)
             Text(value)
-                .font(.ui(19, .heavy).monospacedDigit())
+                .font(.ui(19, .bold).monospacedDigit())
                 .foregroundStyle(tint)
         }
         .accessibilityElement(children: .combine)

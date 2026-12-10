@@ -110,7 +110,7 @@ extension FineEntrySheet {
             VStack(alignment: .leading, spacing: 2) {
                 if let title {
                     Text(title)
-                        .font(.ui(12, .medium))
+                        .font(.ui(12, .regular))
                         .foregroundStyle(Theme.textTertiary)
                 }
                 Text(pass.location.isEmpty ? pass.kind.displayName : pass.location)

@@ -38,7 +38,7 @@ struct ArrivalCardView: View {
                     Text(verbatim: arrival.name.isEmpty
                          ? String(localized: "Приехали")
                          : String(format: String(localized: "Приехали: %@"), arrival.name))
-                        .font(.dense(19, .heavy))
+                        .font(.dense(19, .bold))
                         .foregroundStyle(Theme.textPrimary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
@@ -46,7 +46,7 @@ struct ArrivalCardView: View {
                     // закроется сама (ArrivalFinish). В «Ручном» следить некому — и подписи нет.
                     if env.location.isTripActive, env.location.arrivalWatch != nil {
                         Text("Завершится сама, когда встанете")
-                            .font(.dense(12, .medium))
+                            .font(.dense(12, .regular))
                             .foregroundStyle(Theme.textSecondary)
                             .lineLimit(1)
                     }
@@ -65,7 +65,7 @@ struct ArrivalCardView: View {
                                   touch: .ownFeedback, action: tapEnd)
                     if needsConfirm {
                         Text("На ходу — двойным касанием")
-                            .font(.dense(12, .medium))
+                            .font(.dense(12, .regular))
                             .foregroundStyle(Theme.textSecondary)
                     }
                 }
@@ -75,7 +75,7 @@ struct ArrivalCardView: View {
         .padding(16)
         .frame(maxWidth: .infinity)
         .typeDensity(.dense)
-        .mapSurface(RoundedRectangle(cornerRadius: Theme.cornerLarge, style: .continuous))
+        .mapSurface(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
         .transition(.move(edge: .bottom).combined(with: .opacity))
         .onAppear {
             UINotificationFeedbackGenerator().notificationOccurred(.success)

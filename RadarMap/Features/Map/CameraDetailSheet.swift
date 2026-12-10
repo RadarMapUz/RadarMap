@@ -117,7 +117,7 @@ struct CameraDetailSheet: View {
                 // Доверие — данные отметки, у камеры реестра его нет.
                 if isMobile, let trust = trustLine {
                     Text(trust)
-                        .font(.ui(12, .medium))
+                        .font(.ui(12, .regular))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -258,7 +258,7 @@ struct CameraDetailSheet: View {
                     .padding(.bottom, RowMetrics.vertical)
             }
         }
-        .statCard(padding: 0, radius: Theme.cornerMedium)
+        .statCard(padding: 0)
     }
 
     // MARK: - Действия
@@ -406,7 +406,7 @@ struct CameraDetailSheet: View {
                 .buttonStyle(PressableStyle(.row))
             }
         }
-        .statCard(padding: 0, radius: Theme.cornerMedium)
+        .statCard(padding: 0)
     }
 
     // MARK: - Репорт об ошибке в базе
@@ -429,13 +429,13 @@ struct CameraDetailSheet: View {
                     .font(.ui(15, .semibold))
                     .foregroundStyle(Theme.success)
                     .frame(maxWidth: .infinity)
-                    .statePanel(Theme.success, radius: Theme.cornerMedium, padding: 14)
+                    .statePanel(Theme.success, padding: 14)
                     .transition(.scale(scale: 0.9).combined(with: .opacity))
             case .sending:
                 HStack(spacing: 10) {
                     ProgressView().controlSize(.small)
                     Text("Отправляем…")
-                        .font(.ui(15, .medium))
+                        .font(.ui(15, .regular))
                         .foregroundStyle(Theme.textSecondary)
                 }
                 .frame(maxWidth: .infinity)

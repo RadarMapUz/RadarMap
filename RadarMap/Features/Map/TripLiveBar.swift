@@ -25,7 +25,7 @@ struct TripLiveBar: View {
 
     var body: some View {
         let _ = Perf.event(Perf.Name.tripBar)
-        let shape = RoundedRectangle(cornerRadius: Theme.cornerLarge, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous)
         Group {
             // Вопрос на ходу — вместо содержимого панели, а не новым слоем над
             // ней: «Стоп» на это время убран (промах по нему невозможен),
@@ -131,7 +131,7 @@ struct TripLiveBar: View {
                 // рядом — близкие видят это время (пауза — в «…»).
                 HStack(spacing: 6) {
                     Text(verbatim: route.arrivalText)
-                        .font(.denseNumeral(24, .heavy).monospacedDigit())
+                        .font(.denseNumeral(24, .bold).monospacedDigit())
                         .foregroundStyle(Theme.textPrimary)
                         .contentTransition(.numericText())
                         .accessibilityLabel(Text(String(format: String(localized: "Прибытие %@"), route.arrivalText)))
@@ -144,7 +144,7 @@ struct TripLiveBar: View {
                     TimelineView(.explicit([calm.until])) { context in
                         if context.date < calm.until {
                             Text(verbatim: calm.text)
-                                .font(.dense(15, .medium))
+                                .font(.dense(15, .regular))
                                 .foregroundStyle(Theme.textSecondary)
                         } else {
                             remainingLine
@@ -158,13 +158,13 @@ struct TripLiveBar: View {
                 // прошлым поездкам. Меняется раз в минуту — numericText можно.
                 HStack(spacing: 6) {
                     Text(verbatim: Formatting.clock(ghost.arrival))
-                        .font(.denseNumeral(24, .heavy).monospacedDigit())
+                        .font(.denseNumeral(24, .bold).monospacedDigit())
                         .foregroundStyle(Theme.textPrimary)
                         .contentTransition(.numericText())
                     FamilyWatchMark()
                 }
                 Text(verbatim: GhostText.caption(ghost))
-                    .font(.dense(15, .medium).monospacedDigit())
+                    .font(.dense(15, .semibold).monospacedDigit())
                     .foregroundStyle(GhostText.tint(ghost))
                     .minimumScaleFactor(0.85)
             } else {
@@ -182,7 +182,7 @@ struct TripLiveBar: View {
                 if let started = env.trip.startedAt {
                     TimelineView(.periodic(from: started, by: 60)) { context in
                         Text(verbatim: TripProgressText.elapsed(since: started, now: context.date))
-                            .font(.dense(15, .medium).monospacedDigit())
+                            .font(.dense(15, .regular).monospacedDigit())
                             .foregroundStyle(Theme.textSecondary)
                     }
                 }
@@ -195,7 +195,7 @@ struct TripLiveBar: View {
     /// «24 мин · 12,4 км» под временем прибытия.
     private var remainingLine: some View {
         Text(verbatim: "\(Formatting.duration(env.route.remainingTime)) · \(Formatting.distance(env.route.remainingDistance))")
-            .font(.dense(15, .medium).monospacedDigit())
+            .font(.dense(15, .regular).monospacedDigit())
             .foregroundStyle(Theme.textSecondary)
             .minimumScaleFactor(0.85)
             .liveNumber()

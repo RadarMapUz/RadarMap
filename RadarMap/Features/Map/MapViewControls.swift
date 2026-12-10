@@ -32,7 +32,7 @@ struct MapCompassButton: View {
                     Image(systemName: "arrowtriangle.up.fill")
                         .font(.dense(12, .bold))
                     Text(verbatim: "N")
-                        .font(.dense(15, .heavy))
+                        .font(.dense(15, .bold))
                 }
                 .foregroundStyle(Theme.textPrimary)
                 .rotationEffect(.degrees(-map.displayedDirection))
@@ -57,11 +57,7 @@ struct MapZoomButtons: View {
             Rectangle().fill(Theme.stroke).frame(width: 24, height: 1)
             zoomButton("minus", delta: -1, label: "Отдалить")
         }
-        // Тень у капсулы, а не у глифов поверх неё (см. View.statCard).
-        .background {
-            Capsule().fill(Theme.surface)
-                .shadow(color: Theme.shadowInk.opacity(0.18), radius: 8, y: 3)
-        }
+        .background(Theme.surface, in: Capsule())
         .overlay(Capsule().strokeBorder(Theme.edgeControl, lineWidth: 1))
     }
 

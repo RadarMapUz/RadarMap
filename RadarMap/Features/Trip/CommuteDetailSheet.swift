@@ -171,7 +171,7 @@ struct CommuteDetailSheet: View {
                 Text(String(format: String(localized: "больше всего — %@"),
                             place.street ?? CommuteLossCard.fromStartText(place.fromStart,
                                                                           direction: summary.direction)))
-                    .font(.ui(12, .medium))
+                    .font(.ui(12, .semibold))
                     .foregroundStyle(Theme.warning)
                     .fixedSize(horizontal: false, vertical: true)
             }

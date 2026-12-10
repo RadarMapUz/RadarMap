@@ -33,7 +33,7 @@ struct OfflineOfferCard: View {
             content(offer)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
-                .mapSurface(RoundedRectangle(cornerRadius: Theme.cornerLarge, style: .continuous))
+                .mapSurface(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
                 .transition(.move(edge: .bottom).combined(with: .opacity))
                 .accessibilityElement(children: .contain)
         }
@@ -109,7 +109,7 @@ struct OfflineOfferCard: View {
 
     /// Знак карточки — украшение: что предлагают, говорит заголовок.
     private var icon: some View {
-        IconTile(symbol: "arrow.down.circle.fill", tone: .map, size: 36)
+        IconTile(symbol: "arrow.down.circle.fill", tone: .neutral, size: 36)
     }
 
     /// Заголовок и «Ташкент · 20 МБ». В строке — по одной строке каждому

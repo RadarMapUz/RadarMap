@@ -66,7 +66,7 @@ struct ArchiveTripsPage: View {
                             row(record)
                         }
                     }
-                    .statCard(padding: 0, radius: Theme.cornerMedium)
+                    .statCard(padding: 0)
                 }
                 // Месяцы, не прочитанные на старте (история по месяцам,
                 // 15.1), — по прокрутке: список дошёл до конца — читаем

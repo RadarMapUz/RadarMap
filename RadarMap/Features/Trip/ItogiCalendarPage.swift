@@ -85,13 +85,13 @@ struct ItogiCalendarPage: View {
     private func dayCell(_ cell: ItogiCalendar.Cell) -> some View {
         let isToday = Calendar.current.isDateInToday(cell.day)
         let driven = cell.km > 0
-        let shape = RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous)
         return Button {
             onPick(cell.day)
         } label: {
             VStack(spacing: 2) {
                 Text("\(Calendar.current.component(.day, from: cell.day))")
-                    .font(.ui(15, isToday ? .bold : .medium))
+                    .font(.ui(15, isToday ? .bold : .semibold))
                     .foregroundStyle(cell.isFuture ? Theme.textTertiary : Theme.textPrimary)
                 Text(kmText(cell))
                     .font(.numeral(12, .semibold).monospacedDigit())
@@ -142,7 +142,7 @@ struct ItogiCalendarPage: View {
     private var legend: some View {
         HStack(spacing: 14) {
             Text("под датой — км")
-                .font(.ui(12, .medium))
+                .font(.ui(12, .regular))
                 .foregroundStyle(Theme.textSecondary)
             ChartLegendItem.dot(ChartStyle.over, String(localized: "превышение"))
             ChartLegendItem.ring(ChartStyle.over, String(localized: "на грани"))

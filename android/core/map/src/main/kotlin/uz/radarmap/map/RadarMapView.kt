@@ -7,24 +7,22 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -34,10 +32,18 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import org.maplibre.android.MapLibre
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
@@ -61,6 +67,8 @@ import uz.radarmap.domain.TrafficSnapshot
 import uz.radarmap.domain.TripodHotspot
 import uz.radarmap.network.TileReleaseStore
 import java.io.File
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
@@ -139,6 +147,19 @@ class RadarMapController {
     private val _cameraPosition = MutableStateFlow(MapCameraSnapshot())
     val cameraPosition: StateFlow<MapCameraSnapshot> = _cameraPosition.asStateFlow()
 
+    // Лёгкие snapshot-состояния для draw-фазы оверлеев (0 рекомпозиций при 60 FPS движении камеры)
+    private val _liveBearing = mutableFloatStateOf(0f)
+    val liveBearing: Float get() = _liveBearing.floatValue
+
+    private val _livePitch = mutableFloatStateOf(0f)
+    val livePitch: Float get() = _livePitch.floatValue
+
+    private val _liveCarAnchorY = mutableFloatStateOf(DEFAULT_CAR_ANCHOR_Y)
+    internal val liveCarAnchorY: Float get() = _liveCarAnchorY.floatValue
+
+    private val _isNorthUp = MutableStateFlow(true)
+    val isNorthUp: StateFlow<Boolean> = _isNorthUp.asStateFlow()
+
     private val _isFollowing = MutableStateFlow(true)
     val isFollowing: StateFlow<Boolean> = _isFollowing.asStateFlow()
 
@@ -147,6 +168,29 @@ class RadarMapController {
 
     private val _carAnchorYFraction = MutableStateFlow(DEFAULT_CAR_ANCHOR_Y)
     val carAnchorYFraction: StateFlow<Float> = _carAnchorYFraction.asStateFlow()
+
+    // Внутренний корутинный scope контроллера для IO/Default подготовки стиля и GeoJSON
+    private var controllerScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var styleLoadJob: Job? = null
+    private var asphaltDiffJob: Job? = null
+    private var cameraBuildJob: Job? = null
+    private var trafficBuildJob: Job? = null
+    private var cursorLoadJob: Job? = null
+    private val cameraBuildGen = AtomicLong(0L)
+    private val trafficBuildGen = AtomicLong(0L)
+    private var cachedCameraSnapshot: EngineRouteLayers.CameraFeatureSnapshot? = null
+
+    // Ссылки на последний стиль, в который были загружены слои (пропуск избыточных JNI-вызовов)
+    private var uploadedCamerasStyle: Style? = null
+    private var uploadedTrafficStyle: Style? = null
+    private var uploadedDestinationStyle: Style? = null
+    private var uploadedParkedCarStyle: Style? = null
+    private var uploadedAlternativesStyle: Style? = null
+    private var uploadedTripodsStyle: Style? = null
+    private var uploadedCameraZoneStyle: Style? = null
+    private var uploadedCngStyle: Style? = null
+    private var uploadedPoisStyle: Style? = null
+    private var uploadedCursorStyle: Style? = null
 
     // Политика перезагрузки стиля
     private var styleReloadMinGapSec: Double = StyleReloadPolicy.MIN_RELOAD_GAP_SECONDS
@@ -200,6 +244,9 @@ class RadarMapController {
         onLongPress: () -> ((GeoPoint) -> Unit),
         onUserGesture: () -> (() -> Unit),
     ) {
+        if (!controllerScope.isActive) {
+            controllerScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        }
         appContext = context.applicationContext
         mapView = view
         map = mapLibreMap
@@ -227,7 +274,7 @@ class RadarMapController {
             .tilt(0.0)
             .build()
         mapLibreMap.moveCamera(CameraUpdateFactory.newCameraPosition(initPos))
-        publishCameraSnapshot(mapLibreMap)
+        publishCameraSnapshot(mapLibreMap, force = true)
 
         mapLibreMap.addOnCameraMoveStartedListener { reason ->
             if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) {
@@ -239,10 +286,10 @@ class RadarMapController {
             }
         }
         mapLibreMap.addOnCameraMoveListener {
-            publishCameraSnapshot(mapLibreMap)
+            publishCameraSnapshot(mapLibreMap, force = false)
         }
         mapLibreMap.addOnCameraIdleListener {
-            publishCameraSnapshot(mapLibreMap)
+            publishCameraSnapshot(mapLibreMap, force = true)
         }
         mapLibreMap.addOnMapClickListener { latLng ->
             val result = resolveTap(mapLibreMap, context, latLng)
@@ -259,6 +306,18 @@ class RadarMapController {
     }
 
     internal fun detach() {
+        styleLoadJob?.cancel()
+        styleLoadJob = null
+        asphaltDiffJob?.cancel()
+        asphaltDiffJob = null
+        cameraBuildJob?.cancel()
+        cameraBuildJob = null
+        trafficBuildJob?.cancel()
+        trafficBuildJob = null
+        cursorLoadJob?.cancel()
+        cursorLoadJob = null
+        controllerScope.cancel()
+        resetUploadedStyleRefs()
         style = null
         map = null
         mapView = null
@@ -300,7 +359,9 @@ class RadarMapController {
         )
         val nowSec = System.nanoTime() / 1_000_000_000.0
         val smooth = driveSmoother.step(targetFrame, nowSec)
-        _carAnchorYFraction.value = smooth.carShare.toFloat()
+        val anchorShare = smooth.carShare.toFloat()
+        _liveCarAnchorY.floatValue = anchorShare
+        _carAnchorYFraction.value = anchorShare
 
         val hasCourse = bearingDeg.isFinite() && bearingDeg >= 0.0
         val mapBearing = if (northUp || !hasCourse) 0.0 else bearingDeg % 360.0
@@ -466,15 +527,50 @@ class RadarMapController {
                 st.getLayer(MapIds.BASE_BUILDING_3D)?.setProperties(
                     PropertyFactory.visibility(if (config.showBuildings3d) Property.VISIBLE else Property.NONE),
                 )
-                driveAsphalt.update(
+                applyDriveAsphaltSafely(ctx, st, config)
+            }
+        }
+    }
+
+    private fun applyDriveAsphaltSafely(ctx: Context, st: Style, config: MapStyleConfig) {
+        if (EngineDriveAsphalt.areDiffsCached(config.driveMode, config.isDark, config.drive3d, config.carMode)) {
+            driveAsphalt.update(
+                context = ctx,
+                style = st,
+                active = config.driveMode,
+                isDark = config.isDark,
+                drive3d = config.drive3d,
+                carMode = config.carMode,
+                onRoutePaletteChanged = { routeDaylight ->
+                    routeLayers.refreshNearGradient(st, isDark = !routeDaylight)
+                },
+            )
+            return
+        }
+        asphaltDiffJob?.cancel()
+        asphaltDiffJob = controllerScope.launch {
+            withContext(Dispatchers.IO) {
+                EngineDriveAsphalt.preloadForConfig(
                     context = ctx,
-                    style = st,
                     active = config.driveMode,
                     isDark = config.isDark,
                     drive3d = config.drive3d,
                     carMode = config.carMode,
                 )
             }
+            val curSt = style?.takeIf { it === st && it.isFullyLoaded } ?: return@launch
+            val curCfg = styleConfig
+            driveAsphalt.update(
+                context = ctx,
+                style = curSt,
+                active = curCfg.driveMode,
+                isDark = curCfg.isDark,
+                drive3d = curCfg.drive3d,
+                carMode = curCfg.carMode,
+                onRoutePaletteChanged = { routeDaylight ->
+                    routeLayers.refreshNearGradient(curSt, isDark = !routeDaylight)
+                },
+            )
         }
     }
 
@@ -517,12 +613,19 @@ class RadarMapController {
         pathCameraIds: Set<Int> = emptySet(),
         cameraLimits: Map<Int, Int> = emptyMap(),
     ) {
+        val st = style?.takeIf { it.isFullyLoaded }
+        val unchanged = (cameras === cachedCameras || cameras == cachedCameras) &&
+            alertCameraId == cachedAlertCameraId &&
+            pathCameraIds == cachedPathCameraIds &&
+            cameraLimits == cachedCameraLimits
+        if (unchanged && st != null && uploadedCamerasStyle === st) return
+
         cachedCameras = cameras
         cachedAlertCameraId = alertCameraId
         cachedPathCameraIds = pathCameraIds
         cachedCameraLimits = cameraLimits
-        style?.takeIf { it.isFullyLoaded }?.let { st ->
-            routeLayers.updateCameras(st, cameras, alertCameraId, pathCameraIds, cameraLimits, styleConfig.isDark)
+        if (st != null) {
+            scheduleCamerasUpload(st)
         }
     }
 
@@ -560,17 +663,27 @@ class RadarMapController {
     }
 
     fun setAlternativeRoutes(alternatives: List<AlternativeRoute>) {
+        val st = style?.takeIf { it.isFullyLoaded }
+        if ((alternatives === cachedAlternatives || alternatives == cachedAlternatives) &&
+            st != null && uploadedAlternativesStyle === st
+        ) return
         cachedAlternatives = alternatives
-        style?.takeIf { it.isFullyLoaded }?.let { st ->
+        if (st != null) {
             routeLayers.updateAlternativeRoutes(st, alternatives)
+            uploadedAlternativesStyle = st
         }
     }
 
     fun setTraffic(live: TrafficSnapshot?, usual: TrafficSnapshot? = null) {
+        val st = style?.takeIf { it.isFullyLoaded }
+        val unchanged = (live === cachedLiveTraffic || live == cachedLiveTraffic) &&
+            (usual === cachedUsualTraffic || usual == cachedUsualTraffic)
+        if (unchanged && st != null && uploadedTrafficStyle === st) return
+
         cachedLiveTraffic = live
         cachedUsualTraffic = usual
-        style?.takeIf { it.isFullyLoaded }?.let { st ->
-            routeLayers.updateTraffic(st, live, usual)
+        if (st != null) {
+            scheduleTrafficUpload(st)
         }
     }
 
@@ -580,47 +693,76 @@ class RadarMapController {
         lengthMeters: Double = AppConfig.PASS_ZONE_METERS,
         coneHalfAngleDeg: Double? = null,
     ) {
+        val st = style?.takeIf { it.isFullyLoaded }
+        val unchanged = center == cachedCameraZoneCenter &&
+            bearingDeg == cachedCameraZoneBearing &&
+            lengthMeters == cachedCameraZoneLength &&
+            coneHalfAngleDeg == cachedCameraZoneConeHalfAngle
+        if (unchanged && st != null && uploadedCameraZoneStyle === st) return
+
         cachedCameraZoneCenter = center
         cachedCameraZoneBearing = bearingDeg
         cachedCameraZoneLength = lengthMeters
         cachedCameraZoneConeHalfAngle = coneHalfAngleDeg
-        style?.takeIf { it.isFullyLoaded }?.let { st ->
+        if (st != null) {
             routeLayers.updateCameraZone(st, center, bearingDeg, lengthMeters, coneHalfAngleDeg)
+            uploadedCameraZoneStyle = st
         }
     }
 
     fun setTripodZones(hotspots: List<TripodHotspot>) {
+        val st = style?.takeIf { it.isFullyLoaded }
+        if ((hotspots === cachedTripodHotspots || hotspots == cachedTripodHotspots) &&
+            st != null && uploadedTripodsStyle === st
+        ) return
         cachedTripodHotspots = hotspots
-        style?.takeIf { it.isFullyLoaded }?.let { st ->
+        if (st != null) {
             routeLayers.updateTripodZones(st, hotspots)
+            uploadedTripodsStyle = st
         }
     }
 
     fun setDestination(point: GeoPoint?) {
+        val st = style?.takeIf { it.isFullyLoaded }
+        if (point == cachedDestination && st != null && uploadedDestinationStyle === st) return
         cachedDestination = point
-        style?.takeIf { it.isFullyLoaded }?.let { st ->
+        if (st != null) {
             routeLayers.updateDestination(st, point)
+            uploadedDestinationStyle = st
         }
     }
 
     fun setParkedCar(point: GeoPoint?) {
+        val st = style?.takeIf { it.isFullyLoaded }
+        if (point == cachedParkedCar && st != null && uploadedParkedCarStyle === st) return
         cachedParkedCar = point
-        style?.takeIf { it.isFullyLoaded }?.let { st ->
+        if (st != null) {
             routeLayers.updateParkedCar(st, point)
+            uploadedParkedCarStyle = st
         }
     }
 
     fun setCngStations(stations: List<CngStationDto>) {
+        val st = style?.takeIf { it.isFullyLoaded }
+        if ((stations === cachedCngStations || stations == cachedCngStations) &&
+            st != null && uploadedCngStyle === st
+        ) return
         cachedCngStations = stations
-        style?.takeIf { it.isFullyLoaded }?.let { st ->
+        if (st != null) {
             routeLayers.updateCngStations(st, stations)
+            uploadedCngStyle = st
         }
     }
 
     fun setPois(pois: List<MapPoiMarker>) {
+        val st = style?.takeIf { it.isFullyLoaded }
+        if ((pois === cachedPois || pois == cachedPois) &&
+            st != null && uploadedPoisStyle === st
+        ) return
         cachedPois = pois
-        style?.takeIf { it.isFullyLoaded }?.let { st ->
+        if (st != null) {
             routeLayers.updatePois(st, pois)
+            uploadedPoisStyle = st
         }
     }
 
@@ -634,10 +776,130 @@ class RadarMapController {
     }
 
     fun setCursorStyle(cursorStyle: CursorStyle) {
+        val st = style?.takeIf { it.isFullyLoaded }
+        if (cursorStyle == cachedCursorStyle && st != null && uploadedCursorStyle === st) return
         cachedCursorStyle = cursorStyle
-        val st = style?.takeIf { it.isFullyLoaded } ?: return
-        val accPx = computeAccuracyPx(cachedUserPoint, cachedUserAccuracyMeters)
-        routeLayers.updateUserPosition(st, cachedUserPoint, cachedUserBearing, accPx, cursorStyle)
+        if (st == null) return
+        val ctx = appContext ?: return
+        val applyPuck = { targetStyle: Style ->
+            EngineRuntimeIcons.ensureCursorRegistered(ctx, targetStyle, cursorStyle)
+            val accPx = computeAccuracyPx(cachedUserPoint, cachedUserAccuracyMeters)
+            routeLayers.updateUserPosition(targetStyle, cachedUserPoint, cachedUserBearing, accPx, cursorStyle)
+            uploadedCursorStyle = targetStyle
+        }
+        if (cursorStyle.drawableRes == null || st.getImage(cursorStyle.iconName) != null) {
+            applyPuck(st)
+        } else {
+            cursorLoadJob?.cancel()
+            cursorLoadJob = controllerScope.launch {
+                withContext(Dispatchers.IO) {
+                    EngineRuntimeIcons.preloadCursor(ctx, cursorStyle)
+                }
+                val curSt = style?.takeIf { it === st && it.isFullyLoaded } ?: return@launch
+                if (cachedCursorStyle != cursorStyle) return@launch
+                applyPuck(curSt)
+            }
+        }
+    }
+
+    // --- Асинхронная сборка GeoJSON камер и пробок на Dispatchers.Default ---
+
+    private fun scheduleCamerasUpload(st: Style) {
+        val cameras = cachedCameras
+        val alertId = cachedAlertCameraId
+        val pathIds = cachedPathCameraIds
+        val limits = cachedCameraLimits
+        val isDark = styleConfig.isDark
+        val gen = cameraBuildGen.incrementAndGet()
+        cameraBuildJob?.cancel()
+
+        val prevSnap = cachedCameraSnapshot
+        if (prevSnap != null &&
+            prevSnap.cameras === cameras &&
+            prevSnap.alertCameraId == alertId &&
+            prevSnap.pathCameraIds == pathIds &&
+            prevSnap.cameraLimits == limits &&
+            prevSnap.isDark == isDark
+        ) {
+            routeLayers.applyCameraFeatures(st, prevSnap.collection)
+            uploadedCamerasStyle = st
+            return
+        }
+        if (cameras.isEmpty()) {
+            val emptySnap = EngineRouteLayers.buildCameraFeatureSnapshot(null, cameras, alertId, pathIds, limits, isDark)
+            cachedCameraSnapshot = emptySnap
+            routeLayers.applyCameraFeatures(st, emptySnap.collection)
+            uploadedCamerasStyle = st
+            return
+        }
+
+        cameraBuildJob = controllerScope.launch {
+            val nextSnap = withContext(Dispatchers.Default) {
+                EngineRouteLayers.buildCameraFeatureSnapshot(
+                    previous = prevSnap,
+                    cameras = cameras,
+                    alertCameraId = alertId,
+                    pathCameraIds = pathIds,
+                    cameraLimits = limits,
+                    isDark = isDark,
+                )
+            }
+            if (cameraBuildGen.get() != gen) return@launch
+            cachedCameraSnapshot = nextSnap
+            val curSt = style?.takeIf { it === st && it.isFullyLoaded } ?: return@launch
+            routeLayers.applyCameraFeatures(curSt, nextSnap.collection)
+            uploadedCamerasStyle = curSt
+        }
+    }
+
+    private fun scheduleTrafficUpload(st: Style) {
+        val live = cachedLiveTraffic
+        val usual = cachedUsualTraffic
+        val routeCoordsSnap = cachedRouteCoords
+        val gen = trafficBuildGen.incrementAndGet()
+        trafficBuildJob?.cancel()
+
+        if (live == null && usual == null) {
+            routeLayers.applyTrafficFeatures(st, EngineRouteLayers.EMPTY_FC, EngineRouteLayers.EMPTY_FC)
+            if (routeCoordsSnap.size >= 2) {
+                routeLayers.applyRouteTrafficFeatures(st, EngineRouteLayers.EMPTY_FC)
+            }
+            uploadedTrafficStyle = st
+            return
+        }
+
+        trafficBuildJob = controllerScope.launch {
+            val (liveFc, usualFc, routeTrafficFc) = withContext(Dispatchers.Default) {
+                val lFc = EngineRouteLayers.buildTrafficFeatures(live, isUsual = false)
+                val uFc = EngineRouteLayers.buildTrafficFeatures(usual, isUsual = true)
+                val rFc = if (routeCoordsSnap.size >= 2) {
+                    EngineRouteLayers.buildRouteTrafficForRoute(routeCoordsSnap, live)
+                } else {
+                    null
+                }
+                Triple(lFc, uFc, rFc)
+            }
+            if (trafficBuildGen.get() != gen) return@launch
+            val curSt = style?.takeIf { it === st && it.isFullyLoaded } ?: return@launch
+            routeLayers.applyTrafficFeatures(curSt, liveFc, usualFc)
+            if (routeTrafficFc != null && cachedRouteCoords.size >= 2 && cachedRouteCoords === routeCoordsSnap) {
+                routeLayers.applyRouteTrafficFeatures(curSt, routeTrafficFc)
+            }
+            uploadedTrafficStyle = curSt
+        }
+    }
+
+    private fun resetUploadedStyleRefs() {
+        uploadedCamerasStyle = null
+        uploadedTrafficStyle = null
+        uploadedDestinationStyle = null
+        uploadedParkedCarStyle = null
+        uploadedAlternativesStyle = null
+        uploadedTripodsStyle = null
+        uploadedCameraZoneStyle = null
+        uploadedCngStyle = null
+        uploadedPoisStyle = null
+        uploadedCursorStyle = null
     }
 
     // --- Внутренняя загрузка стиля и обработка тапов ---
@@ -653,47 +915,66 @@ class RadarMapController {
         lastStyleReloadSec = System.nanoTime() / 1_000_000_000.0
         _isStyleLoaded.value = false
 
-        val styleJson = EngineModernStyle.buildStyleJson(
-            context = ctx,
-            isDark = cfg.isDark,
-            labelLanguage = cfg.labelLanguage,
-            release = cfg.release,
-            useSeedOnly = cfg.useSeedOnly,
-            offlineOmtFile = cfg.offlineOmtFile,
-            offlineMvtFile = cfg.offlineMvtFile,
-            showHouses = cfg.showHouses,
-            showBuildings3d = cfg.showBuildings3d,
-            showPlaces = cfg.showPlaces,
-            driving = false,
-        )
+        val cursorForPreload = cachedCursorStyle
+        styleLoadJob?.cancel()
+        styleLoadJob = controllerScope.launch {
+            val styleJson = withContext(Dispatchers.IO) {
+                EngineDriveAsphalt.preloadForTheme(ctx, isDark = cfg.isDark, carMode = cfg.carMode)
+                EngineRuntimeIcons.preloadIcons(ctx, isDark = cfg.isDark, activeCursor = cursorForPreload)
+                EngineModernStyle.buildStyleJson(
+                    context = ctx,
+                    isDark = cfg.isDark,
+                    labelLanguage = cfg.labelLanguage,
+                    release = cfg.release,
+                    useSeedOnly = cfg.useSeedOnly,
+                    offlineOmtFile = cfg.offlineOmtFile,
+                    offlineMvtFile = cfg.offlineMvtFile,
+                    showHouses = cfg.showHouses,
+                    showBuildings3d = cfg.showBuildings3d,
+                    showPlaces = cfg.showPlaces,
+                    driving = false,
+                )
+            }
+            if (map !== m || currentStyleKey != key) return@launch
 
-        m.setStyle(Style.Builder().fromJson(styleJson)) { loadedStyle ->
-            style = loadedStyle
-            driveAsphalt.styleLoaded()
-            routeLayers.styleLoaded()
+            m.setStyle(Style.Builder().fromJson(styleJson)) { loadedStyle ->
+                if (map !== m || currentStyleKey != key) return@setStyle
+                style = loadedStyle
+                resetUploadedStyleRefs()
+                driveAsphalt.styleLoaded()
+                routeLayers.styleLoaded()
 
-            EngineRuntimeIcons.registerAll(ctx, loadedStyle, isDark = cfg.isDark)
-            EngineModernStyle.setupLiveSourcesAndLayers(
-                style = loadedStyle,
-                isDark = cfg.isDark,
-                showBuildings3d = cfg.showBuildings3d,
-            )
-            driveAsphalt.update(
-                context = ctx,
-                style = loadedStyle,
-                active = cfg.driveMode,
-                isDark = cfg.isDark,
-                drive3d = cfg.drive3d,
-                carMode = cfg.carMode,
-            )
-            reapplyAllCachedLayers(loadedStyle)
-            _isStyleLoaded.value = true
+                EngineRuntimeIcons.registerAll(
+                    context = ctx,
+                    style = loadedStyle,
+                    isDark = cfg.isDark,
+                    activeCursor = cachedCursorStyle,
+                )
+                EngineModernStyle.setupLiveSourcesAndLayers(
+                    style = loadedStyle,
+                    isDark = cfg.isDark,
+                    showBuildings3d = cfg.showBuildings3d,
+                )
+                val latestCfg = styleConfig
+                driveAsphalt.update(
+                    context = ctx,
+                    style = loadedStyle,
+                    active = latestCfg.driveMode,
+                    isDark = latestCfg.isDark,
+                    drive3d = latestCfg.drive3d,
+                    carMode = latestCfg.carMode,
+                    onRoutePaletteChanged = { routeDaylight ->
+                        routeLayers.refreshNearGradient(loadedStyle, isDark = !routeDaylight)
+                    },
+                )
+                reapplyAllCachedLayers(loadedStyle)
+                _isStyleLoaded.value = true
+            }
         }
     }
 
     private fun reapplyAllCachedLayers(st: Style) {
         val cfg = styleConfig
-        routeLayers.updateTraffic(st, cachedLiveTraffic, cachedUsualTraffic)
         routeLayers.updateCameraZone(
             st,
             cachedCameraZoneCenter,
@@ -701,8 +982,11 @@ class RadarMapController {
             cachedCameraZoneLength,
             cachedCameraZoneConeHalfAngle,
         )
+        uploadedCameraZoneStyle = st
         routeLayers.updateTripodZones(st, cachedTripodHotspots)
+        uploadedTripodsStyle = st
         routeLayers.updateAlternativeRoutes(st, cachedAlternatives)
+        uploadedAlternativesStyle = st
         if (cachedRouteCoords.size >= 2) {
             routeLayers.updateActiveRoute(
                 style = st,
@@ -714,20 +998,20 @@ class RadarMapController {
                 zoom = _cameraPosition.value.zoom,
             )
         }
-        routeLayers.updateCameras(
-            st,
-            cachedCameras,
-            cachedAlertCameraId,
-            cachedPathCameraIds,
-            cachedCameraLimits,
-            cfg.isDark,
-        )
         routeLayers.updateDestination(st, cachedDestination)
+        uploadedDestinationStyle = st
         routeLayers.updateParkedCar(st, cachedParkedCar)
+        uploadedParkedCarStyle = st
         routeLayers.updateCngStations(st, cachedCngStations)
+        uploadedCngStyle = st
         routeLayers.updatePois(st, cachedPois)
+        uploadedPoisStyle = st
         val accPx = computeAccuracyPx(cachedUserPoint, cachedUserAccuracyMeters)
         routeLayers.updateUserPosition(st, cachedUserPoint, cachedUserBearing, accPx, cachedCursorStyle)
+        uploadedCursorStyle = st
+
+        scheduleTrafficUpload(st)
+        scheduleCamerasUpload(st)
     }
 
     private fun computeAccuracyPx(point: GeoPoint?, accuracyMeters: Double): Double {
@@ -765,15 +1049,45 @@ class RadarMapController {
         return MapTapResult.MapPointTap(geo)
     }
 
-    private fun publishCameraSnapshot(m: MapLibreMap) {
+    private fun publishCameraSnapshot(m: MapLibreMap, force: Boolean = false) {
         val pos = m.cameraPosition
         val target = pos.target
-        _cameraPosition.value = MapCameraSnapshot(
-            center = if (target != null) GeoPoint(target.latitude, target.longitude) else AppConfig.MAP_FALLBACK_CENTER,
-            zoom = pos.zoom,
-            bearing = pos.bearing,
-            pitch = pos.tilt,
-        )
+        val center = if (target != null) GeoPoint(target.latitude, target.longitude) else AppConfig.MAP_FALLBACK_CENTER
+
+        // Draw-phase snapshot-состояния обновляются каждый кадр без рекомпозиции
+        _liveBearing.floatValue = pos.bearing.toFloat()
+        _livePitch.floatValue = pos.tilt.toFloat()
+
+        val normalizedBearing = ((pos.bearing % 360.0) + 360.0) % 360.0
+        val northUp = normalizedBearing <= NORTH_UP_TOLERANCE_DEG || normalizedBearing >= (360.0 - NORTH_UP_TOLERANCE_DEG)
+        if (_isNorthUp.value != northUp) {
+            _isNorthUp.value = northUp
+        }
+
+        val prev = _cameraPosition.value
+        val bearingDiff = GeoMath.angleDifference(prev.bearing, pos.bearing)
+        val pitchDiff = abs(prev.pitch - pos.tilt)
+        val zoomDiff = abs(prev.zoom - pos.zoom)
+        val latDiff = abs(prev.center.lat - center.lat)
+        val lonDiff = abs(prev.center.lon - center.lon)
+
+        val shouldEmit = if (force) {
+            prev.center != center || prev.zoom != pos.zoom || prev.bearing != pos.bearing || prev.pitch != pos.tilt
+        } else {
+            bearingDiff >= SNAPSHOT_BEARING_EPS ||
+                pitchDiff >= SNAPSHOT_PITCH_EPS ||
+                zoomDiff >= SNAPSHOT_ZOOM_EPS ||
+                latDiff >= SNAPSHOT_COORD_EPS ||
+                lonDiff >= SNAPSHOT_COORD_EPS
+        }
+        if (shouldEmit) {
+            _cameraPosition.value = MapCameraSnapshot(
+                center = center,
+                zoom = pos.zoom,
+                bearing = pos.bearing,
+                pitch = pos.tilt,
+            )
+        }
     }
 
     companion object {
@@ -786,13 +1100,18 @@ class RadarMapController {
         private const val DEFAULT_CAR_ANCHOR_Y = 0.70f
         private const val TAP_HIT_RADIUS_DP = 24f
         private const val MAX_ACCURACY_HALO_PX = 96.0
+        private const val NORTH_UP_TOLERANCE_DEG = 1.0
+        private const val SNAPSHOT_BEARING_EPS = 0.5
+        private const val SNAPSHOT_PITCH_EPS = 0.2
+        private const val SNAPSHOT_ZOOM_EPS = 0.02
+        private const val SNAPSHOT_COORD_EPS = 1e-5
     }
 }
 
 /**
  * Основной Compose-компонент карты RadarMap на MapLibre Native (`textureMode = true`).
  *
- * - Безопасно инициализирует [MapLibre.getInstance] и [EngineTileGuard.install] ДО создания [MapView].
+ * - Безопасно инициализирует [EngineTileGuard.ensureInstalled] ДО создания [MapView].
  * - Привязывает жизненный цикл Android (`onStart`, `onResume`, `onPause`, `onStop`, `onDestroy`, `onLowMemory`).
  * - Поверх карты рисует [HorizonHazeOverlay] и [CompassRingOverlay].
  */
@@ -822,14 +1141,11 @@ fun RadarMapView(
 
     val mapView = remember(context) {
         val appCtx = context.applicationContext
-        if (!MapLibre.hasInstance()) {
-            MapLibre.getInstance(appCtx)
+        if (tileReleaseStore != null && !EngineTileGuard.isInstalled) {
+            EngineTileGuard.registerStore(tileReleaseStore)
         }
-        if (tileReleaseStore != null) {
-            EngineTileGuard.install(appCtx, tileReleaseStore)
-        } else {
-            EngineTileGuard.configureCacheOnce(appCtx)
-        }
+        EngineTileGuard.ensureInstalled(appCtx)
+        EngineTileGuard.configureCacheOnce(appCtx)
         // textureMode(true) исключает рассинхрон кадров SurfaceView с Compose-оверлеями
         val options = MapLibreMapOptions.createFromAttributes(context).textureMode(true)
         MapView(context, options).apply {
@@ -939,9 +1255,7 @@ fun RadarMapView(
         }
     }
 
-    val cam by controller.cameraPosition.collectAsState()
-    val following by controller.isFollowing.collectAsState()
-    val anchorY by controller.carAnchorYFraction.collectAsState()
+    val following by controller.isFollowing.collectAsStateWithLifecycle()
 
     Box(modifier = modifier) {
         AndroidView(
@@ -951,20 +1265,18 @@ fun RadarMapView(
 
         if (showHorizonHaze) {
             HorizonHazeOverlay(
-                pitchDegrees = cam.pitch,
+                pitchProvider = { controller.livePitch },
                 isDark = isDark,
                 drive3d = drive3d,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .align(Alignment.TopCenter),
+                modifier = Modifier.fillMaxSize(),
             )
         }
 
         if (showCompassRing && following) {
             CompassRingOverlay(
-                mapBearingDegrees = cam.bearing,
-                pitchDegrees = cam.pitch,
-                carAnchorYFraction = anchorY,
+                bearingProvider = { controller.liveBearing },
+                pitchProvider = { controller.livePitch },
+                carAnchorYProvider = { controller.liveCarAnchorY },
                 isDark = isDark,
                 modifier = Modifier.fillMaxSize(),
             )
@@ -975,12 +1287,13 @@ fun RadarMapView(
 /**
  * Перспективное кольцо компаса N / E / S / W вокруг машины в поездке (зеркало `CompassRing.swift`).
  * Север выделен синим акцентом палитры А (красный на карте — только камеры!).
+ * Читает `bearingProvider`/`pitchProvider`/`carAnchorYProvider` строго внутри draw-фазы Canvas (0 рекомпозиций).
  */
 @Composable
 fun CompassRingOverlay(
-    mapBearingDegrees: Double,
-    pitchDegrees: Double,
-    carAnchorYFraction: Float = 0.70f,
+    bearingProvider: () -> Float,
+    pitchProvider: () -> Float,
+    carAnchorYProvider: () -> Float = { 0.70f },
     radiusDp: Dp = 56.dp,
     isDark: Boolean = false,
     modifier: Modifier = Modifier,
@@ -989,6 +1302,7 @@ fun CompassRingOverlay(
     val radiusPx = with(density) { radiusDp.toPx() }
     val ringStrokePx = with(density) { 1.25.dp.toPx() }
     val textSizePx = with(density) { 11.dp.toPx() }
+    val ringStroke = remember(ringStrokePx) { Stroke(width = ringStrokePx) }
 
     val northPaint = remember(textSizePx, isDark) {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -1008,11 +1322,17 @@ fun CompassRingOverlay(
             setShadowLayer(2f, 0f, 1f, if (isDark) 0xCC000000.toInt() else 0xCCFFFFFF.toInt())
         }
     }
+    val northBaselineOffset = remember(northPaint) { -(northPaint.descent() + northPaint.ascent()) * 0.5f }
+    val cardinalBaselineOffset = remember(cardinalPaint) { -(cardinalPaint.descent() + cardinalPaint.ascent()) * 0.5f }
     val ringColor = if (isDark) Color(0x40FFFFFF) else Color(0x380B62D0)
 
     Canvas(modifier = modifier) {
+        val mapBearingDegrees = bearingProvider().toDouble()
+        val pitchDegrees = pitchProvider().toDouble()
+        val anchorY = carAnchorYProvider().coerceIn(0.45f, 0.88f)
+
         val cx = size.width * 0.5f
-        val cy = size.height * carAnchorYFraction.coerceIn(0.45f, 0.88f)
+        val cy = size.height * anchorY
         val clampedPitchRad = Math.toRadians(pitchDegrees.coerceIn(0.0, 80.0))
         val squash = cos(clampedPitchRad).toFloat().coerceAtLeast(0.28f)
         val rx = radiusPx
@@ -1022,77 +1342,90 @@ fun CompassRingOverlay(
             color = ringColor,
             topLeft = Offset(cx - rx, cy - ry),
             size = Size(rx * 2f, ry * 2f),
-            style = Stroke(width = ringStrokePx),
+            style = ringStroke,
         )
 
-        val marks = arrayOf(
-            "N" to 0.0,
-            "E" to 90.0,
-            "S" to 180.0,
-            "W" to 270.0,
-        )
         val labelRx = rx + textSizePx * 0.85f
         val labelRy = ry + textSizePx * 0.85f * squash
         val native = drawContext.canvas.nativeCanvas
 
-        for ((label, bearing) in marks) {
+        for (i in COMPASS_CARDINAL_LABELS.indices) {
+            val bearing = COMPASS_CARDINAL_BEARINGS[i]
             val angleRad = Math.toRadians(bearing - mapBearingDegrees)
             val x = cx + labelRx * sin(angleRad).toFloat()
             val y = cy - labelRy * cos(angleRad).toFloat()
-            val paint = if (bearing == 0.0) northPaint else cardinalPaint
-            val baselineOffset = -(paint.descent() + paint.ascent()) * 0.5f
-            native.drawText(label, x, y + baselineOffset, paint)
+            val isNorth = i == 0
+            val paint = if (isNorth) northPaint else cardinalPaint
+            val baselineOffset = if (isNorth) northBaselineOffset else cardinalBaselineOffset
+            native.drawText(COMPASS_CARDINAL_LABELS[i], x, y + baselineOffset, paint)
         }
     }
+}
+
+/** Совместимая перегрузка [CompassRingOverlay] со статическими значениями угла и наклона. */
+@Composable
+fun CompassRingOverlay(
+    mapBearingDegrees: Double,
+    pitchDegrees: Double,
+    carAnchorYFraction: Float = 0.70f,
+    radiusDp: Dp = 56.dp,
+    isDark: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    val bearing = mapBearingDegrees.toFloat()
+    val pitch = pitchDegrees.toFloat()
+    CompassRingOverlay(
+        bearingProvider = { bearing },
+        pitchProvider = { pitch },
+        carAnchorYProvider = { carAnchorYFraction },
+        radiusDp = radiusDp,
+        isDark = isDark,
+        modifier = modifier,
+    )
 }
 
 /**
  * Мягкая воздушная дымка у верхнего края наклонной 3D-карты (зеркало `HorizonHaze.swift`).
  * На плоской карте (`pitch <= 18°`) полностью прозрачна и ничего не рисует.
+ * Читает `pitchProvider` строго внутри draw-фазы (`drawWithCache` / `onDrawBehind`) — без рекомпозиций и layout-проходов.
  */
 @Composable
 fun HorizonHazeOverlay(
-    pitchDegrees: Double,
+    pitchProvider: () -> Float,
     isDark: Boolean,
     drive3d: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    if (pitchDegrees <= HAZE_START_PITCH) return
-    val t = ((pitchDegrees - HAZE_START_PITCH) / (HAZE_FULL_PITCH - HAZE_START_PITCH)).coerceIn(0.0, 1.0)
-    val eased = (t * t * (3.0 - 2.0 * t)).toFloat()
-    if (eased <= 0.01f) return
-
-    val heightShare = (HAZE_MIN_HEIGHT_SHARE + (HAZE_MAX_HEIGHT_SHARE - HAZE_MIN_HEIGHT_SHARE) * eased).toFloat()
-    val stops = remember(isDark, drive3d, eased) {
+    val baseStops = remember(isDark, drive3d) {
         if (!isDark) {
             if (drive3d) {
                 arrayOf(
-                    0.00f to Color(0xFFDCE6F2).copy(alpha = HAZE_TOP_ALPHA * eased),
-                    0.35f to Color(0xFFE4E9ED).copy(alpha = 0.50f * eased),
-                    0.70f to Color(0xFFECECE9).copy(alpha = 0.14f * eased),
+                    0.00f to Color(0xFFDCE6F2).copy(alpha = HAZE_TOP_ALPHA),
+                    0.35f to Color(0xFFE4E9ED).copy(alpha = 0.50f),
+                    0.70f to Color(0xFFECECE9).copy(alpha = 0.14f),
                     1.00f to Color(0xFFEFEDE8).copy(alpha = 0f),
                 )
             } else {
                 arrayOf(
-                    0.00f to Color(0xFFDCE6F2).copy(alpha = HAZE_TOP_ALPHA * eased),
-                    0.35f to Color(0xFFE4EBF4).copy(alpha = 0.50f * eased),
-                    0.70f to Color(0xFFEEF2F7).copy(alpha = 0.14f * eased),
+                    0.00f to Color(0xFFDCE6F2).copy(alpha = HAZE_TOP_ALPHA),
+                    0.35f to Color(0xFFE4EBF4).copy(alpha = 0.50f),
+                    0.70f to Color(0xFFEEF2F7).copy(alpha = 0.14f),
                     1.00f to Color(0xFFF2F4F7).copy(alpha = 0f),
                 )
             }
         } else {
             if (drive3d) {
                 arrayOf(
-                    0.00f to Color(0xFF0A0F18).copy(alpha = HAZE_TOP_ALPHA * eased),
-                    0.30f to Color(0xFF1A2436).copy(alpha = 0.55f * eased),
-                    0.62f to Color(0xFF151B26).copy(alpha = 0.16f * eased),
+                    0.00f to Color(0xFF0A0F18).copy(alpha = HAZE_TOP_ALPHA),
+                    0.30f to Color(0xFF1A2436).copy(alpha = 0.55f),
+                    0.62f to Color(0xFF151B26).copy(alpha = 0.16f),
                     1.00f to Color(0xFF0F1215).copy(alpha = 0f),
                 )
             } else {
                 arrayOf(
-                    0.00f to Color(0xFF0A0F18).copy(alpha = HAZE_TOP_ALPHA * eased),
-                    0.30f to Color(0xFF1A2436).copy(alpha = 0.55f * eased),
-                    0.62f to Color(0xFF182030).copy(alpha = 0.16f * eased),
+                    0.00f to Color(0xFF0A0F18).copy(alpha = HAZE_TOP_ALPHA),
+                    0.30f to Color(0xFF1A2436).copy(alpha = 0.55f),
+                    0.62f to Color(0xFF182030).copy(alpha = 0.16f),
                     1.00f to Color(0xFF16181C).copy(alpha = 0f),
                 )
             }
@@ -1101,11 +1434,58 @@ fun HorizonHazeOverlay(
 
     Box(
         modifier = modifier
-            .fillMaxHeight(heightShare)
-            .background(Brush.verticalGradient(colorStops = stops)),
+            .fillMaxSize()
+            .drawWithCache {
+                val maxHazeHeight = size.height * HAZE_MAX_HEIGHT_SHARE.toFloat()
+                val brush = Brush.verticalGradient(
+                    colorStops = baseStops,
+                    startY = 0f,
+                    endY = max(1f, maxHazeHeight),
+                )
+                onDrawBehind {
+                    val pitchDegrees = pitchProvider().toDouble()
+                    if (pitchDegrees <= HAZE_START_PITCH) return@onDrawBehind
+                    val t = ((pitchDegrees - HAZE_START_PITCH) / (HAZE_FULL_PITCH - HAZE_START_PITCH))
+                        .coerceIn(0.0, 1.0)
+                    val eased = (t * t * (3.0 - 2.0 * t)).toFloat()
+                    if (eased <= 0.01f) return@onDrawBehind
+                    val heightShare = (
+                        HAZE_MIN_HEIGHT_SHARE +
+                            (HAZE_MAX_HEIGHT_SHARE - HAZE_MIN_HEIGHT_SHARE) * eased
+                        ).toFloat()
+                    val scaleY = heightShare / HAZE_MAX_HEIGHT_SHARE.toFloat()
+                    scale(scaleX = 1f, scaleY = scaleY, pivot = Offset.Zero) {
+                        drawRect(
+                            brush = brush,
+                            topLeft = Offset.Zero,
+                            size = Size(size.width, maxHazeHeight),
+                            alpha = eased,
+                        )
+                    }
+                }
+            },
     )
 }
 
+/** Совместимая перегрузка [HorizonHazeOverlay] со статическим значением наклона. */
+@Composable
+fun HorizonHazeOverlay(
+    pitchDegrees: Double,
+    isDark: Boolean,
+    drive3d: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    val pitch = pitchDegrees.toFloat()
+    HorizonHazeOverlay(
+        pitchProvider = { pitch },
+        isDark = isDark,
+        drive3d = drive3d,
+        modifier = modifier,
+    )
+}
+
+private val COMPASS_CARDINAL_LABELS = arrayOf("N", "E", "S", "W")
+private val COMPASS_CARDINAL_BEARINGS = doubleArrayOf(0.0, 90.0, 180.0, 270.0)
 private const val HAZE_START_PITCH = 18.0
 private const val HAZE_FULL_PITCH = 52.0
 private const val HAZE_MIN_HEIGHT_SHARE = 0.14

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -42,6 +43,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -62,6 +64,7 @@ import uz.radarmap.designsystem.RadarFormatting
 import uz.radarmap.designsystem.RadarRadius
 import uz.radarmap.designsystem.RadarTypography
 import uz.radarmap.designsystem.RadarUiIcon
+import uz.radarmap.designsystem.RowDivider
 import uz.radarmap.designsystem.RowItem
 import uz.radarmap.domain.Address
 import uz.radarmap.domain.AddressBook
@@ -772,6 +775,44 @@ internal fun RouteActionControl(
 }
 
 /**
+ * Виртуализированная строка сгруппированной карточки для `LazyColumn.itemsIndexed`:
+ * - первая строка — скругление сверху `14.dp`,
+ * - средние строки — `0.dp`,
+ * - последняя — снизу `14.dp`,
+ * - одиночная — все `14.dp`,
+ * + тонкий разделитель `RowDivider` между строками.
+ */
+@Composable
+internal fun GroupedCardRow(
+    isFirst: Boolean,
+    isLast: Boolean,
+    modifier: Modifier = Modifier,
+    dividerInsetStart: Dp = 58.dp,
+    content: @Composable () -> Unit,
+) {
+    val colors = LocalRadarColors.current
+    val top = if (isFirst) 14.dp else 0.dp
+    val bottom = if (isLast) 14.dp else 0.dp
+    val shape = RoundedCornerShape(
+        topStart = top,
+        topEnd = top,
+        bottomStart = bottom,
+        bottomEnd = bottom,
+    )
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(colors.surface),
+    ) {
+        content()
+        if (!isLast) {
+            RowDivider(insetStart = dividerInsetStart)
+        }
+    }
+}
+
+/**
  * Строка места 1:1 с `PlaceRow` (`PlaceRows.swift`):
  * `IconBadge(30.dp)` + заголовок `15sp SemiBold` + единая middot-подпись `12sp textTertiary`
  * (дистанция ВНУТРИ подписи!) + правый контрол (`RouteArrowButton`, «Заехать» и т.д.).
@@ -1139,7 +1180,9 @@ internal fun PlaceUndoToast(
         onDismiss()
     }
     MapSurface(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .imePadding(),
         cornerRadius = RadarRadius.medium,
         contentPadding = PaddingValues(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
     ) {

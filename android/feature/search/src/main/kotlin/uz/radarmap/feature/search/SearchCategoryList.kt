@@ -12,10 +12,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -26,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -37,8 +38,6 @@ import uz.radarmap.designsystem.InlineNavBar
 import uz.radarmap.designsystem.LocalRadarColors
 import uz.radarmap.designsystem.PillButton
 import uz.radarmap.designsystem.PillButtonStyle
-import uz.radarmap.designsystem.RowDivider
-import uz.radarmap.designsystem.RowGroup
 import uz.radarmap.domain.AppConfig
 import uz.radarmap.domain.GeoMath
 import uz.radarmap.domain.GeoPoint
@@ -81,9 +80,9 @@ fun SearchCategoryList(
     val colors = LocalRadarColors.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val appState by settings.state.collectAsState()
-    val searchIndex by searchIndexStore.searchIndex.collectAsState()
-    val cngStations by cngService.stations.collectAsState()
+    val appState by settings.state.collectAsStateWithLifecycle()
+    val searchIndex by searchIndexStore.searchIndex.collectAsStateWithLifecycle()
+    val cngStations by cngService.stations.collectAsStateWithLifecycle()
 
     val isUz = isUzbekLanguage(appState.language)
     val lang = if (isUz) "uz" else "ru"
@@ -268,87 +267,94 @@ fun SearchCategoryList(
                         }
                     }
 
-                    item("category_group") {
-                        RowGroup {
-                            rankedRows.forEachIndexed { index, item ->
-                                val cngCaption = if (kind == Venue.Kind.CNG && cngStations.isNotEmpty()) {
-                                    CngRulesHelper.stationFor(item.coordinate, cngStations)
-                                        ?.let { CngRulesHelper.caption(it, isUz) }
-                                } else null
-                                val distForCaption = userPosition?.let {
-                                    GeoMath.fastDistance(it, item.coordinate)
-                                } ?: item.distanceMeters
-                                val caption = SearchCaptionHelper.venueCaption(
-                                    kind = kind,
-                                    former = null,
-                                    distanceMeters = distForCaption,
-                                    cngCaption = cngCaption,
-                                    subtitle = item.subtitle.takeIf { it.isNotBlank() },
-                                    includeKind = false,
-                                    isUz = isUz,
-                                    lang = lang,
-                                )
-                                val selection = SearchSelection(
-                                    title = item.title,
-                                    subtitle = kindTitle,
-                                    coordinate = item.coordinate,
-                                )
+                    val showFurtherRow = !searchedFurther && rankedRows.size < EXPANDED_CATEGORY_LIMIT
+                    itemsIndexed(
+                        items = rankedRows,
+                        key = { index, item -> "cat_${item.id}_$index" },
+                    ) { index, item ->
+                        val cngCaption = if (kind == Venue.Kind.CNG && cngStations.isNotEmpty()) {
+                            CngRulesHelper.stationFor(item.coordinate, cngStations)
+                                ?.let { CngRulesHelper.caption(it, isUz) }
+                        } else null
+                        val distForCaption = userPosition?.let {
+                            GeoMath.fastDistance(it, item.coordinate)
+                        } ?: item.distanceMeters
+                        val caption = SearchCaptionHelper.venueCaption(
+                            kind = kind,
+                            former = null,
+                            distanceMeters = distForCaption,
+                            cngCaption = cngCaption,
+                            subtitle = item.subtitle.takeIf { it.isNotBlank() },
+                            includeKind = false,
+                            isUz = isUz,
+                            lang = lang,
+                        )
+                        val selection = SearchSelection(
+                            title = item.title,
+                            subtitle = kindTitle,
+                            coordinate = item.coordinate,
+                        )
 
-                                PlaceRow(
-                                    icon = kindIcon,
-                                    iconTint = colors.textSecondary,
-                                    title = item.title,
-                                    caption = caption,
-                                    onClick = {
-                                        scope.launch {
-                                            settings.addRecent(
-                                                SavedPlace(
-                                                    id = item.id,
-                                                    name = item.title,
-                                                    subtitle = kindTitle,
-                                                    lat = item.coordinate.lat,
-                                                    lon = item.coordinate.lon,
-                                                ),
-                                            )
-                                        }
-                                        onShow(selection)
-                                    },
-                                    trailing = {
-                                        if (hasActiveRoute && onAddStop != null) {
-                                            PillButton(
-                                                text = if (isUz) "Kirish" else "Заехать",
-                                                style = PillButtonStyle.ACCENT,
-                                                onClick = { onAddStop(selection) },
-                                            )
-                                        } else {
-                                            RouteArrowButton(
-                                                onClick = {
-                                                    scope.launch {
-                                                        settings.addRecent(
-                                                            SavedPlace(
-                                                                id = item.id,
-                                                                name = item.title,
-                                                                subtitle = kindTitle,
-                                                                lat = item.coordinate.lat,
-                                                                lon = item.coordinate.lon,
-                                                            ),
-                                                        )
-                                                    }
-                                                    onRoute(selection)
-                                                },
-                                                contentDescription = if (isUz) "Shu yerga marshrut" else "Маршрут сюда",
-                                            )
-                                        }
-                                    },
-                                )
+                        GroupedCardRow(
+                            isFirst = index == 0,
+                            isLast = index == rankedRows.lastIndex && !showFurtherRow,
+                        ) {
+                            PlaceRow(
+                                icon = kindIcon,
+                                iconTint = colors.textSecondary,
+                                title = item.title,
+                                caption = caption,
+                                onClick = {
+                                    scope.launch {
+                                        settings.addRecent(
+                                            SavedPlace(
+                                                id = item.id,
+                                                name = item.title,
+                                                subtitle = kindTitle,
+                                                lat = item.coordinate.lat,
+                                                lon = item.coordinate.lon,
+                                            ),
+                                        )
+                                    }
+                                    onShow(selection)
+                                },
+                                trailing = {
+                                    if (hasActiveRoute && onAddStop != null) {
+                                        PillButton(
+                                            text = if (isUz) "Kirish" else "Заехать",
+                                            style = PillButtonStyle.ACCENT,
+                                            onClick = { onAddStop(selection) },
+                                        )
+                                    } else {
+                                        RouteArrowButton(
+                                            onClick = {
+                                                scope.launch {
+                                                    settings.addRecent(
+                                                        SavedPlace(
+                                                            id = item.id,
+                                                            name = item.title,
+                                                            subtitle = kindTitle,
+                                                            lat = item.coordinate.lat,
+                                                            lon = item.coordinate.lon,
+                                                        ),
+                                                    )
+                                                }
+                                                onRoute(selection)
+                                            },
+                                            contentDescription = if (isUz) "Shu yerga marshrut" else "Маршрут сюда",
+                                        )
+                                    }
+                                },
+                            )
+                        }
+                    }
 
-                                val showFurtherRow = !searchedFurther && rankedRows.size < EXPANDED_CATEGORY_LIMIT
-                                if (index < rankedRows.lastIndex || showFurtherRow) {
-                                    RowDivider(insetStart = 58.dp)
-                                }
-                            }
-
-                            if (!searchedFurther && rankedRows.size < EXPANDED_CATEGORY_LIMIT) {
+                    if (showFurtherRow) {
+                        item("search_further") {
+                            GroupedCardRow(
+                                isFirst = rankedRows.isEmpty(),
+                                isLast = true,
+                            ) {
                                 PlaceActionRow(
                                     icon = "search",
                                     iconTint = colors.accent,

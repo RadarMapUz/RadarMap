@@ -136,6 +136,49 @@ class AppSettings(
     private val ds = context.applicationContext.radarSettingsDataStore
     private val json = Json { ignoreUnknownKeys = true }
 
+    private class JsonCache<T>(
+        private val parser: (String) -> T,
+        private val defaultValue: T,
+    ) {
+        private var cachedRaw: String? = null
+        private var cachedValue: T = defaultValue
+
+        @Synchronized
+        fun get(raw: String?): T {
+            if (raw == null) {
+                cachedRaw = null
+                cachedValue = defaultValue
+                return defaultValue
+            }
+            if (raw == cachedRaw) return cachedValue
+            val parsed = parser(raw)
+            cachedRaw = raw
+            cachedValue = parsed
+            return parsed
+        }
+    }
+
+    private val homePlaceCache = JsonCache<SavedPlace?>(
+        parser = { raw -> runCatching { json.decodeFromString<SavedPlace>(raw) }.getOrNull() },
+        defaultValue = null,
+    )
+    private val workPlaceCache = JsonCache<SavedPlace?>(
+        parser = { raw -> runCatching { json.decodeFromString<SavedPlace>(raw) }.getOrNull() },
+        defaultValue = null,
+    )
+    private val favoritesCache = JsonCache<List<SavedPlace>>(
+        parser = { raw -> runCatching { json.decodeFromString<List<SavedPlace>>(raw) }.getOrNull() ?: emptyList() },
+        defaultValue = emptyList(),
+    )
+    private val recentsCache = JsonCache<List<SavedPlace>>(
+        parser = { raw -> runCatching { json.decodeFromString<List<SavedPlace>>(raw) }.getOrNull() ?: emptyList() },
+        defaultValue = emptyList(),
+    )
+    private val carDevicesCache = JsonCache<List<CarAudioDevice>>(
+        parser = { raw -> runCatching { json.decodeFromString<List<CarAudioDevice>>(raw) }.getOrNull() ?: emptyList() },
+        defaultValue = emptyList(),
+    )
+
     val state: StateFlow<AppSettingsState> = ds.data
         .map { p -> decode(p) }
         .stateIn(scope, SharingStarted.Eagerly, AppSettingsState())
@@ -203,9 +246,6 @@ class AppSettings(
     private inline fun <reified T : Enum<T>> enumOr(raw: String?, default: T): T =
         raw?.let { runCatching { enumValueOf<T>(it) }.getOrNull() } ?: default
 
-    private inline fun <reified T> decodeObj(raw: String?): T? =
-        raw?.let { runCatching { json.decodeFromString<T>(it) }.getOrNull() }
-
     private inline fun <reified T> decodeList(raw: String?): List<T> =
         raw?.let { runCatching { json.decodeFromString<List<T>>(it) }.getOrNull() } ?: emptyList()
 
@@ -257,11 +297,11 @@ class AppSettings(
         anonymousUsageStatsEnabled = p[K.USAGE_STATS] ?: true,
         trafficProbesEnabled = p[K.TRAFFIC_PROBES] ?: true,
         lockScreenPrivate = p[K.LOCK_PRIVATE] ?: false,
-        homePlace = decodeObj(p[K.HOME_PLACE]),
-        workPlace = decodeObj(p[K.WORK_PLACE]),
-        favorites = decodeList(p[K.FAVORITES]),
-        recents = decodeList(p[K.RECENTS]),
-        knownCarDevices = decodeList(p[K.CAR_DEVICES]),
+        homePlace = homePlaceCache.get(p[K.HOME_PLACE]),
+        workPlace = workPlaceCache.get(p[K.WORK_PLACE]),
+        favorites = favoritesCache.get(p[K.FAVORITES]),
+        recents = recentsCache.get(p[K.RECENTS]),
+        knownCarDevices = carDevicesCache.get(p[K.CAR_DEVICES]),
         driverName = p[K.DRIVER_NAME].orEmpty(),
         muteUntilTripEnd = p[K.MUTE_TRIP] ?: false,
     )

@@ -26,6 +26,10 @@ import androidx.glance.layout.padding
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import uz.radarmap.designsystem.RadarFormatting
 import java.util.Locale
 
@@ -176,7 +180,22 @@ class RadarCommuteWidgetReceiver : GlanceAppWidgetReceiver() {
 
     override fun onEnabled(context: Context) {
         super.onEnabled(context)
-        CommuteRefreshWorker.schedule(context)
-        CommuteRefreshWorker.refreshNow(context)
+        val appContext = context.applicationContext
+        receiverScope.launch {
+            CommuteRefreshWorker.schedule(appContext)
+            CommuteRefreshWorker.refreshNow(appContext)
+        }
+    }
+
+    override fun onDisabled(context: Context) {
+        super.onDisabled(context)
+        val appContext = context.applicationContext
+        receiverScope.launch {
+            CommuteRefreshWorker.scheduleIfWidgetInstalled(appContext)
+        }
+    }
+
+    companion object {
+        private val receiverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     }
 }

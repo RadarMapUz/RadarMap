@@ -20,6 +20,7 @@ import uz.radarmap.network.SearchIndexStore
 import uz.radarmap.network.TileReleaseStore
 import uz.radarmap.network.TrafficService
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.max
 import kotlin.math.round
 
@@ -62,6 +63,8 @@ internal object CarUiSupport {
     private const val METER_ROUND_STEP = 10.0
     private const val MIN_NONZERO_KM = 0.1
 
+    private val localizedResourcesCache = ConcurrentHashMap<String, Resources>()
+
     fun languageCode(settings: AppSettingsState?): String = when (settings?.language) {
         AppLanguage.UZ -> "uz"
         AppLanguage.RU -> "ru"
@@ -76,9 +79,12 @@ internal object CarUiSupport {
             AppLanguage.UZ -> "uz"
             AppLanguage.SYSTEM, null -> return context.resources
         }
-        val config = Configuration(context.resources.configuration)
+        localizedResourcesCache[targetLang]?.let { return it }
+        val appCtx = context.applicationContext ?: context
+        val config = Configuration(appCtx.resources.configuration)
         config.setLocale(Locale(targetLang))
-        return context.createConfigurationContext(config).resources
+        val created = appCtx.createConfigurationContext(config).resources
+        return localizedResourcesCache.putIfAbsent(targetLang, created) ?: created
     }
 
     fun string(

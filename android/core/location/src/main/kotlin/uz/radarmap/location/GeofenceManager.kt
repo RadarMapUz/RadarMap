@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
@@ -25,6 +26,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -55,6 +57,8 @@ import uz.radarmap.domain.LocationFilter
 import uz.radarmap.domain.QuietAlertGate
 import uz.radarmap.location.HybridLocationProvider.Companion.toDomainFix
 import java.io.File
+import java.io.FileOutputStream
+import java.util.UUID
 import kotlin.coroutines.resume
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -68,12 +72,23 @@ class MotionLogStore(context: Context) {
     private val motionFile = File(appContext.filesDir, "motion_log.json")
     private val fixesFile = File(appContext.filesDir, "quiet_recent_fixes.json")
     private val alertsFile = File(appContext.filesDir, "quiet_alert_log.json")
+
+    // Иерархия блокировок: writeLock -> lock (никогда наоборот).
     private val lock = Any()
+    private val writeLock = Any()
+
+    private val fixesBuffer = ArrayDeque<LocationFilter.Fix>(AppConfig.QUIET_ALERT_FIX_BUFFER + 1)
+    @Volatile
+    private var fixesHydratedFromDisk = false
+    private var fixesDirty = false
+    private var fixFlushInFlight = false
+    private var lastFixFlushElapsedMs = 0L
+    private var lastFlushedFix: LocationFilter.Fix? = null
 
     fun recordMotion(
         sample: QuietAlertGate.MotionSample,
         nowSec: Double = System.currentTimeMillis() / 1000.0,
-    ) = synchronized(lock) {
+    ) = synchronized(writeLock) {
         val cutoff = nowSec - AppConfig.QUIET_ALERT_MOTION_LOOKBACK_SECONDS
         val existing = readMotionLocked().filter { it.startSec >= cutoff }
         val updated = (existing + sample).sortedBy { it.startSec }.takeLast(MAX_MOTION_SAMPLES)
@@ -92,52 +107,101 @@ class MotionLogStore(context: Context) {
                 )
             }
         }
-        runCatching { JsonFile.writeAtomic(motionFile, arr.toString().toByteArray(Charsets.UTF_8)) }
+        runCatching { writeAtomicNoSync(motionFile, arr.toString().toByteArray(Charsets.UTF_8)) }
     }
 
     fun loadMotionSamples(
         nowSec: Double = System.currentTimeMillis() / 1000.0,
-    ): List<QuietAlertGate.MotionSample> = synchronized(lock) {
+    ): List<QuietAlertGate.MotionSample> = synchronized(writeLock) {
         val cutoff = nowSec - AppConfig.QUIET_ALERT_MOTION_LOOKBACK_SECONDS
         readMotionLocked().filter { it.startSec >= cutoff }
     }
 
-    fun recordFix(fix: LocationFilter.Fix) = synchronized(lock) {
-        val updated = (readFixesLocked() + fix).takeLast(AppConfig.QUIET_ALERT_FIX_BUFFER)
-        val arr = buildJsonArray {
-            for (f in updated) {
-                add(
-                    buildJsonObject {
-                        put("lat", f.lat)
-                        put("lon", f.lon)
-                        put("acc", f.horizontalAccuracy)
-                        put("spd", f.speed)
-                        put("sacc", f.speedAccuracy)
-                        put("crs", f.course)
-                        put("cacc", f.courseAccuracy)
-                        put("ts", f.timestampSec)
-                    },
-                )
+    /**
+     * Записывает GPS-фикс в кольцевой in-memory `ArrayDeque` и сбрасывает на диск
+     * на `Dispatchers.IO` не чаще чем раз в 15 с или при смещении ≥ 50 м (без `fsync()`).
+     */
+    fun recordFix(fix: LocationFilter.Fix) {
+        var shouldDispatchFlush = false
+        synchronized(lock) {
+            fixesBuffer.addLast(fix)
+            while (fixesBuffer.size > AppConfig.QUIET_ALERT_FIX_BUFFER) {
+                fixesBuffer.removeFirst()
+            }
+            fixesDirty = true
+
+            val nowMs = SystemClock.elapsedRealtime()
+            val prevFlushed = lastFlushedFix
+            val elapsedDue = lastFixFlushElapsedMs == 0L ||
+                (nowMs - lastFixFlushElapsedMs) >= FIX_FLUSH_INTERVAL_MS
+            val distanceDue = prevFlushed != null &&
+                GeoMath.fastDistance(prevFlushed.lat, prevFlushed.lon, fix.lat, fix.lon) >= FIX_FLUSH_DISTANCE_METERS
+            if ((elapsedDue || distanceDue) && !fixFlushInFlight) {
+                fixFlushInFlight = true
+                shouldDispatchFlush = true
             }
         }
-        runCatching { JsonFile.writeAtomic(fixesFile, arr.toString().toByteArray(Charsets.UTF_8)) }
+        if (shouldDispatchFlush) {
+            ioScope.launch {
+                flushFixesSyncInternal()
+            }
+        }
     }
 
-    fun loadRecentFixes(): List<LocationFilter.Fix> = synchronized(lock) {
-        readFixesLocked()
+    /** Асинхронно сбрасывает накопленный буфер фиксов на диск (`Dispatchers.IO`). */
+    fun flush() {
+        val shouldDispatch = synchronized(lock) {
+            if (fixesDirty && !fixFlushInFlight) {
+                fixFlushInFlight = true
+                true
+            } else {
+                false
+            }
+        }
+        if (shouldDispatch) {
+            ioScope.launch {
+                flushFixesSyncInternal()
+            }
+        }
+    }
+
+    /** Синхронный сброс на диск (вызывать только на `Dispatchers.IO`, например из `BroadcastReceiver.goAsync`). */
+    internal fun flushSync() {
+        flushFixesSyncInternal()
+    }
+
+    fun loadRecentFixes(): List<LocationFilter.Fix> {
+        if (!fixesHydratedFromDisk) {
+            val disk = synchronized(writeLock) { readFixesFromDisk() }
+            synchronized(lock) {
+                if (!fixesHydratedFromDisk) {
+                    if (disk.isNotEmpty()) {
+                        val merged = (disk + fixesBuffer)
+                            .distinctBy { it.timestampSec }
+                            .sortedBy { it.timestampSec }
+                            .takeLast(AppConfig.QUIET_ALERT_FIX_BUFFER)
+                        fixesBuffer.clear()
+                        fixesBuffer.addAll(merged)
+                    }
+                    fixesHydratedFromDisk = true
+                }
+                return fixesBuffer.toList()
+            }
+        }
+        return synchronized(lock) { fixesBuffer.toList() }
     }
 
     fun lastAlertAt(
         cameraId: Int,
         nowSec: Double = System.currentTimeMillis() / 1000.0,
-    ): Double? = synchronized(lock) {
+    ): Double? = synchronized(writeLock) {
         QuietAlertGate.pruned(readAlertsLocked(), nowSec)[cameraId]
     }
 
     fun recordAlert(
         cameraId: Int,
         nowSec: Double = System.currentTimeMillis() / 1000.0,
-    ) = synchronized(lock) {
+    ) = synchronized(writeLock) {
         val next = QuietAlertGate.pruned(readAlertsLocked(), nowSec).toMutableMap()
         next[cameraId] = nowSec
         val obj = buildJsonObject {
@@ -145,7 +209,54 @@ class MotionLogStore(context: Context) {
                 put(id.toString(), ts)
             }
         }
-        runCatching { JsonFile.writeAtomic(alertsFile, obj.toString().toByteArray(Charsets.UTF_8)) }
+        runCatching { writeAtomicNoSync(alertsFile, obj.toString().toByteArray(Charsets.UTF_8)) }
+    }
+
+    private fun flushFixesSyncInternal() = synchronized(writeLock) {
+        val existingOnDisk = if (!fixesHydratedFromDisk) readFixesFromDisk() else null
+        val snapshot: List<LocationFilter.Fix>? = synchronized(lock) {
+            if (!fixesHydratedFromDisk) {
+                if (!existingOnDisk.isNullOrEmpty()) {
+                    val merged = (existingOnDisk + fixesBuffer)
+                        .distinctBy { it.timestampSec }
+                        .sortedBy { it.timestampSec }
+                        .takeLast(AppConfig.QUIET_ALERT_FIX_BUFFER)
+                    fixesBuffer.clear()
+                    fixesBuffer.addAll(merged)
+                }
+                fixesHydratedFromDisk = true
+            }
+            fixFlushInFlight = false
+            if (!fixesDirty || fixesBuffer.isEmpty()) {
+                null
+            } else {
+                fixesDirty = false
+                lastFixFlushElapsedMs = SystemClock.elapsedRealtime()
+                lastFlushedFix = fixesBuffer.lastOrNull()
+                fixesBuffer.toList()
+            }
+        }
+        if (snapshot != null) {
+            val arr = encodeFixes(snapshot)
+            runCatching { writeAtomicNoSync(fixesFile, arr.toString().toByteArray(Charsets.UTF_8)) }
+        }
+    }
+
+    private fun encodeFixes(fixes: List<LocationFilter.Fix>): JsonArray = buildJsonArray {
+        for (f in fixes) {
+            add(
+                buildJsonObject {
+                    put("lat", f.lat)
+                    put("lon", f.lon)
+                    put("acc", f.horizontalAccuracy)
+                    put("spd", f.speed)
+                    put("sacc", f.speedAccuracy)
+                    put("crs", f.course)
+                    put("cacc", f.courseAccuracy)
+                    put("ts", f.timestampSec)
+                },
+            )
+        }
     }
 
     private fun readMotionLocked(): List<QuietAlertGate.MotionSample> {
@@ -167,7 +278,7 @@ class MotionLogStore(context: Context) {
         }
     }
 
-    private fun readFixesLocked(): List<LocationFilter.Fix> {
+    private fun readFixesFromDisk(): List<LocationFilter.Fix> {
         val bytes = JsonFile.readBytesOrNull(fixesFile) ?: return emptyList()
         val arr = runCatching { Json.parseToJsonElement(bytes.toString(Charsets.UTF_8)) as? JsonArray }
             .getOrNull() ?: return emptyList()
@@ -203,8 +314,31 @@ class MotionLogStore(context: Context) {
         return out
     }
 
+    /** Атомарная запись через временный файл + `renameTo` без тяжёлого `fsync()`/`fd.sync()`. */
+    private fun writeAtomicNoSync(target: File, bytes: ByteArray) {
+        val parent = target.parentFile ?: return
+        if (!parent.exists()) parent.mkdirs()
+        val tmp = File(parent, "${target.name}.${UUID.randomUUID()}.tmp")
+        try {
+            FileOutputStream(tmp).use { fos ->
+                fos.write(bytes)
+            }
+            if (!tmp.renameTo(target)) {
+                if (target.exists()) target.delete()
+                if (!tmp.renameTo(target)) {
+                    tmp.delete()
+                }
+            }
+        } catch (_: Throwable) {
+            tmp.delete()
+        }
+    }
+
     companion object {
         private const val MAX_MOTION_SAMPLES = 256
+        private const val FIX_FLUSH_INTERVAL_MS = 15_000L
+        private const val FIX_FLUSH_DISTANCE_METERS = 50.0
+        private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     }
 }
 
@@ -217,10 +351,13 @@ class MotionLogStore(context: Context) {
 class GeofenceManager(context: Context) {
     private val appContext = context.applicationContext
     private val plan = GeofencePlan()
-    private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val prefs by lazy {
+        appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    }
 
-    val isSupported: Boolean
-        get() = HybridLocationProvider.checkGmsAvailable(appContext)
+    val isSupported: Boolean by lazy {
+        HybridLocationProvider.checkGmsAvailable(appContext)
+    }
 
     fun hasGeofencePermissions(): Boolean {
         val fine = ContextCompat.checkSelfPermission(appContext, Manifest.permission.ACCESS_FINE_LOCATION) ==
@@ -247,8 +384,10 @@ class GeofenceManager(context: Context) {
 
         val clampedRadius = max(MIN_GEOFENCE_RADIUS_METERS, radiusMeters)
         val selected = cameras
-            .sortedBy { GeoMath.fastDistance(center.lat, center.lon, it.lat, it.lon) }
+            .map { cam -> cam to GeoMath.fastDistance(center.lat, center.lon, cam.lat, cam.lon) }
+            .sortedBy { it.second }
             .take(AppConfig.MAX_MONITORED_CAMERA_GEOFENCES)
+            .map { it.first }
 
         if (selected.isEmpty()) {
             removeAll()
@@ -395,52 +534,66 @@ class GeofenceBroadcastReceiver : BroadcastReceiver() {
         val triggering = event.triggeringGeofences.orEmpty()
         if (triggering.isEmpty()) return
 
+        val pending = goAsync()
+        val appContext = context.applicationContext
         val loc = event.triggeringLocation
-        if (loc != null) {
-            MotionLogStore(context).recordFix(loc.toDomainFix())
-        }
+        receiverScope.launch {
+            try {
+                if (loc != null) {
+                    val motionStore = MotionLogStore(appContext)
+                    motionStore.recordFix(loc.toDomainFix())
+                    motionStore.flushSync()
+                }
 
-        val cameraIds = ArrayList<Int>()
-        var needsRetile = false
-        for (gf in triggering) {
-            val id = gf.requestId
-            if (id == GeofenceManager.RETILE_GEOFENCE_ID && transition == Geofence.GEOFENCE_TRANSITION_EXIT) {
-                needsRetile = true
-            } else if (id.startsWith(GeofenceManager.CAMERA_GEOFENCE_PREFIX) &&
-                transition == Geofence.GEOFENCE_TRANSITION_ENTER
-            ) {
-                id.removePrefix(GeofenceManager.CAMERA_GEOFENCE_PREFIX).toIntOrNull()?.let { cameraIds.add(it) }
+                val cameraIds = ArrayList<Int>()
+                var needsRetile = false
+                for (gf in triggering) {
+                    val id = gf.requestId
+                    if (id == GeofenceManager.RETILE_GEOFENCE_ID && transition == Geofence.GEOFENCE_TRANSITION_EXIT) {
+                        needsRetile = true
+                    } else if (id.startsWith(GeofenceManager.CAMERA_GEOFENCE_PREFIX) &&
+                        transition == Geofence.GEOFENCE_TRANSITION_ENTER
+                    ) {
+                        id.removePrefix(GeofenceManager.CAMERA_GEOFENCE_PREFIX).toIntOrNull()?.let { cameraIds.add(it) }
+                    }
+                }
+
+                val workManager = runCatching { WorkManager.getInstance(appContext) }.getOrNull() ?: return@launch
+
+                if (cameraIds.isNotEmpty()) {
+                    val data = workDataOf(
+                        QuietAlertWorker.KEY_ACTION to QuietAlertWorker.ACTION_CAMERA_ENTER,
+                        QuietAlertWorker.KEY_CAMERA_IDS to cameraIds.toIntArray(),
+                        QuietAlertWorker.KEY_LAT to (loc?.latitude ?: Double.NaN),
+                        QuietAlertWorker.KEY_LON to (loc?.longitude ?: Double.NaN),
+                    )
+                    val req = OneTimeWorkRequestBuilder<QuietAlertWorker>()
+                        .setInputData(data)
+                        .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+                        .build()
+                    workManager.enqueue(req)
+                }
+
+                if (needsRetile) {
+                    val data = workDataOf(
+                        QuietAlertWorker.KEY_ACTION to QuietAlertWorker.ACTION_REARM,
+                        QuietAlertWorker.KEY_LAT to (loc?.latitude ?: Double.NaN),
+                        QuietAlertWorker.KEY_LON to (loc?.longitude ?: Double.NaN),
+                    )
+                    val req = OneTimeWorkRequestBuilder<QuietAlertWorker>()
+                        .setInputData(data)
+                        .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+                        .build()
+                    workManager.enqueue(req)
+                }
+            } finally {
+                pending.finish()
             }
         }
+    }
 
-        val workManager = runCatching { WorkManager.getInstance(context.applicationContext) }.getOrNull() ?: return
-
-        if (cameraIds.isNotEmpty()) {
-            val data = workDataOf(
-                QuietAlertWorker.KEY_ACTION to QuietAlertWorker.ACTION_CAMERA_ENTER,
-                QuietAlertWorker.KEY_CAMERA_IDS to cameraIds.toIntArray(),
-                QuietAlertWorker.KEY_LAT to (loc?.latitude ?: Double.NaN),
-                QuietAlertWorker.KEY_LON to (loc?.longitude ?: Double.NaN),
-            )
-            val req = OneTimeWorkRequestBuilder<QuietAlertWorker>()
-                .setInputData(data)
-                .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
-                .build()
-            workManager.enqueue(req)
-        }
-
-        if (needsRetile) {
-            val data = workDataOf(
-                QuietAlertWorker.KEY_ACTION to QuietAlertWorker.ACTION_REARM,
-                QuietAlertWorker.KEY_LAT to (loc?.latitude ?: Double.NaN),
-                QuietAlertWorker.KEY_LON to (loc?.longitude ?: Double.NaN),
-            )
-            val req = OneTimeWorkRequestBuilder<QuietAlertWorker>()
-                .setInputData(data)
-                .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
-                .build()
-            workManager.enqueue(req)
-        }
+    companion object {
+        private val receiverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     }
 }
 

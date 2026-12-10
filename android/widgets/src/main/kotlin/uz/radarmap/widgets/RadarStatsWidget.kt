@@ -30,6 +30,7 @@ import androidx.glance.text.TextStyle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import uz.radarmap.data.TripStore
 import uz.radarmap.designsystem.RadarFormatting
 import uz.radarmap.domain.PeriodSummary
@@ -228,4 +229,25 @@ private fun StatsMetricColumn(
 
 class RadarStatsWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = RadarStatsWidget()
+
+    override fun onEnabled(context: Context) {
+        super.onEnabled(context)
+        val appContext = context.applicationContext
+        receiverScope.launch {
+            CommuteRefreshWorker.schedule(appContext)
+            CommuteRefreshWorker.refreshNow(appContext)
+        }
+    }
+
+    override fun onDisabled(context: Context) {
+        super.onDisabled(context)
+        val appContext = context.applicationContext
+        receiverScope.launch {
+            CommuteRefreshWorker.scheduleIfWidgetInstalled(appContext)
+        }
+    }
+
+    companion object {
+        private val receiverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    }
 }

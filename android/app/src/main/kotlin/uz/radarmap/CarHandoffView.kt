@@ -17,14 +17,21 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import uz.radarmap.data.AppLanguage
 import uz.radarmap.designsystem.CameraCoinIcon
 import uz.radarmap.designsystem.LocalRadarColors
@@ -46,9 +53,15 @@ fun CarHandoffView(
     env: AppEnvironment,
     onShowPhoneMap: () -> Unit,
 ) {
-    val settings by env.settings.state.collectAsState()
-    val trip by env.locationEngine.tripState.collectAsState()
-    val route by env.locationEngine.routeState.collectAsState()
+    val settings by env.settings.state.collectAsStateWithLifecycle()
+    val isTripActive by remember(env) {
+        env.locationEngine.tripState.map { it.isActive }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = env.locationEngine.tripState.value.isActive)
+    val isGuiding by remember(env) {
+        env.locationEngine.routeState.map { it.phase == NavigationFlow.Phase.GUIDING }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(
+        initialValue = env.locationEngine.routeState.value.phase == NavigationFlow.Phase.GUIDING,
+    )
     val isUz = settings.language == AppLanguage.UZ
     val lang = if (isUz) "uz" else "ru"
 
@@ -102,8 +115,8 @@ fun CarHandoffView(
                     }
 
                     SolidPanel(modifier = Modifier.fillMaxWidth()) {
-                        if (trip.isActive) {
-                            if (route.phase == NavigationFlow.Phase.GUIDING) {
+                        if (isTripActive) {
+                            if (isGuiding) {
                                 HandoffArrivalLeaf(env = env, lang = lang, isUz = isUz)
                                 HorizontalDivider(
                                     modifier = Modifier.padding(vertical = 10.dp),
@@ -151,7 +164,7 @@ fun CarHandoffView(
 @Composable
 private fun HandoffArrivalLeaf(env: AppEnvironment, lang: String, isUz: Boolean) {
     val colors = LocalRadarColors.current
-    val route by env.locationEngine.routeState.collectAsState()
+    val route by env.locationEngine.routeState.collectAsStateWithLifecycle()
     val arrival = route.arrivalEpochSec
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -189,7 +202,7 @@ private fun HandoffArrivalLeaf(env: AppEnvironment, lang: String, isUz: Boolean)
 @Composable
 private fun HandoffCameraLeaf(env: AppEnvironment, lang: String, isUz: Boolean) {
     val colors = LocalRadarColors.current
-    val alert by env.locationEngine.alertState.collectAsState()
+    val alert by env.locationEngine.alertState.collectAsStateWithLifecycle()
     val cam = alert.displayCamera
     val dist = alert.distanceMeters
     if (cam != null && dist.isFinite() && dist <= 1200.0) {
@@ -231,8 +244,19 @@ private fun HandoffCameraLeaf(env: AppEnvironment, lang: String, isUz: Boolean) 
 @Composable
 private fun HandoffTripProgressLeaf(env: AppEnvironment, lang: String, isUz: Boolean) {
     val colors = LocalRadarColors.current
-    val trip by env.locationEngine.tripState.collectAsState()
-    val elapsed = trip.startedAtSec?.let { (System.currentTimeMillis() / 1000.0 - it).coerceAtLeast(0.0) } ?: 0.0
+    val trip by env.locationEngine.tripState.collectAsStateWithLifecycle()
+    val startedAtSec = trip.startedAtSec
+    var nowEpochSec by remember(startedAtSec) {
+        mutableDoubleStateOf(System.currentTimeMillis() / 1000.0)
+    }
+    LaunchedEffect(startedAtSec) {
+        if (startedAtSec == null) return@LaunchedEffect
+        while (true) {
+            delay(1_000L)
+            nowEpochSec = System.currentTimeMillis() / 1000.0
+        }
+    }
+    val elapsed = startedAtSec?.let { (nowEpochSec - it).coerceAtLeast(0.0) } ?: 0.0
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,

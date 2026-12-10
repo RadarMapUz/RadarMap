@@ -1,10 +1,13 @@
 package uz.radarmap.designsystem
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,6 +15,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -19,8 +23,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,6 +38,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,6 +47,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
@@ -50,22 +59,30 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import uz.radarmap.domain.CameraType
+import kotlin.math.max
+import kotlin.math.roundToInt
 
 // ==================== Монетки камер и знак лимита (вариант C) ====================
 
 /**
- * Монетка камеры 1:1 с `CameraIcon.swift` (вариант C, задачи 90/93):
- * - Спокойные стационарные камеры — графитовый круг (`#3D4652` / `#2B323B`), красный (`#D93025`) ТОЛЬКО при `alert = true`.
- * - Тренога и передвижной радар — янтарный скруглённый ромб (`1.2×`, `#FFB020`, тёмный глиф `#1C1C1E`, авто-ободок).
- * - Пост ДПС — шиферный `#46525E`; ДТП — красный `#C62828`; прочее — `#556070`.
+ * Монетка камеры 1:1 с `CameraIcon.swift` (вариант C):
+ * - Единый layout-размер `size × size` для круга и ромба (ромб визуально выступает на `0.1*size`, не ломая строки!).
+ * - Для круга сперва заливается внешний ободок, затем внутренний фон (ноль тёмной бахромы по краю).
+ * - Для ромба тень смещается строго вертикально вниз ВНЕ `rotate(45f)`, глиф `0.68×`, всё в `drawWithCache`.
  */
 @Composable
 fun CameraCoinIcon(
@@ -81,51 +98,53 @@ fun CameraCoinIcon(
     val isLiveDiamond = type is CameraType.Tripod || type is CameraType.MobileRadar
 
     if (isLiveDiamond) {
-        val boxSide = size * 1.2f
         val bg = if (alert) emb.alertRed else emb.liveAmber
         val ink = if (alert) Color.White else emb.liveInk
         val rim = if (alert) Color.White else emb.liveRim
         Box(
-            modifier = modifier.size(boxSide),
+            modifier = modifier.size(size),
             contentAlignment = Alignment.Center,
         ) {
-            Canvas(modifier = Modifier.size(boxSide)) {
-                val sidePx = size.toPx()
-                val rectSide = sidePx * 0.80f
-                val rimW = (sidePx * 0.06f).coerceAtLeast(1.6.dp.toPx())
-                val corner = sidePx * 0.14f
-                val topLeft = Offset((this.size.width - rectSide) / 2f, (this.size.height - rectSide) / 2f)
-                val dashEffect = if (dashedRim) {
-                    PathEffect.dashPathEffect(floatArrayOf(sidePx * 0.12f, sidePx * 0.09f))
-                } else null
-                rotate(45f) {
-                    if (shadow) {
-                        drawRoundRect(
-                            color = Color(0x4D000000),
-                            topLeft = topLeft + Offset(0f, 1.5.dp.toPx()),
-                            size = Size(rectSide, rectSide),
-                            cornerRadius = CornerRadius(corner, corner),
-                        )
-                    }
-                    drawRoundRect(
-                        color = bg,
-                        topLeft = topLeft,
-                        size = Size(rectSide, rectSide),
-                        cornerRadius = CornerRadius(corner, corner),
-                    )
-                    drawRoundRect(
-                        color = rim,
-                        topLeft = topLeft,
-                        size = Size(rectSide, rectSide),
-                        cornerRadius = CornerRadius(corner, corner),
-                        style = Stroke(width = rimW, pathEffect = dashEffect),
-                    )
-                }
-            }
+            Spacer(
+                modifier = Modifier
+                    .size(size)
+                    .drawWithCache {
+                        val sidePx = this.size.minDimension
+                        val rectSide = sidePx * 0.84f
+                        val rimW = (sidePx * 0.06f).coerceAtLeast(1.6.dp.toPx())
+                        val corner = sidePx * 0.14f
+                        val topLeft = Offset((this.size.width - rectSide) / 2f, (this.size.height - rectSide) / 2f)
+                        val rectSize = Size(rectSide, rectSide)
+                        val cornerRadius = CornerRadius(corner, corner)
+                        val dashEffect = if (dashedRim) {
+                            PathEffect.dashPathEffect(floatArrayOf(sidePx * 0.12f, sidePx * 0.09f))
+                        } else null
+                        val rimStroke = Stroke(width = rimW, pathEffect = dashEffect)
+                        val shadowDy = 1.5.dp.toPx()
+                        onDrawBehind {
+                            if (shadow) {
+                                translate(top = shadowDy) {
+                                    rotate(45f) {
+                                        drawRoundRect(
+                                            color = Color(0x28000000),
+                                            topLeft = topLeft,
+                                            size = rectSize,
+                                            cornerRadius = cornerRadius,
+                                        )
+                                    }
+                                }
+                            }
+                            rotate(45f) {
+                                drawRoundRect(color = bg, topLeft = topLeft, size = rectSize, cornerRadius = cornerRadius)
+                                drawRoundRect(color = rim, topLeft = topLeft, size = rectSize, cornerRadius = cornerRadius, style = rimStroke)
+                            }
+                        }
+                    },
+            )
             RadarGlyphIcon(
                 glyph = RadarFormatting.cameraGlyphName(type),
                 tint = ink,
-                size = size * 0.62f,
+                size = size * 0.68f,
             )
         }
     } else {
@@ -136,26 +155,39 @@ fun CameraCoinIcon(
             type is CameraType.Other -> emb.otherSlate
             else -> emb.calmCircle
         }
-        val rimW = (size.value * 0.08f).dp.coerceAtLeast(2.dp)
+        val rimW = (size.value * 0.08f).dp.coerceAtLeast(1.8.dp)
         Box(
             modifier = modifier
                 .size(size)
-                .then(if (shadow) Modifier.shadow(3.dp, CircleShape, ambientColor = Color(0x4D000000), spotColor = Color(0x4D000000)) else Modifier),
+                .then(
+                    if (shadow) {
+                        Modifier.shadow(3.dp, CircleShape, ambientColor = Color(0x66000000), spotColor = Color(0x66000000))
+                    } else Modifier,
+                ),
             contentAlignment = Alignment.Center,
         ) {
-            Canvas(modifier = Modifier.size(size)) {
-                val r = this.size.minDimension / 2f
-                val strokeW = rimW.toPx()
-                val dashEffect = if (dashedRim) {
-                    PathEffect.dashPathEffect(floatArrayOf(this.size.minDimension * 0.12f, this.size.minDimension * 0.09f))
-                } else null
-                drawCircle(color = bg, radius = r)
-                drawCircle(
-                    color = Color.White,
-                    radius = r - strokeW / 2f,
-                    style = Stroke(width = strokeW, pathEffect = dashEffect),
-                )
-            }
+            Spacer(
+                modifier = Modifier
+                    .size(size)
+                    .drawWithCache {
+                        val r = this.size.minDimension / 2f
+                        val strokeW = rimW.toPx()
+                        val dashEffect = if (dashedRim) {
+                            PathEffect.dashPathEffect(floatArrayOf(this.size.minDimension * 0.12f, this.size.minDimension * 0.09f))
+                        } else null
+                        val dashedStroke = if (dashEffect != null) Stroke(width = strokeW, pathEffect = dashEffect) else null
+                        onDrawBehind {
+                            if (dashedStroke != null) {
+                                drawCircle(color = bg, radius = r)
+                                drawCircle(color = Color.White, radius = r - strokeW / 2f, style = dashedStroke)
+                            } else {
+                                // Сплошной белый внешний диск -> внутренний фон (ноль тёмной бахромы по контуру)
+                                drawCircle(color = Color.White, radius = r)
+                                drawCircle(color = bg, radius = (r - strokeW).coerceAtLeast(0f))
+                            }
+                        }
+                    },
+            )
             RadarGlyphIcon(
                 glyph = RadarFormatting.cameraGlyphName(type),
                 tint = Color.White,
@@ -167,9 +199,9 @@ fun CameraCoinIcon(
 
 /**
  * Дорожный знак ограничения скорости 1:1 с `SpeedLimitSign.swift`:
- * - Белый круг, красное кольцо `#D90D1A` толщиной `0.107 * d`.
- * - При `isAssumed = true` — **пунктирное красное кольцо** (`dash = 0.14 * d`), префикс `"≈"` и масштаб текста `0.82×`.
- * - Для трёхзначных лимитов (`≥ 100`) шрифт сжимается (`0.31 * d` против `0.38 * d`).
+ * - Цифра масштабируется от физического диаметра знака (`toSp()` через `LocalDensity`), поэтому не вылезает
+ *   за красное кольцо даже при системном `fontScale = 1.3×+`.
+ * - Минимальная толщина кольца `1.8.dp`, `drawWithCache` без аллокаций на кадре.
  */
 @Composable
 fun SpeedLimitSign(
@@ -180,8 +212,9 @@ fun SpeedLimitSign(
     glow: Boolean = false,
 ) {
     val colors = LocalRadarColors.current
+    val density = LocalDensity.current
     val baseScale = if (limitKmh >= 100) 0.31f else 0.38f
-    val fontSize = (size.value * baseScale * (if (isAssumed) 0.82f else 1f)).sp
+    val fontSize = with(density) { (size * baseScale * (if (isAssumed) 0.82f else 1f)).toSp() }
     val label = if (isAssumed) "≈$limitKmh" else limitKmh.toString()
 
     Box(
@@ -189,25 +222,28 @@ fun SpeedLimitSign(
             .size(size)
             .then(
                 if (glow) {
-                    Modifier.shadow(3.dp, CircleShape, ambientColor = Color(0x40000000), spotColor = Color(0x40000000))
+                    Modifier.shadow(3.dp, CircleShape, ambientColor = Color(0x66000000), spotColor = Color(0x66000000))
                 } else Modifier,
             ),
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(modifier = Modifier.size(size)) {
-            val d = this.size.minDimension
-            val ringPx = (d * 0.107f).coerceAtLeast(2.4.dp.toPx())
-            val dashEffect = if (isAssumed) {
-                val dash = d * 0.14f
-                PathEffect.dashPathEffect(floatArrayOf(dash, dash))
-            } else null
-            drawCircle(color = Color.White, radius = d / 2f)
-            drawCircle(
-                color = colors.signRed,
-                radius = d / 2f - ringPx / 2f,
-                style = Stroke(width = ringPx, pathEffect = dashEffect),
-            )
-        }
+        Spacer(
+            modifier = Modifier
+                .size(size)
+                .drawWithCache {
+                    val d = this.size.minDimension
+                    val ringPx = (d * 0.107f).coerceAtLeast(1.8.dp.toPx())
+                    val dashEffect = if (isAssumed) {
+                        val dash = d * 0.14f
+                        PathEffect.dashPathEffect(floatArrayOf(dash, dash))
+                    } else null
+                    val ringStroke = Stroke(width = ringPx, pathEffect = dashEffect)
+                    onDrawBehind {
+                        drawCircle(color = Color.White, radius = d / 2f)
+                        drawCircle(color = colors.signRed, radius = d / 2f - ringPx / 2f, style = ringStroke)
+                    }
+                },
+        )
         Text(
             text = label,
             color = Color.Black,
@@ -221,13 +257,9 @@ fun SpeedLimitSign(
     }
 }
 
-// ==================== Кнопки 31D (иерархия Primary / Secondary / Quiet / Pill / Close) ====================
+// ==================== Кнопки 31D (иерархия, хаптик, отклик и защита от обрезки UZ) ====================
 
-/**
- * Главная жёлтая CTA-кнопка палитры А (`PrimaryButton` из `Components.swift`):
- * жёлтый `#FFD43B`, угольный текст `#1C1C1E`, `19sp SemiBold`, `vertical 16dp`, `radius 16dp`,
- * пружинный отклик `0.97`, неактивная — `alpha 0.45`.
- */
+/** Главная жёлтая CTA-кнопка палитры А (`PrimaryButton`). */
 @Composable
 fun PrimaryButton(
     text: String,
@@ -239,6 +271,7 @@ fun PrimaryButton(
     tint: Color? = null,
 ) {
     val colors = LocalRadarColors.current
+    val haptic = LocalHapticFeedback.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
@@ -248,9 +281,13 @@ fun PrimaryButton(
     )
     val bg = tint ?: colors.action
     val fg = if (tint != null) Color.White else colors.onAction
+    val textStyle = if (text.length > 24) RadarTypography.bodyMedium else RadarTypography.headline
 
     Surface(
-        onClick = onClick,
+        onClick = {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            onClick()
+        },
         enabled = enabled,
         interactionSource = interaction,
         modifier = modifier
@@ -264,7 +301,7 @@ fun PrimaryButton(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 16.dp),
+                .padding(horizontal = 16.dp, vertical = 15.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -274,9 +311,10 @@ fun PrimaryButton(
             }
             Text(
                 text = text,
-                style = RadarTypography.headline,
+                style = textStyle,
                 color = fg,
-                maxLines = 1,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             if (trailingIcon != null) {
@@ -289,8 +327,7 @@ fun PrimaryButton(
 
 /**
  * Вторичная кнопка 1:1 с `Components.swift`:
- * **поверхность `Theme.surface` + рамка `1dp stroke` + синий текст `Theme.accent`** (`danger` если `destructive`),
- * `19sp SemiBold`, `vertical 16dp`, `radius 16dp` (НИКОГДА не заливается сплошным синим!).
+ * поверхность `Theme.surface` + рамка `1dp stroke` + синий текст `Theme.accent` (`danger` если `destructive`).
  */
 @Composable
 fun SecondaryButton(
@@ -302,23 +339,28 @@ fun SecondaryButton(
     icon: String? = null,
 ) {
     val colors = LocalRadarColors.current
+    val haptic = LocalHapticFeedback.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed && enabled) 0.95f else 1f,
+        targetValue = if (pressed && enabled) 0.96f else 1f,
         animationSpec = spring(dampingRatio = 0.75f, stiffness = 500f),
         label = "secondaryScale",
     )
     val fg = if (destructive) colors.danger else colors.accent
+    val textStyle = if (text.length > 22) RadarTypography.bodyMedium else RadarTypography.headline
 
     Surface(
-        onClick = onClick,
+        onClick = {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onClick()
+        },
         enabled = enabled,
         interactionSource = interaction,
         modifier = modifier
             .scale(scale)
             .alpha(if (enabled) 1f else 0.45f)
-            .defaultMinSize(minHeight = 54.dp),
+            .defaultMinSize(minHeight = 52.dp),
         shape = RoundedCornerShape(RadarRadius.medium),
         color = colors.surface,
         contentColor = fg,
@@ -327,29 +369,27 @@ fun SecondaryButton(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 16.dp),
+                .padding(horizontal = 16.dp, vertical = 14.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (icon != null) {
-                RadarUiIcon(name = icon, tint = fg, size = 19.dp)
+                RadarUiIcon(name = icon, tint = fg, size = 18.dp)
                 Spacer(Modifier.width(8.dp))
             }
             Text(
                 text = text,
-                style = RadarTypography.headline,
+                style = textStyle,
                 color = fg,
-                maxLines = 1,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }
     }
 }
 
-/**
- * Спокойная полноширинная кнопка 1:1 с `QuietButton`:
- * нейтральная заливка `quietFill`, `19sp SemiBold`, `vertical 16dp`, `radius 16dp`.
- */
+/** Спокойная полноширинная кнопка 1:1 с `QuietButton`. */
 @Composable
 fun QuietButton(
     text: String,
@@ -361,6 +401,7 @@ fun QuietButton(
     icon: String? = null,
 ) {
     val colors = LocalRadarColors.current
+    val haptic = LocalHapticFeedback.current
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
@@ -369,9 +410,13 @@ fun QuietButton(
         label = "quietScale",
     )
     val fg = textColor ?: if (destructive) colors.danger else colors.textPrimary
+    val textStyle = if (text.length > 22) RadarTypography.bodyMedium else RadarTypography.headline
 
     Surface(
-        onClick = onClick,
+        onClick = {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onClick()
+        },
         enabled = enabled,
         interactionSource = interaction,
         modifier = modifier
@@ -385,19 +430,20 @@ fun QuietButton(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 16.dp),
+                .padding(horizontal = 16.dp, vertical = 14.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (icon != null) {
-                RadarUiIcon(name = icon, tint = fg, size = 19.dp)
+                RadarUiIcon(name = icon, tint = fg, size = 18.dp)
                 Spacer(Modifier.width(8.dp))
             }
             Text(
                 text = text,
-                style = RadarTypography.headline,
+                style = textStyle,
                 color = fg,
-                maxLines = 1,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }
@@ -406,10 +452,7 @@ fun QuietButton(
 
 enum class PillButtonStyle { ACCENT, QUIET, DESTRUCTIVE }
 
-/**
- * Капсульная кнопка действия внутри строк и баннеров 1:1 с `PillButton` (`Controls.swift`):
- * `Capsule`, `quietFill`, `minHeight 44dp`, `horizontal 14dp`, `15sp SemiBold`.
- */
+/** Капсульная кнопка действия внутри строк и баннеров 1:1 с `PillButton`. */
 @Composable
 fun PillButton(
     text: String,
@@ -420,15 +463,28 @@ fun PillButton(
     enabled: Boolean = true,
 ) {
     val colors = LocalRadarColors.current
+    val haptic = LocalHapticFeedback.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.95f else 1f,
+        animationSpec = spring(dampingRatio = 0.75f, stiffness = 520f),
+        label = "pillScale",
+    )
     val fg = when (style) {
         PillButtonStyle.ACCENT -> colors.accent
         PillButtonStyle.QUIET -> colors.textPrimary
         PillButtonStyle.DESTRUCTIVE -> colors.danger
     }
     Surface(
-        onClick = onClick,
+        onClick = {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onClick()
+        },
         enabled = enabled,
+        interactionSource = interaction,
         modifier = modifier
+            .scale(scale)
             .alpha(if (enabled) 1f else 0.45f)
             .defaultMinSize(minHeight = RadarRadius.controlSize),
         shape = CircleShape,
@@ -455,21 +511,35 @@ fun PillButton(
     }
 }
 
-/**
- * Кнопка закрытия 1:1 с `CloseButton` (`Controls.swift`):
- * плоский `30dp` круг `quietFill` с векторным `xmark` (`12dp`, `textSecondary`), область нажатия `44×44dp`, БЕЗ тени и рамки.
- */
+/** Плоская кнопка закрытия 1:1 с `CloseButton` (`30dp` круг в области `44×44dp`). */
 @Composable
 fun CloseButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalRadarColors.current
+    val haptic = LocalHapticFeedback.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.90f else 1f,
+        animationSpec = spring(dampingRatio = 0.75f, stiffness = 550f),
+        label = "closeScale",
+    )
     Box(
         modifier = modifier
             .size(RadarRadius.controlSize)
+            .scale(scale)
             .clip(CircleShape)
-            .clickable(role = Role.Button, onClick = onClick),
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onClick()
+                },
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Box(
@@ -485,8 +555,8 @@ fun CloseButton(
 }
 
 /**
- * Круглая кнопка управления поверх карты 1:1 с `CircleControl` (`Controls.swift`):
- * `44×44dp`, `Theme.surface`, рамка `1dp edgeControl`, мягкая тень `#000000 18%`.
+ * Круглая кнопка управления поверх карты 1:1 с `CircleControl`:
+ * высокая контрастность тени в светлой теме (компенсирует внутреннее затухание RenderNode).
  */
 @Composable
 fun CircleControl(
@@ -500,15 +570,30 @@ fun CircleControl(
     content: @Composable () -> Unit,
 ) {
     val colors = LocalRadarColors.current
+    val haptic = LocalHapticFeedback.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.92f else 1f,
+        animationSpec = spring(dampingRatio = 0.75f, stiffness = 520f),
+        label = "circleScale",
+    )
+    val shadowTint = if (colors.isDaylight) Color(0xA60B1B33) else Color(0xE6000000)
+
     Surface(
-        onClick = onClick,
+        onClick = {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onClick()
+        },
+        interactionSource = interaction,
         modifier = modifier
+            .scale(scale)
             .size(size)
             .shadow(
-                elevation = 5.dp,
+                elevation = 6.dp,
                 shape = CircleShape,
-                ambientColor = Color(0x2E000000),
-                spotColor = Color(0x2E000000),
+                ambientColor = shadowTint,
+                spotColor = shadowTint,
             ),
         shape = CircleShape,
         color = containerColor ?: colors.surface,
@@ -543,10 +628,7 @@ fun CircleActionButton(
 
 // ==================== Поверхности: StatCard (без тени) vs MapSurface (с тенью) ====================
 
-/**
- * Контентная карточка 1:1 с `.statCard(padding: 16, radius: 16)`:
- * `Theme.surface`, тонкая обводка `1dp edgePanel`, **НОЛЬ тени**.
- */
+/** Контентная карточка 1:1 с `.statCard(padding: 16, radius: 16)`: НОЛЬ тени. */
 @Composable
 fun StatCard(
     modifier: Modifier = Modifier,
@@ -568,8 +650,8 @@ fun StatCard(
 }
 
 /**
- * Плавающая панель поверх живой карты 1:1 с `.mapSurface()` / `.liftedBackground()`:
- * сплошная `Theme.surface`, `radius 24dp`, обводка `1dp edgePanel`, тень `panelShadow`.
+ * Плавающая панель поверх живой карты 1:1 с `.mapSurface()`:
+ * чёткая тень в светлой и тёмной теме (`0xB30B1B33` / `0xFF000000` для RenderNode).
  */
 @Composable
 fun MapSurface(
@@ -582,12 +664,13 @@ fun MapSurface(
 ) {
     val colors = LocalRadarColors.current
     val shape = RoundedCornerShape(cornerRadius)
+    val shadowTint = if (colors.isDaylight) Color(0xB30B1B33) else Color(0xFF000000)
     Surface(
         modifier = modifier.shadow(
-            elevation = 8.dp,
+            elevation = 10.dp,
             shape = shape,
-            ambientColor = colors.panelShadow,
-            spotColor = colors.panelShadow,
+            ambientColor = shadowTint,
+            spotColor = shadowTint,
         ),
         shape = shape,
         color = containerColor ?: colors.surface,
@@ -597,10 +680,6 @@ fun MapSurface(
     }
 }
 
-/**
- * Контентная панель без тени (обновлена под 31D: `radius 16dp`, без drop shadow).
- * Для плавающих поверх карты панелей используйте [MapSurface].
- */
 @Composable
 fun SolidPanel(
     modifier: Modifier = Modifier,
@@ -620,10 +699,7 @@ fun SolidPanel(
 
 // ==================== Бейджи, чипы, статусы, шапки, сегменты ====================
 
-/**
- * Круглый нейтральный бейдж иконки 1:1 с `IconBadge` (`Components.swift`):
- * ВСЕГДА нейтральная подложка `quietFill` (без пастельных цветных кругов!), цвет только на самой иконке.
- */
+/** Круглый нейтральный бейдж иконки 1:1 с `IconBadge` (`quietFill`, цвет только у иконки). */
 @Composable
 fun IconBadge(
     icon: String,
@@ -647,10 +723,7 @@ fun IconBadge(
     }
 }
 
-/**
- * Неинтерактивный тег статуса 1:1 с `StatusTag` (`Controls.swift`):
- * нейтральная капсула `quietFill` (без цветной заливки и без рамки), цвет и иконка по уровню важности.
- */
+/** Неинтерактивный тег статуса 1:1 с `StatusTag` (нейтральная капсула `quietFill`). */
 @Composable
 fun StatusTag(
     text: String,
@@ -685,10 +758,7 @@ fun StatusTag(
     }
 }
 
-/**
- * Капсульный чип выбора 1:1 с `ChoiceChip` (`Controls.swift`):
- * полная капсула `CircleShape`, БЕЗ рамки, опциональная иконка слева, `minHeight 36dp` в области `44dp`.
- */
+/** Капсульный чип выбора 1:1 с `ChoiceChip` (без рамки, хаптик и отклик). */
 @Composable
 fun ChoiceChip(
     label: String,
@@ -698,12 +768,29 @@ fun ChoiceChip(
     icon: String? = null,
 ) {
     val colors = LocalRadarColors.current
+    val haptic = LocalHapticFeedback.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.95f else 1f,
+        animationSpec = spring(dampingRatio = 0.75f, stiffness = 520f),
+        label = "chipScale",
+    )
     val fg = if (selected) colors.onAccentFill else colors.textPrimary
     Box(
         modifier = modifier
+            .scale(scale)
             .defaultMinSize(minHeight = RadarRadius.controlSize)
             .clip(CircleShape)
-            .clickable(role = Role.Button, onClick = onClick),
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onClick()
+                },
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Row(
@@ -729,7 +816,6 @@ fun ChoiceChip(
     }
 }
 
-/** Совместимый алиас на [ChoiceChip] (капсульный, без рамки). */
 @Composable
 fun ChoiceChipPill(
     label: String,
@@ -740,8 +826,9 @@ fun ChoiceChipPill(
 ) = ChoiceChip(label = label, selected = selected, onClick = onClick, modifier = modifier, icon = icon)
 
 /**
- * Компактная верхняя навигационная панель листов 1:1 с iOS `NavigationStack` (`.inline`):
- * центрированный заголовок `17sp SemiBold`, слева «Назад» или «Отмена», справа «Готово» / «Сохранить» или иконки.
+ * Компактная навигационная панель 1:1 с iOS `NavigationStack` (`.inline`).
+ * Использует кастомный `Layout`: сначала измеряет левую и правую зоны, затем центрирует `title`,
+ * если он свободно помещается, иначе аккуратно размещает его ровно между кнопками (НОЛЬ наложений на 360dp!).
  */
 @Composable
 fun InlineNavBar(
@@ -757,100 +844,132 @@ fun InlineNavBar(
     trailingContent: (@Composable () -> Unit)? = null,
 ) {
     val colors = LocalRadarColors.current
-    Box(
+    val haptic = LocalHapticFeedback.current
+    // Если заголовок длинный (>16 симв.) — сокращаем кнопку назад до шеврона, как делает iOS NavigationBar
+    val effectiveBackLabel = if (title.length > 16) null else backLabel
+
+    Layout(
         modifier = modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 50.dp)
             .padding(horizontal = 8.dp, vertical = 4.dp),
-    ) {
-        // Левая кнопка («Назад» или текстовая «Отмена»)
-        Row(
-            modifier = Modifier.align(Alignment.CenterStart),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (onBack != null) {
-                Row(
-                    modifier = Modifier
-                        .defaultMinSize(minHeight = RadarRadius.controlSize)
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable(role = Role.Button, onClick = onBack)
-                        .padding(horizontal = 8.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    RadarUiIcon(name = "chevronLeft", tint = colors.accent, size = 18.dp, strokeScale = 1.2f)
-                    if (!backLabel.isNullOrBlank()) {
+        content = {
+            // Slot 0: Leading
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (onBack != null) {
+                    Row(
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = RadarRadius.controlSize)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(role = Role.Button) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onBack()
+                            }
+                            .padding(horizontal = 8.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        RadarUiIcon(name = "chevronLeft", tint = colors.accent, size = 18.dp, strokeScale = 1.2f)
+                        if (!effectiveBackLabel.isNullOrBlank()) {
+                            Text(
+                                text = effectiveBackLabel,
+                                style = RadarTypography.body,
+                                color = colors.accent,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                } else if (leadingLabel != null && onLeading != null) {
+                    Box(
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = RadarRadius.controlSize)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(role = Role.Button) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onLeading()
+                            }
+                            .padding(horizontal = 10.dp, vertical = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
                         Text(
-                            text = backLabel,
+                            text = leadingLabel,
                             style = RadarTypography.body,
                             color = colors.accent,
                             maxLines = 1,
                         )
                     }
                 }
-            } else if (leadingLabel != null && onLeading != null) {
-                Box(
-                    modifier = Modifier
-                        .defaultMinSize(minHeight = RadarRadius.controlSize)
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable(role = Role.Button, onClick = onLeading)
-                        .padding(horizontal = 10.dp, vertical = 10.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = leadingLabel,
-                        style = RadarTypography.body,
-                        color = colors.accent,
-                        maxLines = 1,
-                    )
+            }
+
+            // Slot 1: Trailing
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                trailingContent?.invoke()
+                if (trailingLabel != null && onTrailing != null) {
+                    Box(
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = RadarRadius.controlSize)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(enabled = trailingEnabled, role = Role.Button) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onTrailing()
+                            }
+                            .padding(horizontal = 10.dp, vertical = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = trailingLabel,
+                            style = RadarTypography.bodyMedium,
+                            color = if (trailingEnabled) colors.accent else colors.textTertiary,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
-        }
 
-        // Заголовок по центру
-        Text(
-            text = title,
-            style = RadarTypography.navTitle,
-            color = colors.textPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier
-                .align(Alignment.Center)
-                .padding(horizontal = 88.dp),
+            // Slot 2: Title
+            Text(
+                text = title,
+                style = RadarTypography.navTitle,
+                color = colors.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+    ) { measurables, constraints ->
+        val totalW = constraints.maxWidth
+        val gapPx = 8.dp.roundToPx()
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val leadingPlaceable = measurables[0].measure(loose)
+        val trailingPlaceable = measurables[1].measure(loose)
+
+        val leftUsed = if (leadingPlaceable.width > 0) leadingPlaceable.width + gapPx else 0
+        val rightUsed = if (trailingPlaceable.width > 0) trailingPlaceable.width + gapPx else 0
+        val availableBetween = (totalW - leftUsed - rightUsed).coerceAtLeast(0)
+
+        val titlePlaceable = measurables[2].measure(
+            Constraints(minWidth = 0, maxWidth = availableBetween, minHeight = 0, maxHeight = constraints.maxHeight),
         )
 
-        // Правая зона («Готово» / «Сохранить» / кастомные кнопки)
-        Row(
-            modifier = Modifier.align(Alignment.CenterEnd),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            trailingContent?.invoke()
-            if (trailingLabel != null && onTrailing != null) {
-                Box(
-                    modifier = Modifier
-                        .defaultMinSize(minHeight = RadarRadius.controlSize)
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable(enabled = trailingEnabled, role = Role.Button, onClick = onTrailing)
-                        .padding(horizontal = 10.dp, vertical = 10.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = trailingLabel,
-                        style = RadarTypography.bodyMedium,
-                        color = if (trailingEnabled) colors.accent else colors.textTertiary,
-                        maxLines = 1,
-                    )
-                }
-            }
+        val height = max(
+            44.dp.roundToPx(),
+            max(leadingPlaceable.height, max(trailingPlaceable.height, titlePlaceable.height)),
+        )
+
+        layout(totalW, height) {
+            leadingPlaceable.placeRelative(0, (height - leadingPlaceable.height) / 2)
+            trailingPlaceable.placeRelative(totalW - trailingPlaceable.width, (height - trailingPlaceable.height) / 2)
+
+            val idealCenterX = (totalW - titlePlaceable.width) / 2
+            val titleX = idealCenterX.coerceIn(leftUsed, (totalW - rightUsed - titlePlaceable.width).coerceAtLeast(leftUsed))
+            titlePlaceable.placeRelative(titleX, (height - titlePlaceable.height) / 2)
         }
     }
 }
 
-/**
- * Шапка коротких штор (`SheetHeader.swift`):
- * `24sp Bold` заголовок, `15sp Regular` подзаголовок, выравнивание по верху, справа [CloseButton] или `"Готово"`.
- */
+/** Шапка коротких штор (`SheetHeader.swift`). */
 @Composable
 fun SheetHeader(
     title: String,
@@ -915,7 +1034,8 @@ fun SheetHeader(
 
 /**
  * Сегментированный переключатель 1:1 с iOS `.pickerStyle(.segmented)`:
- * единый трек `quietFill` (`radius 10dp`, `padding 3dp`), активная ячейка — `Theme.surface` с мягкой тенью.
+ * - В тёмной теме трек темнее активной пилюли (`#141414` трек, `#333336` приподнятая пилюля с тонкой гранью).
+ * - Плавная пружинная анимация скольжения пилюли + хаптик + адаптивный кегль против обрезки узбекских меток.
  */
 @Composable
 fun RadarSegmentedControl(
@@ -925,45 +1045,79 @@ fun RadarSegmentedControl(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
+    if (options.isEmpty()) return
     val colors = LocalRadarColors.current
-    Row(
+    val haptic = LocalHapticFeedback.current
+    val safeIndex = selectedIndex.coerceIn(0, options.lastIndex)
+    val trackColor = if (colors.isDaylight) Color(0xFFE9E9EC) else Color(0xFF141414)
+    val thumbColor = if (colors.isDaylight) Color(0xFFFFFFFF) else Color(0xFF333336)
+    val thumbBorder = if (colors.isDaylight) null else BorderStroke(0.5.dp, Color(0x26FFFFFF))
+    val maxLen = options.maxOfOrNull { it.length } ?: 0
+    val labelSize = when {
+        options.size >= 4 && maxLen >= 6 -> 11.5.sp
+        options.size >= 3 && maxLen >= 11 -> 11.5.sp
+        else -> 13.sp
+    }
+
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .alpha(if (enabled) 1f else 0.45f)
             .clip(RoundedCornerShape(10.dp))
-            .background(colors.quietFill)
+            .background(trackColor)
             .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        options.forEachIndexed { idx, label ->
-            val selected = idx == selectedIndex
-            val itemShape = RoundedCornerShape(8.dp)
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .defaultMinSize(minHeight = 32.dp)
-                    .then(
-                        if (selected) {
-                            Modifier
-                                .shadow(2.dp, itemShape, ambientColor = Color(0x1F000000), spotColor = Color(0x1F000000))
-                                .clip(itemShape)
-                                .background(colors.surface)
-                        } else {
-                            Modifier.clip(itemShape)
-                        },
-                    )
-                    .clickable(enabled = enabled, role = Role.Tab) { onSelect(idx) }
-                    .padding(horizontal = 6.dp, vertical = 6.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = label,
-                    style = if (selected) RadarTypography.captionSemibold else RadarTypography.captionMedium,
-                    fontSize = 13.sp,
-                    color = if (selected) colors.textPrimary else colors.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+        val segWidth = maxWidth / options.size
+        val thumbOffset by animateDpAsState(
+            targetValue = segWidth * safeIndex,
+            animationSpec = spring(dampingRatio = 0.82f, stiffness = 460f),
+            label = "segmentSlide",
+        )
+        val thumbShape = RoundedCornerShape(8.dp)
+
+        // Скользящая подложка активного сегмента
+        Box(
+            modifier = Modifier
+                .offset(x = thumbOffset)
+                .width(segWidth)
+                .height(36.dp)
+                .shadow(
+                    elevation = if (colors.isDaylight) 2.dp else 0.dp,
+                    shape = thumbShape,
+                    ambientColor = Color(0x33000000),
+                    spotColor = Color(0x33000000),
                 )
+                .clip(thumbShape)
+                .background(thumbColor)
+                .then(if (thumbBorder != null) Modifier.border(thumbBorder, thumbShape) else Modifier),
+        )
+
+        Row(modifier = Modifier.fillMaxWidth()) {
+            options.forEachIndexed { idx, label ->
+                val selected = idx == safeIndex
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(36.dp)
+                        .clip(thumbShape)
+                        .clickable(enabled = enabled, role = Role.Tab) {
+                            if (idx != safeIndex) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSelect(idx)
+                            }
+                        }
+                        .padding(horizontal = 4.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = label,
+                        style = if (selected) RadarTypography.captionSemibold else RadarTypography.captionMedium,
+                        fontSize = labelSize,
+                        color = if (selected) colors.textPrimary else colors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }
@@ -1064,10 +1218,7 @@ fun RowDivider(
     )
 }
 
-/**
- * Универсальная строка 1:1 с `RowContent` (`ListRows.swift`):
- * `IconBadge(30dp)` + заголовок (`15sp`) + опциональная подпись (`12sp textTertiary`) + правое значение + векторный шеврон.
- */
+/** Универсальная строка 1:1 с `RowContent`. */
 @Composable
 fun RowItem(
     title: String,
@@ -1135,7 +1286,6 @@ fun RowItem(
     }
 }
 
-/** Совместимая строка Настроек с опциональным `IconBadge(30dp)` и векторным шевроном. */
 @Composable
 fun SettingsRow(
     title: String,
@@ -1164,6 +1314,9 @@ fun SettingsRow(
     )
 }
 
+/**
+ * Переключатель в Настройках с чётким контрастом OFF-состояния в светлой и тёмной теме + хаптик.
+ */
 @Composable
 fun SettingsToggleRow(
     title: String,
@@ -1176,12 +1329,19 @@ fun SettingsToggleRow(
     enabled: Boolean = true,
 ) {
     val colors = LocalRadarColors.current
+    val haptic = LocalHapticFeedback.current
+    val uncheckedTrack = if (colors.isDaylight) Color(0xFFDCE0E5) else Color(0xFF39393D)
+    val uncheckedBorder = if (colors.isDaylight) Color(0x1F000000) else Color(0x29FFFFFF)
+
     Row(
         modifier = modifier
             .fillMaxWidth()
             .alpha(if (enabled) 1f else 0.45f)
             .defaultMinSize(minHeight = 52.dp)
-            .clickable(enabled = enabled) { onCheckedChange(!checked) }
+            .clickable(enabled = enabled) {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onCheckedChange(!checked)
+            }
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -1198,22 +1358,22 @@ fun SettingsToggleRow(
         Switch(
             checked = checked,
             enabled = enabled,
-            onCheckedChange = onCheckedChange,
+            onCheckedChange = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onCheckedChange(it)
+            },
             colors = SwitchDefaults.colors(
                 checkedThumbColor = Color.White,
                 checkedTrackColor = colors.accentFill,
                 uncheckedThumbColor = Color.White,
-                uncheckedTrackColor = colors.quietFill,
-                uncheckedBorderColor = Color.Transparent,
+                uncheckedTrackColor = uncheckedTrack,
+                uncheckedBorderColor = uncheckedBorder,
             ),
         )
     }
 }
 
-/**
- * Пустое состояние 1:1 с `EmptyState` (`ListRows.swift`):
- * центрированный `IconBadge(44dp)` + заголовок `15sp SemiBold` + текст `15sp Regular` + опциональная `SecondaryButton`.
- */
+/** Пустое состояние 1:1 с `EmptyState`. */
 @Composable
 fun EmptyState(
     icon: String,
@@ -1262,11 +1422,7 @@ fun EmptyState(
     }
 }
 
-/**
- * Плавающий статусный баннер 1:1 с `StatusBanner.swift`:
- * карточка `Theme.surface` (`radius 24dp`, тень `panelShadow`, тонкая цветная рамка `tint @ 35%`),
- * цветная иконка слева, заголовок `15sp SemiBold` + детали `12sp`, `PillButton` и `CloseButton`.
- */
+/** Плавающий статусный баннер 1:1 с `StatusBanner.swift`. */
 @Composable
 fun StatusBanner(
     text: String,
@@ -1330,7 +1486,7 @@ fun StatusBanner(
     }
 }
 
-/** Сворачиваемый блок «Как это работает» 1:1 с `SettingsExplainer`. */
+/** Сворачиваемый блок «Как это работает» 1:1 с `SettingsExplainer` + плавный поворот шеврона. */
 @Composable
 fun SettingsExplainer(
     title: String,
@@ -1340,6 +1496,11 @@ fun SettingsExplainer(
 ) {
     val colors = LocalRadarColors.current
     var expanded by remember { mutableStateOf(initiallyExpanded) }
+    val chevronRot by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = 450f),
+        label = "explainerChevron",
+    )
     StatCard(
         modifier = modifier.fillMaxWidth(),
         contentPadding = PaddingValues(0.dp),
@@ -1361,9 +1522,10 @@ fun SettingsExplainer(
                 modifier = Modifier.weight(1f),
             )
             RadarUiIcon(
-                name = if (expanded) "chevronUp" else "chevronDown",
+                name = "chevronDown",
                 tint = colors.textTertiary,
                 size = 13.dp,
+                modifier = Modifier.rotate(chevronRot),
             )
         }
         AnimatedVisibility(visible = expanded) {
@@ -1429,7 +1591,7 @@ fun MeterBar(
 
 /**
  * Кольцо рейтинга вождения 1:1 с `RatingRing`:
- * трек `20%`, цвет дуги по порогам `≥75 / ≥60 / <60`, число внутри — нейтральный `textPrimary`!
+ * нейтральный трек `stroke @ 70%`, плавная анимация заполнения дуги (`650ms`) и `drawWithCache`.
  */
 @Composable
 fun RatingRing(
@@ -1442,31 +1604,51 @@ fun RatingRing(
     val colors = LocalRadarColors.current
     val clamped = score.coerceIn(0, 100)
     val arcColor = colors.scoreMarkColor(clamped)
+    val trackColor = colors.stroke.copy(alpha = 0.70f)
+    val sweepAnim = remember { Animatable(0f) }
+
+    LaunchedEffect(clamped) {
+        sweepAnim.animateTo(
+            targetValue = clamped / 100f,
+            animationSpec = tween(durationMillis = 650, easing = FastOutSlowInEasing),
+        )
+    }
 
     Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
-        Canvas(modifier = Modifier.size(size)) {
-            val sw = strokeWidth.toPx()
-            val inset = sw / 2f
-            val arcSize = Size(this.size.width - sw, this.size.height - sw)
-            drawArc(
-                color = arcColor.copy(alpha = 0.20f),
-                startAngle = 0f,
-                sweepAngle = 360f,
-                useCenter = false,
-                topLeft = Offset(inset, inset),
-                size = arcSize,
-                style = Stroke(width = sw, cap = StrokeCap.Round),
-            )
-            drawArc(
-                color = arcColor,
-                startAngle = -90f,
-                sweepAngle = 360f * (clamped / 100f),
-                useCenter = false,
-                topLeft = Offset(inset, inset),
-                size = arcSize,
-                style = Stroke(width = sw, cap = StrokeCap.Round),
-            )
-        }
+        Spacer(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithCache {
+                    val sw = strokeWidth.toPx()
+                    val inset = sw / 2f
+                    val arcTopLeft = Offset(inset, inset)
+                    val arcSize = Size(this.size.width - sw, this.size.height - sw)
+                    val ringStroke = Stroke(width = sw, cap = StrokeCap.Round)
+                    onDrawBehind {
+                        drawArc(
+                            color = trackColor,
+                            startAngle = 0f,
+                            sweepAngle = 360f,
+                            useCenter = false,
+                            topLeft = arcTopLeft,
+                            size = arcSize,
+                            style = ringStroke,
+                        )
+                        val sweep = 360f * sweepAnim.value
+                        if (sweep > 0.1f) {
+                            drawArc(
+                                color = arcColor,
+                                startAngle = -90f,
+                                sweepAngle = sweep,
+                                useCenter = false,
+                                topLeft = arcTopLeft,
+                                size = arcSize,
+                                style = ringStroke,
+                            )
+                        }
+                    }
+                },
+        )
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
                 text = clamped.toString(),
@@ -1486,9 +1668,7 @@ fun RatingRing(
     }
 }
 
-/**
- * Дорожный промпт 1:1 с `RoadPromptCard.swift` (БЕЗ LinearProgressIndicator — только текстовый отсчёт).
- */
+/** Дорожный промпт 1:1 с `RoadPromptCard.swift` (БЕЗ LinearProgressIndicator — только текстовый отсчёт). */
 @Composable
 fun RoadPromptCard(
     title: String,
@@ -1504,6 +1684,7 @@ fun RoadPromptCard(
     leadingIconTint: Color? = null,
 ) {
     val colors = LocalRadarColors.current
+    val haptic = LocalHapticFeedback.current
     MapSurface(
         modifier = modifier.fillMaxWidth(),
         cornerRadius = RadarRadius.panel,
@@ -1540,7 +1721,10 @@ fun RoadPromptCard(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             if (secondaryLabel != null && onSecondary != null) {
                 Surface(
-                    onClick = onSecondary,
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSecondary()
+                    },
                     modifier = Modifier
                         .weight(1f)
                         .defaultMinSize(minHeight = 52.dp),
@@ -1553,7 +1737,10 @@ fun RoadPromptCard(
                 }
             }
             Surface(
-                onClick = onPrimary,
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onPrimary()
+                },
                 modifier = Modifier
                     .weight(1f)
                     .defaultMinSize(minHeight = 52.dp),

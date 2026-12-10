@@ -1,5 +1,9 @@
 package uz.radarmap.feature.onboarding
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.view.Window
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -31,6 +35,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,6 +48,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -50,6 +56,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowInsetsControllerCompat
 import kotlinx.coroutines.delay
 import uz.radarmap.data.TripStartMode
 import uz.radarmap.data.VoiceMode
@@ -466,6 +474,30 @@ private fun AlertSampleDialog(
             decorFitsSystemWindows = false,
         ),
     ) {
+        val view = LocalView.current
+        val context = LocalContext.current
+        DisposableEffect(view) {
+            val dialogWindow = (view.parent as? DialogWindowProvider)?.window
+            val activityWindow = findOnboardingActivityWindow(context)
+            val dialogController = dialogWindow?.let { WindowInsetsControllerCompat(it, it.decorView) }
+            val activityController = if (activityWindow != null && activityWindow !== dialogWindow) {
+                WindowInsetsControllerCompat(activityWindow, activityWindow.decorView)
+            } else {
+                null
+            }
+            val prevDialogLight = dialogController?.isAppearanceLightStatusBars
+            val prevActivityLight = activityController?.isAppearanceLightStatusBars
+            dialogController?.isAppearanceLightStatusBars = false
+            activityController?.isAppearanceLightStatusBars = false
+            onDispose {
+                if (dialogController != null && prevDialogLight != null) {
+                    dialogController.isAppearanceLightStatusBars = prevDialogLight
+                }
+                if (activityController != null && prevActivityLight != null) {
+                    activityController.isAppearanceLightStatusBars = prevActivityLight
+                }
+            }
+        }
         RadarMapTheme(daylight = false) {
             val colors = LocalRadarColors.current
             Box(
@@ -653,4 +685,10 @@ private fun AlertSampleDialog(
             }
         }
     }
+}
+
+private tailrec fun findOnboardingActivityWindow(context: Context?): Window? = when (context) {
+    is Activity -> context.window
+    is ContextWrapper -> findOnboardingActivityWindow(context.baseContext)
+    else -> null
 }

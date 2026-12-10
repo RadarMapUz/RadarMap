@@ -8,10 +8,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.SetSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.decodeFromStream
 import uz.radarmap.crypto.SignedPayloadVerifier
 import uz.radarmap.domain.AppConfig
 import uz.radarmap.domain.Camera
@@ -19,7 +21,9 @@ import uz.radarmap.domain.CameraOverrideEngine
 import uz.radarmap.domain.CameraOverrides
 import uz.radarmap.domain.GeoMath
 import uz.radarmap.domain.GeoPoint
+import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.FileInputStream
 import kotlin.math.floor
 
 /**
@@ -51,6 +55,7 @@ class CameraStore(
     private var hiddenIds: Set<Int> = emptySet()
     private var mobileCameras: List<Camera> = emptyList()
 
+    @Volatile
     private var grid: Map<Long, List<Camera>> = emptyMap()
 
     private val _cameras = MutableStateFlow<List<Camera>>(emptyList())
@@ -65,11 +70,14 @@ class CameraStore(
     suspend fun loadInitial() = withContext(Dispatchers.IO) {
         mutex.withLock {
             val savedVer = storage.get(Storage.Keys.DB_VERSION) ?: BUNDLED_DB_VERSION
-            val otaBytes = if (savedVer > BUNDLED_DB_VERSION) JsonFile.readBytesOrNull(otaCamerasFile) else null
-            val loadedBase = otaBytes?.let { decodeCameras(it) }?.takeIf { it.size >= MIN_VALID_DB_COUNT }
-                ?: loadBundledCameras()
+            val loadedOta = if (savedVer > BUNDLED_DB_VERSION && otaCamerasFile.isFile) {
+                decodeCamerasFromFile(otaCamerasFile)?.takeIf { it.size >= MIN_VALID_DB_COUNT }
+            } else {
+                null
+            }
+            val loadedBase = loadedOta ?: loadBundledCameras()
             baseCameras = loadedBase
-            _dbVersion.value = if (otaBytes != null && loadedBase.size >= MIN_VALID_DB_COUNT) savedVer else BUNDLED_DB_VERSION
+            _dbVersion.value = if (loadedOta != null) savedVer else BUNDLED_DB_VERSION
 
             // Правило 19: конверт правок на диске проверяется Ed25519 на КАЖДОМ чтении.
             val envBytes = JsonFile.readBytesOrNull(overridesEnvelopeFile)
@@ -82,7 +90,11 @@ class CameraStore(
                 CameraOverrides.EMPTY
             }
 
-            customCameras = JsonFile.readBytesOrNull(customCamerasFile)?.let { decodeCameras(it) } ?: emptyList()
+            customCameras = if (customCamerasFile.isFile) {
+                decodeCamerasFromFile(customCamerasFile) ?: emptyList()
+            } else {
+                emptyList()
+            }
             hiddenIds = JsonFile.readBytesOrNull(hiddenIdsFile)?.let {
                 runCatching { json.decodeFromString(SetSerializer(Int.serializer()), it.toString(Charsets.UTF_8)) }.getOrNull()
             } ?: emptySet()
@@ -197,7 +209,17 @@ class CameraStore(
             ring++
         }
         val pool = if (collected.size >= limit) collected else all.filter { !it.isExpiredMobile(nowEpochSec) }
-        return pool.sortedBy { GeoMath.fastDistance(point.lat, point.lon, it.lat, it.lon) }.take(limit)
+        val scored = ArrayList<Pair<Camera, Double>>(pool.size)
+        for (cam in pool) {
+            scored.add(cam to GeoMath.fastDistance(point.lat, point.lon, cam.lat, cam.lon))
+        }
+        scored.sortBy { it.second }
+        val outCount = minOf(limit, scored.size)
+        val out = ArrayList<Camera>(outCount)
+        for (i in 0 until outCount) {
+            out.add(scored[i].first)
+        }
+        return out
     }
 
     fun camerasInBounds(
@@ -226,15 +248,29 @@ class CameraStore(
         return out
     }
 
+    @OptIn(ExperimentalSerializationApi::class)
     private fun loadBundledCameras(): List<Camera> = try {
-        val bytes = appContext.assets.open("cameras.json").use { it.readBytes() }
-        decodeCameras(bytes) ?: emptyList()
+        appContext.assets.open("cameras.json").buffered().use { stream ->
+            json.decodeFromStream(ListSerializer(Camera.serializer()), stream)
+        }
     } catch (_: Exception) {
         emptyList()
     }
 
+    @OptIn(ExperimentalSerializationApi::class)
+    private fun decodeCamerasFromFile(file: File): List<Camera>? = try {
+        FileInputStream(file).buffered().use { stream ->
+            json.decodeFromStream(ListSerializer(Camera.serializer()), stream)
+        }
+    } catch (_: Exception) {
+        null
+    }
+
+    @OptIn(ExperimentalSerializationApi::class)
     private fun decodeCameras(bytes: ByteArray): List<Camera>? = try {
-        json.decodeFromString(ListSerializer(Camera.serializer()), bytes.toString(Charsets.UTF_8))
+        ByteArrayInputStream(bytes).use { stream ->
+            json.decodeFromStream(ListSerializer(Camera.serializer()), stream)
+        }
     } catch (_: Exception) {
         null
     }

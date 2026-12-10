@@ -1,6 +1,7 @@
 package uz.radarmap.widgets
 
 import android.content.Context
+import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.updateAll
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -11,6 +12,7 @@ import androidx.work.WorkerParameters
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.withContext
 import uz.radarmap.data.TripStore
 import uz.radarmap.data.UserPlacesAndCarStore
 import uz.radarmap.domain.CommuteStats
@@ -111,6 +113,26 @@ class CommuteRefreshWorker(
                 ExistingPeriodicWorkPolicy.KEEP,
                 request,
             )
+        }
+
+        /**
+         * Планирует периодическое обновление только если на рабочем столе установлен хотя бы один
+         * виджет (`RadarCommuteWidget` или `RadarStatsWidget`). Выполняется на `Dispatchers.IO`.
+         */
+        suspend fun scheduleIfWidgetInstalled(context: Context) = withContext(Dispatchers.IO) {
+            val appContext = context.applicationContext
+            val manager = GlanceAppWidgetManager(appContext)
+            val hasCommuteWidget = runCatching {
+                manager.getGlanceIds(RadarCommuteWidget::class.java).isNotEmpty()
+            }.getOrDefault(false)
+            val hasStatsWidget = runCatching {
+                manager.getGlanceIds(RadarStatsWidget::class.java).isNotEmpty()
+            }.getOrDefault(false)
+            if (hasCommuteWidget || hasStatsWidget) {
+                schedule(appContext)
+            } else {
+                runCatching { WorkManager.getInstance(appContext).cancelUniqueWork(WORK_NAME) }
+            }
         }
 
         fun refreshNow(context: Context) {

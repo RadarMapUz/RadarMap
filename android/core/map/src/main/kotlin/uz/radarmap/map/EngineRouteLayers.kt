@@ -19,6 +19,7 @@ import uz.radarmap.domain.CngStationDto
 import uz.radarmap.domain.GeoMath
 import uz.radarmap.domain.GeoPoint
 import uz.radarmap.domain.RouteCut
+import uz.radarmap.domain.RouteProjection
 import uz.radarmap.domain.TrafficEdge
 import uz.radarmap.domain.TrafficSnapshot
 import uz.radarmap.domain.TripodHotspot
@@ -61,6 +62,7 @@ class EngineRouteLayers {
     private var lastPaintedCut: Double = Double.NaN
     private var lastPaintedDark: Boolean? = null
     private var lastManeuverKey: Pair<Double?, Boolean>? = null
+    private var lastRouteTrafficEdges: List<TrafficEdge>? = null
 
     private data class RouteSignature(
         val size: Int,
@@ -68,6 +70,19 @@ class EngineRouteLayers {
         val firstLon: Double,
         val lastLat: Double,
         val lastLon: Double,
+    )
+
+    /** Иммутабельный снимок собранных фич камер для быстрого инкрементального обновления при смене `alertCameraId`. */
+    class CameraFeatureSnapshot internal constructor(
+        internal val cameras: List<Camera>,
+        internal val pathCameraIds: Set<Int>,
+        internal val cameraLimits: Map<Int, Int>,
+        internal val isDark: Boolean,
+        internal val alertCameraId: Int?,
+        internal val features: List<Feature>,
+        internal val indexById: Map<Int, Int>,
+        internal val cameraById: Map<Int, Camera>,
+        val collection: FeatureCollection,
     )
 
     /** Сбрасывает кэш записанных источников после перезагрузки стиля MapLibre. */
@@ -78,6 +93,7 @@ class EngineRouteLayers {
         lastPaintedCut = Double.NaN
         lastPaintedDark = null
         lastManeuverKey = null
+        lastRouteTrafficEdges = null
     }
 
     /**
@@ -119,9 +135,14 @@ class EngineRouteLayers {
 
             setSource(style, MapIds.SRC_ROUTE_PASSED, buildPolylineCollection(coords))
             setSource(style, MapIds.SRC_ROUTE_ARROWS, buildRouteArrowFeatures(activeArrows))
+            lastRouteTrafficEdges = routeTrafficEdges
             setSource(style, MapIds.SRC_ROUTE_TRAFFIC, buildRouteTrafficCollection(routeTrafficEdges))
         } else {
             line = activeRouteLine!!
+            if (routeTrafficEdges != lastRouteTrafficEdges) {
+                lastRouteTrafficEdges = routeTrafficEdges
+                setSource(style, MapIds.SRC_ROUTE_TRAFFIC, buildRouteTrafficCollection(routeTrafficEdges))
+            }
         }
 
         val cut = progressMeters.coerceIn(0.0, line.length)
@@ -177,12 +198,52 @@ class EngineRouteLayers {
         lastArrowThreshold = Double.NaN
         lastPaintedCut = Double.NaN
         lastManeuverKey = null
+        lastRouteTrafficEdges = null
         setSource(style, MapIds.SRC_ROUTE_PASSED, EMPTY_FC)
         setSource(style, MapIds.SRC_ROUTE_REMAIN, EMPTY_FC)
         setSource(style, MapIds.SRC_ROUTE_NEAR, EMPTY_FC)
         setSource(style, MapIds.SRC_ROUTE_TRAFFIC, EMPTY_FC)
         setSource(style, MapIds.SRC_ROUTE_ARROWS, EMPTY_FC)
         setSource(style, MapIds.SRC_MANEUVER_ARROW, EMPTY_FC)
+    }
+
+    /** Перекрашивает градиент окна `route-near-*` при смене темы линии (например, старт/стоп дневной поездки). */
+    fun refreshNearGradient(style: Style, isDark: Boolean) {
+        val window = activeWindow ?: return
+        val cut = lastPaintedCut
+        if (cut.isNaN()) return
+        lastPaintedDark = isDark
+        applyNearGradient(style, window, cut, isDark)
+    }
+
+    /** Инкрементально перекрашивает пробки поверх активного маршрута при обновлении [traffic]. */
+    fun updateRouteTraffic(style: Style, routePts: List<GeoPoint>, traffic: TrafficSnapshot?) {
+        val reusedLine = activeRouteLine?.takeIf {
+            routePts.size >= 2 &&
+                it.coordinates.size == routePts.size &&
+                it.coordinates.first() == routePts.first() &&
+                it.coordinates.last() == routePts.last()
+        }
+        val fc = buildRouteTrafficForRoute(routePts, traffic, reusedLine)
+        lastRouteTrafficEdges = null
+        setSource(style, MapIds.SRC_ROUTE_TRAFFIC, fc)
+    }
+
+    /** Загружает заранее собранный `FeatureCollection` пробок маршрута (собранный на `Dispatchers.Default`). */
+    fun applyRouteTrafficFeatures(style: Style, fc: FeatureCollection) {
+        lastRouteTrafficEdges = null
+        setSource(style, MapIds.SRC_ROUTE_TRAFFIC, fc)
+    }
+
+    /** Загружает заранее собранные `FeatureCollection` живых и обычных пробок. */
+    fun applyTrafficFeatures(style: Style, liveFc: FeatureCollection, usualFc: FeatureCollection) {
+        setSource(style, MapIds.SRC_TRAFFIC_LIVE, liveFc)
+        setSource(style, MapIds.SRC_TRAFFIC_USUAL, usualFc)
+    }
+
+    /** Загружает заранее собранный `FeatureCollection` камер. */
+    fun applyCameraFeatures(style: Style, fc: FeatureCollection) {
+        setSource(style, MapIds.SRC_CAMERAS, fc)
     }
 
     fun updateAlternativeRoutes(style: Style, alternatives: List<AlternativeRoute>) {
@@ -345,12 +406,12 @@ class EngineRouteLayers {
             return FeatureCollection.fromFeatures(features)
         }
 
-        /** Строит FeatureCollection пробок поверх маршрута (`level >= 1`). */
+        /** Строит FeatureCollection пробок поверх маршрута (`level >= 2`: медленно / пробка / стоит). */
         fun buildRouteTrafficCollection(edges: List<TrafficEdge>): FeatureCollection {
             if (edges.isEmpty()) return EMPTY_FC
             val features = ArrayList<Feature>(edges.size)
             for (edge in edges) {
-                if (edge.level < 1) continue
+                if (edge.level < 2) continue
                 val ls = LineString.fromLngLats(
                     listOf(
                         Point.fromLngLat(edge.lon1, edge.lat1),
@@ -362,6 +423,192 @@ class EngineRouteLayers {
                 features.add(f)
             }
             return FeatureCollection.fromFeatures(features)
+        }
+
+        /** Отбирает рёбра [traffic] (`level >= 2`) вдоль [routePts] с проверкой коридора и направления. */
+        fun buildRouteTrafficForRoute(
+            routePts: List<GeoPoint>,
+            traffic: TrafficSnapshot?,
+            prebuiltLine: RouteCut.Line? = null,
+        ): FeatureCollection {
+            val edges = traffic?.edges
+            if (routePts.size < 2 || edges.isNullOrEmpty()) return EMPTY_FC
+
+            var minLat = Double.POSITIVE_INFINITY
+            var maxLat = Double.NEGATIVE_INFINITY
+            var minLon = Double.POSITIVE_INFINITY
+            var maxLon = Double.NEGATIVE_INFINITY
+            for (p in routePts) {
+                if (p.lat < minLat) minLat = p.lat
+                if (p.lat > maxLat) maxLat = p.lat
+                if (p.lon < minLon) minLon = p.lon
+                if (p.lon > maxLon) maxLon = p.lon
+            }
+            val pad = 0.002
+            val line = prebuiltLine ?: RouteCut.Line(routePts)
+            val matched = ArrayList<TrafficEdge>()
+            for (edge in edges) {
+                if (edge.level < 2) continue
+                val midLat = (edge.lat1 + edge.lat2) * 0.5
+                val midLon = (edge.lon1 + edge.lon2) * 0.5
+                if (midLat < minLat - pad || midLat > maxLat + pad ||
+                    midLon < minLon - pad || midLon > maxLon + pad
+                ) {
+                    continue
+                }
+                val proj = RouteProjection.project(
+                    point = GeoPoint(midLat, midLon),
+                    coords = line.coordinates,
+                    mercator = line.points,
+                    cumulative = line.cumulative,
+                    allowFullScan = true,
+                )
+                if (proj.deviationMeters > AppConfig.CORRIDOR_CITY_METERS) continue
+                val edgeLen = GeoMath.fastDistance(edge.lat1, edge.lon1, edge.lat2, edge.lon2)
+                if (edgeLen > 1.0) {
+                    val edgeBearing = GeoMath.bearing(edge.lat1, edge.lon1, edge.lat2, edge.lon2)
+                    if (GeoMath.angleDifference(edgeBearing, proj.segmentBearing) > 45.0) continue
+                }
+                matched.add(edge)
+            }
+            return buildRouteTrafficCollection(matched)
+        }
+
+        /**
+         * Строит [CameraFeatureSnapshot] для камер. Если изменился ТОЛЬКО `alertCameraId`
+         * (при неизменных `cameras`, `pathCameraIds`, `cameraLimits`, `isDark`), пересобирает
+         * максимум 2 `Feature` (старую и новую тревожную камеру) без обхода всей базы.
+         */
+        fun buildCameraFeatureSnapshot(
+            previous: CameraFeatureSnapshot?,
+            cameras: List<Camera>,
+            alertCameraId: Int? = null,
+            pathCameraIds: Set<Int> = emptySet(),
+            cameraLimits: Map<Int, Int> = emptyMap(),
+            isDark: Boolean = false,
+        ): CameraFeatureSnapshot {
+            if (previous != null &&
+                previous.cameras === cameras &&
+                previous.pathCameraIds == pathCameraIds &&
+                previous.cameraLimits == cameraLimits &&
+                previous.isDark == isDark
+            ) {
+                if (previous.alertCameraId == alertCameraId) return previous
+                val updated = ArrayList<Feature>(previous.features)
+                val oldId = previous.alertCameraId
+                if (oldId != null) {
+                    val oldIdx = previous.indexById[oldId]
+                    val oldCam = previous.cameraById[oldId]
+                    if (oldIdx != null && oldCam != null) {
+                        updated[oldIdx] = buildSingleCameraFeature(
+                            cam = oldCam,
+                            isAlert = false,
+                            onPath = oldCam.id in pathCameraIds,
+                            limit = cameraLimits[oldCam.id] ?: 0,
+                            isDark = isDark,
+                        )
+                    }
+                }
+                if (alertCameraId != null) {
+                    val newIdx = previous.indexById[alertCameraId]
+                    val newCam = previous.cameraById[alertCameraId]
+                    if (newIdx != null && newCam != null) {
+                        updated[newIdx] = buildSingleCameraFeature(
+                            cam = newCam,
+                            isAlert = true,
+                            onPath = newCam.id in pathCameraIds,
+                            limit = cameraLimits[newCam.id] ?: 0,
+                            isDark = isDark,
+                        )
+                    }
+                }
+                return CameraFeatureSnapshot(
+                    cameras = cameras,
+                    pathCameraIds = pathCameraIds,
+                    cameraLimits = cameraLimits,
+                    isDark = isDark,
+                    alertCameraId = alertCameraId,
+                    features = updated,
+                    indexById = previous.indexById,
+                    cameraById = previous.cameraById,
+                    collection = FeatureCollection.fromFeatures(updated),
+                )
+            }
+
+            if (cameras.isEmpty()) {
+                return CameraFeatureSnapshot(
+                    cameras = cameras,
+                    pathCameraIds = pathCameraIds,
+                    cameraLimits = cameraLimits,
+                    isDark = isDark,
+                    alertCameraId = alertCameraId,
+                    features = emptyList(),
+                    indexById = emptyMap(),
+                    cameraById = emptyMap(),
+                    collection = EMPTY_FC,
+                )
+            }
+
+            val features = ArrayList<Feature>(cameras.size)
+            val indexById = HashMap<Int, Int>(cameras.size)
+            val cameraById = HashMap<Int, Camera>(cameras.size)
+            for (cam in cameras) {
+                if (!cam.coordinate.isValid) continue
+                val f = buildSingleCameraFeature(
+                    cam = cam,
+                    isAlert = cam.id == alertCameraId,
+                    onPath = cam.id in pathCameraIds,
+                    limit = cameraLimits[cam.id] ?: 0,
+                    isDark = isDark,
+                )
+                indexById[cam.id] = features.size
+                cameraById[cam.id] = cam
+                features.add(f)
+            }
+            return CameraFeatureSnapshot(
+                cameras = cameras,
+                pathCameraIds = pathCameraIds,
+                cameraLimits = cameraLimits,
+                isDark = isDark,
+                alertCameraId = alertCameraId,
+                features = features,
+                indexById = indexById,
+                cameraById = cameraById,
+                collection = FeatureCollection.fromFeatures(features),
+            )
+        }
+
+        private fun buildSingleCameraFeature(
+            cam: Camera,
+            isAlert: Boolean,
+            onPath: Boolean,
+            limit: Int,
+            isDark: Boolean,
+        ): Feature {
+            val kind = cam.kind
+            val icon = EngineRuntimeIcons.iconNameFor(kind, isAlert = isAlert, onPath = onPath)
+            val anchor = if (EngineRuntimeIcons.usesBottomAnchor(kind, isAlert, onPath)) {
+                Property.ICON_ANCHOR_BOTTOM
+            } else {
+                Property.ICON_ANCHOR_CENTER
+            }
+            val sort = when {
+                isAlert -> 3
+                kind.isSudden -> 2
+                onPath -> 1
+                else -> 0
+            }
+            val f = Feature.fromGeometry(Point.fromLngLat(cam.lon, cam.lat))
+            f.addNumberProperty("id", cam.id)
+            f.addStringProperty("icon", icon)
+            f.addStringProperty("anchor", anchor)
+            f.addNumberProperty("dir", cam.markerDirection ?: cam.dir ?: -1)
+            f.addNumberProperty("limit", limit)
+            f.addBooleanProperty("alert", isAlert)
+            f.addBooleanProperty("unconfirmed", cam.isUnconfirmedMobile)
+            f.addNumberProperty("sort", sort)
+            f.addStringProperty("color", EngineRuntimeIcons.dotColorHex(kind, isAlert, isDark))
+            return f
         }
 
         /**
@@ -379,32 +626,15 @@ class EngineRouteLayers {
             val features = ArrayList<Feature>(cameras.size)
             for (cam in cameras) {
                 if (!cam.coordinate.isValid) continue
-                val isAlert = cam.id == alertCameraId
-                val onPath = cam.id in pathCameraIds
-                val kind = cam.kind
-                val icon = EngineRuntimeIcons.iconNameFor(kind, isAlert = isAlert, onPath = onPath)
-                val anchor = if (EngineRuntimeIcons.usesBottomAnchor(kind, isAlert, onPath)) {
-                    Property.ICON_ANCHOR_BOTTOM
-                } else {
-                    Property.ICON_ANCHOR_CENTER
-                }
-                val sort = when {
-                    isAlert -> 3
-                    kind.isSudden -> 2
-                    onPath -> 1
-                    else -> 0
-                }
-                val f = Feature.fromGeometry(Point.fromLngLat(cam.lon, cam.lat))
-                f.addNumberProperty("id", cam.id)
-                f.addStringProperty("icon", icon)
-                f.addStringProperty("anchor", anchor)
-                f.addNumberProperty("dir", cam.markerDirection ?: cam.dir ?: -1)
-                f.addNumberProperty("limit", cameraLimits[cam.id] ?: 0)
-                f.addBooleanProperty("alert", isAlert)
-                f.addBooleanProperty("unconfirmed", cam.isUnconfirmedMobile)
-                f.addNumberProperty("sort", sort)
-                f.addStringProperty("color", EngineRuntimeIcons.dotColorHex(kind, isAlert, isDark))
-                features.add(f)
+                features.add(
+                    buildSingleCameraFeature(
+                        cam = cam,
+                        isAlert = cam.id == alertCameraId,
+                        onPath = cam.id in pathCameraIds,
+                        limit = cameraLimits[cam.id] ?: 0,
+                        isDark = isDark,
+                    ),
+                )
             }
             return FeatureCollection.fromFeatures(features)
         }

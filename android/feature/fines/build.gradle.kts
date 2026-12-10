@@ -20,5 +20,6 @@ dependencies {
     implementation(project(":core:domain"))
     implementation(project(":core:data"))
     implementation(project(":core:designsystem"))
+    implementation(libs.androidx.activity.compose)
     testImplementation(libs.junit4)
 }

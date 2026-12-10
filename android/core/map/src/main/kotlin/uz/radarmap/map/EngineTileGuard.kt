@@ -39,12 +39,37 @@ import java.util.concurrent.atomic.AtomicReference
 object EngineTileGuard {
     private const val TAG = "EngineTileGuard"
 
+    private val registeredStoreRef = AtomicReference<TileReleaseStore?>(null)
     private val installedStoreRef = AtomicReference<TileReleaseStore?>(null)
     private val legacyIndexRef = AtomicReference<TileDigestIndex?>(null)
     private val cacheConfigured = AtomicBoolean(false)
 
     val isInstalled: Boolean
         get() = installedStoreRef.get() != null
+
+    /**
+     * Регистрирует [TileReleaseStore] для отложенной установки сторожа без загрузки MapLibre или OkHttp.
+     */
+    fun registerStore(tileReleaseStore: TileReleaseStore) {
+        registeredStoreRef.set(tileReleaseStore)
+    }
+
+    /**
+     * Гарантирует установку MapLibre и сторожа тайлов ДО создания первого [org.maplibre.android.maps.MapView]
+     * или [org.maplibre.android.snapshotter.MapSnapshotter].
+     */
+    fun ensureInstalled(context: Context) {
+        if (isInstalled) return
+        val store = registeredStoreRef.get()
+        if (store != null) {
+            install(context, store)
+        } else {
+            val appContext = context.applicationContext
+            if (!MapLibre.hasInstance()) {
+                MapLibre.getInstance(appContext)
+            }
+        }
+    }
 
     /**
      * Устанавливает OkHttpClient с Application Interceptor в MapLibre.

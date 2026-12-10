@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,11 +30,12 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -45,7 +47,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -55,6 +59,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import uz.radarmap.data.AppSettings
 import uz.radarmap.data.AppSettingsState
@@ -109,7 +114,7 @@ internal fun PlacesSettingsPage(
 ) {
     val colors = LocalRadarColors.current
     val scope = rememberCoroutineScope()
-    val domainPlaces by userStore.places.collectAsState()
+    val domainPlaces by userStore.places.collectAsStateWithLifecycle()
 
     val homeName = appState.homePlace?.name
         ?: domainPlaces.firstOrNull { it.kind == UserPlacesAndCarStore.KIND_HOME }?.title
@@ -137,17 +142,23 @@ internal fun PlacesSettingsPage(
                 iconTint = if (homeName != null) colors.accent else colors.textSecondary,
                 title = homeName ?: (if (isUz) "Belgilanmagan" else "Не задан"),
                 titleRegular = true,
-                showChevron = false,
-                trailingContent = {
-                    PillButton(
-                        text = if (homeName != null) {
-                            if (isUz) "Oʻzgartirish" else "Изменить"
-                        } else {
-                            if (isUz) "Belgilash" else "Задать"
-                        },
-                        onClick = { onOpenPlacePicker(PlaceSlot.HOME) },
-                    )
-                },
+                trailingValue = if (homeName == null) (if (isUz) "Belgilash" else "Задать") else null,
+                trailingValueColor = colors.accent,
+                showChevron = homeName == null,
+                trailingContent = if (homeName != null) {
+                    {
+                        Box(
+                            modifier = Modifier
+                                .size(RadarRadius.controlSize)
+                                .clip(CircleShape)
+                                .clickable(role = Role.Button) { onOpenPlacePicker(PlaceSlot.HOME) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            RadarUiIcon(name = "pencil", tint = colors.accent, size = 18.dp)
+                        }
+                    }
+                } else null,
+                onClick = { onOpenPlacePicker(PlaceSlot.HOME) },
             )
             if (homeName != null) {
                 RowDivider(insetStart = 58.dp)
@@ -174,17 +185,23 @@ internal fun PlacesSettingsPage(
                 iconTint = if (workName != null) colors.accent else colors.textSecondary,
                 title = workName ?: (if (isUz) "Belgilanmagan" else "Не задана"),
                 titleRegular = true,
-                showChevron = false,
-                trailingContent = {
-                    PillButton(
-                        text = if (workName != null) {
-                            if (isUz) "Oʻzgartirish" else "Изменить"
-                        } else {
-                            if (isUz) "Belgilash" else "Задать"
-                        },
-                        onClick = { onOpenPlacePicker(PlaceSlot.WORK) },
-                    )
-                },
+                trailingValue = if (workName == null) (if (isUz) "Belgilash" else "Задать") else null,
+                trailingValueColor = colors.accent,
+                showChevron = workName == null,
+                trailingContent = if (workName != null) {
+                    {
+                        Box(
+                            modifier = Modifier
+                                .size(RadarRadius.controlSize)
+                                .clip(CircleShape)
+                                .clickable(role = Role.Button) { onOpenPlacePicker(PlaceSlot.WORK) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            RadarUiIcon(name = "pencil", tint = colors.accent, size = 18.dp)
+                        }
+                    }
+                } else null,
+                onClick = { onOpenPlacePicker(PlaceSlot.WORK) },
             )
             if (workName != null) {
                 RowDivider(insetStart = 58.dp)
@@ -252,8 +269,8 @@ internal fun EnergySettingsPage(
     val colors = LocalRadarColors.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val maintenance by userStore.maintenanceItems.collectAsState()
-    val fines by fineStore.fines.collectAsState()
+    val maintenance by userStore.maintenanceItems.collectAsStateWithLifecycle()
+    val fines by fineStore.fines.collectAsStateWithLifecycle()
 
     var showVehicleTypeSheet by remember { mutableStateOf(false) }
     var plateDraft by remember(appState.licensePlate) { mutableStateOf(appState.licensePlate) }
@@ -406,6 +423,12 @@ internal fun VehicleTypeSheet(
     onDismiss: () -> Unit,
 ) {
     val colors = LocalRadarColors.current
+    val scrollState = rememberScrollState()
+    val isScrolled by remember { derivedStateOf { scrollState.value > 0 } }
+    val dividerAlpha by animateFloatAsState(
+        targetValue = if (isScrolled) 1f else 0f,
+        label = "vehicleTypeNavDividerAlpha",
+    )
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -418,10 +441,15 @@ internal fun VehicleTypeSheet(
             trailingLabel = if (isUz) "Tayyor" else "Готово",
             onTrailing = onDismiss,
         )
+        HorizontalDivider(
+            thickness = 0.75.dp,
+            color = colors.stroke,
+            modifier = Modifier.graphicsLayer { alpha = dividerAlpha },
+        )
         Column(
             modifier = Modifier
                 .weight(1f)
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scrollState)
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
@@ -487,8 +515,9 @@ internal fun MaintenancePage(
 ) {
     val colors = LocalRadarColors.current
     val scope = rememberCoroutineScope()
-    val items by userStore.maintenanceItems.collectAsState()
+    val items by userStore.maintenanceItems.collectAsStateWithLifecycle()
     val lang = if (isUz) "uz" else "ru"
+    val zone = remember { ZoneId.systemDefault() }
 
     var newTitle by remember { mutableStateOf("") }
     var newKm by remember { mutableStateOf("") }
@@ -518,7 +547,7 @@ internal fun MaintenancePage(
                         if (ivKm != null) add("${RadarFormatting.formatInt(ivKm.toLong(), lang)} ${if (isUz) "km" else "км"}")
                         if (ivDays != null) add("$ivDays ${if (isUz) "kun" else "дн."}")
                         if (doneAt != null) {
-                            val dateStr = RadarFormatting.shortDate(doneAt, lang)
+                            val dateStr = RadarFormatting.shortDate(doneAt, lang, zone)
                             add(if (isUz) "Bajarildi: $dateStr" else "Сделано: $dateStr")
                         }
                     }.joinToString(" · ")
@@ -527,7 +556,7 @@ internal fun MaintenancePage(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -535,20 +564,23 @@ internal fun MaintenancePage(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(item.title, style = RadarTypography.bodyMedium, color = colors.textPrimary)
+                                Text(
+                                    text = item.title,
+                                    style = RadarTypography.bodyMedium,
+                                    color = colors.textPrimary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                                 if (meta.isNotEmpty()) {
-                                    Text(meta, style = RadarTypography.caption, color = colors.textSecondary)
+                                    Text(
+                                        text = meta,
+                                        style = RadarTypography.caption,
+                                        color = colors.textSecondary,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                 }
                             }
-                            PillButton(
-                                text = if (isUz) "Bugun bajarildi" else "Сделано сегодня",
-                                onClick = {
-                                    val nowSec = System.currentTimeMillis() / 1000.0
-                                    scope.launch {
-                                        userStore.addOrUpdateMaintenance(item.copy(lastDoneEpochSec = nowSec))
-                                    }
-                                },
-                            )
                             Box(
                                 modifier = Modifier
                                     .size(RadarRadius.controlSize)
@@ -561,6 +593,16 @@ internal fun MaintenancePage(
                                 RadarUiIcon(name = "trash", tint = colors.danger, size = 18.dp)
                             }
                         }
+                        PillButton(
+                            text = if (isUz) "Bugun bajarildi" else "Выполнено сегодня",
+                            icon = "check",
+                            onClick = {
+                                val nowSec = System.currentTimeMillis() / 1000.0
+                                scope.launch {
+                                    userStore.addOrUpdateMaintenance(item.copy(lastDoneEpochSec = nowSec))
+                                }
+                            },
+                        )
                     }
                 }
             }
@@ -638,7 +680,8 @@ internal fun FamilyShareSettingsPage(
 ) {
     val colors = LocalRadarColors.current
     val scope = rememberCoroutineScope()
-    val recipients by userStore.familyRecipients.collectAsState()
+    val zone = remember { ZoneId.systemDefault() }
+    val recipients by userStore.familyRecipients.collectAsStateWithLifecycle()
 
     var driverNameDraft by remember(appState.driverName) { mutableStateOf(appState.driverName) }
     var pauseUntilSec by remember { mutableLongStateOf(0L) }
@@ -779,9 +822,9 @@ internal fun FamilyShareSettingsPage(
                                 storage.remove(SettingsStorageKeys.FAMILY_PAUSE_UNTIL)
                                 pauseUntilSec = 0L
                             } else {
-                                val tomorrowStart = LocalDate.now()
+                                val tomorrowStart = LocalDate.now(zone)
                                     .plusDays(1)
-                                    .atStartOfDay(ZoneId.systemDefault())
+                                    .atStartOfDay(zone)
                                     .toEpochSecond()
                                 storage.set(SettingsStorageKeys.FAMILY_PAUSE_UNTIL, tomorrowStart)
                                 pauseUntilSec = tomorrowStart
@@ -818,6 +861,8 @@ internal fun FamilyShareSettingsPage(
         AlertDialog(
             onDismissRequest = { showAddDialog = false },
             containerColor = colors.surface,
+            titleContentColor = colors.textPrimary,
+            textContentColor = colors.textSecondary,
             title = {
                 Text(
                     text = if (isUz) "Uyda kim kutmoqda?" else "Кто ждёт вас дома?",
@@ -900,6 +945,9 @@ internal fun FamilyAvatar(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalRadarColors.current
+    val density = LocalDensity.current
+    val initialFontSize = with(density) { (size * 0.44f).toSp() }
+    val emojiFontSize = with(density) { (size * 0.54f).toSp() }
     Box(
         modifier = modifier
             .size(size)
@@ -911,16 +959,20 @@ internal fun FamilyAvatar(
             val initial = recipient.name.trim().take(1).uppercase(Locale.getDefault()).ifEmpty { "?" }
             Text(
                 text = initial,
-                fontSize = (size.value * 0.44f).sp,
+                fontSize = initialFontSize,
+                lineHeight = initialFontSize,
                 fontWeight = FontWeight.Bold,
                 color = colors.accent,
                 maxLines = 1,
+                softWrap = false,
             )
         } else {
             Text(
                 text = recipient.emoji,
-                fontSize = (size.value * 0.54f).sp,
+                fontSize = emojiFontSize,
+                lineHeight = emojiFontSize,
                 maxLines = 1,
+                softWrap = false,
             )
         }
     }
@@ -945,7 +997,7 @@ internal fun FamilyRecipientPage(
     val colors = LocalRadarColors.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val recipients by userStore.familyRecipients.collectAsState()
+    val recipients by userStore.familyRecipients.collectAsStateWithLifecycle()
     val recipient = recipients.firstOrNull { it.id == recipientId }
 
     if (recipient == null) {
@@ -1146,7 +1198,8 @@ internal fun FamilyRecipientPage(
             RowDivider(insetStart = 16.dp)
             val sent = sentAtEpochSec
             if (sent != null) {
-                val dateLabel = RadarFormatting.shortDate(sent.toDouble(), lang)
+                val zone = remember { ZoneId.systemDefault() }
+                val dateLabel = RadarFormatting.shortDate(sent.toDouble(), lang, zone)
                 Text(
                     text = if (isUz) "Havola yuborilgan: $dateLabel" else "Ссылка отправлена $dateLabel",
                     style = RadarTypography.body,

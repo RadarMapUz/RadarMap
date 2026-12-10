@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -16,6 +18,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -31,6 +34,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,6 +45,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -75,6 +80,12 @@ internal fun SettingsSubPageScaffold(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = LocalRadarColors.current
+    val scrollState = rememberScrollState()
+    val isScrolled by remember { derivedStateOf { scrollState.value > 0 } }
+    val dividerAlpha by animateFloatAsState(
+        targetValue = if (isScrolled) 1f else 0f,
+        label = "subPageNavDividerAlpha",
+    )
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -90,10 +101,16 @@ internal fun SettingsSubPageScaffold(
             trailingEnabled = trailingEnabled,
             onTrailing = onTrailing,
         )
+        HorizontalDivider(
+            thickness = 0.75.dp,
+            color = colors.stroke,
+            modifier = Modifier.graphicsLayer { alpha = dividerAlpha },
+        )
         Column(
             modifier = Modifier
                 .weight(1f)
-                .verticalScroll(rememberScrollState())
+                .imePadding()
+                .verticalScroll(scrollState)
                 .padding(horizontal = 16.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
@@ -479,6 +496,11 @@ internal fun SettingsInlineExplainer(
 ) {
     val colors = LocalRadarColors.current
     var expanded by remember { mutableStateOf(initiallyExpanded) }
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = 450f),
+        label = "inlineExplainerChevron",
+    )
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
@@ -497,9 +519,10 @@ internal fun SettingsInlineExplainer(
                 modifier = Modifier.weight(1f),
             )
             RadarUiIcon(
-                name = if (expanded) "chevronUp" else "chevronDown",
+                name = "chevronDown",
                 tint = colors.accent,
                 size = 13.dp,
+                modifier = Modifier.graphicsLayer { rotationZ = chevronRotation },
             )
         }
         AnimatedVisibility(visible = expanded) {
@@ -573,6 +596,8 @@ internal fun SettingsConfirmDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = colors.surface,
+        titleContentColor = colors.textPrimary,
+        textContentColor = colors.textSecondary,
         title = {
             Text(
                 text = title,

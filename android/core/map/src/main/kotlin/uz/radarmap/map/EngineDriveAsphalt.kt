@@ -82,18 +82,11 @@ class EngineDriveAsphalt {
         isDark: Boolean,
         drive3d: Boolean = false,
         carMode: Boolean = false,
+        onRoutePaletteChanged: ((routeDaylight: Boolean) -> Unit)? = null,
     ) {
         val daylight = !isDark
         val threeD = active && drive3d
-        val wantedResources: List<String> = when {
-            !active -> emptyList()
-            threeD -> buildList {
-                add(if (daylight) ASSET_DRIVE3D_LIGHT else ASSET_DRIVE3D_DARK)
-                if (carMode) add(ASSET_CAR_LANES)
-            }
-            carMode -> listOf(if (daylight) ASSET_CAR_LIGHT else ASSET_CAR_DARK)
-            else -> listOf(if (daylight) ASSET_DRIVE_LIGHT else ASSET_DRIVE_DARK)
-        }
+        val wantedResources = wantedAssets(active, isDark, drive3d, carMode)
 
         val transitionMs = if (freshStyle) 0L else TRANSITION_DURATION_MS
         freshStyle = false
@@ -124,6 +117,7 @@ class EngineDriveAsphalt {
         if (lastRoutePaintKey != paintKey) {
             lastRoutePaintKey = paintKey
             paintRouteAndTraffic(style, routeDaylight, glowOpacity)
+            onRoutePaletteChanged?.invoke(routeDaylight)
         }
     }
 
@@ -436,7 +430,17 @@ class EngineDriveAsphalt {
             PropertyFactory.lineOpacity(glowOpacity),
         )
         style.getLayerAs<LineLayer>(MapIds.LAYER_ROUTE_NEAR_GLOW)?.setProperties(
+            PropertyFactory.lineColor(body),
             PropertyFactory.lineOpacity(glowOpacity),
+        )
+        style.getLayerAs<LineLayer>(MapIds.LAYER_ROUTE_NEAR_CASE)?.setProperties(
+            PropertyFactory.lineColor(casing),
+        )
+        style.getLayerAs<LineLayer>(MapIds.LAYER_ROUTE_NEAR_LINE)?.setProperties(
+            PropertyFactory.lineColor(body),
+        )
+        style.getLayerAs<LineLayer>(MapIds.LAYER_ROUTE_NEAR_CORE)?.setProperties(
+            PropertyFactory.lineColor(core),
         )
         style.getLayerAs<LineLayer>(MapIds.LAYER_ROUTE_TRAFFIC)?.setProperties(
             PropertyFactory.lineColor(EngineModernStyle.routeTrafficColorExpr(routeDaylight)),
@@ -515,6 +519,62 @@ class EngineDriveAsphalt {
 
         private val diffCache = ConcurrentHashMap<String, ParsedDiff>()
 
+        /** Возвращает список JSON-ассетов разницы для указанной конфигурации вождения. */
+        fun wantedAssets(
+            active: Boolean,
+            isDark: Boolean,
+            drive3d: Boolean = false,
+            carMode: Boolean = false,
+        ): List<String> {
+            val daylight = !isDark
+            val threeD = active && drive3d
+            return when {
+                !active -> emptyList()
+                threeD -> buildList {
+                    add(if (daylight) ASSET_DRIVE3D_LIGHT else ASSET_DRIVE3D_DARK)
+                    if (carMode) add(ASSET_CAR_LANES)
+                }
+                carMode -> listOf(if (daylight) ASSET_CAR_LIGHT else ASSET_CAR_DARK)
+                else -> listOf(if (daylight) ASSET_DRIVE_LIGHT else ASSET_DRIVE_DARK)
+            }
+        }
+
+        /** Проверяет, находятся ли все нужные JSON-разницы уже в потокобезопасном кэше. */
+        fun areDiffsCached(
+            active: Boolean,
+            isDark: Boolean,
+            drive3d: Boolean = false,
+            carMode: Boolean = false,
+        ): Boolean = wantedAssets(active, isDark, drive3d, carMode).all { diffCache.containsKey(it) }
+
+        /** Прогревает кэш JSON-разниц для конкретной конфигурации (вызывать на `Dispatchers.IO`). */
+        fun preloadForConfig(
+            context: Context,
+            active: Boolean,
+            isDark: Boolean,
+            drive3d: Boolean = false,
+            carMode: Boolean = false,
+        ) {
+            for (asset in wantedAssets(active, isDark, drive3d, carMode)) {
+                loadDiff(context, asset)
+            }
+        }
+
+        /** Прогревает кэш JSON-разниц для темы карты (вызывать на `Dispatchers.IO` при загрузке стиля). */
+        fun preloadForTheme(
+            context: Context,
+            isDark: Boolean,
+            carMode: Boolean = false,
+        ) {
+            val daylight = !isDark
+            loadDiff(context, if (daylight) ASSET_DRIVE_LIGHT else ASSET_DRIVE_DARK)
+            loadDiff(context, if (daylight) ASSET_DRIVE3D_LIGHT else ASSET_DRIVE3D_DARK)
+            if (carMode) {
+                loadDiff(context, if (daylight) ASSET_CAR_LIGHT else ASSET_CAR_DARK)
+                loadDiff(context, ASSET_CAR_LANES)
+            }
+        }
+
         private fun loadDiff(context: Context, assetPath: String): ParsedDiff {
             diffCache[assetPath]?.let { return it }
             val parsed = try {
@@ -526,8 +586,7 @@ class EngineDriveAsphalt {
                 Log.e(TAG, "Failed to read drive diff asset $assetPath", e)
                 ParsedDiff(emptyList())
             }
-            diffCache[assetPath] = parsed
-            return parsed
+            return diffCache.putIfAbsent(assetPath, parsed) ?: parsed
         }
 
         private fun parseDiffJson(rawJson: String): ParsedDiff {

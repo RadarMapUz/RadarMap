@@ -11,7 +11,6 @@ import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
-import org.maplibre.android.MapLibre
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.snapshotter.MapSnapshot
@@ -81,11 +80,10 @@ object EngineMapSnapshot {
             .include(LatLng(northEast.lat, northEast.lon))
             .build()
 
-        // MapSnapshotter обязан создаваться и запускаться на главном потоке
-        return withContext(Dispatchers.Main.immediate) {
-            if (!MapLibre.hasInstance()) {
-                MapLibre.getInstance(appCtx)
-            }
+        // MapSnapshotter обязан создаваться и запускаться на главном потоке;
+        // проекцию точек снимаем там же, а копирование/отрисовку Bitmap уводим на Dispatchers.Default.
+        val raw = withContext(Dispatchers.Main.immediate) {
+            EngineTileGuard.ensureInstalled(appCtx)
             EngineTileGuard.configureCacheOnce(appCtx)
 
             val options = MapSnapshotter.Options(
@@ -98,7 +96,7 @@ object EngineMapSnapshot {
                 .withLogo(false)
 
             val snapshotter = MapSnapshotter(appCtx, options)
-            suspendCancellableCoroutine { cont ->
+            suspendCancellableCoroutine<RawSnapshot?> { cont ->
                 cont.invokeOnCancellation {
                     snapshotter.cancel()
                 }
@@ -106,14 +104,25 @@ object EngineMapSnapshot {
                     object : MapSnapshotter.SnapshotReadyCallback {
                         override fun onSnapshotReady(snapshot: MapSnapshot) {
                             if (!cont.isActive) return
-                            val rendered = renderOverlaysOnCopy(
-                                snapshot = snapshot,
-                                isDark = isDark,
-                                pixelRatio = pixelRatio,
-                                routeTrack = routeTrack,
-                                markers = markers,
-                            )
-                            cont.resume(rendered)
+                            val projectedRoute = if (routeTrack.size >= 2) {
+                                ArrayList<PointF>(routeTrack.size).also { pts ->
+                                    for (p in routeTrack) {
+                                        if (p.isValid) pts.add(snapshot.pixelForLatLng(LatLng(p.lat, p.lon)))
+                                    }
+                                }
+                            } else {
+                                emptyList()
+                            }
+                            val projectedMarkers = if (markers.isNotEmpty()) {
+                                ArrayList<PointF>(markers.size).also { pts ->
+                                    for (m in markers) {
+                                        if (m.isValid) pts.add(snapshot.pixelForLatLng(LatLng(m.lat, m.lon)))
+                                    }
+                                }
+                            } else {
+                                emptyList()
+                            }
+                            cont.resume(RawSnapshot(snapshot.bitmap, projectedRoute, projectedMarkers))
                         }
                     },
                     object : MapSnapshotter.ErrorHandler {
@@ -124,8 +133,24 @@ object EngineMapSnapshot {
                     },
                 )
             }
+        } ?: return null
+
+        return withContext(Dispatchers.Default) {
+            compositeOverlays(
+                base = raw.bitmap,
+                isDark = isDark,
+                pixelRatio = pixelRatio,
+                routePts = raw.routePts,
+                markerPts = raw.markerPts,
+            )
         }
     }
+
+    private data class RawSnapshot(
+        val bitmap: Bitmap,
+        val routePts: List<PointF>,
+        val markerPts: List<PointF>,
+    )
 
     /** Удобная перегрузка для рендера снимка поездки по треку (границы вычисляются автоматически). */
     suspend fun captureTrip(
@@ -192,72 +217,74 @@ object EngineMapSnapshot {
         )
     }
 
-    private fun renderOverlaysOnCopy(
-        snapshot: MapSnapshot,
+    private fun compositeOverlays(
+        base: Bitmap,
         isDark: Boolean,
         pixelRatio: Float,
-        routeTrack: List<GeoPoint>,
-        markers: List<GeoPoint>,
+        routePts: List<PointF>,
+        markerPts: List<PointF>,
     ): Bitmap {
-        val base = snapshot.bitmap
         val out = base.copy(Bitmap.Config.ARGB_8888, true) ?: return base
-        if (routeTrack.size < 2 && markers.isEmpty()) return out
+        if (out !== base && !base.isRecycled) {
+            base.recycle()
+        }
+        if (routePts.size < 2 && markerPts.isEmpty()) return out
 
         val canvas = Canvas(out)
-
-        if (routeTrack.size >= 2) {
-            val screenPts = ArrayList<PointF>(routeTrack.size)
-            for (p in routeTrack) {
-                if (!p.isValid) continue
-                screenPts.add(snapshot.pixelForLatLng(LatLng(p.lat, p.lon)))
-            }
-            if (screenPts.size >= 2) {
-                val path = Path().apply {
-                    moveTo(screenPts[0].x, screenPts[0].y)
-                    for (i in 1 until screenPts.size) {
-                        lineTo(screenPts[i].x, screenPts[i].y)
-                    }
-                }
-                val casingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.STROKE
-                    strokeCap = Paint.Cap.ROUND
-                    strokeJoin = Paint.Join.ROUND
-                    strokeWidth = 6.5f * pixelRatio
-                    color = if (isDark) ROUTE_CASING_NIGHT else ROUTE_CASING_DAY
-                }
-                val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.STROKE
-                    strokeCap = Paint.Cap.ROUND
-                    strokeJoin = Paint.Join.ROUND
-                    strokeWidth = 4.0f * pixelRatio
-                    color = if (isDark) ROUTE_COLOR_NIGHT else ROUTE_COLOR_DAY
-                }
-                canvas.drawPath(path, casingPaint)
-                canvas.drawPath(path, bodyPaint)
-
-                drawDot(canvas, screenPts.first(), START_DOT_COLOR, 5.0f * pixelRatio, pixelRatio)
-                drawDot(canvas, screenPts.last(), END_DOT_COLOR, 5.5f * pixelRatio, pixelRatio)
-            }
-        }
-
-        for (m in markers) {
-            if (!m.isValid) continue
-            val pt = snapshot.pixelForLatLng(LatLng(m.lat, m.lon))
-            drawDot(canvas, pt, 0xFFD93025.toInt(), 4.5f * pixelRatio, pixelRatio)
-        }
-
-        return out
-    }
-
-    private fun drawDot(canvas: Canvas, pt: PointF, fillColor: Int, radiusPx: Float, pixelRatio: Float) {
         val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
             color = Color.WHITE
         }
         val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
-            color = fillColor
         }
+
+        if (routePts.size >= 2) {
+            val path = Path().apply {
+                moveTo(routePts[0].x, routePts[0].y)
+                for (i in 1 until routePts.size) {
+                    lineTo(routePts[i].x, routePts[i].y)
+                }
+            }
+            val casingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeCap = Paint.Cap.ROUND
+                strokeJoin = Paint.Join.ROUND
+                strokeWidth = 6.5f * pixelRatio
+                color = if (isDark) ROUTE_CASING_NIGHT else ROUTE_CASING_DAY
+            }
+            val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeCap = Paint.Cap.ROUND
+                strokeJoin = Paint.Join.ROUND
+                strokeWidth = 4.0f * pixelRatio
+                color = if (isDark) ROUTE_COLOR_NIGHT else ROUTE_COLOR_DAY
+            }
+            canvas.drawPath(path, casingPaint)
+            canvas.drawPath(path, bodyPaint)
+
+            drawDot(canvas, routePts.first(), START_DOT_COLOR, 5.0f * pixelRatio, pixelRatio, rimPaint, fillPaint)
+            drawDot(canvas, routePts.last(), END_DOT_COLOR, 5.5f * pixelRatio, pixelRatio, rimPaint, fillPaint)
+        }
+
+        val markerRadius = 4.5f * pixelRatio
+        for (pt in markerPts) {
+            drawDot(canvas, pt, 0xFFD93025.toInt(), markerRadius, pixelRatio, rimPaint, fillPaint)
+        }
+
+        return out
+    }
+
+    private fun drawDot(
+        canvas: Canvas,
+        pt: PointF,
+        fillColor: Int,
+        radiusPx: Float,
+        pixelRatio: Float,
+        rimPaint: Paint,
+        fillPaint: Paint,
+    ) {
+        fillPaint.color = fillColor
         canvas.drawCircle(pt.x, pt.y, radiusPx + 1.6f * pixelRatio, rimPaint)
         canvas.drawCircle(pt.x, pt.y, radiusPx, fillPaint)
     }

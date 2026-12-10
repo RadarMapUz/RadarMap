@@ -1,5 +1,9 @@
 package uz.radarmap.feature.map
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.view.Window
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.expandVertically
@@ -38,9 +42,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -50,12 +55,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -66,6 +75,8 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -135,7 +146,6 @@ private object HudConst {
     const val ARRIVAL_COLLAPSE_KMH = 20.0
     const val ARRIVAL_COLLAPSE_METERS = 250.0
     const val HOME_WORK_HERE_METERS = 250.0
-    const val COMPASS_ROTATION_THRESHOLD_DEG = 2.0
     const val WEATHER_MAX_RANGE_METERS = 50_000.0
 }
 
@@ -205,8 +215,8 @@ fun IdleCameraChipLeaf(
     onTapCamera: (Camera) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val telemetry by locationEngine.telemetry.collectAsState()
-    val alert by locationEngine.alertState.collectAsState()
+    val telemetry by locationEngine.telemetry.collectAsStateWithLifecycle()
+    val alert by locationEngine.alertState.collectAsStateWithLifecycle()
     val cam = alert.displayCamera
     val isStale = telemetry.isGpsStale || !hasLocationPermission
     val clickableCam = if (!isStale && alert.distanceMeters.isFinite()) cam else null
@@ -245,8 +255,8 @@ fun TripCameraChipLeaf(
     onTapCamera: (Camera) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val telemetry by locationEngine.telemetry.collectAsState()
-    val alert by locationEngine.alertState.collectAsState()
+    val telemetry by locationEngine.telemetry.collectAsStateWithLifecycle()
+    val alert by locationEngine.alertState.collectAsStateWithLifecycle()
     val cam = alert.displayCamera
     val stale = telemetry.isGpsStale || !hasLocationPermission
     val nearEnough = cam != null &&
@@ -394,7 +404,7 @@ fun WeatherTodayChip(
             ?.takeIf { GeoMath.fastDistance(near.lat, near.lon, it.lat, it.lon) <= HudConst.WEATHER_MAX_RANGE_METERS }
     } ?: return
 
-    val nowSec = System.currentTimeMillis() / 1000L
+    val nowSec = remember(weatherToday, point) { System.currentTimeMillis() / 1000L }
     val mainHazard = point.hazards.firstOrNull { h -> h.from == 0L || (h.from <= nowSec + 6 * 3600L && h.to >= nowSec) }
     val current = point.now
     if (mainHazard == null && current == null) return
@@ -465,8 +475,8 @@ fun SpeedHudLeaf(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalRadarColors.current
-    val telemetry by locationEngine.telemetry.collectAsState()
-    val health by locationEngine.deviceHealth.collectAsState()
+    val telemetry by locationEngine.telemetry.collectAsStateWithLifecycle()
+    val health by locationEngine.deviceHealth.collectAsStateWithLifecycle()
     val lang = if (isUz) "uz" else "ru"
 
     val stale = telemetry.isGpsStale
@@ -572,7 +582,7 @@ fun ManeuverBannerLeaf(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalRadarColors.current
-    val route by locationEngine.routeState.collectAsState()
+    val route by locationEngine.routeState.collectAsStateWithLifecycle()
     val lang = if (isUz) "uz" else "ru"
 
     val step = route.nextManeuver
@@ -768,7 +778,9 @@ fun StreetNamePillLeaf(
             state.nextManeuver?.streetName?.takeIf { it.isNotBlank() }
         }.distinctUntilChanged()
     }
-    val street by streetFlow.collectAsState(initial = locationEngine.routeState.value.nextManeuver?.streetName?.takeIf { it.isNotBlank() })
+    val street by streetFlow.collectAsStateWithLifecycle(
+        initialValue = locationEngine.routeState.value.nextManeuver?.streetName?.takeIf { it.isNotBlank() },
+    )
     val name = street ?: return
     val colors = LocalRadarColors.current
 
@@ -810,8 +822,8 @@ fun ApproachAlertOverlayLeaf(
     onQuickReport: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val telemetry by locationEngine.telemetry.collectAsState()
-    val alert by locationEngine.alertState.collectAsState()
+    val telemetry by locationEngine.telemetry.collectAsStateWithLifecycle()
+    val alert by locationEngine.alertState.collectAsStateWithLifecycle()
     val camera = alert.nearestCamera ?: alert.displayCamera
     if (!alert.isApproaching || camera == null) return
 
@@ -843,6 +855,21 @@ fun ApproachAlertOverlayLeaf(
 
         when (layout) {
             ApproachAlertLayout.FULL_SCREEN -> {
+                val view = LocalView.current
+                val context = LocalContext.current
+                DisposableEffect(view) {
+                    val window = findMapActivityWindow(context)
+                    val insetsController = window?.let { WindowInsetsControllerCompat(it, view) }
+                    val prevLightStatusBars = insetsController?.isAppearanceLightStatusBars
+                    if (insetsController != null) {
+                        insetsController.isAppearanceLightStatusBars = false
+                    }
+                    onDispose {
+                        if (insetsController != null && prevLightStatusBars != null) {
+                            insetsController.isAppearanceLightStatusBars = prevLightStatusBars
+                        }
+                    }
+                }
                 Box(
                     modifier = modifier
                         .fillMaxSize()
@@ -1387,26 +1414,26 @@ fun TripLiveBarLeaf(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalRadarColors.current
-    val trip by locationEngine.tripState.collectAsState()
-    val route by locationEngine.routeState.collectAsState()
+    val trip by locationEngine.tripState.collectAsStateWithLifecycle()
+    val route by locationEngine.routeState.collectAsStateWithLifecycle()
     val lang = if (isUz) "uz" else "ru"
 
     val isGuiding = route.phase == NavigationFlow.Phase.GUIDING && route.activeRoute != null
-    val etaText: String? = if (isGuiding) {
-        val nowSec = System.currentTimeMillis() / 1000.0
-        val etaEpoch = route.arrivalEpochSec
-            ?: ArrivalClock.rounded(ArrivalClock.raw(nowSec, route.remainingSeconds))
-        RadarFormatting.clockTime(etaEpoch)
-    } else null
-
     var clockEpochSec by remember { mutableLongStateOf(System.currentTimeMillis() / 1_000L) }
-    LaunchedEffect(trip.startedAtSec, isGuiding) {
-        if (trip.startedAtSec == null || isGuiding) return@LaunchedEffect
+    val needsClockTicker = (!isGuiding && trip.startedAtSec != null) || (isGuiding && route.arrivalEpochSec == null)
+    LaunchedEffect(trip.startedAtSec, needsClockTicker) {
+        if (!needsClockTicker) return@LaunchedEffect
         while (true) {
             clockEpochSec = System.currentTimeMillis() / 1_000L
             delay(HudConst.ELAPSED_CLOCK_TICK_MS)
         }
     }
+
+    val etaText: String? = if (isGuiding) {
+        val etaEpoch = route.arrivalEpochSec
+            ?: ArrivalClock.rounded(ArrivalClock.raw(clockEpochSec.toDouble(), route.remainingSeconds))
+        RadarFormatting.clockTime(etaEpoch)
+    } else null
 
     MapSurface(
         modifier = modifier
@@ -1472,8 +1499,7 @@ fun TripLiveBarLeaf(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         } else {
-                            val nowSec = max(clockEpochSec.toDouble(), System.currentTimeMillis() / 1000.0)
-                            val elapsedSec = trip.startedAtSec?.let { max(0.0, nowSec - it) } ?: 0.0
+                            val elapsedSec = trip.startedAtSec?.let { max(0.0, clockEpochSec.toDouble() - it) } ?: 0.0
                             Text(
                                 text = RadarFormatting.distance(trip.distanceMeters, lang),
                                 style = RadarTypography.headlineNumeral,
@@ -1573,7 +1599,7 @@ private fun ReportPickerPromptInBar(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Surface(
                 onClick = onCancel,
@@ -1651,18 +1677,22 @@ private fun ReportMorphTile(
         border = if (primary) null else BorderStroke(1.dp, colors.stroke),
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 2.dp, vertical = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
         ) {
             RadarGlyphIcon(glyph = glyph, tint = fg, size = 24.dp)
             Text(
                 text = label,
-                style = RadarTypography.captionBold,
-                fontSize = 13.sp,
+                style = RadarTypography.captionSemibold.copy(
+                    fontSize = 11.sp,
+                    lineHeight = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                ),
                 color = fg,
                 textAlign = TextAlign.Center,
-                maxLines = 2,
+                maxLines = 1,
+                softWrap = false,
                 overflow = TextOverflow.Ellipsis,
             )
         }
@@ -1877,23 +1907,18 @@ fun ParkedCarChipLeaf(
     onForgetCar: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    if (parkedCar == null) return
+    val car = parkedCar ?: return
     val colors = LocalRadarColors.current
     val lang = if (isUz) "uz" else "ru"
 
     val userCoordFlow = remember(locationEngine) {
         locationEngine.telemetry.map { it.coordinate }.distinctUntilChanged()
     }
-    val mapBearingFlow = remember(mapController) {
-        mapController.cameraPosition.map { it.bearing }.distinctUntilChanged()
-    }
-    val userCoord by userCoordFlow.collectAsState(initial = locationEngine.telemetry.value.coordinate)
-    val mapBearing by mapBearingFlow.collectAsState(initial = mapController.cameraPosition.value.bearing)
+    val userCoord by userCoordFlow.collectAsStateWithLifecycle(initialValue = locationEngine.telemetry.value.coordinate)
 
-    val distMeters = userCoord?.let { GeoMath.fastDistance(it, parkedCar.coordinate) }
-    val arrowAngle = userCoord?.let {
-        val bearingToCar = GeoMath.bearing(it.lat, it.lon, parkedCar.lat, parkedCar.lon)
-        (((bearingToCar - mapBearing) % 360.0 + 360.0) % 360.0).toFloat()
+    val distMeters = userCoord?.let { GeoMath.fastDistance(it, car.coordinate) }
+    val bearingToCar: Float? = remember(userCoord, car.lat, car.lon) {
+        userCoord?.let { GeoMath.bearing(it.lat, it.lon, car.lat, car.lon).toFloat() }
     }
 
     var showForgetConfirm by remember { mutableStateOf(false) }
@@ -1920,7 +1945,7 @@ fun ParkedCarChipLeaf(
                     role = Role.Button,
                     onClick = {
                         if (showForgetConfirm) showForgetConfirm = false
-                        else onFocusCar(parkedCar)
+                        else onFocusCar(car)
                     },
                     onLongClick = { showForgetConfirm = !showForgetConfirm },
                 ),
@@ -1962,12 +1987,16 @@ fun ParkedCarChipLeaf(
                             }
                             .padding(horizontal = 8.dp, vertical = 4.dp),
                     )
-                } else if (arrowAngle != null) {
+                } else if (bearingToCar != null) {
                     RadarUiIcon(
                         name = "locationNorth",
                         tint = colors.accent,
                         size = 12.dp,
-                        modifier = Modifier.rotate(arrowAngle),
+                        modifier = Modifier.graphicsLayer {
+                            val mapBearing = mapController.liveBearing
+                            val rel = bearingToCar - (if (mapBearing.isFinite()) mapBearing else 0f)
+                            rotationZ = ((rel % 360f) + 360f) % 360f
+                        },
                     )
                 }
             }
@@ -2201,10 +2230,18 @@ fun RoutePanel(
     val lang = if (isUz) "uz" else "ru"
     val selected = alternatives.getOrNull(selectedIndex) ?: alternatives.firstOrNull()
     val selectedCameras = cameraCounts.getOrElse(selectedIndex) { 0 }
-    val nowSec = System.currentTimeMillis() / 1000.0
-    val arrivalText = selected?.let {
-        RadarFormatting.clockTime(ArrivalClock.rounded(ArrivalClock.raw(nowSec, it.durationSeconds)))
-    } ?: ""
+    var nowSec by remember { mutableDoubleStateOf(System.currentTimeMillis() / 1000.0) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(HudConst.ELAPSED_CLOCK_TICK_MS)
+            nowSec = System.currentTimeMillis() / 1000.0
+        }
+    }
+    val arrivalText = remember(selected?.durationSeconds, nowSec) {
+        selected?.let {
+            RadarFormatting.clockTime(ArrivalClock.rounded(ArrivalClock.raw(nowSec, it.durationSeconds)))
+        } ?: ""
+    }
 
     // Определяем ярлыки вариантов (Быстрый / Меньше камер / Без камер / Короткий)
     val fastestIdx = alternatives.indices.minByOrNull { alternatives[it].durationSeconds } ?: 0
@@ -2430,7 +2467,7 @@ fun RoutePanel(
                     ) {
                         RadarGlyphIcon(
                             glyph = "camera",
-                            tint = if (selectedCameras == 0) colors.textSecondary else colors.cameraEmblem.calmCircle,
+                            tint = if (selectedCameras == 0) colors.textSecondary else colors.textPrimary,
                             size = 16.dp,
                         )
                         Text(
@@ -2548,7 +2585,7 @@ fun ArrivalCardLeaf(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalRadarColors.current
-    val telemetry by locationEngine.telemetry.collectAsState()
+    val telemetry by locationEngine.telemetry.collectAsStateWithLifecycle()
     val needsConfirm = telemetry.speedKmh >= HudConst.ARRIVAL_CONFIRM_MIN_KMH
 
     var isArmed by remember { mutableStateOf(false) }
@@ -2966,36 +3003,40 @@ private fun MapCompassLeaf(
     mapController: RadarMapController,
     onResetNorth: () -> Unit,
 ) {
-    val bearingFlow = remember(mapController) {
-        mapController.cameraPosition.map { it.bearing }.distinctUntilChanged()
-    }
-    val bearing by bearingFlow.collectAsState(initial = mapController.cameraPosition.value.bearing)
-    val norm = ((bearing % 360.0) + 360.0) % 360.0
-    val rotated = norm > HudConst.COMPASS_ROTATION_THRESHOLD_DEG && norm < (360.0 - HudConst.COMPASS_ROTATION_THRESHOLD_DEG)
-
-    if (!rotated) return
+    val isNorthUp by mapController.isNorthUp.collectAsStateWithLifecycle()
+    if (isNorthUp) return
     val colors = LocalRadarColors.current
+    val needleColor = colors.textPrimary
     CircleControl(onClick = onResetNorth) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
-            modifier = Modifier.rotate(-norm.toFloat()),
+            modifier = Modifier.graphicsLayer {
+                val b = mapController.liveBearing
+                rotationZ = if (b.isFinite()) -b else 0f
+            },
         ) {
-            Canvas(modifier = Modifier.size(width = 8.dp, height = 6.dp)) {
-                val p = Path().apply {
-                    moveTo(size.width / 2f, 0f)
-                    lineTo(size.width, size.height)
-                    lineTo(0f, size.height)
-                    close()
-                }
-                drawPath(p, color = colors.textPrimary)
-            }
+            Spacer(
+                modifier = Modifier
+                    .size(width = 8.dp, height = 6.dp)
+                    .drawWithCache {
+                        val triangle = Path().apply {
+                            moveTo(size.width / 2f, 0f)
+                            lineTo(size.width, size.height)
+                            lineTo(0f, size.height)
+                            close()
+                        }
+                        onDrawBehind {
+                            drawPath(triangle, color = needleColor)
+                        }
+                    },
+            )
             Text(
                 text = "N",
                 style = RadarTypography.bodyBoldNumeral,
                 fontSize = 14.sp,
                 lineHeight = 14.sp,
-                color = colors.textPrimary,
+                color = needleColor,
             )
         }
     }
@@ -3114,4 +3155,10 @@ private fun MapMuteControl(
             )
         }
     }
+}
+
+private tailrec fun findMapActivityWindow(context: Context?): Window? = when (context) {
+    is Activity -> context.window
+    is ContextWrapper -> findMapActivityWindow(context.baseContext)
+    else -> null
 }

@@ -69,8 +69,8 @@ enum class CursorStyle(
 object EngineRuntimeIcons {
     // --- Имена иконок камер ---
     const val CAMERA_STATIONARY = "radar-cam-stationary"
-    const val CAMERA_RADAR = "radar-cam-radar"
-    const val CAMERA_INTELLIGENT = "radar-cam-intelligent"
+    const val CAMERA_RADAR = CAMERA_STATIONARY
+    const val CAMERA_INTELLIGENT = CAMERA_STATIONARY
     const val CAMERA_MOBILE = "radar-cam-mobile"
     const val CAMERA_TRIPOD = "radar-cam-tripod"
     const val CAMERA_DPS = "radar-cam-dps"
@@ -109,10 +109,31 @@ object EngineRuntimeIcons {
     private const val COLOR_GRAPHITE_CALM_DAY = 0xFF5E6773.toInt()
     private const val COLOR_GRAPHITE_NIGHT = 0xFFE3E7ED.toInt()
     private const val COLOR_GRAPHITE_CALM_NIGHT = 0xFFAEB6C2.toInt()
+    private const val COLOR_CALM_NIGHT_FILL = 0xFF2B323B.toInt()
+    private const val COLOR_CALM_NIGHT_RIM = 0x6BFFFFFF.toInt()
+    private const val COLOR_POST_SLATE = 0xFF46525E.toInt()
     private const val COLOR_DARK_INK = 0xFF14181D.toInt()
     private const val COLOR_WHITE = 0xFFFFFFFF.toInt()
     private const val COLOR_ROUTE_CASING_DAY = 0xFF0A3F8F.toInt()
     private const val COLOR_ROUTE_CASING_NIGHT = 0xFF0E1A33.toInt()
+
+    private const val MAX_ICON_CACHE_ENTRIES = 4
+    private const val MAX_CURSOR_CACHE_ENTRIES = 8
+
+    private data class IconCacheKey(val isDark: Boolean, val densityDpi: Int)
+    private data class CursorCacheKey(val cursor: CursorStyle, val densityDpi: Int)
+
+    private val iconCacheLock = Any()
+    private val iconCache = object : LinkedHashMap<IconCacheKey, HashMap<String, Bitmap>>(6, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<IconCacheKey, HashMap<String, Bitmap>>?): Boolean =
+            size > MAX_ICON_CACHE_ENTRIES
+    }
+
+    private val cursorCacheLock = Any()
+    private val cursorCache = object : LinkedHashMap<CursorCacheKey, Bitmap>(10, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<CursorCacheKey, Bitmap>?): Boolean =
+            size > MAX_CURSOR_CACHE_ENTRIES
+    }
 
     // --- Размеры холстов (dp) ---
     private const val CAMERA_CALM_DP = 22f
@@ -166,27 +187,106 @@ object EngineRuntimeIcons {
         return when (type) {
             CameraType.Accident -> "#D93025"
             CameraType.Tripod, CameraType.MobileRadar -> "#FFB020"
-            CameraType.DpsPost -> if (isDark) "#5FA2FF" else "#0B62D0"
+            CameraType.DpsPost -> "#46525E"
             else -> if (isDark) "#AEB6C2" else "#5E6773"
         }
     }
 
     /**
-     * Регистрирует полный набор runtime-иконок `radar-*` и 3D-курсоров в переданном [Style].
-     * Безопасен к повторному вызову при перезагрузке стиля день/ночь.
+     * Прогревает кэш runtime-иконок и активного курсора на фоновом потоке,
+     * чтобы последующий вызов [registerAll] в `onStyleLoaded` не тратил CPU главного потока.
      */
-    fun registerAll(context: Context, style: Style, isDark: Boolean) {
+    fun preloadIcons(
+        context: Context,
+        isDark: Boolean,
+        activeCursor: CursorStyle = CursorStyle.ARROW,
+    ) {
         val dm = context.resources.displayMetrics
-        val density = dm.density
-        val dpi = dm.densityDpi
+        getOrBuildIconMap(dm.density, dm.densityDpi, isDark)
+        preloadCursor(context, activeCursor)
+    }
+
+    /** Прогревает кэш PNG-курсора для заданного [cursorStyle] (безопасно вызывать вне Main-потока). */
+    fun preloadCursor(context: Context, cursorStyle: CursorStyle) {
+        val resId = cursorStyle.drawableRes ?: return
+        val dm = context.resources.displayMetrics
+        getOrLoadCursorBitmap(context, cursorStyle, resId, dm.density, dm.densityDpi)
+    }
+
+    /**
+     * Лениво декодирует и регистрирует в [Style] только выбранный [cursorStyle]
+     * (стрелка [CursorStyle.ARROW] уже входит в базовый набор [CURSOR_DEFAULT]).
+     */
+    fun ensureCursorRegistered(context: Context, style: Style, cursorStyle: CursorStyle) {
+        val resId = cursorStyle.drawableRes ?: return
+        if (style.getImage(cursorStyle.iconName) != null) return
+        val dm = context.resources.displayMetrics
+        val bmp = getOrLoadCursorBitmap(context, cursorStyle, resId, dm.density, dm.densityDpi) ?: return
+        style.addImage(cursorStyle.iconName, bmp)
+    }
+
+    /**
+     * Регистрирует набор runtime-иконок `radar-*` и активный курсор в переданном [Style].
+     * Безопасен к повторному вызову при перезагрузке стиля день/ночь (использует кэш по `(isDark, densityDpi)`).
+     */
+    fun registerAll(
+        context: Context,
+        style: Style,
+        isDark: Boolean,
+        activeCursor: CursorStyle = CursorStyle.ARROW,
+    ) {
+        val dm = context.resources.displayMetrics
+        val icons = getOrBuildIconMap(dm.density, dm.densityDpi, isDark)
+        style.addImages(HashMap(icons))
+        ensureCursorRegistered(context, style, activeCursor)
+    }
+
+    private fun getOrBuildIconMap(
+        density: Float,
+        dpi: Int,
+        isDark: Boolean,
+    ): HashMap<String, Bitmap> {
+        val key = IconCacheKey(isDark = isDark, densityDpi = dpi)
+        synchronized(iconCacheLock) {
+            iconCache[key]?.let { return it }
+        }
+        val built = buildIconMap(density, dpi, isDark)
+        synchronized(iconCacheLock) {
+            return iconCache[key] ?: built.also { iconCache[key] = it }
+        }
+    }
+
+    private fun getOrLoadCursorBitmap(
+        context: Context,
+        cursorStyle: CursorStyle,
+        @DrawableRes resId: Int,
+        density: Float,
+        dpi: Int,
+    ): Bitmap? {
+        val key = CursorCacheKey(cursor = cursorStyle, densityDpi = dpi)
+        synchronized(cursorCacheLock) {
+            cursorCache[key]?.let { return it }
+        }
+        val loaded = loadCursorBitmap(context, resId, density, dpi) ?: return null
+        synchronized(cursorCacheLock) {
+            return cursorCache[key] ?: loaded.also { cursorCache[key] = it }
+        }
+    }
+
+    private fun buildIconMap(
+        density: Float,
+        dpi: Int,
+        isDark: Boolean,
+    ): HashMap<String, Bitmap> {
         val daylight = !isDark
+        val out = HashMap<String, Bitmap>(32)
 
         fun put(name: String, bitmap: Bitmap) {
             bitmap.density = dpi
-            style.addImage(name, bitmap)
+            out[name] = bitmap
         }
 
-        // 1. Все типы камер в 3 состояниях: calm / path / alert
+        // 1. Все типы камер в 3 состояниях: calm / path / alert (стационарные дедуплицированы)
         registerCameraSet(density, dpi, daylight, ::put)
 
         // 2. Маршрутные маркеры и стрелки
@@ -262,14 +362,9 @@ object EngineRuntimeIcons {
         put(CLOSURE, drawFromIconSet("closure", daylight, density, dpi))
         put(STOP_SIGN, drawFromIconSet("stop", daylight, density, dpi))
 
-        // 5. Курсор по умолчанию (3-тоновая синяя стрелка) и 3D-машинки из drawable
+        // 5. Курсор по умолчанию (3-тоновая синяя стрелка); PNG-курсоры грузятся лениво в ensureCursorRegistered
         put(CURSOR_DEFAULT, drawDefaultCursor(density, dpi))
-        for (cursor in CursorStyle.entries) {
-            val resId = cursor.drawableRes ?: continue
-            loadCursorBitmap(context, resId, density, dpi)?.let { bmp ->
-                put(cursor.iconName, bmp)
-            }
-        }
+        return out
     }
 
     private fun registerCameraSet(
@@ -280,25 +375,23 @@ object EngineRuntimeIcons {
     ) {
         val alertFill = if (daylight) COLOR_DANGER_DAY else COLOR_DANGER_NIGHT
         val alertInk = if (daylight) COLOR_WHITE else COLOR_DARK_INK
-        val calmFill = if (daylight) COLOR_GRAPHITE_CALM_DAY else COLOR_GRAPHITE_CALM_NIGHT
-        val calmInk = if (daylight) COLOR_WHITE else COLOR_DARK_INK
-        val calmRim = if (daylight) COLOR_WHITE else COLOR_DARK_INK
+        val calmFill = if (daylight) COLOR_GRAPHITE_CALM_DAY else COLOR_CALM_NIGHT_FILL
+        val calmInk = COLOR_WHITE
+        val calmRim = if (daylight) COLOR_WHITE else COLOR_CALM_NIGHT_RIM
         val pathFill = if (daylight) COLOR_GRAPHITE_DAY else COLOR_GRAPHITE_NIGHT
         val pathInk = if (daylight) COLOR_WHITE else COLOR_DARK_INK
-        val dpsFill = if (daylight) COLOR_ACCENT_DAY else COLOR_ACCENT_NIGHT
-        val dpsInk = if (daylight) COLOR_WHITE else COLOR_DARK_INK
+        val dpsFill = COLOR_POST_SLATE
+        val dpsInk = COLOR_WHITE
 
-        // Стационарные камеры / радары / интеллектуальные (диск вне пути, булавка на пути и в тревоге)
+        // Стационарные камеры / радары / интеллектуальные (единый дедуплицированный растр) + прочие
         val stationarySpecs = listOf(
-            Triple(CAMERA_STATIONARY, "camera", calmFill),
-            Triple(CAMERA_RADAR, "camera", calmFill),
-            Triple(CAMERA_INTELLIGENT, "camera", calmFill),
-            Triple(CAMERA_OTHER, "other", calmFill),
+            CAMERA_STATIONARY to "camera",
+            CAMERA_OTHER to "other",
         )
-        for ((name, glyph, fill) in stationarySpecs) {
+        for ((name, glyph) in stationarySpecs) {
             put(
                 name,
-                drawCarrierGlyph("disc", glyph, fill, calmInk, calmRim, CAMERA_CALM_DP, daylight, density, dpi),
+                drawCarrierGlyph("disc", glyph, calmFill, calmInk, calmRim, CAMERA_CALM_DP, daylight, density, dpi),
             )
             put(
                 "$name-path",
@@ -310,7 +403,7 @@ object EngineRuntimeIcons {
             )
         }
 
-        // Пост ДПС — синий щит
+        // Пост ДПС — графитово-сизый щит (postSlate, не конфликтует с синим маршрутом)
         put(
             CAMERA_DPS,
             drawCarrierGlyph("disc", "post", dpsFill, dpsInk, calmRim, CAMERA_CALM_DP, daylight, density, dpi),
@@ -341,7 +434,7 @@ object EngineRuntimeIcons {
                 outerRimColor = diamondOuter,
             )
             put(name, normal)
-            put("$name-path", normal.copy(Bitmap.Config.ARGB_8888, false).also { it.density = dpi })
+            put("$name-path", normal)
             put(
                 "$name-alert",
                 drawCarrierGlyph(
@@ -371,7 +464,7 @@ object EngineRuntimeIcons {
             dpi = dpi,
         )
         put(CAMERA_ACCIDENT, accidentNormal)
-        put("$CAMERA_ACCIDENT-path", accidentNormal.copy(Bitmap.Config.ARGB_8888, false).also { it.density = dpi })
+        put("$CAMERA_ACCIDENT-path", accidentNormal)
         put(
             "$CAMERA_ACCIDENT-alert",
             drawCarrierGlyph(
@@ -422,7 +515,9 @@ object EngineRuntimeIcons {
         strikeThrough: Boolean = false,
     ): Bitmap {
         val carrier = IconPaths.carriers[carrierKey] ?: IconPaths.carriers.getValue("disc")
-        val unit = sideDp / 24f
+        // Нормализуем ширину носителя (diamond=30, triangle=28 vs disc/pin=24), чтобы избежать двойного масштабирования
+        val refWidth = max(carrier.width.toFloat(), 24f)
+        val unit = sideDp / refWidth
         val wDp = carrier.width.toFloat() * unit
         val hDp = carrier.height.toFloat() * unit
         val pad = SHADOW_PAD_DP + if (outerRimColor != null) 1.5f else 0f

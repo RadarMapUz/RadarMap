@@ -9,12 +9,17 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import uz.radarmap.widgets.CommuteRefreshWorker
 
 class MainActivity : AppCompatActivity() {
@@ -28,12 +33,19 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         captureDeepLink(intent)
-        CommuteRefreshWorker.schedule(this)
+        lifecycleScope.launch(Dispatchers.IO) {
+            CommuteRefreshWorker.scheduleIfWidgetInstalled(applicationContext)
+        }
 
         setContent {
-            val uri by pendingDeepLink.collectAsState()
-            val trip by appEnv.locationEngine.tripState.collectAsState()
-            val settings by appEnv.settings.state.collectAsState()
+            val env = appEnv
+            val uri by pendingDeepLink.collectAsStateWithLifecycle()
+            val isTripActive by remember(env) {
+                env.locationEngine.tripState.map { it.isActive }.distinctUntilChanged()
+            }.collectAsStateWithLifecycle(initialValue = env.locationEngine.tripState.value.isActive)
+            val keepScreenOn by remember(env) {
+                env.settings.state.map { it.keepScreenOn }.distinctUntilChanged()
+            }.collectAsStateWithLifecycle(initialValue = env.settings.current.keepScreenOn)
             var carHandoffShowing by remember { mutableStateOf(false) }
             var daylightMode by remember { mutableStateOf(false) }
 
@@ -52,8 +64,8 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
-            LaunchedEffect(trip.isActive, settings.keepScreenOn, carHandoffShowing) {
-                if (trip.isActive && settings.keepScreenOn && !carHandoffShowing) {
+            LaunchedEffect(isTripActive, keepScreenOn, carHandoffShowing) {
+                if (isTripActive && keepScreenOn && !carHandoffShowing) {
                     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 } else {
                     window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -61,7 +73,7 @@ class MainActivity : AppCompatActivity() {
             }
 
             RootScreen(
-                env = appEnv,
+                env = env,
                 pendingDeepLinkUri = uri,
                 onDeepLinkConsumed = { pendingDeepLink.value = null },
                 onCarHandoffShowingChanged = { carHandoffShowing = it },

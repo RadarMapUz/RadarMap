@@ -28,7 +28,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -45,6 +44,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -97,8 +97,8 @@ fun PlacePickerMap(
     val colors = LocalRadarColors.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val appState by settings.state.collectAsState()
-    val tileRelease by (tileReleaseStore?.release?.collectAsState() ?: remember { mutableStateOf<TileRelease?>(null) })
+    val appState by settings.state.collectAsStateWithLifecycle()
+    val tileRelease by (tileReleaseStore?.release?.collectAsStateWithLifecycle() ?: remember { mutableStateOf<TileRelease?>(null) })
 
     val isUz = isUzbekLanguage(appState.language)
     val lang = if (isUz) "uz" else "ru"
@@ -125,8 +125,8 @@ fun PlacePickerMap(
     }
 
     val mapController = remember { RadarMapController() }
-    val cameraSnapshot by mapController.cameraPosition.collectAsState()
-    val isStyleLoaded by mapController.isStyleLoaded.collectAsState()
+    val cameraSnapshot by mapController.cameraPosition.collectAsStateWithLifecycle()
+    val isStyleLoaded by mapController.isStyleLoaded.collectAsStateWithLifecycle()
 
     var settledCenter by remember { mutableStateOf(startPoint) }
     var isMoving by remember { mutableStateOf(false) }

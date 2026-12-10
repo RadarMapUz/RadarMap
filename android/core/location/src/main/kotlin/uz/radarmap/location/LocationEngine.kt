@@ -82,7 +82,10 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.cos
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /** Гранулярный поток живой телеметрии (1 Гц, для изоляции перерисовок спидометра и курсора). */
@@ -214,12 +217,22 @@ class LocationEngine(
     private val rerouteGate = RerouteGate()
 
     // --- Рабочее состояние ---
+    @Volatile
     private var observing = false
+    @Volatile
+    private var isAppForeground = true
+    @Volatile
+    private var isCarSessionConnected = false
+    private var gpsRunning = false
     private var fixJob: Job? = null
     private var commandJob: Job? = null
     private var tickJob: Job? = null
     private var routeBuildJob: Job? = null
+    private var routeCameraPrecomputeJob: Job? = null
     private var undoReportJob: Job? = null
+
+    private val isCarLinked: Boolean
+        get() = carLinkService.state.value.isLinked || isCarSessionConnected
 
     private var currentGpsRequest: GpsTiers.Request = GpsTiers.foreground(lowPower = false)
     private var lastFixEpochSec: Double = 0.0
@@ -260,6 +273,21 @@ class LocationEngine(
     private val announcedManeuverKeys = HashSet<String>()
     private var pendingArrival: ArrivalFinish.Arrival? = null
 
+    private class RouteCameraProjectionCache(
+        val line: RouteCut.Line,
+        val minLat: Double,
+        val maxLat: Double,
+        val minLon: Double,
+        val maxLon: Double,
+        val alongByCameraId: ConcurrentHashMap<Int, Double> = ConcurrentHashMap(),
+    ) {
+        fun isInsideBbox(lat: Double, lon: Double): Boolean =
+            lat in minLat..maxLat && lon in minLon..maxLon
+    }
+
+    @Volatile
+    private var cameraAlongRouteCache: RouteCameraProjectionCache? = null
+
     // --- Последняя пользовательская отметка (окно «Отменить» 8 с) ---
     private var lastSubmittedReportId: Int? = null
 
@@ -275,6 +303,7 @@ class LocationEngine(
 
         carLinkService.onCarConnected = { _, _ ->
             scope.launch(Dispatchers.Default) {
+                engineMutex.withLock { reconcileActiveTrackingLocked() }
                 val mode = settings.current.tripStartMode
                 if (mode != TripStartMode.MANUAL && !_tripState.value.isActive && !_tripState.value.isPassengerMode) {
                     startTripInternal(manual = false, byCarLink = true)
@@ -287,14 +316,14 @@ class LocationEngine(
                     pendingArrival = pendingArrival?.copy(carDisconnected = true)
                     stopTripInternal(NavigationFlow.TripEnd.AUTO)
                 }
+                engineMutex.withLock { reconcileActiveTrackingLocked() }
             }
         }
 
-        val initialReq = GpsTiers.foreground(lowPower = thermalMonitor.state.value.isSavingBattery)
-        currentGpsRequest = initialReq
-        locationProvider.start(initialReq)
-
         fixJob = scope.launch(Dispatchers.Default) {
+            engineMutex.withLock {
+                reconcileActiveTrackingLocked()
+            }
             // Засеваем последнюю известную координату для быстрого старта карты/маршрутов
             locationProvider.lastKnownFix()?.let { seed ->
                 engineMutex.withLock {
@@ -320,12 +349,72 @@ class LocationEngine(
                 handleServiceCommand(cmd)
             }
         }
+    }
 
-        tickJob = scope.launch(Dispatchers.Default) {
-            while (isActive) {
-                delay(HOUSEKEEPING_TICK_MS)
-                engineMutex.withLock {
-                    housekeepingTickLocked()
+    /**
+     * Уведомляет движок о переходе приложения на передний/задний план.
+     * В фоне без активной поездки и без подключённой машины/Android Auto снимает
+     * высокочастотный GPS-запрос и останавливает 1 Гц `tickJob`, экономя батарею.
+     */
+    fun setAppForeground(foreground: Boolean) {
+        isAppForeground = foreground
+        scope.launch(Dispatchers.Default) {
+            engineMutex.withLock {
+                reconcileActiveTrackingLocked()
+            }
+        }
+    }
+
+    /** Уведомляет движок о подключении/отключении сессии Android Auto. */
+    fun setCarSessionConnected(connected: Boolean) {
+        isCarSessionConnected = connected
+        scope.launch(Dispatchers.Default) {
+            engineMutex.withLock {
+                reconcileActiveTrackingLocked()
+            }
+        }
+    }
+
+    private fun shouldRunActiveTrackingLocked(): Boolean =
+        observing && (isAppForeground || _tripState.value.isActive || isCarLinked)
+
+    private fun reconcileActiveTrackingLocked() {
+        if (shouldRunActiveTrackingLocked()) {
+            if (!gpsRunning) {
+                val lowPower = thermalMonitor.state.value.isSavingBattery
+                val req = if (_tripState.value.isActive) {
+                    GpsTiers.request(tier = 0, watched = true)
+                } else {
+                    GpsTiers.foreground(lowPower = lowPower)
+                }
+                currentGpsRequest = req
+                locationProvider.start(req)
+                gpsRunning = true
+            }
+            if (tickJob == null || tickJob?.isActive != true) {
+                tickJob = scope.launch(Dispatchers.Default) {
+                    while (isActive) {
+                        delay(HOUSEKEEPING_TICK_MS)
+                        engineMutex.withLock {
+                            housekeepingTickLocked()
+                        }
+                    }
+                }
+            }
+        } else {
+            tickJob?.cancel()
+            tickJob = null
+            if (gpsRunning) {
+                locationProvider.stop()
+                gpsRunning = false
+            }
+            motionLogStore.flush()
+            val center = lastKnownCoord
+            if (observing && center != null && lastGeofenceSyncCoord == null && !_tripState.value.isActive) {
+                lastGeofenceSyncCoord = center
+                scope.launch(Dispatchers.IO) {
+                    val cams = cameraStore.nearestCameras(center, AppConfig.MAX_MONITORED_CAMERA_GEOFENCES)
+                    geofenceManager.syncGeofences(center, cams, AppConfig.ALERT_RADIUS_METERS)
                 }
             }
         }
@@ -338,13 +427,18 @@ class LocationEngine(
         commandJob?.cancel()
         tickJob?.cancel()
         routeBuildJob?.cancel()
+        routeCameraPrecomputeJob?.cancel()
         undoReportJob?.cancel()
         fixJob = null
         commandJob = null
         tickJob = null
+        routeCameraPrecomputeJob = null
+        cameraAlongRouteCache = null
+        gpsRunning = false
         locationProvider.stop()
         carLinkService.stop()
         thermalMonitor.stop()
+        motionLogStore.flush()
 
         // При остановке наблюдения в фоне держим геозоны взведёнными вокруг последней точки.
         val center = lastKnownCoord
@@ -619,6 +713,7 @@ class LocationEngine(
             }
 
             DrivingServiceBridge.setTripActive(true)
+            reconcileActiveTrackingLocked()
             pushOngoingNotificationLocked()
             true
         }
@@ -627,6 +722,7 @@ class LocationEngine(
 
         settings.setMuteUntilTripEnd(false)
         tripStore.setParkedCar(null)
+        alertPlayer.warmUp(activeVoiceLanguage())
         DrivingForegroundService.start(appContext, DrivingForegroundService.ACTION_START_TRIP)
         if (manual) {
             speakPhrase(VoiceEvent.Phrase.TRIP_STARTED, urgent = false)
@@ -710,8 +806,10 @@ class LocationEngine(
             DrivingServiceBridge.setTripActive(false)
             notificationController.clearCameraApproaching()
             notificationController.clearDriverCheckPrompt()
+            reconcileActiveTrackingLocked()
         }
 
+        motionLogStore.flush()
         settings.setMuteUntilTripEnd(false)
         DrivingForegroundService.stop(appContext)
 
@@ -814,8 +912,6 @@ class LocationEngine(
         }
         if (smoothedKmh >= AppConfig.MOVEMENT_SEEN_SPEED_KMH) {
             lastMovementEpochSec = nowSec
-            DrivingServiceBridge.noteMovementOrFix()
-        } else {
             DrivingServiceBridge.noteMovementOrFix()
         }
 
@@ -985,16 +1081,17 @@ class LocationEngine(
 
         // 5. Устойчивое превышение скорости (OverspeedRun)
         val tolKmh = settings.current.overspeedToleranceKmh.toDouble()
-        val isOverspeeding = enforcedLimit != null && smoothedKmh > enforcedLimit + tolKmh
+        val limitThreshold = enforcedLimit?.let { it + tolKmh }
+        val isOverspeeding = limitThreshold != null && smoothedKmh > limitThreshold
         overspeedRun.note(smoothedKmh, isOverspeeding, nowSec)
         val sustainSec = if (approachingCam != null) {
             AppConfig.OVERSPEED_SUSTAIN_NEAR_CAMERA_SECONDS
         } else {
             AppConfig.OVERSPEED_SUSTAIN_SECONDS
         }
-        if (isOverspeeding &&
-            enforcedLimit != null &&
-            overspeedRun.isSustained(enforcedLimit + tolKmh, sustainSec, nowSec) &&
+        if (limitThreshold != null &&
+            isOverspeeding &&
+            overspeedRun.isSustained(limitThreshold, sustainSec, nowSec) &&
             shouldSpeakStandaloneOverspeed(approachingCam != null, voicePlan, nowSec)
         ) {
             lastOverspeedSpeechSec = nowSec
@@ -1160,7 +1257,9 @@ class LocationEngine(
         label: String?,
     ) {
         val chosen = options.getOrNull(selectedIndex) ?: return
-        activeRouteLine = RouteCut.Line(chosen.points)
+        val line = RouteCut.Line(chosen.points)
+        activeRouteLine = line
+        scheduleRouteCameraPrecomputeLocked(line)
         routeHintSegment = 0
         rerouteGate.reset()
         announcedManeuverKeys.clear()
@@ -1200,12 +1299,76 @@ class LocationEngine(
     }
 
     private fun clearRouteLocked() {
+        routeCameraPrecomputeJob?.cancel()
+        routeCameraPrecomputeJob = null
+        cameraAlongRouteCache = null
         activeRouteLine = null
         activeRouteStop = null
         routeHintSegment = 0
         rerouteGate.reset()
         announcedManeuverKeys.clear()
         _routeState.value = LiveRouteState(phase = NavigationFlow.Phase.FREE)
+    }
+
+    /**
+     * Один раз на `Dispatchers.Default` предвычисляет проекцию камер внутри коридора маршрута,
+     * чтобы 1 Гц цикл `routeCameraRemainingMeters(...)` выполнялся за O(1).
+     */
+    private fun scheduleRouteCameraPrecomputeLocked(line: RouteCut.Line) {
+        routeCameraPrecomputeJob?.cancel()
+        val coords = line.coordinates
+        if (coords.size < 2) {
+            cameraAlongRouteCache = null
+            return
+        }
+
+        var minLat = Double.POSITIVE_INFINITY
+        var maxLat = Double.NEGATIVE_INFINITY
+        var minLon = Double.POSITIVE_INFINITY
+        var maxLon = Double.NEGATIVE_INFINITY
+        for (pt in coords) {
+            minLat = min(minLat, pt.lat)
+            maxLat = max(maxLat, pt.lat)
+            minLon = min(minLon, pt.lon)
+            maxLon = max(maxLon, pt.lon)
+        }
+        val midLat = (minLat + maxLat) * 0.5
+        val padLat = (AppConfig.CORRIDOR_CITY_METERS + 50.0) / 111_000.0
+        val padLon = padLat / max(0.2, cos(Math.toRadians(midLat)))
+        val cache = RouteCameraProjectionCache(
+            line = line,
+            minLat = minLat - padLat,
+            maxLat = maxLat + padLat,
+            minLon = minLon - padLon,
+            maxLon = maxLon + padLon,
+        )
+        cameraAlongRouteCache = cache
+
+        routeCameraPrecomputeJob = scope.launch(Dispatchers.Default) {
+            val nearby = cameraStore.camerasInBounds(
+                minLat = cache.minLat,
+                maxLat = cache.maxLat,
+                minLon = cache.minLon,
+                maxLon = cache.maxLon,
+            )
+            for (cam in nearby) {
+                if (!isActive || cameraAlongRouteCache !== cache) return@launch
+                val camProj = RouteProjection.project(
+                    point = cam.coordinate,
+                    coords = line.coordinates,
+                    mercator = line.points,
+                    cumulative = line.cumulative,
+                    hintSegment = 0,
+                    allowFullScan = true,
+                )
+                val value = if (camProj.deviationMeters <= AppConfig.CORRIDOR_CITY_METERS) {
+                    camProj.along
+                } else {
+                    Double.NaN
+                }
+                cache.alongByCameraId[cam.id] = value
+            }
+        }
     }
 
     private fun updateRouteProgressLocked(
@@ -1603,6 +1766,7 @@ class LocationEngine(
     // ==================== GPS-тиры, геозоны, голос, уведомления ====================
 
     private fun updateAdaptiveGpsTierLocked(nearestDistMeters: Double, speedKmh: Double, nowSec: Double) {
+        if (!gpsRunning) return
         val idleSeconds = if (lastMovementEpochSec > 0.0) max(0.0, nowSec - lastMovementEpochSec) else 0.0
         val lowPower = thermalMonitor.state.value.isSavingBattery
         val nextReq = if (_tripState.value.isActive) {
@@ -1658,6 +1822,8 @@ class LocationEngine(
                 isMuted = trip.isMutedThisTrip,
                 canUndoReport = trip.canUndoLastReport,
                 isLockScreenPrivate = settings.current.lockScreenPrivate,
+                nearestCameraId = alert.displayCamera?.id,
+                alertLevel = alert.level,
             ),
         )
     }
@@ -1665,6 +1831,14 @@ class LocationEngine(
     private fun routeCameraRemainingMeters(cam: Camera, proj: RouteProjection.Result?): Double? {
         val line = activeRouteLine ?: return null
         val cur = proj ?: return null
+        val cache = cameraAlongRouteCache?.takeIf { it.line === line }
+        if (cache != null) {
+            if (!cache.isInsideBbox(cam.lat, cam.lon)) return null
+            val cachedAlong = cache.alongByCameraId[cam.id]
+            if (cachedAlong != null) {
+                return if (cachedAlong.isNaN()) null else cachedAlong - cur.along
+            }
+        }
         val camProj = RouteProjection.project(
             point = cam.coordinate,
             coords = line.coordinates,
@@ -1673,8 +1847,13 @@ class LocationEngine(
             hintSegment = cur.segmentIndex,
             allowFullScan = true,
         )
-        if (camProj.deviationMeters > AppConfig.CORRIDOR_CITY_METERS) return null
-        return camProj.along - cur.along
+        val alongOrNaN = if (camProj.deviationMeters <= AppConfig.CORRIDOR_CITY_METERS) {
+            camProj.along
+        } else {
+            Double.NaN
+        }
+        cache?.alongByCameraId?.put(cam.id, alongOrNaN)
+        return if (alongOrNaN.isNaN()) null else alongOrNaN - cur.along
     }
 
     private fun shouldSpeakStandaloneOverspeed(

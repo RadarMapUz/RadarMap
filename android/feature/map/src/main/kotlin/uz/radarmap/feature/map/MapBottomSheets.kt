@@ -6,20 +6,24 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -47,7 +51,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -63,14 +66,19 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -160,7 +168,9 @@ internal fun TripMenuPopoverHost(
     val isParkedFlow = remember(locationEngine) {
         locationEngine.telemetry.map { it.speedKmh < PARKED_SPEED_KMH }.distinctUntilChanged()
     }
-    val isParked by isParkedFlow.collectAsState(initial = locationEngine.telemetry.value.speedKmh < PARKED_SPEED_KMH)
+    val isParked by isParkedFlow.collectAsStateWithLifecycle(
+        initialValue = locationEngine.telemetry.value.speedKmh < PARKED_SPEED_KMH,
+    )
     val latestOnClose by rememberUpdatedState(onClose)
 
     // Автозакрытие через 8 секунд простоя
@@ -413,11 +423,18 @@ private fun PopoverSwitchRow(
     onCheckedChange: (Boolean) -> Unit,
 ) {
     val colors = LocalRadarColors.current
+    val haptic = LocalHapticFeedback.current
+    val uncheckedTrack = if (colors.isDaylight) Color(0xFFDCE0E5) else Color(0xFF39393D)
+    val uncheckedBorder = if (colors.isDaylight) Color(0x1F000000) else Color(0x29FFFFFF)
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = RadarRadius.controlSize)
-            .clickable { onCheckedChange(!checked) }
+            .clickable {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onCheckedChange(!checked)
+            }
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -431,13 +448,16 @@ private fun PopoverSwitchRow(
         )
         Switch(
             checked = checked,
-            onCheckedChange = onCheckedChange,
+            onCheckedChange = { next ->
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onCheckedChange(next)
+            },
             colors = SwitchDefaults.colors(
                 checkedThumbColor = Color.White,
                 checkedTrackColor = colors.accentFill,
                 uncheckedThumbColor = Color.White,
-                uncheckedTrackColor = colors.quietFill,
-                uncheckedBorderColor = Color.Transparent,
+                uncheckedTrackColor = uncheckedTrack,
+                uncheckedBorderColor = uncheckedBorder,
             ),
         )
     }
@@ -504,18 +524,24 @@ internal fun MapPointBar(
 
             if (inGuidingTrip && onAddStop != null) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Min),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    SecondaryButton(
-                        text = if (isUz) "Yoʻl-yoʻlakay" else "Заехать по пути",
+                    MapPointDualButton(
+                        text = if (isUz) "Yoʻl-yoʻlakay" else "По пути",
                         onClick = onAddStop,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
                     )
-                    SecondaryButton(
+                    MapPointDualButton(
                         text = if (isUz) "Yangi yoʻnalish" else "Новый маршрут",
                         onClick = onRouteHere,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
                     )
                 }
             } else {
@@ -544,6 +570,47 @@ internal fun MapPointBar(
                     modifier = Modifier.weight(1f),
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun MapPointDualButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalRadarColors.current
+    val haptic = LocalHapticFeedback.current
+    Surface(
+        onClick = {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onClick()
+        },
+        modifier = modifier.defaultMinSize(minHeight = 50.dp),
+        shape = RoundedCornerShape(RadarRadius.medium),
+        color = colors.surface,
+        contentColor = colors.accent,
+        border = BorderStroke(1.dp, colors.stroke),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 10.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = text,
+                style = RadarTypography.bodyMedium.copy(
+                    fontSize = 14.sp,
+                    lineHeight = 18.sp,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+                color = colors.accent,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -631,17 +698,22 @@ internal fun ReportPickerBar(
                         color = colors.quietFill,
                     ) {
                         Column(
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
+                            modifier = Modifier.padding(horizontal = 2.dp, vertical = 8.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
                         ) {
                             CameraCoinIcon(type = type, size = 30.dp)
                             Text(
                                 text = label,
-                                style = RadarTypography.captionSemibold,
+                                style = RadarTypography.captionSemibold.copy(
+                                    fontSize = 11.sp,
+                                    lineHeight = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
                                 color = colors.textPrimary,
                                 textAlign = TextAlign.Center,
-                                maxLines = 2,
+                                maxLines = 1,
+                                softWrap = false,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
@@ -703,13 +775,14 @@ internal fun AddPointCrosshairOverlay(
             BlueMapCrosshair()
         }
 
-        // Нижняя панель выбора
+        // Нижняя панель выбора (учитывает клавиатуру через imePadding)
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .onSizeChanged { barHeightPx = it.height }
                 .navigationBarsPadding()
+                .imePadding()
                 .padding(horizontal = 16.dp, vertical = 8.dp),
         ) {
             if (isCustomCamera) {
@@ -801,11 +874,16 @@ private fun AddCameraBar(
     var name by remember { mutableStateOf("") }
 
     MapSurface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .imePadding(),
         cornerRadius = RadarRadius.panel,
         contentPadding = PaddingValues(14.dp),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(
+            modifier = Modifier.verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = if (selected.isTripod) {

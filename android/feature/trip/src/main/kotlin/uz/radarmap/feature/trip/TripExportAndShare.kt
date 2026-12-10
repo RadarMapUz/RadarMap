@@ -15,7 +15,6 @@ import android.graphics.pdf.PdfDocument
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -26,7 +25,9 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -58,11 +59,12 @@ import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import uz.radarmap.designsystem.ChoiceChipPill
 import uz.radarmap.designsystem.LocalRadarColors
 import uz.radarmap.designsystem.PrimaryButton
 import uz.radarmap.designsystem.RadarFormatting
+import uz.radarmap.designsystem.RadarSegmentedControl
 import uz.radarmap.designsystem.RadarTypography
+import uz.radarmap.designsystem.RadarUiIcon
 import uz.radarmap.designsystem.SheetHeader
 import uz.radarmap.designsystem.SolidPanel
 import uz.radarmap.domain.AppConfig
@@ -1130,7 +1132,10 @@ fun SharePreviewSheet(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        ),
     ) {
         Surface(
             modifier = Modifier
@@ -1141,6 +1146,8 @@ fun SharePreviewSheet(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
                     .padding(horizontal = 16.dp, vertical = 16.dp),
             ) {
                 SheetHeader(
@@ -1149,27 +1156,16 @@ fun SharePreviewSheet(
                     onClose = onDismiss,
                 )
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    ChoiceChipPill(
-                        label = if (uz) "4:5 · Lenta" else "4:5 · Лента",
-                        selected = aspect == ShareAspect.FEED_4_5,
-                        onClick = { aspect = ShareAspect.FEED_4_5 },
-                        modifier = Modifier
-                            .weight(1f)
-                            .defaultMinSize(minHeight = 48.dp),
-                    )
-                    ChoiceChipPill(
-                        label = if (uz) "9:16 · Storis" else "9:16 · Сторис",
-                        selected = aspect == ShareAspect.STORY_9_16,
-                        onClick = { aspect = ShareAspect.STORY_9_16 },
-                        modifier = Modifier
-                            .weight(1f)
-                            .defaultMinSize(minHeight = 48.dp),
-                    )
-                }
+                RadarSegmentedControl(
+                    options = listOf(
+                        if (uz) "4:5 · Lenta" else "4:5 · Лента",
+                        if (uz) "9:16 · Storis" else "9:16 · Сторис",
+                    ),
+                    selectedIndex = if (aspect == ShareAspect.FEED_4_5) 0 else 1,
+                    onSelect = { idx ->
+                        aspect = if (idx == 0) ShareAspect.FEED_4_5 else ShareAspect.STORY_9_16
+                    },
+                )
 
                 Spacer(Modifier.height(14.dp))
 
@@ -1245,6 +1241,7 @@ fun PeriodExportDialog(
     val colors = LocalRadarColors.current
     val scope = rememberCoroutineScope()
     val uz = RadarFormatting.isUzbek(langCode)
+    val zone = remember { ZoneId.systemDefault() }
     val latestWithTrack = remember(trips) { trips.firstOrNull { it.hasTrack } }
 
     Dialog(onDismissRequest = onDismiss) {
@@ -1316,7 +1313,7 @@ fun PeriodExportDialog(
                 Spacer(Modifier.height(8.dp))
                 ExportOptionRow(
                     title = "GPX · ${if (uz) "Oxirgi safar treki" else "Трек последней поездки"}",
-                    subtitle = RadarFormatting.fullDateTime(latestWithTrack.startedAtEpochSec, langCode),
+                    subtitle = RadarFormatting.fullDateTime(latestWithTrack.startedAtEpochSec, langCode, zone),
                     onClick = {
                         scope.launch {
                             val file = withContext(Dispatchers.IO) {
@@ -1374,10 +1371,11 @@ private fun ExportOptionRow(
                 )
             }
             Spacer(Modifier.width(8.dp))
-            Text(
-                text = "›",
-                style = RadarTypography.headline,
-                color = colors.textTertiary,
+            RadarUiIcon(
+                name = "chevronRight",
+                tint = colors.textTertiary,
+                size = 13.dp,
+                strokeScale = 1.2f,
             )
         }
     }

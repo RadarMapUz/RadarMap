@@ -6,6 +6,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -24,14 +25,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,11 +43,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import uz.radarmap.data.AppLanguage
 import uz.radarmap.data.AppSettings
@@ -139,13 +144,13 @@ fun FinesScreen(
     val colors = LocalRadarColors.current
     val scope = rememberCoroutineScope()
 
-    val history by tripStore.history.collectAsState()
-    val fines by fineStore.fines.collectAsState()
-    val appState by settings.state.collectAsState()
+    val history by tripStore.history.collectAsStateWithLifecycle()
+    val fines by fineStore.fines.collectAsStateWithLifecycle()
+    val appState by settings.state.collectAsStateWithLifecycle()
 
     val langCode = remember(appState.language) { resolveFinesLanguage(appState.language) }
     val uz = RadarFormatting.isUzbek(langCode)
-    val zone = ZoneId.systemDefault()
+    val zone = remember { ZoneId.systemDefault() }
     val nowEpochSec = remember(history.size, fines.size) { System.currentTimeMillis() / 1000.0 }
 
     // Окно «Могут прийти» — последние AppConfig.FINE_EXPIRES_DAYS (60) дней
@@ -241,6 +246,8 @@ fun FinesScreen(
     var copiedFineId by remember { mutableStateOf<String?>(null) }
     var subPage by remember { mutableStateOf<FinesSubPage?>(null) }
 
+    BackHandler(enabled = subPage != null) { subPage = null }
+
     fun payFine(fine: ReceivedFine) {
         val res = fine.resolution?.takeIf { it.isNotBlank() }
         if (res != null) {
@@ -275,6 +282,7 @@ fun FinesScreen(
                     trip = trip,
                     pass = pass,
                     langCode = langCode,
+                    zone = zone,
                     onBack = { subPage = null },
                     onArrived = {
                         entryRequest = FineEntryRequest(
@@ -343,34 +351,37 @@ fun FinesScreen(
                         .fillMaxWidth()
                         .navigationBarsPadding(),
                     contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     // Единая шапка на обе вкладки
                     item(key = "summary_card") {
-                        FinesSummaryCard(
-                            possibleSum = possibleSum,
-                            possibleCount = countedPossible.size,
-                            unpaidTotal = unpaidTotal,
-                            unpaidUnknownCount = unpaidUnknownCount,
-                            arrivedCount = arrivedCount,
-                            paidTotal = paidTotal,
-                            firstUnpaidStatus = receivedItems.firstOrNull { !it.fine.isPaid }?.status,
-                            langCode = langCode,
-                        )
+                        Box(modifier = Modifier.padding(bottom = 16.dp)) {
+                            FinesSummaryCard(
+                                possibleSum = possibleSum,
+                                possibleCount = countedPossible.size,
+                                unpaidTotal = unpaidTotal,
+                                unpaidUnknownCount = unpaidUnknownCount,
+                                arrivedCount = arrivedCount,
+                                paidTotal = paidTotal,
+                                firstUnpaidStatus = receivedItems.firstOrNull { !it.fine.isPaid }?.status,
+                                langCode = langCode,
+                            )
+                        }
                     }
 
                     // Сегмент-переключатель без счётчиков
                     item(key = "segmented") {
-                        RadarSegmentedControl(
-                            options = listOf(
-                                if (uz) "Kelishi mumkin" else "Могут прийти",
-                                if (uz) "Kelgan" else "Пришли",
-                            ),
-                            selectedIndex = if (selectedTab == FinesTab.POSSIBLE) 0 else 1,
-                            onSelect = { idx ->
-                                selectedTab = if (idx == 0) FinesTab.POSSIBLE else FinesTab.RECEIVED
-                            },
-                        )
+                        Box(modifier = Modifier.padding(bottom = 16.dp)) {
+                            RadarSegmentedControl(
+                                options = listOf(
+                                    if (uz) "Kelishi mumkin" else "Могут прийти",
+                                    if (uz) "Kelgan" else "Пришли",
+                                ),
+                                selectedIndex = if (selectedTab == FinesTab.POSSIBLE) 0 else 1,
+                                onSelect = { idx ->
+                                    selectedTab = if (idx == 0) FinesTab.POSSIBLE else FinesTab.RECEIVED
+                                },
+                            )
+                        }
                     }
 
                     when (selectedTab) {
@@ -390,50 +401,55 @@ fun FinesScreen(
                                         } else {
                                             "Отмечать «не пришёл» можно только по сохранённым поездкам — у самых старых остались лишь итоги дня."
                                         },
+                                        modifier = Modifier.padding(bottom = 16.dp),
                                     )
                                 }
                             } else {
-                                item(key = "possible_group") {
-                                    RowGroup {
-                                        possibleItems.forEachIndexed { index, item ->
-                                            if (index > 0) {
-                                                RowDivider(insetStart = 58.dp)
-                                            }
-                                            PossibleFineRow(
-                                                item = item,
-                                                nowEpochSec = nowEpochSec,
-                                                langCode = langCode,
-                                                onOpenPass = {
-                                                    if (onOpenPass != null) {
-                                                        onOpenPass(item.trip.id, item.pass.id)
-                                                    } else {
-                                                        subPage = FinesSubPage.PassInfo(item.trip.id, item.pass.id)
-                                                    }
-                                                },
-                                                onArrived = {
-                                                    entryRequest = FineEntryRequest(
-                                                        prefilledPass = item.pass,
-                                                        prefilledTripId = item.trip.id,
+                                itemsIndexed(
+                                    items = possibleItems,
+                                    key = { index, item -> "possible_${item.trip.id}_${item.pass.id}_$index" },
+                                ) { index, item ->
+                                    GroupedCardItem(
+                                        index = index,
+                                        count = possibleItems.size,
+                                        dividerInsetStart = 58.dp,
+                                        bottomSpacing = 16.dp,
+                                    ) {
+                                        PossibleFineRow(
+                                            item = item,
+                                            nowEpochSec = nowEpochSec,
+                                            langCode = langCode,
+                                            zone = zone,
+                                            onOpenPass = {
+                                                if (onOpenPass != null) {
+                                                    onOpenPass(item.trip.id, item.pass.id)
+                                                } else {
+                                                    subPage = FinesSubPage.PassInfo(item.trip.id, item.pass.id)
+                                                }
+                                            },
+                                            onArrived = {
+                                                entryRequest = FineEntryRequest(
+                                                    prefilledPass = item.pass,
+                                                    prefilledTripId = item.trip.id,
+                                                )
+                                            },
+                                            onSetOutcome = { outcome ->
+                                                scope.launch {
+                                                    tripStore.setFineOutcome(
+                                                        tripId = item.trip.id,
+                                                        passId = item.pass.id,
+                                                        outcome = outcome,
                                                     )
-                                                },
-                                                onSetOutcome = { outcome ->
-                                                    scope.launch {
-                                                        tripStore.setFineOutcome(
-                                                            tripId = item.trip.id,
-                                                            passId = item.pass.id,
-                                                            outcome = outcome,
-                                                        )
-                                                    }
-                                                },
-                                            )
-                                        }
+                                                }
+                                            },
+                                        )
                                     }
                                 }
                             }
 
                             // Ссылка «Как считаем и ступени штрафа»
                             item(key = "explainer_link") {
-                                RowGroup {
+                                RowGroup(modifier = Modifier.padding(bottom = 16.dp)) {
                                     RowItem(
                                         title = if (uz) {
                                             "Qanday hisoblaymiz va jarima pogʻonalari"
@@ -463,68 +479,78 @@ fun FinesScreen(
                                         },
                                         actionTitle = if (uz) "Jarima kiritish" else "Внести штраф",
                                         onAction = { entryRequest = FineEntryRequest() },
+                                        modifier = Modifier.padding(bottom = 16.dp),
                                     )
                                 }
                             }
 
                             if (receivedItems.isNotEmpty()) {
-                                item(key = "received_group") {
-                                    RowGroup {
-                                        receivedItems.forEachIndexed { index, item ->
-                                            if (index > 0) {
-                                                RowDivider(insetStart = 58.dp)
-                                            }
-                                            ReceivedFineRow(
-                                                item = item,
-                                                nowEpochSec = nowEpochSec,
-                                                resolutionCopied = copiedFineId == item.fine.id,
-                                                langCode = langCode,
-                                                onEdit = {
-                                                    entryRequest = FineEntryRequest(editing = item.fine)
-                                                },
-                                                onPay = { payFine(item.fine) },
-                                                onTogglePaid = {
-                                                    scope.launch {
-                                                        if (item.fine.isPaid) {
-                                                            fineStore.addOrUpdate(item.fine.copy(paidAtEpochSec = null))
-                                                        } else {
-                                                            fineStore.markPaid(item.fine.id)
-                                                        }
+                                itemsIndexed(
+                                    items = receivedItems,
+                                    key = { _, item -> "received_${item.fine.id}" },
+                                ) { index, item ->
+                                    GroupedCardItem(
+                                        index = index,
+                                        count = receivedItems.size,
+                                        dividerInsetStart = 58.dp,
+                                        bottomSpacing = 16.dp,
+                                    ) {
+                                        ReceivedFineRow(
+                                            item = item,
+                                            nowEpochSec = nowEpochSec,
+                                            resolutionCopied = copiedFineId == item.fine.id,
+                                            langCode = langCode,
+                                            zone = zone,
+                                            onEdit = {
+                                                entryRequest = FineEntryRequest(editing = item.fine)
+                                            },
+                                            onPay = { payFine(item.fine) },
+                                            onTogglePaid = {
+                                                scope.launch {
+                                                    if (item.fine.isPaid) {
+                                                        fineStore.addOrUpdate(item.fine.copy(paidAtEpochSec = null))
+                                                    } else {
+                                                        fineStore.markPaid(item.fine.id)
                                                     }
-                                                },
-                                            )
-                                        }
+                                                }
+                                            },
+                                        )
                                     }
                                 }
                             }
 
                             if (markedWithoutReceipt.isNotEmpty()) {
-                                item(key = "marked_section") {
-                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        GroupTitle(
-                                            text = if (uz) {
-                                                "Qarorsiz «keldi» deb belgilangan"
-                                            } else {
-                                                "Отмечены «пришёл» без постановления"
+                                item(key = "marked_header") {
+                                    GroupTitle(
+                                        text = if (uz) {
+                                            "Qarorsiz «keldi» deb belgilangan"
+                                        } else {
+                                            "Отмечены «пришёл» без постановления"
+                                        },
+                                        modifier = Modifier.padding(bottom = 2.dp),
+                                    )
+                                }
+                                itemsIndexed(
+                                    items = markedWithoutReceipt,
+                                    key = { index, item -> "marked_${item.trip.id}_${item.pass.id}_$index" },
+                                ) { index, item ->
+                                    GroupedCardItem(
+                                        index = index,
+                                        count = markedWithoutReceipt.size,
+                                        dividerInsetStart = 58.dp,
+                                        bottomSpacing = 16.dp,
+                                    ) {
+                                        MarkedWithoutReceiptRow(
+                                            item = item,
+                                            langCode = langCode,
+                                            zone = zone,
+                                            onAddReceipt = {
+                                                entryRequest = FineEntryRequest(
+                                                    prefilledPass = item.pass,
+                                                    prefilledTripId = item.trip.id,
+                                                )
                                             },
                                         )
-                                        RowGroup {
-                                            markedWithoutReceipt.forEachIndexed { index, item ->
-                                                if (index > 0) {
-                                                    RowDivider(insetStart = 58.dp)
-                                                }
-                                                MarkedWithoutReceiptRow(
-                                                    item = item,
-                                                    langCode = langCode,
-                                                    onAddReceipt = {
-                                                        entryRequest = FineEntryRequest(
-                                                            prefilledPass = item.pass,
-                                                            prefilledTripId = item.trip.id,
-                                                        )
-                                                    },
-                                                )
-                                            }
-                                        }
                                     }
                                 }
                             }
@@ -733,10 +759,41 @@ private fun SummaryFigure(
 }
 
 @Composable
+private fun GroupedCardItem(
+    index: Int,
+    count: Int,
+    dividerInsetStart: Dp,
+    bottomSpacing: Dp,
+    content: @Composable () -> Unit,
+) {
+    val colors = LocalRadarColors.current
+    val corner = 14.dp
+    val shape = when {
+        count <= 1 -> RoundedCornerShape(corner)
+        index == 0 -> RoundedCornerShape(topStart = corner, topEnd = corner)
+        index == count - 1 -> RoundedCornerShape(bottomStart = corner, bottomEnd = corner)
+        else -> RectangleShape
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = if (index == count - 1) bottomSpacing else 0.dp)
+            .clip(shape)
+            .background(colors.surface),
+    ) {
+        if (index > 0) {
+            RowDivider(insetStart = dividerInsetStart)
+        }
+        content()
+    }
+}
+
+@Composable
 private fun PossibleFineRow(
     item: PossibleFineItem,
     nowEpochSec: Double,
     langCode: String,
+    zone: ZoneId,
     onOpenPass: () -> Unit,
     onArrived: () -> Unit,
     onSetOutcome: (PassedCamera.FineOutcome) -> Unit,
@@ -778,7 +835,7 @@ private fun PossibleFineRow(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = formatPossibleCaption(pass, langCode),
+                    text = formatPossibleCaption(pass, langCode, zone),
                     style = RadarTypography.caption,
                     color = colors.textSecondary,
                     maxLines = 2,
@@ -908,6 +965,7 @@ private fun ReceivedFineRow(
     nowEpochSec: Double,
     resolutionCopied: Boolean,
     langCode: String,
+    zone: ZoneId,
     onEdit: () -> Unit,
     onPay: () -> Unit,
     onTogglePaid: () -> Unit,
@@ -926,9 +984,9 @@ private fun ReceivedFineRow(
         if (fineViolationAt != null) {
             add(
                 if (fine.timeKnown == true) {
-                    RadarFormatting.fullDateTime(fineViolationAt, langCode)
+                    RadarFormatting.fullDateTime(fineViolationAt, langCode, zone)
                 } else {
-                    RadarFormatting.shortDate(fineViolationAt, langCode)
+                    RadarFormatting.shortDate(fineViolationAt, langCode, zone)
                 },
             )
         }
@@ -1022,9 +1080,9 @@ private fun ReceivedFineRow(
                     if (fineReminderAt != null) {
                         Text(
                             text = if (uz) {
-                                "${RadarFormatting.shortDate(fineReminderAt, langCode)} kuni eslatamiz"
+                                "${RadarFormatting.shortDate(fineReminderAt, langCode, zone)} kuni eslatamiz"
                             } else {
-                                "Напомним ${RadarFormatting.shortDate(fineReminderAt, langCode)}"
+                                "Напомним ${RadarFormatting.shortDate(fineReminderAt, langCode, zone)}"
                             },
                             style = RadarTypography.caption,
                             color = colors.textTertiary,
@@ -1044,9 +1102,9 @@ private fun ReceivedFineRow(
                     if (fineReminderAt != null) {
                         Text(
                             text = if (uz) {
-                                "${RadarFormatting.shortDate(fineReminderAt, langCode)} kuni eslatamiz"
+                                "${RadarFormatting.shortDate(fineReminderAt, langCode, zone)} kuni eslatamiz"
                             } else {
-                                "Напомним ${RadarFormatting.shortDate(fineReminderAt, langCode)}"
+                                "Напомним ${RadarFormatting.shortDate(fineReminderAt, langCode, zone)}"
                             },
                             style = RadarTypography.caption,
                             color = colors.textTertiary,
@@ -1065,9 +1123,9 @@ private fun ReceivedFineRow(
                 FineDeadline.Status.Paid -> {
                     val tagText = if (finePaidAt != null) {
                         if (uz) {
-                            "Toʻlangan ${RadarFormatting.shortDate(finePaidAt, langCode)}"
+                            "Toʻlangan ${RadarFormatting.shortDate(finePaidAt, langCode, zone)}"
                         } else {
-                            "Оплачен ${RadarFormatting.shortDate(finePaidAt, langCode)}"
+                            "Оплачен ${RadarFormatting.shortDate(finePaidAt, langCode, zone)}"
                         }
                     } else {
                         if (uz) "Toʻlangan" else "Оплачен"
@@ -1082,7 +1140,7 @@ private fun ReceivedFineRow(
             val (linkIcon, linkText) = when (val link = item.linkInfo) {
                 is ReceivedLinkInfo.LinkedPass -> {
                     val p = link.pass
-                    val moment = RadarFormatting.fullDateTime(p.dateEpochSec, langCode)
+                    val moment = RadarFormatting.fullDateTime(p.dateEpochSec, langCode, zone)
                     val speed = p.speedKmh.roundToInt()
                     val lim = p.limitKmh
                     val unit = RadarFormatting.speedUnit(langCode)
@@ -1103,7 +1161,7 @@ private fun ReceivedFineRow(
                 }
 
                 is ReceivedLinkInfo.DaySummary -> {
-                    val dStr = RadarFormatting.shortDate(link.dayEpochSec, langCode)
+                    val dStr = RadarFormatting.shortDate(link.dayEpochSec, langCode, zone)
                     "calendar" to if (uz) {
                         "$dStr kun yakuni boʻyicha: oshirish boʻlgan, safar yozuvi saqlanmaydi"
                     } else {
@@ -1175,6 +1233,7 @@ private fun ReceivedFineRow(
 private fun MarkedWithoutReceiptRow(
     item: MarkedPassItem,
     langCode: String,
+    zone: ZoneId,
     onAddReceipt: () -> Unit,
 ) {
     val colors = LocalRadarColors.current
@@ -1202,7 +1261,7 @@ private fun MarkedWithoutReceiptRow(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = formatPossibleCaption(pass, langCode),
+                    text = formatPossibleCaption(pass, langCode, zone),
                     style = RadarTypography.caption,
                     color = colors.textSecondary,
                     maxLines = 2,
@@ -1437,6 +1496,7 @@ private fun PossiblePassInfoPage(
     trip: TripRecord,
     pass: PassedCamera,
     langCode: String,
+    zone: ZoneId,
     onBack: () -> Unit,
     onArrived: () -> Unit,
     onSetOutcome: (PassedCamera.FineOutcome) -> Unit,
@@ -1490,7 +1550,7 @@ private fun PossiblePassInfoPage(
                             color = colors.textPrimary,
                         )
                         Text(
-                            text = RadarFormatting.fullDateTime(pass.dateEpochSec, langCode),
+                            text = RadarFormatting.fullDateTime(pass.dateEpochSec, langCode, zone),
                             style = RadarTypography.caption,
                             color = colors.textSecondary,
                         )
@@ -1609,15 +1669,23 @@ private fun buildDuesCaption(
     return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
 }
 
+private val FMT_POSSIBLE_RU: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("EEE, d MMM, HH:mm", RadarFormatting.decimalLocale("ru"))
+private val FMT_POSSIBLE_UZ: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("EEE, d MMM, HH:mm", RadarFormatting.decimalLocale("uz"))
+private val FMT_SHORT_DAY_RU: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("d MMM", RadarFormatting.decimalLocale("ru"))
+private val FMT_SHORT_DAY_UZ: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("d MMM", RadarFormatting.decimalLocale("uz"))
+
 private fun formatPossibleCaption(
     pass: PassedCamera,
     langCode: String,
-    zone: ZoneId = ZoneId.systemDefault(),
+    zone: ZoneId,
 ): String {
     val uz = RadarFormatting.isUzbek(langCode)
-    val locale = RadarFormatting.decimalLocale(langCode)
     val zdt = Instant.ofEpochSecond(pass.dateEpochSec.toLong()).atZone(zone)
-    val moment = zdt.format(DateTimeFormatter.ofPattern("EEE, d MMM, HH:mm", locale))
+    val moment = zdt.format(if (uz) FMT_POSSIBLE_UZ else FMT_POSSIBLE_RU)
         .replaceFirstChar { it.uppercaseChar() }
     val speed = pass.speedKmh.roundToInt()
     val unit = RadarFormatting.speedUnit(langCode)
@@ -1630,7 +1698,7 @@ private fun formatPossibleCaption(
 }
 
 private fun formatShortDay(date: LocalDate, langCode: String): String =
-    date.format(DateTimeFormatter.ofPattern("d MMM", RadarFormatting.decimalLocale(langCode)))
+    date.format(if (RadarFormatting.isUzbek(langCode)) FMT_SHORT_DAY_UZ else FMT_SHORT_DAY_RU)
 
 private fun passesDativeRu(count: Int): String {
     val mod100 = count % 100

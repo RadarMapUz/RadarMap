@@ -39,9 +39,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,6 +51,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -61,6 +60,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -360,9 +360,9 @@ private fun CamerasSoundPage(
     val colors = LocalRadarColors.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val tripState by locationEngine.tripState.collectAsState()
-    val alertState by locationEngine.alertState.collectAsState()
-    val cameras by cameraStore.cameras.collectAsState()
+    val tripState by locationEngine.tripState.collectAsStateWithLifecycle()
+    val alertState by locationEngine.alertState.collectAsStateWithLifecycle()
+    val cameras by cameraStore.cameras.collectAsStateWithLifecycle()
     val voiceLang = if (isUz) VoiceLanguage.UZ else VoiceLanguage.RU
     val permSnap = remember(resumeTick) { readPermissionSnapshot(context) }
 
@@ -590,18 +590,22 @@ private fun CamerasSoundPage(
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
                         text = if (isUz) "Ovoz va signal balandligi" else "Громкость голоса и сигнала",
                         style = RadarTypography.body,
                         color = colors.textPrimary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
                     )
                     Text(
                         text = "${(appState.voiceVolume * 100f).roundToInt()}%",
                         style = RadarTypography.body,
                         color = colors.textSecondary,
+                        maxLines = 1,
                     )
                 }
                 Row(
@@ -756,7 +760,7 @@ private fun TripSettingsPage(
     val colors = LocalRadarColors.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val carLink by locationEngine.carLinkState.collectAsState()
+    val carLink by locationEngine.carLinkState.collectAsStateWithLifecycle()
     val batteryExempt = remember(resumeTick) { SettingsOemBatteryHelper.isIgnoringBatteryOptimizations(context) }
     val hasBtPerm = remember(resumeTick) { locationEngine.carLinkService.hasBluetoothConnectPermission() }
 
@@ -1217,7 +1221,7 @@ private fun MapSettingsPage(
                 options = listOf(
                     if (isUz) "Barchasi" else "Все",
                     if (isUz) "Radarlar" else "Радары",
-                    if (isUz) "Qoidabuzarlik" else "Нарушения",
+                    if (isUz) "Qoidabuz." else "Нарушения",
                 ),
                 selectedIndex = filterOrder.indexOf(appState.cameraFilter).coerceAtLeast(0),
                 onSelect = { idx -> scope.launch { settings.setCameraFilter(filterOrder[idx]) } },
@@ -1369,11 +1373,20 @@ private fun CursorStyleTile(
                     .align(Alignment.TopEnd)
                     .padding(4.dp),
             ) {
-                RadarUiIcon(
-                    name = "checkCircle",
-                    tint = colors.accentFill,
-                    size = 15.dp,
-                )
+                Box(
+                    modifier = Modifier
+                        .size(16.dp)
+                        .clip(CircleShape)
+                        .background(colors.accent),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    RadarUiIcon(
+                        name = "check",
+                        tint = Color.White,
+                        size = 10.dp,
+                        strokeScale = 1.3f,
+                    )
+                }
             }
         }
 
@@ -1403,7 +1416,7 @@ private fun cursorDrawableRes(style: CursorStyle): Int? = when (style) {
 private fun cursorStyleLabel(style: CursorStyle, isUz: Boolean): String = when (style) {
     CursorStyle.ARROW -> if (isUz) "Strelka" else "Стрелка"
     CursorStyle.PREMIUM -> if (isUz) "Sedan" else "Седан"
-    CursorStyle.SUV -> if (isUz) "Yoʻltanlamas" else "Джип"
+    CursorStyle.SUV -> if (isUz) "Jip" else "Джип"
     CursorStyle.CROSSOVER -> if (isUz) "Krossover" else "Кроссовер"
     CursorStyle.TAXI -> if (isUz) "Taksi" else "Такси"
     CursorStyle.SPORT -> if (isUz) "Sportkar" else "Спорткар"
@@ -1427,14 +1440,14 @@ private fun OfflineMapsPage(
 ) {
     val colors = LocalRadarColors.current
     val scope = rememberCoroutineScope()
-    val catalog by offlineRegionService.catalog.collectAsState()
-    val progressMap by offlineRegionService.downloadProgress.collectAsState()
-    val telemetry by locationEngine.telemetry.collectAsState()
-    val userPlaces by userStore.places.collectAsState()
+    val catalog by offlineRegionService.catalog.collectAsStateWithLifecycle()
+    val progressMap by offlineRegionService.downloadProgress.collectAsStateWithLifecycle()
+    val downloadedIds by offlineRegionService.downloadedRegionIds.collectAsStateWithLifecycle()
+    val telemetry by locationEngine.telemetry.collectAsStateWithLifecycle()
+    val userPlaces by userStore.places.collectAsStateWithLifecycle()
 
     val lang = if (isUz) "uz" else "ru"
     var isLoading by remember { mutableStateOf(false) }
-    var refreshTick by remember { mutableIntStateOf(0) }
     var failedRegions by remember { mutableStateOf<Set<String>>(emptySet()) }
     var confirmDeleteRegion by remember { mutableStateOf<RegionCatalog.Region?>(null) }
     var confirmDeleteAll by remember { mutableStateOf(false) }
@@ -1459,7 +1472,6 @@ private fun OfflineMapsPage(
                 // Пользователь отменил загрузку — не помечаем как ошибку
             } finally {
                 activeJobs.remove(region.id)
-                refreshTick++
             }
         }
     }
@@ -1467,7 +1479,6 @@ private fun OfflineMapsPage(
     fun cancelDownload(regionId: String) {
         activeJobs.remove(regionId)?.cancel()
         failedRegions = failedRegions - regionId
-        refreshTick++
     }
 
     SettingsSubPageScaffold(
@@ -1533,9 +1544,9 @@ private fun OfflineMapsPage(
                     .filter { it.id != mine?.id }
                     .sortedBy { it.title(lang).lowercase() }
             }
-            val downloadedBytes = remember(cat, refreshTick, progressMap) {
+            val downloadedBytes = remember(cat, downloadedIds) {
                 cat.regions
-                    .filter { offlineRegionService.isRegionDownloaded(it, cat.version) }
+                    .filter { it.id in downloadedIds }
                     .sumOf { it.totalBytes }
             }
 
@@ -1548,9 +1559,7 @@ private fun OfflineMapsPage(
                         region = mine,
                         lang = lang,
                         isUz = isUz,
-                        isDownloaded = remember(mine.id, cat.version, refreshTick, progressMap) {
-                            offlineRegionService.isRegionDownloaded(mine, cat.version)
-                        },
+                        isDownloaded = mine.id in downloadedIds,
                         progress = progressMap[mine.id],
                         failed = mine.id in failedRegions,
                         onDownload = { startDownload(mine, cat.version) },
@@ -1584,9 +1593,7 @@ private fun OfflineMapsPage(
                         region = region,
                         lang = lang,
                         isUz = isUz,
-                        isDownloaded = remember(region.id, cat.version, refreshTick, progressMap) {
-                            offlineRegionService.isRegionDownloaded(region, cat.version)
-                        },
+                        isDownloaded = region.id in downloadedIds,
                         progress = progressMap[region.id],
                         failed = region.id in failedRegions,
                         onDownload = { startDownload(region, cat.version) },
@@ -1621,7 +1628,6 @@ private fun OfflineMapsPage(
             onConfirm = {
                 offlineRegionService.deleteRegion(pendingDelete, activeCat.version)
                 confirmDeleteRegion = null
-                refreshTick++
             },
             onDismiss = { confirmDeleteRegion = null },
         )
@@ -1640,7 +1646,6 @@ private fun OfflineMapsPage(
                 activeJobs.clear()
                 activeCat.regions.forEach { offlineRegionService.deleteRegion(it, activeCat.version) }
                 confirmDeleteAll = false
-                refreshTick++
             },
             onDismiss = { confirmDeleteAll = false },
         )

@@ -13,11 +13,13 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -27,7 +29,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,6 +43,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import uz.radarmap.data.AppSettings
 import uz.radarmap.data.PlaceSlot
@@ -56,8 +58,6 @@ import uz.radarmap.designsystem.RadarFormatting
 import uz.radarmap.designsystem.RadarRadius
 import uz.radarmap.designsystem.RadarTypography
 import uz.radarmap.designsystem.RadarUiIcon
-import uz.radarmap.designsystem.RowDivider
-import uz.radarmap.designsystem.RowGroup
 import uz.radarmap.domain.GeoMath
 import uz.radarmap.domain.GeoPoint
 import uz.radarmap.domain.TripRecord
@@ -98,8 +98,8 @@ fun MyPlacesSheet(
 ) {
     val colors = LocalRadarColors.current
     val scope = rememberCoroutineScope()
-    val appState by settings.state.collectAsState()
-    val tripHistory by (tripStore?.history?.collectAsState() ?: remember { mutableStateOf<List<TripRecord>>(emptyList()) })
+    val appState by settings.state.collectAsStateWithLifecycle()
+    val tripHistory by (tripStore?.history?.collectAsStateWithLifecycle() ?: remember { mutableStateOf<List<TripRecord>>(emptyList()) })
 
     val isUz = isUzbekLanguage(appState.language)
     val lang = if (isUz) "uz" else "ru"
@@ -207,7 +207,8 @@ fun MyPlacesSheet(
             .fillMaxSize()
             .background(colors.background)
             .statusBarsPadding()
-            .navigationBarsPadding(),
+            .navigationBarsPadding()
+            .imePadding(),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             InlineNavBar(
@@ -273,115 +274,126 @@ fun MyPlacesSheet(
                         )
                     }
                 } else {
-                    item("favorites_group") {
-                        RowGroup {
-                            appState.favorites.forEachIndexed { idx, place ->
-                                val shownTitle = PlaceNameHelper.shown(place.name, isUz)
-                                val distText = userPosition?.let {
-                                    RadarFormatting.distance(GeoMath.fastDistance(it, place.coordinate), lang)
-                                }
-                                val caption = listOfNotNull(
-                                    place.subtitle.takeIf { it.isNotBlank() && !it.equals(shownTitle, ignoreCase = true) },
-                                    distText,
-                                ).joinToString(" · ").takeIf { it.isNotEmpty() }
-                                val sel = SearchSelection(
-                                    title = shownTitle,
-                                    subtitle = place.subtitle,
-                                    coordinate = place.coordinate,
-                                )
-                                var menuOpen by remember(place.id) { mutableStateOf(false) }
+                    val favoritesList = appState.favorites
+                    itemsIndexed(
+                        items = favoritesList,
+                        key = { idx, place -> "fav_${place.id}_$idx" },
+                    ) { idx, place ->
+                        val shownTitle = PlaceNameHelper.shown(place.name, isUz)
+                        val distText = userPosition?.let {
+                            RadarFormatting.distance(GeoMath.fastDistance(it, place.coordinate), lang)
+                        }
+                        val caption = listOfNotNull(
+                            place.subtitle.takeIf { it.isNotBlank() && !it.equals(shownTitle, ignoreCase = true) },
+                            distText,
+                        ).joinToString(" · ").takeIf { it.isNotEmpty() }
+                        val sel = SearchSelection(
+                            title = shownTitle,
+                            subtitle = place.subtitle,
+                            coordinate = place.coordinate,
+                        )
+                        var menuOpen by remember(place.id) { mutableStateOf(false) }
 
-                                PlaceRow(
-                                    icon = "star",
-                                    iconTint = colors.accent,
-                                    title = shownTitle,
-                                    caption = caption,
-                                    onClick = { onSelect(sel) },
-                                    trailing = {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Box {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(width = 40.dp, height = RadarRadius.controlSize)
-                                                        .clip(CircleShape)
-                                                        .semantics {
-                                                            contentDescription = if (isUz) "Yana" else "Ещё"
-                                                        }
-                                                        .clickable(role = Role.Button) { menuOpen = true },
-                                                    contentAlignment = Alignment.Center,
-                                                ) {
-                                                    RadarUiIcon(
-                                                        name = "ellipsis",
-                                                        tint = colors.textSecondary,
-                                                        size = 16.dp,
-                                                    )
-                                                }
-                                                DropdownMenu(
-                                                    expanded = menuOpen,
-                                                    onDismissRequest = { menuOpen = false },
-                                                    containerColor = colors.surface,
-                                                ) {
-                                                    DropdownMenuItem(
-                                                        text = {
-                                                            Text(
-                                                                text = if (isUz) "O‘chirish" else "Удалить",
-                                                                style = RadarTypography.body,
-                                                                color = colors.danger,
-                                                            )
-                                                        },
-                                                        leadingIcon = {
-                                                            RadarUiIcon(
-                                                                name = "trash",
-                                                                tint = colors.danger,
-                                                                size = 16.dp,
-                                                            )
-                                                        },
-                                                        onClick = {
-                                                            menuOpen = false
-                                                            val prevList = appState.favorites
-                                                            scope.launch {
-                                                                removeFavoritePlace(
-                                                                    settings = settings,
-                                                                    userStore = userStore,
-                                                                    currentFavorites = prevList,
-                                                                    placeId = place.id,
-                                                                )
-                                                                undoState = PlaceUndoState(
-                                                                    text = if (isUz) "Tanlanganlardan o‘chirildi"
-                                                                    else "Удалено из избранного",
-                                                                    onUndo = {
-                                                                        scope.launch {
-                                                                            settings.setFavorites(prevList)
-                                                                            userStore?.addOrUpdatePlace(
-                                                                                uz.radarmap.domain.SavedPlace(
-                                                                                    id = place.id,
-                                                                                    title = place.name,
-                                                                                    subtitle = place.subtitle,
-                                                                                    lat = place.lat,
-                                                                                    lon = place.lon,
-                                                                                    kind = UserPlacesAndCarStore.KIND_FAVORITE,
-                                                                                ),
-                                                                            )
-                                                                        }
-                                                                    },
-                                                                )
-                                                            }
-                                                        },
-                                                    )
-                                                }
+                        GroupedCardRow(
+                            isFirst = idx == 0,
+                            isLast = false,
+                        ) {
+                            PlaceRow(
+                                icon = "star",
+                                iconTint = colors.accent,
+                                title = shownTitle,
+                                caption = caption,
+                                onClick = { onSelect(sel) },
+                                trailing = {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Box {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(width = 40.dp, height = RadarRadius.controlSize)
+                                                    .clip(CircleShape)
+                                                    .semantics {
+                                                        contentDescription = if (isUz) "Yana" else "Ещё"
+                                                    }
+                                                    .clickable(role = Role.Button) { menuOpen = true },
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                RadarUiIcon(
+                                                    name = "ellipsis",
+                                                    tint = colors.textSecondary,
+                                                    size = 16.dp,
+                                                )
                                             }
-                                            RouteActionControl(
-                                                hasActiveRoute = hasActiveRoute,
-                                                onRoute = { effectiveRoute(sel) },
-                                                onAddStop = onAddStop?.let { add -> { add(sel) } },
-                                                isUz = isUz,
-                                            )
+                                            DropdownMenu(
+                                                expanded = menuOpen,
+                                                onDismissRequest = { menuOpen = false },
+                                                containerColor = colors.surface,
+                                            ) {
+                                                DropdownMenuItem(
+                                                    text = {
+                                                        Text(
+                                                            text = if (isUz) "O‘chirish" else "Удалить",
+                                                            style = RadarTypography.body,
+                                                            color = colors.danger,
+                                                        )
+                                                    },
+                                                    leadingIcon = {
+                                                        RadarUiIcon(
+                                                            name = "trash",
+                                                            tint = colors.danger,
+                                                            size = 16.dp,
+                                                        )
+                                                    },
+                                                    onClick = {
+                                                        menuOpen = false
+                                                        val prevList = appState.favorites
+                                                        scope.launch {
+                                                            removeFavoritePlace(
+                                                                settings = settings,
+                                                                userStore = userStore,
+                                                                currentFavorites = prevList,
+                                                                placeId = place.id,
+                                                            )
+                                                            undoState = PlaceUndoState(
+                                                                text = if (isUz) "Tanlanganlardan o‘chirildi"
+                                                                else "Удалено из избранного",
+                                                                onUndo = {
+                                                                    scope.launch {
+                                                                        settings.setFavorites(prevList)
+                                                                        userStore?.addOrUpdatePlace(
+                                                                            uz.radarmap.domain.SavedPlace(
+                                                                                id = place.id,
+                                                                                title = place.name,
+                                                                                subtitle = place.subtitle,
+                                                                                lat = place.lat,
+                                                                                lon = place.lon,
+                                                                                kind = UserPlacesAndCarStore.KIND_FAVORITE,
+                                                                            ),
+                                                                        )
+                                                                    }
+                                                                },
+                                                            )
+                                                        }
+                                                    },
+                                                )
+                                            }
                                         }
-                                    },
-                                )
-                                RowDivider(insetStart = 58.dp)
-                            }
+                                        RouteActionControl(
+                                            hasActiveRoute = hasActiveRoute,
+                                            onRoute = { effectiveRoute(sel) },
+                                            onAddStop = onAddStop?.let { add -> { add(sel) } },
+                                            isUz = isUz,
+                                        )
+                                    }
+                                },
+                            )
+                        }
+                    }
 
+                    item("favorites_add") {
+                        GroupedCardRow(
+                            isFirst = false,
+                            isLast = true,
+                        ) {
                             PlaceActionRow(
                                 icon = "plus",
                                 iconTint = colors.accent,
@@ -398,37 +410,39 @@ fun MyPlacesSheet(
                         Spacer(Modifier.height(10.dp))
                         FormHeader(text = if (isUz) "So‘nggi" else "Недавние")
                     }
-                    item("recents_group") {
-                        RowGroup {
-                            appState.recents.forEachIndexed { idx, place ->
-                                val shownTitle = PlaceNameHelper.shown(place.name, isUz)
-                                val distText = userPosition?.let {
-                                    RadarFormatting.distance(GeoMath.fastDistance(it, place.coordinate), lang)
-                                }
-                                val sel = SearchSelection(
-                                    title = shownTitle,
-                                    subtitle = place.subtitle,
-                                    coordinate = place.coordinate,
-                                )
-                                PlaceRow(
-                                    icon = "clock",
-                                    iconTint = colors.textSecondary,
-                                    title = shownTitle,
-                                    caption = distText,
-                                    onClick = { onSelect(sel) },
-                                    trailing = {
-                                        RouteActionControl(
-                                            hasActiveRoute = hasActiveRoute,
-                                            onRoute = { effectiveRoute(sel) },
-                                            onAddStop = onAddStop?.let { add -> { add(sel) } },
-                                            isUz = isUz,
-                                        )
-                                    },
-                                )
-                                if (idx < appState.recents.lastIndex) {
-                                    RowDivider(insetStart = 58.dp)
-                                }
-                            }
+                    val recentsList = appState.recents
+                    itemsIndexed(
+                        items = recentsList,
+                        key = { idx, place -> "recent_${place.id}_$idx" },
+                    ) { idx, place ->
+                        val shownTitle = PlaceNameHelper.shown(place.name, isUz)
+                        val distText = userPosition?.let {
+                            RadarFormatting.distance(GeoMath.fastDistance(it, place.coordinate), lang)
+                        }
+                        val sel = SearchSelection(
+                            title = shownTitle,
+                            subtitle = place.subtitle,
+                            coordinate = place.coordinate,
+                        )
+                        GroupedCardRow(
+                            isFirst = idx == 0,
+                            isLast = idx == recentsList.lastIndex,
+                        ) {
+                            PlaceRow(
+                                icon = "clock",
+                                iconTint = colors.textSecondary,
+                                title = shownTitle,
+                                caption = distText,
+                                onClick = { onSelect(sel) },
+                                trailing = {
+                                    RouteActionControl(
+                                        hasActiveRoute = hasActiveRoute,
+                                        onRoute = { effectiveRoute(sel) },
+                                        onAddStop = onAddStop?.let { add -> { add(sel) } },
+                                        isUz = isUz,
+                                    )
+                                },
+                            )
                         }
                     }
                 }

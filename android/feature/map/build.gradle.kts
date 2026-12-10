@@ -24,5 +24,7 @@ dependencies {
     implementation(project(":core:audio"))
     implementation(project(":core:map"))
     implementation(project(":core:designsystem"))
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.core.ktx)
     testImplementation(libs.junit4)
 }

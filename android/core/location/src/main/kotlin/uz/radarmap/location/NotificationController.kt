@@ -12,11 +12,14 @@ import android.media.AudioAttributes
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import uz.radarmap.audio.R as AudioR
 import uz.radarmap.domain.Camera
+import java.lang.reflect.Method
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.roundToInt
 
 /** Снимок данных для живого уведомления активной поездки. */
@@ -29,6 +32,8 @@ data class OngoingTripNotificationState(
     val isMuted: Boolean = false,
     val canUndoReport: Boolean = false,
     val isLockScreenPrivate: Boolean = false,
+    val nearestCameraId: Int? = null,
+    val alertLevel: Int = 0,
 )
 
 /**
@@ -44,7 +49,33 @@ class NotificationController(context: Context) {
     private val manager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
     private val compatManager = NotificationManagerCompat.from(appContext)
 
+    // Лениво кэшируемые статические PendingIntent (убирают 5+ Binder IPC/сек при обновлении уведомления).
+    private val openAppIntent: PendingIntent? by lazy { createLaunchAppPendingIntent() }
+    private val reportRadarIntent: PendingIntent by lazy {
+        actionBroadcastPendingIntent(DrivingForegroundService.ACTION_REPORT_RADAR, REQ_REPORT_RADAR)
+    }
+    private val undoReportIntent: PendingIntent by lazy {
+        actionBroadcastPendingIntent(DrivingForegroundService.ACTION_UNDO_REPORT, REQ_UNDO_REPORT)
+    }
+    private val toggleSoundIntent: PendingIntent by lazy {
+        actionBroadcastPendingIntent(DrivingForegroundService.ACTION_TOGGLE_SOUND, REQ_TOGGLE_SOUND)
+    }
+    private val stopTripIntent: PendingIntent by lazy {
+        actionBroadcastPendingIntent(DrivingForegroundService.ACTION_STOP_TRIP, REQ_STOP_TRIP)
+    }
+    private val confirmDriverIntent: PendingIntent by lazy {
+        actionBroadcastPendingIntent(DrivingForegroundService.ACTION_CONFIRM_DRIVER, REQ_CONFIRM_DRIVER)
+    }
+    private val confirmPassengerIntent: PendingIntent by lazy {
+        actionBroadcastPendingIntent(DrivingForegroundService.ACTION_CONFIRM_PASSENGER, REQ_CONFIRM_PASSENGER)
+    }
+
+    private val ongoingThrottleLock = Any()
+    private var lastOngoingNotifyElapsedMs: Long = 0L
+    private var lastOngoingState: OngoingTripNotificationState? = null
+
     fun ensureChannels() {
+        if (!channelsCreated.compareAndSet(false, true)) return
         val tripChannel = NotificationChannel(
             CHANNEL_TRIP_ONGOING,
             appContext.getString(R.string.loc_channel_trip_ongoing),
@@ -94,9 +125,13 @@ class NotificationController(context: Context) {
             lockscreenVisibility = Notification.VISIBILITY_PRIVATE
         }
 
-        manager.createNotificationChannels(
-            listOf(tripChannel, cameraChannel, promptChannel, remindersChannel),
-        )
+        try {
+            manager.createNotificationChannels(
+                listOf(tripChannel, cameraChannel, promptChannel, remindersChannel),
+            )
+        } catch (_: Throwable) {
+            channelsCreated.set(false)
+        }
     }
 
     fun hasNotificationPermission(): Boolean =
@@ -151,7 +186,7 @@ class NotificationController(context: Context) {
             .setPublicVersion(publicVersion)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .apply {
-                launchAppPendingIntent()?.let { setContentIntent(it) }
+                openAppIntent?.let { setContentIntent(it) }
             }
 
         // Действие 1: «Радар!» или 8-секундная «Отменить»
@@ -159,13 +194,13 @@ class NotificationController(context: Context) {
             builder.addAction(
                 0,
                 appContext.getString(R.string.loc_action_undo_report),
-                actionBroadcastPendingIntent(DrivingForegroundService.ACTION_UNDO_REPORT, REQ_UNDO_REPORT),
+                undoReportIntent,
             )
         } else {
             builder.addAction(
                 0,
                 appContext.getString(R.string.loc_action_report_radar),
-                actionBroadcastPendingIntent(DrivingForegroundService.ACTION_REPORT_RADAR, REQ_REPORT_RADAR),
+                reportRadarIntent,
             )
         }
 
@@ -178,14 +213,14 @@ class NotificationController(context: Context) {
         builder.addAction(
             0,
             soundLabel,
-            actionBroadcastPendingIntent(DrivingForegroundService.ACTION_TOGGLE_SOUND, REQ_TOGGLE_SOUND),
+            toggleSoundIntent,
         )
 
         // Действие 3: «Стоп»
         builder.addAction(
             0,
             appContext.getString(R.string.loc_action_stop),
-            actionBroadcastPendingIntent(DrivingForegroundService.ACTION_STOP_TRIP, REQ_STOP_TRIP),
+            stopTripIntent,
         )
 
         // Android 16 (API 36+) Promoted Ongoing / Live Updates — безопасная обёртка без жёсткой привязки к скрытым API.
@@ -197,6 +232,25 @@ class NotificationController(context: Context) {
     }
 
     fun updateOngoingTripNotification(state: OngoingTripNotificationState) {
+        val nowMs = SystemClock.elapsedRealtime()
+        val shouldEmit = synchronized(ongoingThrottleLock) {
+            val prev = lastOngoingState
+            val bypassThrottle = prev == null ||
+                prev.nearestCameraId != state.nearestCameraId ||
+                prev.nearestCameraTitle != state.nearestCameraTitle ||
+                prev.alertLevel != state.alertLevel ||
+                prev.isMuted != state.isMuted ||
+                prev.canUndoReport != state.canUndoReport
+            val intervalElapsed = (nowMs - lastOngoingNotifyElapsedMs) >= ONGOING_NOTIFY_THROTTLE_MS
+            if (!bypassThrottle && (!intervalElapsed || prev == state)) {
+                false
+            } else {
+                lastOngoingNotifyElapsedMs = nowMs
+                lastOngoingState = state
+                true
+            }
+        }
+        if (!shouldEmit) return
         if (!hasNotificationPermission()) return
         val notification = buildOngoingTripNotification(state)
         notifySafely(ID_TRIP_ONGOING, notification)
@@ -244,7 +298,7 @@ class NotificationController(context: Context) {
             .setLocalOnly(false) // Разрешаем проброс на умные часы (Wear OS).
             .setSilent(!quietMode) // В активном приложении звук/голос даёт AlertPlayer; в тихом фоне звучит канал.
             .apply {
-                launchAppPendingIntent()?.let { setContentIntent(it) }
+                openAppIntent?.let { setContentIntent(it) }
             }
 
         notifySafely(ID_CAMERA_APPROACHING, builder.build())
@@ -270,14 +324,14 @@ class NotificationController(context: Context) {
             .addAction(
                 0,
                 appContext.getString(R.string.loc_action_driver),
-                actionBroadcastPendingIntent(DrivingForegroundService.ACTION_CONFIRM_DRIVER, REQ_CONFIRM_DRIVER),
+                confirmDriverIntent,
             )
             .addAction(
                 0,
                 appContext.getString(R.string.loc_action_passenger),
-                actionBroadcastPendingIntent(DrivingForegroundService.ACTION_CONFIRM_PASSENGER, REQ_CONFIRM_PASSENGER),
+                confirmPassengerIntent,
             )
-            .apply { launchAppPendingIntent()?.let { setContentIntent(it) } }
+            .apply { openAppIntent?.let { setContentIntent(it) } }
             .build()
 
         notifySafely(ID_DRIVER_CHECK, notification)
@@ -316,7 +370,7 @@ class NotificationController(context: Context) {
                 appContext.getString(R.string.loc_cng_queue15),
                 cngPendingIntent("queue15", lat, lon, REQ_CNG_QUEUE15),
             )
-            .apply { launchAppPendingIntent()?.let { setContentIntent(it) } }
+            .apply { openAppIntent?.let { setContentIntent(it) } }
             .build()
 
         notifySafely(ID_CNG_PROMPT, notification)
@@ -359,7 +413,7 @@ class NotificationController(context: Context) {
             .apply {
                 launchDeepLinkPendingIntent("radarmap://stats?trip=$tripId", REQ_TRIP_SUMMARY)
                     ?.let { setContentIntent(it) }
-                    ?: launchAppPendingIntent()?.let { setContentIntent(it) }
+                    ?: openAppIntent?.let { setContentIntent(it) }
             }
             .build()
 
@@ -378,7 +432,7 @@ class NotificationController(context: Context) {
             .setAutoCancel(true)
             .apply {
                 val pi = deepLinkUri?.let { launchDeepLinkPendingIntent(it, ID_REMINDER_BASE + id) }
-                    ?: launchAppPendingIntent()
+                    ?: openAppIntent
                 pi?.let { setContentIntent(it) }
             }
             .build()
@@ -396,13 +450,11 @@ class NotificationController(context: Context) {
         builder.addExtras(extras)
         val shortChip = state.nearestCameraDistanceMeters?.let { "${it}м" }
             ?: "${state.speedKmh.coerceAtLeast(0)}"
-        runCatching {
-            val promotedMethod = builder.javaClass.getMethod("setRequestPromotedOngoing", Boolean::class.javaPrimitiveType)
-            promotedMethod.invoke(builder, true)
+        setRequestPromotedOngoingMethod?.let { method ->
+            runCatching { method.invoke(builder, true) }
         }
-        runCatching {
-            val shortMethod = builder.javaClass.getMethod("setShortCriticalText", String::class.java)
-            shortMethod.invoke(builder, shortChip)
+        setShortCriticalTextMethod?.let { method ->
+            runCatching { method.invoke(builder, shortChip) }
         }
     }
 
@@ -441,7 +493,7 @@ class NotificationController(context: Context) {
         )
     }
 
-    private fun launchAppPendingIntent(): PendingIntent? {
+    private fun createLaunchAppPendingIntent(): PendingIntent? {
         val launch = appContext.packageManager.getLaunchIntentForPackage(appContext.packageName) ?: return null
         launch.flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         return PendingIntent.getActivity(
@@ -481,6 +533,27 @@ class NotificationController(context: Context) {
         private const val CAMERA_ALERT_TIMEOUT_MS = 30_000L
         private const val DRIVER_CHECK_TIMEOUT_MS = 10 * 60_000L
         private const val CNG_PROMPT_TIMEOUT_MS = 15 * 60_000L
+        private const val ONGOING_NOTIFY_THROTTLE_MS = 2_500L
+
+        private val channelsCreated = AtomicBoolean(false)
+
+        private val setRequestPromotedOngoingMethod: Method? by lazy {
+            runCatching {
+                NotificationCompat.Builder::class.java.getMethod(
+                    "setRequestPromotedOngoing",
+                    Boolean::class.javaPrimitiveType,
+                )
+            }.getOrNull()
+        }
+
+        private val setShortCriticalTextMethod: Method? by lazy {
+            runCatching {
+                NotificationCompat.Builder::class.java.getMethod(
+                    "setShortCriticalText",
+                    String::class.java,
+                )
+            }.getOrNull()
+        }
 
         private const val REQ_OPEN_APP = 100
         private const val REQ_REPORT_RADAR = 101

@@ -16,6 +16,8 @@ import org.maplibre.android.style.expressions.Expression.interpolate
 import org.maplibre.android.style.expressions.Expression.linear
 import org.maplibre.android.style.expressions.Expression.literal
 import org.maplibre.android.style.expressions.Expression.match
+import org.maplibre.android.style.expressions.Expression.neq
+import org.maplibre.android.style.expressions.Expression.step
 import org.maplibre.android.style.expressions.Expression.stop
 import org.maplibre.android.style.expressions.Expression.switchCase
 import org.maplibre.android.style.expressions.Expression.zoom
@@ -30,6 +32,7 @@ import org.maplibre.android.style.sources.GeoJsonOptions
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.FeatureCollection
 import uz.radarmap.domain.AppConfig
+import uz.radarmap.domain.RouteCut
 import uz.radarmap.domain.TileRelease
 import java.io.File
 import java.io.FileOutputStream
@@ -89,7 +92,8 @@ object MapIds {
     // --- Слои маркеров (над подписями карты) ---
     const val LAYER_CNG = "cng-symbols"
     const val LAYER_POI = "poi-symbols"
-    const val LAYER_CAMERA_HALO = "camera-alert-halo"
+    const val LAYER_CAMERA_HALO = "camera-halo"
+    const val LAYER_CAMERA_HALO_PIN = "camera-halo-pin"
     const val LAYER_CAMERA_DOTS = "camera-dots"
     const val LAYER_CAMERA_ICONS = "camera-icons"
     const val LAYER_DESTINATION = "destination-symbol"
@@ -596,6 +600,7 @@ object EngineModernStyle {
                 setProperties(
                     PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
                     PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+                    PropertyFactory.lineColor(routeBodyColor),
                     PropertyFactory.lineWidth(routeWidthExpr(extra = 16.0)),
                     PropertyFactory.lineBlur(RoutePalette.GLOW_BLUR),
                     PropertyFactory.lineOpacity(glowOpacity),
@@ -617,6 +622,7 @@ object EngineModernStyle {
                 setProperties(
                     PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
                     PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+                    PropertyFactory.lineColor(routeCasingColor),
                     PropertyFactory.lineWidth(routeWidthExpr(extra = 3.0)),
                 )
             },
@@ -636,6 +642,7 @@ object EngineModernStyle {
                 setProperties(
                     PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
                     PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+                    PropertyFactory.lineColor(routeBodyColor),
                     PropertyFactory.lineWidth(routeWidthExpr(extra = 0.0)),
                 )
             },
@@ -668,6 +675,7 @@ object EngineModernStyle {
                 setProperties(
                     PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
                     PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+                    PropertyFactory.lineColor(routeCoreColor),
                     PropertyFactory.lineWidth(routeWidthExpr(extra = 0.0, share = 0.34)),
                     PropertyFactory.lineBlur(
                         interpolate(linear(), zoom(), stop(11, 1.2f), stop(17, 2.4f), stop(20, 4.0f)),
@@ -693,6 +701,7 @@ object EngineModernStyle {
                             stop(20, 1.4f),
                         ),
                     ),
+                    PropertyFactory.iconOpacity(routeArrowOpacityExpr()),
                     PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
                     PropertyFactory.iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_MAP),
                     PropertyFactory.iconAllowOverlap(true),
@@ -783,17 +792,43 @@ object EngineModernStyle {
             },
         )
 
-        // Ореол тревожной камеры
+        // Ореолы тревожной камеры: центрированный (ромб/треугольник/диск) и сдвинутый к голове булавки (anchor=bottom)
+        val haloColor = if (daylight) "#D93025" else "#FF6B5F"
+        val haloRadius = interpolate(linear(), zoom(), stop(13, 22f), stop(17, 28f), stop(19, 34f))
+        val anchorExpr = coalesce(get("anchor"), literal(Property.ICON_ANCHOR_CENTER))
         addOnTop(
             CircleLayer(MapIds.LAYER_CAMERA_HALO, MapIds.SRC_CAMERAS).apply {
-                setFilter(eq(get("alert"), literal(true)))
-                setProperties(
-                    PropertyFactory.circleRadius(
-                        interpolate(linear(), zoom(), stop(13, 22f), stop(17, 28f), stop(19, 34f)),
+                setFilter(
+                    all(
+                        eq(get("alert"), literal(true)),
+                        neq(anchorExpr, literal(Property.ICON_ANCHOR_BOTTOM)),
                     ),
-                    PropertyFactory.circleColor(if (daylight) "#D93025" else "#FF6B5F"),
+                )
+                setProperties(
+                    PropertyFactory.circleRadius(haloRadius),
+                    PropertyFactory.circleColor(haloColor),
                     PropertyFactory.circleOpacity(0.20f),
                     PropertyFactory.circlePitchAlignment(Property.CIRCLE_PITCH_ALIGNMENT_VIEWPORT),
+                    PropertyFactory.circleTranslate(arrayOf(0f, 0f)),
+                    PropertyFactory.circleTranslateAnchor(Property.CIRCLE_TRANSLATE_ANCHOR_VIEWPORT),
+                )
+            },
+        )
+        addOnTop(
+            CircleLayer(MapIds.LAYER_CAMERA_HALO_PIN, MapIds.SRC_CAMERAS).apply {
+                setFilter(
+                    all(
+                        eq(get("alert"), literal(true)),
+                        eq(anchorExpr, literal(Property.ICON_ANCHOR_BOTTOM)),
+                    ),
+                )
+                setProperties(
+                    PropertyFactory.circleRadius(haloRadius),
+                    PropertyFactory.circleColor(haloColor),
+                    PropertyFactory.circleOpacity(0.20f),
+                    PropertyFactory.circlePitchAlignment(Property.CIRCLE_PITCH_ALIGNMENT_VIEWPORT),
+                    PropertyFactory.circleTranslate(arrayOf(0f, -22f)),
+                    PropertyFactory.circleTranslateAnchor(Property.CIRCLE_TRANSLATE_ANCHOR_VIEWPORT),
                 )
             },
         )
@@ -898,33 +933,33 @@ object EngineModernStyle {
         isUsual && daylight -> match(
             get("level"),
             literal(RoutePalette.TRAFFIC_USUAL_FREE_DAY),
-            stop(1, RoutePalette.TRAFFIC_USUAL_SLOW_DAY),
-            stop(2, RoutePalette.TRAFFIC_USUAL_JAM_DAY),
-            stop(3, RoutePalette.TRAFFIC_USUAL_STAND_DAY),
+            stop(1, RoutePalette.TRAFFIC_USUAL_FREE_DAY),
+            stop(2, RoutePalette.TRAFFIC_USUAL_SLOW_DAY),
+            stop(3, RoutePalette.TRAFFIC_USUAL_JAM_DAY),
             stop(4, RoutePalette.TRAFFIC_USUAL_STAND_DAY),
         )
         isUsual && !daylight -> match(
             get("level"),
             literal(RoutePalette.TRAFFIC_USUAL_FREE_NIGHT),
-            stop(1, RoutePalette.TRAFFIC_USUAL_SLOW_NIGHT),
-            stop(2, RoutePalette.TRAFFIC_USUAL_JAM_NIGHT),
-            stop(3, RoutePalette.TRAFFIC_USUAL_STAND_NIGHT),
+            stop(1, RoutePalette.TRAFFIC_USUAL_FREE_NIGHT),
+            stop(2, RoutePalette.TRAFFIC_USUAL_SLOW_NIGHT),
+            stop(3, RoutePalette.TRAFFIC_USUAL_JAM_NIGHT),
             stop(4, RoutePalette.TRAFFIC_USUAL_STAND_NIGHT),
         )
         daylight -> match(
             get("level"),
             literal(RoutePalette.TRAFFIC_FREE_DAY),
-            stop(1, RoutePalette.TRAFFIC_SLOW_DAY),
-            stop(2, RoutePalette.TRAFFIC_JAM_DAY),
-            stop(3, RoutePalette.TRAFFIC_STAND_DAY),
+            stop(1, RoutePalette.TRAFFIC_FREE_DAY),
+            stop(2, RoutePalette.TRAFFIC_SLOW_DAY),
+            stop(3, RoutePalette.TRAFFIC_JAM_DAY),
             stop(4, RoutePalette.TRAFFIC_STAND_DAY),
         )
         else -> match(
             get("level"),
             literal(RoutePalette.TRAFFIC_FREE_NIGHT),
-            stop(1, RoutePalette.TRAFFIC_SLOW_NIGHT),
-            stop(2, RoutePalette.TRAFFIC_JAM_NIGHT),
-            stop(3, RoutePalette.TRAFFIC_STAND_NIGHT),
+            stop(1, RoutePalette.TRAFFIC_FREE_NIGHT),
+            stop(2, RoutePalette.TRAFFIC_SLOW_NIGHT),
+            stop(3, RoutePalette.TRAFFIC_JAM_NIGHT),
             stop(4, RoutePalette.TRAFFIC_STAND_NIGHT),
         )
     }
@@ -932,10 +967,26 @@ object EngineModernStyle {
     internal fun routeTrafficColorExpr(daylight: Boolean): Expression = match(
         get("level"),
         literal(if (daylight) RoutePalette.TRAFFIC_SLOW_DAY else RoutePalette.TRAFFIC_SLOW_NIGHT),
-        stop(2, if (daylight) RoutePalette.TRAFFIC_JAM_DAY else RoutePalette.TRAFFIC_JAM_NIGHT),
-        stop(3, if (daylight) RoutePalette.TRAFFIC_STAND_DAY else RoutePalette.TRAFFIC_STAND_NIGHT),
+        stop(2, if (daylight) RoutePalette.TRAFFIC_SLOW_DAY else RoutePalette.TRAFFIC_SLOW_NIGHT),
+        stop(3, if (daylight) RoutePalette.TRAFFIC_JAM_DAY else RoutePalette.TRAFFIC_JAM_NIGHT),
         stop(4, if (daylight) RoutePalette.TRAFFIC_STAND_DAY else RoutePalette.TRAFFIC_STAND_NIGHT),
     )
+
+    private fun routeArrowOpacityExpr(): Expression {
+        val maxRank = RouteCut.ARROW_MAX_RANK
+        val zooms = RouteCut.ARROW_RANK_ZOOMS
+        val stops = Array(zooms.size) { k ->
+            stop(
+                zooms[k],
+                switchCase(gte(get("r"), maxRank - k - 1), literal(1.0f), literal(0.0f)),
+            )
+        }
+        return step(
+            zoom(),
+            switchCase(gte(get("r"), maxRank), literal(1.0f), literal(0.0f)),
+            *stops,
+        )
+    }
 
     internal fun routeWidthExpr(extra: Double, share: Double = 1.0): Expression = interpolate(
         linear(),

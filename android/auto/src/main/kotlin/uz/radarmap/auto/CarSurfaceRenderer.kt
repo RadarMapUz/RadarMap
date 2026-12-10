@@ -33,8 +33,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import org.maplibre.android.MapLibre
+import kotlinx.coroutines.withContext
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
@@ -72,6 +74,7 @@ import uz.radarmap.map.EngineRuntimeIcons
 import uz.radarmap.map.EngineTileGuard
 import uz.radarmap.map.MapIds
 import uz.radarmap.map.MapStyleConfig
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.cos
 import kotlin.math.ln
 import kotlin.math.max
@@ -141,7 +144,37 @@ class CarSurfaceRenderer(
     private var latestRelease: TileRelease? = null
 
     private val collectorJobs = ArrayList<Job>()
+    private var styleLoadJob: Job? = null
+    private var asphaltDiffJob: Job? = null
+    private var cameraBuildJob: Job? = null
+    private var trafficBuildJob: Job? = null
+    private var cursorLoadJob: Job? = null
+    private val cameraBuildGen = AtomicLong(0L)
+    private val trafficBuildGen = AtomicLong(0L)
+    private var cachedCameraSnapshot: EngineRouteLayers.CameraFeatureSnapshot? = null
     private var lastFallbackDrawMs: Long = 0L
+
+    // Переиспользуемые примитивы резервного Canvas-рендерера (0 аллокаций в кадре)
+    private val fallbackPillPainter = SpeedLimitPillPainter()
+    private val fallbackGridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 2f }
+    private val fallbackRoutePath = Path()
+    private val fallbackRoutePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+        strokeWidth = 14f
+    }
+    private val fallbackCamPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val fallbackPuckPath = Path()
+    private val fallbackPuckFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = CarIconFactory.COLOR_ACCENT_DAY
+    }
+    private val fallbackPuckStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 3f
+        color = Color.WHITE
+    }
 
     // ==================== SurfaceCallback ====================
 
@@ -190,6 +223,7 @@ class CarSurfaceRenderer(
     }
 
     override fun onSurfaceDestroyed(surfaceContainer: SurfaceContainer) {
+        stopCollectors()
         teardownSurfaceOnly()
     }
 
@@ -382,11 +416,11 @@ class CarSurfaceRenderer(
     ): Boolean {
         return try {
             val tileStore = env?.tileReleaseStore
-            if (tileStore != null) {
-                EngineTileGuard.install(appContext, tileStore)
-            } else if (!MapLibre.hasInstance()) {
-                MapLibre.getInstance(appContext)
+            if (tileStore != null && !EngineTileGuard.isInstalled) {
+                EngineTileGuard.registerStore(tileStore)
             }
+            EngineTileGuard.ensureInstalled(appContext)
+            EngineTileGuard.configureCacheOnce(appContext)
 
             val displayManager = carContext.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
                 ?: return false
@@ -466,6 +500,17 @@ class CarSurfaceRenderer(
     }
 
     private fun teardownSurfaceOnly() {
+        styleLoadJob?.cancel()
+        styleLoadJob = null
+        asphaltDiffJob?.cancel()
+        asphaltDiffJob = null
+        cameraBuildJob?.cancel()
+        cameraBuildJob = null
+        trafficBuildJob?.cancel()
+        trafficBuildJob = null
+        cursorLoadJob?.cancel()
+        cursorLoadJob = null
+
         mapStyle = null
         mapLibreMap = null
         styleLoadedOnce = false
@@ -537,15 +582,50 @@ class CarSurfaceRenderer(
                 st.getLayer(MapIds.BASE_BUILDING_3D)?.setProperties(
                     PropertyFactory.visibility(if (next.showBuildings3d) Property.VISIBLE else Property.NONE),
                 )
-                driveAsphalt.update(
+                applyDriveAsphaltSafely(st, next)
+            }
+        }
+    }
+
+    private fun applyDriveAsphaltSafely(st: Style, cfg: MapStyleConfig) {
+        if (EngineDriveAsphalt.areDiffsCached(cfg.driveMode, cfg.isDark, cfg.drive3d, carMode = true)) {
+            driveAsphalt.update(
+                context = appContext,
+                style = st,
+                active = cfg.driveMode,
+                isDark = cfg.isDark,
+                drive3d = cfg.drive3d,
+                carMode = true,
+                onRoutePaletteChanged = { routeDaylight ->
+                    routeLayers.refreshNearGradient(st, isDark = !routeDaylight)
+                },
+            )
+            return
+        }
+        asphaltDiffJob?.cancel()
+        asphaltDiffJob = lifecycle.coroutineScope.launch(Dispatchers.Main.immediate) {
+            withContext(Dispatchers.IO) {
+                EngineDriveAsphalt.preloadForConfig(
                     context = appContext,
-                    style = st,
-                    active = next.driveMode,
-                    isDark = next.isDark,
-                    drive3d = next.drive3d,
+                    active = cfg.driveMode,
+                    isDark = cfg.isDark,
+                    drive3d = cfg.drive3d,
                     carMode = true,
                 )
             }
+            val curSt = mapStyle?.takeIf { it === st && it.isFullyLoaded } ?: return@launch
+            val curCfg = styleConfig
+            driveAsphalt.update(
+                context = appContext,
+                style = curSt,
+                active = curCfg.driveMode,
+                isDark = curCfg.isDark,
+                drive3d = curCfg.drive3d,
+                carMode = true,
+                onRoutePaletteChanged = { routeDaylight ->
+                    routeLayers.refreshNearGradient(curSt, isDark = !routeDaylight)
+                },
+            )
         }
     }
 
@@ -558,41 +638,59 @@ class CarSurfaceRenderer(
 
         currentStyleKey = key
         lastStyleReloadSec = System.nanoTime() / 1_000_000_000.0
+        val activeCursor = toMapCursorStyle(latestSettings.cursorStyle)
 
-        val styleJson = EngineModernStyle.buildStyleJson(
-            context = appContext,
-            isDark = cfg.isDark,
-            labelLanguage = cfg.labelLanguage,
-            release = cfg.release,
-            useSeedOnly = cfg.useSeedOnly,
-            showHouses = cfg.showHouses,
-            showBuildings3d = cfg.showBuildings3d,
-            showPlaces = cfg.showPlaces,
-            driving = false,
-        )
+        styleLoadJob?.cancel()
+        styleLoadJob = lifecycle.coroutineScope.launch(Dispatchers.Main.immediate) {
+            val styleJson = withContext(Dispatchers.IO) {
+                EngineDriveAsphalt.preloadForTheme(appContext, isDark = cfg.isDark, carMode = true)
+                EngineRuntimeIcons.preloadIcons(appContext, isDark = cfg.isDark, activeCursor = activeCursor)
+                EngineModernStyle.buildStyleJson(
+                    context = appContext,
+                    isDark = cfg.isDark,
+                    labelLanguage = cfg.labelLanguage,
+                    release = cfg.release,
+                    useSeedOnly = cfg.useSeedOnly,
+                    showHouses = cfg.showHouses,
+                    showBuildings3d = cfg.showBuildings3d,
+                    showPlaces = cfg.showPlaces,
+                    driving = false,
+                )
+            }
+            if (mapLibreMap !== m || currentStyleKey != key) return@launch
 
-        m.setStyle(Style.Builder().fromJson(styleJson)) { loaded ->
-            if (mapLibreMap !== m) return@setStyle
-            mapStyle = loaded
-            styleLoadedOnce = true
-            driveAsphalt.styleLoaded()
-            routeLayers.styleLoaded()
+            m.setStyle(Style.Builder().fromJson(styleJson)) { loaded ->
+                if (mapLibreMap !== m || currentStyleKey != key) return@setStyle
+                mapStyle = loaded
+                styleLoadedOnce = true
+                driveAsphalt.styleLoaded()
+                routeLayers.styleLoaded()
 
-            EngineRuntimeIcons.registerAll(appContext, loaded, isDark = cfg.isDark)
-            EngineModernStyle.setupLiveSourcesAndLayers(
-                style = loaded,
-                isDark = cfg.isDark,
-                showBuildings3d = cfg.showBuildings3d,
-            )
-            driveAsphalt.update(
-                context = appContext,
-                style = loaded,
-                active = cfg.driveMode,
-                isDark = cfg.isDark,
-                drive3d = cfg.drive3d,
-                carMode = true,
-            )
-            reapplyAllLayers(loaded)
+                EngineRuntimeIcons.registerAll(
+                    context = appContext,
+                    style = loaded,
+                    isDark = cfg.isDark,
+                    activeCursor = toMapCursorStyle(latestSettings.cursorStyle),
+                )
+                EngineModernStyle.setupLiveSourcesAndLayers(
+                    style = loaded,
+                    isDark = cfg.isDark,
+                    showBuildings3d = cfg.showBuildings3d,
+                )
+                val latestCfg = styleConfig
+                driveAsphalt.update(
+                    context = appContext,
+                    style = loaded,
+                    active = latestCfg.driveMode,
+                    isDark = latestCfg.isDark,
+                    drive3d = latestCfg.drive3d,
+                    carMode = true,
+                    onRoutePaletteChanged = { routeDaylight ->
+                        routeLayers.refreshNearGradient(loaded, isDark = !routeDaylight)
+                    },
+                )
+                reapplyAllLayers(loaded)
+            }
         }
     }
 
@@ -609,7 +707,35 @@ class CarSurfaceRenderer(
         val st = styleArg ?: return
         if (!st.isFullyLoaded) return
         val live = if (latestSettings.trafficLayerEnabled) latestTraffic else null
-        routeLayers.updateTraffic(st, live, null)
+        val routePts = latestRoute.activeRoute?.points.orEmpty()
+        val gen = trafficBuildGen.incrementAndGet()
+        trafficBuildJob?.cancel()
+
+        if (live == null) {
+            routeLayers.applyTrafficFeatures(st, EngineRouteLayers.EMPTY_FC, EngineRouteLayers.EMPTY_FC)
+            if (routePts.size >= 2) {
+                routeLayers.applyRouteTrafficFeatures(st, EngineRouteLayers.EMPTY_FC)
+            }
+            return
+        }
+
+        trafficBuildJob = lifecycle.coroutineScope.launch(Dispatchers.Main.immediate) {
+            val (liveFc, routeTrafficFc) = withContext(Dispatchers.Default) {
+                val lFc = EngineRouteLayers.buildTrafficFeatures(live, isUsual = false)
+                val rFc = if (routePts.size >= 2) {
+                    EngineRouteLayers.buildRouteTrafficForRoute(routePts, live)
+                } else {
+                    null
+                }
+                lFc to rFc
+            }
+            if (trafficBuildGen.get() != gen) return@launch
+            val curSt = mapStyle?.takeIf { it === st && it.isFullyLoaded } ?: return@launch
+            routeLayers.applyTrafficFeatures(curSt, liveFc, EngineRouteLayers.EMPTY_FC)
+            if (routeTrafficFc != null && latestRoute.activeRoute?.points === routePts) {
+                routeLayers.applyRouteTrafficFeatures(curSt, routeTrafficFc)
+            }
+        }
     }
 
     private fun syncTripodHotspotsLayer(styleArg: Style? = mapStyle) {
@@ -630,13 +756,12 @@ class CarSurfaceRenderer(
         if (!st.isFullyLoaded) return
         val alertCam = latestAlert.displayCamera ?: latestAlert.nearestCamera
         val alertId = if (latestAlert.isApproaching) alertCam?.id else null
-        routeLayers.updateCameras(
-            style = st,
-            cameras = latestCameras,
-            alertCameraId = alertId,
-            pathCameraIds = if (alertId != null) setOf(alertId) else emptySet(),
-            isDark = styleConfig.isDark,
-        )
+        val pathIds = emptySet<Int>()
+        val cameras = latestCameras
+        val isDark = styleConfig.isDark
+        val gen = cameraBuildGen.incrementAndGet()
+        cameraBuildJob?.cancel()
+
         if (alertId != null && alertCam != null) {
             routeLayers.updateCameraZone(
                 style = st,
@@ -646,6 +771,36 @@ class CarSurfaceRenderer(
             )
         } else {
             routeLayers.updateCameraZone(st, null, null)
+        }
+
+        val prevSnap = cachedCameraSnapshot
+        if (cameras.isEmpty()) {
+            val emptySnap = EngineRouteLayers.buildCameraFeatureSnapshot(
+                previous = null,
+                cameras = cameras,
+                alertCameraId = alertId,
+                pathCameraIds = pathIds,
+                isDark = isDark,
+            )
+            cachedCameraSnapshot = emptySnap
+            routeLayers.applyCameraFeatures(st, emptySnap.collection)
+            return
+        }
+
+        cameraBuildJob = lifecycle.coroutineScope.launch(Dispatchers.Main.immediate) {
+            val nextSnap = withContext(Dispatchers.Default) {
+                EngineRouteLayers.buildCameraFeatureSnapshot(
+                    previous = prevSnap,
+                    cameras = cameras,
+                    alertCameraId = alertId,
+                    pathCameraIds = pathIds,
+                    isDark = isDark,
+                )
+            }
+            if (cameraBuildGen.get() != gen) return@launch
+            cachedCameraSnapshot = nextSnap
+            val curSt = mapStyle?.takeIf { it === st && it.isFullyLoaded } ?: return@launch
+            routeLayers.applyCameraFeatures(curSt, nextSnap.collection)
         }
     }
 
@@ -682,12 +837,33 @@ class CarSurfaceRenderer(
         val tel = latestTelemetry
         val pt = tel.snappedCoordinate ?: tel.coordinate
         val accPx = computeAccuracyPx(pt, tel.accuracyMeters)
+        val cursor = toMapCursorStyle(latestSettings.cursorStyle)
+        if (cursor.drawableRes != null && st.getImage(cursor.iconName) == null) {
+            cursorLoadJob?.cancel()
+            cursorLoadJob = lifecycle.coroutineScope.launch(Dispatchers.Main.immediate) {
+                withContext(Dispatchers.IO) {
+                    EngineRuntimeIcons.preloadCursor(appContext, cursor)
+                }
+                val curSt = mapStyle?.takeIf { it === st && it.isFullyLoaded } ?: return@launch
+                EngineRuntimeIcons.ensureCursorRegistered(appContext, curSt, cursor)
+                val curTel = latestTelemetry
+                val curPt = curTel.snappedCoordinate ?: curTel.coordinate
+                routeLayers.updateUserPosition(
+                    style = curSt,
+                    point = curPt,
+                    bearingDeg = curTel.course,
+                    accuracyPx = computeAccuracyPx(curPt, curTel.accuracyMeters),
+                    cursorStyle = toMapCursorStyle(latestSettings.cursorStyle),
+                )
+            }
+            return
+        }
         routeLayers.updateUserPosition(
             style = st,
             point = pt,
             bearingDeg = tel.course,
             accuracyPx = accPx,
-            cursorStyle = toMapCursorStyle(latestSettings.cursorStyle),
+            cursorStyle = cursor,
         )
     }
 
@@ -826,11 +1002,21 @@ class CarSurfaceRenderer(
             }
         }
         collectorJobs += scope.launch(Dispatchers.Main) {
-            e.locationEngine.alertState.collect { alert ->
-                latestAlert = alert
-                syncCamerasLayer()
-                if (useFallbackCanvas) renderFallbackCanvas(force = false)
-            }
+            e.locationEngine.alertState
+                .map { alert ->
+                    val activeAlertId = if (alert.isApproaching) {
+                        (alert.displayCamera ?: alert.nearestCamera)?.id
+                    } else {
+                        null
+                    }
+                    activeAlertId to alert.displayCamera?.id
+                }
+                .distinctUntilChanged()
+                .collect {
+                    latestAlert = e.locationEngine.alertState.value
+                    syncCamerasLayer()
+                    if (useFallbackCanvas) renderFallbackCanvas(force = false)
+                }
         }
         collectorJobs += scope.launch(Dispatchers.Main) {
             e.locationEngine.tripState.collect { trip ->
@@ -917,19 +1103,16 @@ class CarSurfaceRenderer(
             canvas.drawColor(bgColor)
 
             // Координатная сетка дорог
-            val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = gridColor
-                strokeWidth = 2f
-            }
+            fallbackGridPaint.color = gridColor
             val step = max(60f, min(surfaceWidth, surfaceHeight) / 6f)
             var x = step
             while (x < surfaceWidth) {
-                canvas.drawLine(x, 0f, x, surfaceHeight.toFloat(), gridPaint)
+                canvas.drawLine(x, 0f, x, surfaceHeight.toFloat(), fallbackGridPaint)
                 x += step
             }
             var y = step
             while (y < surfaceHeight) {
-                canvas.drawLine(0f, y, surfaceWidth.toFloat(), y, gridPaint)
+                canvas.drawLine(0f, y, surfaceWidth.toFloat(), y, fallbackGridPaint)
                 y += step
             }
 
@@ -956,60 +1139,39 @@ class CarSurfaceRenderer(
             // Активный маршрут
             val routePts = latestRoute.activeRoute?.points.orEmpty()
             if (routePts.size >= 2) {
-                val routePath = Path()
+                fallbackRoutePath.rewind()
                 val first = project(routePts.first())
-                routePath.moveTo(first.first, first.second)
+                fallbackRoutePath.moveTo(first.first, first.second)
                 for (i in 1 until routePts.size) {
                     val p = project(routePts[i])
-                    routePath.lineTo(p.first, p.second)
+                    fallbackRoutePath.lineTo(p.first, p.second)
                 }
-                val routePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.STROKE
-                    strokeCap = Paint.Cap.ROUND
-                    strokeJoin = Paint.Join.ROUND
-                    strokeWidth = 14f
-                    color = if (isDark) CarIconFactory.COLOR_ACCENT_NIGHT else CarIconFactory.COLOR_ACCENT_DAY
-                }
-                canvas.drawPath(routePath, routePaint)
+                fallbackRoutePaint.color = if (isDark) CarIconFactory.COLOR_ACCENT_NIGHT else CarIconFactory.COLOR_ACCENT_DAY
+                canvas.drawPath(fallbackRoutePath, fallbackRoutePaint)
             }
 
             // Ближайшие камеры
-            val camPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
             val alertId = if (latestAlert.isApproaching) latestAlert.displayCamera?.id else null
             for (cam in latestCameras) {
                 if (GeoMath.fastDistance(centerPt, cam.coordinate) > 1500.0) continue
                 val (px, py) = project(cam.coordinate)
                 if (px < -24f || px > surfaceWidth + 24f || py < -24f || py > surfaceHeight + 24f) continue
-                camPaint.color = if (cam.id == alertId) CarIconFactory.COLOR_DANGER else CarIconFactory.COLOR_WARNING_AMBER
-                canvas.drawCircle(px, py, if (cam.id == alertId) 14f else 9f, camPaint)
+                fallbackCamPaint.color = if (cam.id == alertId) CarIconFactory.COLOR_DANGER else CarIconFactory.COLOR_WARNING_AMBER
+                canvas.drawCircle(px, py, if (cam.id == alertId) 14f else 9f, fallbackCamPaint)
             }
 
             // Стрелка автомобиля
-            val puck = Path().apply {
-                moveTo(cx, cy - 22f)
-                lineTo(cx + 16f, cy + 16f)
-                lineTo(cx, cy + 8f)
-                lineTo(cx - 16f, cy + 16f)
-                close()
-            }
-            canvas.drawPath(
-                puck,
-                Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.FILL
-                    color = CarIconFactory.COLOR_ACCENT_DAY
-                },
-            )
-            canvas.drawPath(
-                puck,
-                Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    style = Paint.Style.STROKE
-                    strokeWidth = 3f
-                    color = Color.WHITE
-                },
-            )
+            fallbackPuckPath.rewind()
+            fallbackPuckPath.moveTo(cx, cy - 22f)
+            fallbackPuckPath.lineTo(cx + 16f, cy + 16f)
+            fallbackPuckPath.lineTo(cx, cy + 8f)
+            fallbackPuckPath.lineTo(cx - 16f, cy + 16f)
+            fallbackPuckPath.close()
+            canvas.drawPath(fallbackPuckPath, fallbackPuckFillPaint)
+            canvas.drawPath(fallbackPuckPath, fallbackPuckStrokePaint)
 
             // Компактная плашка скорости и лимита внутри stableArea
-            drawSpeedLimitPill(
+            fallbackPillPainter.draw(
                 canvas = canvas,
                 safeArea = effectiveStableArea(),
                 density = max(1f, surfaceDpi.toFloat() / DisplayMetrics.DENSITY_DEFAULT),
@@ -1097,9 +1259,12 @@ class CarSurfaceRenderer(
     /**
      * Лёгкий оверлей поверх MapView, рисующий компактную плашку скорости и круглый знак
      * ограничения строго внутри правого нижнего угла `stableArea` (требования Android Auto Quality).
+     * Все [Paint], [Typeface], [RectF], [Rect] и [Path] переиспользуются без аллокаций в `onDraw()`.
      */
     private class CarSpeedLimitOverlayView(context: Context) : View(context) {
-        private var safeArea: Rect = Rect()
+        private val safeArea: Rect = Rect()
+        private val drawArea: Rect = Rect()
+        private val pillPainter = SpeedLimitPillPainter()
         private var speedKmh: Double = 0.0
         private var limitKmh: Int? = null
         private var isOverspeeding: Boolean = false
@@ -1114,7 +1279,7 @@ class CarSurfaceRenderer(
 
         fun updateSafeArea(rect: Rect) {
             if (safeArea == rect) return
-            safeArea = Rect(rect)
+            safeArea.set(rect)
             invalidate()
         }
 
@@ -1142,9 +1307,14 @@ class CarSurfaceRenderer(
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
-            val area = if (!safeArea.isEmpty) safeArea else Rect(0, 0, width, height)
+            val area = if (!safeArea.isEmpty) {
+                safeArea
+            } else {
+                drawArea.set(0, 0, width, height)
+                drawArea
+            }
             if (area.width() <= 0 || area.height() <= 0) return
-            drawSpeedLimitPill(
+            pillPainter.draw(
                 canvas = canvas,
                 safeArea = area,
                 density = max(1f, resources.displayMetrics.density),
@@ -1154,6 +1324,120 @@ class CarSurfaceRenderer(
                 isDark = isDark,
                 languageCode = languageCode,
             )
+        }
+    }
+
+    /** Переиспользуемый рисовальщик плашки скорости + знака ограничения (0 аллокаций в `onDraw`). */
+    private class SpeedLimitPillPainter {
+        private val boldTypeface: Typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        private val normalTypeface: Typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+        private val pillRect = RectF()
+        private val pillPath = Path()
+        private val fontMetrics = Paint.FontMetrics()
+
+        private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+        }
+        private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+        }
+        private val speedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = boldTypeface
+            textAlign = Paint.Align.CENTER
+            fontFeatureSettings = "tnum"
+        }
+        private val unitPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = normalTypeface
+            textAlign = Paint.Align.CENTER
+        }
+        private val signFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = Color.WHITE
+        }
+        private val signRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            color = CarIconFactory.COLOR_DANGER
+        }
+        private val limitPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = CarIconFactory.COLOR_DARK_INK
+            typeface = boldTypeface
+            textAlign = Paint.Align.CENTER
+            fontFeatureSettings = "tnum"
+        }
+
+        fun draw(
+            canvas: Canvas,
+            safeArea: Rect,
+            density: Float,
+            speedKmh: Double,
+            limitKmh: Int?,
+            isOverspeeding: Boolean,
+            isDark: Boolean,
+            languageCode: String,
+        ) {
+            val margin = 14f * density
+            val pillH = 56f * density
+            val signDiameter = 44f * density
+            val limit = limitKmh
+            val hasLimit = limit != null && limit > 0
+            val pillW = (if (hasLimit) 132f else 82f) * density
+
+            // Не рисуем, если безопасная область слишком узкая
+            if (safeArea.width() < pillW + margin * 2f || safeArea.height() < pillH + margin * 2f) return
+
+            val right = safeArea.right - margin
+            val bottom = safeArea.bottom - margin
+            val left = right - pillW
+            val top = bottom - pillH
+            pillRect.set(left, top, right, bottom)
+            val cornerR = pillH * 0.5f
+
+            bgPaint.color = when {
+                isOverspeeding -> CarIconFactory.COLOR_DANGER
+                isDark -> 0xE614181D.toInt()
+                else -> 0xF2FFFFFF.toInt()
+            }
+            borderPaint.strokeWidth = 1.5f * density
+            borderPaint.color = when {
+                isOverspeeding -> 0x66FFFFFF
+                isDark -> 0x33FFFFFF
+                else -> 0x26000000
+            }
+            pillPath.rewind()
+            pillPath.addRoundRect(pillRect, cornerR, cornerR, Path.Direction.CW)
+            canvas.drawPath(pillPath, bgPaint)
+            canvas.drawPath(pillPath, borderPaint)
+
+            // Цифра скорости + единица измерения (слева в капсуле)
+            val speedCenterX = if (hasLimit) left + 40f * density else pillRect.centerX()
+            val textColor = if (isOverspeeding || isDark) Color.WHITE else CarIconFactory.COLOR_DARK_INK
+            val subColor = if (isOverspeeding) 0xE6FFFFFF.toInt() else if (isDark) 0xB3FFFFFF.toInt() else 0xFF5C5B57.toInt()
+
+            speedPaint.color = textColor
+            speedPaint.textSize = 24f * density
+            unitPaint.color = subColor
+            unitPaint.textSize = 10.5f * density
+
+            val speedVal = max(0, speedKmh.roundToInt()).toString()
+            canvas.drawText(speedVal, speedCenterX, top + 31f * density, speedPaint)
+            canvas.drawText(RadarFormatting.speedUnit(languageCode), speedCenterX, top + 46f * density, unitPaint)
+
+            // Круглый знак ограничения скорости (белый круг + красная кайма)
+            if (hasLimit && limit != null) {
+                val cx = right - signDiameter * 0.5f - 6f * density
+                val cy = pillRect.centerY()
+                val r = signDiameter * 0.5f
+                val ringWidth = 4.2f * density
+
+                signRingPaint.strokeWidth = ringWidth
+                canvas.drawCircle(cx, cy, r, signFillPaint)
+                canvas.drawCircle(cx, cy, r - ringWidth * 0.5f, signRingPaint)
+
+                limitPaint.textSize = (if (limit >= 100) 15f else 18f) * density
+                limitPaint.getFontMetrics(fontMetrics)
+                val baseline = cy - (fontMetrics.ascent + fontMetrics.descent) * 0.5f
+                canvas.drawText(limit.toString(), cx, baseline, limitPaint)
+            }
         }
     }
 
@@ -1174,116 +1458,5 @@ class CarSurfaceRenderer(
         private const val OVERVIEW_EXTRA_PADDING_DP = 36f
         private const val MAX_ACCURACY_HALO_PX = 80.0
         private const val FALLBACK_MIN_FRAME_MS = 250L
-
-        /**
-         * Рисует компактную плашку скорости + круглый знак ограничения ПДД в правом нижнем углу `safeArea`.
-         * Общая для `CarSpeedLimitOverlayView` и резервного Canvas-рендерера.
-         */
-        private fun drawSpeedLimitPill(
-            canvas: Canvas,
-            safeArea: Rect,
-            density: Float,
-            speedKmh: Double,
-            limitKmh: Int?,
-            isOverspeeding: Boolean,
-            isDark: Boolean,
-            languageCode: String,
-        ) {
-            val margin = 14f * density
-            val pillH = 56f * density
-            val signDiameter = 44f * density
-            val hasLimit = limitKmh != null && limitKmh > 0
-            val pillW = (if (hasLimit) 132f else 82f) * density
-
-            // Не рисуем, если безопасная область слишком узкая
-            if (safeArea.width() < pillW + margin * 2f || safeArea.height() < pillH + margin * 2f) return
-
-            val right = safeArea.right - margin
-            val bottom = safeArea.bottom - margin
-            val left = right - pillW
-            val top = bottom - pillH
-            val rect = RectF(left, top, right, bottom)
-            val cornerR = pillH * 0.5f
-
-            val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.FILL
-                color = when {
-                    isOverspeeding -> CarIconFactory.COLOR_DANGER
-                    isDark -> 0xE614181D.toInt()
-                    else -> 0xF2FFFFFF.toInt()
-                }
-            }
-            val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                strokeWidth = 1.5f * density
-                color = when {
-                    isOverspeeding -> 0x66FFFFFF
-                    isDark -> 0x33FFFFFF
-                    else -> 0x26000000
-                }
-            }
-            canvas.drawRoundRect(rect, cornerR, cornerR, bgPaint)
-            canvas.drawRoundRect(rect, cornerR, cornerR, borderPaint)
-
-            // Цифра скорости + единица измерения (слева в капсуле)
-            val speedCenterX = if (hasLimit) left + 40f * density else rect.centerX()
-            val textColor = if (isOverspeeding || isDark) Color.WHITE else CarIconFactory.COLOR_DARK_INK
-            val subColor = if (isOverspeeding) 0xE6FFFFFF.toInt() else if (isDark) 0xB3FFFFFF.toInt() else 0xFF5C5B57.toInt()
-
-            val speedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = textColor
-                textSize = 24f * density
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                textAlign = Paint.Align.CENTER
-                fontFeatureSettings = "tnum"
-            }
-            val unitPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = subColor
-                textSize = 10.5f * density
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
-                textAlign = Paint.Align.CENTER
-            }
-            val speedVal = max(0, speedKmh.roundToInt()).toString()
-            canvas.drawText(speedVal, speedCenterX, top + 31f * density, speedPaint)
-            canvas.drawText(RadarFormatting.speedUnit(languageCode), speedCenterX, top + 46f * density, unitPaint)
-
-            // Круглый знак ограничения скорости (белый круг + красная кайма)
-            if (hasLimit) {
-                val cx = right - signDiameter * 0.5f - 6f * density
-                val cy = rect.centerY()
-                val r = signDiameter * 0.5f
-                val ringWidth = 4.2f * density
-
-                canvas.drawCircle(
-                    cx,
-                    cy,
-                    r,
-                    Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        style = Paint.Style.FILL
-                        color = Color.WHITE
-                    },
-                )
-                canvas.drawCircle(
-                    cx,
-                    cy,
-                    r - ringWidth * 0.5f,
-                    Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        style = Paint.Style.STROKE
-                        strokeWidth = ringWidth
-                        color = CarIconFactory.COLOR_DANGER
-                    },
-                )
-                val limPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = CarIconFactory.COLOR_DARK_INK
-                    textSize = (if (limitKmh!! >= 100) 15f else 18f) * density
-                    typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                    textAlign = Paint.Align.CENTER
-                    fontFeatureSettings = "tnum"
-                }
-                val fm = limPaint.fontMetrics
-                val baseline = cy - (fm.ascent + fm.descent) * 0.5f
-                canvas.drawText(limitKmh.toString(), cx, baseline, limPaint)
-            }
-        }
     }
 }

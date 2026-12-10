@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -43,7 +44,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -79,6 +80,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import uz.radarmap.data.AppSettings
 import uz.radarmap.data.TripStore
@@ -251,68 +253,76 @@ internal fun TrackSilhouetteCanvas(
     endpointSize: Dp = 9.dp,
 ) {
     val colors = LocalRadarColors.current
-    Canvas(modifier = modifier) {
-        if (points.size < 2) return@Canvas
-        var minLat = Double.POSITIVE_INFINITY
-        var maxLat = Double.NEGATIVE_INFINITY
-        var minLon = Double.POSITIVE_INFINITY
-        var maxLon = Double.NEGATIVE_INFINITY
-        for (p in points) {
-            if (p.lat < minLat) minLat = p.lat
-            if (p.lat > maxLat) maxLat = p.lat
-            if (p.lon < minLon) minLon = p.lon
-            if (p.lon > maxLon) maxLon = p.lon
-        }
-        val midLat = (minLat + maxLat) * 0.5
-        val lonScale = cos(Math.toRadians(midLat))
-        val spanLat = max(maxLat - minLat, 1e-5)
-        val spanLon = max((maxLon - minLon) * lonScale, 1e-5)
-        val pad = min(size.width, size.height) * 0.14f
-        val scale = min((size.width - pad * 2f) / spanLon, (size.height - pad * 2f) / spanLat)
+    Spacer(
+        modifier = modifier.drawWithCache {
+            if (points.size < 2) {
+                return@drawWithCache onDrawBehind {}
+            }
+            var minLat = Double.POSITIVE_INFINITY
+            var maxLat = Double.NEGATIVE_INFINITY
+            var minLon = Double.POSITIVE_INFINITY
+            var maxLon = Double.NEGATIVE_INFINITY
+            for (p in points) {
+                if (p.lat < minLat) minLat = p.lat
+                if (p.lat > maxLat) maxLat = p.lat
+                if (p.lon < minLon) minLon = p.lon
+                if (p.lon > maxLon) maxLon = p.lon
+            }
+            val midLat = (minLat + maxLat) * 0.5
+            val midLon = (minLon + maxLon) * 0.5
+            val lonScale = cos(Math.toRadians(midLat))
+            val spanLat = max(maxLat - minLat, 1e-5)
+            val spanLon = max((maxLon - minLon) * lonScale, 1e-5)
+            val pad = min(size.width, size.height) * 0.14f
+            val scale = min((size.width - pad * 2f) / spanLon, (size.height - pad * 2f) / spanLat)
 
-        fun project(lat: Double, lon: Double): Offset {
-            val x = size.width * 0.5f + (((lon - (minLon + maxLon) * 0.5) * lonScale) * scale).toFloat()
-            val y = size.height * 0.5f - ((lat - midLat) * scale).toFloat()
-            return Offset(x, y)
-        }
+            fun project(lat: Double, lon: Double): Offset {
+                val x = size.width * 0.5f + (((lon - midLon) * lonScale) * scale).toFloat()
+                val y = size.height * 0.5f - ((lat - midLat) * scale).toFloat()
+                return Offset(x, y)
+            }
 
-        val path = Path()
-        val first = project(points.first().lat, points.first().lon)
-        path.moveTo(first.x, first.y)
-        for (i in 1 until points.size) {
-            val pt = project(points[i].lat, points[i].lon)
-            path.lineTo(pt.x, pt.y)
-        }
-        drawPath(
-            path = path,
-            color = colors.accent,
-            style = Stroke(width = lineWidth.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
-        )
+            val path = Path()
+            val first = project(points.first().lat, points.first().lon)
+            path.moveTo(first.x, first.y)
+            for (i in 1 until points.size) {
+                val pt = project(points[i].lat, points[i].lon)
+                path.lineTo(pt.x, pt.y)
+            }
+            val last = project(points.last().lat, points.last().lon)
+            val lineStroke = Stroke(width = lineWidth.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+            val d = endpointSize.toPx()
+            val r = d * 0.5f
+            val rimStroke = Stroke(width = max(1.5.dp.toPx(), d * 0.2f))
+            val passRadius = 4.dp.toPx()
+            val passRimStroke = Stroke(width = 1.4.dp.toPx())
+            val passRimColor = colors.onAccentFill.copy(alpha = 0.85f)
+            val projectedPasses = passes.mapNotNull { pass ->
+                val lat = pass.lat ?: return@mapNotNull null
+                val lon = pass.lon ?: return@mapNotNull null
+                project(lat, lon) to passVerdictMarkColor(pass.verdict, colors)
+            }
 
-        val d = endpointSize.toPx()
-        val r = d * 0.5f
-        val rim = max(1.5.dp.toPx(), d * 0.2f)
-        // Старт: белый с синим кольцом
-        drawCircle(color = colors.onAccentFill, radius = r, center = first)
-        drawCircle(color = colors.accent, radius = r, center = first, style = Stroke(width = rim))
-        // Финиш: синий с белым кольцом
-        val last = project(points.last().lat, points.last().lon)
-        drawCircle(color = colors.accent, radius = r, center = last)
-        drawCircle(color = colors.onAccentFill, radius = r, center = last, style = Stroke(width = rim))
+            onDrawBehind {
+                drawPath(
+                    path = path,
+                    color = colors.accent,
+                    style = lineStroke,
+                )
+                // Старт: белый с синим кольцом
+                drawCircle(color = colors.onAccentFill, radius = r, center = first)
+                drawCircle(color = colors.accent, radius = r, center = first, style = rimStroke)
+                // Финиш: синий с белым кольцом
+                drawCircle(color = colors.accent, radius = r, center = last)
+                drawCircle(color = colors.onAccentFill, radius = r, center = last, style = rimStroke)
 
-        for (pass in passes) {
-            val lat = pass.lat ?: continue
-            val lon = pass.lon ?: continue
-            val pt = project(lat, lon)
-            drawCircle(color = passVerdictMarkColor(pass.verdict, colors), radius = 4.dp.toPx(), center = pt)
-            drawCircle(
-                color = colors.onAccentFill.copy(alpha = 0.85f),
-                radius = 4.dp.toPx(),
-                center = pt,
-                style = Stroke(width = 1.4.dp.toPx()),
-            )
-        }
-    }
+                for ((pt, tint) in projectedPasses) {
+                    drawCircle(color = tint, radius = passRadius, center = pt)
+                    drawCircle(color = passRimColor, radius = passRadius, center = pt, style = passRimStroke)
+                }
+            }
+        },
+    )
 }
 
 internal fun thinTrackPoints(points: List<TrackPoint>, limit: Int = 80): List<TrackPoint> {
@@ -347,6 +357,7 @@ fun TripDetailView(
     val context = LocalContext.current
     val colors = LocalRadarColors.current
     val uz = RadarFormatting.isUzbek(langCode)
+    val zone = remember { ZoneId.systemDefault() }
 
     var snapshotBitmap by remember(trip.id) { mutableStateOf<Bitmap?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -413,7 +424,7 @@ fun TripDetailView(
                 .statusBarsPadding(),
         ) {
             InlineNavBar(
-                title = RadarFormatting.fullDateTime(trip.startedAtEpochSec, langCode),
+                title = RadarFormatting.fullDateTime(trip.startedAtEpochSec, langCode, zone),
                 onBack = onBack,
                 trailingContent = {
                     // Кнопка «Поделиться»
@@ -525,7 +536,7 @@ fun TripDetailView(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
-                        text = "${RadarFormatting.clockTime(trip.startedAtEpochSec)} → ${RadarFormatting.clockTime(trip.endedAtEpochSec)}",
+                        text = "${RadarFormatting.clockTime(trip.startedAtEpochSec, zone)} → ${RadarFormatting.clockTime(trip.endedAtEpochSec, zone)}",
                         style = RadarTypography.captionMedium,
                         color = colors.textSecondary,
                     )
@@ -809,6 +820,7 @@ fun TripDetailView(
                                     pointsLost = passPenaltyPoints(pass).takeIf { it > 0 },
                                     showsRisk = finedCount > 1,
                                     langCode = langCode,
+                                    zone = zone,
                                     onClick = { onOpenPass(pass) },
                                 )
                             }
@@ -839,7 +851,7 @@ fun TripDetailView(
                                 if (idx > 0) {
                                     RowDivider(insetStart = 58.dp)
                                 }
-                                TripStopRow(stop = stop, langCode = langCode)
+                                TripStopRow(stop = stop, langCode = langCode, zone = zone)
                             }
                         }
                     }
@@ -851,6 +863,9 @@ fun TripDetailView(
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
+            containerColor = colors.surface,
+            titleContentColor = colors.textPrimary,
+            textContentColor = colors.textSecondary,
             title = {
                 Text(
                     text = if (uz) "Safarni oʻchirish?" else "Удалить поездку?",
@@ -883,7 +898,10 @@ fun TripDetailView(
             },
             dismissButton = {
                 TextButton(onClick = { confirmDelete = false }) {
-                    Text(text = if (uz) "Bekor" else "Отмена")
+                    Text(
+                        text = if (uz) "Bekor" else "Отмена",
+                        color = colors.textSecondary,
+                    )
                 }
             },
         )
@@ -896,6 +914,7 @@ private fun PassedCameraRow(
     pointsLost: Int?,
     showsRisk: Boolean,
     langCode: String,
+    zone: ZoneId,
     onClick: () -> Unit,
 ) {
     val colors = LocalRadarColors.current
@@ -904,12 +923,13 @@ private fun PassedCameraRow(
     val lim = pass.limitKmh
     val fine = if (lim != null) FineSchedule.fine(pass.speedKmh - lim.toDouble()) else 0.0
     val unit = RadarFormatting.speedUnit(langCode)
+    val clock = RadarFormatting.clockTime(pass.dateEpochSec, zone)
 
     val timeLine = if (pointsLost != null) {
         val ptsText = if (uz) "balldan −$pointsLost" else "−$pointsLost к баллу"
-        "${RadarFormatting.clockTime(pass.dateEpochSec)} · $ptsText"
+        "$clock · $ptsText"
     } else {
-        RadarFormatting.clockTime(pass.dateEpochSec)
+        clock
     }
 
     Row(
@@ -919,7 +939,7 @@ private fun PassedCameraRow(
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         CameraCoinIcon(type = pass.kind, size = 30.dp)
         Column(
@@ -940,30 +960,6 @@ private fun PassedCameraRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-        }
-        if (lim != null) {
-            SpeedLimitSign(limitKmh = lim, size = 26.dp, isAssumed = pass.limitAssumed == true)
-        }
-        Column(horizontalAlignment = Alignment.End) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-                val glyph = when (pass.verdict) {
-                    PassVerdict.OVER -> "warningTriangle"
-                    PassVerdict.EDGE -> "exclamationCircle"
-                    else -> null
-                }
-                if (glyph != null) {
-                    RadarUiIcon(name = glyph, tint = speedColor, size = 12.dp)
-                }
-                Text(
-                    text = "${pass.speedKmh.roundToInt()}\u00A0$unit",
-                    style = RadarTypography.bodyBoldNumeral,
-                    color = speedColor,
-                    maxLines = 1,
-                )
-            }
             if (fine > 0.0 && (showsRisk || pass.fineOutcome != PassedCamera.FineOutcome.PENDING)) {
                 val (fineText, fineTint) = when (pass.fineOutcome) {
                     PassedCamera.FineOutcome.PENDING -> (if (uz) "jarima ≈ " else "штраф ≈ ") +
@@ -976,21 +972,44 @@ private fun PassedCameraRow(
                     style = RadarTypography.captionMedium,
                     color = fineTint,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
+        }
+        if (lim != null) {
+            SpeedLimitSign(limitKmh = lim, size = 26.dp, isAssumed = pass.limitAssumed == true)
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            val glyph = when (pass.verdict) {
+                PassVerdict.OVER -> "warningTriangle"
+                PassVerdict.EDGE -> "exclamationCircle"
+                else -> null
+            }
+            if (glyph != null) {
+                RadarUiIcon(name = glyph, tint = speedColor, size = 12.dp)
+            }
+            Text(
+                text = "${pass.speedKmh.roundToInt()}\u00A0$unit",
+                style = RadarTypography.bodyBoldNumeral,
+                color = speedColor,
+                maxLines = 1,
+            )
         }
         RadarUiIcon(name = "chevronRight", tint = colors.textTertiary, size = 13.dp, strokeScale = 1.2f)
     }
 }
 
 @Composable
-private fun TripStopRow(stop: TripStop, langCode: String) {
+private fun TripStopRow(stop: TripStop, langCode: String, zone: ZoneId) {
     val colors = LocalRadarColors.current
     val uz = RadarFormatting.isUzbek(langCode)
     val stopTitle = stop.title?.takeIf { it.isNotBlank() } ?: (if (uz) "Toʻxtash" else "Остановка")
     RowItem(
         title = stopTitle,
-        subtitle = "${RadarFormatting.clockTime(stop.fromEpochSec)} – ${RadarFormatting.clockTime(stop.toEpochSec)}",
+        subtitle = "${RadarFormatting.clockTime(stop.fromEpochSec, zone)} – ${RadarFormatting.clockTime(stop.toEpochSec, zone)}",
         icon = "pauseCircle",
         iconTint = colors.textSecondary,
         trailingValue = RadarFormatting.duration(stop.duration, langCode),
@@ -1081,6 +1100,9 @@ fun SpeedProfileChart(
         val step = (ceil((yDomainMax / 2.0) / 10.0) * 10.0).coerceAtLeast(10.0)
         listOf(0.0, step, step * 2.0).filter { it <= yDomainMax * 1.02 }
     }
+    val yTickLabels = remember(yTicks, speedUnit) {
+        yTicks.map { "${it.roundToInt()} $speedUnit" }
+    }
 
     val axisTextPx = with(density) { 11.sp.toPx() }
     val axisPaint = remember(colors.textTertiary, axisTextPx) {
@@ -1095,6 +1117,11 @@ fun SpeedProfileChart(
             textAlign = android.graphics.Paint.Align.RIGHT
         }
     }
+    val rightLabelPadPx = remember(yTickLabels, axisPaint, density) {
+        val widest = yTickLabels.maxOfOrNull { axisPaint.measureText(it) } ?: 0f
+        widest + with(density) { 8.dp.toPx() }
+    }
+    val rightLabelPadDp = with(density) { rightLabelPadPx.toDp() }
 
     StatCard(modifier = modifier.fillMaxWidth()) {
         Row(
@@ -1157,115 +1184,47 @@ fun SpeedProfileChart(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(160.dp)
-                .pointerInput(samples) {
+                .pointerInput(samples, rightLabelPadPx, totalKm) {
                     detectTapGestures { offset ->
-                        val rightPadPx = 46.dp.toPx()
-                        val chartW = (size.width - rightPadPx).coerceAtLeast(1f)
+                        val chartW = (size.width - rightLabelPadPx).coerceAtLeast(1f)
                         val frac = (offset.x / chartW).coerceIn(0f, 1f)
                         val targetKm = frac * totalKm
-                        val idx = samples.indices.minByOrNull { abs(samples[it].km - targetKm) }
+                        val idx = nearestSampleIndexByKm(samples, targetKm)
                         selectedIndex = if (selectedIndex == idx) null else idx
                     }
                 }
-                .pointerInput(samples) {
+                .pointerInput(samples, rightLabelPadPx, totalKm) {
                     detectHorizontalDragGestures(
                         onHorizontalDrag = { change, _ ->
-                            val rightPadPx = 46.dp.toPx()
-                            val chartW = (size.width - rightPadPx).coerceAtLeast(1f)
+                            val chartW = (size.width - rightLabelPadPx).coerceAtLeast(1f)
                             val frac = (change.position.x / chartW).coerceIn(0f, 1f)
                             val targetKm = frac * totalKm
-                            selectedIndex = samples.indices.minByOrNull { abs(samples[it].km - targetKm) }
+                            selectedIndex = nearestSampleIndexByKm(samples, targetKm)
                         },
                     )
                 },
         ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val rightLabelPad = 46.dp.toPx()
-                val topPad = 8.dp.toPx()
-                val bottomPad = 6.dp.toPx()
-                val plotW = (size.width - rightLabelPad).coerceAtLeast(1f)
-                val plotH = (size.height - topPad - bottomPad).coerceAtLeast(1f)
-
-                fun xForKm(km: Double): Float = ((km / totalKm) * plotW).toFloat().coerceIn(0f, plotW)
-                fun yForSpeed(sp: Double): Float =
-                    topPad + plotH - ((sp / yDomainMax) * plotH).toFloat().coerceIn(0f, plotH)
-
-                // Горизонтальная сетка (3 линии)
-                for (tick in yTicks) {
-                    val y = yForSpeed(tick)
-                    drawLine(
-                        color = colors.chart.grid,
-                        start = Offset(0f, y),
-                        end = Offset(plotW, y),
-                        strokeWidth = 0.5.dp.toPx(),
-                    )
-                    drawContext.canvas.nativeCanvas.drawText(
-                        "${tick.roundToInt()} $speedUnit",
-                        size.width,
-                        (y + axisTextPx * 0.35f).coerceIn(axisTextPx, size.height),
-                        axisPaint,
-                    )
-                }
-
-                // Мягкая синяя область под кривой (12%)
-                val areaPath = Path().apply {
-                    moveTo(xForKm(samples.first().km), topPad + plotH)
-                    for (s in samples) {
-                        lineTo(xForKm(s.km), yForSpeed(s.speedKmh))
-                    }
-                    lineTo(xForKm(samples.last().km), topPad + plotH)
-                    close()
-                }
-                drawPath(path = areaPath, color = colors.accent.copy(alpha = 0.12f))
-
-                // Единая синяя линия скорости (2dp)
-                val linePath = Path().apply {
-                    moveTo(xForKm(samples.first().km), yForSpeed(samples.first().speedKmh))
-                    for (i in 1 until samples.size) {
-                        lineTo(xForKm(samples[i].km), yForSpeed(samples[i].speedKmh))
-                    }
-                }
-                drawPath(
-                    path = linePath,
-                    color = colors.accent,
-                    style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
-                )
-
-                // Метки камер на линии: кольца (clean/edge) и залитая красная точка (over)
-                for (mark in passMarks) {
-                    val cx = xForKm(mark.km)
-                    val cy = yForSpeed(mark.speedKmh)
-                    val tint = passVerdictMarkColor(mark.verdict, colors)
-                    val outerR = 5.dp.toPx()
-                    if (mark.verdict == PassVerdict.OVER) {
-                        drawCircle(color = colors.surface, radius = outerR + 1.5.dp.toPx(), center = Offset(cx, cy))
-                        drawCircle(color = tint, radius = outerR, center = Offset(cx, cy))
-                    } else {
-                        drawCircle(color = colors.surface, radius = outerR, center = Offset(cx, cy))
-                        drawCircle(
-                            color = tint,
-                            radius = outerR - 1.dp.toPx(),
-                            center = Offset(cx, cy),
-                            style = Stroke(width = 2.4.dp.toPx()),
-                        )
-                    }
-                }
-
-                // Интерактивная линейка
-                selectedSample?.let { sel ->
-                    val sx = xForKm(sel.km)
-                    val sy = yForSpeed(sel.speedKmh)
-                    drawLine(
-                        color = colors.textTertiary,
-                        start = Offset(sx, topPad),
-                        end = Offset(sx, topPad + plotH),
-                        strokeWidth = 1.dp.toPx(),
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()), 0f),
-                    )
-                    drawCircle(color = colors.surface, radius = 6.dp.toPx(), center = Offset(sx, sy))
-                    drawCircle(color = colors.accent, radius = 4.dp.toPx(), center = Offset(sx, sy))
-                }
-            }
+            SpeedProfileBaseLayer(
+                samples = samples,
+                passMarks = passMarks,
+                yTicks = yTicks,
+                yTickLabels = yTickLabels,
+                rightLabelPadPx = rightLabelPadPx,
+                totalKm = totalKm,
+                yDomainMax = yDomainMax,
+                axisTextPx = axisTextPx,
+                axisPaint = axisPaint,
+                colors = colors,
+                modifier = Modifier.fillMaxSize(),
+            )
+            SpeedProfileCursorLayer(
+                selectedSample = selectedSample,
+                rightLabelPadPx = rightLabelPadPx,
+                totalKm = totalKm,
+                yDomainMax = yDomainMax,
+                colors = colors,
+                modifier = Modifier.fillMaxSize(),
+            )
         }
 
         Spacer(Modifier.height(6.dp))
@@ -1273,7 +1232,7 @@ fun SpeedProfileChart(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(end = 46.dp),
+                .padding(end = rightLabelPadDp),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(text = "0 $kmUnit", style = RadarTypography.captionSemibold, color = colors.textTertiary)
@@ -1304,6 +1263,152 @@ fun SpeedProfileChart(
     }
 }
 
+private fun nearestSampleIndexByKm(samples: List<SpeedSample>, targetKm: Double): Int {
+    if (samples.size <= 1) return 0
+    if (targetKm <= samples.first().km) return 0
+    if (targetKm >= samples.last().km) return samples.lastIndex
+    var lo = 0
+    var hi = samples.lastIndex
+    while (lo <= hi) {
+        val mid = (lo + hi) ushr 1
+        val midKm = samples[mid].km
+        when {
+            midKm < targetKm -> lo = mid + 1
+            midKm > targetKm -> hi = mid - 1
+            else -> return mid
+        }
+    }
+    val lowIdx = hi.coerceIn(0, samples.lastIndex)
+    val highIdx = lo.coerceIn(0, samples.lastIndex)
+    return if (abs(samples[lowIdx].km - targetKm) <= abs(samples[highIdx].km - targetKm)) lowIdx else highIdx
+}
+
+@Composable
+private fun SpeedProfileBaseLayer(
+    samples: List<SpeedSample>,
+    passMarks: List<ProfilePassMark>,
+    yTicks: List<Double>,
+    yTickLabels: List<String>,
+    rightLabelPadPx: Float,
+    totalKm: Double,
+    yDomainMax: Double,
+    axisTextPx: Float,
+    axisPaint: android.graphics.Paint,
+    colors: RadarColors,
+    modifier: Modifier = Modifier,
+) {
+    Spacer(
+        modifier = modifier.drawWithCache {
+            val topPad = 8.dp.toPx()
+            val bottomPad = 6.dp.toPx()
+            val plotW = (size.width - rightLabelPadPx).coerceAtLeast(1f)
+            val plotH = (size.height - topPad - bottomPad).coerceAtLeast(1f)
+
+            fun xForKm(km: Double): Float = ((km / totalKm) * plotW).toFloat().coerceIn(0f, plotW)
+            fun yForSpeed(sp: Double): Float =
+                topPad + plotH - ((sp / yDomainMax) * plotH).toFloat().coerceIn(0f, plotH)
+
+            val tickPositions = yTicks.mapIndexed { idx, tick ->
+                val y = yForSpeed(tick)
+                Triple(y, (y + axisTextPx * 0.35f).coerceIn(axisTextPx, size.height), yTickLabels.getOrElse(idx) { "" })
+            }
+
+            val areaPath = Path().apply {
+                moveTo(xForKm(samples.first().km), topPad + plotH)
+                for (s in samples) {
+                    lineTo(xForKm(s.km), yForSpeed(s.speedKmh))
+                }
+                lineTo(xForKm(samples.last().km), topPad + plotH)
+                close()
+            }
+            val linePath = Path().apply {
+                moveTo(xForKm(samples.first().km), yForSpeed(samples.first().speedKmh))
+                for (i in 1 until samples.size) {
+                    lineTo(xForKm(samples[i].km), yForSpeed(samples[i].speedKmh))
+                }
+            }
+            val gridStrokeW = 0.5.dp.toPx()
+            val areaColor = colors.accent.copy(alpha = 0.12f)
+            val lineStroke = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+            val outerR = 5.dp.toPx()
+            val overHaloR = outerR + 1.5.dp.toPx()
+            val ringR = outerR - 1.dp.toPx()
+            val ringStroke = Stroke(width = 2.4.dp.toPx())
+            val projectedMarks = passMarks.map { mark ->
+                Triple(
+                    Offset(xForKm(mark.km), yForSpeed(mark.speedKmh)),
+                    passVerdictMarkColor(mark.verdict, colors),
+                    mark.verdict == PassVerdict.OVER,
+                )
+            }
+
+            onDrawBehind {
+                for ((y, textY, label) in tickPositions) {
+                    drawLine(
+                        color = colors.chart.grid,
+                        start = Offset(0f, y),
+                        end = Offset(plotW, y),
+                        strokeWidth = gridStrokeW,
+                    )
+                    drawContext.canvas.nativeCanvas.drawText(label, size.width, textY, axisPaint)
+                }
+
+                drawPath(path = areaPath, color = areaColor)
+                drawPath(path = linePath, color = colors.accent, style = lineStroke)
+
+                for ((center, tint, isOver) in projectedMarks) {
+                    if (isOver) {
+                        drawCircle(color = colors.surface, radius = overHaloR, center = center)
+                        drawCircle(color = tint, radius = outerR, center = center)
+                    } else {
+                        drawCircle(color = colors.surface, radius = outerR, center = center)
+                        drawCircle(color = tint, radius = ringR, center = center, style = ringStroke)
+                    }
+                }
+            }
+        },
+    )
+}
+
+@Composable
+private fun SpeedProfileCursorLayer(
+    selectedSample: SpeedSample?,
+    rightLabelPadPx: Float,
+    totalKm: Double,
+    yDomainMax: Double,
+    colors: RadarColors,
+    modifier: Modifier = Modifier,
+) {
+    Spacer(
+        modifier = modifier.drawWithCache {
+            val topPad = 8.dp.toPx()
+            val bottomPad = 6.dp.toPx()
+            val plotW = (size.width - rightLabelPadPx).coerceAtLeast(1f)
+            val plotH = (size.height - topPad - bottomPad).coerceAtLeast(1f)
+            val dashPx = 4.dp.toPx()
+            val dashEffect = PathEffect.dashPathEffect(floatArrayOf(dashPx, dashPx), 0f)
+            val lineW = 1.dp.toPx()
+            val outerR = 6.dp.toPx()
+            val innerR = 4.dp.toPx()
+
+            onDrawBehind {
+                val sel = selectedSample ?: return@onDrawBehind
+                val sx = ((sel.km / totalKm) * plotW).toFloat().coerceIn(0f, plotW)
+                val sy = topPad + plotH - ((sel.speedKmh / yDomainMax) * plotH).toFloat().coerceIn(0f, plotH)
+                drawLine(
+                    color = colors.textTertiary,
+                    start = Offset(sx, topPad),
+                    end = Offset(sx, topPad + plotH),
+                    strokeWidth = lineW,
+                    pathEffect = dashEffect,
+                )
+                drawCircle(color = colors.surface, radius = outerR, center = Offset(sx, sy))
+                drawCircle(color = colors.accent, radius = innerR, center = Offset(sx, sy))
+            }
+        },
+    )
+}
+
 // ==================== 3. Детали проезда камеры (`PassDetailView`) ====================
 
 @Composable
@@ -1321,8 +1426,9 @@ fun PassDetailView(
     val scope = rememberCoroutineScope()
     val uz = RadarFormatting.isUzbek(langCode)
     val speedUnit = RadarFormatting.speedUnit(langCode)
+    val zone = remember { ZoneId.systemDefault() }
 
-    val history by tripStore.history.collectAsState()
+    val history by tripStore.history.collectAsStateWithLifecycle()
     val livePass = remember(history, trip.id, pass.id) {
         history.firstOrNull { it.id == trip.id }?.passed?.firstOrNull { it.id == pass.id } ?: pass
     }
@@ -1441,7 +1547,7 @@ fun PassDetailView(
                             color = colors.textPrimary,
                         )
                         Text(
-                            text = "${RadarFormatting.cameraTypeTitle(livePass.kind, langCode)} · ${RadarFormatting.fullDateTime(livePass.dateEpochSec, langCode)}",
+                            text = "${RadarFormatting.cameraTypeTitle(livePass.kind, langCode)} · ${RadarFormatting.fullDateTime(livePass.dateEpochSec, langCode, zone)}",
                             style = RadarTypography.caption,
                             color = colors.textSecondary,
                         )
@@ -1460,11 +1566,24 @@ fun PassDetailView(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Text(
-                            text = "${livePass.speedKmh.roundToInt()}\u00A0$speedUnit",
-                            style = RadarTypography.speedHud,
-                            color = speedColor,
-                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = livePass.speedKmh.roundToInt().toString(),
+                                style = RadarTypography.speedHud.copy(fontSize = 56.sp, lineHeight = 58.sp),
+                                color = speedColor,
+                                maxLines = 1,
+                                modifier = Modifier.alignByBaseline(),
+                            )
+                            Text(
+                                text = speedUnit,
+                                style = RadarTypography.navTitle.copy(fontSize = 17.sp, lineHeight = 20.sp),
+                                color = colors.textSecondary,
+                                maxLines = 1,
+                                modifier = Modifier.alignByBaseline(),
+                            )
+                        }
                         if (over != null) {
                             val deltaInt = over.roundToInt()
                             val level = when (livePass.verdict) {
@@ -1813,7 +1932,7 @@ fun CommuteDetailView(
 ) {
     val colors = LocalRadarColors.current
     val uz = RadarFormatting.isUzbek(langCode)
-    val zone = ZoneId.systemDefault()
+    val zone = remember { ZoneId.systemDefault() }
     val nowEpochSec = remember(history.size) { System.currentTimeMillis() / 1000.0 }
 
     var showToWork by remember(initialToWork) { mutableStateOf(initialToWork ?: true) }
@@ -1930,7 +2049,7 @@ fun CommuteDetailView(
                                                     color = colors.textPrimary,
                                                 )
                                                 Text(
-                                                    text = "${RadarFormatting.clockTime(rec.startedAtEpochSec)} → ${RadarFormatting.clockTime(rec.endedAtEpochSec)}",
+                                                    text = "${RadarFormatting.clockTime(rec.startedAtEpochSec, zone)} → ${RadarFormatting.clockTime(rec.endedAtEpochSec, zone)}",
                                                     style = RadarTypography.caption,
                                                     color = colors.textTertiary,
                                                 )
@@ -1983,7 +2102,7 @@ private fun CommuteCard(
 ) {
     val colors = LocalRadarColors.current
     val uz = RadarFormatting.isUzbek(langCode)
-    val zone = ZoneId.systemDefault()
+    val zone = remember { ZoneId.systemDefault() }
     val usual = analysis.usualSeconds
     val last = analysis.lastTrip
 
@@ -2071,7 +2190,7 @@ private fun CommuteCard(
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
                     Text(
-                        text = "${formatCommuteDay(last.startedAtEpochSec, langCode, zone)} · ${RadarFormatting.clockTime(last.startedAtEpochSec)} → ${RadarFormatting.clockTime(last.endedAtEpochSec)}",
+                        text = "${formatCommuteDay(last.startedAtEpochSec, langCode, zone)} · ${RadarFormatting.clockTime(last.startedAtEpochSec, zone)} → ${RadarFormatting.clockTime(last.endedAtEpochSec, zone)}",
                         style = RadarTypography.caption,
                         color = colors.textSecondary,
                     )
@@ -2131,7 +2250,7 @@ private fun CommuteCard(
             val remaining = max(1, AppConfig.COMMUTE_MIN_TRIPS - analysis.trips.size)
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = "${formatCommuteDay(last.startedAtEpochSec, langCode, zone)} · ${RadarFormatting.clockTime(last.startedAtEpochSec)} → ${RadarFormatting.clockTime(last.endedAtEpochSec)}",
+                    text = "${formatCommuteDay(last.startedAtEpochSec, langCode, zone)} · ${RadarFormatting.clockTime(last.startedAtEpochSec, zone)} → ${RadarFormatting.clockTime(last.endedAtEpochSec, zone)}",
                     style = RadarTypography.caption,
                     color = colors.textSecondary,
                 )
@@ -2210,7 +2329,7 @@ fun ItogiCalendarPage(
 ) {
     val colors = LocalRadarColors.current
     val uz = RadarFormatting.isUzbek(langCode)
-    val zone = ZoneId.systemDefault()
+    val zone = remember { ZoneId.systemDefault() }
     val today = remember { LocalDate.now(zone) }
 
     val months = remember(days, today) {
@@ -2591,13 +2710,13 @@ fun EnergyJournalView(
     val scope = rememberCoroutineScope()
     val uz = RadarFormatting.isUzbek(langCode)
 
-    val entries by userStore.energyEntries.collectAsState()
-    val appState by settings.state.collectAsState()
+    val entries by userStore.energyEntries.collectAsStateWithLifecycle()
+    val appState by settings.state.collectAsStateWithLifecycle()
 
     var editingEntry by remember { mutableStateOf<EnergyEntry?>(null) }
     var showAddDialog by remember { mutableStateOf(false) }
 
-    val zone = ZoneId.systemDefault()
+    val zone = remember { ZoneId.systemDefault() }
     val currentMonth = remember { YearMonth.now(zone) }
     val monthEntries = remember(entries, currentMonth) {
         entries.filter {
@@ -2778,7 +2897,7 @@ fun EnergyJournalView(
                                         else -> "fuel"
                                     }
                                     val details = buildList {
-                                        add(RadarFormatting.fullDateTime(entry.dateEpochSec, langCode))
+                                        add(RadarFormatting.fullDateTime(entry.dateEpochSec, langCode, zone))
                                         add("${RadarFormatting.formatDecimal(entry.volume, 1, langCode)} ${energyUnit(entry.energyKind, uz)}")
                                         val odo = entry.odometerKm
                                         if (odo != null) add("${odo.roundToInt()} ${if (uz) "km" else "км"}")
@@ -2879,7 +2998,10 @@ private fun EnergyEntryEditorDialog(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        ),
     ) {
         Surface(
             modifier = Modifier
@@ -2887,12 +3009,17 @@ private fun EnergyEntryEditorDialog(
                 .background(colors.background),
             color = colors.background,
         ) {
-            Column(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .imePadding(),
+            ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(colors.background)
-                        .statusBarsPadding(),
+                        .background(colors.background),
                 ) {
                     InlineNavBar(
                         title = if (initial == null) {
@@ -2913,7 +3040,6 @@ private fun EnergyEntryEditorDialog(
                     modifier = Modifier
                         .weight(1f)
                         .verticalScroll(rememberScrollState())
-                        .navigationBarsPadding()
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {

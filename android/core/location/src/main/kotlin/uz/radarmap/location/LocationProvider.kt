@@ -62,8 +62,10 @@ class HybridLocationProvider(
     )
     override val fixes: Flow<LocationFilter.Fix> = _fixes.asSharedFlow()
 
+    private val hasGms: Boolean by lazy { checkGmsAvailable(appContext) }
+
     override val isGmsAvailable: Boolean
-        get() = checkGmsAvailable(appContext)
+        get() = hasGms
 
     private val lock = Any()
     private var handlerThread: HandlerThread? = null

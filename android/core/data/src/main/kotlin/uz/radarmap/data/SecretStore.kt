@@ -19,8 +19,9 @@ import java.util.Base64
  */
 class SecretStore(context: Context) {
     private val appContext = context.applicationContext
-    private val prefs: SharedPreferences =
+    private val prefs: SharedPreferences by lazy {
         appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    }
     private val aead: Aead? by lazy { initAead() }
 
     private fun initAead(): Aead? = try {

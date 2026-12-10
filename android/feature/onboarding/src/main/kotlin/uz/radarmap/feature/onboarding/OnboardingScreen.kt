@@ -45,7 +45,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -69,6 +68,8 @@ import androidx.core.os.LocaleListCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.currentStateAsState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import uz.radarmap.data.AppLanguage
@@ -90,7 +91,9 @@ fun OnboardingScreen(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
-    val state by settings.state.collectAsState()
+    val state by settings.state.collectAsStateWithLifecycle()
+    val lifecycleState by lifecycleOwner.lifecycle.currentStateAsState()
+    val isResumed = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
     val pagerState = rememberPagerState(pageCount = { 3 })
 
     val isUz = when (state.language) {
@@ -355,7 +358,7 @@ fun OnboardingScreen(
                             ) {
                                 OnboardingWelcomePage(
                                     isUz = isUz,
-                                    playing = pagerState.currentPage == 0,
+                                    playing = isResumed && pagerState.currentPage == 0,
                                 )
                             }
                         }
@@ -396,7 +399,7 @@ fun OnboardingScreen(
                             ) {
                                 OnboardingSetupPage(
                                     isUz = isUz,
-                                    playing = pagerState.currentPage == 2,
+                                    playing = isResumed && pagerState.currentPage == 2,
                                     voiceMode = state.voiceMode,
                                     tripStartMode = state.tripStartMode,
                                     hasFineLocation = hasFineLocation,

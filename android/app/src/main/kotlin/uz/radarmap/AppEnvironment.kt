@@ -109,12 +109,18 @@ class AppEnvironment(context: Context) {
     )
 
     init {
-        // КРИТИЧНО: ставим сторож тайлов MapLibre ДО создания любого MapView / MapSnapshotter!
-        EngineTileGuard.install(appContext, tileReleaseStore)
+        // КРИТИЧНО: регистрируем TileReleaseStore ДО любого MapView / MapSnapshotter / CarSurfaceRenderer;
+        // сам MapLibre.getInstance + OkHttp-сторож лениво поднимаются при первом создании карты (EngineTileGuard.ensureInstalled).
+        EngineTileGuard.registerStore(tileReleaseStore)
         networkMonitor.onBackOnline = {
             netScheduler.triggerAsync(SyncPlan.Trigger.ONLINE)
         }
         networkMonitor.start()
+        appScope.launch {
+            CarSessionBridge.isCarConnected.collect { connected ->
+                locationEngine.setCarSessionConnected(connected)
+            }
+        }
         registerNetworkJobs()
         bootstrapAsync()
     }
@@ -126,9 +132,7 @@ class AppEnvironment(context: Context) {
             }
             launch { EngineModernStyle.ensureSeedPmtilesExtracted(appContext) }
             launch { cameraStore.loadInitial() }
-            launch { tripStore.loadInitial() }
-            launch { fineStore.loadInitial() }
-            launch { userStore.loadInitial() }
+            // tripStore, fineStore и userStore уже запускают loadInitial() в своих init-блоках.
             launch { voicePackManager.loadPacks() }
             launch { remoteConfigService.loadCached() }
             launch { tileReleaseStore.loadCachedRoot() }
@@ -259,6 +263,7 @@ class AppEnvironment(context: Context) {
 
     fun onForegroundChanged(foreground: Boolean) {
         isForeground = foreground
+        locationEngine.setAppForeground(foreground)
         netScheduler.triggerAsync(if (foreground) SyncPlan.Trigger.ACTIVATION else SyncPlan.Trigger.BACKGROUND)
     }
 }

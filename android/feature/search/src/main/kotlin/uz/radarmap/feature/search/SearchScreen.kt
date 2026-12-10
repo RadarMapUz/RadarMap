@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -17,10 +18,10 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -127,10 +129,10 @@ fun SearchScreen(
     val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
 
-    val appState by settings.state.collectAsState()
-    val searchIndex by searchIndexStore.searchIndex.collectAsState()
-    val cngStations by cngService.stations.collectAsState()
-    val tripHistory by (tripStore?.history?.collectAsState() ?: remember { mutableStateOf<List<TripRecord>>(emptyList()) })
+    val appState by settings.state.collectAsStateWithLifecycle()
+    val searchIndex by searchIndexStore.searchIndex.collectAsStateWithLifecycle()
+    val cngStations by cngService.stations.collectAsStateWithLifecycle()
+    val tripHistory by (tripStore?.history?.collectAsStateWithLifecycle() ?: remember { mutableStateOf<List<TripRecord>>(emptyList()) })
 
     val isUz = isUzbekLanguage(appState.language)
     val lang = if (isUz) "uz" else "ru"
@@ -507,7 +509,8 @@ fun SearchScreen(
             .fillMaxSize()
             .background(colors.background)
             .statusBarsPadding()
-            .navigationBarsPadding(),
+            .navigationBarsPadding()
+            .imePadding(),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             if (isPicking) {
@@ -638,7 +641,7 @@ fun SearchScreen(
                         }
                     }
 
-                    // 3. «Недавние» — один RowGroup (без Избранного!)
+                    // 3. «Недавние» — виртуализированная сгруппированная карточка (без Избранного!)
                     if (appState.recents.isNotEmpty()) {
                         item("recents_header") {
                             Spacer(Modifier.height(10.dp))
@@ -647,37 +650,40 @@ fun SearchScreen(
                                 modifier = Modifier.padding(horizontal = 16.dp),
                             )
                         }
-                        item("recents_group") {
-                            RowGroup(modifier = Modifier.padding(horizontal = 16.dp)) {
-                                appState.recents.forEachIndexed { idx, place ->
-                                    val title = PlaceNameHelper.shown(place.name, isUz)
-                                    val dist = userPosition?.let {
-                                        RadarFormatting.distance(GeoMath.fastDistance(it, place.coordinate), lang)
-                                    }
-                                    val sel = SearchSelection(
-                                        title = title,
-                                        subtitle = place.subtitle,
-                                        coordinate = place.coordinate,
-                                    )
-                                    PlaceRow(
-                                        icon = "clock",
-                                        iconTint = colors.textSecondary,
-                                        title = title,
-                                        caption = dist,
-                                        onClick = { onSelect(sel) },
-                                        trailing = {
-                                            RouteActionControl(
-                                                hasActiveRoute = hasActiveRoute,
-                                                onRoute = { effectiveRoute(sel) },
-                                                onAddStop = onAddStop?.let { add -> { add(sel) } },
-                                                isUz = isUz,
-                                            )
-                                        },
-                                    )
-                                    if (idx < appState.recents.lastIndex) {
-                                        RowDivider(insetStart = 58.dp)
-                                    }
-                                }
+                        val recentsList = appState.recents
+                        itemsIndexed(
+                            items = recentsList,
+                            key = { idx, place -> "recent_${place.id}_$idx" },
+                        ) { idx, place ->
+                            val title = PlaceNameHelper.shown(place.name, isUz)
+                            val dist = userPosition?.let {
+                                RadarFormatting.distance(GeoMath.fastDistance(it, place.coordinate), lang)
+                            }
+                            val sel = SearchSelection(
+                                title = title,
+                                subtitle = place.subtitle,
+                                coordinate = place.coordinate,
+                            )
+                            GroupedCardRow(
+                                isFirst = idx == 0,
+                                isLast = idx == recentsList.lastIndex,
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                            ) {
+                                PlaceRow(
+                                    icon = "clock",
+                                    iconTint = colors.textSecondary,
+                                    title = title,
+                                    caption = dist,
+                                    onClick = { onSelect(sel) },
+                                    trailing = {
+                                        RouteActionControl(
+                                            hasActiveRoute = hasActiveRoute,
+                                            onRoute = { effectiveRoute(sel) },
+                                            onAddStop = onAddStop?.let { add -> { add(sel) } },
+                                            isUz = isUz,
+                                        )
+                                    },
+                                )
                             }
                         }
                     }
@@ -718,26 +724,53 @@ fun SearchScreen(
                     }
 
                     if (mergedRows.isNotEmpty()) {
-                        item("merged_results") {
-                            RowGroup(modifier = Modifier.padding(horizontal = 16.dp)) {
-                                mergedRows.forEachIndexed { idx, row ->
-                                    val sel = SearchSelection(
-                                        title = row.title,
-                                        subtitle = row.subtitle,
-                                        coordinate = row.coordinate,
-                                    )
-                                    PlaceRow(
-                                        icon = row.icon,
-                                        iconTint = colors.textSecondary,
-                                        title = row.title,
-                                        caption = row.caption,
-                                        onClick = {
-                                            focusManager.clearFocus()
-                                            val slot = activeSlot
-                                            when {
-                                                slot != null -> assignSlotWithTitle(slot, row.coordinate, row.title, row.subtitle)
-                                                favoritePick -> onSelect(sel)
-                                                else -> {
+                        itemsIndexed(
+                            items = mergedRows,
+                            key = { idx, row -> "${row.key}_$idx" },
+                        ) { idx, row ->
+                            val sel = SearchSelection(
+                                title = row.title,
+                                subtitle = row.subtitle,
+                                coordinate = row.coordinate,
+                            )
+                            GroupedCardRow(
+                                isFirst = idx == 0,
+                                isLast = idx == mergedRows.lastIndex,
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                            ) {
+                                PlaceRow(
+                                    icon = row.icon,
+                                    iconTint = colors.textSecondary,
+                                    title = row.title,
+                                    caption = row.caption,
+                                    onClick = {
+                                        focusManager.clearFocus()
+                                        val slot = activeSlot
+                                        when {
+                                            slot != null -> assignSlotWithTitle(slot, row.coordinate, row.title, row.subtitle)
+                                            favoritePick -> onSelect(sel)
+                                            else -> {
+                                                scope.launch {
+                                                    settings.addRecent(
+                                                        SavedPlace(
+                                                            id = row.recentId,
+                                                            name = row.title,
+                                                            subtitle = row.subtitle,
+                                                            lat = row.coordinate.lat,
+                                                            lon = row.coordinate.lon,
+                                                        ),
+                                                    )
+                                                }
+                                                onSelect(sel)
+                                            }
+                                        }
+                                    },
+                                    trailing = if (!isPicking) {
+                                        {
+                                            RouteActionControl(
+                                                hasActiveRoute = hasActiveRoute,
+                                                onRoute = {
+                                                    focusManager.clearFocus()
                                                     scope.launch {
                                                         settings.addRecent(
                                                             SavedPlace(
@@ -749,39 +782,14 @@ fun SearchScreen(
                                                             ),
                                                         )
                                                     }
-                                                    onSelect(sel)
-                                                }
-                                            }
-                                        },
-                                        trailing = if (!isPicking) {
-                                            {
-                                                RouteActionControl(
-                                                    hasActiveRoute = hasActiveRoute,
-                                                    onRoute = {
-                                                        focusManager.clearFocus()
-                                                        scope.launch {
-                                                            settings.addRecent(
-                                                                SavedPlace(
-                                                                    id = row.recentId,
-                                                                    name = row.title,
-                                                                    subtitle = row.subtitle,
-                                                                    lat = row.coordinate.lat,
-                                                                    lon = row.coordinate.lon,
-                                                                ),
-                                                            )
-                                                        }
-                                                        effectiveRoute(sel)
-                                                    },
-                                                    onAddStop = onAddStop?.let { add -> { add(sel) } },
-                                                    isUz = isUz,
-                                                )
-                                            }
-                                        } else null,
-                                    )
-                                    if (idx < mergedRows.lastIndex) {
-                                        RowDivider(insetStart = 58.dp)
-                                    }
-                                }
+                                                    effectiveRoute(sel)
+                                                },
+                                                onAddStop = onAddStop?.let { add -> { add(sel) } },
+                                                isUz = isUz,
+                                            )
+                                        }
+                                    } else null,
+                                )
                             }
                         }
                     } else if (isSearchingOnline) {

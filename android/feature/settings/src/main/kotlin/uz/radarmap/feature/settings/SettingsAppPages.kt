@@ -10,6 +10,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -22,12 +24,14 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -38,7 +42,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -50,12 +54,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.os.LocaleListCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -124,9 +130,9 @@ internal fun TripHistorySettingsPage(
     val colors = LocalRadarColors.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val trips by tripStore.history.collectAsState()
-    val days by tripStore.days.collectAsState()
-    val isLoaded by tripStore.isLoaded.collectAsState()
+    val trips by tripStore.history.collectAsStateWithLifecycle()
+    val days by tripStore.days.collectAsStateWithLifecycle()
+    val isLoaded by tripStore.isLoaded.collectAsStateWithLifecycle()
 
     var report by remember { mutableStateOf<String?>(null) }
     var failure by remember { mutableStateOf<String?>(null) }
@@ -1064,6 +1070,11 @@ private fun HelpFaqDisclosureRow(
     onNavigate: (SettingsDestination) -> Unit,
 ) {
     val colors = LocalRadarColors.current
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = 450f),
+        label = "faqChevronRotation",
+    )
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
@@ -1082,9 +1093,10 @@ private fun HelpFaqDisclosureRow(
                 modifier = Modifier.weight(1f),
             )
             RadarUiIcon(
-                name = if (expanded) "chevronUp" else "chevronDown",
+                name = "chevronDown",
                 tint = colors.accent,
                 size = 13.dp,
+                modifier = Modifier.graphicsLayer { rotationZ = chevronRotation },
             )
         }
         AnimatedVisibility(visible = expanded) {
@@ -1171,6 +1183,13 @@ internal fun FeedbackFormSheet(
 
     BackHandler { tryClose() }
 
+    val scrollState = rememberScrollState()
+    val isScrolled by remember { derivedStateOf { scrollState.value > 0 } }
+    val dividerAlpha by animateFloatAsState(
+        targetValue = if (isScrolled) 1f else 0f,
+        label = "feedbackNavDividerAlpha",
+    )
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -1204,11 +1223,17 @@ internal fun FeedbackFormSheet(
                 }
             },
         )
+        HorizontalDivider(
+            thickness = 0.75.dp,
+            color = colors.stroke,
+            modifier = Modifier.graphicsLayer { alpha = dividerAlpha },
+        )
 
         Column(
             modifier = Modifier
                 .weight(1f)
-                .verticalScroll(rememberScrollState())
+                .imePadding()
+                .verticalScroll(scrollState)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -1378,7 +1403,7 @@ internal fun AboutSettingsPage(
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
-    val dbVersion by cameraStore.dbVersion.collectAsState()
+    val dbVersion by cameraStore.dbVersion.collectAsStateWithLifecycle()
     val appVersionFull = remember { resolveAppVersionFull(context) }
 
     SettingsSubPageScaffold(
@@ -1441,9 +1466,9 @@ internal fun DatabaseSettingsPage(
 ) {
     val colors = LocalRadarColors.current
     val scope = rememberCoroutineScope()
-    val cameras by cameraStore.cameras.collectAsState()
-    val dbVersion by cameraStore.dbVersion.collectAsState()
-    val syncState by remoteSyncService.state.collectAsState()
+    val cameras by cameraStore.cameras.collectAsStateWithLifecycle()
+    val dbVersion by cameraStore.dbVersion.collectAsStateWithLifecycle()
+    val syncState by remoteSyncService.state.collectAsStateWithLifecycle()
     val lang = if (isUz) "uz" else "ru"
 
     var lastCheckEpochSec by remember { mutableStateOf<Long?>(null) }
@@ -1567,7 +1592,7 @@ internal fun HiddenCamerasPage(
 ) {
     val colors = LocalRadarColors.current
     val scope = rememberCoroutineScope()
-    val cameras by cameraStore.cameras.collectAsState()
+    val cameras by cameraStore.cameras.collectAsStateWithLifecycle()
     var refreshTick by remember { mutableIntStateOf(0) }
     var restoredIds by remember { mutableStateOf<List<Int>>(emptyList()) }
 
@@ -1898,6 +1923,13 @@ internal fun LicenseTextPage(
         }
     }
 
+    val listState = rememberLazyListState()
+    val isScrolled by remember { derivedStateOf { listState.canScrollBackward } }
+    val dividerAlpha by animateFloatAsState(
+        targetValue = if (isScrolled) 1f else 0f,
+        label = "licenseNavDividerAlpha",
+    )
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -1910,8 +1942,14 @@ internal fun LicenseTextPage(
             onBack = onBack,
             backLabel = backLabel,
         )
+        HorizontalDivider(
+            thickness = 0.75.dp,
+            color = colors.stroke,
+            modifier = Modifier.graphicsLayer { alpha = dividerAlpha },
+        )
 
         LazyColumn(
+            state = listState,
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),

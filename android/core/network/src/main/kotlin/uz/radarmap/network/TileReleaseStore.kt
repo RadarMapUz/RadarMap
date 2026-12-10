@@ -1,7 +1,10 @@
 package uz.radarmap.network
 
 import android.content.Context
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -62,9 +65,15 @@ class TileReleaseStore(
     private val api: ApiClient,
     val health: TileServerHealth = TileServerHealth(),
 ) {
-    private val cacheDir = File(context.applicationContext.noBackupFilesDir, "TileRelease").apply { mkdirs() }
-    private val rootEnvelopeFile = File(cacheDir, "root.json")
+    private val appContext = context.applicationContext
+    private val cacheDir: File by lazy {
+        File(appContext.noBackupFilesDir, "TileRelease").apply { mkdirs() }
+    }
+    private val rootEnvelopeFile: File by lazy {
+        File(cacheDir, "root.json")
+    }
     private val mutex = Mutex()
+    private val inFlightBuckets = HashMap<String, CompletableDeferred<BucketLookup>>()
 
     private val _release = MutableStateFlow<TileRelease?>(null)
     val release: StateFlow<TileRelease?> = _release.asStateFlow()
@@ -131,29 +140,69 @@ class TileReleaseStore(
         val (bucketName, expectedSha) = rel.bucketDigest(tile) ?: return@withContext BucketLookup.Absent
         val cacheKey = "${rel.version}/${tile.set}/$bucketName"
 
-        mutex.withLock {
+        var leader: CompletableDeferred<BucketLookup>? = null
+        val existing: CompletableDeferred<BucketLookup>? = mutex.withLock {
             bucketCache[cacheKey]?.let { return@withContext BucketLookup.Ready(it) }
+            val inFlight = inFlightBuckets[cacheKey]
+            if (inFlight != null) {
+                inFlight
+            } else {
+                val created = CompletableDeferred<BucketLookup>()
+                inFlightBuckets[cacheKey] = created
+                leader = created
+                null
+            }
         }
 
-        val diskFile = File(cacheDir, "${rel.version}/${tile.set}/$bucketName.bin")
+        if (existing != null) {
+            return@withContext existing.await()
+        }
+
+        val deferred = leader ?: return@withContext BucketLookup.Unavailable
+        var result: BucketLookup = BucketLookup.Unavailable
+        try {
+            result = loadOrDownloadBucket(rel, tile.set, bucketName, expectedSha, cacheKey)
+        } finally {
+            withContext(NonCancellable) {
+                mutex.withLock {
+                    if (inFlightBuckets[cacheKey] === deferred) {
+                        inFlightBuckets.remove(cacheKey)
+                    }
+                }
+                deferred.complete(result)
+            }
+        }
+        result
+    }
+
+    private suspend fun loadOrDownloadBucket(
+        rel: TileRelease,
+        tileSet: String,
+        bucketName: String,
+        expectedSha: String,
+        cacheKey: String,
+    ): BucketLookup {
+        val diskFile = File(cacheDir, "${rel.version}/$tileSet/$bucketName.bin")
         val diskBytes = JsonFile.readBytesOrNull(diskFile)
         if (diskBytes != null && OtaSignature.sha256Hex(diskBytes) == expectedSha) {
             TileDigestIndex.parse(diskBytes)?.let { parsed ->
                 mutex.withLock { bucketCache[cacheKey] = parsed }
-                return@withContext BucketLookup.Ready(parsed)
+                return BucketLookup.Ready(parsed)
             }
         }
 
-        val url = rel.bucketUrl(api.baseUrl, tile.set, bucketName)
-        return@withContext try {
+        val url = rel.bucketUrl(api.baseUrl, tileSet, bucketName)
+        return try {
             val netBytes = api.getBytes(url)
             if (OtaSignature.sha256Hex(netBytes) != expectedSha) {
-                return@withContext BucketLookup.Unavailable
+                return BucketLookup.Unavailable
             }
-            val parsed = TileDigestIndex.parse(netBytes) ?: return@withContext BucketLookup.Unavailable
+            val parsed = TileDigestIndex.parse(netBytes) ?: return BucketLookup.Unavailable
             JsonFile.writeAtomic(diskFile, netBytes)
             mutex.withLock { bucketCache[cacheKey] = parsed }
             BucketLookup.Ready(parsed)
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (_: Exception) {
             BucketLookup.Unavailable
         }

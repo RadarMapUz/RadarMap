@@ -508,9 +508,12 @@ class SpeedLimitSyncService(
     private val storage: Storage,
     private val api: ApiClient,
 ) {
-    private val dir = File(context.applicationContext.noBackupFilesDir, "SpeedLimits").apply { mkdirs() }
-    private val indexFile = File(dir, "speed_limits_index.json")
-    private val dataFile = File(dir, "speed_limits.json")
+    private val appContext = context.applicationContext
+    private val dir: File by lazy {
+        File(appContext.noBackupFilesDir, "SpeedLimits").apply { mkdirs() }
+    }
+    private val indexFile: File by lazy { File(dir, "speed_limits_index.json") }
+    private val dataFile: File by lazy { File(dir, "speed_limits.json") }
 
     private val _limitIndex = MutableStateFlow<LimitIndex?>(null)
     val limitIndex: StateFlow<LimitIndex?> = _limitIndex.asStateFlow()
@@ -586,8 +589,11 @@ class LaneOverlaySyncService(
     private val storage: Storage,
     private val api: ApiClient,
 ) {
-    private val dir = File(context.applicationContext.noBackupFilesDir, "Lanes").apply { mkdirs() }
-    private val indexFile = File(dir, "lanes_index.json")
+    private val appContext = context.applicationContext
+    private val dir: File by lazy {
+        File(appContext.noBackupFilesDir, "Lanes").apply { mkdirs() }
+    }
+    private val indexFile: File by lazy { File(dir, "lanes_index.json") }
 
     private val _overlay = MutableStateFlow<LaneOverlay?>(null)
     val overlay: StateFlow<LaneOverlay?> = _overlay.asStateFlow()
@@ -634,8 +640,11 @@ class OfflineRouteSyncService(
     private val storage: Storage,
     private val api: ApiClient,
 ) {
-    private val dir = File(context.applicationContext.noBackupFilesDir, "OfflineRoute").apply { mkdirs() }
-    private val indexFile = File(dir, "route_graph_index.json")
+    private val appContext = context.applicationContext
+    private val dir: File by lazy {
+        File(appContext.noBackupFilesDir, "OfflineRoute").apply { mkdirs() }
+    }
+    private val indexFile: File by lazy { File(dir, "route_graph_index.json") }
 
     private val _graph = MutableStateFlow<OfflineRouteGraph?>(null)
     val graph: StateFlow<OfflineRouteGraph?> = _graph.asStateFlow()
@@ -701,8 +710,11 @@ class SearchIndexStore(
     context: Context,
     private val api: ApiClient,
 ) {
-    private val dir = File(context.applicationContext.noBackupFilesDir, "SearchBooks").apply { mkdirs() }
-    private val indexFile = File(dir, "roads_index_v2.json")
+    private val appContext = context.applicationContext
+    private val dir: File by lazy {
+        File(appContext.noBackupFilesDir, "SearchBooks").apply { mkdirs() }
+    }
+    private val indexFile: File by lazy { File(dir, "roads_index_v2.json") }
 
     private var roadsIndex: RoadTilesIndex? = null
     private var loadedCell: String? = null
@@ -817,8 +829,11 @@ class OfflineRegionService(
     context: Context,
     private val api: ApiClient,
 ) {
-    private val dir = File(context.applicationContext.noBackupFilesDir, "OfflineMaps").apply { mkdirs() }
-    private val catalogFile = File(dir, "regions_envelope.json")
+    private val appContext = context.applicationContext
+    private val dir: File by lazy {
+        File(appContext.noBackupFilesDir, "OfflineMaps").apply { mkdirs() }
+    }
+    private val catalogFile: File by lazy { File(dir, "regions_envelope.json") }
 
     private val _catalog = MutableStateFlow<RegionCatalog?>(null)
     val catalog: StateFlow<RegionCatalog?> = _catalog.asStateFlow()
@@ -826,24 +841,48 @@ class OfflineRegionService(
     private val _downloadProgress = MutableStateFlow<Map<String, Double>>(emptyMap())
     val downloadProgress: StateFlow<Map<String, Double>> = _downloadProgress.asStateFlow()
 
+    private val _downloadedRegionIds = MutableStateFlow<Set<String>>(emptySet())
+    val downloadedRegionIds: StateFlow<Set<String>> = _downloadedRegionIds.asStateFlow()
+
+    private fun refreshDownloadedIds(catalog: RegionCatalog? = _catalog.value) {
+        val cat = catalog ?: run {
+            _downloadedRegionIds.value = emptySet()
+            return
+        }
+        val ver = cat.version
+        val downloaded = HashSet<String>(cat.regions.size)
+        for (region in cat.regions) {
+            if (isRegionDownloaded(region, ver)) {
+                downloaded.add(region.id)
+            }
+        }
+        _downloadedRegionIds.value = downloaded
+    }
+
     suspend fun loadCatalog(forceRefresh: Boolean = false): RegionCatalog? = withContext(Dispatchers.IO) {
         if (!forceRefresh) {
-            _catalog.value?.let { return@withContext it }
+            _catalog.value?.let {
+                refreshDownloadedIds(it)
+                return@withContext it
+            }
             JsonFile.readBytesOrNull(catalogFile)?.let { bytes ->
                 SignedPayloadVerifier.verifiedOrNull(bytes, RegionCatalog.serializer())?.let {
                     _catalog.value = it
+                    refreshDownloadedIds(it)
                     return@withContext it
                 }
             }
         }
         try {
             val bytes = api.getBytes(AppConfig.REGIONS_CATALOG_PATH)
-            val parsed = SignedPayloadVerifier.verifiedOrNull(bytes, RegionCatalog.serializer()) ?: return@withContext _catalog.value
+            val parsed = SignedPayloadVerifier.verifiedOrNull(bytes, RegionCatalog.serializer())
+                ?: return@withContext _catalog.value.also { refreshDownloadedIds(it) }
             JsonFile.writeAtomic(catalogFile, bytes)
             _catalog.value = parsed
+            refreshDownloadedIds(parsed)
             parsed
         } catch (_: Exception) {
-            _catalog.value
+            _catalog.value.also { refreshDownloadedIds(it) }
         }
     }
 
@@ -888,11 +927,22 @@ class OfflineRegionService(
             false
         } finally {
             _downloadProgress.value = _downloadProgress.value - region.id
+            val cat = _catalog.value
+            if (cat != null) {
+                refreshDownloadedIds(cat)
+            } else if (isRegionDownloaded(region, version)) {
+                _downloadedRegionIds.value = _downloadedRegionIds.value + region.id
+            }
         }
     }
 
     fun deleteRegion(region: RegionCatalog.Region, version: Int) {
         region.files.values.forEach { spec -> File(dir, "$version-${spec.file}").delete() }
+        if (_catalog.value != null) {
+            refreshDownloadedIds()
+        } else {
+            _downloadedRegionIds.value = _downloadedRegionIds.value - region.id
+        }
     }
 }
 

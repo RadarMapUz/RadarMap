@@ -25,6 +25,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
+import uz.radarmap.data.AppLanguage
 import uz.radarmap.data.AppSettings
 import uz.radarmap.data.AppSettingsState
 import uz.radarmap.data.VoiceGender
@@ -38,6 +39,7 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 
 /** Режим звуковых оповещений (звук + голос / только тон / только голос / без звука). */
 enum class SoundMode {
@@ -111,11 +113,9 @@ class AlertPlayer(
     private var hasAudioFocus = false
     private var releaseFocusJob: Job? = null
 
-    // SoundPool для мгновенных сигналов L1/L2/L3
-    private val soundPool: SoundPool = SoundPool.Builder()
-        .setMaxStreams(2)
-        .setAudioAttributes(sonificationAttributes)
-        .build()
+    // Ленивая инициализация SoundPool для сигналов L1/L2/L3 (не блокирует Application.onCreate).
+    @Volatile
+    private var soundPool: SoundPool? = null
 
     @Volatile
     private var alertSoundId: Int = 0
@@ -123,10 +123,13 @@ class AlertPlayer(
     @Volatile
     private var alertSoundLoaded: Boolean = false
 
+    private val soundPoolInitStarted = AtomicBoolean(false)
+    private val soundPoolReady = CompletableDeferred<Boolean>()
+
     private val beepEndsAtMs = AtomicLong(0L)
     private var beepJob: Job? = null
 
-    // Асинхронная инициализация TextToSpeech (никогда не блокирует главный поток)
+    // Отложенная инициализация TextToSpeech (стартует при начале поездки или первом запросе речи)
     @Volatile
     private var tts: TextToSpeech? = null
 
@@ -135,6 +138,10 @@ class AlertPlayer(
 
     @Volatile
     private var hasNativeUzbekTts: Boolean = false
+
+    private val ttsInitStarted = AtomicBoolean(false)
+    private val ttsReadyDeferred = CompletableDeferred<Boolean>()
+    private val warmedUpPackKey = AtomicReference<String?>(null)
 
     private val ttsCompletions = ConcurrentHashMap<String, CompletableDeferred<Unit>>()
 
@@ -180,26 +187,43 @@ class AlertPlayer(
         get() = settings?.current?.voiceGender ?: VoiceGender.FEMALE
 
     init {
-        soundPool.setOnLoadCompleteListener { _, sampleId, status ->
-            if (sampleId == alertSoundId && status == 0) {
-                alertSoundLoaded = true
-            }
-        }
-        scope.launch(Dispatchers.IO) {
-            alertSoundId = runCatching { soundPool.load(appContext, R.raw.alert, 1) }.getOrDefault(0)
-        }
-        scope.launch(Dispatchers.IO) {
-            voicePackManager.loadPacks()
-            val uzPack = voicePackManager.resolvePack(VoiceLanguage.UZ, gender = currentVoiceGender)
-            if (uzPack != null) {
-                segmentPlayer.warmUp(uzPack)
-            }
-        }
-        scope.launch(Dispatchers.IO) {
-            initTtsAsync()
-        }
+        // Не инициализируем TTS/MediaCodec/SoundPool в Application.onCreate —
+        // прогрев запускается лениво при старте поездки (warmUp) или первом оповещении.
         scope.launch(Dispatchers.Default) {
             runSpeechLoop()
+        }
+    }
+
+    /**
+     * Прогревает голосовой тракт и короткий тон при начале активной поездки:
+     * только если звук включён и только для текущего выбранного языка.
+     */
+    fun warmUp(language: VoiceLanguage? = null) {
+        if (released.get()) return
+        val mode = effectiveSoundMode
+        if (mode == SoundMode.SILENT) return
+
+        if (mode.allowsBeep) {
+            ensureSoundPoolLoaded()
+        }
+        if (!mode.allowsVoice) return
+
+        val targetLang = language ?: resolveCurrentLanguage()
+        scope.launch(Dispatchers.IO) {
+            if (released.get() || !effectiveSoundMode.allowsVoice) return@launch
+            if (isRecordedVoiceEnabled) {
+                if (!voicePackManager.isReady.value) {
+                    voicePackManager.loadPacks()
+                }
+                val pack = voicePackManager.resolvePack(targetLang, gender = currentVoiceGender)
+                if (pack != null) {
+                    val key = "${pack.id}:${targetLang.code}"
+                    if (warmedUpPackKey.getAndSet(key) != key) {
+                        segmentPlayer.warmUp(pack)
+                    }
+                }
+            }
+            ensureTtsInitialized()
         }
     }
 
@@ -280,14 +304,20 @@ class AlertPlayer(
 
         beepJob?.cancel()
         beepJob = scope.launch(Dispatchers.Default) {
-            if (!alertSoundLoaded || alertSoundId == 0) return@launch
+            ensureSoundPoolLoaded()
+            if (!alertSoundLoaded) {
+                withTimeoutOrNull(SOUND_LOAD_WAIT_MS) { soundPoolReady.await() }
+            }
+            val pool = soundPool ?: return@launch
+            val soundId = alertSoundId
+            if (!alertSoundLoaded || soundId == 0) return@launch
             acquireFocus()
             val totalDurationMs = BEEP_SINGLE_DURATION_MS + (clamped - 1) * gapMs
             beepEndsAtMs.set(SystemClock.elapsedRealtime() + totalDurationMs)
             try {
                 for (i in 0 until clamped) {
                     if (i > 0) delay(gapMs)
-                    soundPool.play(alertSoundId, vol, vol, 1, 0, rate)
+                    pool.play(soundId, vol, vol, 1, 0, rate)
                 }
                 delay(BEEP_SINGLE_DURATION_MS)
             } finally {
@@ -371,10 +401,14 @@ class AlertPlayer(
     /** Освобождает `SoundPool`, `TextToSpeech`, `AudioTrack` и отпускает аудиофокус. */
     fun release() {
         if (!released.compareAndSet(false, true)) return
+        soundPoolReady.complete(false)
+        ttsReadyDeferred.complete(false)
         beepJob?.cancel()
         stopActiveSpeechOnly()
         segmentPlayer.clearCache()
-        runCatching { soundPool.release() }
+        runCatching { soundPool?.release() }
+        soundPool = null
+        alertSoundLoaded = false
         runCatching { tts?.shutdown() }
         tts = null
         ttsReady = false
@@ -432,6 +466,9 @@ class AlertPlayer(
         val segments = VoiceComposer.segments(event, req.language) ?: return false
         if (segments.none { !it.isPause }) return false
 
+        if (!voicePackManager.isReady.value) {
+            voicePackManager.loadPacks()
+        }
         val pack = voicePackManager.resolvePack(
             language = req.language,
             preferredPackId = req.voicePackId.takeIf { it.isNotBlank() },
@@ -443,6 +480,10 @@ class AlertPlayer(
     }
 
     private suspend fun speakWithTts(text: String, language: VoiceLanguage) {
+        ensureTtsInitialized()
+        if (!ttsReady) {
+            withTimeoutOrNull(TTS_INIT_WAIT_MS) { ttsReadyDeferred.await() }
+        }
         val engine = tts ?: return
         if (!ttsReady) return
 
@@ -483,15 +524,74 @@ class AlertPlayer(
         }
     }
 
-    private fun initTtsAsync() {
+    private fun ensureSoundPoolLoaded() {
         if (released.get()) return
-        runCatching {
+        if (!soundPoolInitStarted.compareAndSet(false, true)) return
+        scope.launch(Dispatchers.IO) {
+            if (released.get()) {
+                soundPoolReady.complete(false)
+                return@launch
+            }
+            val created = runCatching {
+                SoundPool.Builder()
+                    .setMaxStreams(2)
+                    .setAudioAttributes(sonificationAttributes)
+                    .build()
+            }.getOrNull()
+            if (created == null) {
+                soundPoolReady.complete(false)
+                return@launch
+            }
+            created.setOnLoadCompleteListener { _, sampleId, status ->
+                if (status == 0 && sampleId != 0) {
+                    alertSoundId = sampleId
+                    alertSoundLoaded = true
+                    soundPoolReady.complete(true)
+                } else {
+                    soundPoolReady.complete(false)
+                }
+            }
+            soundPool = created
+            val loadedId = runCatching { created.load(appContext, R.raw.alert, 1) }.getOrDefault(0)
+            if (loadedId != 0) {
+                alertSoundId = loadedId
+            } else {
+                soundPoolReady.complete(false)
+            }
+        }
+    }
+
+    private fun ensureTtsInitialized() {
+        if (released.get()) return
+        if (!ttsInitStarted.compareAndSet(false, true)) return
+        scope.launch(Dispatchers.IO) {
+            initTtsAsync()
+        }
+    }
+
+    private fun resolveCurrentLanguage(): VoiceLanguage = when (settings?.current?.language) {
+        AppLanguage.RU -> VoiceLanguage.RU
+        AppLanguage.UZ -> VoiceLanguage.UZ
+        AppLanguage.SYSTEM, null -> if (Locale.getDefault().language.startsWith("uz", ignoreCase = true)) {
+            VoiceLanguage.UZ
+        } else {
+            VoiceLanguage.RU
+        }
+    }
+
+    private fun initTtsAsync() {
+        if (released.get()) {
+            ttsReadyDeferred.complete(false)
+            return
+        }
+        val started = runCatching {
             val engineDeferred = CompletableDeferred<TextToSpeech>()
             val created = TextToSpeech(appContext) { status ->
                 scope.launch(Dispatchers.IO) {
                     val engine = engineDeferred.await()
                     if (released.get()) {
                         runCatching { engine.shutdown() }
+                        ttsReadyDeferred.complete(false)
                         return@launch
                     }
                     if (status == TextToSpeech.SUCCESS) {
@@ -525,12 +625,18 @@ class AlertPlayer(
                         })
                         tts = engine
                         ttsReady = true
+                        ttsReadyDeferred.complete(true)
                     } else {
                         runCatching { engine.shutdown() }
+                        ttsReadyDeferred.complete(false)
                     }
                 }
             }
             engineDeferred.complete(created)
+            true
+        }.getOrDefault(false)
+        if (!started) {
+            ttsReadyDeferred.complete(false)
         }
     }
 
@@ -612,6 +718,8 @@ class AlertPlayer(
         private const val MAX_BEEP_WAIT_MS: Long = 600L
         private const val SAMPLE_REPEAT_GUARD_MS: Long = 2_000L
         private const val SAMPLE_DISTANCE_METERS: Int = 300
+        private const val SOUND_LOAD_WAIT_MS: Long = 500L
+        private const val TTS_INIT_WAIT_MS: Long = 3_000L
 
         private val LOCALE_RU: Locale = Locale.Builder().setLanguage("ru").setRegion("RU").build()
         private val LOCALE_UZ: Locale = Locale.Builder().setLanguage("uz").setRegion("UZ").build()

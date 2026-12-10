@@ -11,6 +11,7 @@ import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -21,19 +22,22 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -44,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -55,6 +60,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import uz.radarmap.audio.AlertPlayer
 import uz.radarmap.data.AlertMode
 import uz.radarmap.data.AppLanguage
@@ -679,10 +685,11 @@ fun SettingsScreen(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val appState by settings.state.collectAsState()
-    val familyRecipients by userStore.familyRecipients.collectAsState()
-    val userPlaces by userStore.places.collectAsState()
-    val catalog by offlineRegionService.catalog.collectAsState()
+    val appState by settings.state.collectAsStateWithLifecycle()
+    val familyRecipients by userStore.familyRecipients.collectAsStateWithLifecycle()
+    val userPlaces by userStore.places.collectAsStateWithLifecycle()
+    val catalog by offlineRegionService.catalog.collectAsStateWithLifecycle()
+    val downloadedIds by offlineRegionService.downloadedRegionIds.collectAsStateWithLifecycle()
 
     val isUz = resolveIsUzbek(appState.language)
     val lang = if (isUz) "uz" else "ru"
@@ -792,9 +799,9 @@ fun SettingsScreen(
     val alertsSummary = remember(appState, isUz) { formatAlertsSummary(appState, isUz) }
     val tripSummary = remember(appState.tripStartMode, isUz) { tripStartModeLabel(appState.tripStartMode, isUz) }
     val mapSummary = remember(appState.mapAppearance, isUz) { mapAppearanceLabel(appState.mapAppearance, isUz) }
-    val offlineSummary = remember(catalog, lang) {
+    val offlineSummary = remember(catalog, downloadedIds, lang) {
         val cat = catalog ?: return@remember null
-        val downloaded = cat.regions.filter { offlineRegionService.isRegionDownloaded(it, cat.version) }
+        val downloaded = cat.regions.filter { it.id in downloadedIds }
         if (downloaded.isEmpty()) {
             null
         } else {
@@ -862,6 +869,18 @@ fun SettingsScreen(
     }
 
     val searchResults = remember(searchQuery) { SettingsSearchIndex.filter(searchQuery) }
+    val mainListState = rememberLazyListState()
+    val searchListState = rememberLazyListState()
+    val isSearching = searchQuery.isNotBlank()
+    val isRootScrolled by remember(isSearching) {
+        derivedStateOf {
+            if (isSearching) searchListState.canScrollBackward else mainListState.canScrollBackward
+        }
+    }
+    val dividerAlpha by animateFloatAsState(
+        targetValue = if (isRootScrolled) 1f else 0f,
+        label = "settingsNavDividerAlpha",
+    )
 
     Column(
         modifier = Modifier
@@ -884,9 +903,18 @@ fun SettingsScreen(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
         )
 
-        if (searchQuery.isNotBlank()) {
+        HorizontalDivider(
+            thickness = 0.75.dp,
+            color = colors.stroke,
+            modifier = Modifier.graphicsLayer { alpha = dividerAlpha },
+        )
+
+        if (isSearching) {
             LazyColumn(
-                modifier = Modifier.weight(1f),
+                state = searchListState,
+                modifier = Modifier
+                    .weight(1f)
+                    .imePadding(),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp),
             ) {
                 if (searchResults.isEmpty()) {
@@ -917,6 +945,7 @@ fun SettingsScreen(
             }
         } else {
             LazyColumn(
+                state = mainListState,
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp),
@@ -1102,10 +1131,10 @@ private fun SettingsSearchField(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 40.dp)
+            .defaultMinSize(minHeight = 44.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(colors.quietFill)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(start = 12.dp, end = if (query.isNotEmpty()) 2.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -1115,7 +1144,9 @@ private fun SettingsSearchField(
             size = 16.dp,
         )
         Box(
-            modifier = Modifier.weight(1f),
+            modifier = Modifier
+                .weight(1f)
+                .padding(vertical = 10.dp),
             contentAlignment = Alignment.CenterStart,
         ) {
             if (query.isEmpty()) {
@@ -1139,18 +1170,25 @@ private fun SettingsSearchField(
         if (query.isNotEmpty()) {
             Box(
                 modifier = Modifier
-                    .size(24.dp)
+                    .size(44.dp)
                     .clip(CircleShape)
-                    .background(colors.quietFill)
                     .clickable(role = Role.Button) { onQueryChange("") },
                 contentAlignment = Alignment.Center,
             ) {
-                RadarUiIcon(
-                    name = "xmark",
-                    tint = colors.textSecondary,
-                    size = 10.dp,
-                    strokeScale = 1.3f,
-                )
+                Box(
+                    modifier = Modifier
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .background(colors.stroke),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    RadarUiIcon(
+                        name = "xmark",
+                        tint = colors.textSecondary,
+                        size = 10.dp,
+                        strokeScale = 1.3f,
+                    )
+                }
             }
         }
     }

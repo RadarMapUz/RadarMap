@@ -33,7 +33,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -54,6 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import uz.radarmap.data.FineStore
 import uz.radarmap.data.TripStore
@@ -138,11 +138,11 @@ fun FineEntrySheet(
     val colors = LocalRadarColors.current
     val scope = rememberCoroutineScope()
     val uz = RadarFormatting.isUzbek(langCode)
-    val zone = ZoneId.systemDefault()
+    val zone = remember { ZoneId.systemDefault() }
 
-    val history by tripStore.history.collectAsState()
-    val days by tripStore.days.collectAsState()
-    val allFines by fineStore.fines.collectAsState()
+    val history by tripStore.history.collectAsStateWithLifecycle()
+    val days by tripStore.days.collectAsStateWithLifecycle()
+    val allFines by fineStore.fines.collectAsStateWithLifecycle()
 
     val editingFine = request.editing
     val prefilledPass = request.prefilledPass
@@ -440,7 +440,10 @@ fun FineEntrySheet(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        ),
     ) {
         Surface(
             modifier = Modifier
@@ -452,14 +455,15 @@ fun FineEntrySheet(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(colors.background)
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
                     .imePadding(),
             ) {
                 // Навбар: «Отмена» · «Штраф пришёл / Штраф» · «Сохранить»
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(colors.background)
-                        .statusBarsPadding(),
+                        .background(colors.background),
                 ) {
                     InlineNavBar(
                         title = if (editingFine == null) {
@@ -480,7 +484,6 @@ fun FineEntrySheet(
                     modifier = Modifier
                         .weight(1f)
                         .verticalScroll(rememberScrollState())
-                        .navigationBarsPadding()
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(18.dp),
                 ) {
@@ -520,6 +523,7 @@ fun FineEntrySheet(
                             showDayPasses = showDayPasses,
                             findPass = ::findPass,
                             langCode = langCode,
+                            zone = zone,
                             onChoose = { manualChoice = it },
                             onToggleDayPasses = { showDayPasses = !showDayPasses },
                         )
@@ -884,6 +888,7 @@ fun FineEntrySheet(
                             showDayPasses = showDayPasses,
                             findPass = ::findPass,
                             langCode = langCode,
+                            zone = zone,
                             onChoose = { manualChoice = it },
                             onToggleDayPasses = { showDayPasses = !showDayPasses },
                         )
@@ -918,6 +923,9 @@ fun FineEntrySheet(
     if (confirmDelete && editingFine != null) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
+            containerColor = colors.surface,
+            titleContentColor = colors.textPrimary,
+            textContentColor = colors.textSecondary,
             title = {
                 Text(
                     text = if (uz) "Jarimani oʻchirish?" else "Удалить штраф?",
@@ -961,7 +969,10 @@ fun FineEntrySheet(
             },
             dismissButton = {
                 TextButton(onClick = { confirmDelete = false }) {
-                    Text(text = if (uz) "Bekor" else "Отмена")
+                    Text(
+                        text = if (uz) "Bekor" else "Отмена",
+                        color = colors.textSecondary,
+                    )
                 }
             },
         )
@@ -1239,6 +1250,7 @@ private fun FineMatchSection(
     showDayPasses: Boolean,
     findPass: (Double, String) -> PassedCamera?,
     langCode: String,
+    zone: ZoneId,
     onChoose: (ManualMatchChoice?) -> Unit,
     onToggleDayPasses: () -> Unit,
 ) {
@@ -1269,6 +1281,7 @@ private fun FineMatchSection(
                                 selected = true,
                                 label = if (uz) "Tanlangan oʻtish" else "Выбран проезд",
                                 langCode = langCode,
+                                zone = zone,
                                 onClick = null,
                             )
                             RowDivider(insetStart = 16.dp)
@@ -1311,6 +1324,7 @@ private fun FineMatchSection(
                                         selected = true,
                                         label = if (uz) "Oʻtish topildi" else "Нашли проезд",
                                         langCode = langCode,
+                                        zone = zone,
                                         onClick = null,
                                     )
                                     RowDivider(insetStart = 16.dp)
@@ -1341,6 +1355,7 @@ private fun FineMatchSection(
                                             selected = false,
                                             label = null,
                                             langCode = langCode,
+                                            zone = zone,
                                             onClick = {
                                                 onChoose(ManualMatchChoice.Pass(cand.tripId, cand.passId))
                                             },
@@ -1445,6 +1460,7 @@ private fun FineMatchSection(
                                     selected = isSelected,
                                     label = null,
                                     langCode = langCode,
+                                    zone = zone,
                                     onClick = { onChoose(ManualMatchChoice.Pass(rec.id, p.id)) },
                                 )
                             }
@@ -1469,6 +1485,7 @@ private fun RadioPassRow(
     selected: Boolean,
     label: String?,
     langCode: String,
+    zone: ZoneId,
     onClick: (() -> Unit)?,
 ) {
     val colors = LocalRadarColors.current
@@ -1476,14 +1493,15 @@ private fun RadioPassRow(
     val speed = pass.speedKmh.roundToInt()
     val unit = RadarFormatting.speedUnit(langCode)
     val lim = pass.limitKmh
+    val clock = RadarFormatting.clockTime(pass.dateEpochSec, zone)
     val caption = if (lim != null) {
         if (uz) {
-            "${RadarFormatting.clockTime(pass.dateEpochSec)} · $speed $unit ($lim da)"
+            "$clock · $speed $unit ($lim da)"
         } else {
-            "${RadarFormatting.clockTime(pass.dateEpochSec)} · $speed $unit при $lim"
+            "$clock · $speed $unit при $lim"
         }
     } else {
-        "${RadarFormatting.clockTime(pass.dateEpochSec)} · $speed $unit"
+        "$clock · $speed $unit"
     }
 
     Row(

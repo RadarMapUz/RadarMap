@@ -617,20 +617,28 @@ class Bot:
         self.data_at[who] = now
         return True
 
+    @staticmethod
+    def _fresh(point, now):
+        """Точка ещё годится: из идущей трансляции — до её конца (стоящий
+        телефон правок не шлёт, но трансляция идёт), иначе — PENDING_TTL."""
+        if point[3] is not None:
+            return now < point[3]
+        return now - point[2] < PENDING_TTL
+
     def _point(self, who, now):
         point = self.pending.get(who)
-        return (point[0], point[1]) if point and now - point[2] < PENDING_TTL else None
+        return (point[0], point[1]) if point and self._fresh(point, now) else None
 
     def _live_point(self, who, now):
         """Точка для отметки: только из идущей трансляции геопозиции. Точку,
         выбранную на карте Telegram, от своей не отличить — её бот не берёт."""
         point = self.pending.get(who)
-        if point and now - point[2] < PENDING_TTL and point[3] is not None and now < point[3]:
+        if point and point[3] is not None and self._fresh(point, now):
             return point[0], point[1]
         return None
 
     def _prune(self, now):
-        self.pending = {k: v for k, v in self.pending.items() if now - v[2] < PENDING_TTL}
+        self.pending = {k: v for k, v in self.pending.items() if self._fresh(v, now)}
         self.intents = {k: v for k, v in self.intents.items() if now - v[1] < INTENT_TTL}
         self.stations = {k: v for k, v in self.stations.items() if now - v[1] < STATIONS_TTL}
         self.anchors = {k: v for k, v in self.anchors.items() if now - v[1] < PENDING_TTL}

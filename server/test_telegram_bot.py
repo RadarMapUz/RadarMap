@@ -414,6 +414,18 @@ class FlowTest(unittest.TestCase):
         self.tap("radar")
         self.assertEqual(self.posted, [], "свежая точка не из трансляции — отметки нет")
 
+    def test_standing_phone_keeps_its_live_point(self):
+        """Стоящий телефон правок трансляции не шлёт: точка живёт до конца
+        трансляции, а не 10 минут от последней правки."""
+        self.location(live=3600)
+        self.clock[0] = NOW + bot.PENDING_TTL + 600
+        self.tap("tripod")
+        self.assertEqual(self.posted[-1][0], "/api/report")
+        self.location(live=3600)
+        self.clock[0] += 3601
+        self.tap("radar")
+        self.assertEqual(len(self.posted), 1, "трансляция кончилась — точки нет")
+
     def test_forwarded_live_location_is_someone_elses(self):
         self.location(forward_origin={"type": "user"})
         self.tap("radar")
@@ -516,10 +528,11 @@ class FlowTest(unittest.TestCase):
         self.tap("radar")
         self.assertEqual(self.posted, [])
         self.assertEqual(self.text(), bot.TEXTS["ru"]["expired"])
-        self.location()
+        self.location(live=None)
         self.clock[0] += bot.PENDING_TTL + 1
         self.tap("radar")
         self.assertEqual(self.posted, [], "точка старше 10 минут забыта")
+        self.assertEqual(self.text(), bot.TEXTS["ru"]["expired"])
 
     def test_no_raw_id_in_memory_after_handling(self):
         self.location()

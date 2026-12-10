@@ -386,7 +386,9 @@ final class TripScreenLayoutTests: XCTestCase {
         XCTAssertEqual(TripScreenLayout.rowLift(rowShown: true, measured: 0), 0, "не мерили — не поднимаем")
         XCTAssertEqual(TripScreenLayout.rowLift(rowShown: true, measured: 60), 60)
         XCTAssertEqual(TripScreenLayout.rowLift(rowShown: false, measured: 60), 0, "строка ушла — машина вниз")
-        XCTAssertGreaterThan(AppConfig.whereToRowLiftLeadSeconds, 0, "строка входит после начала подъёма")
+        XCTAssertGreaterThanOrEqual(AppConfig.whereToRowLiftLeadSeconds,
+                                    AppConfig.engineCameraDuration - AppConfig.whereToRowAppearSeconds - 1e-9,
+                                    "строка ложится не раньше, чем камера подняла машину")
     }
 
     /// Строка «Куда едем?» (стоим, без маршрута) — машина поднимается над

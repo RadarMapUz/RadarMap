@@ -2938,9 +2938,12 @@ nonisolated enum AppConfig {
     /// Телефон в поездке: низ значка «я» на столько выше верха панели поездки
     /// (TripScreenLayout.phoneMeY) — как зазор над полем HUD в машине.
     static let phoneCarGapPoints: Double = 12
-    /// Строка «Куда едем?» входит с этой задержкой: машина над панелью
-    /// поднимается над её местом раньше, чем строка туда ляжет.
-    static let whereToRowLiftLeadSeconds: Double = 0.5
+    /// Вход строки «Куда едем?» (Motion.standard, snappy 0,3 с).
+    static let whereToRowAppearSeconds: Double = 0.3
+    /// Строка входит с этой задержкой — от хода камеры: подъём машины (смена
+    /// якоря) идёт до `engineCameraDuration`, и строка ложится на своё место
+    /// не раньше, чем машина ушла с него.
+    static var whereToRowLiftLeadSeconds: Double { max(0, engineCameraDuration - whereToRowAppearSeconds) }
     /// Долгий тап по карте — точка с баром действий.
     static let mapLongPressSeconds: TimeInterval = 0.45
     /// Зум, к которому карта подъезжает по команде «в точку» (крестик камеры).

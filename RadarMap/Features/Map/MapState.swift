@@ -271,9 +271,19 @@ final class MapState {
 
     /// Старт поездки (до решения об ориентации) и её конец (после): выбор
     /// прошлой поездки или стоянки следующую поездку не держит.
-    func resetOrientationChoice() {
+    private func resetOrientationChoice() {
         orientationChosenByHand = false
         orientationChosenInTrip = false
+    }
+
+    /// Поездка началась или кончилась: какую ориентацию поставить (nil — не
+    /// трогать). Ручным считается только выбор внутри поездки: на старте он
+    /// снимается ДО решения, на стопе — после (выбор в поездке держится до её конца).
+    func orientationForTripChange(active: Bool) -> Orientation? {
+        if active { resetOrientationChoice() }
+        let next = Self.orientationOnTripChange(active: active, current: orientation, chosenByHand: tripHandChoice)
+        if !active { resetOrientationChoice() }
+        return next
     }
 
     /// Куда повёрнут «верх экрана» карты, градусы от севера; nil — неизвестно

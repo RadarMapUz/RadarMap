@@ -66,8 +66,10 @@ struct TripLiveBar: View {
         // Строка входит после короткой паузы: машина над панелью успевает
         // подняться над её местом (rowLift) — строка не ложится на значок.
         // Уходит сразу, машина опускается следом.
-        .motionAnimation(showsDestinations ? Motion.standard.delay(AppConfig.whereToRowLiftLeadSeconds)
-                                           : Motion.standard,
+        .motionAnimation(showsDestinations
+                            ? Animation.snappy(duration: AppConfig.whereToRowAppearSeconds)
+                                .delay(AppConfig.whereToRowLiftLeadSeconds)
+                            : Motion.standard,
                          value: showsDestinations)
         // Сплошная панель, как у кластера скорости и чипа камеры: под ней
         // живая карта, и материал заставлял систему заново размывать её на

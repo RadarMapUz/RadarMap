@@ -18,6 +18,9 @@ struct FamilyWatchMark: View {
     /// Капсулой в строке под манёвром — когда панели поездки нет или она
     /// стала вопросом/карточкой прибытия (TripScreenLayout.familyMarkOnTop).
     var chip = false
+    /// Меню «…» (в нём пауза) на экране: колонка скрыта под прибытием и при
+    /// добавлении камеры — тогда подпись про паузу не обещает невидимого.
+    var menuReachable = true
 
     var body: some View {
         let names = liveNames
@@ -29,8 +32,10 @@ struct FamilyWatchMark: View {
                 if chip { eye.mapChip() } else { eye }
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(String(format: String(localized: "Время прибытия видят: %@. Пауза — в меню «…»."),
-                                            names.joined(separator: ", "))))
+            .accessibilityLabel(Text(menuReachable
+                ? String(format: String(localized: "Время прибытия видят: %@. Пауза — в меню «…»."),
+                         names.joined(separator: ", "))
+                : String(format: String(localized: "Время прибытия видят: %@"), names.joined(separator: ", "))))
             .transition(.opacity)
         }
     }

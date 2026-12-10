@@ -191,7 +191,9 @@ extension MapScreen {
             if TripScreenLayout.familyMarkOnTop(
                 tripBarShown: !map.isAddingCamera && TripScreenLayout.showsTripBar(mode: mode, arrivalShown: arrivalShown),
                 promptMorphsBar: map.roadPrompt.map { TripLiveBar.morphs($0.kind) } ?? false) {
-                FamilyWatchMark(chip: true)
+                FamilyWatchMark(chip: true,
+                                menuReachable: TripScreenLayout.showsControlColumn(arrivalShown: arrivalShown,
+                                                                                   isAddingCamera: map.isAddingCamera))
             }
             if mode == .navigating {
                 TripCameraChip(isAlertPanelShown: alertPanelShown)

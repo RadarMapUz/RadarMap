@@ -57,11 +57,12 @@ enum EngineMapSnapshot {
         let options = MLNMapSnapshotOptions(styleURL: styleURL, camera: camera, size: size)
         // Масштаб задан — высота камеры не в счёт (MLNMapSnapshotOptions.zoomLevel).
         options.zoomLevel = zoom
-        return await snapshot(options, daylight: daylight, scale: scale)
+        return await snapshot(options, daylight: daylight, scale: scale, driving: true)
     }
 
     @MainActor
-    private static func snapshot(_ options: MLNMapSnapshotOptions, daylight: Bool, scale: CGFloat) async -> Result? {
+    private static func snapshot(_ options: MLNMapSnapshotOptions, daylight: Bool, scale: CGFloat,
+                                 driving: Bool = false) async -> Result? {
         options.scale = scale
         options.showsLogo = false
         // Подпись «© OpenStreetMap» карточка ставит сама (ShareCardShell).
@@ -69,7 +70,7 @@ enum EngineMapSnapshot {
         let snapshotter = MLNMapSnapshotter(options: options)
         // Значки набора (АЗС, вокзалы, точки мест) рисует приложение — снимку
         // их тоже нужно положить в стиль, иначе на месте значка пусто.
-        let images = StyleImages(daylight: daylight)
+        let images = StyleImages(daylight: daylight, driving: driving)
         snapshotter.delegate = images
         let snapshot: MLNMapSnapshot? = await withCheckedContinuation { continuation in
             snapshotter.start { snapshot, error in
@@ -87,10 +88,18 @@ enum EngineMapSnapshot {
     /// Кладёт картинки приложения в стиль снимка, как только он загрузился.
     private final class StyleImages: NSObject, MLNMapSnapshotterDelegate {
         let daylight: Bool
-        init(daylight: Bool) { self.daylight = daylight }
+        /// Врезка развязки — кадр поездки: без деревьев, теней и значков, как карта на ходу.
+        let driving: Bool
+        init(daylight: Bool, driving: Bool) { self.daylight = daylight; self.driving = driving }
         func mapSnapshotter(_ snapshotter: MLNMapSnapshotter, didFinishLoading style: MLNStyle) {
             EnginePlaceIcons.install(in: style, daylight: daylight)
             EngineHistoryLayers.hideSettlementNames(in: style)
+            guard driving else { return }
+            // Кроны деревьев на врезке в 160 pt — рябь, за которой не видно узла.
+            for layer in style.layers where EngineModernStyle.hiddenWhileDriving(layer.identifier)
+                || layer.identifier.contains("tree") {
+                layer.isVisible = false
+            }
         }
     }
 

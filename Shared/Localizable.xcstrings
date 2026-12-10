@@ -52684,6 +52684,22 @@
           }
         }
       }
+    },
+    "Время прибытия видят: %@. Пауза — в меню «…».": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Время прибытия видят: %@. Пауза — в меню «…»."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yetib kelish vaqtini koʻrmoqda: %@. Pauza — «…» menyusida."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

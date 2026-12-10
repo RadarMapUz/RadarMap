@@ -195,6 +195,13 @@ nonisolated enum TripScreenLayout {
         return min(1, max(0, y / viewHeight))
     }
 
+    /// Глаз «Видят: …» — в строке под манёвром, когда в панели поездки его
+    /// не видно: панели нет (прибытие, добавление камеры) или она стала
+    /// вопросом на ходу. Иначе — у времени прибытия в самой панели.
+    static func familyMarkOnTop(tripBarShown: Bool, promptMorphsBar: Bool) -> Bool {
+        !tripBarShown || promptMorphsBar
+    }
+
     /// Колонка кнопок справа. Под прибытием прячется: карточка — последний
     /// экран поездки, и крутить карту в этот момент незачем.
     static func showsControlColumn(arrivalShown: Bool, isAddingCamera: Bool) -> Bool {

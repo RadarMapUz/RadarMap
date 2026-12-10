@@ -15,16 +15,23 @@ import SwiftUI
 /// (TripMenuSlots.Action.pauseFamily); кому видно, говорит VoiceOver.
 struct FamilyWatchMark: View {
     @Environment(AppEnvironment.self) private var env
+    /// Капсулой в строке под манёвром — когда панели поездки нет или она
+    /// стала вопросом/карточкой прибытия (TripScreenLayout.familyMarkOnTop).
+    var chip = false
 
     var body: some View {
         let names = liveNames
         if !names.isEmpty {
-            Image(systemName: "eye.fill")
+            let eye = Image(systemName: "eye.fill")
                 .font(.dense(15, .semibold))
                 .foregroundStyle(Theme.accent)
-                .accessibilityLabel(Text(String(format: String(localized: "Время прибытия видят: %@"),
-                                                names.joined(separator: ", "))))
-                .transition(.opacity)
+            Group {
+                if chip { eye.mapChip() } else { eye }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(String(format: String(localized: "Время прибытия видят: %@. Пауза — в меню «…»."),
+                                            names.joined(separator: ", "))))
+            .transition(.opacity)
         }
     }
 

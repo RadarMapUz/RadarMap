@@ -188,6 +188,11 @@ extension MapScreen {
                 hudGestures(SpeedHUDView(compact: true))
                     .transition(.move(edge: .leading).combined(with: .opacity))
             }
+            if TripScreenLayout.familyMarkOnTop(
+                tripBarShown: !map.isAddingCamera && TripScreenLayout.showsTripBar(mode: mode, arrivalShown: arrivalShown),
+                promptMorphsBar: map.roadPrompt.map { TripLiveBar.morphs($0.kind) } ?? false) {
+                FamilyWatchMark(chip: true)
+            }
             if mode == .navigating {
                 TripCameraChip(isAlertPanelShown: alertPanelShown)
             } else {

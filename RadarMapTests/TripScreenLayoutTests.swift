@@ -393,6 +393,14 @@ final class TripScreenLayoutTests: XCTestCase {
         }
     }
 
+    /// Глаз «Видят» не пропадает, когда панели поездки нет или она стала
+    /// вопросом: тогда он в строке под манёвром.
+    func testFamilyMarkMovesUpWhenTheBarCannotShowIt() {
+        XCTAssertFalse(TripScreenLayout.familyMarkOnTop(tripBarShown: true, promptMorphsBar: false), "у прибытия в панели")
+        XCTAssertTrue(TripScreenLayout.familyMarkOnTop(tripBarShown: true, promptMorphsBar: true), "панель — вопрос")
+        XCTAssertTrue(TripScreenLayout.familyMarkOnTop(tripBarShown: false, promptMorphsBar: false), "карточка прибытия")
+    }
+
     /// Ревью 10.12: карточка камеры над панелью в навигации поднимает нижнюю
     /// кромку выше 0,35 высоты (SE). Кромка для машины — необрезанная доля
     /// (`MapViewport.Insets.bottom`): машина над карточкой, а не под ней; в

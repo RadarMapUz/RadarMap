@@ -211,6 +211,13 @@ struct EngineMapView: UIViewRepresentable {
     /// Серые ромбы мест треног (план 03.12, этап 4): рисуются всегда, в движении
     /// и на горячем телефоне тоже — скрываются только круг зоны и подпись.
     var tripodPlaces: [TripodPlace] = []
+    /// «Карта проездов» в «Итогах» (HistoryMapContent): линии и точки камер
+    /// истории, кадр на них при открытии. nil — слоёв нет (главный экран, машина).
+    var history: HistoryMapContent?
+    /// Выбранная точка истории — крупнее, с кольцом толще.
+    var historySelectedID: Int?
+    /// Касание точки истории — её id.
+    var onSelectHistoryDot: (Int) -> Void = { _ in }
     /// Перенести центр в точку (счётчик, как у остальных команд): нужно
     /// крестику постановки камеры, который встаёт на точку долгого тапа.
     var centerCommand: Int = 0
@@ -409,6 +416,9 @@ struct EngineMapView: UIViewRepresentable {
         /// Дымка у горизонта наклонной карты и имя улицы под значком (29.F).
         private let haze = EngineHorizonHaze()
         private let streetProbe = EngineStreetProbe()
+        /// Линии и точки «Карты проездов» и кадр, на который она уже вписана.
+        private let historyLayers = EngineHistoryLayers()
+        private var historyFrameKey: [Double] = []
         private var positionHeading = 0.0
         /// Значок между фиксами: где машина СЕЙЧАС (MarkerPredictor). До 21.10
         /// стрелка плыла к последнему фиксу за интервал между фиксами и всегда
@@ -1014,6 +1024,7 @@ struct EngineMapView: UIViewRepresentable {
             incompleteSince = nil
             mapDetail.styleLoaded()
             streetProbe.styleLoaded()
+            historyLayers.styleLoaded()
             if let scale = (pending ?? current)?.carScale { EngineCarScale.apply(scale, in: style) }
             carDetail = EngineCarScale.Detail()
             EngineLaneArrowsOrder.raise(in: style)
@@ -1065,6 +1076,10 @@ struct EngineMapView: UIViewRepresentable {
         /// Касание карты: камера под пальцем, иначе вариант маршрута (27.D).
         func handleTap(at point: CGPoint) {
             guard let view, let current else { return }
+            if current.history != nil, let id = historyLayers.dot(at: point, in: view) {
+                current.onSelectHistoryDot(id)
+                return
+            }
             let rect = CGRect(x: point.x - 22, y: point.y - 22, width: 44, height: 44)
             let features = view.visibleFeatures(in: rect, styleLayerIdentifiers: ["camera-dot", "camera-icons"])
             // Булавка стоит остриём на точке камеры, а палец ложится на голову:
@@ -1490,6 +1505,7 @@ struct EngineMapView: UIViewRepresentable {
                 entryUntil = 0
             }
             if overviewHeld { fitOverview(model, in: view) }
+            if let history = model.history { fitHistory(history, in: view) }
             // «+ / −» на свободной карте приближают сам вид; при слежении масштаб
             // уже учтён в охвате (spanMeters).
             if model.zoomCommand != lastZoomCommand {
@@ -1607,6 +1623,8 @@ struct EngineMapView: UIViewRepresentable {
                 halo: model.detail.destination == .arrival ? model.destination : nil,
                 approach: model.destinationApproach),
                 daylight: model.daylight, in: view)
+            historyLayers.update(model.history, selected: model.historySelectedID,
+                                 daylight: model.daylight, in: view)
             haze.update(pitchDegrees: view.camera.pitch, daylight: model.daylight, drive3D: drive3DActive(model),
                         hidden: hazeHidden(model), in: view)
             streetProbe.update(model, at: displayedPosition ?? model.coordinate, in: view)
@@ -2265,6 +2283,26 @@ struct EngineMapView: UIViewRepresentable {
             view.setCamera(camera,
                            withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : AppConfig.routeOverviewSeconds,
                            animationTimingFunction: CAMediaTimingFunction(name: .easeInEaseOut))
+        }
+
+        /// Кадр «Карты проездов» — один раз на рамку (HistoryMapContent.frame),
+        /// без анимации, север вверху. Дальше карта свободна: камера не следит
+        /// ни за чем, перезагрузка стиля и смена фильтра кадр не трогают.
+        private func fitHistory(_ history: HistoryMapContent, in view: MLNMapView) {
+            guard let rect = history.frame else { return }
+            let key = [rect.minX, rect.minY, rect.width, rect.height].map { $0.rounded() }
+            guard key != historyFrameKey else { return }
+            let size = view.bounds.size
+            let pad = AppConfig.historyFitPaddingPoints
+            guard let fit = RoutePreview.fit(rect, width: Double(size.width), height: Double(size.height),
+                                             padding: RoutePreview.Padding(top: pad, left: pad,
+                                                                           bottom: pad, right: pad)) else { return }
+            historyFrameKey = key
+            browsing = true
+            overviewHeld = false
+            let altitude = MLNAltitudeForZoomLevel(fit.zoom, 0, fit.center.latitude, size)
+            view.setCamera(MLNMapCamera(lookingAtCenter: fit.center, altitude: altitude, pitch: 0, heading: 0),
+                           animated: false)
         }
 
         // MARK: - Стрелка

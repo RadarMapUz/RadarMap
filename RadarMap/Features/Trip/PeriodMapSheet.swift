@@ -8,8 +8,13 @@
 //  проезжал, макс скорость против лимита. Зона риска в Итогах открывает эту
 //  карту сразу сфокусированной на «своей» камере.
 //
-//  Данные приходят готовыми из TripHistory (треки и маркеры) — вьюха не
-//  считает ничего, кроме рамки камеры.
+//  Данные приходят готовыми из TripHistory (треки и маркеры); линии, точки
+//  и кадр собирает HistoryMapContent один раз на открытие, а не body.
+//
+//  Карта — наша (движок), как главный экран, выбор места и снимки «Итогов»:
+//  карта Apple здесь была единственным живым экраном с чужой подложкой и
+//  логотипом. Просмотр истории — без «я» и без слежения. Apple-карта
+//  осталась запасной — для сборки без движка.
 //
 
 import SwiftUI
@@ -18,6 +23,8 @@ import CoreLocation
 
 struct PeriodMapSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(AppEnvironment.self) private var env
+    @Environment(\.colorScheme) private var colorScheme
     /// Треки, камеры и слой частоты — ровно то же, что показывает превью Итогов
     /// (включая режим одной выбранной поездки).
     let data: PeriodMapData
@@ -30,7 +37,11 @@ struct PeriodMapSheet: View {
     @State private var selected: PassMarker?
     /// «Только превышения»: из полусотни зелёных точек найти три красные.
     @State private var onlyViolations = false
+    /// Линии, точки по фильтру и кадр — собраны в onAppear, не в body.
+    @State private var content = HistoryMapContent()
+    #if !canImport(MapLibre)
     @State private var position: MapCameraPosition = .automatic
+    #endif
 
     var body: some View {
         NavigationStack {
@@ -57,15 +68,22 @@ struct PeriodMapSheet: View {
         .presentationDragIndicator(.visible)
         .onAppear {
             selected = focus
-            if let focus {
-                // Фокус на зоне риска: близко, чтобы было видно улицу.
-                position = .region(MKCoordinateRegion(
-                    center: focus.coordinate,
-                    latitudinalMeters: 1200, longitudinalMeters: 1200))
-            } else if let rect = Self.boundingRect(tracks: data.tracks, markers: data.markers) {
-                position = .rect(rect)
-            }
+            // Фокус на зоне риска — близко, чтобы было видно улицу; иначе всё.
+            content = HistoryMapContent.make(data, focus: focus, onlyViolations: onlyViolations)
+            #if !canImport(MapLibre)
+            if let rect = content.frame { position = .rect(rect) }
+            #endif
         }
+    }
+
+    /// Камеры под фильтром — точки карты, легенда и список для VoiceOver.
+    private var shownMarkers: [PassMarker] {
+        onlyViolations ? data.markers.filter(\.hasViolation) : data.markers
+    }
+
+    /// Тап по точке: та же — снять выбор, другая — её карточка.
+    private func toggle(_ id: Int) {
+        selected = selected?.id == id ? nil : data.markers.first { $0.id == id }
     }
 
     /// Фильтр нужен, только когда есть из чего выбирать.
@@ -90,6 +108,7 @@ struct PeriodMapSheet: View {
                             onlyViolations.toggle()
                             if onlyViolations, selected?.hasViolation == false { selected = nil }
                         }
+                        content.dots = HistoryMapContent.dots(data.markers, onlyViolations: onlyViolations)
                     }
                 }
             }
@@ -101,7 +120,7 @@ struct PeriodMapSheet: View {
     /// Легенда — каждый цвет и цифра в круге названы; следует за фильтром.
     /// Цвета — те же `.mark`, что у кругов и у превью «Итогов».
     private var legend: some View {
-        let shown = onlyViolations ? data.markers.filter(\.hasViolation) : data.markers
+        let shown = shownMarkers
         let verdicts = Set(shown.map(\.verdict))
         let order: [PassVerdict] = onlyViolations ? [.over] : [.clean, .edge, .over, .unknown]
         let items = order.filter { verdicts.contains($0) }.map { ChartLegendItem.dot($0.mark, $0.word) }
@@ -118,40 +137,69 @@ struct PeriodMapSheet: View {
         .padding(.vertical, Theme.Space.gap)
     }
 
-    private var map: some View {
-        Map(position: $position) {
-            // Слой частоты: постоянный коридор ярче и толще разовой поездки.
-            // Пусто (одна выбранная поездка) — рисуем её трек в полную яркость.
-            if data.heat.isEmpty {
-                ForEach(Array(data.tracks.enumerated()), id: \.offset) { _, track in
-                    MapPolyline(coordinates: track.map {
-                        CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon)
-                    })
-                    .stroke(Theme.background.opacity(0.8), style: Self.stroke(width: 9))
-                }
-                ForEach(Array(data.tracks.enumerated()), id: \.offset) { _, track in
-                    MapPolyline(coordinates: track.map {
-                        CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon)
-                    })
-                    .stroke(Theme.route, style: Self.stroke(width: 4.5))
-                }
-            } else {
-                ForEach(data.heat) { line in
-                    if line.tier > 0 {
-                        MapPolyline(coordinates: line.coordinates)
-                            .stroke(Theme.background.opacity(0.7),
-                                    style: Self.stroke(width: line.tier == 2 ? 9 : 7))
-                    }
-                }
-                ForEach(data.heat) { line in
-                    MapPolyline(coordinates: line.coordinates)
-                        .stroke(Theme.route.opacity(line.tier == 2 ? 1
-                                                     : line.tier == 1 ? 0.75 : 0.55),
-                                style: Self.stroke(width: line.tier == 2 ? 5.5
-                                                          : line.tier == 1 ? 4 : 2.5))
+    @ViewBuilder private var map: some View {
+        #if canImport(MapLibre)
+        engineMap
+        #else
+        appleMap
+        #endif
+    }
+
+    #if canImport(MapLibre)
+    /// Наша карта: север вверху, без наклона, без «я» и слежения — кадр на
+    /// содержимое ставит движок один раз, дальше пан и зум пальцем. Камер
+    /// базы нет: на карте только проезды — как было.
+    private var engineMap: some View {
+        let centre = content.frame.map { MKMapPoint(x: $0.midX, y: $0.midY).coordinate }
+            ?? AppConfig.searchFallbackCenter
+        return EngineMapView(
+            coordinate: centre,
+            courseDegrees: -1,
+            spanMeters: AppConfig.historyFocusMeters,
+            anchorY: 0.5,
+            pitchDegrees: 0,
+            daylight: colorScheme == .light,
+            houses: env.settings.mapHouses,
+            cameras: [],
+            route: [],
+            modernStyle: true,
+            performance: env.thermal.mode,
+            lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled,
+            northUp: true,
+            offline: env.network.isMapOnline ? nil : env.offlineMaps.offlineFiles(at: centre),
+            places: env.settings.mapPlaces,
+            labelLanguage: env.settings.appLanguage.mapCode,
+            history: content,
+            historySelectedID: selected?.id,
+            onSelectHistoryDot: { toggle($0) },
+            showsPosition: false)
+            .overlay(alignment: .bottomLeading) { MapAttribution() }
+            // Точки рисует движок — VoiceOver получает их списком кнопок с
+            // тем же текстом, что был у маркеров карты Apple.
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(Text("Карта проездов"))
+            .accessibilityChildren {
+                ForEach(shownMarkers) { marker in
+                    Button { toggle(marker.id) } label: { accessibilityText(marker) }
+                        .accessibilityAddTraits(selected?.id == marker.id ? .isSelected : [])
                 }
             }
-            ForEach(onlyViolations ? data.markers.filter(\.hasViolation) : data.markers) { marker in
+    }
+    #else
+    private var appleMap: some View {
+        Map(position: $position) {
+            ForEach(Array(content.lines.enumerated()), id: \.offset) { _, line in
+                if line.casingWidth > 0 {
+                    MapPolyline(coordinates: line.coordinates)
+                        .stroke(Theme.background.opacity(line.casingOpacity),
+                                style: Self.stroke(width: line.casingWidth))
+                }
+            }
+            ForEach(Array(content.lines.enumerated()), id: \.offset) { _, line in
+                MapPolyline(coordinates: line.coordinates)
+                    .stroke(Theme.route.opacity(line.opacity), style: Self.stroke(width: line.width))
+            }
+            ForEach(shownMarkers) { marker in
                 Annotation("", coordinate: marker.coordinate, anchor: .center) {
                     markerDot(marker, isSelected: selected?.id == marker.id)
                         // Кружок от 20 pt, а палец — 44: мишень растёт, рисунок
@@ -173,7 +221,7 @@ struct PeriodMapSheet: View {
 
     /// Размер кружка растёт с числом проездов: где катаешься чаще — виднее.
     private func markerDot(_ marker: PassMarker, isSelected: Bool) -> some View {
-        let size = min(34.0, 20 + Double(marker.times) * 2.5)
+        let size = HistoryMapContent.diameter(times: marker.times)
         return ZStack {
             Circle()
                 .fill(Self.tint(marker))
@@ -196,6 +244,7 @@ struct PeriodMapSheet: View {
         // без этого не отвечает на вопрос, ради которого открыли карту.
         .accessibilityLabel(accessibilityText(marker))
     }
+    #endif
 
     /// VoiceOver называет то же состояние, что цвет точки (PassVerdict):
     /// жёлтая «на грани» не может звучать «без превышений».
@@ -264,26 +313,5 @@ struct PeriodMapSheet: View {
 
     private static func stroke(width: CGFloat) -> StrokeStyle {
         StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round)
-    }
-
-    /// Общая рамка всех треков и маркеров периода. nil — рисовать нечего.
-    static func boundingRect(tracks: [[TrackPoint]], markers: [PassMarker]) -> MKMapRect? {
-        var rect = MKMapRect.null
-        for track in tracks {
-            for point in track {
-                let mp = MKMapPoint(CLLocationCoordinate2D(latitude: point.lat,
-                                                           longitude: point.lon))
-                rect = rect.union(MKMapRect(origin: mp, size: MKMapSize()))
-            }
-        }
-        for marker in markers {
-            rect = rect.union(MKMapRect(origin: MKMapPoint(marker.coordinate),
-                                        size: MKMapSize()))
-        }
-        guard !rect.isNull else { return nil }
-        // Совсем короткая поездка вырождается в точку — не даём карте уйти в бесконечный зум.
-        let padX = max(rect.width * 0.15, 400)
-        let padY = max(rect.height * 0.15, 400)
-        return rect.insetBy(dx: -padX, dy: -padY)
     }
 }

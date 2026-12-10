@@ -324,6 +324,23 @@ nonisolated enum AppConfig {
     /// поездку: карта важнее градусов.
     static let heatMaxLines = 400
 
+    /// Точка камеры на полноэкранной карте проездов: диаметр растёт с числом
+    /// проездов (где катаешься чаще — виднее) от 20 до 34 pt — крупнее она
+    /// закрывала бы соседние камеры и улицу под ними.
+    static let historyDotMinDiameter = 20.0
+    static let historyDotMaxDiameter = 34.0
+    static let historyDotStepPerPass = 2.5
+    /// Открытие на зоне риска: 1200 м — видно улицу и перекрёсток у камеры.
+    static let historyFocusMeters = 1200.0
+    /// Поля кадра «всё содержимое»: рамка уже с запасом, здесь — только чтобы
+    /// точка у края не резалась кромкой вида.
+    static let historyFitPaddingPoints = 16.0
+    /// Запас рамки карты проездов: доля стороны и пол в метрах (прежние 400
+    /// единиц MKMapPoint ≈ 45 м у Ташкента) — короткая поездка иначе
+    /// вырождается в точку; предел приближения держит routeOverviewMaxZoom.
+    static let historyFramePadding = 0.15
+    static let historyFrameMinPadMeters = 45.0
+
     /// Картинка карты в прокрутке (MapPicture): кадр не меньше этой стороны —
     /// короткая поездка иначе раздувалась до уровня подъезда.
     static let mapPictureMinSpanMeters = 600.0

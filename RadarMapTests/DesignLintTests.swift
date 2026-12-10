@@ -56,6 +56,7 @@ final class DesignLintTests: XCTestCase {
             "RadarMap/Features/Map/OfflineOfferCard.swift": "этап 1",
             "RadarMap/Features/Map/ParkedCarChip.swift": "этап 1",
             "RadarMap/Features/Map/QuickTogglesBar.swift": "этап 2",
+            "RadarMap/Features/Map/ReportButton.swift": "этап 2",
             "RadarMap/Features/Map/StreetNamePill.swift": "этап 2",
             "RadarMap/Features/Map/TripDestinationRow.swift": "этап 2",
             "RadarMap/Features/Onboarding/OnboardingPermissionStep.swift": "онбординг — вне этапов 1–6",

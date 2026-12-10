@@ -46,6 +46,13 @@ enum Formatting {
         return "\(day), \(time)"
     }
 
+    /// Заголовок поездки внутри фразы: «вчера, 16:23», «11 октября, 11:39».
+    static func tripTitleInSentence(_ date: Date, calendar: Calendar = .current, now: Date = .now) -> String {
+        let title = tripTitle(date, calendar: calendar, now: now)
+        guard calendar.isDateInToday(date) || calendar.isDateInYesterday(date) else { return title }
+        return title.prefix(1).lowercased() + title.dropFirst()
+    }
+
     /// Число не отрывается от единицы: «2,2 / млн сум» переносом на две строки
     /// читалось как два разных значения.
     nonisolated static func unbreakable(_ text: String) -> String {

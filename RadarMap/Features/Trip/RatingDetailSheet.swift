@@ -221,7 +221,7 @@ struct RatingDetailSheet: View {
                 title: String(localized: "Резкие разгоны и торможения"),
                 caption: roughest.map {
                     String(format: String(localized: "больше всего — в поездке %@"),
-                           Formatting.tripTitle($0.startedAt))
+                           Formatting.tripTitleInSentence($0.startedAt))
                 },
                 value: Formatting.points(smooth), valueTint: Theme.danger,
                 action: {

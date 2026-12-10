@@ -3291,6 +3291,50 @@ class GoneNeedsPassTest(ServerTestBase):
         self.assertFalse(self.vote("d3", "10.62.5.3")["active"])
 
 
+class BotGoneTest(ServerTestBase):
+    """«Уже нет» из бота по отметке приложения только срезает срок."""
+
+    def report(self, device, ip):
+        return _call(self.port, "POST", "/api/report",
+                     {"lat": 41.31, "lon": 69.25, "device": device, "type": "tripod"}, ip=ip)[1]["id"]
+
+    def gone(self, rid, device, ip):
+        return _call(self.port, "POST", "/api/vote",
+                     {"id": rid, "device": device, "value": -1, "kind": "pass"}, ip=ip)[1]
+
+    def expires(self, rid):
+        conn = sqlite3.connect(api.DB_PATH)
+        try:
+            return conn.execute("SELECT expires FROM reports WHERE id = ?", (rid,)).fetchone()[0]
+        finally:
+            conn.close()
+
+    def test_two_bot_passes_leave_an_app_report_alive(self):
+        rid = self.report("phone", "10.63.0.1")
+        start = self.expires(rid)
+        self.gone(rid, "tg-a", "tg-aaaaaaaaaaaaaaaa")
+        body = self.gone(rid, "tg-b", "tg-bbbbbbbbbbbbbbbb")
+        self.assertTrue(body["active"], "два tg-pass сняли отметку приложения")
+        self.assertLess(self.expires(rid), start, "но срок срезан")
+
+    def test_three_bot_addresses_do_not_make_a_quorum_on_an_app_report(self):
+        rid = self.report("phone", "10.63.1.1")
+        for index in range(3):
+            body = self.gone(rid, f"tg-{index}", f"tg-{index:016d}")
+        self.assertTrue(body["active"])
+
+    def test_bot_passes_hide_a_bot_report(self):
+        rid = self.report("tg-author", "tg-cccccccccccccccc")
+        self.gone(rid, "tg-a", "tg-aaaaaaaaaaaaaaaa")
+        self.assertFalse(self.gone(rid, "tg-b", "tg-bbbbbbbbbbbbbbbb")["active"])
+
+    def test_app_passes_still_hide_an_app_report(self):
+        rid = self.report("phone", "10.63.2.1")
+        self.gone(rid, "tg-a", "tg-aaaaaaaaaaaaaaaa")
+        self.gone(rid, "p2", "10.63.2.2")
+        self.assertFalse(self.gone(rid, "p3", "10.63.2.3")["active"])
+
+
 class HardeningTest(unittest.TestCase):
     """38A (02.11.2026): задержки и заголовки. Свой сервер BoundedHTTPServer —
     тот же класс, что в проде, а не голый ThreadingHTTPServer базы тестов."""

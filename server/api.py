@@ -1274,13 +1274,15 @@ def trust_level(confirmed, recent_ips, doubted):
     return max(0, level - 1) if doubted else level
 
 
-def gone_by_drivers(conn, rid, last_confirmed, passed=False):
+def gone_by_drivers(conn, rid, last_confirmed, owner_ip, passed=False):
     """Независимые адреса, сказавшие «Уже нет» после последнего «Стоит»;
-    passed — только голоса после проезда (kind=pass)."""
+    passed — только голоса после проезда (kind=pass). Голос бота («tg-…») по
+    отметке не из бота не в счёт — то же правило, что у «Стоит»."""
     return conn.execute(
         "SELECT COUNT(DISTINCT ip) FROM votes WHERE report_id = ? AND value = -1 "
-        "AND oncoming = 0 AND ip != '' AND ts > ?" + (" AND kind = 'pass'" if passed else ""),
-        (rid, last_confirmed or 0)).fetchone()[0]
+        "AND oncoming = 0 AND ip != '' AND ts > ? AND (ip NOT LIKE 'tg-%' OR ? LIKE 'tg-%')"
+        + (" AND kind = 'pass'" if passed else ""),
+        (rid, last_confirmed or 0, owner_ip or "")).fetchone()[0]
 
 
 def archive_expired(conn, cutoff):
@@ -2998,10 +3000,13 @@ class Handler(BaseHTTPRequestHandler):
             # лучше передержать отметку, чем дать её снять анонимной ротацией.
             # «Убрали» без курса (карточка, старая сборка, бот) идёт в кворум
             # как раньше: иначе фейк было бы нечем снять до обновления всех.
+            # Голос бота по отметке не из бота только срезает срок (выше), в
+            # кворум скрытия не идёт — как и в подтверждение.
             down_ips = conn.execute(
                 "SELECT COUNT(DISTINCT ip) FROM votes "
-                "WHERE report_id = ? AND value = -1 AND oncoming = 0 AND ip != '' AND ts >= ?",
-                (rid, since)).fetchone()[0]
+                "WHERE report_id = ? AND value = -1 AND oncoming = 0 AND ip != '' AND ts >= ? "
+                "AND (ip NOT LIKE 'tg-%' OR ? LIKE 'tg-%')",
+                (rid, since, owner_ip or "")).fetchone()[0]
             q_up, q_down = conn.execute(
                 "SELECT COALESCE(SUM(value = 1), 0), COALESCE(SUM(value = -1 AND oncoming = 0), 0) "
                 "FROM votes WHERE report_id = ? AND ts >= ?", (rid, since)).fetchone()
@@ -3013,8 +3018,8 @@ class Handler(BaseHTTPRequestHandler):
             # без проезда (карточка, кнопка с дивана) только срезает срок выше.
             # Координаты голосующего сервер не получает — близость не проверить.
             if active and value == -1 and is_speed(rtype) \
-                    and (gone_by_drivers(conn, rid, last_confirmed, passed=True) >= GONE_DISTINCT_IPS
-                         or gone_by_drivers(conn, rid, last_confirmed) >= HIDE_DISTINCT_IPS):
+                    and (gone_by_drivers(conn, rid, last_confirmed, owner_ip, passed=True) >= GONE_DISTINCT_IPS
+                         or gone_by_drivers(conn, rid, last_confirmed, owner_ip) >= HIDE_DISTINCT_IPS):
                 active, reason = 0, "gone"
             conn.execute("UPDATE reports SET up = ?, down = ?, expires = ?, active = ?, "
                          "last_confirmed = ?, "

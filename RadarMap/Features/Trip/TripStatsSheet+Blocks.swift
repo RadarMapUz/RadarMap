@@ -450,8 +450,8 @@ extension TripStatsSheet {
                             path.append(.trips)
                         } label: {
                             HStack(spacing: Theme.Space.gap) {
-                                Text(String(format: String(localized: "Все %1$lld %2$@"),
-                                            all.count, Formatting.tripsLabel(all.count)))
+                                Text(String(format: String(localized: "Все поездки · %@"),
+                                            Formatting.decimal(Double(all.count), digits: 0)))
                                     .font(.ui(15, .semibold))
                                     .foregroundStyle(Theme.accent)
                                 Spacer(minLength: 0)

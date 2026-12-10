@@ -45653,18 +45653,18 @@
         }
       }
     },
-    "Все %1$lld %2$@": {
+    "Все поездки · %@": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Все %1$lld %2$@"
+            "value": "Все поездки · %@"
           }
         },
         "uz": {
           "stringUnit": {
             "state": "translated",
-            "value": "Barcha %1$lld ta safar"
+            "value": "Barcha safarlar · %@"
           }
         }
       }

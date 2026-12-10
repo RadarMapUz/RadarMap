@@ -8229,6 +8229,22 @@
         }
       }
     },
+    "Оповещения выключатся, поездка не сохранится": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Оповещения выключатся, поездка не сохранится"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ogohlantirishlar oʻchadi, safar saqlanmaydi"
+          }
+        }
+      }
+    },
     "Звук и сигнал": {
       "localizations": {
         "ru": {
@@ -52697,6 +52713,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Siz ishdasiz"
+          }
+        }
+      }
+    },
+    "В начале поездки домой — строка «Мама увидит, что вы едете домой» (раз в день), пауза — пункт «Пауза для близких» в меню «…». «Я пассажир» — не видит никто.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В начале поездки домой — строка «Мама увидит, что вы едете домой» (раз в день), пауза — пункт «Пауза для близких» в меню «…». «Я пассажир» — не видит никто."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uyga safar boshida — «Onam uyga ketayotganingizni koʻradi» qatori (kuniga bir marta), pauza — «…» menyusidagi «Yaqinlar uchun pauza» bandi. «Men yoʻlovchiman» — hech kim koʻrmaydi."
           }
         }
       }

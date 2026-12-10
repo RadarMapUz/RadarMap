@@ -272,6 +272,11 @@ nonisolated enum AppConfig {
     /// никогда, и карточкам внизу нельзя загонять их под себя. «Весь
     /// маршрут» в поездке — строка «…» (docs/design_language.md, 4.2).
     static let mapColumnFixedButtons = 3
+    /// Заливка прибора красным гаснет только на столько км/ч ниже порога
+    /// превышения (TripScreenLayout.speedIsOver): GPS шумит 60↔61.
+    nonisolated static let overspeedFillReleaseKmh: Double = 2
+    /// «Я пассажир» на ходу ждёт второго касания столько секунд — как «Стоп».
+    nonisolated static let passengerConfirmSeconds: TimeInterval = 3
 
     /// «Приехали» в поездке сворачивается сама, когда поехали дальше (искать
     /// парковку): быстрее этого, км/ч, или дальше этого от цели, м. Иначе

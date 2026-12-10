@@ -147,15 +147,41 @@ final class TripScreenLayoutTests: XCTestCase {
                                                        isSignalStale: true))
     }
 
+    /// Карточка камеры внизу показывает ту же дистанцию — сверху её нет;
+    /// «нет GPS» остаётся (его говорит только верх), карточку закрыли — камера вернулась.
+    func testCameraIsNotRepeatedOverTheAlertCard() {
+        XCTAssertFalse(TripScreenLayout.showsTripCamera(mode: .navigating, distance: 200, isAlerting: true,
+                                                        isSignalStale: false, alertCardShown: true))
+        XCTAssertTrue(TripScreenLayout.showsTripCamera(mode: .navigating, distance: 200, isAlerting: true,
+                                                       isSignalStale: true, alertCardShown: true))
+        XCTAssertTrue(TripScreenLayout.showsTripCamera(mode: .navigating, distance: 200, isAlerting: true,
+                                                       isSignalStale: false, alertCardShown: false))
+    }
+
     /// Красная заливка прибора — превышение при показанном знаке и живом
     /// сигнале; одно правило на телефоне, в машине и на плитке.
     func testSpeedFillsRedOnlyOnShownOverspeed() {
-        XCTAssertTrue(TripScreenLayout.speedIsOver(limitShown: 60, isOverspeeding: true, isSignalStale: false))
-        XCTAssertFalse(TripScreenLayout.speedIsOver(limitShown: 60, isOverspeeding: false, isSignalStale: false))
-        XCTAssertFalse(TripScreenLayout.speedIsOver(limitShown: nil, isOverspeeding: true, isSignalStale: false),
-                       "без знака сравнивать не с чем")
-        XCTAssertFalse(TripScreenLayout.speedIsOver(limitShown: 60, isOverspeeding: true, isSignalStale: true),
-                       "старая цифра не краснеет")
+        func over(_ speed: Double, over: Bool, limit: Int? = 60, stale: Bool = false, was: Bool = false) -> Bool {
+            TripScreenLayout.speedIsOver(speedKmh: speed, line: 60, limitShown: limit, isOverspeeding: over,
+                                         wasOver: was, isSignalStale: stale, release: 2)
+        }
+        XCTAssertTrue(over(61, over: true))
+        XCTAssertFalse(over(59, over: false))
+        XCTAssertFalse(over(70, over: true, limit: nil), "без знака сравнивать не с чем")
+        XCTAssertFalse(over(70, over: true, stale: true, was: true), "старая цифра не краснеет")
+    }
+
+    /// GPS шумит 60↔61 у порога 60: заливка не мигает — гаснет ниже 58.
+    func testSpeedFillDoesNotBlinkAtTheLine() {
+        var was = false
+        var history: [Bool] = []
+        for speed in [61.0, 60, 61, 60, 59, 61, 58, 57.9, 59, 60] {
+            was = TripScreenLayout.speedIsOver(speedKmh: speed, line: 60, limitShown: 60,
+                                               isOverspeeding: speed > 60, wasOver: was, isSignalStale: false,
+                                               release: 2)
+            history.append(was)
+        }
+        XCTAssertEqual(history, [true, true, true, true, true, true, true, false, false, false])
     }
 
     /// Долгий тап на ходу выключен: в поездке на скорости и при «похоже,
@@ -287,20 +313,25 @@ final class TripScreenLayoutTests: XCTestCase {
         let name: String
         let height: Double, safeTop: Double, safeBottom: Double
     }
+    /// Вёрстка 4.2: верхняя карточка — синяя часть манёвра и строка
+    /// скорости ~70; под ней строка очереди ~60; нижняя панель — прибытие
+    /// (или улица без маршрута) со «Стоп» и «Радар!», улица не отдельной строкой.
     private struct Panels {
-        var maneuver = 96.0, row = 44.0, bar = 76.0, street = 22.0
+        var maneuver = 96.0, row = 70.0, queue = 60.0, bar = 76.0
         static let regular = Panels()
-        static let large = Panels(maneuver: 124, row: 52, bar: 92, street: 28)
+        static let large = Panels(maneuver: 124, row: 88, queue: 76, bar: 92)
     }
     private let screens = [Screen(name: "SE", height: 667, safeTop: 20, safeBottom: 0),
                            Screen(name: "Pro Max", height: 956, safeTop: 62, safeBottom: 34)]
     private let cursorHalf = CursorStyle.largestHalfHeight
 
     /// Кромки в точках окна, как их мерит экран: верхняя стопка + 8, верх
-    /// панели поездки − 8 (applyBottomEdge).
-    private func edges(_ screen: Screen, _ p: Panels, maneuver: Bool = true) -> (top: Double, bottom: Double) {
-        let top = screen.safeTop + 6 + (maneuver ? p.maneuver + 10 : 0) + p.row + 8
-        let barTop = screen.height - screen.safeBottom - 8 - (p.bar + p.street)
+    /// панели поездки − 8 (applyBottomEdge). Манёвр и строка скорости — одна
+    /// карточка без зазора; строка очереди — через 8.
+    private func edges(_ screen: Screen, _ p: Panels, maneuver: Bool = true,
+                       queue: Bool = false) -> (top: Double, bottom: Double) {
+        let top = screen.safeTop + 4 + (maneuver ? p.maneuver : 0) + p.row + (queue ? 8 + p.queue : 0) + 8
+        let barTop = screen.height - screen.safeBottom - 8 - p.bar
         return (top, barTop - 8)
     }
 
@@ -311,15 +342,15 @@ final class TripScreenLayoutTests: XCTestCase {
     }
 
     /// Машина прямо над панелью поездки и ни на одной панели: с маршрутом и
-    /// без, обычным и крупным шрифтом, на SE и Pro Max; колонке хватает места
-    /// на все обязательные кнопки навигации.
+    /// без, со строкой очереди и без, обычным и крупным шрифтом, на SE и Pro
+    /// Max; колонке хватает места на все обязательные кнопки.
     func testCarSitsRightAboveTheTripBarAndNothingOverlaps() {
         for screen in screens {
             for (panels, label) in [(Panels.regular, "обычный"), (Panels.large, "крупный")] {
-                for maneuver in [true, false] {
-                    let e = edges(screen, panels, maneuver: maneuver)
+                for (maneuver, queue) in [(true, false), (false, false), (true, true), (false, true)] {
+                    let e = edges(screen, panels, maneuver: maneuver, queue: queue)
                     let y = carY(screen, top: e.top, bottom: e.bottom)
-                    let tag = "\(screen.name), \(label), манёвр \(maneuver)"
+                    let tag = "\(screen.name), \(label), манёвр \(maneuver), очередь \(queue)"
                     XCTAssertEqual(y + cursorHalf + AppConfig.phoneCarGapPoints, e.bottom, accuracy: 0.5,
                                    "\(tag): низ значка — над панелью поездки")
                     XCTAssertGreaterThanOrEqual(y - cursorHalf, e.top, "\(tag): машина не под верхними панелями")

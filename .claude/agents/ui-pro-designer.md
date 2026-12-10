@@ -30,8 +30,9 @@ Amap, Apple Maps и Waze, и при этом сам пишешь SwiftUI. Тво
   элемент, тип камеры, полоса близости, непрозрачный графит.
 - MV, без ViewModel. Токены — только `Theme` (`DesignSystem/`), никаких хексов в
   экранах. Компоненты: `PrimaryButton` (раз на экран), `SecondaryButton`,
-  `controlCircle()` (44 pt), `statCard`, `liftedBackground`, `SolidPanel`.
-- Тень — на фоне-форме, никогда на составном вью. Без стекла и материалов над
+  `controlCircle()` (44 pt), `statCard`, `mapSurface`, `SolidPanel`. Правила —
+  `docs/design_language.md`: сетка `Theme.Space`, три радиуса, три веса, цвет по смыслу.
+- Теней нет (кромка 1 pt и отличие от фона). Без стекла и материалов над
   движущейся картой. Часто меняющиеся числа — `liveNumber()`, не `.numericText`.
   Без живой карты в ScrollView. Без `scrollTransition` на строках длинных списков.
 - Строки — только `String(localized:)` + `Shared/Localizable.xcstrings` (ru и uz),

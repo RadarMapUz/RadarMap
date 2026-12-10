@@ -111,6 +111,14 @@ enum VoiceMode: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    /// Держится ли выбранная «Длина фраз» при этом голосе. Её видно только
+    /// при «Обо всех»; при «При превышении» скрытое «Коротко» глушило бы
+    /// трассу, а «Подробно» — говорило о каждой камере в городе. «Без
+    /// голоса» ничего не говорит, и выбор переживает выключение звука.
+    func keepsAlertMode(_ mode: AlertMode) -> Bool {
+        self != .smart || mode == .auto
+    }
+
     /// Одни имена везде — телефон, онбординг, машина (08.12): «Без голоса»
     /// честнее «Молча» — экран и вибрация остаются, а «При превышении» говорит,
     /// когда голос есть, вместо «Умно».
@@ -392,6 +400,9 @@ final class AppSettings {
     var voiceMode: VoiceMode {
         didSet {
             store.set(voiceMode.rawValue, forKey: Keys.voiceMode)
+            // «Длина фраз» видна только при «Обо всех»: скрытый выбор не
+            // должен глушить «При превышении» на трассе (VoiceMode.keepsAlertMode).
+            if !voiceMode.keepsAlertMode(alertMode) { alertMode = .auto }
         }
     }
     /// Голос о превышении: всегда / только у камер / никогда (см. OverspeedVoice).
@@ -953,7 +964,10 @@ final class AppSettings {
         mapZoomButtons = store.bool(forKey: Keys.mapZoomButtons)
         // Подложка одна — движок (карта Apple и схема убраны 11.10): старые
         // ключи mapBase/engineMapEnabled/sketchWhileDriving больше не читаются.
-        alertMode = AlertMode(rawValue: store.string(forKey: Keys.alertMode) ?? "") ?? .auto
+        let storedAlert = AlertMode(rawValue: store.string(forKey: Keys.alertMode) ?? "") ?? .auto
+        let loadedAlert = loadedVoice.keepsAlertMode(storedAlert) ? storedAlert : .auto
+        alertMode = loadedAlert
+        if loadedAlert != storedAlert { store.set(loadedAlert.rawValue, forKey: Keys.alertMode) }
         let storedCursor = store.string(forKey: Keys.cursorStyle)
         let loadedCursor = CursorStyle(stored: storedCursor)
         cursorStyle = loadedCursor

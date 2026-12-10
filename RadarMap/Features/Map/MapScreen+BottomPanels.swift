@@ -174,10 +174,12 @@ extension MapScreen {
                         // перекрыто?» (20 с), подсказки уступают ему место: на SE
                         // с крупным шрифтом вопрос, «Машина», «Домой» и бар вместе
                         // загоняли обязательные кнопки колонки под карточку.
-                        // Машина и карта без интернета — после всех (26б, №11).
+                        // Машина и карта без интернета — после всех (26б, №11),
+                        // и по одной: справка над картой одна (MapCardQueue).
                         if slot.extras {
-                            ParkedCarChip(map: map)
-                            OfflineOfferCard(ownMap: true)
+                            let cards = idleCards
+                            if cards.parkedCar { ParkedCarChip(map: map) }
+                            if cards.offlineOffer { OfflineOfferCard(map: map, ownMap: true) }
                         }
                         // «Начать поездку» при ручном старте — кнопкой дока (1в).
                     case .none:
@@ -214,6 +216,11 @@ extension MapScreen {
         // «Стоим ли» — одно на экран (строка «Куда едем?» и «Настройки» в «…»):
         // скорость читает пустая вью сбоку (правило 13).
         .background { TripParkedDriver(map: map) }
+        // Хотят ли на экран машина и карта без интернета — пока их место
+        // внизу свободно от панелей; видны ли — решает MapCardQueue.
+        .background {
+            if extrasPlaceFree { MapCardWantsReporter(map: map) }
+        }
         // Коридор длинного маршрута считается, пока экран на виду: новая
         // линия или Wi-Fi вместо сотовой — пересчёт (RouteCorridorService).
         .task(id: corridorPrepareKey) { await env.corridor.prepare(route: env.route) }
@@ -228,10 +235,21 @@ extension MapScreen {
                                 || (!promptsInTripBar && (map.pressedPoint != nil || reportPoint != nil)),
                              yieldsCorridor: tripEndRecord != nil || arrivalShown,
                              freesActionBar: mode.showsActionBar,
+                             newsAllowed: idleCards.newCameras,
                              floor: MapBottomSlot.promptFloor(arrival: arrivalShown,
                                                               tripEnd: tripEndRecord != nil,
                                                               driving: bottomHint == .driving))
         }
+    }
+
+    /// Место «машины» и «карты без интернета» не занято своими панелями:
+    /// прицел, точка на карте, выбор отметки, прибытие, панель поездки или
+    /// маршрута — та же цепочка, что в `bottomPanels`.
+    var extrasPlaceFree: Bool {
+        !map.isAddingCamera && map.pressedPoint == nil && reportPoint == nil && !arrivalShown
+            && !TripScreenLayout.showsTripBar(mode: mode, arrivalShown: arrivalShown)
+            && !(mode.showsRoutePanel && env.route.isActive)
+            && bottomHint == .destinations
     }
 
     /// Нижняя кромка панелей — верх нижней стопки с зазором.

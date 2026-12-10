@@ -81,7 +81,9 @@ struct WeatherTodayChip: View {
     }
 }
 
-/// «Ливень · 6°» / «до 14:00 · на дорогах вода» и «Понятно».
+/// «Ливень · 6°» / «до 14:00 · на дорогах вода» и крестик «Понятно» — одна
+/// строка справки (MapInfoCard): подпись не переносится, кнопка словом не
+/// отнимает у неё ширину.
 struct WeatherTodayCard: View {
     @Environment(AppEnvironment.self) private var env
 
@@ -89,37 +91,13 @@ struct WeatherTodayCard: View {
         let weather = env.weatherToday
         if weather.isEnabled, let window = weather.card {
             let now = Date()
-            HStack(spacing: Theme.Space.inset) {
-                WeatherGlyph(symbol: WeatherToday.symbol(window.hazard), tint: WeatherGlyph.tint(window.hazard),
-                             size: 36)
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(window.cardTitle(now: now, current: weather.reading?.temperature))
-                        .font(.dense(15, .semibold))
-                        .foregroundStyle(Theme.textPrimary)
-                    let detail = window.detail(now: now, generated: weather.generated ?? now)
-                    if !detail.isEmpty {
-                        Text(detail)
-                            .font(.dense(15))
-                            .foregroundStyle(Theme.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityElement(children: .combine)
-                Button {
-                    withMotion(.easeOut(duration: 0.2)) { weather.dismissCard() }
-                } label: {
-                    Text("Понятно")
-                        .font(.dense(15, .semibold))
-                        .foregroundStyle(Theme.accent)
-                        .padding(.horizontal, Theme.Space.inset)
-                        .frame(minHeight: Theme.controlSize)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(PressableStyle(.cancel))
+            MapInfoCard(closeLabel: "Понятно",
+                        onClose: { withMotion(.easeOut(duration: 0.2)) { weather.dismissCard() } }) {
+                MapInfoGlyph(symbol: WeatherToday.symbol(window.hazard), tint: WeatherGlyph.tint(window.hazard))
+            } texts: {
+                MapInfoText(title: window.cardTitle(now: now, current: weather.reading?.temperature),
+                            details: window.detailVariants(now: now, generated: weather.generated ?? now))
             }
-            .padding(.leading, Theme.Space.inset).padding(.trailing, Theme.Space.tight).padding(.vertical, Theme.Space.gap)
-            .mapSurface(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
             .transition(.move(edge: .top).combined(with: .opacity))
         }
     }

@@ -61,8 +61,6 @@ struct MapScreen: View {
     /// «Батарея садится — погасите экран»: поездка началась, заряд тает, а
     /// зарядки нет.
     @State var showBatterySaverHint = false
-    /// Карточка погоды в плашке сверху — чип «6°» в строке камеры молчит.
-    @State var weatherCardShown = false
     /// Открытое меню на карте: «Карта» (слои) или «Оповещения» (тап по HUD).
     /// Одно на экран, переходы — MapPopover.next (MapScreen+Popovers).
     @State var popover: MapPopover?

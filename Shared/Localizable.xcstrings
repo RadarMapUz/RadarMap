@@ -34341,6 +34341,22 @@
         }
       }
     },
+    "на ваших дорогах": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "на ваших дорогах"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "yoʻllaringizda"
+          }
+        }
+      }
+    },
     "Открыть штрафы": {
       "localizations": {
         "ru": {
@@ -44246,22 +44262,6 @@
         }
       }
     },
-    "Новые камеры на ваших дорогах: %lld": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Новые камеры на ваших дорогах: %lld"
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Yoʻllaringizdagi yangi kameralar: %lld"
-          }
-        }
-      }
-    },
     "Две недели отмечены на карте словом «новая»": {
       "localizations": {
         "ru": {
@@ -44274,22 +44274,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ikki hafta xaritada «yangi» deb belgilanadi"
-          }
-        }
-      }
-    },
-    "промолчите — плашка подождёт": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "промолчите — плашка подождёт"
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "javob bermasangiz — xabar kutib turadi"
           }
         }
       }

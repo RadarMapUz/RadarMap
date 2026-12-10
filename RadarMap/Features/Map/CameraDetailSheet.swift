@@ -355,7 +355,7 @@ struct CameraDetailSheet: View {
 
     @ViewBuilder private var actionsBlock: some View {
         if isMobile {
-            VStack(alignment: .leading, spacing: Theme.Space.edge) {
+            VStack(alignment: .leading, spacing: Theme.Space.gap) {
                 GroupTitle(title: String(localized: "Ещё стоит?"))
                 if isNearMark {
                     // Краудсорсинг: подтверждение продлевает жизнь отметки,
@@ -440,7 +440,7 @@ struct CameraDetailSheet: View {
     /// жизни приложения. Теперь заглушить можно только явно — второй кнопкой
     /// подтверждения, и вернуть — в Настройках.
     private var reportBlock: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.edge) {
+        VStack(alignment: .leading, spacing: Theme.Space.gap) {
             GroupTitle(title: String(localized: "Камера на месте?"))
 
             switch reportState {

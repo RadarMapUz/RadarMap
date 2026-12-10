@@ -28,6 +28,16 @@ struct MapNotice {
 
 struct MapStatusBanner: View {
     @Environment(AppEnvironment.self) private var env
+    /// Закрытые крестиком и «что выбрала очередь» — в экранной модели: их
+    /// видят обе роли плашки.
+    let map: MapState
+    /// Справка в покое уступает место (MapCardQueue): выбранная плашка ждёт.
+    var yields = false
+    /// Сторож очереди: ничего не рисует, только пишет в `map.topCardWanted`,
+    /// что выбрала бы очередь, — и пока видимая плашка ждёт. Живёт фоном
+    /// верхней стопки: пустая плашка в стопке не оставила бы рамки, к которой
+    /// можно привязать отслеживание.
+    var reportsOnly = false
     /// На экране новая карта (движок со стилем OpenMapTiles): только она
     /// умеет рисоваться из скачанной области, и только ей есть что предложить.
     var modernMap: Bool = false
@@ -43,8 +53,6 @@ struct MapStatusBanner: View {
     var onHideCamerasError: () -> Void = {}
     /// Карточке «Сегодня гололёд» есть место (верх без манёвра и прибора внизу).
     var weatherAllowed = false
-    /// Карточка погоды встала на экран или ушла: пока она видна, чипа «6°» нет.
-    var onWeatherCard: (Bool) -> Void = { _ in }
     /// «Куда едем?» — поездка без маршрута, стоим (WhereToLine); nil — не место.
     var whereTo: WhereToLine.Actions?
     /// Разовая подсказка или «Батарея садится»; nil — нет.
@@ -52,9 +60,6 @@ struct MapStatusBanner: View {
     /// Подсказка действительно встала на экран (а не ждёт старших): только
     /// тогда её можно считать показанной и заводить ей срок.
     var onHintShown: () -> Void = {}
-    /// Что уже закрыли руками. В памяти сцены, а не в Storage: состояния
-    /// недолгие, а лишний ключ в настройках — навсегда.
-    @State private var dismissed: Set<String> = []
     /// Сколько строка «Пробка впереди» уже простояла на экране (JamLineClock).
     @State private var jamClock: JamLineClock?
     @State private var isRetrying = false
@@ -94,7 +99,6 @@ struct MapStatusBanner: View {
     }
 
     var body: some View {
-        let _ = Perf.event(Perf.Name.statusBanner)
         #if DEBUG
         // Перегрев и обрыв связи на симуляторе не воспроизвести, а посмотреть
         // на плашку глазами надо — как и на скриншоты CarPlay (-hideCameraAlert).
@@ -106,18 +110,26 @@ struct MapStatusBanner: View {
         let offline = forcedOffline ? (offlineNotice(online: false) ?? .general)
                                     : offlineNotice(online: env.network.isOnline)
         let wanted = wantedItems(offline: offline)
-            .filter { !dismissed.contains(key($0, offline: offline)) }
+            .filter { !map.dismissedNotices.contains(key($0, offline: offline)) }
         let picked = MapTopQueue.pick(wanted, inTrip: inTrip)
-        Group {
-            if let item = picked {
-                banner(item, offline: offline)
-                    .id(key(item, offline: offline))
-                    .transition(.move(edge: .top).combined(with: .opacity))
+        if reportsOnly {
+            Color.clear
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+                .onChange(of: picked, initial: true) { _, item in
+                    if map.topCardWanted != item { map.topCardWanted = item }
+                }
+        } else {
+            let _ = Perf.event(Perf.Name.statusBanner)
+            let shown = yields ? nil : picked
+            Group {
+                if let item = shown {
+                    banner(item, offline: offline)
+                        .id(key(item, offline: offline))
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                }
             }
-        }
-        .motionAnimation(Motion.standard, value: picked)
-        .onChange(of: picked == .iceToday, initial: true) { _, shown in
-            onWeatherCard(shown)
+            .motionAnimation(Motion.standard, value: shown)
         }
     }
 
@@ -322,7 +334,7 @@ struct MapStatusBanner: View {
     }
 
     private func dismiss(_ id: String) {
-        withMotion(Motion.quick) { _ = dismissed.insert(id) }
+        withMotion(Motion.quick) { _ = map.dismissedNotices.insert(id) }
     }
 
     private func retryLimits() {

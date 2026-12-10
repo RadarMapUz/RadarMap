@@ -28,10 +28,11 @@ struct StatusBanner: View {
     var onDismiss: (() -> Void)?
 
     var body: some View {
-        HStack(alignment: .top, spacing: Theme.Space.inset) {
-            Image(systemName: symbol)
-                .foregroundStyle(tint)
-                .font(.dense(19, .semibold))
+        // Метрики — те же, что у справочных карточек (MapInfoCard, 11.12):
+        // плитка 36, заголовок 15, подпись 12, поля 12/8, сплошная r20.
+        // Здесь текст переносится: причина и что работает — две фразы, а не ярлык.
+        HStack(spacing: Theme.Space.inset) {
+            MapInfoGlyph(symbol: symbol, tint: tint)
             VStack(alignment: .leading, spacing: Theme.Space.tight) {
                 Text(title)
                     .font(.dense(15, .semibold))
@@ -51,16 +52,15 @@ struct StatusBanner: View {
                     .padding(.top, Theme.Space.tight)
                 }
             }
-            Spacer(minLength: 0)
+            .frame(maxWidth: .infinity, alignment: .leading)
             if let onDismiss {
                 CloseButton(label: "Закрыть объявление", action: onDismiss)
             }
         }
-        .padding(.horizontal, Theme.Space.edge)
-        .padding(.vertical, Theme.Space.inset)
-        .background(Theme.surface,
-                          in: RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous)
-            .stroke(tint.opacity(0.35), lineWidth: 1))
+        .padding(.leading, Theme.Space.inset)
+        .padding(.trailing, onDismiss == nil ? Theme.Space.inset : Theme.Space.tight)
+        .padding(.vertical, Theme.Space.gap)
+        .frame(minHeight: Theme.controlSize + Theme.Space.gap)
+        .mapSurface(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
     }
 }

@@ -91,6 +91,26 @@ final class MapState {
     /// Лист «Новые камеры на ваших дорогах» с плашки над картой (08.12).
     var showCameraNews = false
 
+    // MARK: Справка над картой в покое (MapCardQueue, 11.12)
+
+    /// Что выбрала верхняя очередь — видно оно или ждёт. Пишет только
+    /// сторож очереди (MapStatusBanner в роли `reportsOnly`), при смене.
+    var topCardWanted: MapTopQueue.Item?
+    /// «Машина · 350 м» и «Карта без интернета» хотят на экран. Пишет только
+    /// MapCardWantsReporter, при смене.
+    var parkedCarWanted = false
+    var offlineOfferWanted = false
+    /// Верхние плашки, закрытые крестиком (ключ — причина, а не вид). В памяти
+    /// сцены, а не в Storage: состояния недолгие, а лишний ключ — навсегда.
+    var dismissedNotices: Set<String> = []
+    /// Области, про которые на «Карту без интернета» уже ответили (копия Storage:
+    /// он не наблюдаемый, а карточка должна уйти сразу).
+    var offlineAnsweredRegions = OfflineOffer.decodeRegions(Storage.string(.offlineOfferRegions))
+    #if DEBUG
+    /// Ответ на демо-карточку `-demoOfflineOffer`: только на этот запуск.
+    var offlineDemoAnswered = false
+    #endif
+
     /// Круг звука выключил звук — встаёт плашка «Вернуть».
     func noteMutedByCircle() {
         muteNoticeSerial = (muteNoticeSerial ?? 0) + 1

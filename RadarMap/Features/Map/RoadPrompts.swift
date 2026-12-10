@@ -51,9 +51,11 @@ enum RoadPromptSources {
     ///
     /// - `yieldsCorridor`: внизу карточка итога или прибытия — мегабайты
     ///   подождут (5.9: больше двух карточек внизу не бывает).
+    /// - `newsAllowed`: «новым камерам» есть место в общей очереди справки
+    ///   (MapCardQueue); иначе ждут — срока у них нет.
     static func candidates(env: AppEnvironment, map: MapState, now: Date, voiceOver: Bool,
                            speedKmh: Double, yieldsCorridor: Bool,
-                           freesActionBar: Bool) -> [Candidate] {
+                           freesActionBar: Bool, newsAllowed: Bool = true) -> [Candidate] {
         var result: [Candidate] = []
         func clock(_ id: String) -> RoadPromptClock { map.promptClocks[id] ?? RoadPromptClock() }
         func preempted(_ id: String) -> Bool { clock(id).preempted }
@@ -91,7 +93,7 @@ enum RoadPromptSources {
         // «Новые камеры на ваших дорогах: N» — только в покое (без поездки и
         // маршрута), ждёт сколько угодно; уходит касанием «Показать» или
         // «Не сейчас» (RoadMemoryService.markPlaqueSeen).
-        if freesActionBar, !env.location.isTripActive, let key = env.roadMemory.plaqueKey {
+        if freesActionBar, newsAllowed, !env.location.isTripActive, let key = env.roadMemory.plaqueKey {
             result.append(Candidate(kind: .newCameras, id: "news-\(key)"))
         }
 
@@ -189,6 +191,8 @@ struct RoadPromptDriver: View {
     var blocked: Bool
     var yieldsCorridor: Bool
     var freesActionBar: Bool
+    /// «Новые камеры» — справка: ждут, пока над картой другая (MapCardQueue).
+    var newsAllowed = true
     /// Нижний слот занят прибытием, итогом поездки или «Похоже, вы едете»:
     /// вопросы младше ждут (MapBottomSlot.promptFloor).
     var floor: RoadPromptPolicy.Kind? = nil
@@ -222,7 +226,7 @@ struct RoadPromptDriver: View {
         let speed = env.location.speedKmh
         let candidates = RoadPromptSources.candidates(
             env: env, map: map, now: now, voiceOver: voiceOver, speedKmh: speed,
-            yieldsCorridor: yieldsCorridor, freesActionBar: freesActionBar)
+            yieldsCorridor: yieldsCorridor, freesActionBar: freesActionBar, newsAllowed: newsAllowed)
         let cameraCovers = RoadPromptPolicy.cameraCovers(approaching: env.location.isApproachingCamera,
                                                          cameraID: env.location.nearestCamera?.id,
                                                          dismissedID: dismissedApproachID)
@@ -389,7 +393,8 @@ enum RoadPromptContent {
         case .late:         return late(env, timer: timer, onShare: onLateShare)
         case .corridor:     return corridor(env)
         case .muteNotice:   return muteNotice(env, map: map, timer: timer)
-        case .newCameras:   return newCameras(env, map: map)
+        // Справка, а не вопрос: своей карточкой (CameraNewsCard).
+        case .newCameras:   return nil
         }
     }
 
@@ -412,27 +417,6 @@ enum RoadPromptContent {
                       }),
             ],
             timer: timer)
-    }
-
-    // «Новые камеры на ваших дорогах: N» — справка в покое; список — тот же
-    // экран, что в «Итогах» (CameraNewsPage).
-    private static func newCameras(_ env: AppEnvironment, map: MapState) -> RoadPromptModel? {
-        let count = env.roadMemory.plaqueItems.count
-        guard count > 0 else { return nil }
-        return RoadPromptModel(
-            glyph: .symbol(Icon.cameras, tint: Theme.Icon.camera),
-            question: String(format: String(localized: "Новые камеры на ваших дорогах: %lld"), count),
-            detail: String(localized: "Две недели отмечены на карте словом «новая»"),
-            silence: String(localized: "промолчите — плашка подождёт"),
-            actions: [
-                .init(id: "show", title: String(localized: "Показать"), symbol: "chevron.right", style: .agree,
-                      perform: {
-                          env.roadMemory.markPlaqueSeen()
-                          map.showCameraNews = true
-                      }),
-                .init(id: "later", title: String(localized: "Не сейчас"), touch: .cancel,
-                      perform: { withMotion(Motion.standard) { env.roadMemory.markPlaqueSeen() } }),
-            ])
     }
 
     /// «Промолчите — ничего не отправлю» — общее для вопросов, где молчание — не ответ.
@@ -667,7 +651,11 @@ struct RoadPromptStandalone: View {
 
     var body: some View {
         Group {
-            if let shown = map.roadPrompt, !tripBarShown || !TripLiveBar.morphs(shown.kind),
+            if let shown = map.roadPrompt, shown.kind == .newCameras, !tripBarShown {
+                CameraNewsCard(map: map)
+                    .id(shown.id)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            } else if let shown = map.roadPrompt, !tripBarShown || !TripLiveBar.morphs(shown.kind),
                let model = RoadPromptContent.model(for: shown, env: env, map: map, voiceOver: voiceOver,
                                                    onLateShare: onLateShare) {
                 RoadPromptPanel { RoadPromptCard(model: model) }
@@ -679,6 +667,36 @@ struct RoadPromptStandalone: View {
             }
         }
         .motionAnimation(Motion.standard, value: map.roadPrompt)
+    }
+}
+
+/// «Новые камеры на ваших дорогах: N» — справка в покое (MapInfoCard), не
+/// вопрос: «Показать» открывает тот же список, что в «Итогах» (CameraNewsPage),
+/// крестик — «Не сейчас». Оба ответа гасят плашку до следующей пачки
+/// (RoadMemoryService.markPlaqueSeen).
+struct CameraNewsCard: View {
+    @Environment(AppEnvironment.self) private var env
+    let map: MapState
+
+    var body: some View {
+        let count = env.roadMemory.plaqueItems.count
+        if count > 0 {
+            MapInfoCard(action: .init(title: String(localized: "Показать"), perform: {
+                            env.roadMemory.markPlaqueSeen()
+                            map.showCameraNews = true
+                        }),
+                        closeLabel: "Не сейчас",
+                        onClose: { withMotion(Motion.standard) { env.roadMemory.markPlaqueSeen() } }) {
+                MapInfoGlyph(symbol: Icon.cameras, tint: Theme.Icon.camera)
+            } texts: {
+                // Число — в заголовке: длинное «Yoʻllaringizdagi yangi kameralar: 2»
+                // на SE рядом с кнопкой обрезалось бы ровно на нём.
+                MapInfoText(title: String(format: String(localized: "Новые камеры: %lld"), count),
+                            titleLines: 2,
+                            details: [String(localized: "на ваших дорогах")])
+            }
+            .accessibilityHint(Text("Две недели отмечены на карте словом «новая»"))
+        }
     }
 }
 

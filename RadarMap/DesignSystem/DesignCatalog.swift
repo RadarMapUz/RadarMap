@@ -303,6 +303,13 @@ struct DesignCatalogPage: View {
                              detail: "Камеры предупреждают и без сети.",
                              action: .init(title: "Повторить") {})
             }
+            CatalogItem("MapInfoCard", when: "Справка над картой в покое: одна строка, одна на экран.") {
+                MapInfoCard(action: .init(title: "Скачать", perform: {}), closeLabel: "Не сейчас", onClose: {}) {
+                    MapInfoGlyph(symbol: "arrow.down.circle.fill")
+                } texts: {
+                    MapInfoText(title: "Карта без интернета", titleLines: 2, details: ["Ташкент · 20,2 МБ"])
+                }
+            }
             CatalogItem("statePanel(_:)", when: "Блок состояния целиком: значок и текст несут смысл.") {
                 Label {
                     Text(verbatim: "Поездка записывается").foregroundStyle(Theme.textPrimary)

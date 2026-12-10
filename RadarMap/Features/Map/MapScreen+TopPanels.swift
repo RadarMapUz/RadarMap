@@ -130,29 +130,64 @@ extension MapScreen {
             // объявление, уведомления, гололёд, перегрев, батарея, лимиты,
             // пробка, «Куда едем?», подсказки — по старшинству, остальные
             // ждут. Второго слоя нет: семья и пассажир — в той же очереди.
-            MapStatusBanner(modernMap: true,
-                            access: accessNotice,
-                            accessAlways: accessAlwaysNotice,
-                            notifications: notificationsNotice,
-                            camerasError: loadErrorHidden ? nil : env.loadError,
-                            onHideCamerasError: { withMotion { loadErrorHidden = true } },
-                            // Погода (гололёд сегодня) — и в поездке без маршрута;
-                            // в навигации сверху только дорога.
-                            weatherAllowed: mode != .navigating && !Self.screenshotHidesIdleHUD,
-                            onWeatherCard: { shown in
-                                if shown != weatherCardShown { weatherCardShown = shown }
-                            },
-                            whereTo: whereToActions,
-                            hint: activeHint?.text
-                                ?? (showBatterySaverHint
-                                    ? String(localized: "Батарея садится — погасите экран, о камерах скажу голосом")
-                                    : nil),
-                            onHintShown: hintDidAppear)
+            // В покое она делит одно место с нижней справкой (MapCardQueue);
+            // в поездке очередь не вмешивается — и не ждёт сторожа ни кадра.
+            statusBanner(yields: !env.location.isTripActive && !idleCards.top)
             // Быстрых тумблеров («Звук и сигнал») здесь нет — они в слое меню
             // над экраном (MapScreen+Popovers) и встают под этой стопкой по
             // её рамке: ничто над ними не двигается, манёвр остаётся под
             // взглядом (plan_app_ui.md, У11).
         }
+        // Сторож верхней очереди: что она выбрала бы, даже пока плашка ждёт.
+        .background { statusBanner(reportsOnly: true) }
+    }
+
+    /// Верхняя плашка в одной из двух ролей: видимая (`yields` — ждёт нижней
+    /// справки) или сторож очереди фоном стопки (`reportsOnly`). Аргументы
+    /// одни: обе роли обязаны выбрать одно и то же.
+    func statusBanner(yields: Bool = false, reportsOnly: Bool = false) -> MapStatusBanner {
+        MapStatusBanner(map: map,
+                        yields: yields,
+                        reportsOnly: reportsOnly,
+                        modernMap: true,
+                        access: accessNotice,
+                        accessAlways: accessAlwaysNotice,
+                        notifications: notificationsNotice,
+                        camerasError: loadErrorHidden ? nil : env.loadError,
+                        onHideCamerasError: { withMotion { loadErrorHidden = true } },
+                        // Погода (гололёд сегодня) — и в поездке без маршрута;
+                        // в навигации сверху только дорога.
+                        weatherAllowed: mode != .navigating && !Self.screenshotHidesIdleHUD,
+                        whereTo: whereToActions,
+                        hint: activeHint?.text
+                            ?? (showBatterySaverHint
+                                ? String(localized: "Батарея садится — погасите экран, о камерах скажу голосом")
+                                : nil),
+                        onHintShown: hintDidAppear)
+    }
+
+    /// Карточка погоды на экране — чип «6°» в строке камеры молчит: градусы несёт она.
+    var weatherCardShown: Bool { map.topCardWanted == .iceToday && idleCards.top }
+
+    /// Одна справка над картой в покое (MapCardQueue): верх, новые камеры,
+    /// машина, карта без интернета. Читает только редкие смены: что хотят
+    /// карточки, пишут их сторожа.
+    var idleCards: MapCardQueue.Visible {
+        MapCardQueue.visible(.init(
+            top: map.topCardWanted,
+            newCameras: mode.showsActionBar && !env.location.isTripActive && env.roadMemory.plaqueKey != nil,
+            parkedCar: map.parkedCarWanted,
+            offlineOffer: map.offlineOfferWanted,
+            answer: bottomAnswerShown,
+            menuOpen: popover != nil,
+            inTrip: env.location.isTripActive))
+    }
+
+    /// Внизу ответ, а не справка: вопрос (кроме «новых камер»), итог поездки,
+    /// прибытие, «Похоже, вы едете».
+    var bottomAnswerShown: Bool {
+        if let prompt = map.roadPrompt, prompt.kind != .newCameras { return true }
+        return tripEndRecord != nil || arrivalShown || bottomHint == .driving
     }
 
     /// «Куда едем?» в очереди — поездка без маршрута, стоим (4.2, дубль 19);

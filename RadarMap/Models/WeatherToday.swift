@@ -378,6 +378,21 @@ extension WeatherToday.Window {
         details(now: now, generated: generated).joined(separator: " · ")
     }
 
+    /// Подпись карточки в одну строку — от полной к короткой: сначала без
+    /// источника (Узгидромет), затем одна главная часть. Карточка берёт первую,
+    /// что помещается целиком (MapInfoText), — без переноса «на / дорогах».
+    func detailVariants(now: Date, generated: Date) -> [String] {
+        var parts = details(now: now, generated: generated)
+        guard !parts.isEmpty else { return [] }
+        var variants = [parts.joined(separator: " · ")]
+        if official, parts.count > 1 {
+            parts.removeFirst()
+            variants.append(parts.joined(separator: " · "))
+        }
+        if parts.count > 1 { variants.append(parts[0]) }
+        return variants
+    }
+
     /// Фраза голосом при старте поездки: «Сегодня гололёд, до 10:00, тормозной путь длиннее».
     func spoken(now: Date, generated: Date) -> String {
         ([title(now: now)] + details(now: now, generated: generated)).joined(separator: ", ")

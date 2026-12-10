@@ -51541,18 +51541,18 @@
         }
       }
     },
-    "Шаг %lld из %lld": {
+    "Разрешение %lld из %lld": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Шаг %lld из %lld"
+            "value": "Разрешение %lld из %lld"
           }
         },
         "uz": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld-qadam, jami %lld"
+            "value": "%lld-ruxsat, jami %lld"
           }
         }
       }

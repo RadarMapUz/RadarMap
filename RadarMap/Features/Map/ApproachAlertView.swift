@@ -366,7 +366,8 @@ struct ApproachAlertView: View {
         let lit = Self.litSegments(distance: distance, radius: alertRadius, count: count)
         return HStack(spacing: 3) {
             ForEach(0..<count, id: \.self) { index in
-                RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous)
+                // Деление высотой 6 — прямоугольник: любой токен радиуса сделал бы его капсулой.
+                Rectangle()
                     .fill(index < lit ? camera.kind.alertTint : Theme.edgeControl)
                     .frame(height: 6)
             }

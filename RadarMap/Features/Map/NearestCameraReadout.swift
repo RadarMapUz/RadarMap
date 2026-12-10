@@ -59,7 +59,7 @@ struct NearestCameraReadout: View {
         // Отметка погасла стоя, без фикса, — значок перекрашивается и тогда.
         _ = env.cameras.liveLookRevision
         let now = Date()
-        return HStack(spacing: 8) {
+        return HStack(spacing: Theme.Space.gap) {
             CameraCoinView(glyph: camera.kind.glyph,
                            fill: SpeedHUDView.proximityTint(distance, camera, radius: radius, alerting: alerting,
                                                             now: now),
@@ -97,7 +97,7 @@ struct NearestCameraReadout: View {
     private func stale(_ location: LocationService) -> some View {
         // Фиксов нет: показывать старое расстояние как живое — врать водителю.
         // Причину и кнопку уже показывает плашка над картой — здесь коротко.
-        HStack(spacing: 8) {
+        HStack(spacing: Theme.Space.gap) {
             Image(systemName: location.isAuthorized ? Icon.noGPSSignal : Icon.noLocationAccess)
                 .font(.dense(15, .semibold))
                 .foregroundStyle(Theme.warning)
@@ -113,7 +113,7 @@ struct NearestCameraReadout: View {
     // MARK: - Камер нет
 
     private var clear: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Theme.Space.tight) {
             Image(systemName: "checkmark.shield.fill")
                 .font(.dense(15, .semibold))
                 .foregroundStyle(Theme.textSecondary)
@@ -121,6 +121,6 @@ struct NearestCameraReadout: View {
                 .font(.dense(15, .regular))
                 .foregroundStyle(Theme.textSecondary)
         }
-        .padding(.leading, 7)
+        .padding(.leading, Theme.Space.gap)
     }
 }

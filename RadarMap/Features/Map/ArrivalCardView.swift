@@ -26,29 +26,26 @@ struct ArrivalCardView: View {
     private var needsConfirm: Bool { env.location.speedKmh >= AppConfig.carPlayEndTripConfirmKmh }
 
     var body: some View {
-        VStack(spacing: 12) {
-            HStack(spacing: 12) {
-                Image(systemName: "flag.checkered")
-                    .font(.dense(19, .bold))
-                    .foregroundStyle(Theme.success)
-                    .frame(width: 44, height: 44)
-                    .background(Theme.quietFill, in: Circle())
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
+        VStack(spacing: Theme.Space.inset) {
+            // Без зелёного флага в круге: зелёный поверх карты — не «приехали»,
+            // а вердикт «в норме» (docs/design_language.md, 2.4), а значок
+            // здесь ничего не различает (раздел 3).
+            HStack(spacing: Theme.Space.inset) {
+                VStack(alignment: .leading, spacing: Theme.Space.tight) {
                     Text(verbatim: arrival.name.isEmpty
                          ? String(localized: "Приехали")
                          : String(format: String(localized: "Приехали: %@"), arrival.name))
-                        .font(.dense(19, .bold))
+                        .font(.dense(19, .semibold))
                         .foregroundStyle(Theme.textPrimary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                     // Кнопка — чтобы закрыть сразу: на стоянке у цели поездка
                     // закроется сама (ArrivalFinish). В «Ручном» следить некому — и подписи нет.
                     if env.location.isTripActive, env.location.arrivalWatch != nil {
                         Text("Завершится сама, когда встанете")
-                            .font(.dense(12, .regular))
+                            .font(.dense(15, .regular))
                             .foregroundStyle(Theme.textSecondary)
-                            .lineLimit(1)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 Spacer(minLength: 0)
@@ -58,21 +55,21 @@ struct ArrivalCardView: View {
             // Единственная «завершить» на экране: панель поездки с её «стоп»
             // на это время убрана (TripScreenLayout.showsTripBar), «Радар!» тоже.
             if env.location.isTripActive {
-                VStack(spacing: 4) {
+                VStack(spacing: Theme.Space.tight) {
                     PrimaryButton(title: isArmed ? LocalizedStringKey("Точно? Нажмите ещё раз")
                                                  : LocalizedStringKey("Завершить поездку"),
                                   systemImage: isArmed ? "questionmark" : "stop.fill",
                                   touch: .ownFeedback, action: tapEnd)
                     if needsConfirm {
                         Text("На ходу — двойным касанием")
-                            .font(.dense(12, .regular))
+                            .font(.dense(15, .regular))
                             .foregroundStyle(Theme.textSecondary)
                     }
                 }
             }
             QuietButton(title: "Свернуть", touch: .cancel, action: onDismiss)
         }
-        .padding(16)
+        .padding(Theme.Space.edge)
         .frame(maxWidth: .infinity)
         .typeDensity(.dense)
         .mapSurface(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))

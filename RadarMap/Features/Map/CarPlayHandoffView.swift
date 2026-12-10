@@ -40,12 +40,12 @@ struct CarPlayHandoffView: View {
             VStack(spacing: 0) {
                 Spacer()
 
-                HStack(spacing: 12) {
+                HStack(spacing: Theme.Space.inset) {
                     Image(systemName: "car.front.waves.up.fill")
                         .font(.dense(24, .semibold))
                         .foregroundStyle(Theme.accent)
                         .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: Theme.Space.tight) {
                         Text("Едем в CarPlay")
                             .font(.dense(24, .bold))
                             .foregroundStyle(Theme.textPrimary)
@@ -60,15 +60,15 @@ struct CarPlayHandoffView: View {
                 .accessibilityElement(children: .combine)
 
                 HandoffStatus()
-                    .padding(.top, 24)
+                    .padding(.top, Theme.Space.section)
 
                 Spacer()
 
                 SecondaryButton(title: "Открыть карту на телефоне", systemImage: "iphone", action: onShowMap)
                     .frame(maxWidth: 340)
-                    .padding(.bottom, 24)
+                    .padding(.bottom, Theme.Space.section)
             }
-            .padding(.horizontal, 24)
+            .padding(.horizontal, Theme.Space.section)
         }
         // Тёмная тема — у самой поверхности: фон чёрный всегда.
         .environment(\.colorScheme, .dark)
@@ -140,8 +140,8 @@ private struct HandoffArrival: View {
 
     var body: some View {
         if scenePhase != .background {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: Theme.Space.inset) {
+                VStack(alignment: .leading, spacing: Theme.Space.tight) {
                     Text(verbatim: env.route.destinationName.isEmpty
                          ? String(localized: "Прибытие")
                          : String(format: String(localized: "Прибытие · %@"), env.route.destinationName))

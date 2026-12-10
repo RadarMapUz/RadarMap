@@ -32,11 +32,11 @@ struct RouteBuildCard: View {
     }
 
     private func working(_ target: RouteBuildFlow.Target, stage: RouteBuildFlow.Stage, slow: Bool) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Theme.Space.inset) {
             ProgressView()
                 .controlSize(.regular)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Theme.Space.tight) {
                 Text(verbatim: String(format: String(localized: "Строим маршрут: %@"), target.name))
                     .font(.dense(15, .semibold))
                     .foregroundStyle(Theme.textPrimary)
@@ -52,19 +52,19 @@ struct RouteBuildCard: View {
                 env.route.cancelBuild()
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.horizontal, Theme.Space.inset)
+        .padding(.vertical, Theme.Space.gap)
         .mapSurface(shape)
         .accessibilityElement(children: .contain)
     }
 
     private func failed(_ target: RouteBuildFlow.Target, failure: RouteBuildFlow.Failure) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Theme.Space.inset) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .font(.dense(19, .semibold))
                 .foregroundStyle(Theme.warning)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Theme.Space.tight) {
                 Text(verbatim: failure.title ?? env.route.errorMessage ?? String(localized: "Маршрут не построен"))
                     .font(.dense(15, .semibold))
                     .foregroundStyle(Theme.textPrimary)
@@ -83,8 +83,8 @@ struct RouteBuildCard: View {
             }
             CloseButton { env.route.dismissBuildFailure() }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.horizontal, Theme.Space.inset)
+        .padding(.vertical, Theme.Space.gap)
         .mapSurface(shape)
         .accessibilityElement(children: .contain)
     }

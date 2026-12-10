@@ -6,7 +6,8 @@
 //  рядом. Состояние и источники — SearchModel; выдача — один список.
 //
 //  Правило касания одно на весь экран и на «Мои места» (PlaceActions):
-//  касание строки — маршрут, долгое нажатие — «Показать на карте». Дом и
+//  касание строки — маршрут, при идущем маршруте — вопрос «Заехать по пути» /
+//  «Новая цель»; долгое нажатие — «Показать на карте». Дом и
 //  Работа — в доке и «Моих местах», здесь их нет (язык дизайна, 4.5).
 //  Режимы: назначить Дом/Работу (A4, `initialAssign`) и выбрать место для
 //  «Избранного» (A5, `favoritePick`).
@@ -28,7 +29,7 @@ struct SearchView: View {
     /// Заезд по пути: место становится остановкой, а цель остаётся. nil —
     /// маршрута нет.
     var onAddStop: ((CLLocationCoordinate2D, String) -> Void)? = nil
-    /// Открытие сразу в режиме «адрес для Дом/Работа» (из Настроек, «Моих мест»).
+    /// Открытие сразу в режиме «адрес для Дом/Работа» (из «Моих мест»).
     var initialAssign: PlaceSlot? = nil
     /// Поиск выбирает точку для «Избранного»: без мест, видов и недавних,
     /// тап сразу отдаёт точку (A5).
@@ -48,7 +49,8 @@ struct SearchView: View {
     /// чтение `currentCoordinate` в body пересобирало бы лист на каждом фиксе.
     @State private var here: CLLocationCoordinate2D?
     @State private var hereTitle: String?
-    @State private var undo: PlaceUndo?
+    /// Касание при идущем маршруте: «Заехать по пути» или «Новая цель».
+    @State private var choice: PlaceChoice?
     /// Назначение идёт (ждём адрес до секунды): строки и «Отмена» заняты,
     /// второе касание не запишет место дважды.
     @State private var saving = false
@@ -90,8 +92,8 @@ struct SearchView: View {
                     if isPicking {
                         pickSection
                     } else if model.query.isEmpty {
-                        recentsSection
                         chipsSection
+                        recentsSection
                     }
                     resultsSection
                 }
@@ -119,8 +121,9 @@ struct SearchView: View {
             .onChange(of: showsCategory) { _, shown in
                 if !shown { model.clearCategory() }
             }
-            .placeUndoToast($undo)
         }
+        // На стеке, а не на корне: вопрос задаёт и экран вида места поверх.
+        .placeChoiceDialog($choice, actions: actions)
         .presentationDetents([.large])
         .presentationBackground(Theme.background)
         .onAppear {
@@ -167,7 +170,8 @@ struct SearchView: View {
     private var actions: PlaceActions {
         PlaceActions(show: { onSelect?($0, $1); dismiss() },
                      route: onRoute.map { route in { route($0, $1); dismiss() } },
-                     addStop: onAddStop.map { add in { add($0, $1); dismiss() } })
+                     addStop: onAddStop.map { add in { add($0, $1); dismiss() } },
+                     ask: { choice = $0 })
     }
 
     private var navigationTitle: Text {
@@ -360,17 +364,12 @@ struct SearchView: View {
         }
     }
 
-    /// Адрес назначен: из Настроек и «Моих мест» закрываемся (тост покажет
-    /// хозяин экрана), из поиска — остаёмся, тост здесь.
+    /// Адрес назначен: закрываемся, тост «Отменить» покажет «Мои места».
+    /// Назначение бывает только из `initialAssign`.
     private func finishAssign(_ slot: PlaceSlot, previous: SavedPlace?, saved: SavedPlace) {
         model.query = ""
-        if initialAssign != nil {
-            onAssigned?(slot, previous, saved)
-            dismiss()
-        } else {
-            assigning = nil
-            undo = .saved(slot, previous: previous, now: saved, settings: env.settings)
-        }
+        onAssigned?(slot, previous, saved)
+        dismiss()
     }
 
     /// Карта закрылась: точку подтвердили — назначение завершено (место

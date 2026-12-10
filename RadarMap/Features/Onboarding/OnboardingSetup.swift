@@ -44,7 +44,7 @@ struct OnboardingSetupPage: View {
 
             VStack(alignment: .leading, spacing: Theme.Space.gap) {
                 header("Голос о камерах")
-                OnboardingChoiceList(options: [VoiceMode.smart, .always, .off], selected: settings.voiceMode,
+                OnboardingChoiceList(options: VoiceMode.allCases, selected: settings.voiceMode,
                                      title: Self.title, note: Self.note) { settings.voiceMode = $0 }
                 OnboardingVoicePreview(mode: settings.voiceMode, playing: playing)
                 SecondaryButton(title: "Показать пример оповещения", systemImage: "play.rectangle.fill") {
@@ -106,8 +106,8 @@ struct OnboardingSetupPage: View {
     /// молчит и сигналом (VoiceDirector: `.off` — тишина, только вибрация).
     private static func title(_ mode: VoiceMode) -> LocalizedStringKey {
         switch mode {
-        case .smart:  return "При превышении"
         case .always: return "Обо всех"
+        case .smart:  return "При превышении"
         case .off:    return "Без голоса"
         }
     }
@@ -116,8 +116,8 @@ struct OnboardingSetupPage: View {
     /// трассе говорит (AlertPolicy), и о внезапном радаре — всегда.
     private static func note(_ mode: VoiceMode) -> LocalizedStringKey {
         switch mode {
-        case .smart:  return "В городе молчит, пока едете в лимите. Скажет при превышении, о внезапном радаре и на трассе"
         case .always: return "О каждой камере, в городе коротко"
+        case .smart:  return "В городе молчит, пока едете в лимите. Скажет при превышении, о внезапном радаре и на трассе"
         case .off:    return "Без слов: камеру покажет панель, предупредит вибрация"
         }
     }

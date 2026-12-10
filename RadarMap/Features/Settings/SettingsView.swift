@@ -65,7 +65,10 @@ struct SettingsView: View {
                 env.usage.noteScreen("settings")
                 #if DEBUG
                 let args = ProcessInfo.processInfo.arguments
-                if let i = args.firstIndex(of: "-settingsPage"), i + 1 < args.count, path.isEmpty {
+                // «Мои места» — лист из «Ещё», не страница: его открывает карта
+                // (MapScreen+DebugLaunch).
+                if let i = args.firstIndex(of: "-settingsPage"), i + 1 < args.count, path.isEmpty,
+                   args[i + 1] != "places" {
                     path.append(args[i + 1])
                 }
                 #endif
@@ -99,7 +102,6 @@ struct SettingsView: View {
         }
 
         Section {
-            link(.places, value: SettingsValues.places(settings))
             link(.vehicle, value: settings.vehicleEnergy.title)
             link(.family, value: SettingsValues.family(env))
             link(.learning)
@@ -137,7 +139,10 @@ struct SettingsView: View {
     // MARK: - Поиск
 
     @ViewBuilder private var results: some View {
-        let found = SettingsSearch.filter(SettingsSearchIndex.entries, query: query)
+        let found = SettingsSearch.filter(
+            SettingsSearchIndex.entries(voiceMode: env.settings.voiceMode,
+                                        recordedVoice: env.alerts.recorded.isAvailable),
+            query: query)
         if found.isEmpty {
             Section {
                 EmptyState(symbol: "magnifyingglass", title: String(localized: "Ничего не нашли"),
@@ -203,17 +208,6 @@ enum SettingsValues {
         return names.count > 1 ? first + " +\(names.count - 1)" : first
     }
 
-    /// Задано ли: адреса целиком — на странице, корню хватает ответа
-    /// (два адреса через запятую сжимали заголовок в столбик).
-    static func places(_ settings: AppSettings) -> String? {
-        switch (settings.place(for: .home) != nil, settings.place(for: .work) != nil) {
-        case (true, true):   return String(localized: "заданы")
-        case (true, false):  return String(localized: "только дом")
-        case (false, true):  return String(localized: "только работа")
-        case (false, false): return String(localized: "не заданы")
-        }
-    }
-
     static func family(_ env: AppEnvironment) -> String? {
         env.family.circle.recipients.isEmpty ? nil : FamilyShareSettingsPage.summary(env.family.circle)
     }
@@ -247,7 +241,7 @@ enum SettingsValues {
 /// iOS; янтарная — только у строки, требующей внимания.
 enum SettingsItem {
     case permissions, alerts, trip, vehicle, route
-    case map, offline, places, family
+    case map, offline, family
     case learning, history, privacy, notifications
     case database, language
     case help, feedback, project, version, openData, licenses, about
@@ -261,7 +255,6 @@ enum SettingsItem {
         case .route:    return String(localized: "Маршрут и погода")
         case .map:      return String(localized: "Карта и тема")
         case .offline:  return String(localized: "Офлайн-карты")
-        case .places:   return String(localized: "Мои места")
         case .family:   return String(localized: "Близкие видят прибытие")
         case .learning: return String(localized: "Приложение учится")
         case .history:  return String(localized: "История поездок")
@@ -288,7 +281,6 @@ enum SettingsItem {
         case .route:    return "arrow.triangle.turn.up.right.diamond.fill"
         case .map:      return "map.fill"
         case .offline:  return "arrow.down.circle.fill"
-        case .places:   return Icon.myPlaces
         case .family:   return "person.2.fill"
         case .learning: return "sparkles"
         case .history:  return "clock.arrow.circlepath"
@@ -315,7 +307,6 @@ enum SettingsItem {
         case .route:    return "route"
         case .map:      return "map"
         case .offline:  return "offline"
-        case .places:   return "places"
         case .family:   return "family"
         case .learning: return "learning"
         case .history:  return "history"
@@ -382,7 +373,6 @@ enum SettingsRoute {
         #if DEBUG && canImport(MapLibre)
         case "roadpilot": RoadPilotPreview()
         #endif
-        case "places": PlacesSettingsPage()
         case let name where name.hasPrefix("help:"): HelpSettingsPage(open: String(name.dropFirst(5)))
         case "learning": LearningSettingsPage()
         case "privacy": PrivacySettingsPage()

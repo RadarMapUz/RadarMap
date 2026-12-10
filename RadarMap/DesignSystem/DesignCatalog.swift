@@ -342,7 +342,7 @@ struct DesignCatalogPage: View {
                 HStack(spacing: Theme.Space.tight) {
                     ForEach(0..<3) { index in
                         ChoiceChip(title: LocalizedStringKey("\(VoiceMode.allCases[index].title)"),
-                                   systemImage: ["speaker.slash.fill", "speaker.wave.1.fill", "speaker.wave.3.fill"][index],
+                                   systemImage: VoiceMode.allCases[index].symbol,
                                    style: .tile, isSelected: chip == index) { chip = index }
                     }
                 }

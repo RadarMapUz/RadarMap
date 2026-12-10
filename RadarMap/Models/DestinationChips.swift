@@ -59,6 +59,21 @@ nonisolated enum DestinationChips {
         })
     }
 
+    /// Чипы целиком — одни на док и «Мои места», чтобы минуты у Дома и Работы
+    /// в обоих местах совпадали: «стоим здесь» с гистерезисом, потом чипы.
+    /// `here` в ответе — новое «стоим здесь», его хранят до следующего раза.
+    static func build(places: [FrequentPlaces.Kind: Place],
+                      guess: (kind: FrequentPlaces.Kind, seconds: TimeInterval?)?,
+                      here: (lat: Double, lon: Double)?,
+                      wasHere: Set<FrequentPlaces.Kind> = [],
+                      atRadius: Double = AppConfig.placeAtRadiusMeters,
+                      leaveRadius: Double = AppConfig.placeChipLeaveMeters)
+        -> (chips: [Chip], here: Set<FrequentPlaces.Kind>) {
+        let standing = hereKinds(places: places, here: here, wasHere: wasHere,
+                                 atRadius: atRadius, leaveRadius: leaveRadius)
+        return (make(places: places, guess: guess, hidden: standing), standing)
+    }
+
     /// - `places`: места по виду (`places(manual:learned:)`).
     /// - `guess`: уверенная догадка и её время в пути, секунды.
     /// - `hidden`: места, у которых стоим (`hereKinds`) — их чипов нет.

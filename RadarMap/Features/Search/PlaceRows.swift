@@ -43,33 +43,45 @@ extension AppSettings {
 }
 
 /// Что делает касание строки места и что лежит в её меню (долгое нажатие).
-/// Касание — одно главное действие: с маршрутом — заезд по пути (цель
-/// остаётся), без маршрута — маршрут сюда, без геопозиции — точка на карте.
-/// Остальное — в меню: синяя стрелка в каждой строке повторяла одно действие
-/// шесть раз (аудит листов 10.12).
+/// Касание — одно главное действие (`PlaceTap`): с маршрутом — вопрос «Заехать
+/// по пути» / «Новая цель» (`placeChoiceDialog`), без маршрута — маршрут сюда,
+/// без геопозиции — точка на карте. Остальное — в меню: синяя стрелка в каждой
+/// строке повторяла одно действие шесть раз (аудит листов 10.12).
 struct PlaceActions {
     var show: ((CLLocationCoordinate2D, String) -> Void)?
     var route: ((CLLocationCoordinate2D, String) -> Void)?
     var addStop: ((CLLocationCoordinate2D, String) -> Void)?
+    /// Маршрут идёт — спросить, заехать или сменить цель. nil — без вопроса
+    /// касание добавляет заезд.
+    var ask: ((PlaceChoice) -> Void)?
 
-    /// Касанию нечего делать (Настройки): строка только показывает место.
-    var isEmpty: Bool { show == nil && route == nil && addStop == nil }
+    var tap: PlaceTap {
+        PlaceTap.decide(canRoute: route != nil, canAddStop: addStop != nil, canShow: show != nil)
+    }
+
+    /// Касанию нечего делать: строка только показывает место.
+    var isEmpty: Bool { tap == .nothing }
 
     func primary(_ point: CLLocationCoordinate2D, _ title: String) {
-        if let addStop {
-            addStop(point, title)
-        } else if let route {
-            route(point, title)
-        } else {
-            show?(point, title)
+        switch tap {
+        case .choose:
+            if let ask { ask(PlaceChoice(point: point, title: title)) } else { addStop?(point, title) }
+        case .addStop: addStop?(point, title)
+        case .route: route?(point, title)
+        case .show: show?(point, title)
+        case .nothing: break
         }
     }
 
     /// Подсказка VoiceOver к касанию.
     var hint: String? {
-        if addStop != nil { return String(localized: "Заехать по пути") }
-        if route != nil { return String(localized: "Маршрут сюда") }
-        return show == nil ? nil : String(localized: "Показать на карте")
+        switch tap {
+        case .choose: return String(localized: "Заехать по пути или новая цель")
+        case .addStop: return String(localized: "Заехать по пути")
+        case .route: return String(localized: "Маршрут сюда")
+        case .show: return String(localized: "Показать на карте")
+        case .nothing: return nil
+        }
     }
 
     @ViewBuilder
@@ -87,6 +99,28 @@ struct PlaceActions {
             } label: {
                 Label("Показать на карте", systemImage: "map")
             }
+        }
+    }
+}
+
+/// Место, о котором спрашивает касание при идущем маршруте.
+struct PlaceChoice: Identifiable {
+    let id = UUID()
+    let point: CLLocationCoordinate2D
+    let title: String
+}
+
+extension View {
+    /// Вопрос касания при идущем маршруте: «Заехать по пути» оставляет цель,
+    /// «Новая цель» строит маршрут сюда вместо текущего.
+    func placeChoiceDialog(_ choice: Binding<PlaceChoice?>, actions: PlaceActions) -> some View {
+        confirmationDialog(Text(verbatim: choice.wrappedValue?.title ?? ""),
+                           isPresented: Binding(get: { choice.wrappedValue != nil },
+                                                set: { if !$0 { choice.wrappedValue = nil } }),
+                           titleVisibility: .visible, presenting: choice.wrappedValue) { place in
+            Button("Заехать по пути") { actions.addStop?(place.point, place.title) }
+            Button("Новая цель") { actions.route?(place.point, place.title) }
+            Button("Отмена", role: .cancel) {}
         }
     }
 }

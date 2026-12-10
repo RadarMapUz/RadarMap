@@ -106,45 +106,64 @@ struct CameraDetailSheet: View {
     }
 
     /// Факты одной карточкой: где камера и лимит, доверие к отметке, справки.
-    private var facts: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            summary
-            if camera.isApproximate {
-                RowDivider()
-                reviewRow
+    /// Первая строка — только когда ей есть что сказать сверх шапки: без
+    /// расстояния, района, доверия и лимита она повторяла бы тип из шапки.
+    @ViewBuilder private var facts: some View {
+        let place = placeLine
+        let trust = isMobile ? trustLine : nil
+        let limit = env.speedLimits.limit(near: camera.coordinate)
+        let hasSummary = place != nil || trust != nil || limit != nil
+        let rows = [hasSummary, camera.isApproximate, aimIsOneWay,
+                    !isMobile && !camera.localizedViolations.isEmpty]
+        if rows.contains(true) {
+            VStack(alignment: .leading, spacing: 0) {
+                if hasSummary {
+                    summary(place: place, trust: trust, limit: limit)
+                }
+                if camera.isApproximate {
+                    if hasSummary { RowDivider() }
+                    reviewRow
+                }
+                if aimIsOneWay {
+                    if hasSummary || camera.isApproximate { RowDivider() }
+                    aimRow
+                }
+                if rows[3] {
+                    if rows[..<3].contains(true) { RowDivider() }
+                    violationsRow
+                }
             }
-            if case .oneWay = aim {
-                RowDivider()
-                aimRow
-            }
-            if !isMobile, !camera.localizedViolations.isEmpty {
-                RowDivider()
-                violationsRow
-            }
+            .statCard(padding: 0)
         }
-        .statCard(padding: 0)
     }
 
-    private var summary: some View {
+    private var aimIsOneWay: Bool {
+        if case .oneWay = aim { return true }
+        return false
+    }
+
+    private func summary(place: String?, trust: String?, limit: Int?) -> some View {
         HStack(spacing: RowMetrics.gap) {
             CameraIcon(kind: camera.kind, side: RowMetrics.badge, dashedRim: camera.isUnconfirmedLiveMark,
                        active: camera.isActiveLiveMark(now: Date()))
             VStack(alignment: .leading, spacing: Theme.Space.tight) {
-                Text(placeLine ?? camera.kind.displayName)
-                    .font(.ui(15, .semibold))
-                    .foregroundStyle(Theme.textPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
+                if let place {
+                    Text(place)
+                        .font(.ui(15, .semibold))
+                        .foregroundStyle(Theme.textPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 // Доверие — данные отметки, у камеры реестра его нет.
-                if isMobile, let trust = trustLine {
+                if let trust {
                     Text(trust)
                         .font(.ui(15))
-                        .foregroundStyle(Theme.textSecondary)
+                        .foregroundStyle(place == nil ? Theme.textPrimary : Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
             Spacer(minLength: Theme.Space.gap)
             // Лимит дороги, на которой стоит камера (данные OSM).
-            if let limit = env.speedLimits.limit(near: camera.coordinate) {
+            if let limit {
                 SpeedLimitSign(limit: limit, diameter: Theme.controlSize)
             }
         }
@@ -211,7 +230,7 @@ struct CameraDetailSheet: View {
         if case .oneWay(let bearing) = aim {
             expandable(title: String(format: String(localized: "Похоже, снимает едущих %@"),
                                      CameraAim.cardinal(bearing)),
-                       symbol: "arrow.up.forward.circle.fill", tint: Theme.accent, isOpen: $showsAim) {
+                       symbol: "arrow.up.forward.circle.fill", tint: Theme.textSecondary, isOpen: $showsAim) {
                 Text(String(localized:
                     "Вывод по вашим \(aimPasses) проездам: в эту сторону вы каждый раз сбрасываете скорость, во встречную — нет. Это наблюдение, а не данные реестра: предупреждать о камере мы продолжаем в обе стороны."))
             }

@@ -44,15 +44,25 @@ struct CamerasSoundPage: View {
             } header: {
                 FormHeader("Голос о камерах")
             } footer: {
-                FormFooter(verbatim: settings.voiceMode.detail)
+                // «Обо всех» — с длиной фраз: она прямо под этой сноской.
+                FormFooter(verbatim: settings.voiceMode == .always
+                           ? String(localized: "Говорит о каждой камере. Длина фраз — ниже: «Авто» сама различает город и трассу.")
+                           : settings.voiceMode.detail)
             }
 
-            if settings.voiceMode != .off {
+            // «Без голоса» прячет только длину фраз и ночной режим: диктором и
+            // его голосом читаются ещё повороты и превышение. «Длина фраз» —
+            // выбор режима «Обо всех», при других режимах его не показываем.
+            if settings.voiceMode != .off || env.alerts.recorded.isAvailable || Self.debugVoice {
                 Section {
-                    SettingsSegment("Длина фраз", selection: $settings.alertMode,
-                                    choices: AlertMode.allCases, label: \.title)
-                    SettingsToggle("Ночью короче", caption: "после заката «Камера, 300 метров»",
-                                   isOn: $settings.nightVoice)
+                    if settings.voiceMode == .always {
+                        SettingsSegment("Длина фраз", selection: $settings.alertMode,
+                                        choices: AlertMode.allCases, label: \.title)
+                    }
+                    if settings.voiceMode != .off {
+                        SettingsToggle("Ночью короче", caption: "после заката «Камера, 300 метров»",
+                                       isOn: $settings.nightVoice)
+                    }
                     if env.alerts.recorded.isAvailable {
                         SettingsSegment("Голос диктора", selection: Binding(
                             get: { VoiceSource.effective(choice: settings.voiceSourceChoice, packAvailable: true) },
@@ -142,6 +152,15 @@ struct CamerasSoundPage: View {
             SettingsHelpLink(topic: "voice")
         }
         .settingsPage("Камеры и звук")
+    }
+
+    /// Отладочный тумблер заглушки голоса держит секцию «Как говорить».
+    private static var debugVoice: Bool {
+        #if DEBUG
+        true
+        #else
+        false
+        #endif
     }
 }
 

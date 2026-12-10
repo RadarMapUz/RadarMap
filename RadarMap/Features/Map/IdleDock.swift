@@ -33,12 +33,8 @@ struct IdleDock: View {
     var body: some View {
         let _ = Perf.event(Perf.Name.idleDock)
         let guess = Self.guess(env)
-        let places = places
-        let here = DestinationChips.hereKinds(places: places,
-                                              here: env.location.coarseCoordinate.map { ($0.latitude, $0.longitude) },
-                                              wasHere: hereKinds)
-        IdleDockContent(chips: DestinationChips.make(places: places, guess: guess.map { ($0.kind, $0.commuteSeconds) },
-                                                     hidden: here),
+        let built = Self.chips(env, guess: guess, wasHere: hereKinds)
+        IdleDockContent(chips: built.chips,
                         guessSpoken: guess.map { guess in
                             [guess.kind.suggestionTitle, guess.spokenCommuteText, guess.placeTitle]
                                 .compactMap { $0 }.joined(separator: ", ")
@@ -54,10 +50,21 @@ struct IdleDock: View {
                         },
                         onStartTrip: onStartTrip,
                         onStopSuggesting: { env.settings.destinationSuggestions = false })
-            .onChange(of: here, initial: true) { _, now in hereKinds = now }
+            .onChange(of: built.here, initial: true) { _, now in hereKinds = now }
     }
 
-    private var places: [FrequentPlaces.Kind: DestinationChips.Place] {
+    /// Чипы мест — одни на док и «Мои места»: минуты у Дома и Работы в обоих
+    /// местах — `commuteSeconds` одной догадки. `wasHere` — прошлое «стоим
+    /// здесь» (гистерезис держит своё `@State` у каждого экрана).
+    static func chips(_ env: AppEnvironment, guess: DestinationGuess?,
+                      wasHere: Set<FrequentPlaces.Kind>)
+        -> (chips: [DestinationChips.Chip], here: Set<FrequentPlaces.Kind>) {
+        DestinationChips.build(places: places(env), guess: guess.map { ($0.kind, $0.commuteSeconds) },
+                               here: env.location.coarseCoordinate.map { ($0.latitude, $0.longitude) },
+                               wasHere: wasHere)
+    }
+
+    private static func places(_ env: AppEnvironment) -> [FrequentPlaces.Kind: DestinationChips.Place] {
         let settings = env.settings
         var manual: [FrequentPlaces.Kind: DestinationChips.Place] = [:]
         for (kind, slot) in [(FrequentPlaces.Kind.home, PlaceSlot.home), (.work, .work)] {

@@ -2,11 +2,11 @@
 //  MyPlacesSheet.swift
 //  RadarMap
 //
-//  «Мои места» — Дом, Работа, Избранное (язык дизайна, 4.6). Лист из «Ещё»
-//  и страница Настроек — один список (`MyPlacesList`): в листе касание строки
-//  строит маршрут, в Настройках строка только показывает адрес. Правка Дома и
-//  Работы — «Изменить» справа (поиск, точка на карте, текущее место). Недавние
-//  живут в поиске, здесь их нет.
+//  «Мои места» — Дом, Работа, Избранное (язык дизайна, 4.6). Единственное
+//  место, где места правят (дубль 3): лист из «Ещё», в Настройках раздела нет.
+//  Касание строки строит маршрут, правка Дома и Работы — «Изменить» справа
+//  (поиск, точка на карте, текущее место). Под Работой — срок «Быть на работе
+//  к сроку». Недавние живут в поиске, здесь их нет.
 //
 
 import CoreLocation
@@ -27,7 +27,7 @@ struct MyPlacesSheet: View {
         SheetPage(title: Text("Мои места"), scrolls: false) {
             MyPlacesList(actions: PlaceActions(show: onShow.map { show in { show($0, $1); dismiss() } },
                                                route: onRoute.map { route in { route($0, $1); dismiss() } }),
-                         showsMinutes: true, undo: $undo)
+                         undo: $undo)
                 .listStyle(.insetGrouped)
                 .scrollContentBackground(.hidden)
                 .placeUndoToast($undo)
@@ -38,16 +38,13 @@ struct MyPlacesSheet: View {
     }
 }
 
-/// Строки «Моих мест»: Дом и Работа (плитка места), Избранное (плитка вида
-/// заведения, если он угадан по имени). `extra` — секции страницы Настроек.
-struct MyPlacesList<Extra: View>: View {
+/// Строки «Моих мест»: Дом и Работа (плитка места), срок работы, Избранное
+/// (плитка вида заведения, если он угадан по имени).
+struct MyPlacesList: View {
     @Environment(AppEnvironment.self) private var env
-    /// Касание строки; пусто — Настройки, строка только показывает адрес.
+    /// Касание строки; пусто — строка только показывает адрес.
     let actions: PlaceActions
-    /// Минуты у Дома/Работы — та же цифра, что в чипе дока.
-    var showsMinutes = false
     @Binding var undo: PlaceUndo?
-    @ViewBuilder var extra: Extra
 
     @State private var searchSlot: PlaceSlot?
     @State private var pickSlot: PlaceSlot?
@@ -59,9 +56,12 @@ struct MyPlacesList<Extra: View>: View {
     @State private var pickedFavorite: SavedPlace?
     /// Положение на момент открытия — подпись расстояния «Дача · 32 км».
     @State private var here: CLLocationCoordinate2D?
+    /// У каких мест стоим — прошлое решение для гистерезиса, как у дока.
+    @State private var hereKinds: Set<FrequentPlaces.Kind> = []
 
     var body: some View {
-        let minutes = showsMinutes ? dockMinutes() : [:]
+        let built = IdleDock.chips(env, guess: IdleDock.guess(env), wasHere: hereKinds)
+        let minutes = Self.minutes(built.chips)
         List {
             Section {
                 ForEach(PlaceSlot.allCases) { slot in
@@ -69,9 +69,13 @@ struct MyPlacesList<Extra: View>: View {
                 }
             }
             .listRowBackground(Theme.surface)
+            if hasWork {
+                ArrivalTargetSection()
+                    .listRowBackground(Theme.surface)
+            }
             favoritesSection
-            extra
         }
+        .onChange(of: built.here, initial: true) { _, now in hereKinds = now }
         .onAppear {
             here = env.location.currentCoordinate
             #if DEBUG
@@ -146,6 +150,7 @@ struct MyPlacesList<Extra: View>: View {
                             onCurrent: PlaceTitle.currentAssigner(slot, env: env) { previous, saved in
                                 undo = .saved(slot, previous: previous, now: saved, settings: env.settings)
                             },
+                            onSaveLearned: learned.map { learned in { saveLearned(slot, learned: learned) } },
                             onReject: learned.map { learned in
                                 (slot == .home ? String(localized: "Это не мой дом")
                                                : String(localized: "Это не моя работа"),
@@ -157,23 +162,10 @@ struct MyPlacesList<Extra: View>: View {
         }
     }
 
-    /// Минуты у Дома/Работы — ровно чип дока (DestinationChips): только у
+    /// Минуты у Дома/Работы — ровно чипы дока (`IdleDock.chips`): только у
     /// уверенной догадки «сейчас туда» и не у места, где стоим. Иначе цифр
     /// нет: «обычно 53 мин» рядом с «54 мин» в доке читалось как ошибка.
-    private func dockMinutes() -> [PlaceSlot: String] {
-        let settings = env.settings
-        guard settings.destinationSuggestions, !env.location.isTripActive, !env.route.isActive,
-              let guess = env.destinationGuess(now: Date()) else { return [:] }
-        var manual: [FrequentPlaces.Kind: DestinationChips.Place] = [:]
-        for (kind, slot) in [(FrequentPlaces.Kind.home, PlaceSlot.home), (.work, .work)] {
-            if let place = settings.place(for: slot) {
-                manual[kind] = DestinationChips.Place(lat: place.lat, lon: place.lon, title: place.title)
-            }
-        }
-        let chips = DestinationChips.make(
-            manual: manual, learned: env.learnedPlaces,
-            guess: (guess.kind, guess.estimate?.seconds ?? guess.usual ?? guess.crowdUsual),
-            here: env.location.coarseCoordinate.map { ($0.latitude, $0.longitude) })
+    private static func minutes(_ chips: [DestinationChips.Chip]) -> [PlaceSlot: String] {
         var result: [PlaceSlot: String] = [:]
         for chip in chips {
             guard let minutes = chip.minutes else { continue }
@@ -181,6 +173,23 @@ struct MyPlacesList<Extra: View>: View {
                 Formatting.unbreakable(Formatting.duration(Double(minutes) * 60))
         }
         return result
+    }
+
+    /// Работа известна — заданная или выученная: срок без работы не к чему.
+    private var hasWork: Bool {
+        env.settings.place(for: .work) != nil
+            || (env.settings.destinationSuggestions && env.learnedPlaces.contains { $0.kind == .work })
+    }
+
+    /// «Сохранить это место»: выученная точка становится адресом, заданным
+    /// рукой. Название — тем же резолвером, что у «Текущего места».
+    private func saveLearned(_ slot: PlaceSlot, learned: FrequentPlaces.Place) {
+        let previous = env.settings.place(for: slot)
+        Task {
+            if let saved = await PlaceTitle.assign(slot, point: learned.coordinate, env: env) {
+                undo = .saved(slot, previous: previous, now: saved, settings: env.settings)
+            }
+        }
     }
 
     private func delete(_ slot: PlaceSlot, place: SavedPlace) {
@@ -248,20 +257,16 @@ struct MyPlacesList<Extra: View>: View {
     }
 }
 
-extension MyPlacesList where Extra == EmptyView {
-    init(actions: PlaceActions, showsMinutes: Bool = false, undo: Binding<PlaceUndo?>) {
-        self.init(actions: actions, showsMinutes: showsMinutes, undo: undo) { EmptyView() }
-    }
-}
-
 /// «Задать» / «Изменить» Дом или Работу: найти адрес словами, показать на
-/// карте, взять текущее место; у выученного — «это не мой дом», у заданного —
-/// «Удалить». Одно меню на лист «Мои места» и страницу Настроек.
+/// карте, взять текущее место; у выученного — «Сохранить это место» и «это
+/// не мой дом», у заданного — «Удалить».
 struct PlaceAssignMenu<Content: View>: View {
     let onSearch: () -> Void
     let onMap: () -> Void
     /// «Текущее место» (7.2) — стоя у дома, его не ищут словами.
     var onCurrent: (() -> Void)? = nil
+    /// Выученное место: сохранить его точку как свой адрес.
+    var onSaveLearned: (() -> Void)? = nil
     /// Выученное место: подпись и отказ от догадки.
     var onReject: (title: String, action: () -> Void)? = nil
     var onDelete: (() -> Void)? = nil
@@ -269,6 +274,11 @@ struct PlaceAssignMenu<Content: View>: View {
 
     var body: some View {
         Menu {
+            if let onSaveLearned {
+                Button(action: onSaveLearned) {
+                    Label("Сохранить это место", systemImage: "checkmark")
+                }
+            }
             if let onCurrent {
                 Button(action: onCurrent) {
                     Label("Текущее место", systemImage: "location.fill")
@@ -311,5 +321,46 @@ struct PlaceAssignLabel: View {
             .foregroundStyle(Theme.accent)
             .fixedSize()
             .tapTarget()
+    }
+}
+
+/// «Быть на работе к 9:00» (8.6): запас в дороге вместо «как обычно». Живёт
+/// под Работой в «Моих местах» — срок без работы не к чему.
+struct ArrivalTargetSection: View {
+    @Environment(AppEnvironment.self) private var env
+
+    var body: some View {
+        let settings = env.settings
+        let learns = settings.commuteLearning
+        let enabled = Binding<Bool>(
+            get: { settings.workArrivalTarget != nil },
+            set: { on in
+                settings.workTargetAsked = true
+                settings.workArrivalTarget = on
+                    ? ArrivalTarget(minute: env.workTargetSuggestion ?? AppConfig.arrivalTargetDefaultMinute)
+                    : nil
+            })
+        let time = Binding<Date>(
+            get: {
+                let minute = settings.workArrivalTarget?.minute ?? AppConfig.arrivalTargetDefaultMinute
+                return Calendar.current.date(bySettingHour: minute / 60, minute: minute % 60, second: 0,
+                                             of: Date()) ?? Date()
+            },
+            set: { settings.workArrivalTarget?.minute = Commute.minuteOfDay($0) })
+        let saturday = Binding<Bool>(
+            get: { settings.workArrivalTarget?.saturday ?? false },
+            set: { settings.workArrivalTarget?.saturday = $0 })
+        Section {
+            SettingsToggle("Быть на работе к сроку",
+                           caption: learns ? nil : "нужно «Запоминать время дороги» в «Приложение учится»",
+                           isOn: enabled)
+            if settings.workArrivalTarget != nil {
+                DatePicker("Срок", selection: time, displayedComponents: .hourAndMinute)
+                SettingsToggle("И по субботам", isOn: saturday)
+            }
+        } footer: {
+            FormFooter("В дороге будет видно, успеваете ли: «с запасом 9 мин» или «впритык».")
+        }
+        .disabled(!learns)
     }
 }

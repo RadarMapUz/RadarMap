@@ -25,45 +25,30 @@ struct FeedbackFormView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Theme.Space.edge) {
-                    if state == .sent || state == .queued {
-                        sentCard
-                    } else {
-                        editor
-                    }
-                }
-                .padding(Theme.Space.edge)
+        // Шапка — общая `SheetHeader` (дубль 22), «Отправить» — главной
+        // кнопкой под полем, а не в строке навигации.
+        SheetPage(title: Text("Написать разработчику"), close: .cross, onClose: close) {
+            if state == .sent || state == .queued {
+                sentCard
+            } else {
+                editor
             }
-            .background(Theme.background)
-            .navigationTitle("Написать разработчику")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                // «Закрыть» и смахивание вниз выбрасывали набранное сообщение
-                // без вопроса — а это часто пять минут описания бага. С текстом
-                // лист закрывается только через подтверждение.
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Отмена") {
-                        if hasDraft { confirmsDiscard = true } else { dismiss() }
-                    }
-                }
-                if state == .idle {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Отправить") { send() }
-                            .disabled(message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    }
-                }
-            }
-            .confirmationDialog("Удалить сообщение?", isPresented: $confirmsDiscard,
-                                titleVisibility: .visible) {
-                Button("Удалить", role: .destructive) { dismiss() }
-                Button("Продолжить писать", role: .cancel) {}
-            }
+        }
+        .confirmationDialog("Удалить сообщение?", isPresented: $confirmsDiscard,
+                            titleVisibility: .visible) {
+            Button("Удалить", role: .destructive) { dismiss() }
+            Button("Продолжить писать", role: .cancel) {}
         }
         .interactiveDismissDisabled(hasDraft)
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
+    }
+
+    /// Крестик и смахивание вниз выбрасывали набранное сообщение без вопроса —
+    /// а это часто пять минут описания бага. С текстом — только через
+    /// подтверждение.
+    private func close() {
+        if hasDraft { confirmsDiscard = true } else { dismiss() }
     }
 
     @ViewBuilder private var editor: some View {
@@ -114,6 +99,8 @@ struct FeedbackFormView: View {
             .frame(maxWidth: .infinity)
             .padding(.vertical, Theme.Space.inset)
         } else {
+            PrimaryButton(title: "Отправить", systemImage: "paperplane.fill") { send() }
+                .disabled(message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             Text(String(format: String(localized: "К письму приложим версию %@."), SettingsView.appVersionShort))
                 .font(.ui(12))
                 .foregroundStyle(Theme.textTertiary)

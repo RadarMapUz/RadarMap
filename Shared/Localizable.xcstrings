@@ -53005,22 +53005,6 @@
         }
       }
     },
-    "«Длина фраз: Авто» сама различает город и трассу: в городе фраза короткая, на трассе полная. «Коротко» и «Подробно» закрепляют одну длину.": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "«Длина фраз: Авто» сама различает город и трассу: в городе фраза короткая, на трассе полная. «Коротко» и «Подробно» закрепляют одну длину."
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "«Ibora uzunligi: Avto» shahar va trassani oʻzi ajratadi: shaharda ibora qisqa, trassada toʻliq. «Qisqa» va «Batafsil» bitta uzunlikni qotiradi."
-          }
-        }
-      }
-    },
     "Как выключить голос?": {
       "localizations": {
         "ru": {
@@ -53417,6 +53401,70 @@
           "stringUnit": {
             "state": "translated",
             "value": "Yoqiq"
+          }
+        }
+      }
+    },
+    "Сохранить это место": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сохранить это место"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu joyni saqlash"
+          }
+        }
+      }
+    },
+    "Говорит о каждой камере. Длина фраз — ниже: «Авто» сама различает город и трассу.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Говорит о каждой камере. Длина фраз — ниже: «Авто» сама различает город и трассу."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Har bir kamera haqida aytadi. Ibora uzunligi — pastda: «Avto» shahar va trassani oʻzi ajratadi."
+          }
+        }
+      }
+    },
+    "Говорит о каждой камере. Длина фраз — в Настройках, «Камеры и звук».": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Говорит о каждой камере. Длина фраз — в Настройках, «Камеры и звук»."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Har bir kamera haqida aytadi. Ibora uzunligi — Sozlamalarda, «Kameralar va ovoz»."
+          }
+        }
+      }
+    },
+    "«Длина фраз» — для режима «Обо всех»: «Авто» сама различает город и трассу, «Коротко» и «Подробно» закрепляют одну длину.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Длина фраз» — для режима «Обо всех»: «Авто» сама различает город и трассу, «Коротко» и «Подробно» закрепляют одну длину."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Ibora uzunligi» — «Barchasi haqida» rejimi uchun: «Avto» shahar va trassani oʻzi ajratadi, «Qisqa» va «Batafsil» bitta uzunlikni qotiradi."
           }
         }
       }

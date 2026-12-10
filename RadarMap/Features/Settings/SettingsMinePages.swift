@@ -2,74 +2,14 @@
 //  SettingsMinePages.swift
 //  RadarMap
 //
-//  Страницы группы «Моё»: «Мои места», «Приложение учится» и группа
-//  «Штрафы» страницы «Машина». «Мои места» — тот же список, что лист из
-//  «Ещё» (MyPlacesList), плюс срок работы; недавние — только в поиске.
+//  Страницы группы «Моё»: «Приложение учится» и группа «Штрафы» страницы
+//  «Машина». Дом, Работу и срок работы правят только в листе «Мои места» из
+//  «Ещё» (язык дизайна, 4.7).
 //
 
 import SwiftUI
 import UniformTypeIdentifiers
 import UIKit
-
-// MARK: - Дом и работа
-
-struct PlacesSettingsPage: View {
-    @Environment(AppEnvironment.self) private var env
-    @State private var undo: PlaceUndo?
-
-    var body: some View {
-        // Касание строки здесь ничего не строит: из Настроек не едут, правка —
-        // «Изменить» справа, как в листе.
-        MyPlacesList(actions: PlaceActions(), undo: $undo) {
-            if hasWork {
-                arrivalTargetSection
-            }
-        }
-        .settingsPage("Мои места")
-        .placeUndoToast($undo)
-    }
-
-    /// Работа известна — заданная или выученная: срок без работы не к чему.
-    private var hasWork: Bool {
-        env.settings.place(for: .work) != nil || env.learnedPlaces.contains { $0.kind == .work }
-    }
-
-    /// «Быть на работе к 9:00» (8.6): запас в дороге вместо «как обычно».
-    private var arrivalTargetSection: some View {
-        let settings = env.settings
-        let learns = settings.commuteLearning
-        let enabled = Binding<Bool>(
-            get: { settings.workArrivalTarget != nil },
-            set: { on in
-                settings.workTargetAsked = true
-                settings.workArrivalTarget = on
-                    ? ArrivalTarget(minute: env.workTargetSuggestion ?? AppConfig.arrivalTargetDefaultMinute)
-                    : nil
-            })
-        let time = Binding<Date>(
-            get: {
-                let minute = settings.workArrivalTarget?.minute ?? AppConfig.arrivalTargetDefaultMinute
-                return Calendar.current.date(bySettingHour: minute / 60, minute: minute % 60, second: 0,
-                                             of: Date()) ?? Date()
-            },
-            set: { settings.workArrivalTarget?.minute = Commute.minuteOfDay($0) })
-        let saturday = Binding<Bool>(
-            get: { settings.workArrivalTarget?.saturday ?? false },
-            set: { settings.workArrivalTarget?.saturday = $0 })
-        return Section {
-            SettingsToggle("Быть на работе к сроку",
-                           caption: learns ? nil : "нужно «Запоминать время дороги» в «Приложение учится»",
-                           isOn: enabled)
-            if settings.workArrivalTarget != nil {
-                DatePicker("Срок", selection: time, displayedComponents: .hourAndMinute)
-                SettingsToggle("И по субботам", isOn: saturday)
-            }
-        } footer: {
-            FormFooter("В дороге будет видно, успеваете ли: «с запасом 9 мин» или «впритык».")
-        }
-        .disabled(!learns)
-    }
-}
 
 // MARK: - Приложение учится
 

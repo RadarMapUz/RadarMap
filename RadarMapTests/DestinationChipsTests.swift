@@ -90,4 +90,24 @@ final class DestinationChipsTests: XCTestCase {
         XCTAssertEqual(chips[0].place, manual)
         XCTAssertNil(chips[1].place)
     }
+
+    /// Док и «Мои места» строят чипы одним вызовом: те же минуты, то же
+    /// «стоим здесь», и новое «здесь» уходит в гистерезис следующего раза.
+    func testBuildIsTheSameChainAndCarriesHere() {
+        let places = DestinationChips.places(manual: [:], learned: [learnedHome, learnedWork])
+        let atHome = (lat: 41.3001, lon: 69.2001)
+        let built = DestinationChips.build(places: places, guess: (.work, 39 * 60), here: atHome,
+                                           atRadius: 150, leaveRadius: 250)
+        XCTAssertEqual(built.here, [.home])
+        XCTAssertEqual(built.chips, make(learned: [learnedHome, learnedWork], guess: (.work, 39 * 60), here: atHome))
+        XCTAssertEqual(built.chips.map(\.minutes), [39])
+
+        let edge = (lat: 41.3018, lon: 69.20)
+        let stays = DestinationChips.build(places: places, guess: nil, here: edge, wasHere: built.here,
+                                           atRadius: 150, leaveRadius: 250)
+        XCTAssertEqual(stays.here, [.home], "отошли на 200 м — ещё дома")
+        XCTAssertEqual(stays.chips.map(\.kind), [.work])
+        XCTAssertEqual(DestinationChips.build(places: places, guess: nil, here: nil).here, [],
+                       "без точки «здесь» не бывает")
+    }
 }

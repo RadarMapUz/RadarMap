@@ -2419,8 +2419,9 @@ nonisolated enum AppConfig {
     /// читается продолжением маршрута, а не пробкой во всю ширину; у
     /// остальных камер маршрута — тоньше.
     nonisolated static let cameraZoneRouteWidthShare: (target: Double, other: Double) = (0.6, 0.4)
-    /// Непрозрачность жилы: цель — сплошная, остальные — тише, но видны.
-    nonisolated static let cameraZoneRouteOpacity: (target: Double, other: Double) = (1, 0.6)
+    /// Непрозрачность жилы: обе сплошные, цель отличается шириной. Красный
+    /// α 0,6 на синем теле давал цвет «стоим» (ΔE 13–16, ревью 10.12).
+    nonisolated static let cameraZoneRouteOpacity: (target: Double, other: Double) = (1, 1)
     /// Сдвиг осевой (без маршрута) меньше этого источник не переписывает: без маршрута
     /// значок камеры на оси нашей дороги шевелится на доли метра с каждым
     /// фиксом, а запись источника будит перетайливание (аудит 11.10).

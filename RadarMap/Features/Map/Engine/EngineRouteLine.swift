@@ -87,8 +87,14 @@ final class EngineRouteLine {
     private var zones: [CameraZone.RouteZone] = []
     private var zoneTarget: Int?
     private var zoneSpans: [CameraZone.RouteSpan] = []
+    /// Маршрут, к которому относятся зоны: на линии другого маршрута (замена
+    /// ещё идёт) они не рисуются — их места — метры другой линии.
+    private weak var zonesRoute: MKPolyline?
     /// Поколение жилы — входит в ключ краски.
     private var zoneGeneration = 0
+    /// Что последним ушло в источник жилы за окном (отрезки, обрезанные по
+    /// началу остатка); nil — неизвестно (новый стиль, новый маршрут).
+    private var zonesWritten: [CameraZone.RouteSpan]?
     private var task: Task<Void, Never>?
     private var generation = 0
     /// Считается новая линия: на карте пока прежняя, её срез не ведём.
@@ -150,6 +156,17 @@ final class EngineRouteLine {
     private var lineKeys: [String: [Double]] = [:]
     private static let connectorSource = "route-connector"
     private var connector: [CLLocationCoordinate2D]?
+
+    /// Жила для линии на карте: зоны её маршрута или ничего.
+    private var drawnSpans: [CameraZone.RouteSpan] {
+        zonesRoute != nil && zonesRoute === preparedFor ? zoneSpans : []
+    }
+
+    /// Точки жилы цели на линии — их обходит выноска манёвра.
+    var targetZoneCoordinates: [CLLocationCoordinate2D] {
+        guard let index, let span = drawnSpans.first(where: \.target) else { return [] }
+        return index.slice(from: span.from, to: span.to)
+    }
 
     /// Срез под значком на этом кадре, метры маршрута (лента 3D режется по нему же).
     var cutAlong: Double? { line == nil || replacing || lastPose == nil ? nil : tracker.cut }
@@ -235,6 +252,7 @@ final class EngineRouteLine {
         paintedCut = -.infinity
         painted = .clear
         arrowThreshold = nil
+        zonesWritten = nil
     }
 
     // MARK: - Применение модели
@@ -270,6 +288,7 @@ final class EngineRouteLine {
                     setShape(nil, source: name, in: view)
                     lineKeys[name] = [0]
                 }
+                zonesWritten = []
                 connector = nil
                 applyPaint(.clear, in: view)
                 return
@@ -323,6 +342,7 @@ final class EngineRouteLine {
     private func updateZones(_ model: EngineMapView, write: Bool, in view: MLNMapView) -> Bool {
         let wanted = model.cameraZone.route
         let target = CameraZone.routeTarget(wanted, progress: model.routeProgress, alert: model.alertCameraID)
+        if zonesRoute !== model.routeObject { zonesRoute = model.routeObject }
         guard wanted != zones || target != zoneTarget else { return false }
         zones = wanted
         zoneTarget = target
@@ -400,6 +420,7 @@ final class EngineRouteLine {
                 setShape(nil, source: name, in: view)
                 lineKeys[name] = [0]
             }
+            zonesWritten = []
         }
     }
 
@@ -483,7 +504,8 @@ final class EngineRouteLine {
     private func paint(cut: Double, in view: MLNMapView) {
         guard let window else { return }
         let key = PaintKey(window: window, drawEnd: farStart, maneuver: maneuver,
-                           traffic: trafficGeneration, zones: zoneGeneration, colours: colours)
+                           traffic: trafficGeneration, zones: drawnSpans.isEmpty ? -1 : zoneGeneration,
+                           colours: colours)
         // Шаг перекраски — несколько точек экрана в метрах этого масштаба:
         // срез под значком (корпус — десятки точек), и смена краски чаще,
         // чем видно глазу, — только работа движку (три слоя пересобирают
@@ -496,7 +518,7 @@ final class EngineRouteLine {
         paintKey = key
         paintedCut = cut
         applyPaint(RouteCut.paint(window: window, cut: cut, drawEnd: farStart, traffic: traffic,
-                                  maneuver: maneuver, zones: zoneSpans, colours: colours), in: view)
+                                  maneuver: maneuver, zones: drawnSpans, colours: colours), in: view)
     }
 
     private func applyPaint(_ paint: RouteCut.Paint, in view: MLNMapView) {
@@ -590,9 +612,14 @@ final class EngineRouteLine {
     private func writeFarZones(in view: MLNMapView) {
         guard let index else { return }
         let start = farWritten
-        let lines = zoneSpans.compactMap { span -> MLNPolylineFeature? in
-            guard span.to > start else { return nil }
-            var coordinates = index.slice(from: max(span.from, start), to: span.to)
+        let visible = drawnSpans.compactMap { span -> CameraZone.RouteSpan? in
+            span.to > start ? CameraZone.RouteSpan(from: max(span.from, start), to: span.to, target: span.target) : nil
+        }
+        // Та же жила (окно ушло вперёд, а зоны дальше) и пустое поверх пустого не пишутся.
+        guard visible != zonesWritten else { return }
+        zonesWritten = visible
+        let lines = visible.compactMap { span -> MLNPolylineFeature? in
+            var coordinates = index.slice(from: span.from, to: span.to)
             guard coordinates.count >= 2 else { return nil }
             let line = MLNPolylineFeature(coordinates: &coordinates, count: UInt(coordinates.count))
             line.attributes = ["t": span.target ? 1 : 0]

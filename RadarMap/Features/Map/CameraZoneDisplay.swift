@@ -42,7 +42,8 @@ extension AppEnvironment {
 final class CameraZoneRoutes {
     static let shared = CameraZoneRoutes()
 
-    private var route: ObjectIdentifier?
+    /// Сильная ссылка: адрес снятой линии может достаться новой.
+    private var line: MKPolyline?
     private var count = -1
     private var value: [CameraZone.RouteZone] = []
 
@@ -50,9 +51,8 @@ final class CameraZoneRoutes {
                spots: () -> [Int: CameraOnLine.Spot]) -> [CameraZone.RouteZone] {
         guard let polyline else { return [] }
         let list = cameras()
-        let key = ObjectIdentifier(polyline)
-        if key == route, list.count == count { return value }
-        route = key
+        if line === polyline, list.count == count { return value }
+        line = polyline
         count = list.count
         value = CameraZone.routeZones(list.map {
             CameraZone.RouteCameraInput(id: $0.id, along: $0.distanceAlong,

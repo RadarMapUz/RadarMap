@@ -206,7 +206,7 @@ final class RouteCutTests: XCTestCase {
                                          RouteCut.Stop(at: 224.0 / 256, colour: .clear),
                                          RouteCut.Stop(at: 240.0 / 256, colour: colours.zoneOther),
                                          RouteCut.Stop(at: 248.0 / 256, colour: .clear)])
-        XCTAssertGreaterThan(colours.zoneTarget.a, colours.zoneOther.a)
+        XCTAssertEqual(colours.zoneOther.a, AppConfig.cameraZoneRouteOpacity.other)
         // Срез прошёл зону целиком — её нет.
         let passed = RouteCut.paint(window: window, cut: 100, drawEnd: 248, traffic: [], maneuver: nil,
                                     zones: [zones[0]], colours: colours)

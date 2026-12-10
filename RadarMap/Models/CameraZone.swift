@@ -9,8 +9,9 @@
 //  `CameraOnLine.Verdict.notOurs`), участок самой линии [along − 80 м,
 //  along] красится красной жилой поверх тела (`routeZones` → `spans`;
 //  рисует EngineRouteLine вместе с линией: пройденное режется тем же срезом
-//  под значком). Цель (камера тревоги, иначе первая впереди) — жила шире и
-//  непрозрачная, остальные — тоньше и полупрозрачные. Без ожидания тревоги и
+//  под значком). Цель (камера тревоги, иначе первая впереди) — жила шире,
+//  остальные — тоньше; обе непрозрачные (полупрозрачный красный на синем —
+//  цвет «стоим»). Без ожидания тревоги и
 //  без проверок профиля дороги: участок лежит на линии, по которой мы едем,
 //  и доказательство «камера наша» — сам маршрут. До 10.12 зона была только у
 //  одной камеры и только с тревоги — у сотен камер её не было никогда.
@@ -53,29 +54,6 @@ nonisolated enum CameraZone {
         var latitude: Double { points.last?.latitude ?? 0 }
     }
 
-    // MARK: - Какая камера
-
-    /// Камера, к которой едем.
-    /// - Parameters:
-    ///   - route: камеры маршрута и метры от старта по линии.
-    ///   - spots: точки маршрута (`CameraOnLine.routeSpots`): доказанно не
-    ///     наша (`notOurs`) не цель.
-    ///   - progress: где мы на линии; nil — маршрута нет.
-    ///   - passedSlack: сколько метров позади камера ещё цель (GPS отстаёт
-    ///     от значка; зона позади нас уже не нужна — запас короче, чем у цвета).
-    ///   - nearest: ближайшая наша камера HUD (без маршрута).
-    static func target(route: [(id: Int, along: Double)], spots: [Int: CameraOnLine.Spot],
-                       progress: Double?, passedSlack: Double = AppConfig.cameraZonePassedMeters,
-                       nearest: Int?) -> Int? {
-        guard let progress else { return nearest }
-        var best: (id: Int, along: Double)?
-        for camera in route where camera.along >= progress - passedSlack
-            && spots[camera.id]?.verdict != .notOurs {
-            if best.map({ camera.along < $0.along }) ?? true { best = camera }
-        }
-        return best?.id
-    }
-
     // MARK: - Зоны на линии маршрута
 
     /// Участок линии маршрута перед камерой, метры от старта.
@@ -107,16 +85,22 @@ nonisolated enum CameraZone {
 
     /// Цель на линии: камера тревоги, если её зона на линии и ещё не позади;
     /// иначе первая впереди (с запасом `passedSlack` позади — фикс отстаёт
-    /// от значка).
+    /// от значка). `zones` — по возрастанию места, как отдаёт `routeZones`.
     static func routeTarget(_ zones: [RouteZone], progress: Double, alert: Int?,
                             passedSlack: Double = AppConfig.cameraZonePassedMeters) -> Int? {
-        // На каждом применении — без промежуточных массивов.
-        var first: RouteZone?
-        for zone in zones where zone.to >= progress - passedSlack {
-            if zone.cameraID == alert { return zone.cameraID }
-            if first.map({ zone.to < $0.to }) ?? true { first = zone }
+        // На каждом применении: зоны по возрастанию `to` (routeZones) —
+        // первая впереди двоичным поиском, тревога — проходом от неё.
+        let from = progress - passedSlack
+        var lo = 0, hi = zones.count
+        while lo < hi {
+            let mid = (lo + hi) / 2
+            if zones[mid].to < from { lo = mid + 1 } else { hi = mid }
         }
-        return first?.cameraID
+        guard lo < zones.count else { return nil }
+        if let alert {
+            for index in lo..<zones.count where zones[index].cameraID == alert { return alert }
+        }
+        return zones[lo].cameraID
     }
 
     /// Отрезок жилы на линии: метры от старта и цель ли это.

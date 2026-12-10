@@ -68,26 +68,6 @@ final class CameraZoneTests: XCTestCase {
         }
     }
 
-    // MARK: - Цель
-
-    func testRouteTargetIsTheFirstCameraAheadThatIsOurs() {
-        let route: [(id: Int, along: Double)] = [(1, 300), (2, 900), (3, 500), (4, 120)]
-        let notOurs = CameraOnLine.Spot(point: .init(origin), verdict: .notOurs)
-        // Встречный близнец (3) — не цель, проехавшая (4, 80 м позади) — тоже.
-        XCTAssertEqual(Zone.target(route: route, spots: [3: notOurs], progress: 200, nearest: 2), 1)
-        // Только что проехали (10 м позади, GPS отстаёт от значка) — ещё цель.
-        XCTAssertEqual(Zone.target(route: route, spots: [:], progress: 310, nearest: nil), 1)
-        // Прошли дальше запаса — следующая.
-        XCTAssertEqual(Zone.target(route: route, spots: [3: notOurs], progress: 330, nearest: nil), 2)
-        // Всё позади — ничего, ближайшая HUD на маршруте не подменяет линию.
-        XCTAssertNil(Zone.target(route: route, spots: [:], progress: 1000, nearest: 2))
-    }
-
-    func testWithoutRouteTheTargetIsTheHUDCamera() {
-        XCTAssertEqual(Zone.target(route: [(1, 300)], spots: [:], progress: nil, nearest: 7), 7)
-        XCTAssertNil(Zone.target(route: [], spots: [:], progress: nil, nearest: nil))
-    }
-
     // MARK: - Лента
 
     func testOneWayZoneLiesBeforeTheCameraAlongTheTraffic() throws {
@@ -509,16 +489,30 @@ final class CameraZoneTests: XCTestCase {
         }
     }
 
-    /// Цель заметнее остальных: шире и плотнее; обе — уже тела, синие края
-    /// линии видны (жила — часть маршрута, а не пробка во всю ширину).
-    func testTargetZoneIsBolderButNarrowerThanTheBody() {
-        let width = AppConfig.cameraZoneRouteWidthShare, opacity = AppConfig.cameraZoneRouteOpacity
+    /// Цель заметнее остальных шириной; обе — уже тела, синие края линии
+    /// видны (жила — часть маршрута, а не пробка во всю ширину).
+    func testTargetZoneIsWiderButNarrowerThanTheBody() {
+        let width = AppConfig.cameraZoneRouteWidthShare
         XCTAssertGreaterThan(width.target, width.other)
-        XCTAssertGreaterThan(opacity.target, opacity.other)
         XCTAssertLessThan(width.target, 1)
         XCTAssertGreaterThanOrEqual(width.other, 0.3, "тоньше — не видно на z15")
-        XCTAssertEqual(opacity.target, 1)
-        XCTAssertGreaterThanOrEqual(opacity.other, 0.5)
+    }
+
+    /// Жила любой камеры поверх синего тела — не цвет «стоим» (ревью 10.12:
+    /// красный α 0,6 на синем давал ΔE 13–16 к «стоим»): в обеих темах линии,
+    /// в том числе на теле поездки днём (тема линии там ночная).
+    func testRouteZoneOnTheBodyIsNotTheJamColour() {
+        let tripByDay = DriveAsphalt.routeDaylight(daylight: true, active: true, drive3D: false, car: nil)
+        for daylight in [true, false, tripByDay] {
+            let red = CameraZone.Colors.pick(daylight: daylight).hex
+            let body = daylight ? RouteColors.body.day : RouteColors.body.night
+            let jam = daylight ? RouteColors.jam.day : RouteColors.jam.night
+            for target in [true, false] {
+                let alpha = CameraZone.RouteLook.opacity(target: target)
+                XCTAssertGreaterThanOrEqual(deltaE(over((red, alpha), body), rgb(jam)), 25,
+                                            "\(target ? "цель" : "остальные") ≈ «стоим», тема линии \(daylight ? "дня" : "ночи")")
+            }
+        }
     }
 
     func testAxisIsThinAndDashed() {

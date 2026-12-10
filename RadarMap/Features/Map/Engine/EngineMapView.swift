@@ -1634,7 +1634,7 @@ struct EngineMapView: UIViewRepresentable {
                             <= AppConfig.maneuverCalloutCameraNearMeters else { continue }
                     avoid.append(point)
                 }
-                avoid += shownZone?.points.map(\.coordinate) ?? []
+                avoid += shownZone?.points.map(\.coordinate) ?? routeLine.targetZoneCoordinates
                 // Подъезд к повороту — стоп-линия и стрелки полос на асфальте
                 // (28.C): выноска их не закрывает, а встаёт сбоку.
                 for back in AppConfig.maneuverCalloutApproachMeters {

@@ -151,7 +151,9 @@ extension MapScreen {
                             notifications: notificationsNotice,
                             camerasError: loadErrorHidden ? nil : env.loadError,
                             onHideCamerasError: { withMotion { loadErrorHidden = true } },
-                            weatherAllowed: mode.speedPlacement == .top && !Self.screenshotHidesIdleHUD,
+                            // Погода (гололёд сегодня) — и в поездке без маршрута;
+                            // в навигации сверху только дорога.
+                            weatherAllowed: mode != .navigating && !Self.screenshotHidesIdleHUD,
                             hint: activeHint?.text
                                 ?? (showBatterySaverHint
                                     ? String(localized: "Батарея садится — погасите экран, о камерах скажу голосом")
@@ -179,7 +181,7 @@ extension MapScreen {
     /// уходит в многоточие раньше цифры). Карточка камеры в навигации несёт
     /// скорость и знак сама (6б): пока она на экране, прибора в строке нет.
     /// В навигации чип — только на подходе (TripCameraChip), без маршрута —
-    /// ближайшая камера всегда, как прибор сверху до 10.12.
+    /// ближайшая камера всегда и погода дня, как прибор сверху до 10.12.
     var tripTopRow: some View {
         HStack(alignment: .center, spacing: 8) {
             if !alertPanelShown {
@@ -190,6 +192,10 @@ extension MapScreen {
                 TripCameraChip(isAlertPanelShown: alertPanelShown)
             } else {
                 IdleCameraChip()
+                // Погода дня — и в поездке без маршрута, как в приборе сверху до 10.12.
+                if env.weatherToday.isEnabled, env.weatherToday.showsChip {
+                    WeatherTodayChip()
+                }
                 Spacer(minLength: 0)
             }
         }

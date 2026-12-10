@@ -290,6 +290,15 @@ extension WeatherToday.Window {
         }
     }
 
+    /// Заголовок карточки главного экрана: «Ливень · 6°» — градусы в самой
+    /// карточке, второго чипа погоды рядом нет (docs/design_language.md, 4.1).
+    /// У мороза и жары градусы уже в заголовке.
+    func cardTitle(now: Date, current: Double?, calendar: Calendar = .current) -> String {
+        let head = title(now: now, calendar: calendar)
+        guard let current, hazard != .frost, hazard != .heat else { return head }
+        return head + " · " + WeatherToday.degrees(current)
+    }
+
     /// Части второй строки: «до 10:00», «тормозной путь длиннее».
     func details(now: Date, generated: Date) -> [String] {
         let time = timePhrase(now: now, generated: generated)

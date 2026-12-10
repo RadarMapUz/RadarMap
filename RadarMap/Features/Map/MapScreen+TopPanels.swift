@@ -108,7 +108,7 @@ extension MapScreen {
     /// (они не поперёк экрана) и без распорки.
     @ViewBuilder
     var topPanels: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: Theme.Space.gap) {
             // The next turn stays at a fixed top position as statuses appear.
             ManeuverBannerGate()
             // Объезд пробки и погода на перевале — вопросы на ходу внизу, в
@@ -124,18 +124,16 @@ extension MapScreen {
             if mode.speedPlacement == .top, !Self.screenshotHidesIdleHUD {
                 // «Похоже, едем» — прибор скорости и под ним чип камеры;
                 // стоя — только чип.
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: Theme.Space.gap) {
                     if SpeedHUDView.showsSpeed(isTripActive: env.location.isTripActive,
                                                isProbablyDriving: env.location.isProbablyDriving) {
                         hudGestures(SpeedHUDView())
                     }
-                    HStack(alignment: .center, spacing: 8) {
-                        // Чип камеры и погода — справка, не кнопки (каркас 1),
-                        // обе по 36: разная высота давала разные низы.
+                    HStack(alignment: .center, spacing: Theme.Space.gap) {
+                        // Чип камеры и погода — одна строка справки (4.1);
+                        // пока сверху карточка погоды, градусы несёт она.
                         IdleCameraChip()
-                        if env.weatherToday.isEnabled, env.weatherToday.showsChip {
-                            WeatherTodayChip()
-                        }
+                        WeatherTodayChip(cardShown: weatherCardShown)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -154,6 +152,9 @@ extension MapScreen {
                             // Погода (гололёд сегодня) — и в поездке без маршрута;
                             // в навигации сверху только дорога.
                             weatherAllowed: mode != .navigating && !Self.screenshotHidesIdleHUD,
+                            onWeatherCard: { shown in
+                                if shown != weatherCardShown { weatherCardShown = shown }
+                            },
                             hint: activeHint?.text
                                 ?? (showBatterySaverHint
                                     ? String(localized: "Батарея садится — погасите экран, о камерах скажу голосом")
@@ -183,7 +184,7 @@ extension MapScreen {
     /// В навигации чип — только на подходе (TripCameraChip), без маршрута —
     /// ближайшая камера всегда и погода дня, как прибор сверху до 10.12.
     var tripTopRow: some View {
-        HStack(alignment: .center, spacing: 8) {
+        HStack(alignment: .center, spacing: Theme.Space.gap) {
             if !alertPanelShown {
                 hudGestures(SpeedHUDView(compact: true))
                     .transition(.move(edge: .leading).combined(with: .opacity))
@@ -200,9 +201,7 @@ extension MapScreen {
             } else {
                 IdleCameraChip()
                 // Погода дня — и в поездке без маршрута, как в приборе сверху до 10.12.
-                if env.weatherToday.isEnabled, env.weatherToday.showsChip {
-                    WeatherTodayChip()
-                }
+                WeatherTodayChip(cardShown: weatherCardShown)
                 Spacer(minLength: 0)
             }
         }
@@ -223,7 +222,7 @@ extension MapScreen {
     }
 
     var topLayer: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: Theme.Space.gap) {
             topPanels
                 // Рамка стопки — меню «Оповещения» встаёт под ней (20.10).
                 .anchorPreference(key: MapPopoverAnchors.self, value: .bounds) { [.quickToggles: $0] }
@@ -253,8 +252,8 @@ extension MapScreen {
             }
             Spacer()
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 6)
+        .padding(.horizontal, Theme.Space.edge)
+        .padding(.top, Theme.Space.tight)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
@@ -289,20 +288,20 @@ extension MapScreen {
             // флага, запоминание магнитолы, старт поездки.
             env.location.confirmDriver()
         } label: {
-            HStack(spacing: 8) {
+            HStack(spacing: Theme.Space.gap) {
                 Image(systemName: "figure.seated.seatbelt")
                     .font(.dense(15, .semibold))
                 Text("Вы пассажир — оповещения выключены")
                     .font(.dense(15, .semibold))
                     .lineLimit(2)
                     .minimumScaleFactor(0.85)
-                Spacer(minLength: 4)
+                Spacer(minLength: Theme.Space.tight)
                 Text("Я за рулём")
                     .font(.dense(15, .bold))
                     .foregroundStyle(Theme.accent)
             }
             .foregroundStyle(Theme.textSecondary)
-            .padding(.horizontal, 14)
+            .padding(.horizontal, Theme.Space.inset)
             .frame(minHeight: Theme.controlSize)
             .mapSurface(Capsule())
         }

@@ -197,7 +197,21 @@ struct DestinationGuess: Equatable {
                                     coordinate.latitude, coordinate.longitude) <= radius
     }
 
-    /// Минуты для чипа: оценка на сейчас, своё «обычно», «по водителям».
+    /// Время чипа дока: одна цифра из `Commute` — та же, что «обычно» в поиске
+    /// (docs/design_language.md, 4.11, дубль 16); без своей истории — по
+    /// водителям. Оценка «сейчас» сюда не идёт: две разные цифры одного пути
+    /// на двух экранах читались как ошибка.
+    var commuteSeconds: TimeInterval? { usual ?? crowdUsual }
+
+    /// `commuteSeconds` для VoiceOver: «обычно 39 минут».
+    var spokenCommuteText: String? {
+        if let usual { return String(format: String(localized: "обычно %@"), SpokenUnits.duration(usual)) }
+        return crowdUsual.map {
+            String(format: String(localized: "обычно около %@, по данным водителей"), SpokenUnits.duration($0))
+        }
+    }
+
+    /// Минуты для строки поездки: оценка на сейчас, своё «обычно», «по водителям».
     var minutes: Int? {
         (estimate?.seconds ?? usual ?? crowdUsual).map { max(1, Int(($0 / 60).rounded())) }
     }

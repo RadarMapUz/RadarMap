@@ -245,7 +245,7 @@ struct EngineBaseLayer: View {
                 // навигации — над кругом скорости (28.F).
                 .overlay(alignment: .bottomLeading) {
                     MapAttribution()
-                        .padding(.bottom, max(0, geo.size.height * insets.safeBottom - 4))
+                        .padding(.bottom, max(0, geo.size.height * insets.safeBottom - Theme.Space.tight))
                 }
                 // Высоту сообщает сама карта: без неё поля панелей не
                 // посчитать, и «я» стоял бы под нижней панелью.

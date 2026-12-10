@@ -107,6 +107,14 @@
 - `ChoiceChip` — капсула; выбран — `accentFill`; `style: .tile` — `cornerInner`, высота 56.
 - `StatusTag` — 12 semibold цветом состояния, глиф `Theme.symbol(level)`, `cornerSmall`.
 - `.carPanel(shape)` (CarPlay) — та же подложка в машине.
+- Док покоя — `IdleDockContent`: поле «Куда едем?» (`cornerInner`, 56) и
+  нейтральная плитка «Итоги» с подписью, ниже чипы мест (капсула, мини-плитка
+  22 тона места); не влезли — столбиком.
+- «Ещё» — `TripMenuPanel`: шапка `MapPopoverHeader` (19 bold, крестик), строки
+  текстом без плиток, подпись 15 — только если меняет решение. Какие строки —
+  `TripMenuSlots` (в покое — только то, чего нет на экране).
+- Погода — `WeatherTodayCard` (квадратная плитка, «Ливень · 6°») до «Понятно»,
+  потом `WeatherTodayChip` в строке камеры; одна погода за раз.
 - Часто меняющееся число — `liveNumber()`, не `.contentTransition(.numericText)`.
 
 ## Виджеты, Live Activity, часы

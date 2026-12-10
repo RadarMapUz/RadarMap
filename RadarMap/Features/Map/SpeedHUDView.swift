@@ -140,16 +140,15 @@ struct SpeedHUDView: View {
             Text("уточняем положение")
                 .foregroundStyle(Theme.warning)
         } else if location.familiarCameraIDs.contains(camera.id) {
-            // «Своя» камера: голоса о ней не будет, и человек должен видеть
-            // почему — иначе тишина читается как поломка. Коротко и с
-            // галочкой: «своя камера — без голоса» на ширине HUD обрезалось
-            // до «без голо…», то есть ровно до непонятного.
-            HStack(spacing: 3) {
-                Image(systemName: "checkmark")
-                    .fontWeight(.bold)
+            // «Своя» камера: голоса о ней не будет — перечёркнутый динамик
+            // и серое «без голоса» (docs/design_language.md, 4.1). Зелёная
+            // галочка читалась как «всё в порядке», а не как «молчу».
+            HStack(spacing: Theme.Space.tight) {
+                Image(systemName: "speaker.slash.fill")
+                    .accessibilityHidden(true)
                 Text("без голоса")
             }
-            .foregroundStyle(Theme.success)
+            .foregroundStyle(Theme.textSecondary)
         } else if location.isDirectionalFilteringActive {
             Text(String(format: String(localized: "%@ по курсу"), camera.kind.genitivePhrase))
                 .foregroundStyle(Theme.textSecondary)

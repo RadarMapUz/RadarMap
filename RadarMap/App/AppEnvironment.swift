@@ -868,6 +868,9 @@ final class AppEnvironment {
         // Свежий now.json, пока варианты выбирают, — их время и (до касания
         // панели) ярлыки по нему; в пути остаток ведёт refreshTrafficDelay.
         traffic.onSnapshotChanged = { [weak self, weak route, weak location] in
+            // «Сейчас ~N мин» и «+8 мин» на виджете — с каждым новым now.json,
+            // а не из вью дока (ключ пересчёта сам отсекает повтор).
+            self?.refreshDepartureEstimates()
             guard location?.isTripActive == true else {
                 route?.liveTrafficArrived()
                 return
@@ -1858,9 +1861,9 @@ final class AppEnvironment {
                 }
                 result.slots = slots.isEmpty ? nil : slots
             }
-            // Пробки — из последнего пересчёта «сейчас» (на экране или в
-            // фоновом обновлении перед выездом), с его временем: виджет сам
-            // погасит их через 30 минут.
+            // Пробки — из последнего пересчёта «сейчас» (на каждом новом
+            // now.json, при возвращении в приложение или в фоновом обновлении
+            // перед выездом), с его временем: виджет сам погасит их через 30 минут.
             if let at = departureEstimatesAt, let jam = departureEstimates[kind]?.jamSeconds,
                jam >= WidgetCommute.jamMinSeconds {
                 result.jam = CommuteWidgetData.Jam(extraSeconds: (jam / 60).rounded() * 60, at: at)

@@ -536,6 +536,11 @@ NOT_IN_UZBEKISTAN = {"landcover-glacier", "landcover-ice-shelf", "ferry", "road_
                      "place-continent"}
 
 
+# Название населённого пункта нужно на обзоре: на масштабе улиц «Ташкент»
+# крупно лёг посреди карты, на маршрут и на стрелку «я».
+PLACE_MAXZOOM = {"place-city": 13, "place-city-capital": 13, "place-town": 14, "place-village": 15}
+
+
 def _base_layer(layer, p, mode, theme):
     """Слой OSM Bright, перекрашенный в палитру; None — слоя в этом режиме нет."""
     l = copy.deepcopy(layer)
@@ -546,6 +551,8 @@ def _base_layer(layer, p, mode, theme):
         return None
     if i in NOT_IN_UZBEKISTAN:
         return None
+    if i in PLACE_MAXZOOM:
+        l["maxzoom"] = PLACE_MAXZOOM[i]
     if i == "background":
         paint["background-color"] = p["bg"]
     elif i.startswith("landuse-residential") or i == "landuse-railway":

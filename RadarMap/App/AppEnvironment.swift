@@ -142,15 +142,18 @@ final class AppEnvironment {
     /// машина, телефонная карта уступает место дешёвому экрану передачи —
     /// рисовать MapKit на двух экранах разом значит греть телефон вдвое.
     private(set) var isCarPlayConnected = false
-    /// «Впереди пробка» для экрана машины (27.E): последняя объявленная пробка
-    /// без маршрута; CarPlay показывает её баннером, пока не истекла.
+    /// «Впереди пробка» (27.E): последняя объявленная пробка без маршрута;
+    /// CarPlay показывает её баннером до `until`, телефон — строкой очереди
+    /// под верхней карточкой (MapTopQueue.jamAhead), чей срок идёт, только
+    /// пока строка на экране (JamLineClock).
     private(set) var jamNotice: JamAhead.Notice?
     @ObservationIgnored private var jamNoticeCounter = 0
 
-    /// Пробку объявили (голосом или нет) — машине баннер; без машины не
-    /// пишем: наблюдать некому, а запись будила бы зрителей на каждой пробке.
+    /// Пробку объявили (голосом или нет) — машине баннер, телефону строка;
+    /// без экранов не пишем: наблюдать некому, а запись будила бы зрителей на
+    /// каждой пробке.
     func noteJamAhead(_ jam: JamAhead.Jam, now: Date = Date()) {
-        guard isCarPlayConnected else { return }
+        guard isCarPlayConnected || isPhoneSceneActive else { return }
         jamNoticeCounter += 1
         jamNotice = JamAhead.Notice(id: jamNoticeCounter, jam: jam,
                                     until: now.addingTimeInterval(AppConfig.carPlayJamBannerSeconds))

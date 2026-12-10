@@ -300,7 +300,7 @@ private struct CarPlayClusterMarks: View {
                 compass
             }
         }
-        .padding(8)
+        .padding(Theme.Space.gap)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .allowsHitTesting(false)
     }

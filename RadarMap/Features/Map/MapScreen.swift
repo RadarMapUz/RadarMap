@@ -36,14 +36,15 @@ struct MapScreen: View {
     /// Меряют сами панели; схема переводит их в доли своей высоты.
     @State var topPanelEdge: CGFloat = 0
     @State var bottomPanelEdge: CGFloat = 0
-    /// Верх нижней стопки как есть (с строкой «Куда едем?»); кромка — applyBottomEdge.
+    /// Верх нижней стопки как есть; кромка — applyBottomEdge.
     @State var bottomStackTop: CGFloat = 0
     /// Верх нижней карточки предупреждения о камере (в навигации), nil — нет.
     @State var alertCardEdge: CGFloat?
     /// Низ верхней карточки предупреждения (выбор маршрута, 28.K), nil — нет.
     @State var alertTopEdge: CGFloat?
-    /// Панель оповещения на экране (любая из двух кромок есть) — чип камеры молчит.
-    @State var alertPanelShown = false
+    /// Нижняя карточка камеры (навигация) на экране — только смена «есть/нет»:
+    /// кромку body не читает, а этот флаг читает верхняя карточка поездки.
+    @State var alertCardShown = false
     /// Сколько кнопок помещается в колонку справа (TripScreenLayout.columnSlots).
     /// Отдельно от кромок и только при смене: кромки body не читает, а это
     /// число — читает, и писать его на каждый пиксель высоты панели значило

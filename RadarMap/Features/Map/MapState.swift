@@ -31,7 +31,7 @@ final class MapState {
     /// не синтезировать isolated deinit вовсе.
     nonisolated deinit {}
     /// Улица под значком «я» в поездке (29.F, EngineStreetProbe) — для
-    /// строки в панели поездки; читает только TripStreetLine.
+    /// строки в панели поездки без маршрута; читает только её лист (TripLiveBar).
     var streetName: String?
     var selectedCamera: Camera?          // открытый попап детали
     /// Касание линии пробок — лист о ней (33H).
@@ -64,7 +64,7 @@ final class MapState {
     /// этап 45). Пишет только RoadPromptDriver; читают панель поездки и
     /// карточка вне поездки — не тело MapScreen.
     var roadPrompt: RoadPromptShown?
-    /// Стоим в поездке (гистерезис TripMenuSlots.parked) — третий ряд «…».
+    /// Стоим в поездке (гистерезис TripMenuSlots.parked) — «Настройки» в «…».
     /// Пишет только TripParkedDriver; nil — ещё не знаем (вне экрана, после
     /// конца поездки).
     var tripParked: Bool?
@@ -81,13 +81,6 @@ final class MapState {
     /// уходит по гистерезису (TripScreenLayout.whereToRow). Пишет только
     /// TripParkedDriver.
     var whereToShown: Bool?
-    /// Высота строки «Куда едем?» с зазором, 0 — строки нет: нижняя кромка
-    /// кадра поездки её не учитывает (MapScreen.applyBottomEdge).
-    var tripRowExtra: CGFloat = 0
-    /// Последняя измеренная высота строки с зазором — не обнуляется, когда
-    /// строка ушла: на следующей стоянке машина поднимается на неё сразу,
-    /// вместе с появлением строки, а не после замера (TripScreenLayout.rowLift).
-    var tripRowHeight: CGFloat = 0
     /// Часы вопросов со сроком экрана и остаток объезда, снятого с экрана
     /// (RoadPromptDriver). Вне наблюдения: пишутся в обработчиках, вью их не ждут.
     @ObservationIgnored var promptClocks: [String: RoadPromptClock] = [:]

@@ -13,8 +13,10 @@
 //
 //  Порядок жёсткий и осмысленный: сверху то, что отнимает у водителя защиту
 //  (нет разрешения), ниже то, что портит картинку (нет сети), ниже то, что
-//  экономит ресурс (жара), и в конце — слово владельца (объявление пульта).
-//  Больше двух плашек разом не показываем: экран машины — не лента.
+//  экономит ресурс (жара). Объявления владельца поверх карты машины нет
+//  (docs/design_language.md, 4.3): за рулём его не дочитать, а место —
+//  дороге; оно остаётся на телефоне. Больше двух плашек разом не
+//  показываем: экран машины — не лента.
 //
 
 import SwiftUI
@@ -29,12 +31,12 @@ struct CarPlayStatusChips: View {
         // Только две верхние по важности: третья уже не читается за рулём.
         let shown = chips.prefix(2)
         if !shown.isEmpty {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: Theme.Space.tight) {
                 ForEach(shown) { chip in
                     CarPlayStatusChip(chip: chip)
                 }
             }
-            .padding(.top, 8)
+            .padding(.top, Theme.Space.gap)
             .transition(.move(edge: .top).combined(with: .opacity))
             .motionAnimation(.easeOut(duration: 0.3), value: shown.map(\.id))
         }
@@ -94,13 +96,6 @@ struct CarPlayStatusChips: View {
         case nil:
             break
         }
-        // Слово владельца: то же объявление, что видит телефон. В машине —
-        // только заголовок: тело сообщения за рулём всё равно не прочитают,
-        // а обрезанная фраза хуже короткой.
-        if let banner = env.config.banner {
-            result.append(CarPlayChip(id: "banner", symbol: "megaphone.fill",
-                                      tint: Theme.accent, text: banner.title))
-        }
         return result
     }
 }
@@ -129,12 +124,12 @@ struct CarPlayStatusChip: View {
                 .font(.dense(15, .bold))
         }
         .foregroundStyle(chip.tint)
-        .lineLimit(1)
-        .minimumScaleFactor(0.8)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
+        .lineLimit(2)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, Theme.Space.inset)
+        .padding(.vertical, Theme.Space.gap)
         // Подложка — общая для нашего слоя в машине (carPanel): плашка, док и
         // круг скорости — одна семья. Тон несут глиф и текст.
-        .carPanel(Capsule())
+        .carPanel(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
     }
 }

@@ -197,8 +197,8 @@ extension MapScreen {
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
-            // В поездке: компактная строка (прибытие · остаток · камера · стоп) —
-            // максимум экрана отдан карте, и она не прячется вместе с кнопками.
+            // В поездке — одна нижняя панель (4.2): прибытие слева, «Стоп» и
+            // «Радар!» справа; максимум экрана отдан карте.
             //
             // ОДНА на все ветки и всегда последним ребёнком стопки. Точка на
             // карте или выбор типа отметки встают НАД ней: раньше долгий тап
@@ -206,22 +206,12 @@ extension MapScreen {
             // копией в другой ветке, SwiftUI считал их разными видами — на
             // 0,3 с анимации на экране было две панели и сбрасывался
             // взведённый «Стоп».
-            // «Видят: Мама» — значок-глаз в самой панели поездки (10.12), пауза —
-            // строкой «…»: капсула над панелью закрывала дорогу за машиной.
             if !map.isAddingCamera,
                TripScreenLayout.showsTripBar(mode: mode, arrivalShown: arrivalShown) {
-                TripLiveBar(
-                    map: map,
-                    onStop: { toggleTrip() },
-                    onLateShare: shareLate,
-                    mode: mode,
-                    destinations: .init(onSearch: { map.showSearch = true },
-                                        onRoute: { coordinate, name in buildRoute(to: coordinate, name: name) },
-                                        onMyPlaces: { showMyPlaces = true })
-                )
+                TripLiveBar(map: map, onStop: { toggleTrip() }, onLateShare: shareLate)
             }
         }
-        // «Стоим ли» — одно на экран (строка «Куда едем?» и плитки «…»):
+        // «Стоим ли» — одно на экран (строка «Куда едем?» и «Настройки» в «…»):
         // скорость читает пустая вью сбоку (правило 13).
         .background { TripParkedDriver(map: map) }
         // Коридор длинного маршрута считается, пока экран на виду: новая
@@ -244,11 +234,9 @@ extension MapScreen {
         }
     }
 
-    /// Нижняя кромка панелей — без строки «Куда едем?»: строка живёт своим
-    /// замером (tripRowExtra) без склейки полей; кадр поездки прибавляет её
-    /// сам (TripScreenLayout.frameClearBottom), колонка — вычитает (columnRoom).
+    /// Нижняя кромка панелей — верх нижней стопки с зазором.
     func applyBottomEdge() {
-        bottomPanelEdge = bottomStackTop - 8 + map.tripRowExtra
+        bottomPanelEdge = bottomStackTop - Theme.Space.gap
         applySketchInsets()
         updateColumnSlots()
     }
@@ -282,8 +270,8 @@ extension MapScreen {
     var bottomLayer: some View {
         VStack(spacing: Theme.Space.gap) {
             Spacer()
-            // Над панелью поездки ничего не стоит (10.12): скорость — в строке
-            // под манёвром, улица — строкой в самой панели. Здесь машина.
+            // Над панелью поездки ничего не стоит (4.2): скорость и камера — в
+            // верхней карточке, улица — строкой в самой панели. Здесь машина.
             // Карточка камеры в навигации — над панелью поездки, а не поверх
             // неё: «Радар!» и «Стоп» остаются под рукой (каркас 6б). В своей
             // стопке без отступа: пустой гейт не оставляет зазора.
@@ -297,7 +285,6 @@ extension MapScreen {
                         applyBottomEdge()
                     }
             }
-            .onChange(of: map.tripRowExtra) { applyBottomEdge() }
         }
         .padding(.horizontal, Theme.Space.edge)
         .padding(.bottom, Theme.Space.gap)

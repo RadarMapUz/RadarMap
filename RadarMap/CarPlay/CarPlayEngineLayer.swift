@@ -105,8 +105,8 @@ struct CarPlayEngineLayer: View {
             hasRoute: env.route.isActive, hasGhost: env.commuteLive.display != nil,
             tripActive: env.location.isTripActive, fitsSecond: true)
         let carCorners = CarPlaySurface.carCorners(
-            windowWidth: width, hudLeading: Double(safe.leading) + 14,
-            dockTrailing: Double(max(safe.trailing + 14, model.mapButtonInsets.trailing + 8)),
+            windowWidth: width, hudLeading: Double(safe.leading) + Double(Theme.Space.inset),
+            dockTrailing: Double(max(safe.trailing + Theme.Space.inset, model.mapButtonInsets.trailing + Theme.Space.gap)),
             cursorWidth: cursor.screenWidth,
             secondShown: dockItems.count > 1)
         // Верх окна машины — бар с кнопками, низ под «я» — плашка улицы, справа — кнопки карты и док.
@@ -365,8 +365,8 @@ struct CarPlayEngineLayer: View {
 
     private var attribution: some View {
         MapAttribution(interactive: false)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 4)
+            .padding(.horizontal, Theme.Space.tight)
+            .padding(.vertical, Theme.Space.tight)
     }
 
     /// Где «я» по высоте всего окна: приборка — своя доля; экран машины —

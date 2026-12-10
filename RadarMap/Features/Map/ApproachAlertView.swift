@@ -153,14 +153,14 @@ struct ApproachAlertView: View {
                         Spacer(minLength: 0)
                         ReportButton(source: .phoneAlert, quiet: true, caption: "Отметить другое")
                     }
-                    .padding(.bottom, 8)
+                    .padding(.bottom, Theme.Space.gap)
                 }
                 VStack(spacing: 0) {
-                    if isSample { sampleBadge.padding(.bottom, 12) }
+                    if isSample { sampleBadge.padding(.bottom, Theme.Space.inset) }
                     header(iconSide: 44)
-                    Spacer(minLength: 12)
-                    VStack(spacing: 6) {
-                        HStack(alignment: .lastTextBaseline, spacing: 6) {
+                    Spacer(minLength: Theme.Space.inset)
+                    VStack(spacing: Theme.Space.tight) {
+                        HStack(alignment: .lastTextBaseline, spacing: Theme.Space.tight) {
                             Text(verbatim: distanceParts.number)
                                 .font(.numeralFree(96, .bold))
                                 .foregroundStyle(Theme.textPrimary)
@@ -173,15 +173,15 @@ struct ApproachAlertView: View {
                         }
                         caption
                     }
-                    Spacer(minLength: 12)
+                    Spacer(minLength: Theme.Space.inset)
                     segments(count: 8)
-                        .padding(.bottom, 20)
+                        .padding(.bottom, Theme.Space.section)
                     speedRow(sign: 64)
                 }
                 // VoiceOver: сведения — одна фраза; скрыть — только кнопкой.
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(spoken)
-                Spacer(minLength: 16)
+                Spacer(minLength: Theme.Space.edge)
                 if isSample {
                     closeSampleButton
                 } else if let own {
@@ -192,15 +192,15 @@ struct ApproachAlertView: View {
                     }
                     .transition(.opacity)
                 } else {
-                    VStack(spacing: 14) {
-                        hideButton(height: ReportButton.side)
+                    VStack(spacing: Theme.Space.inset) {
+                        hideButton(height: ReportButton.height)
                         muteButton(fill: false)
                     }
                 }
             }
-            .padding(.horizontal, 24)
-            .padding(.top, 12)
-            .padding(.bottom, 8)
+            .padding(.horizontal, Theme.Space.section)
+            .padding(.top, Theme.Space.inset)
+            .padding(.bottom, Theme.Space.gap)
         }
         .environment(\.colorScheme, .dark)
         // Касание мимо кнопок не уходит в карту под экраном и ничего не скрывает.
@@ -211,7 +211,7 @@ struct ApproachAlertView: View {
 
     /// «до камеры · ↑ прямо» — направление стрелкой и словом.
     private var caption: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Theme.Space.tight) {
             Text("до камеры")
             if let rel = relativeBearing {
                 Text(verbatim: "·")
@@ -230,7 +230,7 @@ struct ApproachAlertView: View {
     /// Знак лимита дорожным знаком и ваша скорость рядом: превышение — цифра
     /// красная и «на N выше лимита» (красный здесь — штраф, он разрешён явно).
     private func speedRow(sign diameter: CGFloat) -> some View {
-        HStack(spacing: 14) {
+        HStack(spacing: Theme.Space.inset) {
             if let limit {
                 SpeedLimitSign(limit: limit, diameter: diameter, isAssumed: limitIsAssumed)
             }
@@ -260,39 +260,41 @@ struct ApproachAlertView: View {
     /// знак лимита остаётся (как ехать от старта).
     private func topCard(_ parts: (number: String, unit: String), spoken: String) -> some View {
         VStack {
-            card(showsSpeed: false, distanceParts: parts, spoken: spoken)
+            card(showsLimit: true, distanceParts: parts, spoken: spoken)
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { onTopCardEdge($0) }
                 .onDisappear { onTopCardEdge(nil) }
-                .padding(.horizontal, 12)
-                .padding(.top, 6)
+                .padding(.horizontal, Theme.Space.inset)
+                .padding(.top, Theme.Space.tight)
             Spacer()
         }
         .environment(\.colorScheme, .dark)
         .transition(.move(edge: .top).combined(with: .opacity))
     }
 
-    /// Нижняя карточка навигации — в стопке над панелью поездки: прибор
-    /// (скорость и знак) входит в карточку, «Радар!» и «Стоп» остаются под ней.
+    /// Нижняя карточка навигации — в стопке над панелью поездки, «Радар!» и
+    /// «Стоп» остаются под ней. Скорости и знака в ней нет: они в верхней
+    /// карточке поездки на постоянном месте (4.2) — одна цифра дважды на
+    /// экране только спорила бы сама с собой.
     private func bottomCard(_ parts: (number: String, unit: String), spoken: String) -> some View {
-        card(showsSpeed: true, distanceParts: parts, spoken: spoken)
+        card(showsLimit: false, distanceParts: parts, spoken: spoken)
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { onCardEdge($0) }
             .onDisappear { onCardEdge(nil) }
             // Зазор до панели поездки — у самой карточки: без тревоги в стопке
             // не остаётся пустого места (стопка над панелями — без отступов).
-            .padding(.bottom, 10)
+            .padding(.bottom, Theme.Space.gap)
             .environment(\.colorScheme, .dark)
             .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 
-    /// Общий скелет карточки: значок, расстояние, подпись, скорость со знаком,
-    /// деления, две кнопки 44 — честно около 190 pt.
-    private func card(showsSpeed: Bool, distanceParts: (number: String, unit: String),
+    /// Общий скелет карточки: значок, расстояние, подпись, знак (при выборе
+    /// маршрута), деления, две кнопки 44.
+    private func card(showsLimit: Bool, distanceParts: (number: String, unit: String),
                       spoken: String) -> some View {
-        VStack(spacing: 10) {
-            HStack(spacing: 10) {
+        VStack(spacing: Theme.Space.gap) {
+            HStack(spacing: Theme.Space.gap) {
                 typeIcon(side: 40)
                 VStack(alignment: .leading, spacing: 0) {
-                    HStack(alignment: .lastTextBaseline, spacing: 4) {
+                    HStack(alignment: .lastTextBaseline, spacing: Theme.Space.tight) {
                         Text(verbatim: distanceParts.number)
                             .font(.denseNumeral(38, .bold))
                             .foregroundStyle(Theme.textPrimary)
@@ -300,23 +302,17 @@ struct ApproachAlertView: View {
                             .minimumScaleFactor(0.7)
                             .liveNumber()
                         Text(verbatim: distanceParts.unit)
-                            .font(.dense(15, .bold))
+                            .font(.dense(15, .semibold))
                             .foregroundStyle(Theme.textSecondary)
                     }
                     Text(verbatim: [title, detail].compactMap { $0 }.joined(separator: " · "))
-                        .font(.dense(12, .regular))
+                        .font(.dense(15, .regular))
                         .foregroundStyle(Theme.textSecondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                Spacer(minLength: 6)
-                if showsSpeed {
-                    Text(verbatim: "\(speed)")
-                        .font(.denseNumeral(24, .bold).monospacedDigit())
-                        .foregroundStyle(isOverspeeding ? Theme.danger : Theme.textPrimary)
-                        .liveNumber()
-                }
-                if let limit {
+                Spacer(minLength: Theme.Space.tight)
+                if showsLimit, let limit {
                     SpeedLimitSign(limit: limit, diameter: 40, isAssumed: limitIsAssumed)
                 }
             }
@@ -326,7 +322,7 @@ struct ApproachAlertView: View {
             hideButton(height: Theme.controlSize)
             muteButton(fill: true)
         }
-        .padding(12)
+        .padding(Theme.Space.inset)
         .background(Theme.alertSurface,
                     in: RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous)
@@ -340,9 +336,9 @@ struct ApproachAlertView: View {
     /// Тип камеры: квадратный значок цвета тревоги с глифом вида и слово;
     /// неподтверждённая отметка водителей — янтарный ромб с пунктиром.
     private func header(iconSide: CGFloat) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Theme.Space.inset) {
             typeIcon(side: iconSide)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Theme.Space.tight) {
                 Text(verbatim: title)
                     .font(.dense(19, .semibold))
                     .foregroundStyle(Theme.textPrimary)
@@ -376,7 +372,7 @@ struct ApproachAlertView: View {
     /// Деления приближения: 8 тонких, красным — пройденная часть радиуса.
     private func segments(count: Int) -> some View {
         let lit = Self.litSegments(distance: distance, radius: alertRadius, count: count)
-        return HStack(spacing: 3) {
+        return HStack(spacing: Theme.Space.tight) {
             ForEach(0..<count, id: \.self) { index in
                 // Деление высотой 6 — прямоугольник: любой токен радиуса сделал бы его капсулой.
                 Rectangle()
@@ -426,7 +422,7 @@ struct ApproachAlertView: View {
             .foregroundStyle(muted ? Theme.warning : Theme.textSecondary)
             .lineLimit(1)
             .minimumScaleFactor(0.8)
-            .padding(.horizontal, 16)
+            .padding(.horizontal, Theme.Space.edge)
             .frame(maxWidth: fill ? .infinity : nil, minHeight: Theme.controlSize)
             .overlay(shape.strokeBorder(muted ? Theme.warning : Theme.edgeControl, lineWidth: muted ? 2 : 1))
             .contentShape(shape)
@@ -440,8 +436,8 @@ struct ApproachAlertView: View {
         Text("Пример")
             .font(.dense(15, .bold))
             .foregroundStyle(Theme.textPrimary)
-            .padding(.horizontal, 16).padding(.vertical, 8)
-            .background(Theme.quietFill, in: Capsule())
+            .padding(.horizontal, Theme.Space.edge).padding(.vertical, Theme.Space.gap)
+            .background(Theme.quietFill, in: RoundedRectangle(cornerRadius: Theme.cornerSmall, style: .continuous))
             .accessibilityHidden(true)
     }
 

@@ -229,12 +229,12 @@ extension CarPlaySurface {
         case full, compact
     }
 
-    /// Потолок текста капсулы поездки на ступени `step`: ступень минус поля
-    /// капсулы (28) и, целиком, значок с зазором (50). Длинная подпись
-    /// («yoʻlda 1 soat 25 daqiqa · kameralar: 12» — около 300 pt) обрезается,
-    /// а не раздвигает док на машину.
+    /// Потолок текста панели поездки на ступени `step`: ступень минус поля
+    /// панели (2 × 12, Theme.Space.inset); значка в панели с 10.12 нет.
+    /// Длинная подпись («yoʻlda 1 soat 25 daqiqa · kameralar: 12» — около
+    /// 300 pt) переносится, а не раздвигает док на машину.
     static func tripTextWidth(_ step: Arrival) -> Double {
-        step == .full ? AppConfig.carPlayDockEtaWidth - 28 - 50 : AppConfig.carPlayDockEtaCompactWidth - 28
+        (step == .full ? AppConfig.carPlayDockEtaWidth : AppConfig.carPlayDockEtaCompactWidth) - 24
     }
 
     /// - Parameters:

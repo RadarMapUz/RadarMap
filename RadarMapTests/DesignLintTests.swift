@@ -45,41 +45,7 @@ final class DesignLintTests: XCTestCase {
     /// Нарушения, которые вычищают этапы 1–6 плана (docs/design_language.md,
     /// раздел 5): правило → файл → этап. Новый файл сюда не добавляют — он
     /// пишется по токенам сразу. TODO(этапы 1–6): вычистить и убрать строку.
-    private let pending: [String: [String: String]] = [
-        "R11": [
-            "RadarMap/CarPlay/CarPlayDashboardView.swift": "этап 2",
-            "RadarMap/CarPlay/CarPlayOverlay.swift": "этап 2",
-            "RadarMap/CarPlay/Components/CarPlayStatusChips.swift": "этап 2",
-            "RadarMap/Features/Map/ApproachAlertView.swift": "этап 2",
-            "RadarMap/Features/Map/MapScreen+TopPanels.swift": "этап 2 (капсула пассажира)",
-            "RadarMap/Features/Map/QuickTogglesBar.swift": "этап 2",
-            "RadarMap/Features/Map/ReportButton.swift": "этап 2",
-            "RadarMap/Features/Map/StreetNamePill.swift": "этап 2",
-            "RadarMap/Features/Map/TripDestinationRow.swift": "этап 2",
-        ],
-        "R9": [
-            "RadarMap/CarPlay/CarPlayDashboardView.swift": "этап 2",
-            "RadarMap/CarPlay/CarPlayEngineLayer.swift": "этап 2",
-            "RadarMap/CarPlay/CarPlayInstrumentClusterSceneDelegate.swift": "этап 2",
-            "RadarMap/CarPlay/CarPlayOverlay.swift": "этап 2",
-            "RadarMap/CarPlay/Components/CarPlayStatusChips.swift": "этап 2",
-            "RadarMap/Features/Map/ApproachAlertView.swift": "этап 2",
-            "RadarMap/Features/Map/ArrivalCardView.swift": "этап 2",
-            "RadarMap/Features/Map/CarPlayHandoffView.swift": "этап 2",
-            "RadarMap/Features/Map/FamilyTripViews.swift": "этап 2",
-            "RadarMap/Features/Map/NavigationHUD.swift": "этап 2",
-            "RadarMap/Features/Map/NearestCameraReadout.swift": "этап 2",
-            "RadarMap/Features/Map/QuickTogglesBar.swift": "этап 2",
-            "RadarMap/Features/Map/ReportButton.swift": "этап 2",
-            "RadarMap/Features/Map/RouteBuildCard.swift": "этап 2",
-            "RadarMap/Features/Map/RoutePanel.swift": "этап 2",
-            "RadarMap/Features/Map/SpeedHUDView.swift": "этап 2",
-            "RadarMap/Features/Map/StopTripButton.swift": "этап 2",
-            "RadarMap/Features/Map/StreetNamePill.swift": "этап 2",
-            "RadarMap/Features/Map/TripDestinationRow.swift": "этап 2",
-            "RadarMap/Features/Map/TripLiveBar.swift": "этап 2",
-        ],
-    ]
+    private let pending: [String: [String: String]] = [:]
 
     private let scale: Set<Int> = [12, 15, 19, 24, 30, 38, 46]
     /// Мини-шкала виджетов и часов (Font.widgetScale).

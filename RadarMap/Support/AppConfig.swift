@@ -269,9 +269,14 @@ nonisolated enum AppConfig {
     static let mapColumnSpacing: CGFloat = 12
     /// Обязательных кнопок в колонке — в покое и в поездке одни и те же
     /// («…», «к себе», звук; «Слои» с 08.12 — строка «…»): они не прячутся
-    /// никогда, и карточкам внизу нельзя загонять их под себя. В навигации
-    /// к ним добавляется «Весь маршрут» — см. `mapColumnFixedButtons(navigating:)`.
+    /// никогда, и карточкам внизу нельзя загонять их под себя. «Весь
+    /// маршрут» в поездке — строка «…» (docs/design_language.md, 4.2).
     static let mapColumnFixedButtons = 3
+    /// Заливка прибора красным гаснет только на столько км/ч ниже порога
+    /// превышения (TripScreenLayout.speedIsOver): GPS шумит 60↔61.
+    nonisolated static let overspeedFillReleaseKmh: Double = 2
+    /// «Я пассажир» на ходу ждёт второго касания столько секунд — как «Стоп».
+    nonisolated static let passengerConfirmSeconds: TimeInterval = 3
 
     /// «Приехали» в поездке сворачивается сама, когда поехали дальше (искать
     /// парковку): быстрее этого, км/ч, или дальше этого от цели, м. Иначе
@@ -279,9 +284,6 @@ nonisolated enum AppConfig {
     static let arrivalCardCollapseKmh: Double = 20
     static let arrivalCardCollapseMeters: Double = 300
 
-    static func mapColumnFixedButtons(navigating: Bool) -> Int {
-        mapColumnFixedButtons + (navigating ? 1 : 0)
-    }
     /// Меню на карте («Карта», «Оповещения») закрывается само через столько
     /// секунд без касаний внутри. Открытое, оно перехватывает касания всей
     /// карты (касание мимо только закрывает его — MapPopover), а водитель,
@@ -2962,12 +2964,6 @@ nonisolated enum AppConfig {
     /// Телефон в поездке: низ значка «я» на столько выше верха панели поездки
     /// (TripScreenLayout.phoneMeY) — как зазор над полем HUD в машине.
     static let phoneCarGapPoints: Double = 12
-    /// Вход строки «Куда едем?» (Motion.standard, snappy 0,3 с).
-    static let whereToRowAppearSeconds: Double = 0.3
-    /// Строка входит с этой задержкой — от хода камеры: подъём машины (смена
-    /// якоря) идёт до `engineCameraDuration`, и строка ложится на своё место
-    /// не раньше, чем машина ушла с него.
-    static var whereToRowLiftLeadSeconds: Double { max(0, engineCameraDuration - whereToRowAppearSeconds) }
     /// Долгий тап по карте — точка с баром действий.
     static let mapLongPressSeconds: TimeInterval = 0.45
     /// Зум, к которому карта подъезжает по команде «в точку» (крестик камеры).

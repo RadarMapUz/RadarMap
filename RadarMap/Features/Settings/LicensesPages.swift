@@ -38,8 +38,6 @@ struct DataSourcesPage: View {
                 } label: {
                     SettingsRow(.licenses)
                 }
-            } footer: {
-                FormFooter("Приложение бесплатное, без рекламы и без слежки.")
             }
         }
         .settingsPage("Источники данных")
@@ -53,8 +51,8 @@ struct DataSourceRow: View {
 
     var body: some View {
         Link(destination: source.url) {
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: Theme.Space.inset) {
+                VStack(alignment: .leading, spacing: Theme.Space.tight) {
                     title
                         .foregroundStyle(Theme.textPrimary)
                     detail
@@ -65,12 +63,12 @@ struct DataSourceRow: View {
                         .font(.ui(12, .regular))
                         .foregroundStyle(Theme.textTertiary)
                 }
-                Spacer(minLength: 8)
+                Spacer(minLength: Theme.Space.gap)
                 Image(systemName: "arrow.up.right")
                     .font(.ui(12, .semibold))
                     .foregroundStyle(Theme.textTertiary)
             }
-            .padding(.vertical, 2)
+            .padding(.vertical, Theme.Space.tight)
             .contentShape(Rectangle())
         }
         .tint(Theme.textPrimary)
@@ -111,20 +109,18 @@ struct LicensesPage: View {
                     NavigationLink {
                         LicenseTextPage(license: license)
                     } label: {
-                        VStack(alignment: .leading, spacing: 3) {
+                        VStack(alignment: .leading, spacing: Theme.Space.tight) {
                             Text(verbatim: license.name)
                                 .foregroundStyle(Theme.textPrimary)
                             Text(verbatim: license.licenseName)
                                 .font(.ui(12))
                                 .foregroundStyle(Theme.textSecondary)
                         }
-                        .padding(.vertical, 2)
+                        .padding(.vertical, Theme.Space.tight)
                     }
                 }
             } header: {
                 FormHeader("Программы и шрифты")
-            } footer: {
-                FormFooter("Полный текст лицензии — на языке оригинала.")
             }
             Section {
                 licenseLink("Open Database License 1.0", AppConfig.odblURL)
@@ -144,7 +140,7 @@ struct LicensesPage: View {
             HStack {
                 Text(verbatim: name)
                     .foregroundStyle(Theme.textPrimary)
-                Spacer(minLength: 8)
+                Spacer(minLength: Theme.Space.gap)
                 Image(systemName: "arrow.up.right")
                     .font(.ui(12, .semibold))
                     .foregroundStyle(Theme.textTertiary)
@@ -163,7 +159,7 @@ struct LicenseTextPage: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 12) {
+            LazyVStack(alignment: .leading, spacing: Theme.Space.inset) {
                 Link(destination: license.url) {
                     Label {
                         Text(verbatim: license.url.host() ?? license.url.absoluteString)
@@ -173,7 +169,7 @@ struct LicenseTextPage: View {
                     .font(.ui(15, .semibold))
                     .foregroundStyle(Theme.accent)
                 }
-                .padding(.bottom, 4)
+                .padding(.bottom, Theme.Space.tight)
                 if failed {
                     Text("Текст лицензии не найден в сборке.")
                         .foregroundStyle(Theme.textSecondary)
@@ -187,8 +183,8 @@ struct LicenseTextPage: View {
                 }
             }
             .textSelection(.enabled)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
+            .padding(.horizontal, Theme.Space.edge)
+            .padding(.vertical, Theme.Space.inset)
         }
         .settingsPage(nil)
         .navigationTitle(Text(verbatim: license.name))

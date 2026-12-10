@@ -32,8 +32,8 @@ struct OnboardingSetupPage: View {
     var body: some View {
         let settings = env.settings
         let start: TripStart = settings.tripStartMode == .manual ? .button : .itself
-        VStack(alignment: .leading, spacing: 20) {
-            VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: Theme.Space.section) {
+            VStack(alignment: .leading, spacing: Theme.Space.tight) {
                 Text("Настроим под вас")
                     .font(.ui(24, .bold))
                     .foregroundStyle(Theme.textPrimary)
@@ -42,7 +42,7 @@ struct OnboardingSetupPage: View {
                     .foregroundStyle(Theme.textSecondary)
             }
 
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: Theme.Space.gap) {
                 header("Голос о камерах")
                 OnboardingChoiceList(options: [VoiceMode.smart, .always, .off], selected: settings.voiceMode,
                                      title: Self.title, note: Self.note) { settings.voiceMode = $0 }
@@ -55,7 +55,7 @@ struct OnboardingSetupPage: View {
             }
             .onboardingEntrance(index: 0, shown: playing)
 
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: Theme.Space.gap) {
                 header("Начало поездки")
                 OnboardingChoiceList(options: [TripStart.itself, .button], selected: start,
                                      title: { $0 == .itself ? "Само" : "Кнопкой" },
@@ -72,8 +72,8 @@ struct OnboardingSetupPage: View {
                 alwaysWarning
             }
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 20)
+        .padding(.horizontal, Theme.Space.edge)
+        .padding(.vertical, Theme.Space.edge)
         .alertSample(isPresented: $showsSample)
     }
 
@@ -84,11 +84,11 @@ struct OnboardingSetupPage: View {
     /// Без «Всегда» — обычным текстом и ссылкой, без жёлтого: жёлтая на
     /// странице одна, «Открыть карту».
     private var alwaysWarning: some View {
-        HStack(alignment: .center, spacing: 8) {
+        HStack(alignment: .center, spacing: Theme.Space.gap) {
             FormNote(env.location.isAuthorized ? "Без «Всегда» в фоне камеры молчат"
                                                : "Без геопозиции камер не будет",
                      symbol: "exclamationmark.triangle.fill", tint: Theme.warning)
-            Spacer(minLength: 4)
+            Spacer(minLength: Theme.Space.tight)
             Button {
                 guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
                 UIApplication.shared.open(url)
@@ -143,7 +143,7 @@ struct OnboardingChoiceList<Option: Hashable>: View {
                     withMotion(Motion.standard) { pick(option) }
                 } label: {
                     HStack(spacing: RowMetrics.gap) {
-                        VStack(alignment: .leading, spacing: 2) {
+                        VStack(alignment: .leading, spacing: Theme.Space.tight) {
                             Text(title(option))
                                 .font(.ui(15, .semibold))
                                 .foregroundStyle(Theme.textPrimary)
@@ -152,7 +152,7 @@ struct OnboardingChoiceList<Option: Hashable>: View {
                                 .foregroundStyle(Theme.textSecondary)
                         }
                         .fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 8)
+                        Spacer(minLength: Theme.Space.gap)
                         Image(systemName: "checkmark")
                             .font(.ui(15, .bold))
                             .foregroundStyle(Theme.accent)
@@ -160,7 +160,7 @@ struct OnboardingChoiceList<Option: Hashable>: View {
                             .accessibilityHidden(true)
                     }
                     .padding(.horizontal, RowMetrics.horizontal)
-                    .padding(.vertical, 10)
+                    .padding(.vertical, Theme.Space.gap)
                     .frame(minHeight: Theme.controlSize)
                     .contentShape(Rectangle())
                 }
@@ -180,7 +180,7 @@ private struct OnboardingVoicePreview: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Theme.Space.inset) {
             Image(systemName: mode == .off ? "speaker.slash.fill" : "speaker.wave.2.fill")
                 .font(.ui(19, .semibold))
                 .foregroundStyle(mode == .off ? Theme.textSecondary : Theme.accent)
@@ -198,8 +198,8 @@ private struct OnboardingVoicePreview: View {
                     .transition(.opacity)
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
+        .padding(.horizontal, Theme.Space.edge)
+        .padding(.vertical, Theme.Space.inset)
         .frame(minHeight: 60)
         .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
         .accessibilityElement(children: .combine)
@@ -221,7 +221,7 @@ struct OnboardingVoiceBars: View {
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 20, paused: !playing)) { context in
             let t = playing ? context.date.timeIntervalSinceReferenceDate : 0
-            HStack(spacing: 3) {
+            HStack(spacing: Theme.Space.tight) {
                 ForEach(0..<5, id: \.self) { index in
                     Capsule()
                         .fill(Theme.accent)

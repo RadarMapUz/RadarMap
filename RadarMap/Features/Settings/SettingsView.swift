@@ -5,7 +5,9 @@
 //  Корень настроек (переделка 08.12): четыре группы — «В дороге», «Моё»,
 //  «Данные и приватность», «Приложение», — справа у строки ответ на вопрос,
 //  ради которого заходят («Авто · +10 км/ч», «По солнцу», «Метан»), и поиск
-//  по всем строкам. Проблема с разрешениями — первой строкой, оранжевым.
+//  по всем строкам. Проблема с разрешениями — та же строка «Разрешения»,
+//  поднятая первой с янтарной плиткой; остальные плитки нейтральные. Шапка —
+//  `SheetHeader` и поле поиска под ней; вложенные страницы — системный стек.
 //  Страницы — SettingsPages.swift и соседние файлы, маршруты — SettingsRoute.
 //
 
@@ -33,18 +35,31 @@ struct SettingsView: View {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—"
     }
 
+    @FocusState private var searchFocused: Bool
+
     var body: some View {
         NavigationStack(path: $path) {
-            List {
-                if query.trimmingCharacters(in: .whitespaces).isEmpty {
-                    groups
-                } else {
-                    results
+            VStack(alignment: .leading, spacing: 0) {
+                SheetHeader(title: Text("Настройки"), onClose: { dismiss() })
+                    .padding(.leading, Theme.Space.edge)
+                    .padding(.trailing, Theme.Space.gap)
+                    .padding(.top, Theme.Space.edge)
+                SheetSearchField(text: $query, prompt: Text("Поиск в настройках"), focus: $searchFocused)
+                    .padding(.horizontal, Theme.Space.edge)
+                    .padding(.top, Theme.Space.gap)
+                List {
+                    if query.trimmingCharacters(in: .whitespaces).isEmpty {
+                        groups
+                    } else {
+                        results
+                    }
                 }
+                .scrollDismissesKeyboard(.immediately)
+                // Заголовок остаётся подписью «Назад» у вложенных страниц.
+                .settingsPage("Настройки")
             }
-            .settingsPage("Настройки")
-            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic),
-                        prompt: Text("Поиск в настройках"))
+            .background(Theme.background)
+            .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: String.self) { SettingsRoute.page($0) }
             .onAppear {
                 env.usage.noteScreen("settings")
@@ -55,15 +70,11 @@ struct SettingsView: View {
                 }
                 #endif
             }
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Готово") { dismiss() }
-                }
-            }
             .sheet(isPresented: $showFeedback) {
                 FeedbackFormView()
             }
         }
+        .presentationBackground(Theme.background)
     }
 
     // MARK: - Группы
@@ -157,9 +168,10 @@ struct SettingsView: View {
 enum SettingsValues {
     static func alerts(_ settings: AppSettings) -> String {
         if settings.isMuted { return String(localized: "Без звука") }
-        let profile = settings.alertProfile.title
-        guard settings.speedLimitsEnabled else { return profile }
-        return profile + " · " + tolerance(settings.overspeedTolerance)
+        // Один словарь голоса везде: «Обо всех / При превышении / Без голоса».
+        let voice = settings.voiceMode.title
+        guard settings.speedLimitsEnabled else { return voice }
+        return voice + " · " + tolerance(settings.overspeedTolerance)
     }
 
     static func tolerance(_ value: Double) -> String {
@@ -231,8 +243,8 @@ enum SettingsValues {
 
 // MARK: - Строка раздела
 
-/// Раздел настроек: иконка, название, маршрут. Цвета значков не спорят с
-/// цветами камер: красный — только у «Камеры и звук».
+/// Раздел настроек: иконка, название, маршрут. Плитки нейтральные, как в
+/// iOS; янтарная — только у строки, требующей внимания.
 enum SettingsItem {
     case permissions, alerts, trip, vehicle, route
     case map, offline, places, family
@@ -249,7 +261,7 @@ enum SettingsItem {
         case .route:    return String(localized: "Маршрут и погода")
         case .map:      return String(localized: "Карта и тема")
         case .offline:  return String(localized: "Офлайн-карты")
-        case .places:   return String(localized: "Дом и работа")
+        case .places:   return String(localized: "Мои места")
         case .family:   return String(localized: "Близкие видят прибытие")
         case .learning: return String(localized: "Приложение учится")
         case .history:  return String(localized: "История поездок")
@@ -276,7 +288,7 @@ enum SettingsItem {
         case .route:    return "arrow.triangle.turn.up.right.diamond.fill"
         case .map:      return "map.fill"
         case .offline:  return "arrow.down.circle.fill"
-        case .places:   return "house.fill"
+        case .places:   return Icon.myPlaces
         case .family:   return "person.2.fill"
         case .learning: return "sparkles"
         case .history:  return "clock.arrow.circlepath"
@@ -337,7 +349,7 @@ struct SettingsRow: View {
     }
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Theme.Space.gap) {
             RowContent(symbol: item.symbol, tone: attention ? Theme.attentionTone : .neutral, title: item.title,
                        value: value, valueKind: .choice, valueTint: attention ? Theme.warning : nil)
             if let accessory {
@@ -347,7 +359,7 @@ struct SettingsRow: View {
                     .accessibilityHidden(true)
             }
         }
-        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] + 42 }
+        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] + RowMetrics.badge + RowMetrics.gap }
         .contentShape(Rectangle())
     }
 }
@@ -371,6 +383,7 @@ enum SettingsRoute {
         case "roadpilot": RoadPilotPreview()
         #endif
         case "places": PlacesSettingsPage()
+        case let name where name.hasPrefix("help:"): HelpSettingsPage(open: String(name.dropFirst(5)))
         case "learning": LearningSettingsPage()
         case "privacy": PrivacySettingsPage()
         case "notifications": NotificationsSettingsPage()
@@ -393,13 +406,13 @@ enum SettingsRoute {
 }
 
 extension View {
-    /// Общий вид страницы настроек: шрифт 15, поля 16, секции через 16,
-    /// фон приложения, заголовок посередине.
+    /// Общий вид страницы настроек: шрифт 15, поля 16, секции через 24
+    /// (сетка 2.1), фон приложения, заголовок вложенной страницы посередине.
     func settingsPage(_ title: LocalizedStringKey? = nil) -> some View {
         self
             .font(.ui(15))
-            .listSectionSpacing(16)
-            .contentMargins(.horizontal, 16, for: .scrollContent)
+            .listSectionSpacing(Theme.Space.section)
+            .contentMargins(.horizontal, Theme.Space.edge, for: .scrollContent)
             .scrollContentBackground(.hidden)
             .background(Theme.background)
             .backport.scrollEdgeEffectStyle(.hard, for: .top)
@@ -472,7 +485,7 @@ struct SettingsSegment<Value: Hashable>: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Theme.Space.gap) {
             RowContent(title: String(localized: title), titleWeight: .regular,
                        caption: caption.map { String(localized: $0) })
             Picker(String(localized: title), selection: $selection) {
@@ -481,7 +494,7 @@ struct SettingsSegment<Value: Hashable>: View {
             .pickerStyle(.segmented)
             .labelsHidden()
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, Theme.Space.tight)
     }
 }
 
@@ -535,7 +548,7 @@ struct SettingsExternalRow: View {
 
     var body: some View {
         Link(destination: url) {
-            HStack(spacing: 8) {
+            HStack(spacing: Theme.Space.gap) {
                 RowContent(title: title, titleWeight: .regular, caption: caption)
                 Image(systemName: "arrow.up.right")
                     .font(.ui(12, .semibold))
@@ -563,12 +576,25 @@ struct SettingsDangerRow: View {
     }
 }
 
-/// «Как это работает» — подробности, спрятанные за одной строкой.
-///
-/// Сноски страниц настроек выросли до трёх абзацев под каждой секцией
-/// (снимки 12.10: экран «Поездка» — две трети серого текста). Текст нужен,
-/// но не каждому и не каждый раз: строка раскрывается касанием, а сноска
-/// под секцией остаётся в одно предложение.
+/// Одна ссылка внизу страницы настроек: подробности — в «Помощи», сразу у
+/// нужного вопроса. До 10.12 под каждой секцией стояло своё «Как это
+/// работает» — третий слой серого после подписи и сноски.
+struct SettingsHelpLink: View {
+    /// Вопрос «Помощи» (`HelpSettingsPage.Item.id`).
+    let topic: String
+
+    var body: some View {
+        Section {
+            NavigationLink(value: "help:" + topic) {
+                RowContent(title: String(localized: "Подробнее — в «Помощи»"), titleWeight: .regular)
+            }
+        }
+    }
+}
+
+/// Подробности за одной строкой: расчёт с числами («Как посчитано» на
+/// странице «Машина») и справки «Итогов». В Настройках «Как это работает»
+/// больше нет — там `SettingsHelpLink`.
 struct SettingsExplainer: View {
     private let lines: [Text]
     private let title: LocalizedStringKey
@@ -595,7 +621,7 @@ struct SettingsExplainer: View {
     var body: some View {
         DisclosureGroup(isExpanded: $expanded) {
             ExplainerBullets(lines: lines)
-                .padding(.vertical, 6)
+                .padding(.vertical, Theme.Space.tight)
         } label: {
             Label(title, systemImage: symbol)
                 .font(.ui(15))
@@ -610,11 +636,11 @@ struct ExplainerBullets: View {
     let lines: [Text]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Theme.Space.gap) {
             ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: Theme.Space.gap) {
                     Circle().fill(Theme.textTertiary).frame(width: 5, height: 5)
-                        .padding(.top, 6)
+                        .padding(.top, Theme.Space.tight)
                     line
                         .font(.ui(15))
                         .foregroundStyle(Theme.textSecondary)

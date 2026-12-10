@@ -2,9 +2,9 @@
 //  SettingsMinePages.swift
 //  RadarMap
 //
-//  Страницы группы «Моё»: «Дом и работа», «Приложение учится» и группа
-//  «Штрафы» страницы «Машина». Избранное и недавние — лист «Мои места» на
-//  карте, здесь только два слота и срок работы.
+//  Страницы группы «Моё»: «Мои места», «Приложение учится» и группа
+//  «Штрафы» страницы «Машина». «Мои места» — тот же список, что лист из
+//  «Ещё» (MyPlacesList), плюс срок работы; недавние — только в поиске.
 //
 
 import SwiftUI
@@ -15,91 +15,23 @@ import UIKit
 
 struct PlacesSettingsPage: View {
     @Environment(AppEnvironment.self) private var env
-    @State private var assignSlot: PlaceSlot?
-    /// «Выбрать на карте» — тот же экран, что у «Моих мест» в баре.
-    @State private var pickSlot: PlaceSlot?
-    /// Адреса выученных мест — для строки «Похоже, дом здесь».
-    @State private var learnedTitles: [PlaceSlot: String] = [:]
+    @State private var undo: PlaceUndo?
 
     var body: some View {
-        Form {
-            ForEach(PlaceSlot.allCases) { slot in
-                Section {
-                    placeRow(slot)
-                    if env.settings.place(for: slot) == nil, let learned = learned(slot),
-                       let title = learnedTitles[slot] {
-                        suggestionRow(slot, learned: learned, title: title)
-                    }
-                } header: {
-                    FormHeader(verbatim: slot.name)
-                } footer: {
-                    if slot == PlaceSlot.allCases.last {
-                        FormFooter("Адрес — поиском или точкой на карте.")
-                    }
-                }
-            }
+        // Касание строки здесь ничего не строит: из Настроек не едут, правка —
+        // «Изменить» справа, как в листе.
+        MyPlacesList(actions: PlaceActions(), undo: $undo) {
             if hasWork {
                 arrivalTargetSection
             }
         }
-        .settingsPage("Дом и работа")
-        .sheet(item: $assignSlot) { slot in
-            SearchView(initialAssign: slot)
-        }
-        .fullScreenCover(item: $pickSlot) { slot in
-            PlacePickerMap(slot: slot, start: .init(for: slot, env: env))
-        }
-        .task(id: env.learnedPlaces.map(\.id)) { await resolveLearnedTitles() }
-    }
-
-    private func learned(_ slot: PlaceSlot) -> FrequentPlaces.Place? {
-        env.learnedPlaces.first { $0.kind.rawValue == slot.rawValue }
-    }
-
-    private func resolveLearnedTitles() async {
-        for slot in PlaceSlot.allCases where env.settings.place(for: slot) == nil {
-            guard let place = learned(slot) else { continue }
-            learnedTitles[slot] = await PlaceTitle.resolve(place.coordinate, env: env)
-        }
+        .settingsPage("Мои места")
+        .placeUndoToast($undo)
     }
 
     /// Работа известна — заданная или выученная: срок без работы не к чему.
     private var hasWork: Bool {
         env.settings.place(for: .work) != nil || env.learnedPlaces.contains { $0.kind == .work }
-    }
-
-    private func placeRow(_ slot: PlaceSlot) -> some View {
-        let place = env.settings.place(for: slot)
-        return HStack(spacing: RowMetrics.gap) {
-            RowContent(symbol: slot.symbol, tint: place == nil ? Theme.textTertiary : Theme.textSecondary,
-                       tone: place == nil ? nil : slot.tone,
-                       title: place.map { PlaceName.shown($0.title) } ?? slot.notSetTitle, titleWeight: .regular)
-            PlaceAssignMenu(onSearch: { assignSlot = slot }, onMap: { pickSlot = slot },
-                            onCurrent: PlaceTitle.currentAssigner(slot, env: env)) {
-                PlaceAssignLabel(isSet: place != nil)
-            }
-        }
-        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-            if place != nil {
-                Button(role: .destructive) {
-                    env.settings.setPlace(nil, for: slot)
-                } label: {
-                    Label("Удалить", systemImage: "trash")
-                }
-            }
-        }
-    }
-
-    /// Выученное место — одной строкой и только когда догадка уверенная.
-    private func suggestionRow(_ slot: PlaceSlot, learned: FrequentPlaces.Place, title: String) -> some View {
-        HStack(spacing: RowMetrics.gap) {
-            RowContent(title: slot == .home ? String(localized: "Похоже, дом здесь:")
-                                            : String(localized: "Похоже, работа здесь:"),
-                       titleWeight: .regular, caption: title)
-            PillButton(title: String(localized: "Сохранить")) {
-                env.settings.setPlace(SavedPlace(title: title, lat: learned.lat, lon: learned.lon), for: slot)
-            }
-        }
     }
 
     /// «Быть на работе к 9:00» (8.6): запас в дороге вместо «как обычно».
@@ -164,10 +96,6 @@ struct LearningSettingsPage: View {
                                caption: settings.tripodHints ? "в их обычное время" : "нужны частые места треног",
                                isOn: $settings.tripodHabitVoice)
                     .disabled(!settings.tripodHints)
-                SettingsExplainer([
-                    "Камеру, которую вы проезжаете шесть и больше раз за месяц и ни разу с превышением, приложение перестаёт называть вслух. На карте у неё галочка; одно превышение — и она снова говорит.",
-                    "Места треног — где разные водители в разные дни отмечали треногу. Это память о прошлом, а не отметка: стоит ли тренога сейчас, приложение не знает.",
-                ])
             } header: {
                 FormHeader("Камеры и треноги")
             }
@@ -196,15 +124,11 @@ struct LearningSettingsPage: View {
                                        settings.parkedCarHint = on
                                        if !on { env.location.forgetParkedCar() }
                                    }))
-                SettingsExplainer([
-                    "Дом и работа определяются по распорядку: куда вы приезжаете вечером и куда утром буднего дня.",
-                    "Время дороги запоминается по участкам — из него прогноз «приеду в 9:12, как обычно».",
-                    "Метка машины забывается, когда вы вернулись к ней, начали поездку или прошло трое суток.",
-                    "Всё считается на телефоне и никуда не отправляется.",
-                ])
             } header: {
                 FormHeader("Места и дорога")
             }
+
+            SettingsHelpLink(topic: "learning")
         }
         .settingsPage("Приложение учится")
         .forgetDialog($forget)
@@ -266,7 +190,7 @@ struct FineCheckSection: View {
                 }
                 openURL(AppConfig.fineCheckPortalURL)
             } label: {
-                HStack(spacing: 8) {
+                HStack(spacing: Theme.Space.gap) {
                     RowContent(title: String(localized: "Проверить на портале"), titleWeight: .regular,
                                caption: copied ? String(localized: "Номер скопирован — вставьте его на портале.") : nil)
                     Image(systemName: "arrow.up.right")

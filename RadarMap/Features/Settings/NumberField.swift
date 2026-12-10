@@ -31,12 +31,12 @@ struct FieldRow<Field: View>: View {
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityHidden(true)
         if typeSize.isAccessibilitySize {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: Theme.Space.tight) {
                 text
                 field().frame(maxWidth: .infinity, alignment: .trailing)
             }
         } else {
-            HStack(spacing: 12) {
+            HStack(spacing: Theme.Space.inset) {
                 text.layoutPriority(1)
                 field()
             }

@@ -83,18 +83,10 @@ struct FamilyShareSettingsPage: View {
             } header: {
                 FormHeader("Для всех близких")
             } footer: {
-                FormFooter(paused ? "До завтра поездок не видит никто." : "Пусто — «Водитель».")
+                if paused { FormFooter("До завтра поездок не видит никто.") }
             }
 
-            Section {
-                SettingsExplainer([
-                    "«Когда еду домой» — поездку домой приложение узнаёт по цели маршрута, по вашему распорядку (как подсказку «Домой») или по кнопке «Еду домой» в поездке. В смене таксиста — по цели и кнопке.",
-                    "Близкий видит только время и «в пути / задерживается / дома» — ни карты, ни точки, ни маршрута, ни скорости.",
-                    "На сервер уходят время, статус и ваше имя для близких. Хранятся в памяти сервера, пока идёт поездка, и гаснут сами.",
-                    "Ссылка постоянная. Ушла не тому — «Сменить ссылку» у этого человека: остальные не заметят.",
-                    "В поездке — глаз у времени прибытия, пауза — в меню «…». «Я пассажир» — не видит никто.",
-                ])
-            }
+            SettingsHelpLink(topic: "family")
         }
         .settingsPage("Близкие видят прибытие")
         .navigationDestination(item: $opened) { FamilyRecipientPage(id: $0) }
@@ -149,9 +141,9 @@ struct FamilyRecipientRow: View {
     let isPaused: Bool
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Theme.Space.inset) {
             FamilyAvatar(recipient: recipient)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Theme.Space.tight) {
                 Text(recipient.name)
                     .font(.ui(15, .semibold))
                     .foregroundStyle(Theme.textPrimary)
@@ -161,7 +153,7 @@ struct FamilyRecipientRow: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, Theme.Space.tight)
         .accessibilityElement(children: .combine)
     }
 

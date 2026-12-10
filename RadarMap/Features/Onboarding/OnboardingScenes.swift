@@ -100,7 +100,7 @@ struct OnboardingRoadScene: View {
     }
 
     private func voice(on: Bool, moving: Bool) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Theme.Space.gap) {
             OnboardingVoiceBars(playing: on)
             // Настоящая фраза у камеры при превышении (VoiceText.camera с
             // хвостом скорости и лимита): в сцене 72 при лимите 60 (B1).
@@ -110,17 +110,17 @@ struct OnboardingRoadScene: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .foregroundStyle(Theme.textPrimary)
         }
-        .padding(.horizontal, 14).padding(.vertical, 8)
+        .padding(.horizontal, Theme.Space.inset).padding(.vertical, Theme.Space.gap)
         // Фраза в две строки — скруглённая плашка, а не капсула.
         .mapSurface(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
-        .padding(.horizontal, 16)
+        .padding(.horizontal, Theme.Space.edge)
         .scaleEffect(on ? 1 : 0.85, anchor: .bottom)
         .opacity(on ? 1 : 0)
         .motionAnimation(moving ? .spring(response: 0.3, dampingFraction: 0.7) : nil, value: on)
     }
 
     private func plateView(meters: Double, speed: Int, passed: Bool) -> some View {
-        HStack(spacing: 10) {
+        HStack(spacing: Theme.Space.gap) {
             if passed {
                 Image(systemName: "checkmark.seal.fill")
                     .font(.ui(24))
@@ -143,10 +143,10 @@ struct OnboardingRoadScene: View {
                 .font(.numeral(20, .bold).monospacedDigit()) // lint:allow рисунок
                 .foregroundStyle(speed > 60 ? Theme.danger : Theme.textPrimary)
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, Theme.Space.inset)
         .frame(height: 56)
         .mapSurface(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
-        .padding(.horizontal, 14)
+        .padding(.horizontal, Theme.Space.inset)
     }
 }
 

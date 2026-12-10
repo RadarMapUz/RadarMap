@@ -27,17 +27,17 @@ struct FeedbackFormView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: Theme.Space.edge) {
                     if state == .sent || state == .queued {
                         sentCard
                     } else {
                         editor
                     }
                 }
-                .padding(16)
+                .padding(Theme.Space.edge)
             }
             .background(Theme.background)
-            .navigationTitle("Письмо")
+            .navigationTitle("Написать разработчику")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 // «Закрыть» и смахивание вниз выбрасывали набранное сообщение
@@ -77,15 +77,15 @@ struct FeedbackFormView: View {
             .scrollContentBackground(.hidden)
             .focused($messageFocused)
             .frame(minHeight: 140)
-            .padding(12)
+            .padding(Theme.Space.inset)
             .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
             .overlay(alignment: .topLeading) {
                 if message.isEmpty {
                     Text("Опишите проблему или идею…")
                         .font(.ui(15))
                         .foregroundStyle(Theme.textTertiary)
-                        .padding(.top, 20)
-                        .padding(.leading, 17)
+                        .padding(.top, Theme.Space.edge)
+                        .padding(.leading, Theme.Space.edge)
                         .allowsHitTesting(false)
                 }
             }
@@ -93,26 +93,26 @@ struct FeedbackFormView: View {
         Text("Контакт для ответа (необязательно)")
             .font(.ui(12, .semibold))
             .foregroundStyle(Theme.textSecondary)
-            .padding(.bottom, -8)
+            .padding(.bottom, -Theme.Space.gap)
         TextField("Телефон или Telegram", text: $contact)
             .accessibilityLabel(Text("Контакт для ответа (необязательно)"))
             .font(.ui(15))
             .foregroundStyle(Theme.textPrimary)
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
+            .padding(.horizontal, Theme.Space.edge)
+            .padding(.vertical, Theme.Space.inset)
             .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
 
         if state == .sending {
-            HStack(spacing: 10) {
+            HStack(spacing: Theme.Space.gap) {
                 ProgressView().controlSize(.small)
                 Text("Отправляем…")
                     .font(.ui(15, .regular))
                     .foregroundStyle(Theme.textSecondary)
             }
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 12)
+            .padding(.vertical, Theme.Space.inset)
         } else {
             Text(String(format: String(localized: "К письму приложим версию %@."), SettingsView.appVersionShort))
                 .font(.ui(12))
@@ -123,7 +123,7 @@ struct FeedbackFormView: View {
     /// Честный итог: «отправлено» либо «сохранено в очередь» — не врём про сеть.
     private var sentCard: some View {
         let queued = state == .queued
-        return VStack(spacing: 12) {
+        return VStack(spacing: Theme.Space.inset) {
             IconBadge(symbol: queued ? "tray.full.fill" : "checkmark.circle.fill",
                       size: 44)
             Text(queued ? String(localized: "Спасибо! Отправим, когда появится связь.")
@@ -133,7 +133,7 @@ struct FeedbackFormView: View {
                 .multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 48)
+        .padding(.vertical, Theme.Space.section + Theme.Space.section)
         .transition(.scale(scale: 0.9).combined(with: .opacity))
     }
 

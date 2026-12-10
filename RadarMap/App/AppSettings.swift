@@ -73,11 +73,13 @@ enum PlaceSlot: String, CaseIterable, Identifiable {
 enum AlertMode: String, CaseIterable, Identifiable {
     case auto, city, highway
     var id: String { rawValue }
+    /// В интерфейсе — «Длина фраз» (решение владельца 10.12): «Город/Трасса»
+    /// называли ту же настройку голоса вторым набором слов.
     var title: String {
         switch self {
         case .auto: return String(localized: "Авто")
-        case .city: return String(localized: "Город")
-        case .highway: return String(localized: "Трасса")
+        case .city: return String(localized: "Коротко")
+        case .highway: return String(localized: "Подробно")
         }
     }
     var symbol: String {

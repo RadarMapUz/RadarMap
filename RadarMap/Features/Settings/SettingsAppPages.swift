@@ -30,14 +30,10 @@ struct PrivacySettingsPage: View {
                     .onChange(of: settings.lockScreenPrivate) { _, _ in
                         env.lockScreenPrivacyChanged()
                     }
-                SettingsExplainer([
-                    "Статистика раз в сутки: поездки, километры, оповещения, проезды камер, отметки, открытые экраны; модель телефона, версии iOS и приложения, доступ к геопозиции и номер устройства, который сам меняется раз в 30 дней. Без маршрутов, координат и времени событий.",
-                    "Для пробок уходят куски пути около километра: точки с временем от начала куска и скоростью. Без устройства и без времени суток; первые и последние 400 м поездки и всё ближе 300 м от дома и работы не уходят никогда.",
-                    "На оповещения о камерах ни то ни другое не влияет.",
-                ])
                 SettingsExternalRow(title: String(localized: "Политика конфиденциальности"),
                                     url: AppConfig.privacyPolicyURL)
             }
+            SettingsHelpLink(topic: "privacy")
         }
         .settingsPage("Конфиденциальность")
     }
@@ -110,9 +106,9 @@ struct DatabaseSettingsPage: View {
                 Button {
                     Task { await env.sync.check(force: true) }
                 } label: {
-                    HStack(spacing: 8) {
+                    HStack(spacing: Theme.Space.gap) {
                         Text("Проверить обновления")
-                        Spacer(minLength: 8)
+                        Spacer(minLength: Theme.Space.gap)
                         syncStatusView
                     }
                     .contentShape(Rectangle())
@@ -189,7 +185,7 @@ struct HiddenCamerasPage: View {
             } else if !cameras.isEmpty {
                 Section {
                     ForEach(cameras) { camera in
-                        HStack(spacing: 12) {
+                        HStack(spacing: Theme.Space.inset) {
                             CameraIcon(kind: camera.kind, side: 30)
                             RowContent(title: camera.displayTitle, titleWeight: .regular,
                                        caption: camera.kind.displayName)

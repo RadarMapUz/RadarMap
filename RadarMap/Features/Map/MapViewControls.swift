@@ -81,20 +81,16 @@ struct MapZoomButtons: View {
 /// Круг звука (решение владельца 08.12): одно касание — «Без звука до конца
 /// поездки» (тот же TripMute, что кнопка в окне камеры) и плашка «Вернуть»
 /// внизу; звук выключен — глиф янтарный, перечёркнутый, касание возвращает
-/// звук. Долгое нажатие — меню звука («Оповещения»). Вибрация и окно камеры
-/// остаются: камера не пропадает, она молчит.
+/// звук. Меню звука — строкой «…» «Звук и сигнал», долгого нажатия нет
+/// (docs/design_language.md, дубль 11). Вибрация и окно камеры остаются:
+/// камера не пропадает, она молчит.
 struct MapMuteButton: View {
     @Environment(AppEnvironment.self) private var env
     let map: MapState
-    let onMenu: () -> Void
-    /// Долгое нажатие сработало — отпускание пальца не должно ещё и
-    /// переключить звук.
-    @State private var longPressed = false
 
     var body: some View {
         let muted = env.settings.isMuted
         Button {
-            if longPressed { longPressed = false; return }
             if muted {
                 env.settings.setMuted(false)
             } else {
@@ -113,23 +109,8 @@ struct MapMuteButton: View {
         }
         .buttonStyle(PressableStyle())
         .tapTarget()
-        .simultaneousGesture(LongPressGesture(minimumDuration: 0.45).onEnded { _ in
-            longPressed = true
-            onMenu()
-        })
-        // Палец отпустили — где угодно, хоть мимо кнопки: флаг долгого нажатия
-        // гаснет чуть позже действия кнопки, иначе следующее касание «без
-        // звука» у камеры проглатывалось бы.
-        .simultaneousGesture(DragGesture(minimumDistance: 0).onEnded { _ in
-            guard longPressed else { return }
-            Task {
-                await Task.pause(seconds: 0.15)
-                longPressed = false
-            }
-        })
         .accessibilityLabel(muted ? Text("Звук выключен") : Text("Звук включён"))
         .accessibilityHint(muted ? Text("Включить звук")
                                  : Text(verbatim: TripMute.title(isTripActive: env.location.isTripActive)))
-        .accessibilityAction(named: Text("Меню звука")) { onMenu() }
     }
 }

@@ -69,10 +69,10 @@ struct TripMenuPanel: View {
     private var shownTiles: [TripMenuSlots.Tile] {
         guard let choice = shareChoice else { return tiles }
         let arrival: TripMenuSlots.Action = choice.sharing ? .stopSharing : .shareArrival
-        return [.init(slot: .search, action: .back, enabled: true),
-                .init(slot: .myPlaces, action: arrival, enabled: choice.arrivalEnabled,
+        return [.init(slot: .layers, action: .back, enabled: true),
+                .init(slot: .along, action: arrival, enabled: choice.arrivalEnabled,
                       note: choice.arrivalEnabled ? nil : .unavailable),
-                .init(slot: .along, action: choice.watching ? .pauseFamily : .goingHome, enabled: true)]
+                .init(slot: .share, action: choice.watching ? .pauseFamily : .goingHome, enabled: true)]
     }
 
     private func row(_ tile: TripMenuSlots.Tile) -> some View {
@@ -117,6 +117,7 @@ struct TripMenuPanel: View {
         case .places:       return Text("Дом, работа, избранное")
         case .startsItself: return Text("Обычно начинается сама")
         case .unavailable:  return Text("Сейчас недоступно")
+        case .notSaved:     return Text("Поездка не сохранится")
         }
     }
 
@@ -126,17 +127,17 @@ struct TripMenuPanel: View {
         switch action {
         case .layers:        return Text("Слои")
         case .startTrip:     return Text("Начать поездку")
-        case .search:        return Text("Поиск")
         case .myPlaces:      return Text("Мои места")
         case .alongRoute:    return Text("По пути")
-        case .routeCameras:  return Text("Камеры на маршруте")
+        case .routeOverview: return Text("Весь маршрут")
+        case .soundToggles:  return Text("Звук и сигнал")
+        case .passenger:     return Text("Я пассажир")
         case .shareArrival:  return Text("Поделиться прибытием")
         case .shareChoice:   return Text("Поделиться")
         case .back:          return Text("Назад")
         case .stopSharing:   return Text("Не делиться")
         case .goingHome:     return Text("Еду домой")
         case .pauseFamily:   return Text("Пауза для близких")
-        case .stats:         return Text("Итоги")
         case .addCamera:     return Text("Добавить камеру")
         case .settings:      return Text("Настройки")
         }
@@ -149,15 +150,13 @@ struct TripMenuHost: View {
     @Environment(AppEnvironment.self) private var env
     /// Док на экране (покой) и что в нём; nil — дока нет.
     var dock: TripMenuSlots.Dock?
-    /// Строка «Куда едем?» с полем и «Мои места» в панели поездки на экране.
-    var rowOnScreen = false
-    /// Третий ряд — с гистерезисом (TripMenuSlots.parked), один на экран:
+    /// «Стоим» — с гистерезисом (TripMenuSlots.parked), один на экран:
     /// пишет TripParkedDriver; nil — ещё не решено.
     var parked: Bool?
     var maxHeight: CGFloat = .infinity
     let onPick: (TripMenuSlots.Action) -> Void
     let onClose: () -> Void
-    /// Ряд и строка на момент открытия (TripMenuSlots.Opened).
+    /// «Стоим» на момент открытия (TripMenuSlots.Opened).
     @State private var opened: TripMenuSlots.Opened?
 
     var body: some View {
@@ -165,7 +164,7 @@ struct TripMenuHost: View {
         let shown = TripMenuSlots.situation(live, opened: opened, speedKmh: env.location.speedKmh)
         TripMenuPanel(tiles: TripMenuSlots.tiles(shown), maxHeight: maxHeight,
                       onPick: onPick, onClose: onClose)
-            .onAppear { if opened == nil { opened = .init(parked: live.parked, row: rowOnScreen) } }
+            .onAppear { if opened == nil { opened = .init(parked: live.parked) } }
     }
 
     private var situation: TripMenuSlots.Situation {
@@ -173,6 +172,7 @@ struct TripMenuHost: View {
         let location = env.location
         return TripMenuSlots.Situation(
             dock: dock,
+            isTripActive: location.isTripActive,
             hasRoute: env.route.isActive,
             isSharingArrival: sharing,
             canShareArrival: !sharing && env.etaShare.isAvailable,
@@ -182,8 +182,6 @@ struct TripMenuHost: View {
                                                          pausedThisTrip: env.family.pausedThisTrip,
                                                          headingHome: env.family.isHeadingHome, now: Date()),
             parked: parked ?? TripScreenLayout.tripMenuShowsParkedItems(speedKmh: location.speedKmh),
-            searchOnScreen: rowOnScreen,
-            placesOnScreen: rowOnScreen,
             canStartTrip: !location.isTripActive,
             familyWatching: location.isTripActive && !env.family.liveNames.isEmpty)
     }
@@ -199,7 +197,7 @@ private struct TripMenuPanelPreview: View {
         VStack(spacing: Theme.Space.edge) {
             TripMenuPanel(tiles: TripMenuSlots.tiles(.init(dock: .init(tripStartsItself: true), canStartTrip: true)),
                           onPick: { _ in }, onClose: {})
-            TripMenuPanel(tiles: TripMenuSlots.tiles(.init(hasRoute: true, canShareArrival: true)),
+            TripMenuPanel(tiles: TripMenuSlots.tiles(.init(hasRoute: true, canShareArrival: true, parked: true)),
                           onPick: { _ in }, onClose: {})
         }
         .padding(Theme.Space.edge)

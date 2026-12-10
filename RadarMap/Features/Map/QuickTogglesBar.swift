@@ -2,9 +2,9 @@
 //  QuickTogglesBar.swift
 //  RadarMap
 //
-//  Меню «Оповещения» (каркас 12): долгое нажатие на круг звука или касание
-//  прибора. Заглушить до конца поездки, сменить режим голоса, сигнал и
-//  вибрацию — не отрывая глаз от дороги и не лазая в Настройки.
+//  Меню «Звук и сигнал» (каркас 12) — строкой «…» поездки, единственный вход
+//  (docs/design_language.md, дубль 11). Заглушить до конца поездки, сменить
+//  режим голоса, сигнал и вибрацию — не лазая в Настройки.
 //
 
 import SwiftUI
@@ -15,8 +15,8 @@ struct QuickTogglesBar: View {
 
     var body: some View {
         @Bindable var settings = env.settings
-        VStack(alignment: .leading, spacing: 12) {
-            MapPopoverHeader(title: "Оповещения", onClose: onClose)
+        VStack(alignment: .leading, spacing: Theme.Space.inset) {
+            MapPopoverHeader(title: "Звук и сигнал", onClose: onClose)
 
             // Первой строкой — то же «Без звука», что круг на карте и окно
             // камеры (TripMute): одно имя и одно поведение на всём телефоне.
@@ -24,7 +24,7 @@ struct QuickTogglesBar: View {
 
             // Голос — одна шкала «молча → умно → обо всех». Переключают её
             // именно в дороге («хватит болтать»), поэтому место ей здесь.
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: Theme.Space.tight) {
                 // Узбекские названия на SE в сегмент не влезают — тогда
                 // столбиком из трёх строк 44, а не обрезанные слова.
                 ViewThatFits(in: .horizontal) {
@@ -37,7 +37,7 @@ struct QuickTogglesBar: View {
                     .controlSize(.large)
                     .fixedSize()
                     .frame(minHeight: Theme.controlSize)
-                    VStack(spacing: 6) {
+                    VStack(spacing: Theme.Space.tight) {
                         ForEach(VoiceMode.allCases) { mode in
                             voiceRow(mode, selected: settings.voiceMode == mode) { settings.voiceMode = mode }
                         }
@@ -46,8 +46,8 @@ struct QuickTogglesBar: View {
                 // Описание выбранного — всегда: без него «Умно» читают как
                 // «молчит о треноге», а оно о внезапных точках как раз говорит.
                 Text(settings.voiceMode.detail)
-                    .font(.dense(12))
-                    .foregroundStyle(Theme.textTertiary)
+                    .font(.dense(15))
+                    .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
@@ -66,25 +66,9 @@ struct QuickTogglesBar: View {
                     .foregroundStyle(Theme.warning)
                     .fixedSize(horizontal: false, vertical: true)
             }
-
-            // Сели пассажиром, а поездка уже стартовала — выход в одно касание.
-            // Обрывает запись — поэтому разрушающая, с подписью о цене.
-            if env.location.isTripActive {
-                VStack(spacing: 6) {
-                    QuietButton(title: "Я пассажир — завершить без записи", role: .destructive) {
-                        env.location.markPassenger()
-                        onClose()
-                    }
-                    Text("Поездка не сохранится")
-                        .font(.dense(12))
-                        .foregroundStyle(Theme.textTertiary)
-                        .frame(maxWidth: .infinity)
-                }
-                .padding(.top, 4)
-            }
         }
         .typeDensity(.dense)
-        .padding(14)
+        .padding(Theme.Space.inset)
         // Сплошная панель, не стекло: над картой, которая едет, стекло
         // пересчитывает размытие каждый её кадр (правило 13.10, 4.2).
         .mapSurface(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
@@ -116,7 +100,7 @@ struct QuickTogglesBar: View {
         let voice: VoiceMode
     }
 
-    /// Режим голоса строкой — когда сегмент не влез: выбор залит, как у ChoiceChip.
+    /// Режим голоса строкой — когда сегмент не влез: выбор залит синим.
     private func voiceRow(_ mode: VoiceMode, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(verbatim: mode.title)
@@ -124,8 +108,8 @@ struct QuickTogglesBar: View {
                 .foregroundStyle(selected ? Theme.onAccentFill : Theme.textPrimary)
                 .frame(maxWidth: .infinity, minHeight: Theme.controlSize)
                 .background(selected ? AnyShapeStyle(Theme.accentFill) : AnyShapeStyle(Theme.quietFill),
-                            in: Capsule())
-                .contentShape(Capsule())
+                            in: RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
         }
         .buttonStyle(PressableStyle(.choice))
         .accessibilityAddTraits(selected ? .isSelected : [])

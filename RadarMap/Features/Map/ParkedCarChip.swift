@@ -23,7 +23,7 @@ struct ParkedCarChip: View {
             Button {
                 map.center(on: spot.coordinate)
             } label: {
-                HStack(spacing: 8) {
+                HStack(spacing: Theme.Space.gap) {
                     Image(systemName: "car.fill")
                         .font(.dense(12, .bold))
                         .foregroundStyle(Theme.onAccentFill)
@@ -42,7 +42,7 @@ struct ParkedCarChip: View {
                         .accessibilityHidden(true)
                 }
                 .mapChip(glyph: true, tappable: true)
-                .contentShape(Capsule())
+                .contentShape(Rectangle())
             }
             .buttonStyle(PressableStyle())
             // Голосом — словами: «До машины 330 метров», а не «Машина в 330 м».

@@ -199,11 +199,11 @@ struct DesignCatalogPage: View {
                     CircleControlFace(systemName: "ellipsis")
                 }
             }
-            CatalogItem("IdleDock", when: "Низ простого экрана: поле «Куда едем?» 56 pt, квадрат «Итоги», чипы Дом/Работа — синим только догадка.") {
+            CatalogItem("IdleDock", when: "Низ простого экрана: поле «Куда едем?» 56 pt и плитка «Итоги» с подписью, ниже чипы мест с мини-плиткой тона; места, где стоим, нет.") {
                 IdleDockContent(chips: [.init(kind: .home, place: .init(lat: 41.3, lon: 69.2, title: nil),
-                                              guessed: true, minutes: 25),
+                                              guessed: true, minutes: 54),
                                         .init(kind: .work, place: nil, guessed: false, minutes: nil)],
-                                onSearch: {}, onStats: {}, onChip: { _ in }, onMyPlaces: {},
+                                onSearch: {}, onStats: {}, onChip: { _ in },
                                 onStopSuggesting: {})
             }
             CatalogItem("MapShortSheet", when: "Справка над картой на 2–5 строк: высота по содержимому.") {

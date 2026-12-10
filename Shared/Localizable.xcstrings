@@ -52844,6 +52844,54 @@
           }
         }
       }
+    },
+    "Обычно начинается сама": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обычно начинается сама"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Odatda oʻzi boshlanadi"
+          }
+        }
+      }
+    },
+    "Дом, работа, избранное": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Дом, работа, избранное"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uy, ish, sevimlilar"
+          }
+        }
+      }
+    },
+    "Камеры вокруг — на карте": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Камеры вокруг — на карте"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atrofdagi kameralar — xaritada"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

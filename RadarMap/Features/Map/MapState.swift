@@ -41,7 +41,6 @@ final class MapState {
     /// Лист «Пробки»: легенда и балл города (касание чипа балла, 33H).
     var showTrafficLegend = false
     var highlightedID: Int?              // подсвеченный маркер на карте
-    var showNearbySheet = false
     var showSearch = false
     var showSettings = false
     var showStats = false

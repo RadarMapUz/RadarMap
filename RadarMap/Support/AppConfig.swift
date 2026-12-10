@@ -782,6 +782,10 @@ nonisolated enum AppConfig {
     /// предлагать это место. Шире кластера: подсказка «Домой», когда ты во
     /// дворе дома, — худшая из возможных.
     nonisolated static let placeAtRadiusMeters: CLLocationDistance = 250
+    /// Чип места в доке возвращается, только когда отошли дальше этого:
+    /// грубая точка (шаг 50 м) у края 250 м прятала и возвращала чип
+    /// «Домой», и «Работа» прыгала под пальцем на его место.
+    nonisolated static let placeChipLeaveMeters: CLLocationDistance = 350
     /// «Куда едем?» в поездке гадает от конца прошлой поездки, если старт
     /// не дальше этого от него: автостарт ловит движение уже в квартале от дома.
     nonisolated static let destinationPreviousEndRadiusMeters: CLLocationDistance = 1000

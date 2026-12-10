@@ -21,7 +21,7 @@ extension MapScreen {
     /// отметить треногу пропадал ровно тогда, когда мимо треноги едешь. Прятать
     /// нужно хром (легенду, быстрые цели, бар действий), а не органы управления.
     var controlColumn: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: AppConfig.mapColumnSpacing) {
             if mode.keepsMapToolsInMenu {
                 tripControls
             } else {

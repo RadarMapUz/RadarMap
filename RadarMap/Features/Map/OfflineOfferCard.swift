@@ -31,8 +31,8 @@ struct OfflineOfferCard: View {
     var body: some View {
         if let offer {
             content(offer)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
+                .padding(.horizontal, Theme.Space.inset)
+                .padding(.vertical, Theme.Space.gap)
                 .mapSurface(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
                 .transition(.move(edge: .bottom).combined(with: .opacity))
                 .accessibilityElement(children: .contain)
@@ -50,15 +50,15 @@ struct OfflineOfferCard: View {
             // оставалось «Int… / Tos…» (14.9): справа мишень крестика 44 pt
             // и кнопка, которой ужиматься нельзя.
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) {
+                HStack(spacing: Theme.Space.inset) {
                     icon
                     texts(region, wraps: false)
                     Spacer(minLength: 0)
                     closeButton(region)
                     downloadButton(region)
                 }
-                VStack(alignment: .trailing, spacing: 10) {
-                    HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .trailing, spacing: Theme.Space.gap) {
+                    HStack(alignment: .top, spacing: Theme.Space.inset) {
                         icon
                         texts(region, wraps: true)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -68,9 +68,9 @@ struct OfflineOfferCard: View {
                 }
             }
         case .downloading(let region, let fraction):
-            HStack(spacing: 12) {
+            HStack(spacing: Theme.Space.inset) {
                 icon
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: Theme.Space.tight) {
                     Text("Скачиваем карту")
                         .font(.dense(15, .bold))
                         .foregroundStyle(Theme.textPrimary)
@@ -83,10 +83,10 @@ struct OfflineOfferCard: View {
                 closeButton(region)
             }
         case .failed(let region, let message):
-            VStack(alignment: .trailing, spacing: 10) {
-                HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .trailing, spacing: Theme.Space.gap) {
+                HStack(alignment: .top, spacing: Theme.Space.inset) {
                     icon
-                    VStack(alignment: .leading, spacing: 1) {
+                    VStack(alignment: .leading, spacing: 0) {
                         Text("Карта не скачалась")
                             .font(.dense(15, .bold))
                             .foregroundStyle(Theme.textPrimary)
@@ -117,7 +117,7 @@ struct OfflineOfferCard: View {
     /// в две строки карточки — с переносом: места по ширине там вся карточка.
     @ViewBuilder
     private func texts(_ region: RegionCatalog.Region, wraps: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
+        VStack(alignment: .leading, spacing: 0) {
             Text("Карта без интернета")
                 .font(.dense(15, .bold))
                 .foregroundStyle(Theme.textPrimary)
@@ -155,9 +155,9 @@ struct OfflineOfferCard: View {
                 .font(.dense(15, .bold))
                 .foregroundStyle(Theme.onAccentFill)
                 .fixedSize()
-                .padding(.horizontal, 16)
+                .padding(.horizontal, Theme.Space.edge)
                 .frame(minHeight: Theme.controlSize)
-                .background(Theme.accentFill, in: Capsule())
+                .background(Theme.accentFill, in: RoundedRectangle(cornerRadius: Theme.cornerInner, style: .continuous))
         }
         .buttonStyle(PressableStyle())
     }

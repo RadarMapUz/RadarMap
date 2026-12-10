@@ -208,7 +208,7 @@ final class VoiceTextTests: XCTestCase {
     func testReportOutcomesAreFoundByText() {
         typealias Outcome = MobileCameraService.QuickOutcome
         let failures: [MobileCameraService.ReportResult.Failure] = [
-            .offline, .tooOften, .refused, .serverBroken, .disabled, .badAnswer]
+            .offline, .rateLimited(.other), .refused, .serverBroken, .disabled, .badAnswer]
         var outcomes: [Outcome] = [.sent(.created), .sent(.confirmed), .sent(.amended), .sent(.mine),
                                    .refused(.duplicate), .refused(.noPosition), .refused(.notDriving),
                                    .queued(.serverBroken), .queued(.offline)]

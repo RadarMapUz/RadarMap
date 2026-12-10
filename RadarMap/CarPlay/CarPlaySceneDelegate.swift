@@ -57,6 +57,10 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     /// этап, который на нём показан (CarPlaySceneDelegate+Report).
     var reportBanner: CPNavigationAlert?
     var reportShown: (serial: Int, sent: Bool)?
+    /// «Радар!» нажат поверх баннера камеры: выбор и «Отменить» встают над ней.
+    var reportOverCamera = false
+    /// Карточка «не ушло» какого черновика уже показана баннером.
+    var reportNoticeSerial: Int?
     /// Открыта сетка «Пост ДПС / ДТП» (до iOS 27).
     var reportGridOpen = false
     /// Вопрос ждёт остановки: скорость — не наблюдаемое событие, проверяем

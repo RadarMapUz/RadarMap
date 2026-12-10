@@ -56,8 +56,8 @@ final class MobileCameraService {
         enum Failure: Equatable {
             /// Сети нет. Единственный случай, когда «нет связи» — правда.
             case offline
-            /// Сервер просит не частить (429).
-            case tooOften
+            /// Сервер просит не частить (429) — с причиной (ReportRateLimit).
+            case rateLimited(ReportRateLimit.Reason)
             /// Отказано этому устройству или адресу (403).
             case refused
             /// Сервер сломан (5xx) — наша вина, не пользователя.
@@ -74,11 +74,14 @@ final class MobileCameraService {
             ///
             /// Только то, что чинится временем. Отказ сервера повтором не
             /// лечится, а очередь, копящая заведомо мёртвые отметки, однажды
-            /// выстрелит залпом — и получит блокировку уже за дело.
+            /// выстрелит залпом — и получит блокировку уже за дело. Кроме
+            /// «рано»: сервер просит подождать, и отметка уходит позже, а не
+            /// теряется (ReportRateLimit.retryDelay).
             var isWorthRetrying: Bool {
                 switch self {
                 case .offline, .serverBroken: return true
-                case .tooOften, .refused, .disabled, .badAnswer, .tooLate: return false
+                case .rateLimited(let reason): return reason == .tooSoon
+                case .refused, .disabled, .badAnswer, .tooLate: return false
                 }
             }
 
@@ -92,12 +95,23 @@ final class MobileCameraService {
                 // чем честное «не вышло»: водитель на обещание рассчитывает и
                 // второй раз не отметит.
                 case .offline:      return String(localized: "Нет связи")
-                case .tooOften:     return String(localized: "Слишком часто, подождите минуту")
+                case .rateLimited(let reason): return Self.spoken(reason)
                 case .refused:      return String(localized: "Сервер отклонил отметку")
                 case .serverBroken: return String(localized: "Сервер не отвечает")
                 case .disabled:     return String(localized: "Отметки сейчас выключены")
                 case .badAnswer:    return String(localized: "Странный ответ сервера")
                 case .tooLate:      return String(localized: "Уже нельзя изменить")
+                }
+            }
+
+            /// Каждая причина 429 — своей фразой: от неё зависит, ждать ли.
+            static func spoken(_ reason: ReportRateLimit.Reason) -> String {
+                switch reason {
+                case .tooSoon:       return String(localized: "Только что отмечали, подождите пару минут")
+                case .tooManyActive: return String(localized: "Ваших отметок на карте уже много")
+                case .dailyCap:      return String(localized: "На сегодня лимит отметок исчерпан")
+                case .ipCap:         return String(localized: "С этой сети слишком много отметок")
+                case .other:         return String(localized: "Слишком часто, подождите минуту")
                 }
             }
         }
@@ -541,11 +555,16 @@ final class MobileCameraService {
             // сервер считает от этого момента (S25). Старый сервер поле не читает.
             // Из очереди — всегда, с секунды: по моменту тапа сервер узнаёт
             // повтор уже принятой отметки (ответ потерялся) и отвечает её id.
-            let age = Date().timeIntervalSince(item.at)
+            // После «рано» момент сдвинут за паузу сервера (`sendAt`), иначе
+            // повтор с прежним моментом получал бы «рано» вечно.
+            let age = Date().timeIntervalSince(item.sendAt ?? item.at)
             if age >= (live ? 30 : 1) { payload["age"] = Int(age) }
             if !item.cls.isEmpty { payload["cls"] = item.cls }
             if let course = item.course { payload["course"] = (course * 10).rounded() / 10 }
-            let response = try await api.post("api/report", json: payload, as: Response.self)
+            let (status, data) = try await api.postRaw("api/report", json: payload)
+            if status == 429 { throw RateLimited(reason: ReportRateLimit.reason(from: data)) }
+            guard (200..<300).contains(status) else { throw APIClient.Failure.badStatus(status) }
+            let response = try api.decoded(data, as: Response.self, path: "api/report")
             let delivered = ReportGuard.Sent(kind: kind, latitude: item.lat, longitude: item.lon,
                                              at: item.at, serverID: response.id)
             lastSent = ReportGuard.lastAfterDelivery(current: lastSent, delivered: delivered, isLive: live)
@@ -574,21 +593,47 @@ final class MobileCameraService {
             // «отправлю позже» было бы обещанием, которое очередь сама выбросит.
             if live, failure.isWorthRetrying, ReportQueue.split([item], now: Date()).expired.isEmpty {
                 pending = ReportQueue.enqueued(item, into: pending)
+                if case .rateLimited(let reason) = failure { noteRateLimited(item, reason: reason, attempts: 1) }
                 savePending()
             }
             return .failed(failure)
         }
     }
 
+    /// 429 с причиной: ошибка-носитель от `send` до `failure(for:)`.
+    private struct RateLimited: Error { let reason: ReportRateLimit.Reason }
+
+    /// «Рано»: отметка ждёт в очереди момента, когда сервер её примет. false —
+    /// ждать нечего (не «рано» или попытки кончились): её место не в очереди.
+    @discardableResult
+    private func noteRateLimited(_ item: PendingReport, reason: ReportRateLimit.Reason, attempts: Int) -> Bool {
+        let now = Date()
+        let isRoad = ReportKind(rawValue: item.kind)?.isRoadEvent ?? false
+        let previous = mine.filter { (ReportKind(rawValue: $0.kind)?.isRoadEvent ?? false) == isRoad }.map(\.at)
+        let moment = ReportRateLimit.sendMoment(touchedAt: item.at, previous: previous)
+        guard let delay = ReportRateLimit.retryDelay(reason, attempts: attempts,
+                                                     wait: moment.timeIntervalSince(now)),
+              let index = pending.firstIndex(of: item) else { return false }
+        var shifted = item
+        shifted.sendAt = moment > item.at ? moment : nil
+        shifted.tooSoonAnswers = attempts
+        pending[index] = shifted
+        savePending()
+        queueNotBefore = now.addingTimeInterval(delay)
+        Log.network.notice("отметка: сервер просит подождать — повтор через \(Int(delay), privacy: .public) с")
+        return true
+    }
+
     /// Разложить ошибку сети на причину, понятную водителю.
     private static func failure(for error: Error) -> ReportResult.Failure {
+        if let limited = error as? RateLimited { return .rateLimited(limited.reason) }
         guard let failure = error as? APIClient.Failure else { return .offline }
         switch failure {
         case .transport:
             return .offline
         case .badStatus(let code):
             switch code {
-            case 429:        return .tooOften
+            case 429:        return .rateLimited(.other)
             case 401, 403:   return .refused
             case 409:        return .tooLate
             case 500...599:  return .serverBroken
@@ -655,8 +700,17 @@ final class MobileCameraService {
                                                "MobileCameraService.onReportsUndelivered") }
     }
 
+    /// Сервер ответил «рано» — отметки в очереди ждут до этого момента
+    /// (голоса — нет). Только в памяти: после перезапуска пауза сервера
+    /// давно прошла.
+    @ObservationIgnored private var queueNotBefore: Date?
+
+    private var reportsDue: Bool {
+        !pending.isEmpty && (queueNotBefore.map { Date() >= $0 } ?? true)
+    }
+
     /// Срок попутной службы очереди (планировщик сети): есть что досылать.
-    var isQueueDue: Bool { isEnabled && (!pending.isEmpty || !pendingVotes.isEmpty) }
+    var isQueueDue: Bool { isEnabled && (reportsDue || !pendingVotes.isEmpty) }
 
     /// Отправить накопленное. Дёргается на каждом опросе: отдельного таймера
     /// очередь не заслуживает — она пуста в подавляющем большинстве запусков.
@@ -668,17 +722,24 @@ final class MobileCameraService {
         isFlushing = true
         defer { isFlushing = false }
         dropExpiredPending()
-        while let item = pending.first {
+        while reportsDue, let item = pending.first {
             flushingAt = item.at
             let result = await send(item, live: false)
             flushingAt = nil
-            // Сеть или сервер снова подвели — отметка остаётся, попробуем позже.
             if case .failed(let why) = result {
-                if why.isWorthRetrying { return }
+                // «Рано» — ждать момента сервера, пока попытки не кончились.
+                if case .rateLimited(let reason) = why {
+                    if noteRateLimited(item, reason: reason, attempts: (item.tooSoonAnswers ?? 0) + 1) { break }
+                } else if why.isWorthRetrying {
+                    // Сеть или сервер снова подвели — отметка остаётся.
+                    return
+                }
                 // Отказ сервера (429, 403…) — отметка не ушла и уже не уйдёт:
                 // обещание «отправлю позже» не выполнено, и молча оно не
                 // пропадает (ловец багов, 40a).
                 noteUndelivered(1)
+            } else {
+                queueNotBefore = nil
             }
             // Дошла позже — в воронке это такая же отметка, как живая.
             if result == .created || result == .confirmed { onReportSent?() }
@@ -907,6 +968,7 @@ final class MobileCameraService {
             case .refused(.noPosition): return String(localized: "Ждём спутники")
             case .refused(.notDriving): return String(localized: "Отметка ставится в движении")
             case .queued(.serverBroken): return String(localized: "Сервер не отвечает, отправлю позже")
+            case .queued(.rateLimited): return String(localized: "Только что отмечали — отправлю через пару минут")
             case .queued: return String(localized: "Нет связи, отправлю позже")
             }
         }

@@ -131,4 +131,14 @@ final class CarPlayBannerPolicyTests: XCTestCase {
         XCTAssertEqual(P.decide(showing: .roadWeather, incoming: .weatherToday), .wait)
         XCTAssertTrue(P.Kind.weatherToday.comesBack)
     }
+
+    /// «Радар!» поверх баннера камеры: выбор встаёт над камерой (а не тренога
+    /// сразу), камера его не сбивает, сам выбор не возвращается (10.12).
+    func testDriverRequestOverCameraBeatsCamera() {
+        XCTAssertEqual(P.decide(showing: .camera, incoming: .requestOverCamera), .replace)
+        XCTAssertEqual(P.decide(showing: .requestOverCamera, incoming: .camera), .drop,
+                       "камера ждёт выбора и встаёт сама следующим тиком")
+        XCTAssertEqual(P.decide(showing: .camera, incoming: .request), .drop, "обычный запрос камеру не сбивает")
+        XCTAssertFalse(P.Kind.requestOverCamera.comesBack)
+    }
 }

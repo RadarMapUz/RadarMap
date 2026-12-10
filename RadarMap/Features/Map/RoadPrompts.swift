@@ -65,14 +65,19 @@ enum RoadPromptSources {
         switch env.reports.draft.phase {
         case .choosing, .sending:
             // Не «вытеснен» никогда: под оповещением срок выбора стоит
-            // (ReportFlow.pauseChoice), и после него выбор возвращается.
+            // (ReportFlow.pauseClocks), и после него выбор возвращается.
             result.append(Candidate(kind: .ownTouch, id: "own-\(serial)"))
         case .sent(let sent):
             let id = "own-\(serial)-sent"
             result.append(Candidate(kind: .ownTouch, id: id, remaining: sent.undoUntil.timeIntervalSince(now),
                                     preempted: preempted(id)))
         case .idle:
-            break
+            // «Не ушло» с причиной отказа сервера — сообщение на секунды.
+            if let notice = env.reports.notice {
+                let id = "own-\(notice.serial)-failed"
+                result.append(Candidate(kind: .ownTouch, id: id, remaining: notice.until.timeIntervalSince(now),
+                                        preempted: preempted(id)))
+            }
         }
 
         // «Без звука · Вернуть»: пока звук выключен и плашку не сняли. Срок —
@@ -199,6 +204,9 @@ struct RoadPromptDriver: View {
         let shown: RoadPromptShown?
         /// Экран занят: выбор типа держит срок.
         let covered: Bool
+        /// Окно камеры на весь экран само показывает выбор и «Отменить»
+        /// (ApproachAlertView): их часы идут.
+        let hostedOverAlert: Bool
         let expired: [Ref]
         let pending: Set<String>
     }
@@ -215,9 +223,14 @@ struct RoadPromptDriver: View {
         let candidates = RoadPromptSources.candidates(
             env: env, map: map, now: now, voiceOver: voiceOver, speedKmh: speed,
             yieldsCorridor: yieldsCorridor, freesActionBar: freesActionBar)
-        let covered = RoadPromptPolicy.cameraCovers(approaching: env.location.isApproachingCamera,
-                                                    cameraID: env.location.nearestCamera?.id,
-                                                    dismissedID: dismissedApproachID) || blocked
+        let cameraCovers = RoadPromptPolicy.cameraCovers(approaching: env.location.isApproachingCamera,
+                                                         cameraID: env.location.nearestCamera?.id,
+                                                         dismissedID: dismissedApproachID)
+        let covered = cameraCovers || blocked
+        let hostedOverAlert = cameraCovers && !blocked
+            && ApproachAlertView.Layout.current(isTripActive: env.location.isTripActive,
+                                                hasRoute: env.route.isActive,
+                                                isBuildingRoute: env.route.isBuilding).coversMap
         let outcome = RoadPromptPolicy.decide(
             candidates,
             covered: covered,
@@ -227,6 +240,7 @@ struct RoadPromptDriver: View {
         let decision = Decision(
             shown: outcome.shown.map { RoadPromptShown(kind: $0.kind, id: $0.id) },
             covered: covered,
+            hostedOverAlert: hostedOverAlert,
             expired: outcome.expired.compactMap { id in kinds[id].map { Ref(kind: $0, id: id) } },
             pending: Set(candidates.map(\.id)))
         Color.clear
@@ -242,14 +256,19 @@ struct RoadPromptDriver: View {
                 if let current = map.roadPrompt { preempt(current, at: Date()) }
                 map.roadPrompt = nil
                 // Без экрана держать выбор некому: срок снова идёт.
-                env.reports.resumeChoice()
+                env.reports.resumeClocks()
             }
     }
 
     private func apply(_ decision: Decision) {
         let now = Date()
-        // Выбор типа под оповещением не виден — его срок стоит, пока экран занят.
-        if decision.covered { env.reports.pauseChoice(now: now) } else { env.reports.resumeChoice(now: now) }
+        // Выбор типа и «Отменить» под оповещением не видны — их часы стоят,
+        // пока экран занят; окно на весь экран показывает их само.
+        if decision.covered, !decision.hostedOverAlert {
+            env.reports.pauseClocks(now: now)
+        } else {
+            env.reports.resumeClocks(now: now)
+        }
         for ref in decision.expired { expire(ref) }
         let expiredIDs = Set(decision.expired.map(\.id))
         if map.roadPrompt != decision.shown {
@@ -487,8 +506,9 @@ enum RoadPromptContent {
     }
 
     // Своё «Отметить»: выбор типа, затем «Отменить». Сроки, отправку и голос
-    // ведёт ReportFlow — здесь только облик черновика.
-    private static func ownTouch(_ env: AppEnvironment) -> RoadPromptModel? {
+    // ведёт ReportFlow — здесь только облик черновика. Тот же облик — в окне
+    // камеры на весь экран (ApproachAlertView): под ним панели поездки не видно.
+    static func ownTouch(_ env: AppEnvironment) -> RoadPromptModel? {
         let flow = env.reports
         switch flow.draft.phase {
         case .choosing(_, let deadline, let silence):
@@ -517,8 +537,7 @@ enum RoadPromptContent {
             return RoadPromptModel(
                 glyph: .symbol("checkmark.circle.fill", tint: Theme.success),
                 question: ReportWords.marked(sent.kind),
-                detail: sent.queued ? String(localized: "Уйдёт, когда появится связь")
-                                    : String(localized: "Увидят другие водители"),
+                detail: ReportWords.sentDetail(sent),
                 silence: String(localized: "промолчите — отметка останется"),
                 actions: flow.canUndo() ? [
                     .init(id: "undo", title: String(localized: "Отменить"), symbol: "arrow.uturn.backward",
@@ -535,7 +554,13 @@ enum RoadPromptContent {
                 question: ReportWords.sending(kind),
                 silence: String(localized: "отметка уходит — ничего нажимать не нужно"))
         case .idle:
-            return nil
+            guard let notice = flow.notice else { return nil }
+            return RoadPromptModel(
+                glyph: .symbol("exclamationmark.circle.fill", tint: Theme.warning),
+                question: notice.text,
+                detail: String(localized: "Отметка не ушла"),
+                silence: String(localized: "уйдёт само"),
+                timer: .init(deadline: notice.until, total: AppConfig.reportFailureNoticeSeconds, ownTouch: true))
         }
     }
 

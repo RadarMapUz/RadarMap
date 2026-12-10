@@ -165,6 +165,22 @@ nonisolated struct APIClient {
         return try decode(data, path: path)
     }
 
+    /// POST JSON-словаря с кодом ответа, без проверки статуса: тело отказа
+    /// разбирает вызывающий (429 отметки несёт причину, MobileCameraService).
+    func postRaw(_ path: String, json: [String: Any]) async throws -> (status: Int, data: Data) {
+        let (data, response) = try await transport(jsonRequest(path, body: json))
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 200
+        if !(200..<300).contains(status) {
+            Log.network.error("\(path, privacy: .public): HTTP \(status)")
+        }
+        return (status, data)
+    }
+
+    /// Разобрать тело ответа как `T` (после `postRaw`).
+    func decoded<T: Decodable>(_ data: Data, as type: T.Type, path: String) throws -> T {
+        try decode(data, path: path)
+    }
+
     /// POST без разбора тела ответа — важен только факт приёма (2xx).
     /// `true` — сервер принял; ошибки сети/статуса логируются, не бросаются.
     func postAccepted(_ path: String, json: [String: Any]) async -> Bool {

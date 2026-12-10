@@ -18,8 +18,10 @@
 //  (тренога уйдёт и прозвучит), а касание на телефоне видно и в машине.
 //
 //  Камера всегда сверху (CarPlayBanners): выбор — `.request`, ниже камеры.
-//  Камера уже на экране в момент касания — выбор не ставим, тренога уходит
-//  сразу, «Отменить» встанет, когда экран освободится (A6).
+//  Камера уже на экране в момент касания — с 10.12 выбор встаёт поверх неё
+//  (`.requestOverCamera`), как вне оповещения: мгновенная тренога у камеры
+//  читалась «подтверждаю камеру». Баннер камеры вернётся после выбора и окна
+//  отмены, пока камера впереди.
 //
 
 import CarPlay
@@ -33,10 +35,14 @@ extension CarPlaySceneDelegate {
     /// черновик); отказ (нет точки, дубль) — голосом ReportFlow и баннером.
     func beginReport(source: ReportDraft.Source) {
         let cameraOnScreen = banners?.showingKind == .camera
+        // Второе касание при открытом выборе не меняет, где он стоит.
+        if env.reports.draft.choosing == nil { reportOverCamera = cameraOnScreen }
         Task { @MainActor [weak self] in
             guard let self else { return }
-            let answer = await env.reports.begin(from: source, choiceBlocked: cameraOnScreen)
-            if case .done(let outcome) = answer, !outcome.isSuccess {
+            let answer = await env.reports.begin(from: source, overCamera: cameraOnScreen)
+            // Отказ сервера показывает баннер «не ушло» (ReportFlow.notice) —
+            // здесь только отказ по точке касания и «влилась в чужую».
+            if case .done(let outcome) = answer, case .refused = outcome {
                 showToast(outcome.spoken)
             } else if case .done(let outcome) = answer, let merged = outcome.mergedText {
                 showToast(merged)
@@ -50,6 +56,7 @@ extension CarPlaySceneDelegate {
         let session = session
         withObservationTracking {
             _ = env.reports.draft
+            _ = env.reports.notice
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self, self.session == session else { return }
@@ -102,9 +109,34 @@ extension CarPlaySceneDelegate {
             presentSent(sent, serial: draft.serial, remaining: remaining, banners: banners)
         case .idle:
             if reportGridOpen { closeReportGrid() }
-            if let banner = reportBanner { banners.dismiss(banner) }
+            if let notice = env.reports.notice, reportNoticeSerial != notice.serial {
+                // «Не ушло» с причиной встаёт на место баннера отметки — заменой
+                // в очереди, без отдельного снятия (два снятия подряд CarPlay
+                // складывает так, что новый не встаёт).
+                reportNoticeSerial = notice.serial
+                presentNotice(notice, banners: banners)
+            } else if let banner = reportBanner {
+                banners.dismiss(banner)
+            }
             reportBanner = nil
+            reportOverCamera = false
         }
+    }
+
+    private func presentNotice(_ notice: ReportFlow.Notice, banners: CarPlayBanners) {
+        let alert = CPNavigationAlert(
+            titleVariants: [notice.text],
+            subtitleVariants: [String(localized: "Отметка не ушла")],
+            image: nil,
+            primaryAction: CPAlertAction(title: String(localized: "Скрыть"), style: .cancel) { _ in },
+            secondaryAction: nil,
+            duration: max(AppConfig.reportUndoBannerMinSeconds, notice.until.timeIntervalSinceNow))
+        banners.show(alert, kind: reportBannerKind)
+    }
+
+    /// Место выбора и «Отменить» в очереди баннеров.
+    private var reportBannerKind: CarPlayBannerPolicy.Kind {
+        reportOverCamera ? .requestOverCamera : .request
     }
 
     private func presentChoice(serial: Int, banners: CarPlayBanners) {
@@ -154,7 +186,7 @@ extension CarPlaySceneDelegate {
                 duration: 0)
         }
         reportShown = (serial, false)
-        guard banners.show(alert, kind: .request) else {
+        guard banners.show(alert, kind: reportBannerKind) else {
             Log.carplay.notice("выбор отметки не показан: экран занят — отсчёт идёт")
             return
         }
@@ -197,7 +229,7 @@ extension CarPlaySceneDelegate {
                                       secondaryAction: actions.count > 1 ? actions[1] : nil,
                                       duration: max(AppConfig.reportUndoBannerMinSeconds, remaining))
         }
-        guard banners.show(alert, kind: .request) else { return }
+        guard banners.show(alert, kind: reportBannerKind) else { return }
         reportBanner = alert
         reportShown = (serial, true)
     }
@@ -207,8 +239,7 @@ extension CarPlaySceneDelegate {
     }
 
     private func sentSubtitles(_ sent: ReportDraft.Sent) -> [String] {
-        [sent.queued ? String(localized: "Уйдёт, когда появится связь")
-                     : String(localized: "Увидят другие водители")]
+        [ReportWords.sentDetail(sent)]
     }
 
     /// «Отменить» — пока можно; точку уже подтвердил другой водитель —

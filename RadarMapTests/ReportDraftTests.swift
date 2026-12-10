@@ -116,15 +116,26 @@ final class ReportDraftTests: XCTestCase {
         XCTAssertEqual(draft.serial, 0)
     }
 
-    /// Камера на экране машины (или часы, плашка) — выбор не встаёт,
-    /// тренога уходит сразу.
+    /// Часы, плашка, Siri — выбор не встаёт, тренога уходит сразу. Окно
+    /// камеры на телефоне и машина — выбор есть (10.12: мгновенная тренога у
+    /// камеры читалась «подтверждаю камеру»).
     func testNoChoiceSendsTripodAtOnce() {
         var draft = ReportDraft()
-        XCTAssertEqual(draft.tap(touch(.carMap), refusal: nil, showsChoice: false), .send(touch(.carMap), .tripod))
+        XCTAssertEqual(draft.tap(touch(.watch), refusal: nil, showsChoice: false), .send(touch(.watch), .tripod))
         XCTAssertFalse(ReportDraft.Source.watch.offersChoice)
         XCTAssertFalse(ReportDraft.Source.liveActivity.offersChoice)
-        XCTAssertFalse(ReportDraft.Source.phoneAlert.offersChoice)
+        XCTAssertFalse(ReportDraft.Source.siri.offersChoice)
+        XCTAssertTrue(ReportDraft.Source.phoneAlert.offersChoice)
         XCTAssertTrue(ReportDraft.Source.carMap.offersChoice)
+    }
+
+    /// Касание в окне камеры открывает тот же выбор, а не шлёт треногу.
+    func testAlertTapOpensChoice() {
+        var draft = ReportDraft()
+        let effect = draft.tap(touch(.phoneAlert), refusal: nil,
+                               showsChoice: ReportDraft.Source.phoneAlert.offersChoice)
+        XCTAssertEqual(effect, .choose(deadline: t0.addingTimeInterval(AppConfig.reportChooseSeconds)))
+        XCTAssertFalse(draft.isInFlight)
     }
 
     /// Окно «Отменить» — 8 с; потом черновик закрывается сам.
@@ -247,5 +258,55 @@ final class ReportDraftTests: XCTestCase {
         XCTAssertTrue(draft.pause(now: t0))
         XCTAssertEqual(draft.choose(.post), .send(touch(), .post))
         XCTAssertNil(draft.resume(now: t0.addingTimeInterval(1), minimum: 1.5))
+    }
+
+    /// «Отменить» под оповещением о камере не истекает: окно стоит и
+    /// возвращается с остатком (10.12).
+    func testCameraAlertHoldsUndo() {
+        var draft = ReportDraft()
+        _ = draft.tap(touch(), refusal: nil, showsChoice: false)
+        draft.finished(delivered: true, serverID: 7, queued: false, now: t0)
+        XCTAssertTrue(draft.pause(now: t0.addingTimeInterval(2)))
+        XCTAssertTrue(draft.isPaused)
+        XCTAssertFalse(draft.closeUndo(now: t0.addingTimeInterval(30)), "под оповещением окно не закрывается")
+        let back = draft.resume(now: t0.addingTimeInterval(30), minimum: 1.5, undoMinimum: 5)
+        XCTAssertEqual(back, t0.addingTimeInterval(36), "остаток 6 с")
+        XCTAssertEqual(draft.sent?.undoUntil, t0.addingTimeInterval(36))
+        XCTAssertFalse(draft.closeUndo(now: t0.addingTimeInterval(35)))
+        XCTAssertTrue(draft.closeUndo(now: t0.addingTimeInterval(36)))
+    }
+
+    /// Оповещение пришло в последнюю секунду окна — «Отменить» вернётся не
+    /// меньше чем на порог, а не мелькнёт.
+    func testUndoComesBackWithMinimum() {
+        var draft = ReportDraft()
+        _ = draft.tap(touch(), refusal: nil, showsChoice: false)
+        draft.finished(delivered: true, serverID: 7, queued: false, now: t0)
+        XCTAssertTrue(draft.pause(now: t0.addingTimeInterval(7.5)))
+        let back = draft.resume(now: t0.addingTimeInterval(20), minimum: 1.5, undoMinimum: 5)
+        XCTAssertEqual(back, t0.addingTimeInterval(25))
+    }
+
+    /// Окно уже вышло — останавливать нечего; смена стадии снимает паузу.
+    func testUndoPauseEdges() {
+        var draft = ReportDraft()
+        _ = draft.tap(touch(), refusal: nil, showsChoice: false)
+        draft.finished(delivered: true, serverID: 7, queued: false, now: t0)
+        XCTAssertFalse(draft.pause(now: t0.addingTimeInterval(8)), "окно вышло")
+        XCTAssertTrue(draft.pause(now: t0.addingTimeInterval(1)))
+        draft.undone()
+        XCTAssertFalse(draft.isPaused, "отменили — часов больше нет")
+        XCTAssertNil(draft.resume(now: t0.addingTimeInterval(2), minimum: 1.5))
+    }
+
+    /// «Рано» — отметка в очереди не из-за связи; подпись говорит, когда уйдёт.
+    func testWaitingForServerPauseIsSaidSo() {
+        var draft = ReportDraft()
+        _ = draft.tap(touch(), refusal: nil, showsChoice: false)
+        draft.finished(delivered: true, serverID: nil, queued: true, waitsForPause: true, now: t0)
+        let sent = try? XCTUnwrap(draft.sent)
+        XCTAssertEqual(sent?.waitsForPause, true)
+        XCTAssertTrue(sent?.canUndo ?? false, "из очереди снимается")
+        XCTAssertEqual(sent.map(ReportWords.sentDetail), "Уйдёт через пару минут")
     }
 }

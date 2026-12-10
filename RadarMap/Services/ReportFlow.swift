@@ -39,6 +39,17 @@ final class ReportFlow {
     private(set) var awaitingFix = false
     @ObservationIgnored private let choiceTimer = Deadline()
     @ObservationIgnored private let undoTimer = Deadline()
+    @ObservationIgnored private let noticeTimer = Deadline()
+
+    /// Отметка не ушла по вине сервера — причина карточкой на несколько секунд
+    /// (голос её уже сказал). Телефон показывает её на месте выбора и
+    /// «Отменить» (RoadPromptContent), машина — баннером.
+    struct Notice: Equatable {
+        let serial: Int
+        let text: String
+        let until: Date
+    }
+    private(set) var notice: Notice?
 
     /// Чем кончилось касание — для вспышки на кнопке, часов и плашки.
     enum Answer {
@@ -64,11 +75,13 @@ final class ReportFlow {
 
     // MARK: - Входы
 
-    /// Касание «Отметить» (или «Радар!» с часов и плашки). `choiceBlocked` —
-    /// выбор сейчас не показать: в машине на экране баннер камеры, и камера
-    /// всегда сверху — тогда тренога уходит сразу.
+    /// Касание «Отметить» (или «Радар!» с часов и плашки). `overCamera` —
+    /// касание поверх оповещения о камере (баннер машины): выбор встаёт
+    /// поверх него, и подсказка звучит — водитель камеру уже видел и слышал.
+    /// Мгновенной треноги у камеры больше нет (10.12): она читалась
+    /// «подтверждаю камеру».
     @discardableResult
-    func begin(from source: ReportDraft.Source, choiceBlocked: Bool = false,
+    func begin(from source: ReportDraft.Source, overCamera: Bool = false,
                speak: Bool = true) async -> Answer {
         // Второе касание во время выбора — тренога сразу, по первой точке.
         if draft.choosing != nil {
@@ -76,15 +89,15 @@ final class ReportFlow {
             return await perform(effect, speak: speak)
         }
         guard !draft.isInFlight, !awaitingFix else { return .busy }
+        clearNotice()
         let tappedAt = Date()
         awaitingFix = true
         let touch = await snapshot(source: source, at: tappedAt)
         awaitingFix = false
         let refusal = refusalFor(touch, kind: ReportDraft.defaultKind)
         // Три секунды выбора — от показа, а не от касания (Н2).
-        let effect = draft.tap(touch, refusal: refusal,
-                               showsChoice: source.offersChoice && !choiceBlocked, shownAt: Date())
-        return await perform(effect, speak: speak)
+        let effect = draft.tap(touch, refusal: refusal, showsChoice: source.offersChoice, shownAt: Date())
+        return await perform(effect, speak: speak, promptOverCamera: overCamera || source == .phoneAlert)
     }
 
     /// Тип назван прямо (Siri «Пост здесь», действие VoiceOver): открытый
@@ -95,6 +108,7 @@ final class ReportFlow {
             return await perform(draft.explicit(kind, touch: placeholderTouch(source), refusal: nil), speak: speak)
         }
         guard !draft.isInFlight, !awaitingFix else { return .busy }
+        clearNotice()
         let tappedAt = Date()
         awaitingFix = true
         let touch = await snapshot(source: source, at: tappedAt)
@@ -125,22 +139,23 @@ final class ReportFlow {
     }
 
     /// Экран телефона занят оповещением о камере (RoadPromptDriver): срок
-    /// выбора стоит — выбор под оповещением не виден.
-    func pauseChoice(now: Date = Date()) {
+    /// выбора и окно «Отменить» стоят — под оповещением их не видно.
+    func pauseClocks(now: Date = Date()) {
         guard draft.pause(now: now) else { return }
         choiceTimer.cancel()
+        undoTimer.cancel()
     }
 
     /// Экран освободился: выбор возвращается с остатком срока, не меньше
-    /// `reportChooseResumeSeconds`.
-    func resumeChoice(now: Date = Date()) {
+    /// `reportChooseResumeSeconds`, «Отменить» — не меньше `reportUndoResumeSeconds`.
+    func resumeClocks(now: Date = Date()) {
         guard let deadline = draft.resume(now: now, minimum: AppConfig.reportChooseResumeSeconds) else { return }
-        armChoiceTimer(deadline)
+        if draft.choosing != nil { armChoiceTimer(deadline) } else if draft.sent != nil { armUndoTimer(deadline) }
     }
 
-    /// Можно ли сейчас отменить ушедшую отметку.
+    /// Можно ли сейчас отменить ушедшую отметку. Под оповещением окно стоит.
     func canUndo(now: Date = Date()) -> Bool {
-        guard let sent = draft.sent, sent.canUndo, now < sent.undoUntil else { return false }
+        guard let sent = draft.sent, sent.canUndo, draft.isPaused || now < sent.undoUntil else { return false }
         // Точку уже подтвердил другой водитель — сервер откажет.
         if let id = sent.serverID { return mobile?.cancellableReportID(now: now) == id }
         return true
@@ -184,8 +199,11 @@ final class ReportFlow {
 
     // MARK: - Исполнение
 
+    /// `promptOverCamera` — подсказку «Что отметить?» говорить и при камере
+    /// впереди: касание сделано поверх её оповещения.
     @discardableResult
-    private func perform(_ effect: ReportDraft.Effect, speak: Bool) async -> Answer {
+    private func perform(_ effect: ReportDraft.Effect, speak: Bool,
+                         promptOverCamera: Bool = false) async -> Answer {
         switch effect {
         case .none:
             return .busy
@@ -198,8 +216,12 @@ final class ReportFlow {
         case .choose(let deadline):
             armChoiceTimer(deadline)
             // Голос подсказки не перебивает голос камеры: впереди камера —
-            // молчим, плитки и отсчёт остаются (CarPlay, A7).
-            if speak, location?.isApproachingCamera != true { alerts?.speak(ReportWords.choosePrompt) }
+            // молчим, плитки и отсчёт остаются (CarPlay, A7). Касание поверх
+            // оповещения — другое дело: о камере уже сказано, а выбор встал
+            // поверх неё и без голоса за рулём незаметен.
+            if speak, promptOverCamera || location?.isApproachingCamera != true {
+                alerts?.speak(ReportWords.choosePrompt)
+            }
             return .choosing
         case .cancelled:
             choiceTimer.cancel()
@@ -222,14 +244,19 @@ final class ReportFlow {
                                                placement: .blind, fix: touch.fix, course: touch.course,
                                                touchedAt: touch.at)
         var queued = false
+        var waitsForPause = false
         var serverID: Int?
         switch outcome {
         case .sent(.created): serverID = mobile.lastSentID
-        case .queued: queued = true
+        case .queued(let why):
+            queued = true
+            if case .rateLimited = why { waitsForPause = true }
         default: break
         }
-        draft.finished(delivered: outcome.isSuccess, serverID: serverID, queued: queued, now: Date())
+        draft.finished(delivered: outcome.isSuccess, serverID: serverID, queued: queued,
+                       waitsForPause: waitsForPause, now: Date())
         if let sent = draft.sent { armUndoTimer(sent.undoUntil) }
+        if case .sent(.failed) = outcome { showNotice(outcome.spoken) }
         Log.network.notice("отметка (\(touch.source.rawValue, privacy: .public)): \(kind.rawValue, privacy: .public) — \(outcome.isSuccess ? "ушла" : "нет", privacy: .public)")
         if speak { alerts?.speak(outcome.spoken(for: kind)) }
         return outcome
@@ -282,6 +309,22 @@ final class ReportFlow {
             // Сон кончается не секунда в секунду — срок считаем наступившим.
             await self.perform(self.draft.expire(now: max(Date(), deadline)), speak: true)
         }
+    }
+
+    private func showNotice(_ text: String) {
+        let until = Date().addingTimeInterval(AppConfig.reportFailureNoticeSeconds)
+        notice = Notice(serial: draft.serial, text: text, until: until)
+        noticeTimer.arm(until) { [weak self] in
+            guard let self, self.notice?.until == until else { return }
+            self.notice = nil
+        }
+    }
+
+    /// Карточку «не ушло» убрали раньше срока (новое касание).
+    private func clearNotice() {
+        guard notice != nil else { return }
+        notice = nil
+        noticeTimer.cancel()
     }
 
     private func armUndoTimer(_ until: Date) {

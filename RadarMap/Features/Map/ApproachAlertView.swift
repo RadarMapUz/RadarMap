@@ -19,9 +19,14 @@
 //  Кнопки: «Скрыть до следующей» — широкая и тихая; «Без звука до конца
 //  поездки» — ниже, отдельно и ещё тише: промах между «убрать окно» и
 //  «замолчать до вечера» — худшая ошибка продукта. Жёлтой здесь нет: самое
-//  яркое пятно экрана — расстояние, а не кнопка; «Радар!» на весь экран —
-//  тихой кнопкой рядом со «Скрыть» (панель поездки под окном не видна). Скрыть окно — только
+//  яркое пятно экрана — расстояние, а не кнопка. Скрыть окно — только
 //  кнопкой: телефон в держателе задевают (аудит 10.10).
+//
+//  Своя отметка на весь экран (панель поездки под окном не видна) — с 10.12
+//  наверху, на другом краю от «Скрыть», и подписью «Отметить другое»: тихий
+//  «Радар!» рядом со «Скрыть» нажимали как «подтверждаю камеру», и тренога
+//  вставала на стационарной. Касание открывает тот же выбор, что в панели
+//  поездки, — карточкой на месте кнопок; «Отменить» после — там же.
 //
 
 import SwiftUI
@@ -142,6 +147,14 @@ struct ApproachAlertView: View {
         ZStack {
             Theme.alertSurface.ignoresSafeArea()
             VStack(spacing: 0) {
+                let own = isSample ? nil : RoadPromptContent.ownTouch(env)
+                if !isSample, own == nil, env.location.isTripActive {
+                    HStack {
+                        Spacer(minLength: 0)
+                        ReportButton(source: .phoneAlert, quiet: true, caption: "Отметить другое")
+                    }
+                    .padding(.bottom, 8)
+                }
                 VStack(spacing: 0) {
                     if isSample { sampleBadge.padding(.bottom, 12) }
                     header(iconSide: 44)
@@ -171,17 +184,16 @@ struct ApproachAlertView: View {
                 Spacer(minLength: 16)
                 if isSample {
                     closeSampleButton
+                } else if let own {
+                    // Выбор, «отправляю…», «Отменить» или «не ушло» — тот же
+                    // облик, что в панели поездки; «Скрыть» вернётся после.
+                    RoadPromptPanel {
+                        RoadPromptCard(model: own) { ReportButton(source: .phoneAlert, quiet: true) }
+                    }
+                    .transition(.opacity)
                 } else {
                     VStack(spacing: 14) {
-                        HStack(spacing: 12) {
-                            hideButton(height: ReportButton.side)
-                            // Окно на весь экран закрывает панель поездки — без
-                            // этой кнопки радар у камеры было бы не отметить.
-                            // Тихая, не жёлтая: главное на экране — расстояние.
-                            if env.location.isTripActive {
-                                ReportButton(source: .phoneAlert, quiet: true)
-                            }
-                        }
+                        hideButton(height: ReportButton.side)
                         muteButton(fill: false)
                     }
                 }

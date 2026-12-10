@@ -217,9 +217,14 @@ final class CarPlayCameraBanner {
             }
             // Закрыт водителем — о той же камере не напоминаем; истёк на том
             // же экране — тоже. Экран сменился (вернулись к RadarMap после
-            // истёкшего уведомления, ушли в музыку) — показываем заново.
-            if !showing, banners.wasClosedByDriver(alert) || presentedOnScreen == onScreen { return }
+            // истёкшего уведомления, ушли в музыку) или баннер уступил выбору
+            // отметки водителя — показываем заново.
+            if !showing, banners.wasClosedByDriver(alert)
+                || (presentedOnScreen == onScreen && !banners.wasDisplaced(alert)) { return }
         }
+        // Экран держит выбор отметки водителя — камера встанет после него;
+        // собирать баннер на каждом тике до тех пор незачем.
+        if let showing = banners.showingKind, showing > .camera { return }
 
         let text = text(for: camera, distance: distance)
         let art = art(for: camera, distance: distance)

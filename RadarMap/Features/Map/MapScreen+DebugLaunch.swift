@@ -505,7 +505,10 @@ extension MapScreen {
         if CarSceneDebug.scene != nil {
             Task { await CarSceneDebug.run(env: env) { buildRoute(to: $0, name: "Сцена кадра") } }
         }
-        if args.contains("-demoRoute") {
+        // `-demoJunction` — врезка развязки ближайшего манёвра без езды
+        // (JunctionInsetSlot): демо-маршрут и поездка, машина стоит.
+        let demoJunction = args.contains("-demoJunction")
+        if args.contains("-demoRoute") || demoJunction {
             Task {
                 await Task.pause(seconds: 2)
                 // `-demoRouteTo lat,lon` — своя цель (снимки 27.B: камеры
@@ -516,7 +519,7 @@ extension MapScreen {
                     .flatMap { $0.count == 2 ? CLLocationCoordinate2D(latitude: $0[0], longitude: $0[1]) : nil }
                 buildRoute(to: custom ?? CLLocationCoordinate2D(latitude: 41.3260, longitude: 69.2810),
                            name: "Демо-маршрут")
-                if args.contains("-driveDemo") {
+                if args.contains("-driveDemo") || demoJunction {
                     // Маршрут строится по сети 1–10 с: ждём его, а не ровно 3 с
                     // (до 29.G поездка не начиналась, если OSRM отвечал дольше).
                     await Task.pause(seconds: 1)

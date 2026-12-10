@@ -43,6 +43,25 @@ enum EngineMapSnapshot {
                                   altitude: 1_000, pitch: 0, heading: 0)
         let options = MLNMapSnapshotOptions(styleURL: styleURL, camera: camera, size: size)
         options.coordinateBounds = MLNCoordinateBounds(sw: sw, ne: ne)
+        return await snapshot(options, daylight: daylight, scale: scale)
+    }
+
+    /// Снимок вокруг `center` в масштабе `zoom`, повёрнутый так, что курс
+    /// `heading` смотрит вверх (врезка развязки). nil — не вышло.
+    @MainActor
+    static func render(center: CLLocationCoordinate2D, zoom: Double, heading: CLLocationDirection,
+                       size: CGSize, daylight: Bool, scale: CGFloat) async -> Result? {
+        guard let styleURL = styleFile(daylight: daylight) else { return nil }
+        EngineTileGuard.install()
+        let camera = MLNMapCamera(lookingAtCenter: center, altitude: 1_000, pitch: 0, heading: heading)
+        let options = MLNMapSnapshotOptions(styleURL: styleURL, camera: camera, size: size)
+        // Масштаб задан — высота камеры не в счёт (MLNMapSnapshotOptions.zoomLevel).
+        options.zoomLevel = zoom
+        return await snapshot(options, daylight: daylight, scale: scale)
+    }
+
+    @MainActor
+    private static func snapshot(_ options: MLNMapSnapshotOptions, daylight: Bool, scale: CGFloat) async -> Result? {
         options.scale = scale
         options.showsLogo = false
         // Подпись «© OpenStreetMap» карточка ставит сама (ShareCardShell).

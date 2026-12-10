@@ -19,7 +19,7 @@
 | Кегли (2.3) | шкала 12/15/19/24/30/38/46, роли — `TypeRole` (`hero` 46 … `axis` 12); текст — `Font.ui` (листы) и `Font.dense` (над картой), цифры — `numeral` / `denseNumeral`; рисунок от размера фигуры — `uiFree` / `numeralFree` |
 | Веса (2.3) | `.bold`, `.semibold`, `.regular` |
 | Цвет (2.4) | `Theme.*`; тон «требует внимания» — `Theme.attentionTone` |
-| Кромка | `Theme.edgePanel` (панели, карточки), `Theme.edgeControl` (круги); теней нет |
+| Кромка | `Theme.edgeOverMap` — панели и круги над картой (телефон и машина, днём 18 %), `Theme.edgePanel` — карточки в листах; теней нет |
 
 ## Значки и плитки (`IconTone`, раздел 3)
 
@@ -125,12 +125,14 @@
 | R4 | `.buttonStyle(.plain/.bordered/…)`; в виджетах и на часах `.plain` разрешён |
 | R5 | радиус не из трёх токенов: число, переменная, арифметика с числом, прежние синонимы `Theme.corner*` |
 | R6 | сырой белый и чёрный |
-| R7 | вес `.heavy` / `.medium` / `.black` (шрифт, `weight:`, `fontWeight`) |
-| R8 | `.shadow(` — везде, и в картинках шеринга |
-| R9 | отступ числом в `padding` / `safeAreaPadding` / `spacing:` (ноль — не отступ) |
+| R7 | вес `.heavy` / `.medium` / `.black` (шрифт, `weight:`, `fontWeight`, `.weight`) |
+| R8 | `.shadow(` и `setShadow(` — везде, и в картинках шеринга; растры значков для движка — `lint:allow-file R8` |
+| R9 | отступ числом в `padding`, `safeAreaPadding`, `contentMargins`, `listSectionSpacing`, `listRowInsets`, `spacing:` / `horizontalSpacing:` / `verticalSpacing:`, `Spacer(minLength:)` (ноль — не отступ) |
+| R10 | цветной `tint:` у плитки (`IconBadge`, `RowContent`, `ListRowItem`, `CardHeader`, `EmptyState`, `PlaceRow`) без облика `.glyph`: цвет плитки — только `tone:` |
+| R11 | капсула как форма поверхности вне `ChoiceChip` и `MapChip`; другой чип выбора — `// lint:allow чип выбора` |
 
 Строка с `// lint:allow <причина>` не проверяется; `// lint:allow-file <причина>` снимает
 файл целиком (рисунок: значок «я», знак лимита, отладка), `// lint:allow-file R6 <причина>` —
 только своё правило. Нарушения, которые чистят этапы 1–6, — в `DesignLintTests.pending`
 (правило → файл → этап); новый файл туда не попадает, вычищенный обязан уйти
-(`testPendingListIsNotStale`).
+(`testPendingListIsNotStale`); путь с опечаткой — тоже ошибка (кроме файлов виджетов и часов, которых нет на стенде).

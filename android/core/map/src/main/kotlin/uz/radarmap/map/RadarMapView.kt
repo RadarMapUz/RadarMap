@@ -54,8 +54,6 @@ import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
-import org.maplibre.android.style.layers.Property
-import org.maplibre.android.style.layers.PropertyFactory
 import uz.radarmap.designsystem.RadarPalette
 import uz.radarmap.domain.AppConfig
 import uz.radarmap.domain.Camera
@@ -118,8 +116,9 @@ data class MapStyleConfig(
     val offlineOmtFile: File? = null,
     val offlineMvtFile: File? = null,
     val isOffline: Boolean = false,
+    val thermalReduced: Boolean = false,
 ) {
-    /** Ключ полной перезагрузки JSON-стиля (смена driveMode/drive3d НЕ перезагружает стиль!). */
+    /** Ключ полной перезагрузки JSON-стиля (смена driveMode/drive3d/thermalReduced НЕ перезагружает стиль!). */
     fun styleReloadKey(): String = buildString {
         append(isDark).append('|')
         append(showBuildings3d).append('|')
@@ -231,6 +230,7 @@ class RadarMapController {
     private var cachedFamiliarCameraIds: Set<Int> = emptySet()
     private var cachedOwnReportIds: Set<Int> = emptySet()
     private var cachedLiveLookRevision: Int = 0
+    private var cachedDrivingCourseDeg: Double? = null
 
     private var cachedRouteCoords: List<GeoPoint> = emptyList()
     private var cachedRouteProgress: Double = 0.0
@@ -305,6 +305,11 @@ class RadarMapController {
 
         mapLibreMap.setMaxPitchPreference(AppConfig.ENGINE_MAP_PITCH_DEGREES)
         mapLibreMap.setMaxZoomPreference(ENGINE_MAX_ZOOM)
+        runCatching {
+            @Suppress("DEPRECATION")
+            mapLibreMap.setPrefetchesTiles(true)
+            mapLibreMap.setPrefetchZoomDelta(2)
+        }
         mapLibreMap.uiSettings.apply {
             isCompassEnabled = false
             isLogoEnabled = false
@@ -856,19 +861,17 @@ class RadarMapController {
         } else {
             pendingStyleReloadJob?.cancel()
             pendingStyleReloadJob = null
-            // Смена driveMode / drive3d / carMode — живой мутатор без перезагрузки стиля!
+            // Смена driveMode / drive3d / carMode / thermalReduced — живой мутатор без перезагрузки стиля!
             val st = style
             val ctx = appContext
             if (st != null && ctx != null && st.isFullyLoaded && (
                     prev.driveMode != config.driveMode ||
                         prev.drive3d != config.drive3d ||
                         prev.carMode != config.carMode ||
-                        prev.showBuildings3d != config.showBuildings3d
+                        prev.showBuildings3d != config.showBuildings3d ||
+                        prev.thermalReduced != config.thermalReduced
                     )
             ) {
-                st.getLayer(MapIds.BASE_BUILDING_3D)?.setProperties(
-                    PropertyFactory.visibility(if (config.showBuildings3d) Property.VISIBLE else Property.NONE),
-                )
                 applyDriveAsphaltSafely(ctx, st, config)
             }
         }
@@ -883,6 +886,8 @@ class RadarMapController {
                 isDark = config.isDark,
                 drive3d = config.drive3d,
                 carMode = config.carMode,
+                thermalReduced = config.thermalReduced,
+                showBuildings3d = config.showBuildings3d,
                 onRoutePaletteChanged = { routeDaylight ->
                     routeLayers.refreshNearGradient(st, isDark = !routeDaylight)
                 },
@@ -909,6 +914,8 @@ class RadarMapController {
                 isDark = curCfg.isDark,
                 drive3d = curCfg.drive3d,
                 carMode = curCfg.carMode,
+                thermalReduced = curCfg.thermalReduced,
+                showBuildings3d = curCfg.showBuildings3d,
                 onRoutePaletteChanged = { routeDaylight ->
                     routeLayers.refreshNearGradient(curSt, isDark = !routeDaylight)
                 },
@@ -928,6 +935,7 @@ class RadarMapController {
         useSeedOnly: Boolean = styleConfig.useSeedOnly,
         offlineOmtFile: File? = styleConfig.offlineOmtFile,
         offlineMvtFile: File? = styleConfig.offlineMvtFile,
+        thermalReduced: Boolean = styleConfig.thermalReduced,
     ) {
         setStyleConfig(
             MapStyleConfig(
@@ -943,6 +951,8 @@ class RadarMapController {
                 useSeedOnly = useSeedOnly,
                 offlineOmtFile = offlineOmtFile,
                 offlineMvtFile = offlineMvtFile,
+                isOffline = styleConfig.isOffline,
+                thermalReduced = thermalReduced,
             ),
         )
     }
@@ -957,6 +967,7 @@ class RadarMapController {
         familiarCameraIds: Set<Int> = emptySet(),
         ownReportIds: Set<Int> = emptySet(),
         liveLookRevision: Int = 0,
+        drivingCourseDeg: Double? = null,
     ) {
         val st = style?.takeIf { it.isFullyLoaded }
         val unchanged = (cameras === cachedCameras || cameras == cachedCameras) &&
@@ -965,7 +976,8 @@ class RadarMapController {
             cameraLimits == cachedCameraLimits &&
             familiarCameraIds == cachedFamiliarCameraIds &&
             ownReportIds == cachedOwnReportIds &&
-            liveLookRevision == cachedLiveLookRevision
+            liveLookRevision == cachedLiveLookRevision &&
+            drivingCourseDeg == cachedDrivingCourseDeg
         if (unchanged && st != null && uploadedCamerasStyle === st) return
 
         cachedCameras = cameras
@@ -975,6 +987,7 @@ class RadarMapController {
         cachedFamiliarCameraIds = familiarCameraIds
         cachedOwnReportIds = ownReportIds
         cachedLiveLookRevision = liveLookRevision
+        cachedDrivingCourseDeg = drivingCourseDeg
         if (st != null) {
             scheduleCamerasUpload(st)
         }
@@ -1249,6 +1262,7 @@ class RadarMapController {
         val familiarIds = cachedFamiliarCameraIds
         val ownIds = cachedOwnReportIds
         val liveRev = cachedLiveLookRevision
+        val drivingCourseDeg = cachedDrivingCourseDeg
         val isDark = styleConfig.isDark
         val gen = cameraBuildGen.incrementAndGet()
         cameraBuildJob?.cancel()
@@ -1262,7 +1276,8 @@ class RadarMapController {
             prevSnap.isDark == isDark &&
             prevSnap.familiarCameraIds == familiarIds &&
             prevSnap.ownReportIds == ownIds &&
-            prevSnap.liveLookRevision == liveRev
+            prevSnap.liveLookRevision == liveRev &&
+            prevSnap.drivingCourseDeg == drivingCourseDeg
         ) {
             routeLayers.applyCameraFeatures(st, prevSnap.collection)
             uploadedCamerasStyle = st
@@ -1279,6 +1294,7 @@ class RadarMapController {
                 familiarCameraIds = familiarIds,
                 ownReportIds = ownIds,
                 liveLookRevision = liveRev,
+                drivingCourseDeg = drivingCourseDeg,
             )
             cachedCameraSnapshot = emptySnap
             routeLayers.applyCameraFeatures(st, emptySnap.collection)
@@ -1300,6 +1316,7 @@ class RadarMapController {
                     ownReportIds = ownIds,
                     nowEpochSec = nowEpochSec,
                     liveLookRevision = liveRev,
+                    drivingCourseDeg = drivingCourseDeg,
                 )
             }
             if (cameraBuildGen.get() != gen) return@launch
@@ -1424,6 +1441,8 @@ class RadarMapController {
                     isDark = latestCfg.isDark,
                     drive3d = latestCfg.drive3d,
                     carMode = latestCfg.carMode,
+                    thermalReduced = latestCfg.thermalReduced,
+                    showBuildings3d = latestCfg.showBuildings3d,
                     onRoutePaletteChanged = { routeDaylight ->
                         routeLayers.refreshNearGradient(loadedStyle, isDark = !routeDaylight)
                     },
@@ -1514,7 +1533,12 @@ class RadarMapController {
             screenPt.y + hitHalfPx,
         )
 
-        val camFeatures = m.queryRenderedFeatures(hitBox, MapIds.LAYER_CAMERA_ICONS, MapIds.LAYER_CAMERA_DOTS)
+        val camFeatures = m.queryRenderedFeatures(
+            hitBox,
+            MapIds.LAYER_CAMERA_ICONS,
+            MapIds.LAYER_CAMERA_DOTS,
+            MapIds.LAYER_CAMERA_UNCLUSTERED_DOTS,
+        )
         val camId = camFeatures.firstOrNull()?.getNumberProperty("id")?.toInt()
         if (camId != null) {
             return MapTapResult.CameraTap(camId, geo)
@@ -1873,21 +1897,13 @@ fun HorizonHazeOverlay(
                 )
             }
         } else {
-            if (drive3d) {
-                arrayOf(
-                    0.00f to Color(0xFF0A0F18).copy(alpha = HAZE_TOP_ALPHA),
-                    0.30f to Color(0xFF1A2436).copy(alpha = 0.55f),
-                    0.62f to Color(0xFF151B26).copy(alpha = 0.16f),
-                    1.00f to Color(0xFF0F1215).copy(alpha = 0f),
-                )
-            } else {
-                arrayOf(
-                    0.00f to Color(0xFF0A0F18).copy(alpha = HAZE_TOP_ALPHA),
-                    0.30f to Color(0xFF1A2436).copy(alpha = 0.55f),
-                    0.62f to Color(0xFF182030).copy(alpha = 0.16f),
-                    1.00f to Color(0xFF16181C).copy(alpha = 0f),
-                )
-            }
+            val nightBase = Color(NIGHT_HAZE_BASE_HEX)
+            arrayOf(
+                0.00f to nightBase.copy(alpha = HAZE_TOP_ALPHA),
+                0.35f to nightBase.copy(alpha = 0.52f),
+                0.68f to nightBase.copy(alpha = 0.16f),
+                1.00f to nightBase.copy(alpha = 0f),
+            )
         }
     }
 
@@ -1942,6 +1958,8 @@ fun HorizonHazeOverlay(
         modifier = modifier,
     )
 }
+
+internal const val NIGHT_HAZE_BASE_HEX: Long = 0xFF16181CL
 
 private const val HAZE_START_PITCH = 18.0
 private const val HAZE_FULL_PITCH = 52.0

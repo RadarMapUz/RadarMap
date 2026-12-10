@@ -53,8 +53,6 @@ import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
-import org.maplibre.android.style.layers.Property
-import org.maplibre.android.style.layers.PropertyFactory
 import uz.radarmap.data.AppSettingsState
 import uz.radarmap.designsystem.RadarFormatting
 import uz.radarmap.designsystem.RadarRadius
@@ -79,6 +77,7 @@ import uz.radarmap.location.LiveAlertState
 import uz.radarmap.location.LiveRouteState
 import uz.radarmap.location.LiveTelemetry
 import uz.radarmap.location.LiveTripState
+import uz.radarmap.location.PerformanceMode
 import uz.radarmap.map.AlternativeRoute
 import uz.radarmap.map.CameraMotionPolicy
 import uz.radarmap.map.CursorStyle as MapCursorStyle
@@ -186,6 +185,9 @@ class CarSurfaceRenderer(
     private var latestCng: List<CngStationDto> = emptyList()
     private var latestHotspots: List<TripodHotspot> = emptyList()
     private var latestRelease: TileRelease? = null
+    private var latestThermalReduced: Boolean = false
+    private var latestQuantizedCourseDeg: Double? = null
+    private var latestAlertCameraLimit: Int? = null
 
     private val collectorJobs = ArrayList<Job>()
     private var styleLoadJob: Job? = null
@@ -560,6 +562,11 @@ class CarSurfaceRenderer(
     private fun configureMapInstance(map: MapLibreMap) {
         map.setMaxPitchPreference(AppConfig.ENGINE_MAP_PITCH_DEGREES)
         map.setMaxZoomPreference(MAX_ZOOM)
+        runCatching {
+            @Suppress("DEPRECATION")
+            map.setPrefetchesTiles(true)
+            map.setPrefetchZoomDelta(2)
+        }
         map.uiSettings.apply {
             isCompassEnabled = false
             isLogoEnabled = false
@@ -604,6 +611,8 @@ class CarSurfaceRenderer(
         displayedUserPoint = null
         displayedUserAccuracyMeters = null
         loadingCursorStyle = null
+        latestQuantizedCourseDeg = null
+        latestAlertCameraLimit = null
         styleLoadJob?.cancel()
         styleLoadJob = null
         pendingStyleReloadJob?.cancel()
@@ -663,6 +672,10 @@ class CarSurfaceRenderer(
         val coord = latestTelemetry.snappedCoordinate ?: latestTelemetry.coordinate
         val localFiles = offlineRegions().localPmtilesFiles(coord ?: AppConfig.MAP_FALLBACK_CENTER)
         latestOfflineFiles = localFiles
+        val thermalReduced = env?.locationEngine?.deviceHealth?.value
+            ?.let { it.performanceMode != PerformanceMode.FULL }
+            ?: latestThermalReduced
+        latestThermalReduced = thermalReduced
         return MapStyleConfig(
             isDark = isDark,
             driveMode = true,
@@ -677,6 +690,7 @@ class CarSurfaceRenderer(
             offlineOmtFile = localFiles?.first,
             offlineMvtFile = localFiles?.second,
             isOffline = !latestIsOnline,
+            thermalReduced = thermalReduced,
         )
     }
 
@@ -720,11 +734,9 @@ class CarSurfaceRenderer(
             val st = mapStyle?.takeIf { it.isFullyLoaded } ?: return
             if (prev.driveMode != next.driveMode ||
                 prev.drive3d != next.drive3d ||
-                prev.showBuildings3d != next.showBuildings3d
+                prev.showBuildings3d != next.showBuildings3d ||
+                prev.thermalReduced != next.thermalReduced
             ) {
-                st.getLayer(MapIds.BASE_BUILDING_3D)?.setProperties(
-                    PropertyFactory.visibility(if (next.showBuildings3d) Property.VISIBLE else Property.NONE),
-                )
                 applyDriveAsphaltSafely(st, next)
             }
         }
@@ -739,6 +751,8 @@ class CarSurfaceRenderer(
                 isDark = cfg.isDark,
                 drive3d = cfg.drive3d,
                 carMode = true,
+                thermalReduced = cfg.thermalReduced,
+                showBuildings3d = cfg.showBuildings3d,
                 onRoutePaletteChanged = { routeDaylight ->
                     routeLayers.refreshNearGradient(st, isDark = !routeDaylight)
                 },
@@ -765,6 +779,8 @@ class CarSurfaceRenderer(
                 isDark = curCfg.isDark,
                 drive3d = curCfg.drive3d,
                 carMode = true,
+                thermalReduced = curCfg.thermalReduced,
+                showBuildings3d = curCfg.showBuildings3d,
                 onRoutePaletteChanged = { routeDaylight ->
                     routeLayers.refreshNearGradient(curSt, isDark = !routeDaylight)
                 },
@@ -833,6 +849,8 @@ class CarSurfaceRenderer(
                     isDark = latestCfg.isDark,
                     drive3d = latestCfg.drive3d,
                     carMode = true,
+                    thermalReduced = latestCfg.thermalReduced,
+                    showBuildings3d = latestCfg.showBuildings3d,
                     onRoutePaletteChanged = { routeDaylight ->
                         routeLayers.refreshNearGradient(loaded, isDark = !routeDaylight)
                     },
@@ -905,12 +923,30 @@ class CarSurfaceRenderer(
         return CarUiSupport.cameraCue(alertCam?.id, latestAlert.isApproaching, familiar).mapAlertId
     }
 
+    private fun resolveAlertCameraLimit(
+        alertId: Int? = resolveMapAlertCameraId(),
+        tel: LiveTelemetry = latestTelemetry,
+    ): Int? = if (alertId != null) tel.currentLimitKmh?.takeIf { it > 0 } else null
+
     private fun syncCamerasLayer(styleArg: Style? = mapStyle) {
         val st = styleArg ?: return
         if (!st.isFullyLoaded) return
         val alertCam = latestAlert.displayCamera ?: latestAlert.nearestCamera
         val alertId = resolveMapAlertCameraId()
         val pathIds = emptySet<Int>()
+        val alertLimit = resolveAlertCameraLimit(alertId = alertId)
+        latestAlertCameraLimit = alertLimit
+        val cameraLimits = if (alertId != null && alertLimit != null && alertLimit > 0) {
+            mapOf(alertId to alertLimit)
+        } else {
+            emptyMap()
+        }
+        val quantizedCourseDeg = EngineRouteLayers.quantizeDrivingCourse(
+            courseDeg = latestTelemetry.course,
+            speedKmh = latestTelemetry.speedKmh,
+            isTripActive = latestTrip.isActive,
+        )
+        latestQuantizedCourseDeg = quantizedCourseDeg
         val cameras = latestCameras
         val familiarIds = latestFamiliarCameraIds
         val liveRev = latestLiveLookRevision
@@ -941,9 +977,11 @@ class CarSurfaceRenderer(
                 cameras = cameras,
                 alertCameraId = alertId,
                 pathCameraIds = pathIds,
+                cameraLimits = cameraLimits,
                 isDark = isDark,
                 familiarCameraIds = familiarIds,
                 liveLookRevision = liveRev,
+                drivingCourseDeg = quantizedCourseDeg,
             )
             cachedCameraSnapshot = emptySnap
             routeLayers.applyCameraFeatures(st, emptySnap.collection)
@@ -957,9 +995,11 @@ class CarSurfaceRenderer(
                     cameras = cameras,
                     alertCameraId = alertId,
                     pathCameraIds = pathIds,
+                    cameraLimits = cameraLimits,
                     isDark = isDark,
                     familiarCameraIds = familiarIds,
                     liveLookRevision = liveRev,
+                    drivingCourseDeg = quantizedCourseDeg,
                 )
             }
             if (cameraBuildGen.get() != gen) return@launch
@@ -1528,6 +1568,13 @@ class CarSurfaceRenderer(
         latestRelease = e.tileReleaseStore.release.value
         latestTileServerDown = e.tileReleaseStore.health.isDown.value
         latestIsOnline = activeNetworkMonitor().isOnline.value
+        latestThermalReduced = e.locationEngine.deviceHealth.value.performanceMode != PerformanceMode.FULL
+        latestQuantizedCourseDeg = EngineRouteLayers.quantizeDrivingCourse(
+            courseDeg = latestTelemetry.course,
+            speedKmh = latestTelemetry.speedKmh,
+            isTripActive = latestTrip.isActive,
+        )
+        latestAlertCameraLimit = resolveAlertCameraLimit()
     }
 
     private fun startCollectorsIfNeeded() {
@@ -1547,8 +1594,31 @@ class CarSurfaceRenderer(
         }
 
         collectorJobs += scope.launch(Dispatchers.Main) {
+            e.locationEngine.deviceHealth
+                .map { it.performanceMode != PerformanceMode.FULL }
+                .distinctUntilChanged()
+                .collect { reduced ->
+                    if (latestThermalReduced != reduced || styleConfig.thermalReduced != reduced) {
+                        latestThermalReduced = reduced
+                        syncStyleIfNeeded()
+                    }
+                }
+        }
+        collectorJobs += scope.launch(Dispatchers.Main) {
             e.locationEngine.telemetry.collect { tel ->
                 latestTelemetry = tel
+                val nextCourse = EngineRouteLayers.quantizeDrivingCourse(
+                    courseDeg = tel.course,
+                    speedKmh = tel.speedKmh,
+                    isTripActive = latestTrip.isActive,
+                )
+                val nextAlertLimit = resolveAlertCameraLimit(tel = tel)
+                val camerasNeedSync = nextCourse != latestQuantizedCourseDeg || nextAlertLimit != latestAlertCameraLimit
+                latestQuantizedCourseDeg = nextCourse
+                latestAlertCameraLimit = nextAlertLimit
+                if (camerasNeedSync) {
+                    syncCamerasLayer()
+                }
                 val coord = tel.snappedCoordinate ?: tel.coordinate
                 val nextOffline = offlineSvc.localPmtilesFiles(coord ?: AppConfig.MAP_FALLBACK_CENTER)
                 if (nextOffline != latestOfflineFiles) {
@@ -1584,6 +1654,7 @@ class CarSurfaceRenderer(
                 .distinctUntilChanged()
                 .collect {
                     latestAlert = e.locationEngine.alertState.value
+                    latestAlertCameraLimit = resolveAlertCameraLimit()
                     syncCamerasLayer()
                     if (useFallbackCanvas) renderFallbackCanvas(force = false)
                 }
@@ -1594,6 +1665,15 @@ class CarSurfaceRenderer(
                 latestTrip = trip
                 if (wasActive != trip.isActive) {
                     driveDirector.onTripChanged(wasTrip = wasActive, isTrip = trip.isActive, isCar = true)
+                    val nextCourse = EngineRouteLayers.quantizeDrivingCourse(
+                        courseDeg = latestTelemetry.course,
+                        speedKmh = latestTelemetry.speedKmh,
+                        isTripActive = trip.isActive,
+                    )
+                    if (nextCourse != latestQuantizedCourseDeg) {
+                        latestQuantizedCourseDeg = nextCourse
+                        syncCamerasLayer()
+                    }
                 }
                 syncStyleIfNeeded()
             }

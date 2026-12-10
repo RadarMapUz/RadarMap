@@ -48,11 +48,20 @@ class EngineDriveAsphalt {
         val value: PropertyValue<*>,
     )
 
+    /** План видимости и прозрачности слоёв на живом стиле (без перезагрузки JSON). */
+    data class LayerVisibilityPlan(
+        val hiddenLayerIds: Set<String>,
+        val showBuilding3d: Boolean,
+        val showBuildingFlat: Boolean,
+        val building3dOpacity: Float,
+    )
+
     private var appliedResources: List<String> = emptyList()
     private val savedOriginals = ArrayList<SavedProperty>()
     private var originalLightIntensity: Float? = null
     private var originalLightPosition: Position? = null
-    private val hiddenInDrive3d = ArrayList<String>()
+    private val hiddenLayers = LinkedHashSet<String>()
+    private var lastVisibilityPlan: LayerVisibilityPlan? = null
     private var lastRoutePaintKey: Triple<Boolean, Float, Boolean>? = null
     private var freshStyle: Boolean = true
 
@@ -63,17 +72,20 @@ class EngineDriveAsphalt {
         savedOriginals.clear()
         originalLightIntensity = null
         originalLightPosition = null
-        hiddenInDrive3d.clear()
+        hiddenLayers.clear()
+        lastVisibilityPlan = null
         lastRoutePaintKey = null
     }
 
     /**
-     * Обновляет режим асфальта поездки / 3D на живом [Style].
+     * Обновляет режим асфальта поездки / 3D и план видимости слоёв на живом [Style] без перезагрузки стиля.
      *
      * @param active включён ли режим поездки.
      * @param isDark тёмная тема карты.
      * @param drive3d «Вождение 3D» (`map_drive3d_*`) вместо стандартного `map_drive_*`.
      * @param carMode стиль экрана автомобиля (`map_car_*` / `map_car_lanes`).
+     * @param thermalReduced тепловой режим: гасит тяжёлые 3D-слои и переключает здания на плоские контуры.
+     * @param showBuildings3d включены ли 3D-здания в настройках пользователя.
      */
     fun update(
         context: Context,
@@ -82,24 +94,33 @@ class EngineDriveAsphalt {
         isDark: Boolean,
         drive3d: Boolean = false,
         carMode: Boolean = false,
+        thermalReduced: Boolean = false,
+        showBuildings3d: Boolean = true,
         onRoutePaletteChanged: ((routeDaylight: Boolean) -> Unit)? = null,
     ) {
         val daylight = !isDark
         val threeD = active && drive3d
         val wantedResources = wantedAssets(active, isDark, drive3d, carMode)
+        val visibilityPlan = computeLayerVisibilityPlan(
+            active = active,
+            drive3d = drive3d,
+            thermalReduced = thermalReduced,
+            showBuildings3d = showBuildings3d,
+        )
 
         val transitionMs = if (freshStyle) 0L else TRANSITION_DURATION_MS
         freshStyle = false
 
-        if (wantedResources != appliedResources) {
-            restore(style)
+        val diffsChanged = wantedResources != appliedResources
+        if (diffsChanged) {
+            restoreDiffs(style)
             appliedResources = wantedResources
             for (asset in wantedResources) {
                 val diff = loadDiff(context, asset)
                 applyDiff(diff, transitionMs, style)
             }
-            applyDrive3dLayerVisibility(threeD, style)
         }
+        applyLayerVisibilityPlan(visibilityPlan, transitionMs, style, forceOpacity = diffsChanged)
 
         // В стандартном режиме поездки днём асфальт становится тёмным — линия и пробки
         // берут ночную палитру; в 3D днём асфальт светло-серый — линия остаётся дневной без glow.
@@ -123,19 +144,37 @@ class EngineDriveAsphalt {
 
     /** Возвращает все изменённые свойства слоёв, видимость и свет к исходному состоянию стиля. */
     fun restore(style: Style) {
+        restoreDiffs(style)
+
+        if (hiddenLayers.isNotEmpty()) {
+            for (id in hiddenLayers) {
+                style.getLayer(id)?.setProperties(PropertyFactory.visibility(Property.VISIBLE))
+            }
+            hiddenLayers.clear()
+        }
+
+        if (lastVisibilityPlan != null) {
+            style.getLayerAs<FillExtrusionLayer>(MapIds.BASE_BUILDING_3D)?.apply {
+                fillExtrusionOpacityTransition = TransitionOptions(0L, 0L)
+                setProperties(
+                    PropertyFactory.visibility(Property.VISIBLE),
+                    PropertyFactory.fillExtrusionOpacity(IDLE_BUILDING_3D_OPACITY),
+                )
+            }
+            style.getLayer(MapIds.BASE_BUILDING_FLAT)?.setProperties(
+                PropertyFactory.visibility(Property.NONE),
+            )
+            lastVisibilityPlan = null
+        }
+    }
+
+    private fun restoreDiffs(style: Style) {
         for (i in savedOriginals.lastIndex downTo 0) {
             val saved = savedOriginals[i]
             val layer = style.getLayer(saved.layerId) ?: continue
             restoreProperty(layer, saved.property, saved.value)
         }
         savedOriginals.clear()
-
-        if (hiddenInDrive3d.isNotEmpty()) {
-            for (id in hiddenInDrive3d) {
-                style.getLayer(id)?.setProperties(PropertyFactory.visibility(Property.VISIBLE))
-            }
-            hiddenInDrive3d.clear()
-        }
 
         val light = style.light
         if (light != null && (originalLightIntensity != null || originalLightPosition != null)) {
@@ -406,13 +445,58 @@ class EngineDriveAsphalt {
         }
     }
 
-    private fun applyDrive3dLayerVisibility(threeD: Boolean, style: Style) {
-        if (!threeD) return
-        for (layerId in DRIVE3D_HIDDEN_DECOR_LAYERS) {
+    private fun applyLayerVisibilityPlan(
+        plan: LayerVisibilityPlan,
+        transitionMs: Long,
+        style: Style,
+        forceOpacity: Boolean,
+    ) {
+        val prev = lastVisibilityPlan
+        if (prev == plan && !forceOpacity) return
+
+        // Восстанавливаем слои, вышедшие из списка скрытия (building-3d/flat управляются отдельно ниже)
+        val iter = hiddenLayers.iterator()
+        while (iter.hasNext()) {
+            val id = iter.next()
+            if (id !in plan.hiddenLayerIds) {
+                if (id != MapIds.BASE_BUILDING_3D && id != MapIds.BASE_BUILDING_FLAT) {
+                    style.getLayer(id)?.setProperties(PropertyFactory.visibility(Property.VISIBLE))
+                }
+                iter.remove()
+            }
+        }
+
+        // Скрываем слои текущего плана
+        for (layerId in plan.hiddenLayerIds) {
+            if (layerId == MapIds.BASE_BUILDING_3D || layerId == MapIds.BASE_BUILDING_FLAT) continue
+            if (layerId in hiddenLayers) continue
             val layer = style.getLayer(layerId) ?: continue
             layer.setProperties(PropertyFactory.visibility(Property.NONE))
-            hiddenInDrive3d.add(layerId)
+            hiddenLayers.add(layerId)
         }
+
+        // 3D-здания: живая видимость и плавная прозрачность в поездке (0.72) / в покое (1.0)
+        val building3d = style.getLayerAs<FillExtrusionLayer>(MapIds.BASE_BUILDING_3D)
+        if (building3d != null) {
+            if (prev == null || prev.showBuilding3d != plan.showBuilding3d) {
+                building3d.setProperties(
+                    PropertyFactory.visibility(if (plan.showBuilding3d) Property.VISIBLE else Property.NONE),
+                )
+            }
+            if (forceOpacity || prev == null || prev.building3dOpacity != plan.building3dOpacity) {
+                building3d.fillExtrusionOpacityTransition = TransitionOptions(transitionMs, 0L)
+                building3d.setProperties(PropertyFactory.fillExtrusionOpacity(plan.building3dOpacity))
+            }
+        }
+
+        // Плоские контуры зданий при выключенном 3D или тепловом снижении нагрузки
+        if (prev == null || prev.showBuildingFlat != plan.showBuildingFlat) {
+            style.getLayer(MapIds.BASE_BUILDING_FLAT)?.setProperties(
+                PropertyFactory.visibility(if (plan.showBuildingFlat) Property.VISIBLE else Property.NONE),
+            )
+        }
+
+        lastVisibilityPlan = plan
     }
 
     private fun paintRouteAndTraffic(style: Style, routeDaylight: Boolean, glowOpacity: Float) {
@@ -496,6 +580,8 @@ class EngineDriveAsphalt {
     companion object {
         private const val TAG = "EngineDriveAsphalt"
         private const val TRANSITION_DURATION_MS = 600L
+        private const val DRIVING_BUILDING_3D_OPACITY = 0.72f
+        private const val IDLE_BUILDING_3D_OPACITY = 1.0f
 
         const val ASSET_DRIVE_LIGHT = "MapStyle/map_drive_light.json"
         const val ASSET_DRIVE_DARK = "MapStyle/map_drive_dark.json"
@@ -504,6 +590,53 @@ class EngineDriveAsphalt {
         const val ASSET_CAR_LIGHT = "MapStyle/map_car_light.json"
         const val ASSET_CAR_DARK = "MapStyle/map_car_dark.json"
         const val ASSET_CAR_LANES = "MapStyle/map_car_lanes.json"
+
+        /**
+         * Визуальный шум, скрываемый в любой активной поездке (2D и 3D) без перезагрузки стиля.
+         * Дороги, разметка, светофоры, АГНКС/АЗС, маршрут, пробки и камеры остаются видимыми.
+         */
+        val DRIVING_HIDDEN_LAYERS = listOf(
+            "poi-level-1",
+            "poi-level-2",
+            "poi-level-3",
+            "poi-railway",
+            "housenumber",
+            "waterway-name",
+            "tunnel-path-steps-casing",
+            "tunnel-path-steps",
+            "tunnel-path",
+            "bridge-path-shadow",
+            "bridge-path-casing",
+            "bridge-path-steps",
+            "bridge-path",
+            "highway-path-steps-casing",
+            "highway-path",
+            "highway-path-steps",
+            "highway-name-path",
+            "radar-tunnel-case",
+            "radar-tunnel",
+            "radar-parking",
+            "radar-parking-kerb",
+            "radar-parking-stall",
+            "radar-poi-parking",
+            "trees",
+            "radar-tree-shadow",
+            "radar-tree",
+            "radar-tree-light",
+            "radar-tree-3d",
+            "radar-barrier-3d",
+            "radar-asphalt-grain",
+            "building-ground-shadow",
+        )
+
+        /** Тяжёлые 3D/теневые слои, отключаемые при перегреве телефона на торпедо (`thermalReduced`). */
+        val HOT_HIDDEN_LAYERS = listOf(
+            "building-3d",
+            "building-ground-shadow",
+            "radar-tree-3d",
+            "radar-barrier-3d",
+            "radar-tree-shadow",
+        )
 
         private val DRIVE3D_HIDDEN_DECOR_LAYERS = listOf(
             "radar-roads-gutter",
@@ -521,6 +654,34 @@ class EngineDriveAsphalt {
             "radar-tree-3d",
             "radar-barrier-3d",
         )
+
+        /** Вычисляет чистый план видимости слоёв и прозрачности 3D-зданий без привязки к MapLibre Style. */
+        fun computeLayerVisibilityPlan(
+            active: Boolean,
+            drive3d: Boolean,
+            thermalReduced: Boolean,
+            showBuildings3d: Boolean = true,
+        ): LayerVisibilityPlan {
+            val hidden = LinkedHashSet<String>()
+            if (active) {
+                hidden.addAll(DRIVING_HIDDEN_LAYERS)
+                if (drive3d) {
+                    hidden.addAll(DRIVE3D_HIDDEN_DECOR_LAYERS)
+                }
+            }
+            if (thermalReduced) {
+                hidden.addAll(HOT_HIDDEN_LAYERS)
+            }
+            val showBuilding3d = showBuildings3d && !thermalReduced
+            val showBuildingFlat = !showBuildings3d || thermalReduced
+            val building3dOpacity = if (active) DRIVING_BUILDING_3D_OPACITY else IDLE_BUILDING_3D_OPACITY
+            return LayerVisibilityPlan(
+                hiddenLayerIds = hidden,
+                showBuilding3d = showBuilding3d,
+                showBuildingFlat = showBuildingFlat,
+                building3dOpacity = building3dOpacity,
+            )
+        }
 
         private val diffCache = ConcurrentHashMap<String, ParsedDiff>()
 

@@ -8,15 +8,19 @@ import org.maplibre.android.maps.Style
 import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.expressions.Expression.all
 import org.maplibre.android.style.expressions.Expression.coalesce
+import org.maplibre.android.style.expressions.Expression.concat
 import org.maplibre.android.style.expressions.Expression.eq
 import org.maplibre.android.style.expressions.Expression.geometryType
 import org.maplibre.android.style.expressions.Expression.get
+import org.maplibre.android.style.expressions.Expression.gt
 import org.maplibre.android.style.expressions.Expression.gte
+import org.maplibre.android.style.expressions.Expression.has
 import org.maplibre.android.style.expressions.Expression.interpolate
 import org.maplibre.android.style.expressions.Expression.linear
 import org.maplibre.android.style.expressions.Expression.literal
 import org.maplibre.android.style.expressions.Expression.match
 import org.maplibre.android.style.expressions.Expression.neq
+import org.maplibre.android.style.expressions.Expression.not
 import org.maplibre.android.style.expressions.Expression.step
 import org.maplibre.android.style.expressions.Expression.stop
 import org.maplibre.android.style.expressions.Expression.switchCase
@@ -53,6 +57,7 @@ object MapIds {
     const val SRC_ROUTE_ARROWS = "route-arrows-src"
     const val SRC_MANEUVER_ARROW = "maneuver-arrow-src"
     const val SRC_CAMERAS = "cameras-src"
+    const val SRC_CAMERAS_CLUSTER = "radarmap-cameras-cluster"
     const val SRC_CNG = "cng-src"
     const val SRC_POI = "poi-src"
     const val SRC_DESTINATION = "destination-src"
@@ -95,14 +100,21 @@ object MapIds {
     const val LAYER_POI = "poi-symbols"
     const val LAYER_CAMERA_HALO = "camera-halo"
     const val LAYER_CAMERA_HALO_PIN = "camera-halo-pin"
+    const val LAYER_CAMERA_CLUSTERS = "radarmap-camera-clusters"
+    const val LAYER_CAMERA_CLUSTER_COUNT = "radarmap-camera-cluster-count"
+    const val LAYER_CAMERA_UNCLUSTERED_DOTS = "radarmap-camera-unclustered-dots"
     const val LAYER_CAMERA_DOTS = "camera-dots"
     const val LAYER_CAMERA_BADGES_CALM = "camera-badges-calm"
     const val LAYER_CAMERA_ICONS = "camera-icons"
     const val LAYER_CAMERA_BADGES = "camera-badges"
+    const val LAYER_CAMERA_LIMIT_LABEL = "radarmap-camera-limit-label"
     const val LAYER_DESTINATION = "destination-symbol"
     const val LAYER_PARKED_CAR = "parked-car-symbol"
     const val LAYER_USER_HALO = "user-accuracy-halo"
     const val LAYER_USER_PUCK = "user-puck-symbol"
+
+    // --- Пороги масштабов камер (кластеры < 13.5, точки 13.5..14.5, полные иконки >= 14.5) ---
+    const val CAMERA_CLUSTER_SEAM_ZOOM = 13.5f
 
     // --- Якорные слои базового стиля OMT ---
     const val BASE_BUILDING_3D = "building-3d"
@@ -438,15 +450,25 @@ object EngineModernStyle {
         ensureGeoJsonSource(MapIds.SRC_ROUTE_ARROWS)
         ensureGeoJsonSource(MapIds.SRC_MANEUVER_ARROW)
         ensureGeoJsonSource(MapIds.SRC_CAMERAS)
+        ensureGeoJsonSource(
+            MapIds.SRC_CAMERAS_CLUSTER,
+            GeoJsonOptions()
+                .withCluster(true)
+                .withClusterRadius(42)
+                .withClusterMaxZoom(13),
+        )
         ensureGeoJsonSource(MapIds.SRC_CNG)
         ensureGeoJsonSource(MapIds.SRC_POI)
         ensureGeoJsonSource(MapIds.SRC_DESTINATION)
         ensureGeoJsonSource(MapIds.SRC_PARKED_CAR)
         ensureGeoJsonSource(MapIds.SRC_USER_PUCK)
 
-        // Видимость 3D-зданий в уже загруженном стиле
+        // Видимость 3D-зданий и плоских контуров в уже загруженном стиле
         style.getLayer(MapIds.BASE_BUILDING_3D)?.setProperties(
             PropertyFactory.visibility(if (showBuildings3d) Property.VISIBLE else Property.NONE),
+        )
+        style.getLayer(MapIds.BASE_BUILDING_FLAT)?.setProperties(
+            PropertyFactory.visibility(if (showBuildings3d) Property.NONE else Property.VISIBLE),
         )
 
         // Якорь: первый символьный слой подписей базовой карты (маршрут и пробки ложатся ПОД подписи)
@@ -854,20 +876,87 @@ object EngineModernStyle {
             },
         )
 
-        // Точки камер на обзорном масштабе (< z14.5, вариант D «Яркие камеры»)
+        // Кластеры камер и одиночные точки на дальнем обзоре (< z13.5)
         addOnTop(
-            CircleLayer(MapIds.LAYER_CAMERA_DOTS, MapIds.SRC_CAMERAS).apply {
-                maxZoom = CAMERA_SEAM_ZOOM
+            CircleLayer(MapIds.LAYER_CAMERA_UNCLUSTERED_DOTS, MapIds.SRC_CAMERAS_CLUSTER).apply {
+                maxZoom = MapIds.CAMERA_CLUSTER_SEAM_ZOOM
+                setFilter(not(has("point_count")))
                 setProperties(
                     PropertyFactory.circleRadius(
-                        interpolate(linear(), zoom(), stop(8, 3.0f), stop(11, 4.5f), stop(14.5f, 6.5f)),
+                        interpolate(linear(), zoom(), stop(8, 3.0f), stop(11, 4.5f), stop(13.5f, 5.5f)),
                     ),
                     PropertyFactory.circleColor(
                         coalesce(get("color"), literal("#D93025")),
                     ),
                     PropertyFactory.circleStrokeWidth(1.5f),
                     PropertyFactory.circleStrokeColor("#FFFFFF"),
+                    PropertyFactory.circleOpacity(
+                        switchCase(eq(get("dimmed"), literal(true)), literal(0.45f), literal(0.96f)),
+                    ),
+                    PropertyFactory.circleStrokeOpacity(
+                        switchCase(eq(get("dimmed"), literal(true)), literal(0.45f), literal(1.0f)),
+                    ),
+                )
+            },
+        )
+        addOnTop(
+            CircleLayer(MapIds.LAYER_CAMERA_CLUSTERS, MapIds.SRC_CAMERAS_CLUSTER).apply {
+                maxZoom = MapIds.CAMERA_CLUSTER_SEAM_ZOOM
+                setFilter(has("point_count"))
+                setProperties(
+                    PropertyFactory.circleColor("#D93025"),
+                    PropertyFactory.circleStrokeWidth(2f),
+                    PropertyFactory.circleStrokeColor("#FFFFFF"),
+                    PropertyFactory.circleRadius(
+                        step(
+                            get("point_count"),
+                            literal(12f),
+                            stop(10, 15f),
+                            stop(50, 18f),
+                        ),
+                    ),
                     PropertyFactory.circleOpacity(0.96f),
+                    PropertyFactory.circlePitchAlignment(Property.CIRCLE_PITCH_ALIGNMENT_VIEWPORT),
+                )
+            },
+        )
+        addOnTop(
+            SymbolLayer(MapIds.LAYER_CAMERA_CLUSTER_COUNT, MapIds.SRC_CAMERAS_CLUSTER).apply {
+                maxZoom = MapIds.CAMERA_CLUSTER_SEAM_ZOOM
+                setFilter(has("point_count"))
+                setProperties(
+                    PropertyFactory.textField(get("point_count_abbreviated")),
+                    PropertyFactory.textFont(arrayOf("Noto Sans Bold")),
+                    PropertyFactory.textSize(12f),
+                    PropertyFactory.textColor("#FFFFFF"),
+                    PropertyFactory.textAllowOverlap(true),
+                    PropertyFactory.textIgnorePlacement(true),
+                    PropertyFactory.textPitchAlignment(Property.TEXT_PITCH_ALIGNMENT_VIEWPORT),
+                    PropertyFactory.textRotationAlignment(Property.TEXT_ROTATION_ALIGNMENT_VIEWPORT),
+                )
+            },
+        )
+
+        // Точки камер на промежуточном масштабе (z13.5..z14.5, вариант D «Яркие камеры»)
+        addOnTop(
+            CircleLayer(MapIds.LAYER_CAMERA_DOTS, MapIds.SRC_CAMERAS).apply {
+                minZoom = MapIds.CAMERA_CLUSTER_SEAM_ZOOM
+                maxZoom = CAMERA_SEAM_ZOOM
+                setProperties(
+                    PropertyFactory.circleRadius(
+                        interpolate(linear(), zoom(), stop(13.5f, 5.5f), stop(14.5f, 6.5f)),
+                    ),
+                    PropertyFactory.circleColor(
+                        coalesce(get("color"), literal("#D93025")),
+                    ),
+                    PropertyFactory.circleStrokeWidth(1.5f),
+                    PropertyFactory.circleStrokeColor("#FFFFFF"),
+                    PropertyFactory.circleOpacity(
+                        switchCase(eq(get("dimmed"), literal(true)), literal(0.45f), literal(0.96f)),
+                    ),
+                    PropertyFactory.circleStrokeOpacity(
+                        switchCase(eq(get("dimmed"), literal(true)), literal(0.45f), literal(1.0f)),
+                    ),
                 )
             },
         )
@@ -912,7 +1001,13 @@ object EngineModernStyle {
                     PropertyFactory.iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_VIEWPORT),
                     PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_VIEWPORT),
                     PropertyFactory.iconOpacity(
-                        switchCase(eq(get("ghost"), literal(true)), literal(0.85f), literal(1.0f)),
+                        switchCase(
+                            eq(get("dimmed"), literal(true)),
+                            literal(0.42f),
+                            eq(get("ghost"), literal(true)),
+                            literal(0.85f),
+                            literal(1.0f),
+                        ),
                     ),
                 )
             },
@@ -937,6 +1032,34 @@ object EngineModernStyle {
                     PropertyFactory.symbolSortKey(coalesce(get("sort"), literal(0))),
                     PropertyFactory.iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_VIEWPORT),
                     PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_VIEWPORT),
+                )
+            },
+        )
+
+        // Подпись лимита скорости у приближающейся тревожной камеры (например: 60, 70, 100)
+        addOnTop(
+            SymbolLayer(MapIds.LAYER_CAMERA_LIMIT_LABEL, MapIds.SRC_CAMERAS).apply {
+                minZoom = CAMERA_SEAM_ZOOM
+                setFilter(
+                    all(
+                        eq(get("alert"), literal(true)),
+                        gt(get("limit"), literal(0)),
+                    ),
+                )
+                setProperties(
+                    PropertyFactory.textField(
+                        concat(Expression.toString(get("limit")), literal("")),
+                    ),
+                    PropertyFactory.textFont(arrayOf("Noto Sans Bold")),
+                    PropertyFactory.textSize(13f),
+                    PropertyFactory.textColor("#FFFFFF"),
+                    PropertyFactory.textHaloColor("#C62828"),
+                    PropertyFactory.textHaloWidth(2.5f),
+                    PropertyFactory.textOffset(arrayOf(0f, 1.55f)),
+                    PropertyFactory.textAllowOverlap(true),
+                    PropertyFactory.textIgnorePlacement(true),
+                    PropertyFactory.textPitchAlignment(Property.TEXT_PITCH_ALIGNMENT_VIEWPORT),
+                    PropertyFactory.textRotationAlignment(Property.TEXT_ROTATION_ALIGNMENT_VIEWPORT),
                 )
             },
         )

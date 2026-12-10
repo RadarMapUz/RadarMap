@@ -29,6 +29,7 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.round
 
 /** Альтернативный маршрут на экране выбора. */
 data class AlternativeRoute(
@@ -94,6 +95,7 @@ class EngineRouteLayers {
         internal val familiarCameraIds: Set<Int>,
         internal val ownReportIds: Set<Int>,
         internal val liveLookRevision: Int,
+        internal val drivingCourseDeg: Double? = null,
         internal val features: List<Feature>,
         internal val indexById: Map<Int, Int>,
         internal val cameraById: Map<Int, Camera>,
@@ -359,9 +361,10 @@ class EngineRouteLayers {
         setSource(style, MapIds.SRC_TRAFFIC_USUAL, usualFc)
     }
 
-    /** Загружает заранее собранный `FeatureCollection` камер. */
+    /** Загружает заранее собранный `FeatureCollection` камер в основной и кластерный источники. */
     fun applyCameraFeatures(style: Style, fc: FeatureCollection) {
         setSource(style, MapIds.SRC_CAMERAS, fc)
+        setSource(style, MapIds.SRC_CAMERAS_CLUSTER, fc)
     }
 
     fun updateAlternativeRoutes(style: Style, alternatives: List<AlternativeRoute>) {
@@ -383,10 +386,10 @@ class EngineRouteLayers {
         familiarCameraIds: Set<Int> = emptySet(),
         ownReportIds: Set<Int> = emptySet(),
         nowEpochSec: Long = System.currentTimeMillis() / 1000L,
+        drivingCourseDeg: Double? = null,
     ) {
-        setSource(
+        applyCameraFeatures(
             style,
-            MapIds.SRC_CAMERAS,
             buildCameraFeatures(
                 cameras = cameras,
                 alertCameraId = alertCameraId,
@@ -396,6 +399,7 @@ class EngineRouteLayers {
                 familiarCameraIds = familiarCameraIds,
                 ownReportIds = ownReportIds,
                 nowEpochSec = nowEpochSec,
+                drivingCourseDeg = drivingCourseDeg,
             ),
         )
     }
@@ -488,8 +492,47 @@ class EngineRouteLayers {
         private const val MANEUVER_SHAFT_BEFORE_METERS = 28.0
         private const val MANEUVER_SHAFT_AFTER_METERS = 22.0
         private const val DEFAULT_HOTSPOT_RADIUS_METERS = 120.0
+        private const val COURSE_DIM_MIN_SPEED_KMH = 15.0
+        private const val COURSE_BUCKET_DEG = 15.0
+        private const val COURSE_BUCKET_COUNT = 24
+        private const val OPPOSITE_COURSE_THRESHOLD_DEG = 110.0
 
         val EMPTY_FC: FeatureCollection = FeatureCollection.fromFeatures(emptyList())
+
+        /**
+         * Квантует курс движения с шагом 15° (`0.0, 15.0, ..., 345.0`) для приглушения встречных камер
+         * без лишних пересборок GeoJSON на каждом градусе поворота руля.
+         * Возвращает `null` вне активной поездки, на скорости `< 15 км/ч` или при невалидном курсе.
+         */
+        fun quantizeDrivingCourse(
+            courseDeg: Double,
+            speedKmh: Double,
+            isTripActive: Boolean,
+        ): Double? {
+            if (!isTripActive || !speedKmh.isFinite() || speedKmh < COURSE_DIM_MIN_SPEED_KMH) return null
+            if (!courseDeg.isFinite() || courseDeg < 0.0) return null
+            val normalized = ((courseDeg % 360.0) + 360.0) % 360.0
+            val bucketIndex = round(normalized / COURSE_BUCKET_DEG).toInt() % COURSE_BUCKET_COUNT
+            return bucketIndex * COURSE_BUCKET_DEG
+        }
+
+        /**
+         * Определяет, направлена ли камера строго против курса водителя (`angleDifference > 110°`),
+         * чтобы приглушить её на карте. Тревожная, попутная на маршруте, внезапная (тренога/мобильный/ДТП)
+         * и всенаправленная (`dir == null`) камера НИКОГДА не приглушаются.
+         */
+        fun isCameraOppositeCourse(
+            camera: Camera,
+            drivingCourseDeg: Double?,
+            isAlert: Boolean,
+            onPath: Boolean,
+        ): Boolean {
+            if (drivingCourseDeg == null || !drivingCourseDeg.isFinite() || drivingCourseDeg < 0.0) return false
+            if (isAlert || onPath || camera.kind.isSudden) return false
+            val camDir = camera.dir ?: return false
+            if (camDir < 0) return false
+            return GeoMath.angleDifference(drivingCourseDeg, camDir.toDouble()) > OPPOSITE_COURSE_THRESHOLD_DEG
+        }
 
         /** Строит FeatureCollection из одной полилинии (или пустую коллекцию, если точек < 2). */
         fun buildPolylineCollection(coords: List<GeoPoint>): FeatureCollection {
@@ -622,6 +665,7 @@ class EngineRouteLayers {
             ownReportIds: Set<Int> = emptySet(),
             nowEpochSec: Long = System.currentTimeMillis() / 1000L,
             liveLookRevision: Int = 0,
+            drivingCourseDeg: Double? = null,
         ): CameraFeatureSnapshot {
             if (previous != null &&
                 previous.cameras === cameras &&
@@ -630,7 +674,8 @@ class EngineRouteLayers {
                 previous.isDark == isDark &&
                 previous.familiarCameraIds == familiarCameraIds &&
                 previous.ownReportIds == ownReportIds &&
-                previous.liveLookRevision == liveLookRevision
+                previous.liveLookRevision == liveLookRevision &&
+                previous.drivingCourseDeg == drivingCourseDeg
             ) {
                 if (previous.alertCameraId == alertCameraId) return previous
                 val updated = ArrayList<Feature>(previous.features)
@@ -648,6 +693,7 @@ class EngineRouteLayers {
                             familiarCameraIds = familiarCameraIds,
                             ownReportIds = ownReportIds,
                             nowEpochSec = nowEpochSec,
+                            drivingCourseDeg = drivingCourseDeg,
                         )
                     }
                 }
@@ -664,6 +710,7 @@ class EngineRouteLayers {
                             familiarCameraIds = familiarCameraIds,
                             ownReportIds = ownReportIds,
                             nowEpochSec = nowEpochSec,
+                            drivingCourseDeg = drivingCourseDeg,
                         )
                     }
                 }
@@ -676,6 +723,7 @@ class EngineRouteLayers {
                     familiarCameraIds = familiarCameraIds,
                     ownReportIds = ownReportIds,
                     liveLookRevision = liveLookRevision,
+                    drivingCourseDeg = drivingCourseDeg,
                     features = updated,
                     indexById = previous.indexById,
                     cameraById = previous.cameraById,
@@ -693,6 +741,7 @@ class EngineRouteLayers {
                     familiarCameraIds = familiarCameraIds,
                     ownReportIds = ownReportIds,
                     liveLookRevision = liveLookRevision,
+                    drivingCourseDeg = drivingCourseDeg,
                     features = emptyList(),
                     indexById = emptyMap(),
                     cameraById = emptyMap(),
@@ -714,6 +763,7 @@ class EngineRouteLayers {
                     familiarCameraIds = familiarCameraIds,
                     ownReportIds = ownReportIds,
                     nowEpochSec = nowEpochSec,
+                    drivingCourseDeg = drivingCourseDeg,
                 )
                 indexById[cam.id] = features.size
                 cameraById[cam.id] = cam
@@ -728,6 +778,7 @@ class EngineRouteLayers {
                 familiarCameraIds = familiarCameraIds,
                 ownReportIds = ownReportIds,
                 liveLookRevision = liveLookRevision,
+                drivingCourseDeg = drivingCourseDeg,
                 features = features,
                 indexById = indexById,
                 cameraById = cameraById,
@@ -744,6 +795,7 @@ class EngineRouteLayers {
             familiarCameraIds: Set<Int> = emptySet(),
             ownReportIds: Set<Int> = emptySet(),
             nowEpochSec: Long = System.currentTimeMillis() / 1000L,
+            drivingCourseDeg: Double? = null,
         ): Feature {
             val kind = cam.kind
             val active = cam.isActiveLiveMark(nowEpochSec)
@@ -782,6 +834,12 @@ class EngineRouteLayers {
                 onPath -> 1
                 else -> 0
             }
+            val dimmed = isCameraOppositeCourse(
+                camera = cam,
+                drivingCourseDeg = drivingCourseDeg,
+                isAlert = isAlert,
+                onPath = onPath,
+            )
             val f = Feature.fromGeometry(Point.fromLngLat(cam.lon, cam.lat))
             f.addNumberProperty("id", cam.id)
             f.addStringProperty("icon", icon)
@@ -789,6 +847,7 @@ class EngineRouteLayers {
             f.addNumberProperty("dir", cam.markerDirection ?: cam.dir ?: -1)
             f.addNumberProperty("limit", limit)
             f.addBooleanProperty("alert", isAlert)
+            f.addBooleanProperty("dimmed", dimmed)
             f.addBooleanProperty("unconfirmed", cam.isUnconfirmedMobile)
             f.addBooleanProperty("ghost", ghost)
             f.addStringProperty("tier", tier)
@@ -805,7 +864,7 @@ class EngineRouteLayers {
 
         /**
          * Строит FeatureCollection камер со свойствами `id`, `icon` (`radar-*`), `anchor`,
-         * `dir`, `limit`, `alert`, `sort`, `unconfirmed`, `ghost`, `tier`, `badge`, `badgeCalm`, `place`, `color`.
+         * `dir`, `limit`, `alert`, `dimmed`, `sort`, `unconfirmed`, `ghost`, `tier`, `badge`, `badgeCalm`, `place`, `color`.
          */
         fun buildCameraFeatures(
             cameras: List<Camera>,
@@ -816,6 +875,7 @@ class EngineRouteLayers {
             familiarCameraIds: Set<Int> = emptySet(),
             ownReportIds: Set<Int> = emptySet(),
             nowEpochSec: Long = System.currentTimeMillis() / 1000L,
+            drivingCourseDeg: Double? = null,
         ): FeatureCollection {
             if (cameras.isEmpty()) return EMPTY_FC
             val features = ArrayList<Feature>(cameras.size)
@@ -831,6 +891,7 @@ class EngineRouteLayers {
                         familiarCameraIds = familiarCameraIds,
                         ownReportIds = ownReportIds,
                         nowEpochSec = nowEpochSec,
+                        drivingCourseDeg = drivingCourseDeg,
                     ),
                 )
             }

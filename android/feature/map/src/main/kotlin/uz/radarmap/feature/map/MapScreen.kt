@@ -101,9 +101,11 @@ import uz.radarmap.domain.TripScreenLayout
 import uz.radarmap.domain.TripodHotspot
 import uz.radarmap.domain.WeatherTodayFeed
 import uz.radarmap.location.LocationEngine
+import uz.radarmap.location.PerformanceMode
 import uz.radarmap.map.AlternativeRoute
 import uz.radarmap.map.CameraMotionPolicy
 import uz.radarmap.map.CursorStyle as MapCursorStyle
+import uz.radarmap.map.EngineRouteLayers
 import uz.radarmap.map.MapFpsMode
 import uz.radarmap.map.MapStyleConfig
 import uz.radarmap.map.MapTapResult
@@ -287,6 +289,11 @@ fun MapScreen(
     val deviceMaxFpsFlow = remember(locationEngine) {
         locationEngine.deviceHealth.map { it.maxFps }.distinctUntilChanged()
     }
+    val thermalReducedFlow = remember(locationEngine) {
+        locationEngine.deviceHealth
+            .map { it.performanceMode != PerformanceMode.FULL }
+            .distinctUntilChanged()
+    }
     val isTripActiveFlow = remember(locationEngine) {
         locationEngine.tripState.map { it.isActive }.distinctUntilChanged()
     }
@@ -387,6 +394,9 @@ fun MapScreen(
     val deviceMaxFps by deviceMaxFpsFlow.collectAsStateWithLifecycle(
         initialValue = locationEngine.deviceHealth.value.maxFps,
     )
+    val thermalReduced by thermalReducedFlow.collectAsStateWithLifecycle(
+        initialValue = locationEngine.deviceHealth.value.performanceMode != PerformanceMode.FULL,
+    )
     val isTripActive by isTripActiveFlow.collectAsStateWithLifecycle(initialValue = locationEngine.tripState.value.isActive)
     val isPassengerMode by isPassengerFlow.collectAsStateWithLifecycle(initialValue = locationEngine.tripState.value.isPassengerMode)
     val isMutedThisTrip by isMutedTripFlow.collectAsStateWithLifecycle(initialValue = locationEngine.tripState.value.isMutedThisTrip)
@@ -404,6 +414,26 @@ fun MapScreen(
         initialValue = locationEngine.alertState.value.let {
             AlertCoarseSnap(it.isApproaching, if (it.isApproaching) (it.nearestCamera ?: it.displayCamera)?.id else null)
         },
+    )
+    val quantizedCourseFlow = remember(locationEngine, isTripActive) {
+        locationEngine.telemetry
+            .map { EngineRouteLayers.quantizeDrivingCourse(it.course, it.speedKmh, isTripActive) }
+            .distinctUntilChanged()
+    }
+    val quantizedCourseDeg by quantizedCourseFlow.collectAsStateWithLifecycle(
+        initialValue = locationEngine.telemetry.value.let {
+            EngineRouteLayers.quantizeDrivingCourse(it.course, it.speedKmh, isTripActive)
+        },
+    )
+    val alertCurrentLimitFlow = remember(locationEngine, alertSnap.alertCameraId) {
+        if (alertSnap.alertCameraId == null) {
+            MutableStateFlow<Int?>(null)
+        } else {
+            locationEngine.telemetry.map { it.currentLimitKmh }.distinctUntilChanged()
+        }
+    }
+    val alertCurrentLimit by alertCurrentLimitFlow.collectAsStateWithLifecycle(
+        initialValue = if (alertSnap.alertCameraId != null) locationEngine.telemetry.value.currentLimitKmh else null,
     )
     val coarseUserCoord by coarseUserCoordFlow.collectAsStateWithLifecycle(
         initialValue = locationEngine.telemetry.value.coordinate?.let { pt ->
@@ -852,6 +882,7 @@ fun MapScreen(
         appState.buildingsLayerEnabled,
         appState.placesLayerEnabled,
         deviceHealth.pitchAllowed,
+        thermalReduced,
         isUz,
         tileRelease?.version,
         tileServerDown,
@@ -876,6 +907,7 @@ fun MapScreen(
                 offlineOmtFile = offlineFiles?.first,
                 offlineMvtFile = offlineFiles?.second,
                 isOffline = !isOnline,
+                thermalReduced = thermalReduced,
             ),
         )
     }
@@ -891,25 +923,41 @@ fun MapScreen(
         mapController.setCursorStyle(appState.cursorStyle.toMapCursorStyle())
     }
 
-    // 4. Камеры (включая familiarCameraIds + ownReportIds!) и зона фиксации
+    // 4. Камеры (включая familiarCameraIds + ownReportIds + лимит тревожной камеры + квантованный курс) и зона фиксации
+    val alertCameraLimit = remember(alertSnap.alertCameraId, filteredCameras, limitIndex, alertCurrentLimit) {
+        val alertId = alertSnap.alertCameraId ?: return@remember null
+        val alertCam = filteredCameras.firstOrNull { it.id == alertId }
+        val nearLimit = alertCam?.let { (limitIndex ?: speedLimitService?.limitIndex?.value)?.limitNear(it.coordinate) }
+        (nearLimit ?: alertCurrentLimit)?.takeIf { it > 0 }
+    }
     LaunchedEffect(
         filteredCameras,
         alertSnap.alertCameraId,
+        alertCameraLimit,
         selectedRouteCameras,
         familiarCameraIds,
         ownReportIds,
         liveLookRevision,
+        quantizedCourseDeg,
     ) {
+        val alertId = alertSnap.alertCameraId
+        val alertCam = alertId?.let { id -> filteredCameras.firstOrNull { it.id == id } }
+        val cameraLimits = if (alertId != null && alertCameraLimit != null && alertCameraLimit > 0) {
+            mapOf(alertId to alertCameraLimit)
+        } else {
+            emptyMap()
+        }
         val pathIds = selectedRouteCameras.mapTo(HashSet(selectedRouteCameras.size)) { it.camera.id }
         mapController.setCameras(
             cameras = filteredCameras,
-            alertCameraId = alertSnap.alertCameraId,
+            alertCameraId = alertId,
             pathCameraIds = pathIds,
+            cameraLimits = cameraLimits,
             familiarCameraIds = familiarCameraIds,
             ownReportIds = ownReportIds,
             liveLookRevision = liveLookRevision,
+            drivingCourseDeg = quantizedCourseDeg,
         )
-        val alertCam = alertSnap.alertCameraId?.let { id -> filteredCameras.firstOrNull { it.id == id } }
         mapController.setCameraZone(
             center = alertCam?.coordinate,
             bearingDeg = alertCam?.dir?.toDouble(),

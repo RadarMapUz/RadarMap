@@ -36,6 +36,8 @@ class Stand(unittest.TestCase):
         finally:
             api.DB_PATH = saved
         self.sent = []
+        self.calls = []
+        self.call_error = None
 
     def sender(self, token, chat_id, text):
         self.sent.append((chat_id, text))
@@ -60,8 +62,20 @@ class Stand(unittest.TestCase):
         conn.commit()
         conn.close()
 
-    def run_once(self, **kw):
-        return tg.run(self.reports, self.journal, CONFIG, now=NOW, sender=self.sender, **kw)
+    def confirm(self, rid):
+        """Канал публикует от двух независимых подтверждений."""
+        self.vote(rid)
+        self.vote(rid, device="third-device", ip="198.51.100.6")
+
+    def caller(self, token, method, payload):
+        self.calls.append((method, payload))
+        if self.call_error is not None:
+            raise self.call_error
+        return True
+
+    def run_once(self, now=NOW, **kw):
+        kw.setdefault("caller", self.caller)
+        return tg.run(self.reports, self.journal, CONFIG, now=now, sender=self.sender, **kw)
 
 
 class SelectionTests(Stand):
@@ -169,7 +183,7 @@ class AddressTests(unittest.TestCase):
 class RunTests(Stand):
     def test_nothing_private_reaches_the_channel(self):
         rid = self.add(41.311081, 69.279737, created=NOW - 600)
-        self.vote(rid)
+        self.confirm(rid)
         self.assertEqual(self.run_once(), 1)
         chat, text = self.sent[0]
         self.assertEqual(chat, CONFIG["chat_id"])
@@ -180,7 +194,7 @@ class RunTests(Stand):
 
     def test_second_run_sends_nothing(self):
         rid = self.add(41.3111, 69.2797)
-        self.vote(rid)
+        self.confirm(rid)
         self.assertEqual(self.run_once(), 1)
         self.assertEqual(self.run_once(), 0)
         self.assertEqual(len(self.sent), 1)
@@ -191,26 +205,54 @@ class RunTests(Stand):
 
     def test_new_confirmation_later_is_sent_once_without_the_old(self):
         first = self.add(41.3111, 69.2797)
-        self.vote(first)
+        self.confirm(first)
         self.run_once()
         second = self.add(39.6542, 66.9597, kind="radar")
-        self.vote(second)
+        self.confirm(second)
         self.assertEqual(self.run_once(), 1)
         self.assertIn("Самарканд", self.sent[1][1])
         self.assertNotIn("Ташкент", self.sent[1][1])
 
     def test_failed_send_is_not_marked_and_is_retried(self):
         rid = self.add(41.3111, 69.2797)
-        self.vote(rid)
+        self.confirm(rid)
 
         def broken(token, chat_id, text):
-            raise OSError("timeout")
-        self.assertEqual(tg.run(self.reports, self.journal, CONFIG, now=NOW, sender=broken), 0)
+            raise tg.urllib.error.URLError("connection refused")
+        self.assertEqual(tg.run(self.reports, self.journal, CONFIG, now=NOW, sender=broken,
+                                caller=self.caller), 0)
         self.assertEqual(self.run_once(), 1)
+
+    def test_lost_answer_never_makes_a_second_copy(self):
+        """Запрос ушёл, ответа нет (или прогон упал до записи): повтор не шлёт."""
+        rid = self.add(41.3111, 69.2797)
+        self.confirm(rid)
+
+        def silent(token, chat_id, text):
+            raise TimeoutError("read timed out")
+        self.assertEqual(tg.run(self.reports, self.journal, CONFIG, now=NOW, sender=silent,
+                                caller=self.caller), 0)
+        self.assertEqual(self.run_once(), 0)
+        self.assertEqual(self.sent, [])
+
+    def test_intent_is_written_before_the_send(self):
+        rid = self.add(41.3111, 69.2797)
+        self.confirm(rid)
+        seen = []
+
+        def crashing(token, chat_id, text):
+            journal = sqlite3.connect(self.journal)
+            seen.extend(journal.execute("SELECT report_id, message_id FROM telegram_posted").fetchall())
+            journal.close()
+            raise KeyboardInterrupt
+        with self.assertRaises(KeyboardInterrupt):
+            tg.run(self.reports, self.journal, CONFIG, now=NOW, sender=crashing, caller=self.caller)
+        self.assertEqual(seen, [(rid, None)])
+        self.assertEqual(self.run_once(), 0, "после падения посреди отправки копии нет")
 
     def test_dry_run_prints_and_marks_nothing(self):
         rid = self.add(41.3111, 69.2797)
-        self.vote(rid)
+        self.confirm(rid)
         out = io.StringIO()
         self.assertEqual(self.run_once(dry_run=True, out=out), 0)
         self.assertIn("📍 Ташкент · тренога", out.getvalue())
@@ -221,7 +263,204 @@ class RunTests(Stand):
         rid = self.add(41.3111, 69.2797)
         self.assertEqual(self.run_once(), 0)
         self.vote(rid)
+        self.assertEqual(self.run_once(), 0, "одного подтверждения каналу мало")
+        self.vote(rid, device="third-device", ip="198.51.100.6")
         self.assertEqual(self.run_once(), 1)
+
+    def test_bot_report_confirmed_only_by_bots_stays_out_of_the_channel(self):
+        rid = self.add(41.3111, 69.2797, device="tg-author", ip="tg-1111111111111111")
+        self.vote(rid, device="tg-a", ip="tg-aaaaaaaaaaaaaaaa")
+        self.vote(rid, device="tg-b", ip="tg-bbbbbbbbbbbbbbbb")
+        self.assertEqual(self.run_once(), 0, "одни боты — не в канал")
+        conn = sqlite3.connect(self.reports)
+        rows = tg.select_confirmed(conn, now=NOW)
+        conn.close()
+        self.assertEqual(rows[0]["confirmations"], 2, "/city бота — как было")
+        self.vote(rid, device="phone", ip="198.51.100.7")
+        self.assertEqual(self.run_once(), 1, "с голосом приложения — в канал")
+
+    def test_bot_vote_is_no_witness_for_an_app_report(self):
+        rid = self.add(41.3111, 69.2797)
+        self.vote(rid)
+        self.vote(rid, device="tg-dev", ip="tg-0123456789abcdef")
+        self.assertEqual(self.run_once(), 0)
+        conn = sqlite3.connect(self.reports)
+        rows = tg.select_confirmed(conn, now=NOW)
+        conn.close()
+        self.assertEqual(rows[0]["confirmations"], 1, "/city бота — по одному, бот в счёт не идёт")
+
+
+class GoneTests(Stand):
+    """Отметка погасла — пост правится («уже нет»), погасли все — удаляется;
+    каждое действие один раз (telegram.db)."""
+
+    def post_two(self):
+        first = self.add(41.3111, 69.2797, created=NOW - 900)
+        second = self.add(41.3200, 69.2500, kind="post", created=NOW - 600)
+        self.confirm(first)
+        self.confirm(second)
+        self.assertEqual(self.run_once(), 1)
+        self.assertEqual(self.calls, [])
+        return first, second
+
+    def set_report(self, rid, **fields):
+        conn = sqlite3.connect(self.reports)
+        for key, value in fields.items():
+            conn.execute(f"UPDATE reports SET {key} = ? WHERE id = ?", (value, rid))
+        conn.commit()
+        conn.close()
+
+    def test_hidden_report_turns_into_gone_line_once(self):
+        first, _ = self.post_two()
+        self.set_report(first, active=0, closed="gone")
+        self.run_once(now=NOW + 60)
+        self.assertEqual([m for m, _ in self.calls], ["editMessageText"])
+        payload = self.calls[0][1]
+        self.assertEqual((payload["chat_id"], payload["message_id"]), (CONFIG["chat_id"], 101))
+        lines = payload["text"].split("\n\n")
+        self.assertTrue(lines[0].startswith(tg.GONE_MARK + "Ташкент · тренога"), lines[0])
+        self.assertNotIn("openstreetmap", lines[0])
+        self.assertTrue(lines[1].startswith("📍 Ташкент · пост ДПС"))
+        self.run_once(now=NOW + 120)
+        self.assertEqual(len(self.calls), 1, "второй прогон правит то же ещё раз")
+
+    def test_all_gone_deletes_the_post(self):
+        first, second = self.post_two()
+        self.set_report(first, active=0, closed="quorum")
+        self.set_report(second, expires=NOW + 30)
+        self.run_once(now=NOW + 60)
+        self.assertEqual(self.calls, [("deleteMessage", {"chat_id": CONFIG["chat_id"], "message_id": 101})])
+        self.run_once(now=NOW + 120)
+        self.assertEqual(len(self.calls), 1)
+
+    def test_undeletable_post_is_edited_instead(self):
+        first, second = self.post_two()
+        self.set_report(first, active=0)
+        self.set_report(second, active=0)
+        calls = []
+
+        def caller(token, method, payload):
+            calls.append(method)
+            if method == "deleteMessage":
+                raise tg.TelegramError("Bad Request: message can't be deleted")
+            return True
+        self.run_once(now=NOW + 60, caller=caller)
+        self.assertEqual(calls, ["deleteMessage", "editMessageText"])
+        self.run_once(now=NOW + 120, caller=caller)
+        self.assertEqual(len(calls), 2)
+
+    def test_network_failure_is_retried(self):
+        first, _ = self.post_two()
+        self.set_report(first, active=0)
+        self.call_error = OSError("timeout")
+        self.run_once(now=NOW + 60)
+        self.call_error = None
+        self.run_once(now=NOW + 120)
+        self.assertEqual([m for m, _ in self.calls], ["editMessageText", "editMessageText"])
+        self.run_once(now=NOW + 180)
+        self.assertEqual(len(self.calls), 2)
+
+    def test_not_modified_counts_as_done(self):
+        first, _ = self.post_two()
+        self.set_report(first, active=0)
+        self.call_error = tg.TelegramError("Bad Request: message is not modified")
+        self.run_once(now=NOW + 60)
+        self.call_error = None
+        self.run_once(now=NOW + 120)
+        self.assertEqual(len(self.calls), 1)
+
+    def test_post_already_gone_counts_as_done(self):
+        first, second = self.post_two()
+        self.set_report(first, active=0)
+        self.call_error = tg.TelegramError("Bad Request: message to edit not found")
+        self.run_once(now=NOW + 60)
+        self.call_error = None
+        self.run_once(now=NOW + 120)
+        self.assertEqual(len(self.calls), 1)
+
+    def test_chat_not_found_is_a_failure_and_is_retried(self):
+        first, _ = self.post_two()
+        self.set_report(first, active=0)
+        self.call_error = tg.TelegramError("Bad Request: chat not found")
+        self.run_once(now=NOW + 60)
+        self.call_error = None
+        self.run_once(now=NOW + 120)
+        self.assertEqual(len(self.calls), 2, "«chat not found» — не «сообщения уже нет»")
+
+    def test_delete_of_a_missing_post_counts_as_done(self):
+        first, second = self.post_two()
+        self.set_report(first, active=0)
+        self.set_report(second, active=0)
+        self.call_error = tg.TelegramError("Bad Request: message to delete not found")
+        self.run_once(now=NOW + 60)
+        self.assertEqual([m for m, _ in self.calls], ["deleteMessage"])
+        self.call_error = None
+        self.run_once(now=NOW + 120)
+        self.assertEqual(len(self.calls), 1)
+
+    def test_merged_line_is_dropped_not_called_gone(self):
+        first, _ = self.post_two()
+        self.set_report(first, active=0, closed="merged")
+        self.run_once(now=NOW + 60)
+        text = self.calls[0][1]["text"]
+        self.assertNotIn(tg.GONE_MARK, text)
+        self.assertEqual(text.count("📍"), 1)
+
+    def test_post_of_merged_reports_only_is_left_alone(self):
+        rid = self.add(41.3111, 69.2797)
+        self.confirm(rid)
+        self.assertEqual(self.run_once(), 1)
+        self.set_report(rid, active=0, closed="merged")
+        self.run_once(now=NOW + 60)
+        self.assertEqual(self.calls, [], "влитая отметка — засада жива, пост не удаляем")
+        self.run_once(now=NOW + 120)
+        self.assertEqual(self.calls, [])
+
+    def test_old_posts_and_old_rows_are_left_alone(self):
+        first, _ = self.post_two()
+        journal = sqlite3.connect(self.journal)
+        journal.execute("INSERT INTO telegram_posted(report_id, posted_at, chat_id, message_id) "
+                        "VALUES(9999, ?, ?, 55)", (NOW, CONFIG["chat_id"]))
+        journal.commit()
+        journal.close()
+        self.set_report(first, active=0)
+        self.run_once(now=NOW + (tg.TRACK_HOURS + 1) * 3600)
+        self.assertEqual(self.calls, [], "суточный пост и строки без текста не трогаем")
+
+    def test_column_added_by_a_neighbour_run_is_not_an_error(self):
+        journal = sqlite3.connect(self.journal)
+        tg.ensure_posted_table(journal)
+        real = journal.execute
+
+        class Racing:
+            """PRAGMA видит старую таблицу, а колонки уже добавил соседний прогон."""
+            def execute(self, sql, *args):
+                if sql.startswith("PRAGMA"):
+                    return iter([(0, "report_id"), (1, "posted_at"), (2, "chat_id"), (3, "message_id")])
+                return real(sql, *args)
+
+            def commit(self):
+                journal.commit()
+        tg.ensure_posted_table(Racing())
+        journal.close()
+
+    def test_cron_line_is_locked(self):
+        with open(os.path.join(os.path.dirname(os.path.abspath(tg.__file__)), "crontab.txt"),
+                  encoding="utf-8") as handle:
+            line = next(l for l in handle if "telegram_publish.py" in l and "*/5" in l)
+        self.assertIn("flock -n", line, "два прогона разом — двойная отправка и гонка миграции")
+
+    def test_journal_from_an_old_version_is_migrated(self):
+        journal = sqlite3.connect(self.journal)
+        journal.execute("CREATE TABLE telegram_posted(report_id INTEGER PRIMARY KEY, posted_at REAL NOT NULL, "
+                        "chat_id TEXT NOT NULL, message_id INTEGER)")
+        journal.commit()
+        journal.close()
+        self.post_two()
+        journal = sqlite3.connect(self.journal)
+        lines = journal.execute("SELECT line FROM telegram_posted ORDER BY pos").fetchall()
+        journal.close()
+        self.assertTrue(all(line and line.startswith("📍") for (line,) in lines))
 
 
 class ConfigTests(unittest.TestCase):

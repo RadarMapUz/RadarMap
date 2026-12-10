@@ -1265,6 +1265,26 @@ class TripodTrustTest(ServerTestBase):
         self.assertIn(history[0][2], range(4))
         self.assertFalse(columns & {"created", "ts", "expires"}, "в истории нет точного времени")
 
+    def test_bot_yes_on_an_app_report_stays_out_of_history(self):
+        _, made = self.report(device="a1", ip="10.9.1.1")
+        rid = made["id"]
+        self.vote(rid, "tg-v", 1, "tg-0123456789abcdef")
+        self.vote(rid, "a2", 1, "10.9.1.2")
+        now = time.time()
+        conn = sqlite3.connect(api.DB_PATH)
+        conn.execute("UPDATE reports SET expires = ?", (now - 2 * 86400,))
+        conn.commit()
+        conn.close()
+        api.maintenance(now)
+        conn = sqlite3.connect(api.DB_PATH)
+        try:
+            devices = sorted(r[0] for r in conn.execute("SELECT device FROM report_history"))
+            conn.execute("DELETE FROM report_history")    # общая база класса — не мешать соседям
+            conn.commit()
+        finally:
+            conn.close()
+        self.assertEqual(devices, ["a1", "a2"])
+
     def test_history_obeys_the_retention_ceiling(self):
         now = time.time()
         today = int((now + api.HISTORY_TZ_OFFSET) // 86400)
@@ -3065,6 +3085,315 @@ class MineTest(ServerTestBase):
             self.assertEqual(self.mine("me", ip="10.30.6.1")[0], 429)
         finally:
             api.IP_DAILY_CAPS["mine"] = saved
+
+
+class ReportLimitsTest(ServerTestBase):
+    """Разбор 12.10: личные лимиты /api/report стоят ПОСЛЕ слияния, пауза —
+    внутри семьи типов, и у каждого 429 — причина в теле."""
+
+    def report(self, device="me", ip="10.60.0.1", rtype="tripod", lat=41.31, lon=69.25, **extra):
+        body = {"lat": lat, "lon": lon, "device": device, "type": rtype}
+        body.update(extra)
+        return _call(self.port, "POST", "/api/report", body, ip=ip)
+
+    def count(self):
+        conn = sqlite3.connect(api.DB_PATH)
+        try:
+            return conn.execute("SELECT COUNT(*) FROM reports").fetchone()[0]
+        finally:
+            conn.close()
+
+    def assertLimited(self, answer, reason):
+        status, body = answer
+        self.assertEqual(status, 429)
+        self.assertEqual(body, {"error": "rate_limited", "reason": reason})
+
+    def test_tripod_then_post_a_minute_later_both_land(self):
+        self.assertEqual(self.report(rtype="tripod")[0], 200)
+        status, body = self.report(rtype="post", lat=41.40)
+        self.assertEqual(status, 200, "пост через минуту после треноги — другая семья")
+        self.assertFalse(body["merged"])
+        self.assertEqual(self.count(), 2)
+
+    def test_accident_is_its_own_family(self):
+        self.report(rtype="post")
+        self.assertEqual(self.report(rtype="accident", lat=41.40)[0], 200)
+
+    def test_radar_and_tripod_share_the_pause(self):
+        self.report(rtype="tripod")
+        self.assertLimited(self.report(rtype="radar", lat=41.50), api.RATE_TOO_SOON)
+        self.assertLimited(self.report(rtype="tripod", lat=41.50), api.RATE_TOO_SOON)
+
+    def test_confirming_a_foreign_tripod_right_after_own_is_counted(self):
+        _, theirs = self.report(device="other", ip="10.60.1.2", lat=41.50)
+        self.report(device="me", ip="10.60.1.1")
+        status, body = self.report(device="me", ip="10.60.1.1", lat=41.5003)
+        self.assertEqual(status, 200, "подтверждение чужой треноги упёрлось в 120 с")
+        self.assertEqual(body["id"], theirs["id"])
+        self.assertTrue(body["merged"])
+        self.assertTrue(body["confirmed"])
+
+    def test_own_point_again_is_not_a_rate_limit(self):
+        _, made = self.report()
+        status, body = self.report(lat=41.3104, age=40)
+        self.assertEqual(status, 200)
+        self.assertEqual(body["id"], made["id"])
+        self.assertTrue(body["own"])
+
+    def test_fourth_report_on_a_long_trip_confirms_a_foreign_point(self):
+        for index, age in enumerate((900, 600, 300)):
+            self.assertEqual(self.report(lat=41.0 + index * 0.2, age=age)[0], 200)
+        _, theirs = self.report(device="other", ip="10.60.2.2", lat=42.0)
+        status, body = self.report(lat=42.0003)
+        self.assertEqual(status, 200, "три своих живых не мешают подтвердить чужую")
+        self.assertEqual(body["id"], theirs["id"])
+        self.assertLimited(self.report(lat=42.5, rtype="post"), api.RATE_TOO_MANY_ACTIVE)
+
+    def test_merge_has_the_daily_vote_cap_of_a_vote(self):
+        _, theirs = self.report(device="other", ip="10.60.3.2", lat=41.50)
+        conn = sqlite3.connect(api.DB_PATH)
+        now = time.time()
+        conn.executemany("INSERT INTO votes(report_id, device, value, ts, ip) VALUES(?, 'me', 1, ?, '10.60.3.1')",
+                         [(100000 + i, now - 60) for i in range(api.MAX_VOTES_PER_DAY)])
+        conn.commit()
+        conn.close()
+        self.assertLimited(self.report(ip="10.60.3.1", lat=41.5003), api.RATE_DAILY_CAP)
+
+    def test_merge_and_vote_count_the_daily_cap_alike(self):
+        """Одно правило: голоса за сутки, кроме голоса за эту же отметку
+        (он заменяет прежний)."""
+        _, theirs = self.report(device="other", ip="10.60.6.2", lat=41.50)
+        _, fresh = self.report(device="third", ip="10.60.6.3", lat=41.70)
+        conn = sqlite3.connect(api.DB_PATH)
+        now = time.time()
+        conn.executemany("INSERT INTO votes(report_id, device, value, ts, ip) VALUES(?, 'me', 1, ?, '10.60.6.1')",
+                         [(theirs["id"], now - 60)] +
+                         [(200000 + i, now - 60) for i in range(api.MAX_VOTES_PER_DAY - 1)])
+        conn.commit()
+        conn.close()
+        self.assertEqual(self.report(ip="10.60.6.1", lat=41.5003)[0], 200, "повтор за ту же точку — не новый голос")
+        status, _ = _call(self.port, "POST", "/api/vote", {"id": theirs["id"], "device": "me", "value": 1},
+                          ip="10.60.6.1")
+        self.assertEqual(status, 200, "и у /api/vote так же")
+        status, _ = _call(self.port, "POST", "/api/vote", {"id": fresh["id"], "device": "me", "value": 1},
+                          ip="10.60.6.1")
+        self.assertEqual(status, 429)
+        self.assertLimited(self.report(ip="10.60.6.1", lat=41.7003), api.RATE_DAILY_CAP)
+
+    def test_daily_address_cap_has_its_reason(self):
+        old = api.IP_DAILY_CAPS["report"]
+        api.IP_DAILY_CAPS["report"] = 1
+        try:
+            self.assertEqual(self.report(ip="10.60.4.1")[0], 200)
+            self.assertLimited(self.report(device="second", ip="10.60.4.1", lat=41.5), api.RATE_DAILY_CAP)
+        finally:
+            api.IP_DAILY_CAPS["report"] = old
+
+    def test_live_points_per_address_have_their_reason(self):
+        for index in range(api.MAX_ACTIVE_PER_IP):
+            self.assertEqual(self.report(device=f"p{index}", ip="10.60.5.1", lat=41.0 + index * 0.05)[0], 200)
+        self.assertLimited(self.report(device="extra", ip="10.60.5.1", lat=42.5), api.RATE_IP_CAP)
+
+    def test_old_client_still_sees_an_error(self):
+        """Старая сборка (MobileCameraService, APIClient) смотрит только на код
+        ответа; поле error осталось непустой строкой для тех, кто читает тело."""
+        self.report()
+        status, body = self.report(lat=41.6)
+        self.assertEqual(status, 429)
+        self.assertIsInstance(body.get("error"), str)
+        self.assertTrue(body["error"])
+
+
+class BotWitnessTest(ServerTestBase):
+    """Голос из Telegram-бота (адрес «tg-…») — не независимый свидетель
+    отметке приложения: бот сам выдаёт адрес и не видит GPS приложения."""
+
+    def report(self, device, ip, lat=41.31, rtype="tripod"):
+        status, body = _call(self.port, "POST", "/api/report",
+                             {"lat": lat, "lon": 69.25, "device": device, "type": rtype}, ip=ip)
+        self.assertEqual(status, 200)
+        return body
+
+    def item(self, rid):
+        _, feed = _call(self.port, "GET", "/api/mobile")
+        return next(r for r in feed["reports"] if r["id"] == rid)
+
+    def expires(self, rid):
+        conn = sqlite3.connect(api.DB_PATH)
+        try:
+            return conn.execute("SELECT expires FROM reports WHERE id = ?", (rid,)).fetchone()[0]
+        finally:
+            conn.close()
+
+    def test_bot_merge_does_not_confirm_an_app_report(self):
+        rid = self.report("phone", "10.61.0.1")["id"]
+        before = self.expires(rid)
+        merged = self.report("tg-dev", "tg-aaaaaaaaaaaaaaaa", lat=41.3101)
+        self.assertEqual(merged["id"], rid)
+        self.assertFalse(merged["confirmed"])
+        self.assertFalse(self.item(rid)["confirmed"])
+        self.assertEqual(self.expires(rid), before)
+
+    def test_bot_vote_does_not_confirm_an_app_report(self):
+        rid = self.report("phone", "10.61.1.1", rtype="post")["id"]
+        _call(self.port, "POST", "/api/vote", {"id": rid, "device": "tg-dev", "value": 1, "kind": "pass"},
+              ip="tg-bbbbbbbbbbbbbbbb")
+        self.assertFalse(self.item(rid)["confirmed"])
+        self.assertFalse(api.confirmed_independently(sqlite3.connect(api.DB_PATH), rid, "phone", "10.61.1.1"))
+
+    def test_bot_users_still_confirm_each_other(self):
+        rid = self.report("tg-one", "tg-cccccccccccccccc")["id"]
+        merged = self.report("tg-two", "tg-dddddddddddddddd", lat=41.3101)
+        self.assertTrue(merged["confirmed"])
+        self.assertTrue(self.item(rid)["confirmed"])
+
+    def test_app_confirms_a_bot_report(self):
+        rid = self.report("tg-one", "tg-eeeeeeeeeeeeeeee")["id"]
+        self.assertTrue(self.report("phone", "10.61.2.1", lat=41.3101)["confirmed"])
+        self.assertTrue(self.item(rid)["confirmed"])
+
+    def test_mine_does_not_count_the_bot(self):
+        rid = self.report("phone", "10.61.3.1")["id"]
+        _call(self.port, "POST", "/api/vote", {"id": rid, "device": "tg-dev", "value": 1},
+              ip="tg-ffffffffffffffff")
+        _, mine = _call(self.port, "POST", "/api/mine", {"device": "phone"}, ip="10.61.3.1")
+        self.assertEqual(mine["reports"], [{"id": rid, "confirmers": 0}])
+
+    def test_the_rule_is_one_string_everywhere(self):
+        import admin
+        import telegram_publish
+        import traffic_speeds
+        for module in (telegram_publish, traffic_speeds, admin):
+            self.assertEqual(module.INDEPENDENT_VOTE_SQL, api.INDEPENDENT_VOTE_SQL, module.__name__)
+        for module in (telegram_publish, traffic_speeds):
+            self.assertEqual(module.INDEPENDENT_APP_VOTE_SQL, api.INDEPENDENT_APP_VOTE_SQL, module.__name__)
+
+    def test_closure_confirmed_only_by_bots_does_not_route(self):
+        """Перекрытие бота, подтверждённое только ботами: на карте подтверждено,
+        но ни телефон (confirmers), ни маршрутизатор его в путь не берут."""
+        import traffic_speeds
+        rid = self.report("tg-author", "tg-1111111111111111", rtype="closure")["id"]
+        for index in range(2):
+            _call(self.port, "POST", "/api/vote", {"id": rid, "device": f"tg-v{index}", "value": 1},
+                  ip=f"tg-{index:016d}")
+        _, road = _call(self.port, "GET", "/api/road")
+        item = next(r for r in road["reports"] if r["id"] == rid)
+        self.assertTrue(item["confirmed"])
+        self.assertEqual(item["confirmers"], 0)
+        self.assertEqual(traffic_speeds.confirmed_events(api.DB_PATH, time.time()), [])
+        _call(self.port, "POST", "/api/vote", {"id": rid, "device": "phone", "value": 1}, ip="10.61.9.1")
+        _, road = _call(self.port, "GET", "/api/road")
+        self.assertEqual(next(r for r in road["reports"] if r["id"] == rid)["confirmers"], 3)
+        self.assertEqual([e[0] for e in traffic_speeds.confirmed_events(api.DB_PATH, time.time())], [rid])
+
+    def test_unit_rule(self):
+        self.assertFalse(api.independent_of("phone", "10.0.0.1", "bot", "tg-x"))
+        self.assertTrue(api.independent_of("bot1", "tg-a", "bot2", "tg-b"))
+        self.assertTrue(api.independent_of("bot1", "tg-a", "phone", "10.0.0.1"))
+
+
+class GoneNeedsPassTest(ServerTestBase):
+    """«Уже нет» снимает радар и треногу только как голос после проезда
+    (kind=pass) с двух адресов или с трёх адресов любыми голосами; иначе —
+    только срезка срока."""
+
+    def setUp(self):
+        super().setUp()
+        _, made = _call(self.port, "POST", "/api/report",
+                        {"lat": 41.31, "lon": 69.25, "device": "author", "type": "tripod"}, ip="10.62.0.1")
+        self.rid = made["id"]
+
+    def vote(self, device, ip, kind=None):
+        body = {"id": self.rid, "device": device, "value": -1}
+        if kind:
+            body["kind"] = kind
+        return _call(self.port, "POST", "/api/vote", body, ip=ip)[1]
+
+    def expires(self):
+        conn = sqlite3.connect(api.DB_PATH)
+        try:
+            return conn.execute("SELECT expires FROM reports WHERE id = ?", (self.rid,)).fetchone()[0]
+        finally:
+            conn.close()
+
+    def test_two_noes_without_a_pass_only_cut_the_life(self):
+        start = self.expires()
+        self.vote("d1", "10.62.1.1")
+        body = self.vote("d2", "10.62.1.2")
+        self.assertTrue(body["active"], "два «Уже нет» с дивана сняли треногу")
+        self.assertAlmostEqual(self.expires(), max(time.time() + api.DOWN_FLOOR, start - 2 * api.DOWN_PENALTY),
+                               delta=5)
+
+    def test_pass_and_couch_do_not_make_two(self):
+        self.vote("d1", "10.62.2.1", kind="pass")
+        self.assertTrue(self.vote("d2", "10.62.2.2")["active"])
+
+    def test_two_passes_hide(self):
+        self.vote("d1", "10.62.3.1", kind="pass")
+        self.assertFalse(self.vote("d2", "10.62.3.2", kind="pass")["active"])
+
+    def test_three_addresses_hide_without_a_pass(self):
+        self.vote("d1", "10.62.4.1")
+        self.vote("d2", "10.62.4.2")
+        self.assertFalse(self.vote("d3", "10.62.4.3")["active"])
+
+    def test_three_addresses_hide_even_after_older_yes_votes(self):
+        """Кворум «больше нет, чем да» мешал бы, но gone с трёх адресов — нет."""
+        for index in range(3):
+            _call(self.port, "POST", "/api/vote", {"id": self.rid, "device": f"y{index}", "value": 1},
+                  ip=f"10.62.5.{10 + index}")
+        conn = sqlite3.connect(api.DB_PATH)
+        conn.execute("UPDATE reports SET last_confirmed = ? WHERE id = ?", (time.time() - 5, self.rid))
+        conn.execute("UPDATE votes SET ts = ? WHERE report_id = ?", (time.time() - 10, self.rid))
+        conn.commit()
+        conn.close()
+        self.vote("d1", "10.62.5.1")
+        self.assertTrue(self.vote("d2", "10.62.5.2")["active"])
+        self.assertFalse(self.vote("d3", "10.62.5.3")["active"])
+
+
+class BotGoneTest(ServerTestBase):
+    """«Уже нет» из бота по отметке приложения только срезает срок."""
+
+    def report(self, device, ip):
+        return _call(self.port, "POST", "/api/report",
+                     {"lat": 41.31, "lon": 69.25, "device": device, "type": "tripod"}, ip=ip)[1]["id"]
+
+    def gone(self, rid, device, ip):
+        return _call(self.port, "POST", "/api/vote",
+                     {"id": rid, "device": device, "value": -1, "kind": "pass"}, ip=ip)[1]
+
+    def expires(self, rid):
+        conn = sqlite3.connect(api.DB_PATH)
+        try:
+            return conn.execute("SELECT expires FROM reports WHERE id = ?", (rid,)).fetchone()[0]
+        finally:
+            conn.close()
+
+    def test_two_bot_passes_leave_an_app_report_alive(self):
+        rid = self.report("phone", "10.63.0.1")
+        start = self.expires(rid)
+        self.gone(rid, "tg-a", "tg-aaaaaaaaaaaaaaaa")
+        body = self.gone(rid, "tg-b", "tg-bbbbbbbbbbbbbbbb")
+        self.assertTrue(body["active"], "два tg-pass сняли отметку приложения")
+        self.assertLess(self.expires(rid), start, "но срок срезан")
+
+    def test_three_bot_addresses_do_not_make_a_quorum_on_an_app_report(self):
+        rid = self.report("phone", "10.63.1.1")
+        for index in range(3):
+            body = self.gone(rid, f"tg-{index}", f"tg-{index:016d}")
+        self.assertTrue(body["active"])
+
+    def test_bot_passes_hide_a_bot_report(self):
+        rid = self.report("tg-author", "tg-cccccccccccccccc")
+        self.gone(rid, "tg-a", "tg-aaaaaaaaaaaaaaaa")
+        self.assertFalse(self.gone(rid, "tg-b", "tg-bbbbbbbbbbbbbbbb")["active"])
+
+    def test_app_passes_still_hide_an_app_report(self):
+        rid = self.report("phone", "10.63.2.1")
+        self.gone(rid, "tg-a", "tg-aaaaaaaaaaaaaaaa")
+        self.gone(rid, "p2", "10.63.2.2")
+        self.assertFalse(self.gone(rid, "p3", "10.63.2.3")["active"])
 
 
 class HardeningTest(unittest.TestCase):

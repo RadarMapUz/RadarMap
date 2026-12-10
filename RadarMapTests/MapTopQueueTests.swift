@@ -15,9 +15,9 @@ final class MapTopQueueTests: XCTestCase {
     /// Порядок из каркаса 26а.
     func testOrderMatchesTheBoard() {
         XCTAssertEqual(Queue.Item.allCases.sorted(),
-                       [.update, .access, .camerasFailed, .passenger, .family, .offline, .serverDown, .accessAlways,
-                        .announcement, .notifications, .iceToday, .overheated, .savingBattery, .noLimits,
-                        .jamAhead, .whereTo, .hint])
+                       [.update, .access, .camerasFailed, .passenger, .family, .offline, .serverDown, .whereTo,
+                        .accessAlways, .announcement, .notifications, .iceToday, .overheated, .savingBattery,
+                        .noLimits, .jamAhead, .hint])
     }
 
     /// Никогда две сразу: из всех желающих — одна, старшая.
@@ -89,12 +89,14 @@ final class MapTopQueueTests: XCTestCase {
     }
 
     /// Объявления поездки — в той же очереди, одной строкой (дубль 18):
-    /// пассажир и семья старше сети, пробка и «Куда едем?» — после неё.
+    /// пассажир и семья старше сети; «Куда едем?» — после сети, но раньше
+    /// батареи и пробки: другого поиска в поездке нет.
     func testTripNoticesShareTheQueue() {
         XCTAssertEqual(Queue.pick([.offline, .passenger, .whereTo], inTrip: true), .passenger)
         XCTAssertEqual(Queue.pick([.offline, .family, .jamAhead], inTrip: true), .family)
-        XCTAssertEqual(Queue.pick([.jamAhead, .whereTo, .hint], inTrip: true), .jamAhead)
-        XCTAssertEqual(Queue.pick([.whereTo, .hint], inTrip: true), .whereTo)
+        XCTAssertEqual(Queue.pick([.offline, .whereTo], inTrip: true), .offline)
+        XCTAssertEqual(Queue.pick([.savingBattery, .jamAhead, .whereTo, .hint], inTrip: true), .whereTo)
+        XCTAssertEqual(Queue.pick([.jamAhead, .hint], inTrip: true), .jamAhead)
         XCTAssertEqual(Queue.pick([.access, .passenger], inTrip: true), .access,
                        "без доступа к геопозиции оповещений нет и у водителя")
     }

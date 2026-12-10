@@ -144,7 +144,7 @@ struct CarPlayOverlay: View {
                 // Дорога на работу без маршрута (8.8.3б): прибытие по своим
                 // поездкам — на месте капсулы прибытия маршрута; подпись —
                 // не шире места правее машины.
-                pill { ghostCell(ghost, maxWidth: second.map { CGFloat($0) - 2 * Theme.Space.edge }) }
+                pill { ghostCell(ghost, maxWidth: second.map { CGFloat($0) - 2 * Theme.Space.inset }) }
                     .driveFrameProbe("капсула", surface: CarPlaySurface.car.healthTag)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             } else if items.contains(.trip) {
@@ -161,20 +161,20 @@ struct CarPlayOverlay: View {
                     .driveFrameProbe("скорость", surface: CarPlaySurface.car.healthTag)
             }
         }
-        // Левее кнопок карты: HUD уже отступил на безопасную зону и 14 pt,
-        // добираем до ширины колонки кнопок и 8 pt воздуха.
+        // Левее кнопок карты: HUD уже отступил на безопасную зону и поле,
+        // добираем до ширины колонки кнопок и зазора.
         .padding(.trailing, dockTrailingPadding)
         .frame(height: AppConfig.carPlayDockHeight, alignment: .bottom)
     }
 
-    private var dockTrailingPadding: CGFloat { max(0, buttonInsets.trailing + 8 - safe.trailing - 14) }
+    private var dockTrailingPadding: CGFloat { max(0, buttonInsets.trailing + Theme.Space.gap - safe.trailing - Theme.Space.inset) }
 
     /// Где машина и что рядом с ней влезает: окно — HUD с его полями и
     /// безопасной зоной, машина — по центру окна (карта под HUD на всё окно).
     private var bottomRow: CarStreetSlot.Bottom {
         let window = Double(width + safe.leading + safe.trailing)
-        let leading = Double(safe.leading) + 14
-        let trailing = Double(safe.trailing) + 14 + Double(dockTrailingPadding)
+        let leading = Double(safe.leading) + Double(Theme.Space.inset)
+        let trailing = Double(safe.trailing) + Double(Theme.Space.inset) + Double(dockTrailingPadding)
         let cursorWidth = env.settings.cursorStyle.screenWidth
         return CarStreetSlot.Bottom(window: window, leading: leading, trailing: trailing, cursorWidth: cursorWidth)
     }
@@ -186,7 +186,7 @@ struct CarPlayOverlay: View {
     private func pill<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         content()
             .fixedSize()
-            .padding(.horizontal, Theme.Space.edge)
+            .padding(.horizontal, Theme.Space.inset)
             .padding(.vertical, Theme.Space.inset)
             .carPanel(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
     }

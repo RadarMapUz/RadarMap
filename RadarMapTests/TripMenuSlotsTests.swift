@@ -67,31 +67,32 @@ final class TripMenuSlotsTests: XCTestCase {
 
     // MARK: - Поездка
 
-    /// Поездка без маршрута — звук, пассажир; без «По пути», «Весь маршрут» и
-    /// мёртвого «Поделиться» (дубли 5, 7, 8). Ни поиска, ни мест, ни слоёв.
+    /// Поездка без маршрута — звук; без «По пути», «Весь маршрут» и мёртвого
+    /// «Поделиться» (дубли 5, 7, 8). Ни поиска, ни мест, ни слоёв.
     func testTripWithoutRouteHidesRouteRows() {
-        let tiles = Slots.tiles(.init())
-        XCTAssertEqual(tiles.map(\.action), [.soundToggles, .passenger])
-        XCTAssertEqual(tiles.first { $0.action == .passenger }?.note, .notSaved)
-        XCTAssertEqual(Slots.tiles(.init(offersGoingHome: true)).map(\.action),
-                       [.goingHome, .soundToggles, .passenger])
+        XCTAssertEqual(Slots.tiles(.init()).map(\.action), [.soundToggles])
+        XCTAssertEqual(Slots.tiles(.init(offersGoingHome: true)).map(\.action), [.goingHome, .soundToggles])
+        let parked = Slots.tiles(.init(parked: true))
+        XCTAssertEqual(parked.map(\.action), [.soundToggles, .settings, .passenger])
+        XCTAssertEqual(parked.last?.note, .notSaved)
     }
 
     /// С маршрутом — По пути, Поделиться прибытием, Весь маршрут, Звук и
     /// сигнал, Я пассажир (4.4).
     func testTripWithRouteRows() {
         let tiles = Slots.tiles(.init(hasRoute: true, canShareArrival: true))
-        XCTAssertEqual(tiles.map(\.action), [.alongRoute, .shareArrival, .routeOverview, .soundToggles, .passenger])
+        XCTAssertEqual(tiles.map(\.action), [.alongRoute, .shareArrival, .routeOverview, .soundToggles])
     }
 
-    /// «Настройки» в поездке — только стоя и последней строкой: верхние не
-    /// сдвигаются.
-    func testParkedAddsSettingsBelow() {
+    /// «Настройки» и «Я пассажир» в поездке — только стоя и снизу: верхние
+    /// не сдвигаются, а разрушающий «Я пассажир» на ходу не стоит рядом со
+    /// звуком.
+    func testParkedAddsSettingsAndPassengerBelow() {
         let moving = Slots.tiles(.init(hasRoute: true))
         let parked = Slots.tiles(.init(hasRoute: true, parked: true))
         XCTAssertEqual(Array(parked.prefix(moving.count)), moving)
-        XCTAssertEqual(parked.last?.action, .settings)
-        XCTAssertFalse(moving.contains { $0.action == .settings })
+        XCTAssertEqual(parked.suffix(2).map(\.action), [.settings, .passenger])
+        XCTAssertFalse(moving.contains { $0.action == .settings || $0.action == .passenger })
     }
 
     /// Строки не меняют смысл по ситуации: у каждого места одно действие

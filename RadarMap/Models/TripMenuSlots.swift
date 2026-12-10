@@ -7,7 +7,7 @@
 //  В покое (док на экране) — только то, чего на экране нет: Слои, Мои места,
 //  Добавить камеру, «Начать поездку» (если её нет ни в доке, ни в подсказке
 //  «Похоже, вы едете») и Настройки. В поездке — По пути, Поделиться
-//  прибытием, Весь маршрут, Звук и сигнал, Я пассажир, Настройки (стоя).
+//  прибытием, Весь маршрут, Звук и сигнал, Настройки и Я пассажир (стоя).
 //  Строка не меняет смысл по ситуации: неприменимое скрывается, а не
 //  бледнеет и не подменяется другим пунктом.
 //
@@ -20,8 +20,8 @@ nonisolated enum TripMenuSlots {
 
     /// Место строки — по порядку на экране сверху вниз; оно же её id.
     enum Slot: Int, CaseIterable, Sendable {
-        case layers, along, share, overview, sound, passenger
-        case myPlaces, addCamera, startTrip, settings
+        case layers, along, share, overview, sound, settings, passenger
+        case myPlaces, addCamera, startTrip
     }
 
     /// Что делает строка.
@@ -169,7 +169,10 @@ nonisolated enum TripMenuSlots {
     }
 
     /// Поездка (4.4): По пути, Поделиться прибытием, Весь маршрут, Звук и
-    /// сигнал, Я пассажир, Настройки — последние только стоя.
+    /// сигнал, Настройки, Я пассажир — последние две только стоя. «Я пассажир»
+    /// глушит оповещения и обрывает запись одним касанием: на ходу промах
+    /// мимо «Звук и сигнал» стоил бы молчания у камер, поэтому строка —
+    /// последней и только стоя (пассажир понимает это на посадке).
     private static func tripTiles(_ s: Situation) -> [Tile] {
         var tiles: [Tile] = []
         // Без маршрута «По пути» и «Весь маршрут» не значат ничего:
@@ -178,8 +181,10 @@ nonisolated enum TripMenuSlots {
         if let share = shareTile(s) { tiles.append(share) }
         if s.hasRoute { tiles.append(Tile(slot: .overview, action: .routeOverview, enabled: true)) }
         tiles.append(Tile(slot: .sound, action: .soundToggles, enabled: true))
-        tiles.append(Tile(slot: .passenger, action: .passenger, enabled: true, note: .notSaved))
-        if s.parked { tiles.append(Tile(slot: .settings, action: .settings, enabled: true)) }
+        if s.parked {
+            tiles.append(Tile(slot: .settings, action: .settings, enabled: true))
+            tiles.append(Tile(slot: .passenger, action: .passenger, enabled: true, note: .notSaved))
+        }
         return tiles
     }
 

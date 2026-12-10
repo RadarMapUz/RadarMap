@@ -32,8 +32,8 @@ struct ArrivalTargetQuestion: View {
                 }
             }
             HStack(spacing: Theme.Space.gap) {
-                SecondaryButton(title: "Нет", touch: .cancel) { onAnswer(false) }
-                SecondaryButton(title: "Да", systemImage: "checkmark") { onAnswer(true) }
+                PillButton(title: String(localized: "Нет"), style: .quiet, fill: true, touch: .cancel) { onAnswer(false) }
+                PillButton(title: String(localized: "Да"), systemImage: "checkmark", fill: true) { onAnswer(true) }
             }
         }
         .statCard()
@@ -61,8 +61,8 @@ struct DepartureReminderOffer: View {
                 }
             }
             HStack(spacing: Theme.Space.gap) {
-                SecondaryButton(title: "Не нужно") { onAnswer(false) }
-                SecondaryButton(title: "Напоминать", systemImage: "bell") { onAnswer(true) }
+                PillButton(title: String(localized: "Не нужно"), style: .quiet, fill: true) { onAnswer(false) }
+                PillButton(title: String(localized: "Напоминать"), systemImage: "bell", fill: true) { onAnswer(true) }
             }
         }
         .statCard()

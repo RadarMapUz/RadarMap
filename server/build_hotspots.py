@@ -58,6 +58,8 @@ M_PER_DEG_LAT = 111_320.0
 SOURCES_CAP = 9
 #: Причины закрытия, при которых отметка не наблюдение (api.HISTORY_SKIP_CLOSED).
 SKIP_CLOSED = ("author", "blocked", "moderator", "quorum", "merged")
+#: = api.BOT_VOTE_RULE_SQL: «Стоит» из бота («tg-…») — свидетель только отметке бота.
+BOT_VOTE_RULE_SQL = "(v.ip NOT LIKE 'tg-%' OR r.ip LIKE 'tg-%')"
 
 
 def distance(lat1, lon1, lat2, lon2):
@@ -154,6 +156,7 @@ def load(db_path, *, now, window_days=WINDOW_DAYS):
         rows += conn.execute(
             f"SELECT r.lat, r.lon, v.ts, v.device, v.ip FROM votes v JOIN reports r ON r.id = v.report_id "
             f"WHERE v.ts >= ? AND v.value = 1 AND v.stale = 0 AND v.device != r.device "
+            f"AND {BOT_VOTE_RULE_SQL} "
             f"AND r.type IN ({kinds}) AND COALESCE(r.closed, '') NOT IN ({skip})",
             (since, *KINDS, *SKIP_CLOSED)).fetchall()
         try:

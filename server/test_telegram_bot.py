@@ -164,24 +164,6 @@ class LimitsTest(unittest.TestCase):
         left = [row[0] for row in self.db.execute("SELECT who FROM bot_limits")]
         self.assertEqual(left, ["fresh"])
 
-    def test_interval_is_the_api_rule(self):
-        """N9: у API 120 с между отметками одной категории. Бот держал 60 —
-        и тап через 61–119 с упирался в 429."""
-        self.assertEqual(bot.BOT_MIN_INTERVAL, 120)
-        mine = [(NOW, "radar", 1)]
-        self.assertTrue(bot.too_soon(mine, "radar", NOW + 61))
-        self.assertTrue(bot.too_soon(mine, "radar", NOW + 119))
-        self.assertFalse(bot.too_soon(mine, "radar", NOW + 120))
-        self.assertFalse(bot.too_soon([], "radar", NOW))
-
-    def test_retype_of_own_report_is_left_to_the_api(self):
-        """Другой тип рядом со своей свежей — уточнение (amend), и API пускает
-        его в обход интервала: бот не вправе отказать за API."""
-        mine = [(NOW, "radar", 1)]
-        self.assertFalse(bot.too_soon(mine, "tripod", NOW + 30))
-        self.assertFalse(bot.too_soon(mine + [(NOW + 5, "tripod", 2)], "tripod", NOW + 30),
-                         "среди своих свежих есть радар — tripod может уточнить его")
-
     def test_categories_follow_the_api(self):
         self.assertEqual(bot.category_of("closure"), "road")
         self.assertEqual(bot.category_of("radar"), "camera")
@@ -306,9 +288,20 @@ class FlowTest(unittest.TestCase):
                            now=lambda: self.clock[0],
                            venues=bot.CngVenues(self.venue_dir, logger=self.logs.append))
 
-    def location(self, user=USER, point=(41.31, 69.28)):
-        self.bot.handle({"message": {"chat": {"id": 1}, "from": {"id": user},
-                                     "location": {"latitude": point[0], "longitude": point[1]}}})
+    def location(self, user=USER, point=(41.31, 69.28), live=900, **extra):
+        """live — трансляция геопозиции (live_period, с); None — точка без неё."""
+        location = {"latitude": point[0], "longitude": point[1]}
+        if live is not None:
+            location["live_period"] = live
+        message = {"chat": {"id": 1}, "from": {"id": user}, "location": location}
+        message.update(extra)
+        self.bot.handle({"message": message})
+
+    def edit(self, point=(41.31, 69.28), live=900, user=USER):
+        location = {"latitude": point[0], "longitude": point[1]}
+        if live is not None:
+            location["live_period"] = live
+        self.bot.handle({"edited_message": {"chat": {"id": 1}, "from": {"id": user}, "location": location}})
 
     def tap(self, data, user=USER):
         self.bot.handle({"callback_query": {"id": "q", "data": data, "from": {"id": user},
@@ -378,32 +371,96 @@ class FlowTest(unittest.TestCase):
         self.assertEqual(len(self.logs), 1, "в журнал — один раз")
         self.assertEqual(self.counted(), 0)
 
-    def test_second_tap_inside_the_api_interval_is_slow_without_asking_the_api(self):
-        """N9: раньше тап через 90 с проходил свои 60 с и получал 429 от API."""
+    def test_second_tap_inside_the_api_interval_is_left_to_the_api(self):
+        """Разбор 12.10: API сливает отметку с чужой точкой в обход своих 120 с,
+        а о чужой точке рядом бот не знает — отказывать за API он не вправе."""
         self.location()
         self.tap("radar")
         self.clock[0] = NOW + 90
+        self.answer = (200, {"id": 4, "merged": True, "own": False, "confirmed": True})
         self.location()
         self.tap("radar")
-        self.assertEqual(len(self.posted), 1, "заведомый 429 не тратит кап адреса в API")
+        self.assertEqual(len(self.posted), 2)
+        self.assertEqual(self.text(), bot.TEXTS["ru"]["merged"])
+        self.answer = (429, {"error": "rate_limited", "reason": "too_soon"})
+        self.location()
+        self.tap("radar")
         self.assertEqual(self.text(), bot.TEXTS["ru"]["slow"])
         self.assertTrue(self.text().startswith("Не так часто"))
-        self.assertEqual(self.counted(), 1)
-        self.clock[0] = NOW + bot.BOT_MIN_INTERVAL
-        self.tap("radar")
-        self.assertEqual(len(self.posted), 2, "точка дождалась — та же кнопка работает")
         self.assertEqual(self.counted(), 2)
+        self.answer = (200, {"id": 5, "merged": False})
+        self.tap("radar")
+        self.assertEqual(len(self.posted), 4, "точка дождалась — та же кнопка работает")
+        self.assertEqual(self.counted(), 3)
+
+    def test_point_without_live_location_is_not_reported(self):
+        """Точку, выбранную на карте Telegram, от своей не отличить: отметка —
+        только из трансляции. Метан остаётся: его точка — колонка."""
+        self.location(live=None)
+        self.assertEqual(self.text(), bot.TEXTS["ru"]["need_live"])
+        self.assertEqual(self.sent[-1][1]["reply_markup"]["inline_keyboard"], [[{"text": "⛽ Метан",
+                                                                                 "callback_data": "cng"}]])
+        self.tap("tripod")
+        self.assertEqual(self.posted, [], "callback_data присылает клиент — проверка при нажатии")
+        self.assertEqual(self.text(), bot.TEXTS["ru"]["need_live"])
+        self.assertEqual(self.counted(), 0)
+        self.location(point=offset(CNG_POINT, east=10), live=None)
+        self.tap("gas")
+        self.assertEqual(self.posted[-1][0], "/api/cng")
+
+    def test_map_point_after_a_live_one_replaces_it(self):
+        self.location()
+        self.location(point=(41.40, 69.30), live=None)
+        self.tap("radar")
+        self.assertEqual(self.posted, [], "свежая точка не из трансляции — отметки нет")
+
+    def test_standing_phone_keeps_its_live_point(self):
+        """Стоящий телефон правок трансляции не шлёт: точка живёт до конца
+        трансляции, а не 10 минут от последней правки."""
+        self.location(live=3600)
+        self.clock[0] = NOW + bot.PENDING_TTL + 600
+        self.tap("tripod")
+        self.assertEqual(self.posted[-1][0], "/api/report")
+        self.location(live=3600)
+        self.clock[0] += 3601
+        self.tap("radar")
+        self.assertEqual(len(self.posted), 1, "трансляция кончилась — точки нет")
+
+    def test_forwarded_live_location_is_someone_elses(self):
+        self.location(forward_origin={"type": "user"})
+        self.tap("radar")
+        self.assertEqual(self.posted, [])
+        self.assertEqual(self.text(), bot.TEXTS["ru"]["need_live"])
+
+    def test_stopped_or_expired_live_location_does_not_report(self):
+        self.location(live=60)
+        self.edit(live=None)
+        self.tap("radar")
+        self.assertEqual(self.posted, [], "трансляцию остановили — точка уже не «здесь»")
+        self.location(live=60)
+        self.clock[0] = NOW + 61
+        self.tap("radar")
+        self.assertEqual(self.posted, [], "срок трансляции вышел")
+        self.location(live=900)
+        self.clock[0] += 30
+        self.edit(point=(41.32, 69.28))
+        self.tap("radar")
+        self.assertEqual(self.posted[-1][1]["lat"], 41.32, "отметка — там, где человек сейчас")
 
     def test_api_refusal_says_not_so_often_and_is_not_counted(self):
         """N9: 429 — «Не так часто», а не «не получилось», и не в счёт."""
-        self.answer = (429, {"error": "too fast"})
+        self.answer = (429, {"error": "rate_limited", "reason": "too_soon"})
         self.location()
         self.tap("radar")
         self.assertEqual(self.text(), bot.TEXTS["ru"]["slow"])
         self.assertEqual(self.counted(), 0)
-        self.answer = (429, {"error": "too many active reports"})
+        self.answer = (429, {"error": "too fast"})
         self.tap("radar")
-        self.assertEqual(self.text(), bot.TEXTS["ru"]["busy"])
+        self.assertEqual(self.text(), bot.TEXTS["ru"]["slow"], "ответ API до 12.10")
+        for reason in ("too_many_active", "daily_cap", "ip_cap", "other"):
+            self.answer = (429, {"error": "rate_limited", "reason": reason})
+            self.tap("radar")
+            self.assertEqual(self.text(), bot.TEXTS["ru"]["busy"], reason)
         self.assertTrue(self.text().startswith("Не так часто"))
         self.answer = (500, {})
         self.tap("radar")
@@ -434,11 +491,6 @@ class FlowTest(unittest.TestCase):
         self.tap("tripod")
         self.assertEqual(len(self.posted), 2)
         self.assertEqual(self.text(), bot.TEXTS["ru"]["amended"])
-        self.clock[0] = NOW + 60
-        self.location()
-        self.tap("tripod")
-        self.assertEqual(len(self.posted), 2, "тот же тип после уточнения — заведомый 429")
-        self.assertEqual(self.text(), bot.TEXTS["ru"]["slow"])
 
     def test_categories_and_merges_do_not_share_the_interval(self):
         self.location()
@@ -462,11 +514,11 @@ class FlowTest(unittest.TestCase):
 
     def test_daily_cap(self):
         for step in range(bot.BOT_DAILY_REPORTS):
-            self.clock[0] = NOW + step * (bot.BOT_MIN_INTERVAL + 1)
+            self.clock[0] = NOW + step * (api.REPORT_MIN_INTERVAL + 1)
             self.location()
             self.tap("radar")
         self.assertEqual(len(self.posted), bot.BOT_DAILY_REPORTS)
-        self.clock[0] += bot.BOT_MIN_INTERVAL + 1
+        self.clock[0] += api.REPORT_MIN_INTERVAL + 1
         self.location()
         self.tap("radar")
         self.assertEqual(len(self.posted), bot.BOT_DAILY_REPORTS)
@@ -476,10 +528,11 @@ class FlowTest(unittest.TestCase):
         self.tap("radar")
         self.assertEqual(self.posted, [])
         self.assertEqual(self.text(), bot.TEXTS["ru"]["expired"])
-        self.location()
+        self.location(live=None)
         self.clock[0] += bot.PENDING_TTL + 1
         self.tap("radar")
         self.assertEqual(self.posted, [], "точка старше 10 минут забыта")
+        self.assertEqual(self.text(), bot.TEXTS["ru"]["expired"])
 
     def test_no_raw_id_in_memory_after_handling(self):
         self.location()
@@ -538,7 +591,7 @@ class ApiIntegrationTest(unittest.TestCase):
     @staticmethod
     def report(b, user, point, data, chat=1):
         b.handle({"message": {"chat": {"id": chat}, "from": {"id": user},
-                              "location": {"latitude": point[0], "longitude": point[1]}}})
+                              "location": {"latitude": point[0], "longitude": point[1], "live_period": 900}}})
         b.handle({"callback_query": {"id": "q", "data": data, "from": {"id": user},
                                      "message": {"chat": {"id": chat}}}})
 
@@ -549,11 +602,7 @@ class ApiIntegrationTest(unittest.TestCase):
             self.report(first, USER, (41.33, 69.29), "radar")
             conn = sqlite3.connect(api.DB_PATH)
             rid = conn.execute("SELECT id FROM reports WHERE type = 'radar'").fetchone()[0]
-            # Мимо интервала (и своего, и API): повтор должен дойти до слияния,
-            # иначе проверять «свой голос не в счёт» было бы нечем.
-            conn.execute("UPDATE reports SET created = created - ?", (bot.BOT_MIN_INTERVAL + 1,))
-            conn.commit()
-            first.recent.clear()
+            # Слияние стоит до интервала API: свой повтор сразу доходит до него.
             self.report(first, USER, (41.33, 69.29), "radar")
             self.assertEqual(conn.execute("SELECT COUNT(*) FROM votes WHERE report_id = ?", (rid,)).fetchone()[0],
                              0, "свой повтор дошёл до слияния и ничего не записал (82)")
@@ -573,9 +622,9 @@ class ApiIntegrationTest(unittest.TestCase):
             api._probation_cache = (0.0, None)
 
     def test_bot_interval_is_the_api_interval(self):
-        """N9 на настоящем API: своя отметка моложе BOT_MIN_INTERVAL — API
-        отказывает, бот говорит «Не так часто» и не считает; старше — API
-        принимает. Сменит API интервал — этот тест скажет."""
+        """N9 на настоящем API: своя отметка той же семьи моложе интервала API —
+        API отказывает (too_soon), бот говорит «Не так часто» и не считает;
+        старше — API принимает."""
         sent = []
         b = self.make(sent=sent)
         device = bot.device_for(SALT, USER, time.time())
@@ -584,12 +633,12 @@ class ApiIntegrationTest(unittest.TestCase):
         now = time.time()
         conn.execute("INSERT INTO reports(lat, lon, created, expires, device, type, ip, active) "
                      "VALUES(41.20, 69.20, ?, ?, ?, 'radar', ?, 1)",
-                     (now - (bot.BOT_MIN_INTERVAL - 5), now + 3600, device, ip))
+                     (now - (api.REPORT_MIN_INTERVAL - 5), now + 3600, device, ip))
         conn.commit()
         self.report(b, USER, (41.33, 69.29), "radar")
         self.assertEqual(sent[-1]["text"], bot.TEXTS["ru"]["slow"])
         self.assertEqual(bot.daily_count(b.db, bot.user_hash(SALT, USER, time.time()), time.time()), 0)
-        conn.execute("UPDATE reports SET created = ?", (time.time() - (bot.BOT_MIN_INTERVAL + 1),))
+        conn.execute("UPDATE reports SET created = ?", (time.time() - (api.REPORT_MIN_INTERVAL + 1),))
         conn.commit()
         b.handle({"callback_query": {"id": "q", "data": "radar", "from": {"id": USER},
                                      "message": {"chat": {"id": 1}}}})
@@ -616,6 +665,20 @@ class ApiIntegrationTest(unittest.TestCase):
         self.assertEqual(len(stations), 1, stations)
         self.assertEqual(stations[0]["status"], "gas")
         self.assertTrue(stations[0]["confirmed"], "бот и телефон — независимые водители у одной колонки")
+
+    def test_bot_vote_does_not_confirm_a_phone_report(self):
+        """Псевдоадрес «tg-…» — не независимый свидетель отметке приложения."""
+        status, made = self.post("/api/report", {"lat": 41.36, "lon": 69.31, "device": "phone-0001",
+                                                 "type": "tripod"}, "10.1.2.4")
+        self.assertEqual(status, 200)
+        sent = []
+        self.report(self.make(sent=sent), USER, (41.3601, 69.31), "tripod")
+        self.assertEqual(sent[-1]["text"], bot.TEXTS["ru"]["merged"])
+        conn = sqlite3.connect(api.DB_PATH)
+        try:
+            self.assertFalse(api.confirmed_independently(conn, made["id"], "phone-0001", "10.1.2.4"))
+        finally:
+            conn.close()
 
     def test_bot_db_holds_no_id(self):
         path = os.path.join(self.dir, "bot.db")
@@ -679,9 +742,12 @@ class FamilyRoutingTest(unittest.TestCase):
 
     def test_location_flow_is_untouched(self):
         self.bot.handle({"message": {"chat": {"id": 1}, "from": {"id": USER},
-                                     "location": {"latitude": 41.31, "longitude": 69.28}}})
+                                     "location": {"latitude": 41.31, "longitude": 69.28, "live_period": 900}}})
         self.assertEqual(self.sent[-1]["text"], bot.TEXTS["ru"]["pick"])
         self.assertIn("reply_markup", self.sent[-1])
+        self.bot.handle({"message": {"chat": {"id": 1}, "from": {"id": USER},
+                                     "location": {"latitude": 41.31, "longitude": 69.28}}})
+        self.assertEqual(self.sent[-1]["text"], bot.TEXTS["ru"]["need_live"])
 
     def test_one_kdf_per_family_command(self):
         """Подписка близкого — один хэш (чата). /stop — два: хэш чата снимает

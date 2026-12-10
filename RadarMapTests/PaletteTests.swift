@@ -1052,8 +1052,8 @@ extension PaletteTests {
     /// постом ДПС (фиолетового среди тонов нет), «прочим», янтарём свежей
     /// треноги или жёлтым действия (ΔE ≥ 25); цветные — и графитом погасшей
     /// треноги. Нейтральный глиф — `textSecondary` (раздел 3), он графит по
-    /// определению, как и тренога: их различает форма (ромб монеты против
-    /// квадрата плитки), а не оттенок.
+    /// определению, как и тренога: от неё — не меньше ΔE 8, а различает их
+    /// прежде всего форма (ромб монеты против квадрата плитки).
     func testTilesAreNotCamerasOrTheAction() {
         let types: [(String, Color)] = [("camera", Theme.Types.camera), ("accident", Theme.Types.accident),
                                         ("post", Theme.Types.post), ("other", Theme.Types.other),
@@ -1065,9 +1065,9 @@ extension PaletteTests {
                         XCTAssertGreaterThanOrEqual(deltaE(colour, type), 25, "\(tone) ≈ \(name) \(theme)")
                     }
                     XCTAssertGreaterThanOrEqual(deltaE(colour, Theme.action), 25, "\(tone) ≈ жёлтый действия \(theme)")
-                    if tone != .neutral {
-                        XCTAssertGreaterThanOrEqual(deltaE(colour, Theme.Types.live), 25, "\(tone) ≈ тренога \(theme)")
-                    }
+                    // Нейтральный — графит, как и тренога: держит хотя бы ΔE 8, остальное — форма.
+                    XCTAssertGreaterThanOrEqual(deltaE(colour, Theme.Types.live), tone == .neutral ? 8 : 25,
+                                                "\(tone) ≈ тренога \(theme)")
                 }
             }
         }

@@ -167,6 +167,10 @@ nonisolated struct ReportDraft: Equatable {
     /// их не видно: тренога не должна уходить молчанием, которого водитель не
     /// мог прервать «✕», а «Отменить» — истекать незаметно.
     private(set) var pausedLeft: TimeInterval?
+    /// Откуда начат текущий черновик. Начатый в машине телефон не держит:
+    /// выбор и «Отменить» видны на экране машины, а оповещение на телефоне
+    /// продлевало бы их баннер поверх камеры на весь подъезд.
+    private(set) var origin: Source?
 
     // MARK: - Состояние
 
@@ -208,6 +212,7 @@ nonisolated struct ReportDraft: Equatable {
             // Отказ не трогает прошлую отметку: её «Отменить» ещё работает.
             if let refusal { return .refused(refusal) }
             serial &+= 1
+            origin = touch.source
             guard showsChoice else {
                 phase = .sending(touch, kind: Self.defaultKind)
                 return .send(touch, Self.defaultKind)
@@ -239,6 +244,7 @@ nonisolated struct ReportDraft: Equatable {
         case .idle, .sent:
             if let refusal { return .refused(refusal) }
             serial &+= 1
+            origin = touch.source
             phase = .sending(touch, kind: kind)
             return .send(touch, kind)
         }
@@ -262,7 +268,7 @@ nonisolated struct ReportDraft: Equatable {
     /// Экран занят оповещением о камере: срок выбора или окно «Отменить»
     /// встаёт с тем, что осталось. false — останавливать нечего.
     mutating func pause(now: Date) -> Bool {
-        guard pausedLeft == nil else { return false }
+        guard pausedLeft == nil, origin != .carMap else { return false }
         switch phase {
         case .choosing(_, let deadline, _):
             pausedLeft = max(0, deadline.timeIntervalSince(now))

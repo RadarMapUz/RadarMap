@@ -309,4 +309,16 @@ final class ReportDraftTests: XCTestCase {
         XCTAssertTrue(sent?.canUndo ?? false, "из очереди снимается")
         XCTAssertEqual(sent.map(ReportWords.sentDetail), "Уйдёт через пару минут")
     }
+
+    /// Черновик, начатый в машине, оповещение на телефоне не держит: выбор и
+    /// «Отменить» видны в машине, и баннер поверх камеры не тянется весь подъезд.
+    func testCarDraftIsNotPausedByPhone() {
+        var draft = ReportDraft()
+        _ = draft.tap(touch(.carMap), refusal: nil, showsChoice: true)
+        XCTAssertEqual(draft.origin, .carMap)
+        XCTAssertFalse(draft.pause(now: t0.addingTimeInterval(1)))
+        XCTAssertEqual(draft.choose(.tripod), .send(touch(.carMap), .tripod))
+        draft.finished(delivered: true, serverID: 3, queued: false, now: t0.addingTimeInterval(2))
+        XCTAssertFalse(draft.pause(now: t0.addingTimeInterval(3)), "и «Отменить» тоже")
+    }
 }

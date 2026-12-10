@@ -15,7 +15,7 @@ besh yuz metr», «Uch yuz metrdan soʻng, oʻngga buriling». Сейчас их
 
 ### Что записать
 
-`script_uz.csv` — 142 строки, по строке на отрывок:
+`script_uz.csv` — 147 строк, по строке на отрывок:
 
 | колонка | что это |
 |---|---|

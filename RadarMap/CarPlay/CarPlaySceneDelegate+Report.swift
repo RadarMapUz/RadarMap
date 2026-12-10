@@ -34,7 +34,9 @@ extension CarPlaySceneDelegate {
     /// Кнопка бара или карты. Двойное касание вслепую — тренога сразу (сам
     /// черновик); отказ (нет точки, дубль) — голосом ReportFlow и баннером.
     func beginReport(source: ReportDraft.Source) {
-        let cameraOnScreen = banners?.showingKind == .camera
+        // Камера на экране — или её место занято прошлой отметкой поверх неё:
+        // новая встаёт туда же, иначе обычный запрос ниже камеры не встал бы.
+        let cameraOnScreen = banners?.showingKind == .camera || banners?.showingKind == .requestOverCamera
         // Второе касание при открытом выборе не меняет, где он стоит.
         if env.reports.draft.choosing == nil { reportOverCamera = cameraOnScreen }
         Task { @MainActor [weak self] in
@@ -97,9 +99,11 @@ extension CarPlaySceneDelegate {
             if #available(iOS 27.0, *), let banner = reportBanner, banners.isShowing(banner) {
                 // Тот же баннер переписывается, а не ставится новый: новый на
                 // месте старого мигнул бы и прошёл бы очередь заново (A4).
+                let seconds = CarPlayReportChoice.sentBannerSeconds(remaining: remaining,
+                                                                    overCamera: reportOverCamera)
                 banner.updateTitleVariants(sentTitles(sent.kind), subtitleVariants: sentSubtitles(sent),
                                            avatarImage: banner.avatarImage, alert: nil,
-                                           actions: sentActions(), duration: max(1, remaining))
+                                           actions: sentActions(), duration: max(1, seconds))
                 reportShown = (draft.serial, true)
                 return
             }
@@ -109,10 +113,11 @@ extension CarPlaySceneDelegate {
             presentSent(sent, serial: draft.serial, remaining: remaining, banners: banners)
         case .idle:
             if reportGridOpen { closeReportGrid() }
-            if let notice = env.reports.notice, reportNoticeSerial != notice.serial {
+            if let notice = env.reports.notice, reportNoticeSerial != notice.serial, !reportOverCamera {
                 // «Не ушло» с причиной встаёт на место баннера отметки — заменой
                 // в очереди, без отдельного снятия (два снятия подряд CarPlay
-                // складывает так, что новый не встаёт).
+                // складывает так, что новый не встаёт). Поверх камеры — нет:
+                // баннер отметки уходит, камера возвращается, причину сказал голос.
                 reportNoticeSerial = notice.serial
                 presentNotice(notice, banners: banners)
             } else if let banner = reportBanner {
@@ -131,7 +136,8 @@ extension CarPlaySceneDelegate {
             primaryAction: CPAlertAction(title: String(localized: "Скрыть"), style: .cancel) { _ in },
             secondaryAction: nil,
             duration: max(AppConfig.reportUndoBannerMinSeconds, notice.until.timeIntervalSinceNow))
-        banners.show(alert, kind: reportBannerKind)
+        // Сообщение, а не запрос: камеру оно не сбивает.
+        banners.show(alert, kind: .request)
     }
 
     /// Место выбора и «Отменить» в очереди баннеров.
@@ -218,16 +224,16 @@ extension CarPlaySceneDelegate {
     private func presentSent(_ sent: ReportDraft.Sent, serial: Int, remaining: TimeInterval,
                              banners: CarPlayBanners) {
         let actions = sentActions()
+        let seconds = CarPlayReportChoice.sentBannerSeconds(remaining: remaining, overCamera: reportOverCamera)
         let alert: CPNavigationAlert
         if #available(iOS 27.0, *) {
             alert = CPNavigationAlert(titleVariants: sentTitles(sent.kind), subtitleVariants: sentSubtitles(sent),
-                                      avatarImage: nil, alert: nil, actions: actions,
-                                      duration: max(AppConfig.reportUndoBannerMinSeconds, remaining))
+                                      avatarImage: nil, alert: nil, actions: actions, duration: seconds)
         } else {
             alert = CPNavigationAlert(titleVariants: sentTitles(sent.kind), subtitleVariants: sentSubtitles(sent),
                                       image: nil, primaryAction: actions[0],
                                       secondaryAction: actions.count > 1 ? actions[1] : nil,
-                                      duration: max(AppConfig.reportUndoBannerMinSeconds, remaining))
+                                      duration: seconds)
         }
         guard banners.show(alert, kind: reportBannerKind) else { return }
         reportBanner = alert

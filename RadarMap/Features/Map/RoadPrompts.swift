@@ -559,7 +559,7 @@ enum RoadPromptContent {
                 glyph: .symbol("exclamationmark.circle.fill", tint: Theme.warning),
                 question: notice.text,
                 detail: String(localized: "Отметка не ушла"),
-                silence: String(localized: "уйдёт само"),
+                silence: String(localized: "закроется само"),
                 timer: .init(deadline: notice.until, total: AppConfig.reportFailureNoticeSeconds, ownTouch: true))
         }
     }

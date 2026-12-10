@@ -80,6 +80,14 @@ nonisolated enum CarPlayCameraBannerText {
                                     grace: TimeInterval = AppConfig.carPlayCameraBannerGraceSeconds) -> Bool {
         sameCamera && lostFor < grace
     }
+
+    /// Показать ли снова баннер той же камеры, которого нет на экране. Закрыт
+    /// водителем — нет; истёк на том же экране — нет; экран сменился или
+    /// баннер уступил выбору отметки водителя (снят ради более важного) — да:
+    /// камера впереди не должна пропадать на весь подъезд (10.12).
+    static func reshows(closedByDriver: Bool, sameScreen: Bool, displaced: Bool) -> Bool {
+        !closedByDriver && (!sameScreen || displaced)
+    }
 }
 
 extension CarPlayCameraCue {
@@ -219,8 +227,9 @@ final class CarPlayCameraBanner {
             // же экране — тоже. Экран сменился (вернулись к RadarMap после
             // истёкшего уведомления, ушли в музыку) или баннер уступил выбору
             // отметки водителя — показываем заново.
-            if !showing, banners.wasClosedByDriver(alert)
-                || (presentedOnScreen == onScreen && !banners.wasDisplaced(alert)) { return }
+            if !showing, !CarPlayCameraBannerText.reshows(closedByDriver: banners.wasClosedByDriver(alert),
+                                                          sameScreen: presentedOnScreen == onScreen,
+                                                          displaced: banners.wasDisplaced(alert)) { return }
         }
         // Экран держит выбор отметки водителя — камера встанет после него;
         // собирать баннер на каждом тике до тех пор незачем.

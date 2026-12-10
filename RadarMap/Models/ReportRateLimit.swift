@@ -33,22 +33,31 @@ nonisolated enum ReportRateLimit {
         case other
     }
 
-    /// Причина по телу ответа 429. Нечитаемое тело — `other`: общая фраза
+    /// Отказ целиком: причина и, для «рано», сколько ждать по словам сервера.
+    struct Refusal: Equatable, Sendable {
+        let reason: Reason
+        /// `retry_after` (секунды до конца паузы); nil — старый сервер.
+        var retryAfter: TimeInterval? = nil
+    }
+
+    /// Отказ по телу ответа 429. Нечитаемое тело — `other`: общая фраза
     /// честнее догадки.
-    static func reason(from body: Data) -> Reason {
+    static func refusal(from body: Data) -> Refusal {
         struct Body: Decodable {
             let error: String?
             let reason: String?
+            let retry_after: Double?
         }
         let decoded: Body
         do {
             decoded = try JSONDecoder().decode(Body.self, from: body)
         } catch {
             Log.network.notice("429 без читаемого тела: \(error.localizedDescription, privacy: .public)")
-            return .other
+            return Refusal(reason: .other)
         }
-        if let code = decoded.reason { return Reason(rawValue: code) ?? .other }
-        return legacy(decoded.error)
+        let reason = decoded.reason.map { Reason(rawValue: $0) ?? .other } ?? legacy(decoded.error)
+        let wait = decoded.retry_after.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
+        return Refusal(reason: reason, retryAfter: reason == .tooSoon ? wait : nil)
     }
 
     /// Строки старого сервера (до кода `reason`).
@@ -64,29 +73,20 @@ nonisolated enum ReportRateLimit {
         }
     }
 
-    /// Через сколько повторить отметку, получившую этот отказ в `attempts`-й
-    /// раз (живая — первый); nil — не повторять. Повторяется только «рано»:
-    /// остальное временем в пределах срока отметки не лечится, а очередь,
-    /// копящая мёртвое, однажды выстрелит залпом. Потолок попыток — на случай,
-    /// если правило сервера разошлось с нашим расчётом момента.
-    static func retryDelay(_ reason: Reason, attempts: Int, wait: TimeInterval,
-                           maxAttempts: Int = AppConfig.reportTooSoonMaxAttempts,
-                           minimum: TimeInterval = AppConfig.reportTooSoonRetryMinSeconds) -> TimeInterval? {
-        guard reason == .tooSoon, attempts < maxAttempts else { return nil }
-        return max(minimum, wait)
-    }
-
-    /// Момент, которым отметку можно предъявить серверу после «рано»: первый
-    /// не раньше касания, отстоящий от каждой своей прошлой отметки той же
-    /// категории не меньше `pause`. Сервер считает паузу между моментами
-    /// отметок (поле `age`), а не приёма, — поэтому повтор с прежним моментом
-    /// получал бы «рано» вечно. Сдвиг — не больше паузы на каждую соседку.
-    static func sendMoment(touchedAt: Date, previous: [Date],
-                           pause: TimeInterval = AppConfig.reportServerPauseSeconds) -> Date {
-        var moment = touchedAt
-        for at in previous.sorted() where abs(moment.timeIntervalSince(at)) < pause {
-            moment = at.addingTimeInterval(pause)
-        }
-        return moment
+    /// Когда повторить отметку, получившую `answers`-й отказ подряд (живая —
+    /// первый); nil — не повторять. Повторяется только «рано»: остальное
+    /// временем в пределах срока отметки не лечится, а очередь, копящая
+    /// мёртвое, однажды выстрелит залпом. Ждём `retry_after` сервера с
+    /// запасом; старый сервер его не шлёт — тогда его полная пауза. Пауза
+    /// сервера — от приёма прошлой отметки, поэтому повтор с прежним моментом
+    /// касания (`age`) проходит.
+    static func retryAt(_ refusal: Refusal, answers: Int, now: Date,
+                        maxAnswers: Int = AppConfig.reportTooSoonMaxAttempts,
+                        fallback: TimeInterval = AppConfig.reportTooSoonFallbackSeconds,
+                        margin: TimeInterval = AppConfig.reportTooSoonMarginSeconds,
+                        minimum: TimeInterval = AppConfig.reportTooSoonRetryMinSeconds) -> Date? {
+        guard refusal.reason == .tooSoon, answers < maxAnswers else { return nil }
+        let wait = refusal.retryAfter.map { $0 + margin } ?? fallback
+        return now.addingTimeInterval(max(minimum, wait))
     }
 }

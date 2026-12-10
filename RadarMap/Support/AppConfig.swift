@@ -1739,6 +1739,9 @@ nonisolated enum AppConfig {
     /// возвращается, только если от окна осталось не меньше системного
     /// минимума показа баннера (CPNavigationAlertMinimumDuration = 5).
     static let reportUndoBannerMinSeconds: TimeInterval = 5
+    /// «Отменить» в машине поверх баннера камеры — не дольше этого: потом
+    /// камера возвращается (окно отмены на телефоне и голосом идёт дальше).
+    nonisolated static let carPlayReportOverCameraUndoSeconds: TimeInterval = 5
     /// «Отменить» отметки, которую досылка шлёт прямо сейчас: ждём ответа не
     /// дольше этого (таймаут запроса), потом отзыв по id.
     static let reportQueuedCancelWaitSeconds: TimeInterval = 15
@@ -1749,12 +1752,14 @@ nonisolated enum AppConfig {
 
     // MARK: - Отметка: отказ сервера «рано» (429 too_soon, 10.12)
 
-    /// Пауза сервера между своими отметками одной категории (120 с, server/api.py)
-    /// плюс запас на округление `age` до секунды.
-    nonisolated static let reportServerPauseSeconds: TimeInterval = 125
-    /// Повтор отметки после «рано» — не чаще этого, даже если расчёт момента
-    /// говорит «уже можно»: второй отказ подряд за секунду — это залп.
-    nonisolated static let reportTooSoonRetryMinSeconds: TimeInterval = 20
+    /// Старый сервер не говорит, сколько ждать после «рано», — ждём его
+    /// полную паузу (120 с от приёма прошлой отметки) с запасом.
+    nonisolated static let reportTooSoonFallbackSeconds: TimeInterval = 125
+    /// Запас к `retry_after` сервера: округление и дорога ответа.
+    nonisolated static let reportTooSoonMarginSeconds: TimeInterval = 3
+    /// Повтор после «рано» — не раньше этого, что бы ни сказал сервер:
+    /// второй отказ подряд через секунду — это залп.
+    nonisolated static let reportTooSoonRetryMinSeconds: TimeInterval = 5
     /// Сколько раз отметка может услышать «рано», прежде чем очередь сдастся
     /// и честно скажет «не ушла» (живой ответ — первый раз).
     nonisolated static let reportTooSoonMaxAttempts = 4

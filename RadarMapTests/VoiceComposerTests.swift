@@ -384,6 +384,11 @@ final class VoiceComposerTests: XCTestCase {
             "Сервер не отвечает": .spoken(.phrase(.serverDown)),
             "Сервер отклонил отметку": .spoken(.phrase(.reportRefused)),
             "Слишком часто, подождите минуту": .spoken(.phrase(.tooOften)),
+            "Только что отмечали, подождите пару минут": .spoken(.phrase(.reportTooSoon)),
+            "Только что отмечали — отправлю через пару минут": .spoken(.phrase(.reportTooSoonQueued)),
+            "Ваших отметок на карте уже много": .spoken(.phrase(.reportTooManyActive)),
+            "На сегодня лимит отметок исчерпан": .spoken(.phrase(.reportDailyCap)),
+            "С этой сети слишком много отметок": .spoken(.phrase(.reportIpCap)),
             "Стационарная камера": .voicedAs(.cameraName(.stationaryCamera), "Kamera"),
             "Стационарный радар": .voicedAs(.cameraName(.stationaryRadar), "Radar"),
             "Странный ответ сервера": .spoken(.phrase(.badAnswer)),
@@ -458,7 +463,7 @@ final class VoiceComposerTests: XCTestCase {
 
     func testEveryDocTemplateIsClassified() throws {
         let rows = try Self.docTemplates()
-        XCTAssertEqual(rows.count, 104, "в документе 104 шаблона")
+        XCTAssertEqual(rows.count, 109, "в документе 109 шаблонов")
         XCTAssertEqual(Set(rows.map(\.ru)), Set(Self.coverage.keys),
                        "каждая фраза документа классифицирована, и лишних нет")
     }

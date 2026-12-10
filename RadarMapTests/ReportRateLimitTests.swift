@@ -21,82 +21,96 @@ final class ReportRateLimitTests: XCTestCase {
     func testNewContractReasons() {
         for reason in R.Reason.allCases where reason != .other {
             let data = body(#"{"error": "rate_limited", "reason": "\#(reason.rawValue)"}"#)
-            XCTAssertEqual(R.reason(from: data), reason)
+            XCTAssertEqual(R.refusal(from: data).reason, reason)
         }
-        XCTAssertEqual(R.reason(from: body(#"{"error": "rate_limited", "reason": "other"}"#)), .other)
+        XCTAssertEqual(R.refusal(from: body(#"{"error": "rate_limited", "reason": "other"}"#)).reason, .other)
+    }
+
+    func testRetryAfterIsReadOnlyForTooSoon() {
+        let soon = R.refusal(from: body(#"{"error": "rate_limited", "reason": "too_soon", "retry_after": 87}"#))
+        XCTAssertEqual(soon, R.Refusal(reason: .tooSoon, retryAfter: 87))
+        let cap = R.refusal(from: body(#"{"error": "rate_limited", "reason": "daily_cap", "retry_after": 87}"#))
+        XCTAssertNil(cap.retryAfter, "лимит на день временем в окне отметки не лечится")
+        let bad = R.refusal(from: body(#"{"reason": "too_soon", "retry_after": -5}"#))
+        XCTAssertEqual(bad, R.Refusal(reason: .tooSoon, retryAfter: nil))
     }
 
     /// Новый код, которого эта сборка не знает, — общая фраза, а не догадка
     /// по строке `error`.
     func testUnknownReasonIsOther() {
-        XCTAssertEqual(R.reason(from: body(#"{"error": "too fast", "reason": "moon_phase"}"#)), .other)
+        XCTAssertEqual(R.refusal(from: body(#"{"error": "too fast", "reason": "moon_phase"}"#)).reason, .other)
     }
 
     func testLegacyServerStrings() {
-        XCTAssertEqual(R.reason(from: body(#"{"error": "too fast"}"#)), .tooSoon)
-        XCTAssertEqual(R.reason(from: body(#"{"error": "too many active reports"}"#)), .tooManyActive)
-        XCTAssertEqual(R.reason(from: body(#"{"error": "too many active"}"#)), .ipCap)
-        XCTAssertEqual(R.reason(from: body(#"{"error": "too many"}"#)), .dailyCap)
-        XCTAssertEqual(R.reason(from: body(#"{"error": "slow down"}"#)), .other)
+        XCTAssertEqual(R.refusal(from: body(#"{"error": "too fast"}"#)), R.Refusal(reason: .tooSoon))
+        XCTAssertEqual(R.refusal(from: body(#"{"error": "too many active reports"}"#)).reason, .tooManyActive)
+        XCTAssertEqual(R.refusal(from: body(#"{"error": "too many active"}"#)).reason, .ipCap)
+        XCTAssertEqual(R.refusal(from: body(#"{"error": "too many"}"#)).reason, .dailyCap)
+        XCTAssertEqual(R.refusal(from: body(#"{"error": "slow down"}"#)).reason, .other)
     }
 
     func testUnreadableBodyIsOther() {
-        XCTAssertEqual(R.reason(from: Data()), .other)
-        XCTAssertEqual(R.reason(from: body("<html>429</html>")), .other)
-        XCTAssertEqual(R.reason(from: body(#"{"reason": 5}"#)), .other)
+        XCTAssertEqual(R.refusal(from: Data()).reason, .other)
+        XCTAssertEqual(R.refusal(from: body("<html>429</html>")).reason, .other)
+        XCTAssertEqual(R.refusal(from: body(#"{"reason": 5}"#)).reason, .other)
     }
 
     // MARK: - Повтор
 
-    /// Повторяется только «рано»; лимиты на день и на сеть — нет.
+    private func retry(_ refusal: R.Refusal, answers: Int) -> Date? {
+        R.retryAt(refusal, answers: answers, now: t0, maxAnswers: 4, fallback: 125, margin: 3, minimum: 5)
+    }
+
+    /// Повторяется только «рано»; лимиты на день, на сеть и «много живых» — нет.
     func testOnlyTooSoonIsRetried() {
-        XCTAssertNotNil(R.retryDelay(.tooSoon, attempts: 1, wait: 60))
+        XCTAssertNotNil(retry(R.Refusal(reason: .tooSoon, retryAfter: 60), answers: 1))
         for reason in [R.Reason.tooManyActive, .dailyCap, .ipCap, .other] {
-            XCTAssertNil(R.retryDelay(reason, attempts: 1, wait: 60), reason.rawValue)
+            XCTAssertNil(retry(R.Refusal(reason: reason, retryAfter: 60), answers: 1), reason.rawValue)
         }
     }
 
-    func testRetryWaitsForTheServerMomentButNotLessThanMinimum() {
-        XCTAssertEqual(R.retryDelay(.tooSoon, attempts: 1, wait: 95, maxAttempts: 4, minimum: 20), 95)
-        XCTAssertEqual(R.retryDelay(.tooSoon, attempts: 2, wait: 3, maxAttempts: 4, minimum: 20), 20)
-        XCTAssertEqual(R.retryDelay(.tooSoon, attempts: 2, wait: -40, maxAttempts: 4, minimum: 20), 20)
+    /// Ждём столько, сколько сказал сервер, с запасом; не меньше минимума.
+    func testRetryWaitsForServerRetryAfter() {
+        XCTAssertEqual(retry(R.Refusal(reason: .tooSoon, retryAfter: 87), answers: 1), t0.addingTimeInterval(90))
+        XCTAssertEqual(retry(R.Refusal(reason: .tooSoon, retryAfter: 0), answers: 2), t0.addingTimeInterval(5))
     }
 
-    /// Попытки кончаются: очередь сдаётся и честно говорит «не ушла».
-    func testRetryGivesUpAfterMaxAttempts() {
-        XCTAssertNotNil(R.retryDelay(.tooSoon, attempts: 3, wait: 0, maxAttempts: 4, minimum: 20))
-        XCTAssertNil(R.retryDelay(.tooSoon, attempts: 4, wait: 0, maxAttempts: 4, minimum: 20))
+    /// Старый сервер без `retry_after` — его полная пауза.
+    func testLegacyServerWaitsFullPause() {
+        XCTAssertEqual(retry(R.Refusal(reason: .tooSoon), answers: 1), t0.addingTimeInterval(125))
     }
 
-    // MARK: - Момент
-
-    /// Вторая отметка через минуту после первой — предъявляется через паузу
-    /// после первой: с прежним моментом сервер отвечал бы «рано» вечно.
-    func testSecondReportShiftsPastThePause() {
-        let first = t0
-        let second = t0.addingTimeInterval(60)
-        XCTAssertEqual(R.sendMoment(touchedAt: second, previous: [first], pause: 125),
-                       t0.addingTimeInterval(125))
+    /// Четвёртый отказ подряд — очередь сдаётся и честно говорит «не ушла».
+    func testRetryGivesUpAfterMaxAnswers() {
+        XCTAssertNotNil(retry(R.Refusal(reason: .tooSoon, retryAfter: 10), answers: 3))
+        XCTAssertNil(retry(R.Refusal(reason: .tooSoon, retryAfter: 10), answers: 4))
     }
 
-    func testNoConflictKeepsTouchMoment() {
-        let touched = t0.addingTimeInterval(600)
-        XCTAssertEqual(R.sendMoment(touchedAt: touched, previous: [t0], pause: 125), touched)
-        XCTAssertEqual(R.sendMoment(touchedAt: touched, previous: [], pause: 125), touched)
+    // MARK: - Очередь после «рано»
+
+    /// Очередь ждёт срока сервера и после перезапуска: срок лежит на диске,
+    /// и до него досылки нет, после — есть.
+    func testQueueWaitsUntilServerMomentAcrossRelaunch() throws {
+        let notBefore = try XCTUnwrap(retry(R.Refusal(reason: .tooSoon, retryAfter: 87), answers: 1))
+        // «Перезапуск»: срок прочитан с диска как Date — то же значение.
+        let restored = try JSONDecoder().decode(Date.self, from: JSONEncoder().encode(notBefore))
+        XCTAssertFalse(ReportQueue.isDue(count: 1, notBefore: restored, now: t0.addingTimeInterval(60)))
+        XCTAssertTrue(ReportQueue.isDue(count: 1, notBefore: restored, now: t0.addingTimeInterval(90)))
+        XCTAssertFalse(ReportQueue.isDue(count: 0, notBefore: nil, now: t0), "пустая очередь")
+        XCTAssertTrue(ReportQueue.isDue(count: 1, notBefore: nil, now: t0), "без «рано» — сразу")
     }
 
-    /// Отметка из очереди старше живой: момент уходит вперёд за обе соседки,
-    /// и никогда — раньше касания.
-    func testShiftClearsEveryNeighbour() {
-        let queued = t0
-        let live = t0.addingTimeInterval(30)
-        let later = t0.addingTimeInterval(200)
-        let moment = R.sendMoment(touchedAt: queued, previous: [later, live], pause: 125)
-        XCTAssertEqual(moment, t0.addingTimeInterval(325))
-        for neighbour in [live, later] {
-            XCTAssertGreaterThanOrEqual(abs(moment.timeIntervalSince(neighbour)), 125)
-        }
-        XCTAssertGreaterThanOrEqual(moment, queued)
+    /// Отметка, ждущая «рано», хранит число отказов: после перезапуска счёт
+    /// продолжается, а момент касания не меняется — `age` всегда истинный.
+    func testQueuedItemKeepsAnswersAndTouchMoment() throws {
+        var item = PendingReport(kind: "tripod", lat: 41.3, lon: 69.2, cls: "", at: t0)
+        item.tooSoonAnswers = 2
+        let restored = try JSONDecoder().decode(PendingReport.self, from: JSONEncoder().encode(item))
+        XCTAssertEqual(restored.tooSoonAnswers, 2)
+        XCTAssertEqual(restored.at, t0)
+        let old = #"{"kind":"tripod","lat":41.3,"lon":69.2,"cls":"","at":0}"#
+        XCTAssertNil(try JSONDecoder().decode(PendingReport.self, from: body(old)).tooSoonAnswers,
+                     "старые записи очереди читаются")
     }
 
     // MARK: - Фразы

@@ -52828,6 +52828,22 @@
           }
         }
       }
+    },
+    "закроется само": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "закроется само"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "oʻzi yopiladi"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

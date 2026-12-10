@@ -47973,18 +47973,18 @@
         }
       }
     },
-    "Камеры нарушений": {
+    "Нарушения": {
       "localizations": {
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Камеры нарушений"
+            "value": "Нарушения"
           }
         },
         "uz": {
           "stringUnit": {
             "state": "translated",
-            "value": "Qoidabuzarlik kameralari"
+            "value": "Qoidabuzarlik"
           }
         }
       }

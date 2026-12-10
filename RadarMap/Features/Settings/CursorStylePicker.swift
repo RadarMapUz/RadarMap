@@ -77,8 +77,8 @@ private struct CursorStyleTile: View {
                 Text(style.title)
                     .font(.ui(12, isSelected ? .semibold : .regular))
                     .foregroundStyle(isSelected ? Theme.textPrimary : Theme.textSecondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
+                    .lineLimit(2, reservesSpace: true)
+                    .multilineTextAlignment(.center)
             }
             .frame(maxWidth: .infinity)
             .contentShape(Rectangle())

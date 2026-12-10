@@ -3,8 +3,9 @@
 //  RadarMap
 //
 //  Карточка камеры (каркасы 15 и 15б): камера реестра и отметка водителей.
-//  Шапка — тип и «…» (Карты, координаты, номер), ниже «что это и сколько
-//  можно», ответ «на месте?» строками и тихое «Скрыть».
+//  Одна шапка — тип и адрес, «…» (Карты, координаты, номер); ниже факты
+//  строками одной карточки (монета типа — единственное цветное пятно), ответ
+//  «на месте?» строками и тихое «Скрыть» (язык дизайна, 4.8).
 //
 
 import SwiftUI
@@ -64,16 +65,13 @@ struct CameraDetailSheet: View {
     private var isMobile: Bool { env.mobile.isMobile(camera) }
 
     var body: some View {
-        // Заголовок — тип (или «Отметка водителей»), а не номер: номер нужен
-        // модератору и живёт в «…» вместе с картами и координатами.
-        SheetPage(title: Text(isMobile ? String(localized: "Отметка водителей") : camera.kind.displayName)) {
+        // Заголовок — тип, подпись — адрес: номер нужен модератору и живёт в
+        // «…» вместе с картами и координатами. Второго заголовка ниже нет.
+        SheetPage(title: Text(camera.kind.displayName), caption: headerCaption.map { Text(verbatim: $0) }) {
             moreMenu
         } content: {
-            summary
-            if camera.isApproximate { reviewRow }
-            aimRow
+            facts
             actionsBlock
-            violationsRow
             hideBlock
             // К камере не едут — маршрут вторым действием, жёлтой здесь нет.
             routeButton
@@ -99,57 +97,71 @@ struct CameraDetailSheet: View {
 
     // MARK: - Что это и сколько можно
 
+    /// Адрес камеры; у отметки — «Отметка водителей · ул. Нурафшон».
+    private var headerCaption: String? {
+        let place = isMobile ? (camera.location.isEmpty ? camera.city : camera.location) : camera.displayTitle
+        let parts = isMobile ? [String(localized: "Отметка водителей"), place] : [place]
+        let line = parts.filter { !$0.isEmpty }.joined(separator: " · ")
+        return line.isEmpty ? nil : line
+    }
+
+    /// Факты одной карточкой: где камера и лимит, доверие к отметке, справки.
+    private var facts: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            summary
+            if camera.isApproximate {
+                RowDivider()
+                reviewRow
+            }
+            if case .oneWay = aim {
+                RowDivider()
+                aimRow
+            }
+            if !isMobile, !camera.localizedViolations.isEmpty {
+                RowDivider()
+                violationsRow
+            }
+        }
+        .statCard(padding: 0)
+    }
+
     private var summary: some View {
-        HStack(alignment: .top, spacing: 12) {
-            CameraIcon(kind: camera.kind, side: 44, dashedRim: camera.isUnconfirmedLiveMark,
+        HStack(spacing: RowMetrics.gap) {
+            CameraIcon(kind: camera.kind, side: RowMetrics.badge, dashedRim: camera.isUnconfirmedLiveMark,
                        active: camera.isActiveLiveMark(now: Date()))
-            VStack(alignment: .leading, spacing: 4) {
-                Text(isMobile ? camera.kind.displayName : camera.displayTitle)
-                    .font(.ui(19, .semibold))
+            VStack(alignment: .leading, spacing: Theme.Space.tight) {
+                Text(placeLine ?? camera.kind.displayName)
+                    .font(.ui(15, .semibold))
                     .foregroundStyle(Theme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
-                if let place = placeLine {
-                    Text(place)
+                // Доверие — данные отметки, у камеры реестра его нет.
+                if isMobile, let trust = trustLine {
+                    Text(trust)
                         .font(.ui(15))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                // Доверие — данные отметки, у камеры реестра его нет.
-                if isMobile, let trust = trustLine {
-                    Text(trust)
-                        .font(.ui(12, .regular))
-                        .foregroundStyle(Theme.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
             }
-            Spacer(minLength: 8)
+            Spacer(minLength: Theme.Space.gap)
             // Лимит дороги, на которой стоит камера (данные OSM).
             if let limit = env.speedLimits.limit(near: camera.coordinate) {
-                VStack(spacing: 2) {
-                    SpeedLimitSign(limit: limit, diameter: 46)
-                    Text("лимит")
-                        .font(.ui(12))
-                        .foregroundStyle(Theme.textTertiary)
-                }
-                .accessibilityElement(children: .combine)
+                SpeedLimitSign(limit: limit, diameter: Theme.controlSize)
             }
         }
+        .padding(.horizontal, RowMetrics.horizontal)
+        .padding(.vertical, RowMetrics.vertical)
+        .frame(minHeight: Theme.controlSize)
+        .accessibilityElement(children: .combine)
     }
 
-    /// «1,2 км от вас · Юнусабад» у камеры, «ул. Нурафшон · 600 м от вас» у
-    /// отметки. Адрес камеры уже стоит строкой выше — второй раз его не пишем.
+    /// «1,2 км от вас · Юнусабад»; у отметки — только расстояние: место уже
+    /// в шапке.
     private var placeLine: String? {
         let distance = env.location.currentCoordinate.map {
             String(format: String(localized: "%@ от вас"), Formatting.distance(camera.distance(from: $0)))
         }
-        let parts: [String?]
-        if isMobile {
-            parts = [camera.location.isEmpty ? camera.city : camera.location, distance]
-        } else {
-            let district = camera.location.isEmpty ? "" : (camera.city.isEmpty ? camera.region : camera.city)
-            parts = [distance, district]
-        }
-        let line = parts.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+        let district = isMobile || camera.location.isEmpty ? "" : (camera.city.isEmpty ? camera.region : camera.city)
+        let line = [distance, district].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
         return line.isEmpty ? nil : line
     }
 
@@ -214,21 +226,19 @@ struct CameraDetailSheet: View {
         if !isMobile, !camera.localizedViolations.isEmpty {
             expandable(title: String(localized: "Что умеет такой комплекс"),
                        symbol: "checklist", tint: Theme.textSecondary, isOpen: $showsViolations) {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: Theme.Space.gap) {
                     // На языке интерфейса (в базе — узбекская кириллица из egov).
                     ForEach(camera.localizedViolations, id: \.self) { violation in
                         Text(violation.capitalizedFirst)
                             .foregroundStyle(Theme.textPrimary)
                     }
                     Text("Список по каждой камере МВД не публикует — показываем возможности типа")
-                        .font(.ui(12))
-                        .foregroundStyle(Theme.textTertiary)
                 }
             }
         }
     }
 
-    /// Строка-раскрывашка в карточке. `more` — слово справа вместо шеврона.
+    /// Строка-раскрывашка общей карточки фактов. `more` — слово справа вместо шеврона.
     private func expandable<Detail: View>(title: String, symbol: String, tint: Color,
                                           tone: IconTone? = nil,
                                           more: String? = nil, isOpen: Binding<Bool>,
@@ -259,7 +269,6 @@ struct CameraDetailSheet: View {
                     .padding(.bottom, RowMetrics.vertical)
             }
         }
-        .statCard(padding: 0)
     }
 
     // MARK: - Действия
@@ -274,17 +283,11 @@ struct CameraDetailSheet: View {
     }
 
     /// Скрыть камеру реестра у себя — самое опасное действие карточки: камера
-    /// замолчит. Тихая разрушающая кнопка с ценой подписью и подтверждением.
+    /// замолчит. Тихая разрушающая кнопка; цену называет подтверждение.
     @ViewBuilder private var hideBlock: some View {
         if !isMobile, !env.cameras.isCustom(camera), reportState == .idle {
-            VStack(spacing: 6) {
-                QuietButton(title: "Скрыть на моей карте", systemImage: "eye.slash", role: .destructive) {
-                    confirmation = .hide
-                }
-                Text("Камера замолчит. Спросим подтверждение")
-                    .font(.ui(12))
-                    .foregroundStyle(Theme.textTertiary)
-                    .frame(maxWidth: .infinity)
+            QuietButton(title: "Скрыть на моей карте", systemImage: "eye.slash", role: .destructive) {
+                confirmation = .hide
             }
         }
     }
@@ -333,7 +336,7 @@ struct CameraDetailSheet: View {
 
     @ViewBuilder private var actionsBlock: some View {
         if isMobile {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: Theme.Space.edge) {
                 GroupTitle(title: String(localized: "Ещё стоит?"))
                 if isNearMark {
                     // Краудсорсинг: подтверждение продлевает жизнь отметки,
@@ -418,7 +421,7 @@ struct CameraDetailSheet: View {
     /// жизни приложения. Теперь заглушить можно только явно — второй кнопкой
     /// подтверждения, и вернуть — в Настройках.
     private var reportBlock: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: Theme.Space.edge) {
             GroupTitle(title: String(localized: "Камера на месте?"))
 
             switch reportState {
@@ -430,17 +433,17 @@ struct CameraDetailSheet: View {
                     .font(.ui(15, .semibold))
                     .foregroundStyle(Theme.success)
                     .frame(maxWidth: .infinity)
-                    .statePanel(Theme.success, padding: 14)
+                    .statePanel(Theme.success, padding: Theme.Space.inset)
                     .transition(.scale(scale: 0.9).combined(with: .opacity))
             case .sending:
-                HStack(spacing: 10) {
+                HStack(spacing: Theme.Space.gap) {
                     ProgressView().controlSize(.small)
                     Text("Отправляем…")
                         .font(.ui(15, .regular))
                         .foregroundStyle(Theme.textSecondary)
                 }
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 14)
+                .padding(.vertical, Theme.Space.inset)
             case .idle:
                 // Краудсорс в обе стороны: «На месте» гасит ложные gone-репорты —
                 // база чистится голосами водителей, а не только жалобами.

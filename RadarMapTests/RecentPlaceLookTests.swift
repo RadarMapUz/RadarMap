@@ -50,4 +50,17 @@ final class RecentPlaceLookTests: XCTestCase {
         XCTAssertEqual(RecentPlaceLook.classify(title: "улица Иззат", lat: 41.3110, lon: 69.2790,
                                                 home: nil, work: nil), .address)
     }
+
+    func testSavedPlacesAndHereAreNotRecents() {
+        let favorite = (lat: 41.2500, lon: 69.2100)
+        func shown(_ lat: Double, _ lon: Double, here: (lat: Double, lon: Double)? = nil) -> Bool {
+            RecentPlaceLook.isShown(lat: lat, lon: lon, home: home, work: work, saved: [favorite], here: here)
+        }
+        XCTAssertFalse(shown(home.lat + 0.0005, home.lon))
+        XCTAssertFalse(shown(work.lat, work.lon))
+        XCTAssertFalse(shown(favorite.lat, favorite.lon + 0.0005))
+        XCTAssertFalse(shown(41.2000, 69.2000, here: (41.2003, 69.2000)))
+        XCTAssertTrue(shown(41.2000, 69.2000, here: (41.2100, 69.2000)))
+        XCTAssertTrue(RecentPlaceLook.isShown(lat: 41.2, lon: 69.2, home: nil, work: nil, saved: [], here: nil))
+    }
 }

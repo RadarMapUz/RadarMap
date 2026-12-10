@@ -2,13 +2,14 @@
 //  SearchView.swift
 //  RadarMap
 //
-//  Поиск места/адреса, Дом и Работа, виды мест рядом, недавние. Состояние и
-//  источники — SearchModel; выдача — один список (план 03.12, 7.10).
+//  Поиск места/адреса: поле сразу в фокусе, ниже недавние и виды мест
+//  рядом. Состояние и источники — SearchModel; выдача — один список.
 //
-//  Правило касания одно на весь экран и на «Мои места»: строка (и плитка
-//  Дома/Работы) показывает точку на карте, стрелка 44 pt строит маршрут.
-//  Режимы: назначить Дом/Работу (A4, `initialAssign` или «задать» на плитке)
-//  и выбрать место для «Избранного» (A5, `favoritePick`).
+//  Правило касания одно на весь экран и на «Мои места» (PlaceActions):
+//  касание строки — маршрут, долгое нажатие — «Показать на карте». Дом и
+//  Работа — в доке и «Моих местах», здесь их нет (язык дизайна, 4.5).
+//  Режимы: назначить Дом/Работу (A4, `initialAssign`) и выбрать место для
+//  «Избранного» (A5, `favoritePick`).
 //
 
 import MapKit
@@ -51,6 +52,7 @@ struct SearchView: View {
     /// Назначение идёт (ждём адрес до секунды): строки и «Отмена» заняты,
     /// второе касание не запишет место дважды.
     @State private var saving = false
+    @FocusState private var fieldFocused: Bool
 
     private enum MapPick: Identifiable {
         case slot(PlaceSlot)
@@ -74,49 +76,44 @@ struct SearchView: View {
         @Bindable var model = model
 
         NavigationStack {
-            List {
-                if isPicking {
-                    pickSection
-                } else if model.query.isEmpty {
-                    placesSection
-                    chipsSection
-                    recentsSection
+            VStack(alignment: .leading, spacing: 0) {
+                SheetHeader(title: navigationTitle, close: isPicking ? .cross : .done, onClose: close)
+                    .padding(.leading, Theme.Space.edge)
+                    .padding(.trailing, Theme.Space.gap)
+                    .padding(.top, Theme.Space.edge)
+                SheetSearchField(text: $model.query,
+                                 prompt: isPicking ? Text("Адрес, улица") : Text("Адрес, место, улица"),
+                                 focus: $fieldFocused)
+                    .padding(.horizontal, Theme.Space.edge)
+                    .padding(.top, Theme.Space.gap)
+                List {
+                    if isPicking {
+                        pickSection
+                    } else if model.query.isEmpty {
+                        recentsSection
+                        chipsSection
+                    }
+                    resultsSection
                 }
-                resultsSection
+                .disabled(saving)
+                .overlay {
+                    if saving { ProgressView().controlSize(.large) }
+                }
+                .listStyle(.insetGrouped)
+                .scrollContentBackground(.hidden)
+                .scrollDismissesKeyboard(.immediately)
             }
-            .disabled(saving)
-            .overlay {
-                if saving { ProgressView().controlSize(.large) }
-            }
-            .listStyle(.insetGrouped)
-            .scrollContentBackground(.hidden)
             .background(Theme.background)
-            .onAppear { env.usage.noteScreen("search") }
-            .searchable(text: $model.query, prompt: isPicking ? Text("Адрес, улица") : Text("Адрес, место, улица"))
-            .navigationTitle(navigationTitle)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                if isPicking {
-                    // Один выход, слева: «Отмена» справа и жирным читалась как
-                    // подтверждение (A4).
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Отмена") {
-                            if initialAssign != nil || favoritePick { dismiss() } else { assigning = nil }
-                        }
-                        .disabled(saving)
-                    }
-                } else {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Готово") { dismiss() }
-                    }
-                }
+            .toolbar(.hidden, for: .navigationBar)
+            .onAppear {
+                env.usage.noteScreen("search")
+                // Поиск открывают, чтобы печатать: клавиатура сразу, без
+                // второго касания по полю. Вид места из «Ещё» — уже ответ.
+                if initialCategory == nil { fieldFocused = true }
             }
             .navigationDestination(isPresented: $showsCategory) {
                 if let kind = model.category {
-                    SearchCategoryList(model: model, kind: kind,
-                                       onShow: { show($0, $1) },
-                                       onRoute: onRoute.map { route in { route($0, $1); dismiss() } },
-                                       onAddStop: onAddStop.map { add in { add($0, $1); dismiss() } })
+                    SearchCategoryList(model: model, kind: kind, actions: actions)
                 }
             }
             .onChange(of: showsCategory) { _, shown in
@@ -125,6 +122,7 @@ struct SearchView: View {
             .placeUndoToast($undo)
         }
         .presentationDetents([.large])
+        .presentationBackground(Theme.background)
         .onAppear {
             assigning = initialAssign
             if here == nil { here = env.location.currentCoordinate }
@@ -159,27 +157,22 @@ struct SearchView: View {
         }
     }
 
+    /// «Готово» у поиска, крестик у выбора адреса — оба закрывают лист.
+    private func close() {
+        guard !saving else { return }
+        dismiss()
+    }
+
+    /// Касание строки и её меню — одни на поиск, виды мест и «Мои места».
+    private var actions: PlaceActions {
+        PlaceActions(show: { onSelect?($0, $1); dismiss() },
+                     route: onRoute.map { route in { route($0, $1); dismiss() } },
+                     addStop: onAddStop.map { add in { add($0, $1); dismiss() } })
+    }
+
     private var navigationTitle: Text {
         if let assigning { return Text(assigning.assignTitle) }
         return favoritePick ? Text("Новое место") : Text("Поиск")
-    }
-
-    // MARK: - Дом и Работа
-
-    private var placesSection: some View {
-        Section {
-            HStack(alignment: .top, spacing: 8) {
-                ForEach(PlaceSlot.allCases) { slot in
-                    PlaceSlotCard(slot: slot,
-                                  onShow: { show($0, $1) },
-                                  onRoute: onRoute.map { route in { route($0, $1); dismiss() } },
-                                  onChange: { assigning = $0 },
-                                  undo: $undo)
-                }
-            }
-            .listRowInsets(EdgeInsets())
-            .listRowBackground(Color.clear)
-        }
     }
 
     // MARK: - Виды мест
@@ -203,20 +196,24 @@ struct SearchView: View {
 
     // MARK: - Недавние
 
+    /// Без значков и без стрелок: строка — адрес и расстояние, касание —
+    /// маршрут. Дом, Работа, Избранное и место, где стоим, сюда не попадают.
     @ViewBuilder private var recentsSection: some View {
-        if !env.settings.recentPlaces.isEmpty {
+        let recents = env.settings.shownRecents(here: here)
+        if !recents.isEmpty {
             Section {
-                ForEach(env.settings.recentPlaces, id: \.title) { place in
-                    let look = env.settings.recentLook(place)
-                    PlaceRow(symbol: look.symbol, tone: look.tone, title: place.title,
-                             caption: model.distance(to: place.coordinate).map { Formatting.distance($0) }) {
-                        show(place.coordinate, place.title)
-                    } trailing: {
-                        routeAction(place.coordinate, place.title)
+                ForEach(recents, id: \.title) { place in
+                    let title = PlaceName.shown(place.title)
+                    PlaceRow(title: title,
+                             caption: model.distance(to: place.coordinate).map { Formatting.distance($0) },
+                             hint: actions.hint,
+                             action: { actions.primary(place.coordinate, title) }) {
+                        actions.menu(place.coordinate, title)
                     }
                 }
                 .onDelete { offsets in
-                    env.settings.recentPlaces.remove(atOffsets: offsets)
+                    let removed = offsets.map { recents[$0] }
+                    env.settings.recentPlaces.removeAll { removed.contains($0) }
                 }
             } header: {
                 FormHeader("Недавние")
@@ -286,7 +283,7 @@ struct SearchView: View {
                 ForEach(rows) { row in
                     switch row {
                     case .address(let address):
-                        resultRow(symbol: "mappin", title: title(address), point: address.point,
+                        resultRow(symbol: nil, title: title(address), point: address.point,
                                   caption: model.caption(id: address.id, kind: nil, address: address,
                                                          point: address.point))
                     case .venue(let venue):
@@ -295,7 +292,7 @@ struct SearchView: View {
                                       caption: model.caption(id: venue.id, kind: venue.kind, point: venue.point))
                         }
                     case .apple(let item):
-                        resultRow(symbol: "mappin", title: item.title, point: item.point,
+                        resultRow(symbol: nil, title: item.title, point: item.point,
                                   caption: [item.subtitle.isEmpty ? nil : item.subtitle,
                                             model.distance(to: item.point).map { Formatting.distance($0) }]
                                       .compactMap { $0 }.joined(separator: " · "))
@@ -319,65 +316,26 @@ struct SearchView: View {
         }
     }
 
-    private func resultRow(symbol: String, tone: IconTone? = nil, title: String, point: CLLocationCoordinate2D,
+    /// Значок — только у вида заведения: адрес от адреса он не отличает.
+    @ViewBuilder
+    private func resultRow(symbol: String?, tone: IconTone? = nil, title: String, point: CLLocationCoordinate2D,
                            caption: String?) -> some View {
-        PlaceRow(symbol: symbol, tone: tone, title: title, caption: caption?.isEmpty == true ? nil : caption) {
-            if let slot = assigning {
+        let caption = caption?.isEmpty == true ? nil : caption
+        if let slot = assigning {
+            PlaceRow(symbol: symbol, tone: tone, title: title, caption: caption) {
                 assign(slot, point: point, known: title)
-            } else if favoritePick {
+            }
+        } else if favoritePick {
+            PlaceRow(symbol: symbol, tone: tone, title: title, caption: caption) {
                 onSelect?(point, title)
                 dismiss()
-            } else {
-                show(point, title)
             }
-        } trailing: {
-            if !isPicking {
-                routeAction(point, title)
-            }
-        }
-    }
-
-    /// Стрелка у строки. Без маршрута — «Маршрут сюда». С маршрутом — выбор
-    /// «Заехать по пути / Новая цель»: стрелка молча заменяла цель поездки
-    /// (аудит 07.12).
-    @ViewBuilder
-    private func routeAction(_ point: CLLocationCoordinate2D, _ title: String) -> some View {
-        if let onAddStop {
-            Menu {
-                Button {
-                    onAddStop(point, title)
-                    dismiss()
-                } label: {
-                    Label("Заехать по пути", systemImage: "plus.circle")
-                }
-                if let onRoute {
-                    Button {
-                        onRoute(point, title)
-                        dismiss()
-                    } label: {
-                        Label("Новая цель вместо текущей", systemImage: "arrow.triangle.turn.up.right.circle")
-                    }
-                }
-            } label: {
-                Image(systemName: "arrow.triangle.turn.up.right.circle.fill")
-                    .font(.ui(24))
-                    .foregroundStyle(Theme.accent)
-                    .tapTarget()
-            }
-            .menuStyle(.button)
-            .buttonStyle(.borderless) // lint:allow строка List
-            .accessibilityLabel(Text("Заехать по пути или новая цель"))
-        } else if let onRoute {
-            RouteArrowButton {
-                onRoute(point, title)
-                dismiss()
+        } else {
+            PlaceRow(symbol: symbol, tone: tone, title: title, caption: caption, hint: actions.hint,
+                     action: { actions.primary(point, title) }) {
+                actions.menu(point, title)
             }
         }
-    }
-
-    private func show(_ point: CLLocationCoordinate2D, _ title: String) {
-        onSelect?(point, title)
-        dismiss()
     }
 
     /// «Мои места» и недавние цели — «своё» в счёте поиска (7.9).
@@ -428,54 +386,5 @@ struct SearchView: View {
             onSelect?(point, title)
             dismiss()
         }
-    }
-}
-
-/// Плитка Дома или Работы с данными: заданное место старше выученного,
-/// «обычно 39 мин» — медиана своих поездок (Commute), выученное подписано
-/// «по вашим поездкам». Одна на поиск и «Мои места».
-struct PlaceSlotCard: View {
-    @Environment(AppEnvironment.self) private var env
-    let slot: PlaceSlot
-    let onShow: (CLLocationCoordinate2D, String) -> Void
-    var onRoute: ((CLLocationCoordinate2D, String) -> Void)?
-    /// Изменить или задать адрес (A4).
-    let onChange: (PlaceSlot) -> Void
-    @Binding var undo: PlaceUndo?
-
-    var body: some View {
-        let place = env.settings.place(for: slot)
-        let learned = place == nil && env.settings.destinationSuggestions
-            ? env.learnedPlaces.first { $0.kind.rawValue == slot.rawValue } : nil
-        if let target = place?.coordinate ?? learned?.coordinate {
-            PlaceSlotTile(title: slot.name, symbol: slot.symbol, tone: slot.tone, lines: lines(place: place),
-                          routeLabel: slot.routeLabel,
-                          onOpen: { onShow(target, slot.name) },
-                          onRoute: onRoute.map { route in { route(target, slot.name) } }) {
-                PlaceSlotMenu(slot: slot, isSet: place != nil, isLearned: learned != nil,
-                              onChange: { onChange(slot) },
-                              onReject: { if let learned { env.rejectLearnedPlace(learned) } },
-                              onDelete: { delete(place) })
-            }
-        } else {
-            PlaceSlotTile(title: slot.name, symbol: slot.symbol, tone: slot.tone, isEmpty: true,
-                          onOpen: { onChange(slot) }) {
-                EmptyView()
-            }
-        }
-    }
-
-    private func lines(place: SavedPlace?) -> [String] {
-        let usual = env.commute.first { $0.direction == (slot == .work ? .toWork : .toHome) }?.usual
-        return [usual.map { String(format: String(localized: "обычно %@"),
-                                   Formatting.unbreakable(Formatting.duration($0))) },
-                place.map { PlaceName.shown($0.title) } ?? String(localized: "по вашим поездкам")]
-            .compactMap { $0 }
-    }
-
-    private func delete(_ place: SavedPlace?) {
-        guard let place else { return }
-        env.settings.setPlace(nil, for: slot)
-        undo = .deleted(slot, previous: place, settings: env.settings)
     }
 }

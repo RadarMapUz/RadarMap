@@ -84,7 +84,7 @@ struct LongTripSheet: View {
     // MARK: - Сводка
 
     private var summary: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Theme.Space.tight) {
             Text(verbatim: env.route.destinationName)
                 .font(.ui(15, .semibold))
                 .foregroundStyle(Theme.textSecondary)
@@ -97,7 +97,7 @@ struct LongTripSheet: View {
                     .font(.ui(15, .semibold))
                     .foregroundStyle(Theme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 2)
+                    .padding(.top, Theme.Space.tight)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -187,7 +187,7 @@ struct LongTripSheet: View {
     private func fuelPlan(_ plan: LongTripBrief.Fuel, report: RouteCorridorService.LongTrip) -> some View {
         let progress = env.route.progressAlong
         if let gap = plan.gap {
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Theme.Space.tight) {
                 Text(verbatim: plan.items.isEmpty ? LongTripText.none(plan.kind)
                      : LongTripText.gapTitle(plan.kind, meters: gap.meters))
                     .font(.ui(15, .semibold))
@@ -226,7 +226,7 @@ struct LongTripSheet: View {
     }
 
     private var fuelChips: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Theme.Space.gap) {
             ForEach(kinds, id: \.self) { kind in
                 ChoiceChip(title: LocalizedStringKey(kind.title), isSelected: kind == shownKind) {
                     fuelKind = kind
@@ -241,7 +241,7 @@ struct LongTripSheet: View {
         let venue = item.venue
         let station = venue.kind == .cng && env.cng.isActive ? env.cng.station(for: venue.point) : nil
         let from = String(format: String(localized: "%@ от старта"), LongTripText.km(item.along))
-        return VStack(alignment: .leading, spacing: 2) {
+        return VStack(alignment: .leading, spacing: Theme.Space.tight) {
             HStack(spacing: RowMetrics.gap) {
                 RowContent(title: venue.title, caption: from + " · " + LongTripText.venueDetail(item))
                     .accessibilityHidden(true)
@@ -268,7 +268,7 @@ struct LongTripSheet: View {
 
     /// Раздел одним вью: якорь `id` ставится на целое, а не на каждую строку.
     private func section<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 16) { content() }
+        VStack(alignment: .leading, spacing: Theme.Space.edge) { content() }
     }
 
     private var divider: some View {
@@ -277,7 +277,7 @@ struct LongTripSheet: View {
     }
 
     private var loadingRow: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Theme.Space.inset) {
             ProgressView()
             Text("Собираем по пути…")
                 .font(.ui(15))
@@ -311,6 +311,6 @@ struct LongTripSheet: View {
             .font(.ui(12))
             .foregroundStyle(Theme.textSecondary)
             .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, 4)
+            .padding(.horizontal, Theme.Space.tight)
     }
 }

@@ -52844,6 +52844,70 @@
           }
         }
       }
+    },
+    "Очистить": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Очистить"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tozalash"
+          }
+        }
+      }
+    },
+    "Вы не раз отмечали здесь треногу — это хранится только на телефоне.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вы не раз отмечали здесь треногу — это хранится только на телефоне."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Siz bu yerda uchoyoqni bir necha bor belgilagansiz — bu faqat telefonda saqlanadi."
+          }
+        }
+      }
+    },
+    "Разные водители в разные дни отмечали здесь треногу.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Разные водители в разные дни отмечали здесь треногу."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turli haydovchilar turli kunlarda bu yerda uchoyoqni belgilagan."
+          }
+        }
+      }
+    },
+    "Стоит ли она сейчас, неизвестно.": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Стоит ли она сейчас, неизвестно."
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hozir turibdimi — nomaʼlum."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

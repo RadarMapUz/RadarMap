@@ -29,6 +29,18 @@ nonisolated enum RecentPlaceLook: Equatable, Sendable {
         return .address
     }
 
+    /// Показывать ли недавнюю цель в поиске (10.12): Дом, Работа и Избранное
+    /// живут в доке и «Моих местах», а маршрут к месту, где мы стоим, не нужен
+    /// («Дом · 3 м» среди недавних). Тот же радиус, что у Дома/Работы.
+    static func isShown(lat: Double, lon: Double, home: (lat: Double, lon: Double)?,
+                        work: (lat: Double, lon: Double)?, saved: [(lat: Double, lon: Double)],
+                        here: (lat: Double, lon: Double)?) -> Bool {
+        let near: ((lat: Double, lon: Double)) -> Bool = {
+            GeoMath.fastDistance(lat, lon, $0.lat, $0.lon) <= slotRadiusMeters
+        }
+        return ([home, work, here].compactMap { $0 } + saved).allSatisfy { !near($0) }
+    }
+
     /// Вид по слову названия: целое слово, а начало слова — только у видов,
     /// что ищутся по началу (`matchesPrefix`: «Вокзальная» — улица, не
     /// вокзал). Метан и пропан раньше бензина: «Заправка метан» — метан.

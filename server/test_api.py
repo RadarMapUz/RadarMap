@@ -3159,6 +3159,27 @@ class ReportLimitsTest(ServerTestBase):
         conn.close()
         self.assertLimited(self.report(ip="10.60.3.1", lat=41.5003), api.RATE_DAILY_CAP)
 
+    def test_merge_and_vote_count_the_daily_cap_alike(self):
+        """Одно правило: голоса за сутки, кроме голоса за эту же отметку
+        (он заменяет прежний)."""
+        _, theirs = self.report(device="other", ip="10.60.6.2", lat=41.50)
+        _, fresh = self.report(device="third", ip="10.60.6.3", lat=41.70)
+        conn = sqlite3.connect(api.DB_PATH)
+        now = time.time()
+        conn.executemany("INSERT INTO votes(report_id, device, value, ts, ip) VALUES(?, 'me', 1, ?, '10.60.6.1')",
+                         [(theirs["id"], now - 60)] +
+                         [(200000 + i, now - 60) for i in range(api.MAX_VOTES_PER_DAY - 1)])
+        conn.commit()
+        conn.close()
+        self.assertEqual(self.report(ip="10.60.6.1", lat=41.5003)[0], 200, "повтор за ту же точку — не новый голос")
+        status, _ = _call(self.port, "POST", "/api/vote", {"id": theirs["id"], "device": "me", "value": 1},
+                          ip="10.60.6.1")
+        self.assertEqual(status, 200, "и у /api/vote так же")
+        status, _ = _call(self.port, "POST", "/api/vote", {"id": fresh["id"], "device": "me", "value": 1},
+                          ip="10.60.6.1")
+        self.assertEqual(status, 429)
+        self.assertLimited(self.report(ip="10.60.6.1", lat=41.7003), api.RATE_DAILY_CAP)
+
     def test_daily_address_cap_has_its_reason(self):
         old = api.IP_DAILY_CAPS["report"]
         api.IP_DAILY_CAPS["report"] = 1

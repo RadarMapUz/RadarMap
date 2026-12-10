@@ -1146,6 +1146,15 @@ def confirmed_independently(conn, rid, owner_device, owner_ip):
         (rid, owner_device, owner_ip, owner_ip)).fetchone() is not None
 
 
+def votes_today(conn, device, rid, now):
+    """Голоса устройства за сутки — для капа MAX_VOTES_PER_DAY у /api/vote и у
+    слияния в /api/report. Голос за эту же отметку не в счёт: он заменяет
+    прежний (INSERT OR REPLACE), а не добавляет новый."""
+    return conn.execute(
+        "SELECT COUNT(*) FROM votes WHERE device = ? AND ts > ? AND report_id != ?",
+        (device, now - 86400, rid)).fetchone()[0]
+
+
 def is_blocked(conn, ip, device, now):
     """Источник под теневым баном. Проверяются оба ключа: адрес переживает
     ротацию UUID, устройство — смену сети."""
@@ -2680,10 +2689,7 @@ class Handler(BaseHTTPRequestHandler):
                                             "confirmed": False})
                 # Подтверждение — голос, и кап голосов устройства в сутки у него
                 # тот же, что у /api/vote.
-                voted = conn.execute(
-                    "SELECT COUNT(*) FROM votes WHERE device = ? AND ts > ? AND report_id != ?",
-                    (device, now - 86400, r[0])).fetchone()[0]
-                if voted >= MAX_VOTES_PER_DAY:
+                if votes_today(conn, device, r[0], now) >= MAX_VOTES_PER_DAY:
                     return self._rate_limited(RATE_DAILY_CAP)
                 # Подтверждение — через votes, как обычный лайк: _vote
                 # пересчитывает up/down только из votes. Отметка из очереди
@@ -2924,10 +2930,7 @@ class Handler(BaseHTTPRequestHandler):
             # Срок пересчитывается «прочитал → посчитал → записал»: без
             # блокировки записи сразу одновременный голос терял обновление.
             conn.execute("BEGIN IMMEDIATE")
-            voted = conn.execute(
-                "SELECT COUNT(*) FROM votes WHERE device = ? AND ts > ?",
-                (device, now - 86400)).fetchone()[0]
-            if voted >= MAX_VOTES_PER_DAY:
+            if votes_today(conn, device, rid, now) >= MAX_VOTES_PER_DAY:
                 return self._json(429, {"error": "too many"})
             # Только живая точка: истёкшая (чистка снимает её не сразу) от
             # «на месте» не оживает — тренога — это «сейчас», и новый день —

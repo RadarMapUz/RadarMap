@@ -42,6 +42,8 @@ struct MapStatusBanner: View {
     var onHideCamerasError: () -> Void = {}
     /// Карточке «Сегодня гололёд» есть место (верх без манёвра и прибора внизу).
     var weatherAllowed = false
+    /// Карточка погоды встала на экран или ушла: пока она видна, чипа «6°» нет.
+    var onWeatherCard: (Bool) -> Void = { _ in }
     /// Разовая подсказка или «Батарея садится»; nil — нет.
     var hint: String?
     /// Подсказка действительно встала на экран (а не ждёт старших): только
@@ -100,14 +102,18 @@ struct MapStatusBanner: View {
                                     : offlineNotice(online: env.network.isOnline)
         let wanted = wantedItems(offline: offline)
             .filter { !dismissed.contains(key($0, offline: offline)) }
+        let picked = MapTopQueue.pick(wanted, inTrip: inTrip)
         Group {
-            if let item = MapTopQueue.pick(wanted, inTrip: inTrip) {
+            if let item = picked {
                 banner(item, offline: offline)
                     .id(key(item, offline: offline))
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
-        .motionAnimation(Motion.standard, value: MapTopQueue.pick(wanted, inTrip: inTrip))
+        .motionAnimation(Motion.standard, value: picked)
+        .onChange(of: picked == .iceToday, initial: true) { _, shown in
+            onWeatherCard(shown)
+        }
     }
 
     private func wantedItems(offline: OfflineNotice?) -> Set<MapTopQueue.Item> {

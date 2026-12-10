@@ -63,6 +63,9 @@ CHANNEL_MIN_CONFIRMATIONS = 2
 #: только отметкам бота.
 INDEPENDENT_VOTE_SQL = ("v.device != r.device AND v.ip != '' AND v.ip != r.ip "
                         "AND (v.ip NOT LIKE 'tg-%' OR r.ip LIKE 'tg-%')")
+#: То же без голосов бота: канал и маршрутизатор берут отметку бота,
+#: подтверждённую только ботами, лишь с хотя бы одним таким голосом.
+INDEPENDENT_APP_VOTE_SQL = INDEPENDENT_VOTE_SQL + " AND v.ip NOT LIKE 'tg-%'"
 #: Окно выборки: отметка старше — не новость. Крон ходит каждые 5 минут,
 #: подтверждение приходит через полчаса-час после отметки.
 LOOKBACK_MINUTES = 180
@@ -123,12 +126,14 @@ def read_config(path):
 # --- выборка ---------------------------------------------------------------
 
 def select_confirmed(conn, *, now, lookback_minutes=LOOKBACK_MINUTES,
-                     min_confirmations=MIN_CONFIRMATIONS):
+                     min_confirmations=MIN_CONFIRMATIONS, need_app=False):
     """Живые отметки нужных типов за окно, подтверждённые независимо.
 
     Подтверждение — лайк с ДРУГОГО устройства и ДРУГОГО адреса (ровно как
     api.confirmed_independently); считаем РАЗНЫЕ адреса. Из таблицы не
-    берутся ни device, ни ip: их просто нет в результате.
+    берутся ни device, ни ip: их просто нет в результате. need_app (канал) —
+    нужен хотя бы один голос не из бота: отметка бота, подтверждённая только
+    ботами, на карте подтверждена, но в канал не идёт.
     """
     since = now - lookback_minutes * 60
     placeholders = ",".join("?" for _ in KINDS)
@@ -137,7 +142,10 @@ def select_confirmed(conn, *, now, lookback_minutes=LOOKBACK_MINUTES,
                    (SELECT COUNT(DISTINCT v.ip) FROM votes v
                      WHERE v.report_id = r.id AND v.value = 1 AND v.stale = 0
                        AND {INDEPENDENT_VOTE_SQL})
-                   AS confirmations
+                   AS confirmations,
+                   EXISTS(SELECT 1 FROM votes v
+                     WHERE v.report_id = r.id AND v.value = 1 AND v.stale = 0
+                       AND {INDEPENDENT_APP_VOTE_SQL}) AS by_app
             FROM reports r
             WHERE r.active = 1 AND r.expires > ? AND r.created >= ? AND r.created <= ?
               AND r.type IN ({placeholders})
@@ -145,7 +153,7 @@ def select_confirmed(conn, *, now, lookback_minutes=LOOKBACK_MINUTES,
         (now, since, now, *KINDS)).fetchall()
     return [{"id": int(r[0]), "lat": float(r[1]), "lon": float(r[2]), "type": r[3],
              "created": float(r[4]), "confirmations": int(r[5] or 0)}
-            for r in rows if int(r[5] or 0) >= min_confirmations]
+            for r in rows if int(r[5] or 0) >= min_confirmations and (r[6] or not need_app)]
 
 
 # --- адреса ----------------------------------------------------------------
@@ -414,7 +422,7 @@ def run(reports_db, telegram_db, config, *, now, roads_dir=None, dry_run=False,
     try:
         ensure_posted_table(journal)
         fresh = select_confirmed(reports, now=now, lookback_minutes=lookback_minutes,
-                                 min_confirmations=min_confirmations)
+                                 min_confirmations=min_confirmations, need_app=True)
         done = already_posted(journal)
         pending = [r for r in fresh if r["id"] not in done]
         sent = 0

@@ -195,6 +195,11 @@ def is_bot_ip(ip):
 INDEPENDENT_VOTE_SQL = ("v.device != r.device AND v.ip != '' AND v.ip != r.ip "
                         "AND (v.ip NOT LIKE 'tg-%' OR r.ip LIKE 'tg-%')")
 
+# Подтверждение не из бота: отметку бота, подтверждённую только ботами, карта
+# зовёт подтверждённой, но в канал, в маршрутизатор и в счёт перекрытий для
+# выбора пути она идёт только с хотя бы одним таким голосом.
+INDEPENDENT_APP_VOTE_SQL = INDEPENDENT_VOTE_SQL + " AND v.ip NOT LIKE 'tg-%'"
+
 
 def implicit_amend_allowed(old, new):
     """Неявное уточнение (без amend_id) — только из «радара», его шлёт быстрый
@@ -2065,7 +2070,8 @@ class Handler(BaseHTTPRequestHandler):
             # чужого адреса, тот же счёт, что у confirmed_events маршрутизатора
             # (traffic_speeds.py). Телефон по нему решает, влияет ли перекрытие
             # на выбор пути (порог — CLOSURE_MIN_CONFIRMERS = 2, и на телефоне
-            # то же число), а confirmed оставляет отметке и голосу.
+            # то же число), а confirmed оставляет отметке и голосу. Отметка
+            # бота, подтверждённая только ботами, — 0 подтверждений для пути.
             rows = conn.execute(
                 # created — момент ОТМЕТКИ: у досланной из очереди это observed
                 # (тренога отмечена 40 мин назад, ушла сейчас), а возраст в
@@ -2074,8 +2080,10 @@ class Handler(BaseHTTPRequestHandler):
                 "r.expires, r.up, r.down, r.type, "
                 "EXISTS(SELECT 1 FROM votes v WHERE v.report_id = r.id AND v.value = 1 AND v.stale = 0 "
                 "AND " + INDEPENDENT_VOTE_SQL + "), r.course, "
+                "CASE WHEN EXISTS(SELECT 1 FROM votes v WHERE v.report_id = r.id AND v.value = 1 "
+                "AND v.stale = 0 AND " + INDEPENDENT_APP_VOTE_SQL + ") THEN "
                 "(SELECT COUNT(DISTINCT v.ip) FROM votes v WHERE v.report_id = r.id AND v.value = 1 "
-                "AND v.stale = 0 AND " + INDEPENDENT_VOTE_SQL + "), "
+                "AND v.stale = 0 AND " + INDEPENDENT_VOTE_SQL + ") ELSE 0 END, "
                 # Пункт 82: свежесть — последний независимый «Стоит», двое за
                 # час и «Уже нет» после последнего «Стоит».
                 "COALESCE(r.last_confirmed, 0), "

@@ -240,6 +240,18 @@ class RunTests(Stand):
         self.vote(rid, device="third-device", ip="198.51.100.6")
         self.assertEqual(self.run_once(), 1)
 
+    def test_bot_report_confirmed_only_by_bots_stays_out_of_the_channel(self):
+        rid = self.add(41.3111, 69.2797, device="tg-author", ip="tg-1111111111111111")
+        self.vote(rid, device="tg-a", ip="tg-aaaaaaaaaaaaaaaa")
+        self.vote(rid, device="tg-b", ip="tg-bbbbbbbbbbbbbbbb")
+        self.assertEqual(self.run_once(), 0, "одни боты — не в канал")
+        conn = sqlite3.connect(self.reports)
+        rows = tg.select_confirmed(conn, now=NOW)
+        conn.close()
+        self.assertEqual(rows[0]["confirmations"], 2, "/city бота — как было")
+        self.vote(rid, device="phone", ip="198.51.100.7")
+        self.assertEqual(self.run_once(), 1, "с голосом приложения — в канал")
+
     def test_bot_vote_is_no_witness_for_an_app_report(self):
         rid = self.add(41.3111, 69.2797)
         self.vote(rid)

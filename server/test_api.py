@@ -3224,6 +3224,26 @@ class BotWitnessTest(ServerTestBase):
         import traffic_speeds
         for module in (telegram_publish, traffic_speeds, admin):
             self.assertEqual(module.INDEPENDENT_VOTE_SQL, api.INDEPENDENT_VOTE_SQL, module.__name__)
+        for module in (telegram_publish, traffic_speeds):
+            self.assertEqual(module.INDEPENDENT_APP_VOTE_SQL, api.INDEPENDENT_APP_VOTE_SQL, module.__name__)
+
+    def test_closure_confirmed_only_by_bots_does_not_route(self):
+        """Перекрытие бота, подтверждённое только ботами: на карте подтверждено,
+        но ни телефон (confirmers), ни маршрутизатор его в путь не берут."""
+        import traffic_speeds
+        rid = self.report("tg-author", "tg-1111111111111111", rtype="closure")["id"]
+        for index in range(2):
+            _call(self.port, "POST", "/api/vote", {"id": rid, "device": f"tg-v{index}", "value": 1},
+                  ip=f"tg-{index:016d}")
+        _, road = _call(self.port, "GET", "/api/road")
+        item = next(r for r in road["reports"] if r["id"] == rid)
+        self.assertTrue(item["confirmed"])
+        self.assertEqual(item["confirmers"], 0)
+        self.assertEqual(traffic_speeds.confirmed_events(api.DB_PATH, time.time()), [])
+        _call(self.port, "POST", "/api/vote", {"id": rid, "device": "phone", "value": 1}, ip="10.61.9.1")
+        _, road = _call(self.port, "GET", "/api/road")
+        self.assertEqual(next(r for r in road["reports"] if r["id"] == rid)["confirmers"], 3)
+        self.assertEqual([e[0] for e in traffic_speeds.confirmed_events(api.DB_PATH, time.time())], [rid])
 
     def test_unit_rule(self):
         self.assertFalse(api.independent_of("phone", "10.0.0.1", "bot", "tg-x"))

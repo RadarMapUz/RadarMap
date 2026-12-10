@@ -216,6 +216,7 @@ final class MapState {
     /// Тап по компасу: север вверх, слежение за машиной.
     func showNorth(coordinate: CLLocationCoordinate2D?, inTrip: Bool) {
         orientationChosenByHand = true
+        orientationChosenInTrip = inTrip
         apply(orientation: .following, coordinate: coordinate, course: -1, inTrip: inTrip)
     }
 
@@ -227,6 +228,13 @@ final class MapState {
     /// же правилом: выбранное человеком сильнее режима и держится до
     /// следующего выбора (plan_app_ui.md, У10).
     private(set) var orientationChosenByHand = false
+    /// Выбор сделан в поездке. Поездке подчиняется только он: «север»,
+    /// нажатый на стоянке между поездками, следующую поездку не держит.
+    private(set) var orientationChosenInTrip = false
+    /// Ручной выбор, который действует на поездку (`tripHandChoice`).
+    var tripHandChoice: Bool {
+        Self.tripHandChoice(chosenByHand: orientationChosenByHand, chosenInTrip: orientationChosenInTrip)
+    }
 
     /// Что делать с ориентацией на старте и стопе поездки; `nil` — не трогать.
     ///
@@ -251,14 +259,17 @@ final class MapState {
         return .heading
     }
 
-    /// Ручной выбор живёт до конца поездки: следующая поездка снова встаёт
-    /// «по ходу». Без сброса однажды нажатый «север» держался до перезапуска.
-    nonisolated static func handChoiceSurvives(tripActive: Bool, chosenByHand: Bool) -> Bool {
-        tripActive && chosenByHand
+    /// Ручным для поездки считается только выбор внутри неё (ревью 10.12):
+    /// выбор со стоянки переживал старт, и поездка ехала севером вверх.
+    nonisolated static func tripHandChoice(chosenByHand: Bool, chosenInTrip: Bool) -> Bool {
+        chosenByHand && chosenInTrip
     }
 
-    func noteTripChangeForOrientation(active: Bool) {
-        orientationChosenByHand = Self.handChoiceSurvives(tripActive: active, chosenByHand: orientationChosenByHand)
+    /// Старт поездки (до решения об ориентации) и её конец (после): выбор
+    /// прошлой поездки или стоянки следующую поездку не держит.
+    func resetOrientationChoice() {
+        orientationChosenByHand = false
+        orientationChosenInTrip = false
     }
 
     /// Куда повёрнут «верх экрана» карты, градусы от севера; nil — неизвестно
@@ -490,6 +501,7 @@ final class MapState {
         }
         let next: Orientation = orientation == .following ? .heading : .following
         orientationChosenByHand = true   // дальше режим её не перебивает
+        orientationChosenInTrip = inTrip
         apply(orientation: next, coordinate: coordinate, course: course, inTrip: inTrip)
     }
 

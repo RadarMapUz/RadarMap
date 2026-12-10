@@ -432,15 +432,18 @@ struct MapScreen: View {
             // север после — но только если человек не выбирал ориентацию сам.
             // Раньше выбор терялся дважды за поездку, молча и поверх нажатой
             // кнопки (plan_app_ui.md, У10).
+            // Ручным считается только выбор внутри поездки: на старте он
+            // снимается до решения, на стопе — после.
+            if active { map.resetOrientationChoice() }
             if let next = MapState.orientationOnTripChange(
                 active: active,
                 current: map.orientation,
-                chosenByHand: map.orientationChosenByHand) {
+                chosenByHand: map.tripHandChoice) {
                 map.apply(orientation: next,
                           coordinate: env.location.currentCoordinate,
                           course: env.location.currentCourse, inTrip: active)
             }
-            map.noteTripChangeForOrientation(active: active)
+            if !active { map.resetOrientationChoice() }
             if active {
                 withMotion { tripEndRecord = nil }   // поехали снова — старый итог не актуален
                 // Старт поездки — время для подсказок: про жёлтую кнопку (она
@@ -462,7 +465,7 @@ struct MapScreen: View {
     func followTripOnAppear() {
         guard let next = MapState.orientationOnAppear(isTripActive: env.location.isTripActive,
                                                       current: map.orientation,
-                                                      chosenByHand: map.orientationChosenByHand) else { return }
+                                                      chosenByHand: map.tripHandChoice) else { return }
         map.apply(orientation: next, coordinate: env.location.currentCoordinate,
                   course: env.location.currentCourse, inTrip: true)
     }

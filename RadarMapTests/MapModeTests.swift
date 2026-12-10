@@ -143,15 +143,20 @@ final class ThemePaletteTests: XCTestCase {
                                                   chosenByHand: false))
     }
 
-    /// Ручной выбор живёт до конца поездки: следующая поездка снова «по ходу».
-    func testHandChoiceIsResetWhenTheTripEnds() {
-        XCTAssertTrue(MapState.handChoiceSurvives(tripActive: true, chosenByHand: true), "в поездке держится")
-        XCTAssertFalse(MapState.handChoiceSurvives(tripActive: false, chosenByHand: true), "конец поездки — сброс")
-        XCTAssertFalse(MapState.handChoiceSurvives(tripActive: true, chosenByHand: false))
-        // Следующая поездка после сброса — снова по ходу.
-        let chosen = MapState.handChoiceSurvives(tripActive: false, chosenByHand: true)
-        XCTAssertEqual(MapState.orientationOnTripChange(active: true, current: .following, chosenByHand: chosen),
-                       .heading)
+    /// Ревью 10.12: «север», нажатый на стоянке между поездками, не держит
+    /// следующую поездку — ручным для поездки считается только выбор в ней.
+    func testOnlyAChoiceMadeInTheTripHoldsTheTrip() {
+        let fromParking = MapState.tripHandChoice(chosenByHand: true, chosenInTrip: false)
+        XCTAssertFalse(fromParking)
+        XCTAssertEqual(MapState.orientationOnTripChange(active: true, current: .following, chosenByHand: fromParking),
+                       .heading, "поездка после выбора на стоянке — по ходу")
+        XCTAssertEqual(MapState.orientationOnAppear(isTripActive: true, current: .following,
+                                                    chosenByHand: fromParking), .heading)
+        let inTrip = MapState.tripHandChoice(chosenByHand: true, chosenInTrip: true)
+        XCTAssertTrue(inTrip)
+        XCTAssertNil(MapState.orientationOnTripChange(active: false, current: .following, chosenByHand: inTrip),
+                     "выбор в поездке держится до её конца")
+        XCTAssertFalse(MapState.tripHandChoice(chosenByHand: false, chosenInTrip: true))
     }
 
     // MARK: - Кнопка «Начать поездку» (У3)

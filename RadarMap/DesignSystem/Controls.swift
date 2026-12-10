@@ -26,7 +26,7 @@ struct QuietButton: View {
                 if let systemImage { Image(systemName: systemImage) }
                 Text(title)
             }
-            .font(.ui(19, .semibold, density: density))
+            .font(.ui(TypeRole.heading, .semibold, density: density))
             .foregroundStyle(role == .destructive ? Theme.danger : Theme.textPrimary)
             .frame(maxWidth: .infinity)
             .padding(.vertical, Theme.Space.edge)

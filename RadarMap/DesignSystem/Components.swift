@@ -238,7 +238,7 @@ struct PrimaryButton: View {
                 if let systemImage { Image(systemName: systemImage) }
                 Text(title)
             }
-            .font(.ui(19, .semibold, density: density))
+            .font(.ui(TypeRole.heading, .semibold, density: density))
             .foregroundStyle(tint == Theme.action ? Theme.onAction : Color.white)  // lint:allow белый на заливке произвольного цвета
             .frame(maxWidth: .infinity)
             .padding(.vertical, Theme.Space.edge)
@@ -267,7 +267,7 @@ struct SecondaryButton: View {
                 if let systemImage { Image(systemName: systemImage) }
                 Text(title)
             }
-            .font(.ui(19, .semibold, density: density))
+            .font(.ui(TypeRole.heading, .semibold, density: density))
             .foregroundStyle(Theme.accent)
             .frame(maxWidth: .infinity)
             .padding(.vertical, Theme.Space.edge)

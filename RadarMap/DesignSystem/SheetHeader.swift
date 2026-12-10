@@ -29,7 +29,7 @@ struct SheetHeader<Accessory: View>: View {
         HStack(alignment: .top, spacing: Theme.Space.gap) {
             VStack(alignment: .leading, spacing: Theme.Space.tight) {
                 title
-                    .font(.ui(24, .bold))
+                    .font(.ui(TypeRole.sheetTitle, .bold))
                     .foregroundStyle(Theme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)

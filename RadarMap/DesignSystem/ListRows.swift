@@ -107,7 +107,7 @@ struct RowContent: View {
 
     private var titleText: some View {
         Text(title)
-            .font(.ui(15, titleWeight))
+            .font(.ui(TypeRole.body, titleWeight))
             .foregroundStyle(Theme.textPrimary)
             .fixedSize(horizontal: false, vertical: true)
     }

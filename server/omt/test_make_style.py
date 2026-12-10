@@ -210,6 +210,13 @@ class StyleTests(unittest.TestCase):
         # Обычным регистром: капс с разрядкой был длиннее на треть (13.10.2026).
         self.assertEqual(layers["highway-name-major"]["layout"]["text-transform"], "none")
 
+    def test_city_name_leaves_at_street_zoom(self):
+        layers = {layer["id"]: layer for layer in self.style["layers"]}
+        if "place-city" not in layers:
+            return
+        self.assertLessEqual(layers["place-city"]["maxzoom"], 13)
+        self.assertLessEqual(layers["place-city-capital"]["maxzoom"], 13)
+
     def test_street_label_halo_is_the_asphalt(self):
         # Ореол цвета фона ночью лежал чёрной наклейкой поверх разметки
         # (снимок CarPlay 13.10.2026): вблизи ореол — цвет полотна.

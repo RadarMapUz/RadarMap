@@ -17560,6 +17560,7 @@
     },
     "visibility": "visible"
    },
+   "maxzoom": 15,
    "metadata": {
     "mapbox:group": "1444849242106.713"
    },
@@ -17611,6 +17612,7 @@
     },
     "visibility": "visible"
    },
+   "maxzoom": 14,
    "metadata": {
     "mapbox:group": "1444849242106.713"
    },
@@ -17723,6 +17725,7 @@
     },
     "visibility": "visible"
    },
+   "maxzoom": 13,
    "metadata": {
     "mapbox:group": "1444849242106.713"
    },
@@ -17789,6 +17792,7 @@
     },
     "visibility": "visible"
    },
+   "maxzoom": 13,
    "metadata": {
     "mapbox:group": "1444849242106.713"
    },

@@ -7,6 +7,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
@@ -140,12 +141,12 @@ data class ChartColors(
 )
 
 /**
- * Палитра А «Строгий навигатор» (31D — зеркало `RadarMap/DesignSystem/Theme.swift` и `Shared/WidgetPalette.swift`).
- * Без градиентов и неона:
+ * Палитра единого языка дизайна (`docs/design_language.md`, §2.4; зеркало `Theme.swift` и `WidgetPalette.swift`).
+ * Без теней, градиентов, стекла и неона:
  * - жёлтый `#FFD43B` — максимум ОДНА главная CTA-кнопка на экране;
  * - вторичная кнопка — поверхность с тонкой рамкой и синим текстом;
- * - красный — только активные камеры, превышение и штрафы;
- * - контентные карточки без теней; тени только у плавающих панелей поверх живой карты.
+ * - красный — только камеры, превышение и штрафы;
+ * - поверхности над картой отделяет кромка 1 dp (`edgeOverMap`), карточки в листах — 1 dp (`edgePanel`).
  */
 @Immutable
 data class RadarColors(
@@ -173,12 +174,15 @@ data class RadarColors(
     val signRed: Color,
     /** Делители строк, неактивные точки, рамка `SecondaryButton` (8% Light / 10% Dark). */
     val stroke: Color,
-    /** 1dp обводка карточек `.statCard`, `MapSurface`, `MapChip` (8% Light / 12% Dark). */
+    /** 1dp обводка карточек в листах `.statCard`, `RowGroup`, `MetricsCard` (8% Light / 12% Dark). */
     val edgePanel: Color,
-    /** 1dp обводка круглых кнопок поверх карты `CircleControl` (10% Light / 16% Dark). */
+    /** 1dp обводка круглых кнопок и вставок (10% Light / 16% Dark). */
     val edgeControl: Color,
-    /** Тень плавающих панелей поверх карты (`radius 14, y 6`). */
-    val panelShadow: Color,
+    /**
+     * 1dp обводка панелей и кругов ПОВЕРХ КАРТЫ (`Theme.edgeOverMap`):
+     * `#000000` 18% днём (`0x2E000000`) и `#FFFFFF` 14% ночью (`0x24FFFFFF`).
+     */
+    val edgeOverMap: Color,
     val trafficUnknown: Color,
     val scene: SceneColors,
     val cameraEmblem: CameraEmblemColors,
@@ -187,6 +191,9 @@ data class RadarColors(
 ) {
     /** Совместимый алиас на `stroke` для аккуратных 1dp-делителей. */
     val hairline: Color get() = stroke
+
+    /** Единый тон «требует внимания» (`Theme.attentionTone` = янтарь). */
+    val attentionTone: IconTone get() = IconTone.AMBER
 
     /** Пороги рейтинга вождения (1:1 с `DrivingScore.tier` / `WidgetPalette.scoreTier`: ≥75 / ≥60 / <60). */
     fun scoreColor(rating: Int): Color = when {
@@ -210,15 +217,62 @@ data class RadarColors(
     }
 }
 
-/** Единые радиусы и сетка 31D (`Theme.swift`). */
+/** Точка входа единого языка дизайна (`Theme.swift`). */
+object RadarTheme {
+    /** Тон «требует внимания» — штраф к оплате, не дано разрешение «Всегда», опасная погода. */
+    val attentionTone: IconTone = IconTone.AMBER
+
+    val colors: RadarColors
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalRadarColors.current
+}
+
+/**
+ * Сетка отступов 8 pt (`docs/design_language.md`, §2.1):
+ * `4 / 8 / 12 / 16 / 24 dp`. Других отступов (2, 3, 5, 6, 10, 14, 18, 20 dp) нет.
+ */
+object RadarSpace {
+    /** От числа до подписи под ним; половина шага внутри компонента. */
+    val tight: Dp = 4.dp
+    /** Между панелями над картой, между кругами, между элементами в ряду, от заголовка группы до карточки. */
+    val gap: Dp = 8.dp
+    /** Поле внутри панели или карточки; строка — `edge` × `inset`. */
+    val inset: Dp = 12.dp
+    /** От края экрана или листа до панели или карточки. */
+    val edge: Dp = 16.dp
+    /** Между группами в листе, над заголовком группы. */
+    val section: Dp = 24.dp
+
+    val all: List<Dp> = listOf(tight, gap, inset, edge, section)
+}
+
+/** Метрики строки списка (`ListRows.swift`). */
+object RowMetrics {
+    val horizontal: Dp = RadarSpace.edge
+    val vertical: Dp = RadarSpace.inset
+    val badge: Dp = 30.dp
+    val gap: Dp = RadarSpace.inset
+    /** Разделитель начинается там же, где текст: `16 + 30 + 12 = 58 dp`. */
+    val dividerLeading: Dp = horizontal + badge + gap
+
+    fun dividerLeading(hasSymbol: Boolean): Dp = if (hasSymbol) dividerLeading else horizontal
+}
+
+/**
+ * Три радиуса скругления (`docs/design_language.md`, §2.2):
+ * - [cornerPanel] (`20.dp`) — панели над картой, док, «Ещё», карточки в листах, строка объявления;
+ * - [cornerInner] (`12.dp`) — вложенное: поле поиска, кнопки, плитка >= 44 dp, карта внутри карточки;
+ * - [cornerSmall] (`8.dp`) — мелочь: плитка значка 30 и 22 dp, ряд полос, тег, столбик графика.
+ * Круг — только у 44 dp кнопок карты и монеты камеры; капсула — только у чипов выбора и `MapChip`.
+ */
 object RadarRadius {
-    val panel: Dp = 24.dp
-    val large: Dp = 24.dp
-    val medium: Dp = 16.dp
-    val control: Dp = 14.dp
-    val small: Dp = 12.dp
-    val tiny: Dp = 6.dp
+    val cornerPanel: Dp = 20.dp
+    val cornerInner: Dp = 12.dp
+    val cornerSmall: Dp = 8.dp
     val controlSize: Dp = 44.dp
+
+    val allowed: List<Dp> = listOf(cornerSmall, cornerInner, cornerPanel)
 
     fun cornerTile(side: Dp): Dp = uz.radarmap.designsystem.cornerTile(side)
 }
@@ -265,7 +319,7 @@ object RadarPalette {
         stroke = Color(0x14000000),
         edgePanel = Color(0x14000000),
         edgeControl = Color(0x1A000000),
-        panelShadow = Color(0x240B1B33),
+        edgeOverMap = Color(0x2E000000),
         trafficUnknown = Color(0xFFCFCFCB),
         scene = SceneColors(
             grass = Color(0xFFE2E8D4),
@@ -321,7 +375,7 @@ object RadarPalette {
         stroke = Color(0x1AFFFFFF),
         edgePanel = Color(0x1FFFFFFF),
         edgeControl = Color(0x29FFFFFF),
-        panelShadow = Color(0x4D000000),
+        edgeOverMap = Color(0x24FFFFFF),
         trafficUnknown = Color(0xFF4A4A4A),
         scene = SceneColors(
             grass = Color(0xFF1C2420),

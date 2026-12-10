@@ -34,6 +34,7 @@ import uz.radarmap.domain.UzbekSpeech
 import uz.radarmap.domain.VoiceComposer
 import uz.radarmap.domain.VoiceEvent
 import uz.radarmap.domain.VoiceLanguage
+import uz.radarmap.domain.VoiceText
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -280,6 +281,29 @@ class AlertPlayer(
             }
             wakeSignal.trySend(Unit)
         }
+    }
+
+    /**
+     * Произнести готовую фразу [VoiceEvent.Phrase] (включая 5 новых клипов отказа 429) —
+     * записанным узбекским пакетом либо системным TTS с текстом из [VoiceText].
+     */
+    fun speakPhrase(
+        phrase: VoiceEvent.Phrase,
+        language: VoiceLanguage? = null,
+        urgent: Boolean = false,
+        voicePackId: String = "",
+    ) {
+        val lang = language ?: resolveCurrentLanguage()
+        val packId = voicePackId.ifBlank {
+            VoicePackManager.defaultPackId(lang, currentVoiceGender)
+        }
+        speak(
+            event = VoiceEvent.PhraseEvent(phrase),
+            fallbackText = VoiceText.phrase(phrase, lang),
+            language = lang,
+            urgent = urgent,
+            voicePackId = packId,
+        )
     }
 
     /**

@@ -28,7 +28,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -45,11 +44,14 @@ import uz.radarmap.designsystem.IconBadge
 import uz.radarmap.designsystem.IconTone
 import uz.radarmap.designsystem.LocalRadarColors
 import uz.radarmap.designsystem.RadarRadius
+import uz.radarmap.designsystem.RadarSpace
+import uz.radarmap.designsystem.RadarTheme
 import uz.radarmap.designsystem.RadarTypography
 import uz.radarmap.designsystem.RadarUiIcon
 import uz.radarmap.designsystem.RowDivider
 import uz.radarmap.designsystem.RowGroup
 import uz.radarmap.designsystem.RowItem
+import uz.radarmap.designsystem.RowMetrics
 import java.util.Locale
 
 internal enum class SettingsReason {
@@ -170,7 +172,7 @@ internal object OnboardingPermissionLogic {
         add(
             PermissionSummaryItem(
                 icon = "locationFill",
-                tone = IconTone.ROUTE,
+                tone = IconTone.NEUTRAL,
                 title = if (isUz) "Joylashuv «Doim»" else "Геопозиция «Всегда»",
                 granted = snapshot.hasFineLocation && snapshot.hasBackgroundLocation,
             ),
@@ -178,7 +180,7 @@ internal object OnboardingPermissionLogic {
         add(
             PermissionSummaryItem(
                 icon = "bellBadge",
-                tone = IconTone.SOUND,
+                tone = IconTone.NEUTRAL,
                 title = if (isUz) "Bildirishnomalar" else "Уведомления",
                 granted = snapshot.hasNotifications,
             ),
@@ -187,7 +189,7 @@ internal object OnboardingPermissionLogic {
             add(
                 PermissionSummaryItem(
                     icon = "steeringWheel",
-                    tone = IconTone.TRIP,
+                    tone = IconTone.NEUTRAL,
                     title = if (isUz) "Harakat" else "Движение",
                     granted = snapshot.hasActivityRecognition,
                 ),
@@ -196,7 +198,7 @@ internal object OnboardingPermissionLogic {
         add(
             PermissionSummaryItem(
                 icon = "shieldCheck",
-                tone = IconTone.SYSTEM,
+                tone = IconTone.NEUTRAL,
                 title = if (isUz) "Fonda ishlash" else "Работа в фоне",
                 granted = snapshot.batteryExempt,
             ),
@@ -347,8 +349,7 @@ internal fun OnboardingPermissionStepView(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp)
-            .padding(top = 24.dp, bottom = 28.dp),
+            .padding(horizontal = RadarSpace.edge, vertical = RadarSpace.section),
         horizontalAlignment = Alignment.Start,
     ) {
         if (stepNumber != null) {
@@ -357,7 +358,7 @@ internal fun OnboardingPermissionStepView(
                 text = if (isUz) "$idx-qadam, jami $total" else "Шаг $idx из $total",
                 style = RadarTypography.captionSemibold,
                 color = colors.textSecondary,
-                modifier = Modifier.padding(bottom = 6.dp),
+                modifier = Modifier.padding(bottom = RadarSpace.tight),
             )
         }
 
@@ -365,20 +366,20 @@ internal fun OnboardingPermissionStepView(
             text = stepTitle(step, isUz),
             style = RadarTypography.title,
             color = colors.textPrimary,
-            modifier = Modifier.padding(bottom = 8.dp),
+            modifier = Modifier.padding(bottom = RadarSpace.gap),
         )
 
         Text(
             text = stepLead(step, words, isUz),
             style = RadarTypography.body,
             color = colors.textSecondary,
-            modifier = Modifier.padding(bottom = 16.dp),
+            modifier = Modifier.padding(bottom = RadarSpace.inset),
         )
 
         when (step) {
             OnboardingStep.FineLocation -> {
                 PreciseLocationNote(preciseLabel = words.preciseLabel, isUz = isUz)
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(RadarSpace.inset))
                 DialogMockupBlock(isUz = isUz) {
                     SystemDialogPicture(
                         title = words.locationTitle,
@@ -388,7 +389,7 @@ internal fun OnboardingPermissionStepView(
                         horizontal = false,
                     )
                 }
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(RadarSpace.inset))
                 PrivacyLockNote(isUz = isUz)
             }
 
@@ -445,14 +446,13 @@ internal fun OnboardingPermissionStepView(
                     )
                 }
                 if (vendor != OemBatteryGuide.Vendor.GENERIC) {
-                    Spacer(Modifier.height(14.dp))
+                    Spacer(Modifier.height(RadarSpace.inset))
                     RowGroup {
                         RowItem(
                             title = if (isUz) "Avtoishga tushirish va batareya" else "Автозапуск и батарея",
                             subtitle = vendorDisplayName(vendor),
                             icon = "settings",
-                            iconTint = colors.textSecondary,
-                            iconTone = IconTone.SYSTEM,
+                            iconTone = IconTone.NEUTRAL,
                             showChevron = true,
                             onClick = onOpenOemGuide,
                         )
@@ -543,11 +543,11 @@ private fun PreciseLocationNote(
     val colors = LocalRadarColors.current
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(RadarSpace.inset),
         verticalAlignment = Alignment.Top,
     ) {
-        IconBadge(icon = "scope", tint = colors.warning, size = 30.dp, tone = IconTone.MONEY)
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        IconBadge(icon = "scope", size = RowMetrics.badge, tone = RadarTheme.attentionTone)
+        Column(verticalArrangement = Arrangement.spacedBy(RadarSpace.tight)) {
             Text(
                 text = if (isUz) "«$preciseLabel» belgisiga tegmang" else "Плашку «$preciseLabel» не трогайте",
                 style = RadarTypography.bodyMedium,
@@ -571,7 +571,7 @@ private fun PrivacyLockNote(isUz: Boolean) {
     val colors = LocalRadarColors.current
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap),
     ) {
         RadarUiIcon(
             name = "lockShield",
@@ -584,7 +584,7 @@ private fun PrivacyLockNote(isUz: Boolean) {
             } else {
                 "История, дом и работа остаются только на телефоне"
             },
-            style = RadarTypography.captionMedium,
+            style = RadarTypography.caption,
             color = colors.textSecondary,
         )
     }
@@ -599,7 +599,7 @@ private fun DialogMockupBlock(
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(RadarSpace.gap),
     ) {
         content()
         Text(
@@ -613,7 +613,8 @@ private fun DialogMockupBlock(
 
 /**
  * Макет системного окна разрешений (1:1 с `SystemDialogPicture` из `OnboardingPermissionStep.swift`):
- * `widthIn(max = 290.dp)`, `surface`, `corner = 16.dp`, мягкая тень, нужная кнопка подсвечена `accent @ 12%` + bold + стрелка.
+ * `widthIn(max = 290.dp)`, `surface`, `cornerPanel` (20dp), рамка `1dp edgeOverMap` без теней,
+ * нужная кнопка подсвечена `accent @ 12%` + bold + стрелка.
  */
 @Composable
 internal fun SystemDialogPicture(
@@ -626,7 +627,7 @@ internal fun SystemDialogPicture(
     horizontal: Boolean = false,
 ) {
     val colors = LocalRadarColors.current
-    val shape = RoundedCornerShape(RadarRadius.medium)
+    val shape = RoundedCornerShape(RadarRadius.cornerPanel)
     val accessibilitySummary = remember(title, buttons) {
         (listOf(title) + buttons).joinToString(". ")
     }
@@ -635,24 +636,18 @@ internal fun SystemDialogPicture(
         modifier = modifier
             .widthIn(max = 290.dp)
             .fillMaxWidth()
-            .shadow(
-                elevation = 6.dp,
-                shape = shape,
-                ambientColor = Color(0x1A000000),
-                spotColor = Color(0x1A000000),
-            )
             .semantics(mergeDescendants = true) { contentDescription = accessibilitySummary },
         shape = shape,
         color = colors.surface,
-        border = BorderStroke(1.dp, colors.edgePanel),
+        border = BorderStroke(1.dp, colors.edgeOverMap),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(14.dp),
+                    .padding(RadarSpace.inset),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(RadarSpace.tight),
             ) {
                 Text(
                     text = title,
@@ -674,7 +669,7 @@ internal fun SystemDialogPicture(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(64.dp)
-                            .clip(RoundedCornerShape(RadarRadius.small))
+                            .clip(RoundedCornerShape(RadarRadius.cornerInner))
                             .background(colors.scene.grass),
                     ) {
                         RadarUiIcon(
@@ -686,10 +681,10 @@ internal fun SystemDialogPicture(
                         Box(
                             modifier = Modifier
                                 .align(Alignment.TopStart)
-                                .padding(6.dp)
-                                .clip(CircleShape)
+                                .padding(RadarSpace.tight)
+                                .clip(RoundedCornerShape(RadarRadius.cornerSmall))
                                 .background(colors.surface)
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                                .padding(horizontal = RadarSpace.gap, vertical = RadarSpace.tight),
                         ) {
                             Text(
                                 text = preciseLabel,
@@ -701,7 +696,7 @@ internal fun SystemDialogPicture(
                 }
             }
 
-            HorizontalDivider(thickness = 0.75.dp, color = colors.stroke)
+            HorizontalDivider(thickness = 1.dp, color = colors.stroke)
 
             if (horizontal) {
                 Row(
@@ -713,7 +708,7 @@ internal fun SystemDialogPicture(
                         if (index > 0) {
                             Box(
                                 modifier = Modifier
-                                    .width(0.75.dp)
+                                    .width(1.dp)
                                     .fillMaxHeight()
                                     .background(colors.stroke),
                             )
@@ -731,7 +726,7 @@ internal fun SystemDialogPicture(
                 Column(modifier = Modifier.fillMaxWidth()) {
                     buttons.forEachIndexed { index, label ->
                         if (index > 0) {
-                            HorizontalDivider(thickness = 0.75.dp, color = colors.stroke)
+                            HorizontalDivider(thickness = 1.dp, color = colors.stroke)
                         }
                         SystemDialogMockButton(
                             label = label,
@@ -756,8 +751,8 @@ private fun SystemDialogMockButton(
         modifier = modifier
             .defaultMinSize(minHeight = 40.dp)
             .background(if (picked) colors.accent.copy(alpha = 0.12f) else Color.Transparent)
-            .padding(horizontal = 10.dp, vertical = 9.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+            .padding(horizontal = RadarSpace.gap, vertical = RadarSpace.gap),
+        horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -827,24 +822,24 @@ private fun SettingsPathCard(
 
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(RadarSpace.gap),
     ) {
         RowGroup {
             lines.forEachIndexed { index, line ->
                 if (index > 0) {
-                    RowDivider(insetStart = 58.dp)
+                    RowDivider(insetStart = RowMetrics.dividerLeading)
                 }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = RadarRadius.controlSize)
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        .padding(horizontal = RowMetrics.horizontal, vertical = RadarSpace.inset),
+                    horizontalArrangement = Arrangement.spacedBy(RowMetrics.gap),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(30.dp)
+                            .size(RowMetrics.badge)
                             .clip(CircleShape)
                             .background(colors.quietFill),
                         contentAlignment = Alignment.Center,
@@ -885,7 +880,7 @@ private fun PermissionSummaryCard(
     RowGroup {
         items.forEachIndexed { index, item ->
             if (index > 0) {
-                RowDivider(insetStart = 58.dp)
+                RowDivider(insetStart = RowMetrics.dividerLeading)
             }
             val statusLabel = if (item.granted) {
                 if (isUz) "Ruxsat berilgan" else "Разрешено"
@@ -896,14 +891,14 @@ private fun PermissionSummaryCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = RadarRadius.controlSize)
-                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .padding(horizontal = RowMetrics.horizontal, vertical = RadarSpace.inset)
                     .semantics(mergeDescendants = true) {
                         contentDescription = "${item.title}: $statusLabel"
                     },
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(RowMetrics.gap),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconBadge(icon = item.icon, size = 30.dp, tone = item.tone)
+                IconBadge(icon = item.icon, size = RowMetrics.badge, tone = item.tone)
                 Text(
                     text = item.title,
                     style = RadarTypography.bodyMedium,

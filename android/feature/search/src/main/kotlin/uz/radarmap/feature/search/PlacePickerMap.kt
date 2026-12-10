@@ -9,6 +9,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,9 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -37,7 +36,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
@@ -52,12 +50,14 @@ import uz.radarmap.data.AppSettings
 import uz.radarmap.data.PlaceSlot
 import uz.radarmap.data.UserPlacesAndCarStore
 import uz.radarmap.designsystem.CircleControl
-import uz.radarmap.designsystem.InlineNavBar
 import uz.radarmap.designsystem.LocalRadarColors
+import uz.radarmap.designsystem.MapSurface
 import uz.radarmap.designsystem.PrimaryButton
 import uz.radarmap.designsystem.RadarRadius
+import uz.radarmap.designsystem.RadarSpace
 import uz.radarmap.designsystem.RadarTypography
 import uz.radarmap.designsystem.RadarUiIcon
+import uz.radarmap.designsystem.SheetHeader
 import uz.radarmap.domain.AddressBook
 import uz.radarmap.domain.AppConfig
 import uz.radarmap.domain.GeoMath
@@ -73,13 +73,10 @@ private val PIN_STEM_HEIGHT = 14.dp
 private val PIN_LIFT_DP = 10.dp
 
 /**
- * Полноэкранный выбор точки на карте 1:1 с `PlacePickerMap.swift`:
- * - Сверху `InlineNavBar` с «Отмена» слева и заголовком («Дом на карте» / «Работа на карте» / «Выбрать на карте»).
- * - Верхняя часть `Box(weight(1f))`: чистая северная `RadarMapView` без камер + анимированная 3D-булавка
- *   строго в центре вьюпорта карты + круглые `CircleControl`s (`+`, `−`, `locationFill`).
- * - Нижняя плотная `Surface(colors.surface)` до `.navigationBarsPadding()`:
- *   человеческий адрес (`AddressBook` ≤ 60 м → `Geocoder` → «Точка на карте», НИКОГДА координаты!),
- *   подсказка «Сдвиньте карту, чтобы поправить» и полноширинная жёлтая `PrimaryButton`.
+ * Полноэкранный выбор точки на карте 1:1 с `s34-1210/PlacePickerMap.swift`:
+ * - Сверху `SheetHeader` («Дом на карте» / «Работа на карте» / «Выбрать на карте»).
+ * - В центре чистая северная `RadarMapView` без камер + булавка без теней + `CircleControl`s (`edgeOverMap`).
+ * - Внизу панель `MapSurface` (`cornerPanel = 20dp`, `edgeOverMap = 1dp`, ноль теней, сетка 8 pt).
  */
 @Composable
 fun PlacePickerMap(
@@ -240,13 +237,18 @@ fun PlacePickerMap(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.surface),
+            .background(colors.background),
     ) {
         Surface(color = colors.surface) {
-            InlineNavBar(
+            SheetHeader(
                 title = navTitle,
-                leadingLabel = if (isUz) "Bekor" else "Отмена",
-                onLeading = { if (!isSaving) onCancel() },
+                onClose = { if (!isSaving) onCancel() },
+                contentPadding = PaddingValues(
+                    start = RadarSpace.edge,
+                    end = RadarSpace.gap,
+                    top = RadarSpace.edge,
+                    bottom = RadarSpace.gap,
+                ),
                 modifier = Modifier.statusBarsPadding(),
             )
         }
@@ -292,19 +294,19 @@ fun PlacePickerMap(
                 modifier = Modifier.fillMaxSize(),
             )
 
-            // 3D-булавка строго по центру области карты
+            // Булавка строго по центру области карты (без теней)
             PickerCenterPin(
                 icon = pinIcon,
                 isMoving = isMoving,
                 modifier = Modifier.align(Alignment.Center),
             )
 
-            // Столбик управления «+ / − / к себе»
+            // Столбик управления «+ / − / к себе» (`CircleControl` с `1dp edgeOverMap`)
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                    .padding(RadarSpace.edge),
+                verticalArrangement = Arrangement.spacedBy(RadarSpace.gap),
             ) {
                 CircleControl(
                     onClick = { mapController.zoomIn() },
@@ -312,7 +314,7 @@ fun PlacePickerMap(
                         contentDescription = if (isUz) "Yaqinlashtirish" else "Приблизить"
                     },
                 ) {
-                    RadarUiIcon(name = "plus", tint = colors.accent, size = 20.dp)
+                    RadarUiIcon(name = "plus", tint = colors.textPrimary, size = 20.dp)
                 }
                 CircleControl(
                     onClick = { mapController.zoomOut() },
@@ -320,7 +322,7 @@ fun PlacePickerMap(
                         contentDescription = if (isUz) "Uzoqlashtirish" else "Отдалить"
                     },
                 ) {
-                    RadarUiIcon(name = "minus", tint = colors.accent, size = 20.dp)
+                    RadarUiIcon(name = "minus", tint = colors.textPrimary, size = 20.dp)
                 }
                 val mePos = userPosition
                 if (mePos != null) {
@@ -340,36 +342,40 @@ fun PlacePickerMap(
                             contentDescription = if (isUz) "Mening joylashuvim" else "Моё местоположение"
                         },
                     ) {
-                        RadarUiIcon(name = "locationFill", tint = colors.accent, size = 19.dp)
+                        RadarUiIcon(name = "locationFill", tint = colors.textPrimary, size = 19.dp)
                     }
                 }
             }
         }
 
-        // Нижняя плотная панель (без скруглённой плавающей коробки, вплотную к navigationBars)
-        Surface(
-            color = colors.surface,
-            modifier = Modifier.fillMaxWidth(),
+        // Нижняя панель `cornerPanel = 20dp` с кромкой `edgeOverMap = 1dp`, ноль теней
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(colors.background)
+                .navigationBarsPadding()
+                .padding(horizontal = RadarSpace.edge, vertical = RadarSpace.inset),
         ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                HorizontalDivider(thickness = 0.75.dp, color = colors.stroke)
+            MapSurface(
+                modifier = Modifier.fillMaxWidth(),
+                cornerRadius = RadarRadius.cornerPanel,
+                borderColor = colors.edgeOverMap,
+                contentPadding = PaddingValues(RadarSpace.edge),
+            ) {
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(RadarSpace.inset),
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = RadarRadius.controlSize),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap),
                     ) {
                         Column(
                             modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                            verticalArrangement = Arrangement.spacedBy(RadarSpace.tight),
                         ) {
                             Text(
                                 text = headlineText,
@@ -381,7 +387,7 @@ fun PlacePickerMap(
                             Text(
                                 text = if (isUz) "Tuzatish uchun xaritani suring"
                                 else "Сдвиньте карту, чтобы поправить",
-                                style = RadarTypography.caption,
+                                style = RadarTypography.body,
                                 color = colors.textSecondary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -466,19 +472,19 @@ private fun PickerCenterPin(
         animationSpec = spring(dampingRatio = 0.72f, stiffness = 500f),
         label = "pickerPinLift",
     )
-    // Полувысота всей булавки (44 + 14) / 2 = 29dp: остриё ножки касается ровно центра тени
+    // Полувысота всей булавки (44 + 14) / 2 = 29dp: остриё ножки касается ровно центра метки на земле
     val baseOffsetY = -((PIN_HEAD_SIZE + PIN_STEM_HEIGHT) / 2)
 
     Box(
         modifier = modifier,
         contentAlignment = Alignment.Center,
     ) {
-        // Неподвижная тень на земле — показывает точную точку приземления булавки
+        // Неподвижная метка точки на земле (показывает, куда опустится булавка)
         Canvas(modifier = Modifier.size(width = 12.dp, height = 5.dp)) {
             drawOval(color = Color(0x40000000))
         }
 
-        // Головка + ножка поднимаются вверх при сдвиге карты
+        // Головка + ножка поднимаются вверх при сдвиге карты (ноль .shadow())
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.offset(y = baseOffsetY - liftDp),
@@ -486,12 +492,6 @@ private fun PickerCenterPin(
             Box(
                 modifier = Modifier
                     .size(PIN_HEAD_SIZE)
-                    .shadow(
-                        elevation = 6.dp,
-                        shape = CircleShape,
-                        ambientColor = Color(0x40000000),
-                        spotColor = Color(0x40000000),
-                    )
                     .clip(CircleShape)
                     .background(colors.accentFill)
                     .border(2.dp, colors.onAccentFill, CircleShape),
@@ -507,7 +507,6 @@ private fun PickerCenterPin(
                 modifier = Modifier
                     .width(3.dp)
                     .height(PIN_STEM_HEIGHT)
-                    .clip(RoundedCornerShape(bottomStart = 2.dp, bottomEnd = 2.dp))
                     .background(colors.accentFill),
             )
         }

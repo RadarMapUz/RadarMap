@@ -4,6 +4,12 @@ import android.content.Context
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import uz.radarmap.audio.AlertPlayer
 import uz.radarmap.audio.VoicePackManager
@@ -17,6 +23,8 @@ import uz.radarmap.data.TripStore
 import uz.radarmap.data.UserPlacesAndCarStore
 import uz.radarmap.domain.AppConfig
 import uz.radarmap.domain.DestinationGuess
+import uz.radarmap.domain.FamilyRecipient
+import uz.radarmap.domain.GeoMath
 import uz.radarmap.domain.GeoPoint
 import uz.radarmap.domain.NavigationFlow
 import uz.radarmap.domain.PerformanceMode
@@ -100,6 +108,7 @@ class AppEnvironment(context: Context) {
         mobileCameraService = mobileCameraService,
         cngService = cngService,
         laneOverlayService = laneOverlayService,
+        shareService = shareService,
     )
 
     @Volatile
@@ -114,13 +123,33 @@ class AppEnvironment(context: Context) {
         // КРИТИЧНО: регистрируем TileReleaseStore ДО любого MapView / MapSnapshotter / CarSurfaceRenderer;
         // сам MapLibre.getInstance + OkHttp-сторож лениво поднимаются при первом создании карты (EngineTileGuard.ensureInstalled).
         EngineTileGuard.registerStore(tileReleaseStore)
+        mobileCameraService.isOnlineProvider = { networkMonitor.isOnline.value }
+        mobileCameraService.isEnabledProvider = { remoteConfigService.config.value.areMobileReportsEnabled }
         mobileCameraService.onLiveMarksFaded = {
             locationEngine.refreshOngoingNotification()
         }
         networkMonitor.onBackOnline = {
+            if (tileReleaseStore.health.isDown.value) {
+                appScope.launch { tileReleaseStore.probeServerHealth() }
+            }
+            if (mobileCameraService.isQueueDue()) {
+                appScope.launch { mobileCameraService.flushPending() }
+            }
             netScheduler.triggerAsync(SyncPlan.Trigger.ONLINE)
         }
         networkMonitor.start()
+        appScope.launch {
+            tileReleaseStore.health.isDown.collectLatest { isDown ->
+                if (!isDown) return@collectLatest
+                while (isActive && tileReleaseStore.health.isDown.value) {
+                    delay(TILE_HEALTH_PROBE_INTERVAL_MS)
+                    if (tileReleaseStore.health.isDown.value) {
+                        tileReleaseStore.probeServerHealth()
+                    }
+                }
+            }
+        }
+        observeFamilySharing()
         appScope.launch {
             CarSessionBridge.isCarConnected.collect { connected ->
                 locationEngine.setCarSessionConnected(connected)
@@ -128,6 +157,47 @@ class AppEnvironment(context: Context) {
         }
         registerNetworkJobs()
         bootstrapAsync()
+    }
+
+    private data class FamilySyncSnap(
+        val recipients: List<FamilyRecipient>,
+        val home: GeoPoint?,
+        val paused: Boolean,
+        val headingHome: Boolean,
+    )
+
+    private fun observeFamilySharing() {
+        appScope.launch {
+            val tripAndRoute = combine(
+                locationEngine.tripState.map { it.isActive }.distinctUntilChanged(),
+                locationEngine.routeState.map { it.destination }.distinctUntilChanged(),
+                remoteConfigService.config.map { it.isEtaShareEnabled }.distinctUntilChanged(),
+            ) { isTripActive, routeDest, etaEnabled -> Triple(isTripActive, routeDest, etaEnabled) }
+
+            val familyFlags = combine(
+                userStore.familyRecipients,
+                userStore.places,
+                shareService.familyPausedThisTrip,
+                shareService.isHeadingHome,
+            ) { recipients, places, paused, headingHome ->
+                val home = places.firstOrNull { it.kind == UserPlacesAndCarStore.KIND_HOME }?.coordinate
+                    ?: settings.current.homePlace?.coordinate
+                FamilySyncSnap(recipients, home, paused, headingHome)
+            }
+
+            combine(tripAndRoute, familyFlags) { (isTripActive, routeDest, etaEnabled), fam ->
+                if (!isTripActive || !etaEnabled || fam.paused) {
+                    false
+                } else {
+                    val goingHome = fam.headingHome ||
+                        (fam.home != null && routeDest != null &&
+                            GeoMath.fastDistance(fam.home, routeDest) <= AppConfig.PLACE_AT_RADIUS_METERS)
+                    fam.recipients.any { it.enabled && (it.everyTrip || goingHome) }
+                }
+            }.distinctUntilChanged().collect { active ->
+                shareService.setFamilySharingActive(active)
+            }
+        }
     }
 
     private fun bootstrapAsync() {
@@ -151,6 +221,7 @@ class AppEnvironment(context: Context) {
             launch { offlineRouteService.loadCached() }
             launch { hotspotService.loadCached() }
             launch { offlineRegionService.loadCatalog(forceRefresh = false) }
+            launch { mobileCameraService.loadQueue() }
             netScheduler.start()
             netScheduler.triggerAsync(SyncPlan.Trigger.ACTIVATION)
         }
@@ -167,6 +238,13 @@ class AppEnvironment(context: Context) {
             SyncPlan.Job.MOBILE,
             object : NetScheduler.JobHandler {
                 override suspend fun run() = mobileCameraService.poll()
+            },
+        )
+        netScheduler.register(
+            SyncPlan.Job.REPORTS,
+            object : NetScheduler.JobHandler {
+                override fun isDue(): Boolean = mobileCameraService.isQueueDue()
+                override suspend fun run(): Boolean = mobileCameraService.flushPending()
             },
         )
         netScheduler.register(
@@ -244,6 +322,10 @@ class AppEnvironment(context: Context) {
             if (cfg.features?.weatherToday == false) add(SyncPlan.Job.WEATHER_TODAY)
             if (cfg.features?.laneOverlay == false) add(SyncPlan.Job.LANE_OVERLAY)
             if (!cfg.isEtaShareEnabled) add(SyncPlan.Job.ETA_SHARE)
+            if (!cfg.areMobileReportsEnabled) {
+                add(SyncPlan.Job.MOBILE)
+                add(SyncPlan.Job.REPORTS)
+            }
         }
         val carLinked = car.isLinked || CarSessionBridge.isCarConnected.value
         val mode = when {
@@ -274,8 +356,13 @@ class AppEnvironment(context: Context) {
     fun onForegroundChanged(foreground: Boolean) {
         isForeground = foreground
         locationEngine.setAppForeground(foreground)
-        if (foreground && tileReleaseStore.release.value == null) {
-            appScope.launch { tileReleaseStore.refreshRootIfDue() }
+        if (foreground) {
+            if (tileReleaseStore.health.isDown.value) {
+                appScope.launch { tileReleaseStore.probeServerHealth() }
+            }
+            if (tileReleaseStore.release.value == null) {
+                appScope.launch { tileReleaseStore.refreshRootIfDue() }
+            }
         }
         netScheduler.triggerAsync(if (foreground) SyncPlan.Trigger.ACTIVATION else SyncPlan.Trigger.BACKGROUND)
     }
@@ -305,5 +392,9 @@ class AppEnvironment(context: Context) {
                 previousTripEnd = prevEnd,
             ),
         )
+    }
+
+    companion object {
+        private const val TILE_HEALTH_PROBE_INTERVAL_MS: Long = 30_000L
     }
 }

@@ -15,6 +15,8 @@ import android.graphics.pdf.PdfDocument
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -32,7 +34,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -48,6 +49,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -64,9 +66,14 @@ import uz.radarmap.designsystem.IconTone
 import uz.radarmap.designsystem.LocalRadarColors
 import uz.radarmap.designsystem.PrimaryButton
 import uz.radarmap.designsystem.RadarFormatting
+import uz.radarmap.designsystem.RadarRadius
 import uz.radarmap.designsystem.RadarSegmentedControl
+import uz.radarmap.designsystem.RadarSpace
 import uz.radarmap.designsystem.RadarTypography
 import uz.radarmap.designsystem.RadarUiIcon
+import uz.radarmap.designsystem.RatingRing
+import uz.radarmap.designsystem.RowMetrics
+import uz.radarmap.designsystem.ShareCardShell
 import uz.radarmap.designsystem.SheetHeader
 import uz.radarmap.designsystem.SolidPanel
 import uz.radarmap.domain.AppConfig
@@ -530,14 +537,14 @@ sealed interface ShareCardSubject {
 }
 
 /**
- * Рендерер высокочётких PNG-карточек (1080×1350 и 1080×1920) в тёмной Палитре А
- * с рейтингом, главными показателями и QR-кодом ZXing на `AppConfig.PUBLIC_WEB_URL`.
+ * Рендерер высокочётких PNG-карточек (1080×1350 и 1080×1920) в тёмной ровной поверхности
+ * `ShareCardShell` (§4.10): без градиентов, неона, свечений и лишних плиток метрик;
+ * пробег, время в движении (`movingDuration`), 1-строчный вердикт у камер, кольцо балла и QR-код.
  */
 object ShareCardRenderer {
     private const val COLOR_BG = 0xFF121212.toInt()
     private const val COLOR_SURFACE = 0xFF1F1F1F.toInt()
-    private const val COLOR_TILE = 0xFF242424.toInt()
-    private const val COLOR_BORDER = 0x29FFFFFF
+    private const val COLOR_EDGE_PANEL = 0x24FFFFFF // #FFFFFF 14% = dark edgePanel
     private const val COLOR_TEXT_PRIMARY = 0xFFF2F1EE.toInt()
     private const val COLOR_TEXT_SECONDARY = 0xFFAAA9A4.toInt()
     private const val COLOR_TEXT_TERTIARY = 0xFF8C8B86.toInt()
@@ -545,8 +552,12 @@ object ShareCardRenderer {
     private const val COLOR_SUCCESS = 0xFF4CC27A.toInt()
     private const val COLOR_WARNING = 0xFFFFB020.toInt()
     private const val COLOR_DANGER = 0xFFFF7A70.toInt()
-    private const val QR_SIDE_PX = 136
-    private const val QR_PAD_PX = 10
+    private const val COLOR_OSM_BADGE_BG = 0xB3121212.toInt()
+
+    private const val CORNER_PANEL_PX = 40f // 20 dp @ 2x
+    private const val CORNER_SMALL_PX = 16f // 8 dp @ 2x
+    private const val QR_SIDE_PX = 128
+    private const val QR_PAD_PX = 12
 
     fun render(subject: ShareCardSubject, aspect: ShareAspect, langCode: String): Bitmap {
         val w = aspect.widthPx
@@ -557,29 +568,24 @@ object ShareCardRenderer {
         val canvas = Canvas(bitmap)
         canvas.drawColor(COLOR_BG)
 
-        val pad = 56f
+        val pad = 64f // 32 dp @ 2x
         val innerW = w - pad * 2f
 
-        // Шапка: бренд + период/дата
+        // Шапка: бренд + период/дата (без декоративных цветных точек)
         val brandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = COLOR_TEXT_PRIMARY
-            textSize = 46f
+            textSize = 48f // 24 sp Bold
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        }
-        val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = COLOR_ACCENT
-            style = Paint.Style.FILL
         }
         val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = COLOR_TEXT_SECONDARY
-            textSize = 28f
+            textSize = 30f // 15 sp SemiBold
             textAlign = Paint.Align.RIGHT
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
 
-        val headerY = if (isStory) 110f else 84f
-        canvas.drawCircle(pad + 14f, headerY - 14f, 12f, dotPaint)
-        canvas.drawText("RadarMap", pad + 40f, headerY, brandPaint)
+        val headerY = if (isStory) 128f else 96f
+        canvas.drawText("RadarMap", pad, headerY, brandPaint)
 
         val subtitle = when (subject) {
             is ShareCardSubject.Period -> subject.periodTitle
@@ -587,9 +593,9 @@ object ShareCardRenderer {
         }
         canvas.drawText(subtitle, w - pad, headerY - 4f, subPaint)
 
-        // Визуальный блок карты / трека
-        val mapTop = headerY + 34f
-        val mapHeight = if (isStory) 620f else 420f
+        // Карта / силуэт маршрута (cornerPanel = 20 dp, 1 dp edgePanel)
+        val mapTop = headerY + 48f
+        val mapHeight = if (isStory) 920f else 560f
         val mapRect = RectF(pad, mapTop, w - pad, mapTop + mapHeight)
         val mapBitmap = when (subject) {
             is ShareCardSubject.Period -> subject.mapSnapshot
@@ -601,152 +607,102 @@ object ShareCardRenderer {
         }
         drawMapFrame(canvas, mapRect, mapBitmap, trackPoints, uz)
 
-        // Герой-блок: дистанция + кольцо рейтинга
-        val heroTop = mapRect.bottom + (if (isStory) 56f else 40f)
+        // Герой-блок: пробег (46sp Bold), факты (`movingDuration`), 1-строчный вердикт, справа кольцо балла
+        val heroTop = mapRect.bottom + (if (isStory) 64f else 48f)
+        val distanceMeters: Double
+        val factsLine: String
+        val verdict: CameraVerdict?
         val ratingValue: Int?
-        val distanceText: String
-        val verdictText: String
-        val verdictColor: Int
-        val tiles: List<Triple<String, String, Int>>
 
         when (subject) {
             is ShareCardSubject.Period -> {
                 val s = subject.summary
+                distanceMeters = s.distance
+                val driveWord = if (uz) "rulda" else "за рулём"
+                factsLine = "${RadarFormatting.duration(s.movingDuration, langCode)} $driveWord · ${formatTripsCount(s.trips, uz)}"
+                verdict = CameraVerdict.of(s)
                 ratingValue = s.rating
-                distanceText = RadarFormatting.distance(s.distance, langCode)
-                val cleanPct = s.cleanShare?.let { "${(it * 100.0).roundToInt()}%" } ?: "—"
-                when {
-                    s.overPasses > 0 -> {
-                        verdictText = if (uz) {
-                            "Jarima xavfi bilan oʻtishlar: ${s.overPasses}"
-                        } else {
-                            "Штрафуемых превышений: ${s.overPasses}"
-                        }
-                        verdictColor = COLOR_DANGER
-                    }
-                    s.edgePasses > 0 -> {
-                        verdictText = if (uz) {
-                            "Chegarada oʻtilgan kameralar: ${s.edgePasses}"
-                        } else {
-                            "На грани у камер: ${s.edgePasses}"
-                        }
-                        verdictColor = COLOR_WARNING
-                    }
-                    s.cleanPasses > 0 -> {
-                        verdictText = if (uz) {
-                            "Barcha kameralar meʼyorda"
-                        } else {
-                            "Ни одного превышения у камер"
-                        }
-                        verdictColor = COLOR_SUCCESS
-                    }
-                    else -> {
-                        verdictText = if (uz) "Davr yakunlari" else "Итоги периода"
-                        verdictColor = COLOR_ACCENT
-                    }
-                }
-                tiles = listOf(
-                    Triple(s.trips.toString(), if (uz) "safarlar" else "поездок", COLOR_ACCENT),
-                    Triple(cleanPct, if (uz) "toza kameralar" else "камер в лимите", COLOR_SUCCESS),
-                    Triple(RadarFormatting.duration(s.movingDuration, langCode), if (uz) "yoʻlda" else "за рулём", COLOR_TEXT_PRIMARY),
-                )
             }
             is ShareCardSubject.Trip -> {
                 val t = subject.trip
-                ratingValue = t.score?.roundToInt()
-                distanceText = RadarFormatting.distance(t.distanceMeters, langCode)
-                val tally = t.cameraTally
-                val cleanPct = if (tally.judged > 0) "${(tally.clean * 100.0 / tally.judged).roundToInt()}%" else "—"
-                when (val v = t.verdict) {
-                    is TripRecord.Verdict.Risk -> {
-                        verdictText = if (uz) {
-                            "Xavf ≈ ${RadarFormatting.money(v.sum, langCode)}"
-                        } else {
-                            "Возможный штраф ≈ ${RadarFormatting.money(v.sum, langCode)}"
-                        }
-                        verdictColor = COLOR_DANGER
-                    }
-                    is TripRecord.Verdict.Overspeed -> {
-                        verdictText = if (uz) {
-                            "Tezlik oshirish: ${v.count}"
-                        } else {
-                            "Превышений у камер: ${v.count}"
-                        }
-                        verdictColor = COLOR_DANGER
-                    }
-                    is TripRecord.Verdict.Edge -> {
-                        verdictText = if (uz) {
-                            "Chegarada: ${v.count}"
-                        } else {
-                            "На грани у камер: ${v.count}"
-                        }
-                        verdictColor = COLOR_WARNING
-                    }
-                    TripRecord.Verdict.Clean -> {
-                        verdictText = if (uz) "Jarimasiz safar" else "Без штрафуемых превышений"
-                        verdictColor = COLOR_SUCCESS
-                    }
-                    TripRecord.Verdict.UnknownLimits, TripRecord.Verdict.NoCameras -> {
-                        verdictText = if (uz) "Safar yakunlandi" else "Поездка завершена"
-                        verdictColor = COLOR_ACCENT
-                    }
+                distanceMeters = t.distanceMeters
+                val driveWord = if (uz) "rulda" else "за рулём"
+                val base = "${RadarFormatting.duration(t.movingDuration, langCode)} $driveWord"
+                factsLine = if (t.camerasPassed > 0) {
+                    "$base · ${formatPassesCount(t.camerasPassed, uz)}"
+                } else {
+                    base
                 }
-                tiles = listOf(
-                    Triple(RadarFormatting.duration(t.movingDuration, langCode), if (uz) "yoʻlda" else "в пути", COLOR_ACCENT),
-                    Triple("${t.camerasPassed}", if (uz) "kameralar" else "камер", COLOR_DANGER),
-                    Triple(cleanPct, if (uz) "meʼyorda" else "в лимите", COLOR_SUCCESS),
-                )
+                verdict = CameraVerdict.of(t)
+                ratingValue = t.score?.roundToInt()
             }
         }
 
+        val (numText, unitText) = RadarFormatting.distanceParts(distanceMeters, langCode)
+
+        val heroLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_TEXT_SECONDARY
+            textSize = 30f // 15 sp Regular
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+        }
         val heroNumberPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = COLOR_TEXT_PRIMARY
-            textSize = 96f
+            textSize = 92f // 46 sp Bold
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             fontFeatureSettings = "tnum"
         }
-        val heroLabelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val heroUnitPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = COLOR_TEXT_SECONDARY
-            textSize = 28f
+            textSize = 30f // 15 sp SemiBold
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
-        canvas.drawText(if (uz) "Bosib oʻtilgan masofa" else "Пробег", pad, heroTop + 26f, heroLabelPaint)
-        canvas.drawText(distanceText, pad, heroTop + 126f, heroNumberPaint)
+        val factsPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_TEXT_SECONDARY
+            textSize = 30f // 15 sp Regular
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+        }
 
-        // Кольцо рейтинга справа
+        val leftMaxW = if (ratingValue != null) innerW - 216f else innerW
+        while (heroNumberPaint.measureText(numText) + 16f + heroUnitPaint.measureText(unitText) > leftMaxW &&
+            heroNumberPaint.textSize > 56f
+        ) {
+            heroNumberPaint.textSize -= 4f
+        }
+
+        canvas.drawText(if (uz) "Probeg" else "Пробег", pad, heroTop + 28f, heroLabelPaint)
+        val numBaseline = heroTop + 128f
+        canvas.drawText(numText, pad, numBaseline, heroNumberPaint)
+        val unitX = pad + heroNumberPaint.measureText(numText) + 16f
+        canvas.drawText(unitText, unitX, numBaseline, heroUnitPaint)
+
+        // Кольцо балла справа (единые пороги 75 / 60 и слово уровня)
         if (ratingValue != null) {
             drawRatingRingOnCanvas(
                 canvas = canvas,
                 cx = w - pad - 88f,
-                cy = heroTop + 76f,
+                cy = heroTop + 96f,
                 radius = 78f,
                 rating = ratingValue,
                 uz = uz,
             )
         }
 
-        // Вердикт-пилюля
-        val chipTop = heroTop + 168f
-        drawVerdictChip(canvas, pad, chipTop, verdictText, verdictColor)
+        val factsY = numBaseline + 56f
+        canvas.drawText(factsLine, pad, factsY, factsPaint)
 
-        // Три плитки метрик
-        val tilesTop = chipTop + (if (isStory) 118f else 90f)
-        val tileGap = 20f
-        val tileW = (innerW - tileGap * 2f) / 3f
-        val tileH = if (isStory) 204f else 176f
-        tiles.forEachIndexed { idx, (value, label, tint) ->
-            val left = pad + idx * (tileW + tileGap)
-            drawMetricTile(
+        if (verdict != null) {
+            drawVerdictLineOnCanvas(
                 canvas = canvas,
-                rect = RectF(left, tilesTop, left + tileW, tilesTop + tileH),
-                value = value,
-                label = label,
-                accentColor = tint,
+                left = pad,
+                baselineY = factsY + 56f,
+                verdict = verdict,
+                uz = uz,
             )
         }
 
         // Подвал с QR-кодом (в сторис поднимаем выше нижнего интерфейса соцсети)
-        val footerBottomMargin = if (isStory) 190f else 56f
-        val footerHeight = QR_SIDE_PX + 28f
+        val footerBottomMargin = if (isStory) 192f else 64f
+        val footerHeight = QR_SIDE_PX + QR_PAD_PX * 2f + 24f
         val footerTop = h - footerBottomMargin - footerHeight
         drawInstallFooter(
             canvas = canvas,
@@ -796,22 +752,38 @@ object ShareCardRenderer {
         trackPoints: List<GeoPoint>,
         uz: Boolean,
     ) {
-        val radius = 32f
         val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = COLOR_SURFACE }
         val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = COLOR_BORDER
+            color = COLOR_EDGE_PANEL
             style = Paint.Style.STROKE
             strokeWidth = 2f
         }
-        canvas.drawRoundRect(rect, radius, radius, bgPaint)
+        canvas.drawRoundRect(rect, CORNER_PANEL_PX, CORNER_PANEL_PX, bgPaint)
 
-        val clipPath = Path().apply { addRoundRect(rect, radius, radius, Path.Direction.CW) }
+        val clipPath = Path().apply { addRoundRect(rect, CORNER_PANEL_PX, CORNER_PANEL_PX, Path.Direction.CW) }
         canvas.save()
         canvas.clipPath(clipPath)
         if (mapBitmap != null) {
             val src = centerCropRect(mapBitmap.width, mapBitmap.height, rect.width(), rect.height())
             val dst = Rect(rect.left.toInt(), rect.top.toInt(), rect.right.toInt(), rect.bottom.toInt())
             canvas.drawBitmap(mapBitmap, src, dst, Paint(Paint.FILTER_BITMAP_FLAG))
+
+            // Атрибуция OpenStreetMap в правом нижнем углу карты
+            val attrText = "© OpenStreetMap"
+            val attrPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = COLOR_TEXT_SECONDARY
+                textSize = 20f
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+            }
+            val attrW = attrPaint.measureText(attrText)
+            val attrBg = RectF(
+                rect.right - attrW - 40f,
+                rect.bottom - 52f,
+                rect.right - 16f,
+                rect.bottom - 16f,
+            )
+            canvas.drawRoundRect(attrBg, CORNER_SMALL_PX, CORNER_SMALL_PX, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = COLOR_OSM_BADGE_BG })
+            canvas.drawText(attrText, attrBg.left + 12f, attrBg.bottom - 11f, attrPaint)
         } else if (trackPoints.size >= 2) {
             drawTrackSilhouetteOnCanvas(canvas, rect, trackPoints)
         } else {
@@ -828,7 +800,7 @@ object ShareCardRenderer {
             )
         }
         canvas.restore()
-        canvas.drawRoundRect(rect, radius, radius, borderPaint)
+        canvas.drawRoundRect(rect, CORNER_PANEL_PX, CORNER_PANEL_PX, borderPaint)
     }
 
     private fun drawTrackSilhouetteOnCanvas(canvas: Canvas, rect: RectF, points: List<GeoPoint>) {
@@ -868,7 +840,7 @@ object ShareCardRenderer {
         val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = COLOR_ACCENT
             style = Paint.Style.STROKE
-            strokeWidth = 9f
+            strokeWidth = 8f
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
         }
@@ -877,11 +849,11 @@ object ShareCardRenderer {
         val dotWhite = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
         val dotStart = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = COLOR_SUCCESS }
         val dotEnd = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = COLOR_ACCENT }
-        canvas.drawCircle(sx, sy, 13f, dotWhite)
-        canvas.drawCircle(sx, sy, 9f, dotStart)
+        canvas.drawCircle(sx, sy, 12f, dotWhite)
+        canvas.drawCircle(sx, sy, 8f, dotStart)
         val (ex, ey) = px(points.last())
-        canvas.drawCircle(ex, ey, 13f, dotWhite)
-        canvas.drawCircle(ex, ey, 9f, dotEnd)
+        canvas.drawCircle(ex, ey, 12f, dotWhite)
+        canvas.drawCircle(ex, ey, 8f, dotEnd)
     }
 
     private fun drawRatingRingOnCanvas(
@@ -893,12 +865,12 @@ object ShareCardRenderer {
         uz: Boolean,
     ) {
         val ringColor = when {
-            rating >= 85 -> COLOR_SUCCESS
-            rating >= 65 -> COLOR_WARNING
+            rating >= 75 -> COLOR_SUCCESS
+            rating >= 60 -> COLOR_WARNING
             else -> COLOR_DANGER
         }
         val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0x26FFFFFF
+            color = 0x24FFFFFF
             style = Paint.Style.STROKE
             strokeWidth = 14f
         }
@@ -915,86 +887,59 @@ object ShareCardRenderer {
 
         val numPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = COLOR_TEXT_PRIMARY
-            textSize = 54f
+            textSize = 56f
             textAlign = Paint.Align.CENTER
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             fontFeatureSettings = "tnum"
         }
         val capPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = COLOR_TEXT_SECONDARY
-            textSize = 20f
+            textSize = 22f
             textAlign = Paint.Align.CENTER
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
         }
         canvas.drawText(rating.toString(), cx, cy + 12f, numPaint)
-        canvas.drawText(if (uz) "reyting" else "рейтинг", cx, cy + 40f, capPaint)
+        canvas.drawText(ratingLevelWord(rating, uz), cx, cy + 40f, capPaint)
     }
 
-    private fun drawVerdictChip(canvas: Canvas, left: Float, top: Float, text: String, color: Int) {
+    private fun drawVerdictLineOnCanvas(
+        canvas: Canvas,
+        left: Float,
+        baselineY: Float,
+        verdict: CameraVerdict,
+        uz: Boolean,
+    ) {
+        val glyphColor = if (verdict.isClean) COLOR_SUCCESS else COLOR_DANGER
+        val iconR = 14f
+        val iconCx = left + iconR
+        val iconCy = baselineY - 10f
+        val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = glyphColor }
+        val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = COLOR_BG
+            style = Paint.Style.STROKE
+            strokeWidth = 3.5f
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        canvas.drawCircle(iconCx, iconCy, iconR, fillPaint)
+        if (verdict.isClean) {
+            val check = Path().apply {
+                moveTo(iconCx - 6f, iconCy)
+                lineTo(iconCx - 1.5f, iconCy + 5f)
+                lineTo(iconCx + 7f, iconCy - 5f)
+            }
+            canvas.drawPath(check, strokePaint)
+        } else {
+            canvas.drawLine(iconCx, iconCy - 6f, iconCx, iconCy + 1.5f, strokePaint)
+            canvas.drawCircle(iconCx, iconCy + 6f, 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = COLOR_BG })
+        }
+
         val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            this.color = color
+            color = COLOR_TEXT_PRIMARY
             textSize = 30f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
-        val textWidth = textPaint.measureText(text)
-        val chipH = 62f
-        val chipW = min(968f, textWidth + 72f)
-        val rect = RectF(left, top, left + chipW, top + chipH)
-        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            this.color = COLOR_TILE
-        }
-        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            this.color = (color and 0x00FFFFFF) or 0x55000000
-            style = Paint.Style.STROKE
-            strokeWidth = 2f
-        }
-        canvas.drawRoundRect(rect, 31f, 31f, bgPaint)
-        canvas.drawRoundRect(rect, 31f, 31f, borderPaint)
-
-        val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
-        canvas.drawCircle(left + 28f, rect.centerY(), 8f, dotPaint)
-        canvas.drawText(text, left + 48f, rect.centerY() + 10f, textPaint)
-    }
-
-    private fun drawMetricTile(
-        canvas: Canvas,
-        rect: RectF,
-        value: String,
-        label: String,
-        accentColor: Int,
-    ) {
-        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = COLOR_TILE }
-        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = COLOR_BORDER
-            style = Paint.Style.STROKE
-            strokeWidth = 2f
-        }
-        canvas.drawRoundRect(rect, 28f, 28f, bgPaint)
-        canvas.drawRoundRect(rect, 28f, 28f, borderPaint)
-
-        val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accentColor }
-        canvas.drawRoundRect(
-            RectF(rect.left + 26f, rect.top + 24f, rect.left + 68f, rect.top + 32f),
-            4f,
-            4f,
-            barPaint,
-        )
-
-        val valPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = COLOR_TEXT_PRIMARY
-            textSize = 44f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            fontFeatureSettings = "tnum"
-        }
-        // Поджимаем шрифт, если строка длинная (например «2 ч 15 мин»)
-        while (valPaint.measureText(value) > rect.width() - 48f && valPaint.textSize > 26f) {
-            valPaint.textSize -= 2f
-        }
-        val lblPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = COLOR_TEXT_SECONDARY
-            textSize = 24f
-        }
-        canvas.drawText(value, rect.left + 26f, rect.bottom - 62f, valPaint)
-        canvas.drawText(label, rect.left + 26f, rect.bottom - 24f, lblPaint)
+        canvas.drawText(verdict.title(uz), left + iconR * 2f + 16f, baselineY, textPaint)
     }
 
     private fun drawInstallFooter(
@@ -1006,7 +951,7 @@ object ShareCardRenderer {
         uz: Boolean,
     ) {
         val dividerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = COLOR_BORDER
+            color = COLOR_EDGE_PANEL
             strokeWidth = 2f
         }
         canvas.drawLine(left, top, left + width, top, dividerPaint)
@@ -1023,9 +968,10 @@ object ShareCardRenderer {
         val descPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = COLOR_TEXT_SECONDARY
             textSize = 24f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
         }
         val midY = top + height * 0.56f
-        canvas.drawText("RadarMap · $host", left, midY - 10f, titlePaint)
+        canvas.drawText("RadarMap · $host", left, midY - 8f, titlePaint)
         canvas.drawText(
             if (uz) "Oʻzbekiston kameralar xaritasi va navigatori" else "Карта камер и навигатор Узбекистана",
             left,
@@ -1033,7 +979,6 @@ object ShareCardRenderer {
             descPaint,
         )
 
-        // Белая плитка с QR-кодом справа
         val qrOuter = (QR_SIDE_PX + QR_PAD_PX * 2).toFloat()
         val qrRect = RectF(
             left + width - qrOuter,
@@ -1042,7 +987,7 @@ object ShareCardRenderer {
             top + (height - qrOuter) * 0.5f + 8f + qrOuter,
         )
         val whitePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
-        canvas.drawRoundRect(qrRect, 18f, 18f, whitePaint)
+        canvas.drawRoundRect(qrRect, CORNER_SMALL_PX, CORNER_SMALL_PX, whitePaint)
         generateQrBitmap(AppConfig.PUBLIC_WEB_URL, QR_SIDE_PX)?.let { qr ->
             val dst = Rect(
                 (qrRect.left + QR_PAD_PX).toInt(),
@@ -1050,7 +995,6 @@ object ShareCardRenderer {
                 (qrRect.right - QR_PAD_PX).toInt(),
                 (qrRect.bottom - QR_PAD_PX).toInt(),
             )
-            // Без фильтрации — острые квадратные модули QR!
             canvas.drawBitmap(qr, null, dst, Paint().apply { isFilterBitmap = false })
         }
     }
@@ -1071,7 +1015,8 @@ object ShareCardRenderer {
 }
 
 /**
- * Лист предпросмотра шеринг-карточки с переключателем 4:5 / 9:16 и кнопкой «Поделиться».
+ * Лист предпросмотра шеринг-карточки на плоском тёмном `ShareCardShell` (`cornerPanel`, `1dp edgePanel`,
+ * без теней, градиентов и плиток метрик) с переключателем 4:5 / 9:16 и экспортом PNG.
  */
 @Composable
 fun SharePreviewSheet(
@@ -1095,7 +1040,6 @@ fun SharePreviewSheet(
     }
     var renderedBitmap by remember { mutableStateOf<Bitmap?>(null) }
 
-    // Пробуем получить оффлайн-снимок карты, если ещё не передан
     LaunchedEffect(subject) {
         if (mapBitmap == null) {
             val track = when (subject) {
@@ -1132,6 +1076,54 @@ fun SharePreviewSheet(
         }
     }
 
+    val host = remember {
+        AppConfig.PUBLIC_WEB_URL
+            .removePrefix("https://")
+            .removePrefix("http://")
+            .trimEnd('/')
+    }
+
+    val subtitle = when (subject) {
+        is ShareCardSubject.Period -> subject.periodTitle
+        is ShareCardSubject.Trip -> RadarFormatting.fullDateTime(subject.trip.startedAtEpochSec, langCode)
+    }
+    val distanceMeters = when (subject) {
+        is ShareCardSubject.Period -> subject.summary.distance
+        is ShareCardSubject.Trip -> subject.trip.distanceMeters
+    }
+    val (numText, unitText) = RadarFormatting.distanceParts(distanceMeters, langCode)
+    val factsLine = when (subject) {
+        is ShareCardSubject.Period -> {
+            val driveWord = if (uz) "rulda" else "за рулём"
+            "${RadarFormatting.duration(subject.summary.movingDuration, langCode)} $driveWord · ${formatTripsCount(subject.summary.trips, uz)}"
+        }
+        is ShareCardSubject.Trip -> {
+            val driveWord = if (uz) "rulda" else "за рулём"
+            val base = "${RadarFormatting.duration(subject.trip.movingDuration, langCode)} $driveWord"
+            if (subject.trip.camerasPassed > 0) {
+                "$base · ${formatPassesCount(subject.trip.camerasPassed, uz)}"
+            } else {
+                base
+            }
+        }
+    }
+    val verdict = when (subject) {
+        is ShareCardSubject.Period -> CameraVerdict.of(subject.summary)
+        is ShareCardSubject.Trip -> CameraVerdict.of(subject.trip)
+    }
+    val ratingValue = when (subject) {
+        is ShareCardSubject.Period -> subject.summary.rating
+        is ShareCardSubject.Trip -> subject.trip.score?.roundToInt()
+    }
+    val previewPoints = when (subject) {
+        is ShareCardSubject.Period -> emptyList()
+        is ShareCardSubject.Trip -> subject.trip.trackPoints
+    }
+    val previewPasses = when (subject) {
+        is ShareCardSubject.Period -> emptyList()
+        is ShareCardSubject.Trip -> subject.trip.passed
+    }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
@@ -1150,12 +1142,14 @@ fun SharePreviewSheet(
                     .fillMaxSize()
                     .statusBarsPadding()
                     .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 16.dp),
+                    .padding(RadarSpace.edge),
+                verticalArrangement = Arrangement.spacedBy(RadarSpace.edge),
             ) {
                 SheetHeader(
                     title = if (uz) "Ulashish kartochkasi" else "Карточка для соцсетей",
                     subtitle = if (uz) "4:5 lenta yoki 9:16 storis" else "Формат 4:5 для ленты или 9:16 для сторис",
                     onClose = onDismiss,
+                    contentPadding = PaddingValues(0.dp),
                 )
 
                 RadarSegmentedControl(
@@ -1169,8 +1163,6 @@ fun SharePreviewSheet(
                     },
                 )
 
-                Spacer(Modifier.height(14.dp))
-
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -1178,31 +1170,97 @@ fun SharePreviewSheet(
                         .verticalScroll(rememberScrollState()),
                     contentAlignment = Alignment.Center,
                 ) {
-                    val bmp = renderedBitmap
-                    if (bmp != null) {
-                        Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            border = BorderStroke(1.dp, colors.hairline),
-                            shadowElevation = 6.dp,
+                    val isStory = aspect == ShareAspect.STORY_9_16
+                    ShareCardShell(
+                        subtitle = subtitle,
+                        footerCaption = "RadarMap · $host",
+                        modifier = Modifier.fillMaxWidth(if (isStory) 0.78f else 1f),
+                    ) {
+                        val darkColors = LocalRadarColors.current
+                        val mapShape = RoundedCornerShape(RadarRadius.cornerPanel)
+                        Box(
                             modifier = Modifier
-                                .fillMaxWidth(if (aspect == ShareAspect.STORY_9_16) 0.72f else 0.94f)
-                                .aspectRatio(aspect.widthPx.toFloat() / aspect.heightPx.toFloat()),
+                                .fillMaxWidth()
+                                .aspectRatio(if (isStory) 0.9f else 1.55f)
+                                .clip(mapShape)
+                                .background(darkColors.surface)
+                                .border(1.dp, darkColors.edgePanel, mapShape),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            Image(
-                                bitmap = bmp.asImageBitmap(),
-                                contentDescription = if (uz) "Ulashish kartochkasi" else "Карточка поездки",
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .clip(RoundedCornerShape(20.dp)),
-                            )
+                            val bmp = mapBitmap
+                            if (bmp != null) {
+                                Image(
+                                    bitmap = bmp.asImageBitmap(),
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            } else if (previewPoints.size >= 2) {
+                                TrackSilhouetteCanvas(
+                                    points = previewPoints,
+                                    passes = previewPasses,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            } else {
+                                Text(
+                                    text = if (uz) "Oʻzbekiston kameralar xaritasi" else "Карта камер и навигатор Узбекистана",
+                                    style = RadarTypography.caption,
+                                    color = darkColors.textTertiary,
+                                )
+                            }
                         }
-                    } else {
-                        CircularProgressIndicator(color = colors.accent)
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(RadarSpace.inset),
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(RadarSpace.tight),
+                            ) {
+                                Text(
+                                    text = if (uz) "Probeg" else "Пробег",
+                                    style = RadarTypography.body,
+                                    color = darkColors.textSecondary,
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap)) {
+                                    Text(
+                                        text = numText,
+                                        style = RadarTypography.alertHero,
+                                        color = darkColors.textPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.alignByBaseline(),
+                                    )
+                                    Text(
+                                        text = unitText,
+                                        style = RadarTypography.bodyMedium,
+                                        color = darkColors.textSecondary,
+                                        maxLines = 1,
+                                        modifier = Modifier.alignByBaseline(),
+                                    )
+                                }
+                                Text(
+                                    text = factsLine,
+                                    style = RadarTypography.body,
+                                    color = darkColors.textSecondary,
+                                )
+                                if (verdict != null) {
+                                    Spacer(Modifier.height(RadarSpace.tight))
+                                    ItogiVerdictLine(verdict = verdict, uz = uz)
+                                }
+                            }
+                            if (ratingValue != null) {
+                                RatingRing(
+                                    score = ratingValue,
+                                    size = 76.dp,
+                                    caption = ratingLevelWord(ratingValue, uz),
+                                )
+                            }
+                        }
                     }
                 }
-
-                Spacer(Modifier.height(14.dp))
 
                 PrimaryButton(
                     text = if (uz) "Ulashish (PNG)" else "Поделиться (PNG)",
@@ -1249,14 +1307,17 @@ fun PeriodExportDialog(
     Dialog(onDismissRequest = onDismiss) {
         SolidPanel(
             modifier = Modifier.fillMaxWidth(),
-            cornerRadius = 22.dp,
-            contentPadding = PaddingValues(18.dp),
+            cornerRadius = RadarRadius.cornerPanel,
+            contentPadding = PaddingValues(RadarSpace.edge),
         ) {
             SheetHeader(
                 title = if (uz) "Maʼlumotlarni eksport qilish" else "Экспорт данных",
                 subtitle = periodTitle,
                 onClose = onDismiss,
+                contentPadding = PaddingValues(0.dp),
             )
+
+            Spacer(Modifier.height(RadarSpace.gap))
 
             Text(
                 text = if (uz) {
@@ -1268,13 +1329,13 @@ fun PeriodExportDialog(
                 color = colors.textSecondary,
             )
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(RadarSpace.edge))
 
             ExportOptionRow(
                 title = "PDF · ${if (uz) "Davr hisoboti (A4)" else "Отчёт периода (A4)"}",
                 subtitle = if (uz) "Yakunlar va safarlar jadvali" else "Итоги и таблица поездок для печати",
                 icon = "doc",
-                iconTone = IconTone.SYSTEM,
+                iconTone = IconTone.NEUTRAL,
                 onClick = {
                     scope.launch {
                         val file = withContext(Dispatchers.IO) {
@@ -1291,13 +1352,13 @@ fun PeriodExportDialog(
                 },
             )
 
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(RadarSpace.gap))
 
             ExportOptionRow(
                 title = "CSV · ${if (uz) "Safarlar jadvali" else "Таблица поездок"}",
                 subtitle = if (uz) "${trips.size} ta safar (Excel / Numbers)" else "${trips.size} поездок (Excel / Google Таблицы)",
                 icon = "archive",
-                iconTone = IconTone.SYSTEM,
+                iconTone = IconTone.NEUTRAL,
                 enabled = trips.isNotEmpty(),
                 onClick = {
                     scope.launch {
@@ -1316,12 +1377,12 @@ fun PeriodExportDialog(
             )
 
             if (latestWithTrack != null) {
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(RadarSpace.gap))
                 ExportOptionRow(
                     title = "GPX · ${if (uz) "Oxirgi safar treki" else "Трек последней поездки"}",
                     subtitle = RadarFormatting.fullDateTime(latestWithTrack.startedAtEpochSec, langCode, zone),
                     icon = "routeOverview",
-                    iconTone = IconTone.ROUTE,
+                    iconTone = IconTone.NEUTRAL,
                     onClick = {
                         scope.launch {
                             val file = withContext(Dispatchers.IO) {
@@ -1358,23 +1419,23 @@ private fun ExportOptionRow(
         modifier = Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 56.dp),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(RadarRadius.cornerInner),
         color = colors.quietFill,
-        border = BorderStroke(1.dp, colors.hairline),
+        border = BorderStroke(1.dp, colors.edgePanel),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(horizontal = RadarSpace.inset, vertical = RadarSpace.inset),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconBadge(
                 icon = icon,
                 tint = if (enabled) colors.textSecondary else colors.textTertiary,
-                size = 30.dp,
+                size = RowMetrics.badge,
                 tone = if (enabled) iconTone else null,
             )
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(RadarSpace.inset))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
@@ -1387,7 +1448,7 @@ private fun ExportOptionRow(
                     color = colors.textSecondary,
                 )
             }
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(RadarSpace.gap))
             RadarUiIcon(
                 name = "chevronRight",
                 tint = colors.textTertiary,

@@ -15,16 +15,22 @@ import uz.radarmap.data.AppSettingsState
 import uz.radarmap.data.CameraStore
 import uz.radarmap.data.MapAppearance
 import uz.radarmap.data.TripStore
+import uz.radarmap.designsystem.RadarFormatting
 import uz.radarmap.domain.AppConfig
 import uz.radarmap.domain.CarCameraCue
 import uz.radarmap.domain.EnforcedLimit
 import uz.radarmap.domain.FineSchedule
 import uz.radarmap.domain.GeoPoint
+import uz.radarmap.domain.ReportDraft
+import uz.radarmap.domain.ReportWords
 import uz.radarmap.domain.Sun
 import uz.radarmap.domain.TripRecord
+import uz.radarmap.domain.VoiceLanguage
 import uz.radarmap.location.LocationEngine
 import uz.radarmap.network.CngService
 import uz.radarmap.network.HotspotService
+import uz.radarmap.network.NetworkMonitor
+import uz.radarmap.network.OfflineRegionService
 import uz.radarmap.network.SearchIndexStore
 import uz.radarmap.network.TileReleaseStore
 import uz.radarmap.network.TrafficService
@@ -47,6 +53,8 @@ interface CarEnvironmentAccess {
     val trafficService: TrafficService
     val cngService: CngService
     val hotspotService: HotspotService
+    val offlineRegionService: OfflineRegionService? get() = null
+    val networkMonitor: NetworkMonitor? get() = null
 }
 
 /**
@@ -201,6 +209,43 @@ internal object CarUiSupport {
             if (Locale.getDefault().language.startsWith("uz", ignoreCase = true)) "uz" else "ru"
         }
     }
+
+    fun isUz(settings: AppSettingsState?): Boolean = languageCode(settings) == "uz"
+
+    fun voiceLanguage(settings: AppSettingsState?): VoiceLanguage =
+        if (isUz(settings)) VoiceLanguage.UZ else VoiceLanguage.RU
+
+    /** Единица скорости в локали приложения (`км/ч` RU / `km/soat` UZ, §4.3). */
+    fun speedUnit(languageCode: String): String =
+        if (RadarFormatting.isUzbek(languageCode)) "km/soat" else "км/ч"
+
+    /** Остаток времени и расстояния строго в локали приложения (`24 мин · 18 км` RU / `24 daq · 18 km` UZ). */
+    fun remainingSummary(
+        remainingSeconds: Double,
+        remainingMeters: Double,
+        languageCode: String,
+    ): String = "${RadarFormatting.duration(remainingSeconds, languageCode)} · ${RadarFormatting.distance(remainingMeters, languageCode)}"
+
+    /** Прибытие временем первым, остатком вторым (`11:46 · 24 мин · 18 км` RU / `11:46 · 24 daq · 18 km` UZ). */
+    fun arrivalSummary(
+        arrivalEpochSec: Double,
+        remainingSeconds: Double,
+        remainingMeters: Double,
+        languageCode: String,
+    ): String = "${RadarFormatting.clockTime(arrivalEpochSec)} · ${remainingSummary(remainingSeconds, remainingMeters, languageCode)}"
+
+    fun reportCountdownTitle(secondsLeft: Int, settings: AppSettingsState?): String {
+        val lang = voiceLanguage(settings)
+        val sec = max(1, secondsLeft)
+        val kindTitle = ReportWords.title(ReportDraft.DEFAULT_KIND, lang)
+        return if (lang == VoiceLanguage.UZ) "$kindTitle · $sec s" else "$kindTitle · $sec с"
+    }
+
+    fun reportNoticeSubtitle(settings: AppSettingsState?): String =
+        if (isUz(settings)) "Belgi yuborilmadi" else "Отметка не ушла"
+
+    fun dismissLabel(settings: AppSettingsState?): String =
+        if (isUz(settings)) "Yopish" else "Скрыть"
 
     fun localizedResources(context: Context, settings: AppSettingsState?): Resources {
         val targetLang = when (settings?.language) {

@@ -3,29 +3,19 @@ package uz.radarmap.feature.search
 import android.content.Context
 import android.location.Geocoder
 import android.os.Build
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -35,15 +25,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -63,20 +47,19 @@ import uz.radarmap.designsystem.PillButton
 import uz.radarmap.designsystem.PillButtonStyle
 import uz.radarmap.designsystem.RadarFormatting
 import uz.radarmap.designsystem.RadarRadius
+import uz.radarmap.designsystem.RadarSpace
 import uz.radarmap.designsystem.RadarTypography
 import uz.radarmap.designsystem.RadarUiIcon
-import uz.radarmap.designsystem.RowDivider
 import uz.radarmap.designsystem.RowItem
+import uz.radarmap.designsystem.RowMetrics
 import uz.radarmap.domain.Address
 import uz.radarmap.domain.AddressBook
 import uz.radarmap.domain.AppConfig
 import uz.radarmap.domain.CngStationDto
-import uz.radarmap.domain.CommuteStats
 import uz.radarmap.domain.GeoMath
 import uz.radarmap.domain.GeoPoint
 import uz.radarmap.domain.SearchIndex
 import uz.radarmap.domain.SearchRank
-import uz.radarmap.domain.TripRecord
 import uz.radarmap.domain.Venue
 import uz.radarmap.network.SearchIndexStore
 import java.io.File
@@ -105,11 +88,6 @@ internal fun slotAssignTitle(slot: PlaceSlot, isUz: Boolean): String = when (slo
 internal fun slotSaveTitle(slot: PlaceSlot, isUz: Boolean): String = when (slot) {
     PlaceSlot.HOME -> if (isUz) "Uy sifatida saqlash" else "Сохранить как Дом"
     PlaceSlot.WORK -> if (isUz) "Ish sifatida saqlash" else "Сохранить как Работу"
-}
-
-internal fun slotRouteLabel(slot: PlaceSlot, isUz: Boolean): String = when (slot) {
-    PlaceSlot.HOME -> if (isUz) "Uyga marshrut" else "Маршрут домой"
-    PlaceSlot.WORK -> if (isUz) "Ishga marshrut" else "Маршрут на работу"
 }
 
 /**
@@ -147,7 +125,6 @@ internal object PlaceNameHelper {
         val streetUsable = usable(street)
         val houseUsable = usable(house)
         val nameUsable = usable(name)
-        // Если имя совпадает только с номером дома, собираем «улица, дом»
         if (nameUsable != null && streetUsable != null && nameUsable == houseUsable) {
             return "$streetUsable, $houseUsable"
         }
@@ -229,116 +206,7 @@ internal object VenueMeta {
 }
 
 /**
- * Классификация значка и тона недавней цели (1:1 с `RecentPlaceLook.swift` + стиль D):
- * 1. В пределах 150 м от сохранённого Дома -> `"home"` + [IconTone.ROUTE].
- * 2. В пределах 150 м от сохранённой Работы -> `"work"` + [IconTone.MONEY].
- * 3. Безымянная точка («Точка на карте» / пусто / координаты) -> `"pin"` + [IconTone.SYSTEM].
- * 4. Ключевое слово категории (метан/CNG -> `MAP` и пропан/LPG -> `MONEY` РАНЬШЕ бензина/АЗС -> `ROUTE`;
- *    зарядка/EV -> `TRIP`; кафе/еда/рынок/банкомат -> `MONEY`; аптека/больница -> `TRIP`;
- *    парковка/метро/аэропорт/отель -> `ROUTE`).
- * 5. Обычный адрес -> `"pin"` + [IconTone.ROUTE].
- */
-internal sealed class RecentPlaceLook {
-    data object Home : RecentPlaceLook()
-    data object Work : RecentPlaceLook()
-    data class VenueMatch(val kind: Venue.Kind) : RecentPlaceLook()
-    data object Point : RecentPlaceLook()
-    data object Address : RecentPlaceLook()
-
-    val icon: String
-        get() = when (this) {
-            Home -> "home"
-            Work -> "work"
-            is VenueMatch -> VenueMeta.icon(kind)
-            Point -> "pin"
-            Address -> "pin"
-        }
-
-    val tone: IconTone
-        get() = when (this) {
-            Home -> IconTone.ROUTE
-            Work -> IconTone.MONEY
-            is VenueMatch -> IconTone.ofVenueKind(kind)
-            Point -> IconTone.SYSTEM
-            Address -> IconTone.ROUTE
-        }
-
-    companion object {
-        const val SLOT_RADIUS_METERS = 150.0
-        private val NON_LETTER_REGEX = Regex("[^\\p{L}]+")
-
-        fun classify(
-            title: String,
-            lat: Double,
-            lon: Double,
-            home: GeoPoint?,
-            work: GeoPoint?,
-            isUz: Boolean,
-        ): RecentPlaceLook {
-            if (home != null && GeoMath.fastDistance(lat, lon, home.lat, home.lon) <= SLOT_RADIUS_METERS) {
-                return Home
-            }
-            if (work != null && GeoMath.fastDistance(lat, lon, work.lat, work.lon) <= SLOT_RADIUS_METERS) {
-                return Work
-            }
-            if (PlaceNameHelper.isPlaceholder(title, isUz)) {
-                return Point
-            }
-            venueKind(title)?.let { return VenueMatch(it) }
-            return Address
-        }
-
-        fun venueKind(title: String): Venue.Kind? {
-            val tokens = title.lowercase(Locale.ROOT)
-                .split(NON_LETTER_REGEX)
-                .filter { it.length >= 2 }
-            if (tokens.isEmpty()) return null
-
-            // Метан (CNG) и пропан (LPG) всегда проверяются РАНЬШЕ бензина (FUEL)
-            val orderedKinds = listOf(Venue.Kind.CNG, Venue.Kind.LPG) +
-                Venue.Kind.entries.filter {
-                    it != Venue.Kind.CNG && it != Venue.Kind.LPG && it != Venue.Kind.PLACE
-                }
-
-            for (kind in orderedKinds) {
-                if (kind == Venue.Kind.CHARGING && tokens.any { it == "ev" }) {
-                    return Venue.Kind.CHARGING
-                }
-                val words = kind.searchWords + extraKeywords(kind)
-                for (rawWord in words) {
-                    val word = rawWord.lowercase(Locale.ROOT)
-                    if (word.length < 3) continue
-                    val byPrefix = kind.matchesPrefix && word.length >= 4
-                    if (tokens.any { tok -> tok == word || (byPrefix && tok.startsWith(word)) }) {
-                        return kind
-                    }
-                }
-            }
-            return null
-        }
-
-        private fun extraKeywords(kind: Venue.Kind): List<String> = when (kind) {
-            Venue.Kind.CNG -> listOf("cng", "метан", "metan", "агнкс", "agnks")
-            Venue.Kind.LPG -> listOf("lpg", "пропан", "propan", "агзс", "agzs")
-            Venue.Kind.FUEL -> listOf("азс", "бензин", "benzin", "petrol", "fuel", "заправка", "ayoksh", "ayoqsh")
-            Venue.Kind.CHARGING -> listOf("зарядка", "заряд", "zaryadka", "quvvatlash", "charging", "электро")
-            Venue.Kind.FOOD -> listOf("кафе", "cafe", "ресторан", "restoran", "еда", "ovqat", "oshxona", "столовая", "чайхана", "choyxona", "кофе", "coffee")
-            Venue.Kind.MARKET -> listOf("рынок", "базар", "bozor", "market")
-            Venue.Kind.ATM -> listOf("банкомат", "bankomat", "atm")
-            Venue.Kind.PHARMACY -> listOf("аптека", "dorixona", "pharmacy")
-            Venue.Kind.HOSPITAL -> listOf("больница", "клиника", "shifoxona", "klinika", "hospital")
-            Venue.Kind.PARKING -> listOf("парковка", "стоянка", "parkovka", "parking")
-            Venue.Kind.METRO -> listOf("метро", "metro")
-            Venue.Kind.AIRPORT -> listOf("аэропорт", "aeroport", "airport")
-            Venue.Kind.HOTEL -> listOf("отель", "гостиница", "mehmonxona", "hotel")
-            else -> emptyList()
-        }
-    }
-}
-
-/**
  * Ранжирование и подписи метановых станций 1:1 с `CngRules` (`CngStatus.swift`).
- * Статус и свежесть форматируются прямо в единую подпись `12sp textTertiary` через ` · `.
  */
 internal object CngRulesHelper {
     private const val MATCH_METERS = 60.0
@@ -358,8 +226,7 @@ internal object CngRulesHelper {
 
     fun rank(point: GeoPoint, stations: List<CngStationDto>): Int {
         val st = stationFor(point, stations) ?: return 1
-        val status = st.status
-        return when (status) {
+        return when (st.status) {
             "gas" -> 0
             "nogas" -> if (st.confirmed) 2 else 1
             else -> 1
@@ -406,7 +273,7 @@ internal object CngRulesHelper {
 
 /**
  * Единая подпись строки результата 1:1 с `SearchCaption.swift`:
- * «Категория · бывш. Хамза · 1,2 км» (дистанция всегда ВНУТРИ подписи, НЕ в правой колонке).
+ * «Категория · бывш. Хамза · 1,2 км» (дистанция всегда ВНУТРИ подписи).
  */
 internal object SearchCaptionHelper {
     fun addressCaption(
@@ -707,291 +574,168 @@ internal suspend fun removeFavoritePlace(
     userStore?.removePlace(placeId)
 }
 
-// ==================== Общие UI-компоненты Поиска и «Моих мест» (31D) ====================
+// ==================== Единые UI-компоненты Поиска и «Моих мест» (Stage 3) ====================
 
 /**
- * Компактное поле поиска 1:1 с iOS `.searchable`:
- * `RoundedCornerShape(12.dp)`, заливка `colors.quietFill`, БЕЗ тяжёлой рамки Material `OutlinedTextField`,
- * иконка `search` слева, компактная кнопка очистки `xmark` справа.
+ * Строка места 1:1 с `PlaceRow` (`s34-1210/PlaceRows.swift`):
+ * - Значок (`icon` + `iconTone`) — ТОЛЬКО там, где он различает объекты (Дом, Работа, вид заведения);
+ *   у недавних и обычных адресов `icon = null` (без значков, без часов, без синих стрелок!).
+ * - Заголовок `15sp SemiBold` (`textPrimary`), подпись `15sp Regular` (`textSecondary`).
+ * - Касание строки — сразу маршрут (или заезд по пути / выбор точки), долгое нажатие — меню.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-internal fun CompactSearchField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    placeholder: String,
+internal fun PlaceRow(
+    title: String,
+    caption: String? = null,
+    icon: String? = null,
+    iconTint: Color? = null,
+    iconTone: IconTone? = null,
+    trailingValue: String? = null,
+    onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
-    onSearchAction: () -> Unit = {},
+    trailing: (@Composable () -> Unit)? = null,
+    contextMenu: (@Composable (dismiss: () -> Unit) -> Unit)? = null,
 ) {
     val colors = LocalRadarColors.current
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = 40.dp)
-            .clip(RoundedCornerShape(RadarRadius.small))
-            .background(colors.quietFill)
-            .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        RadarUiIcon(name = "search", tint = colors.textSecondary, size = 16.dp)
-        Box(
+    var menuOpen by remember { mutableStateOf(false) }
+
+    Box(modifier = modifier.fillMaxWidth()) {
+        Row(
             modifier = Modifier
-                .weight(1f)
-                .padding(vertical = 6.dp),
-            contentAlignment = Alignment.CenterStart,
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = RadarRadius.controlSize),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (value.isEmpty()) {
-                Text(
-                    text = placeholder,
-                    style = RadarTypography.body,
-                    color = colors.textTertiary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
-                singleLine = true,
-                textStyle = RadarTypography.body.copy(color = colors.textPrimary),
-                cursorBrush = SolidColor(colors.accent),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { onSearchAction() }),
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        if (value.isNotEmpty()) {
-            Box(
+            Row(
                 modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .clickable(role = Role.Button) { onValueChange("") },
-                contentAlignment = Alignment.Center,
+                    .weight(1f)
+                    .defaultMinSize(minHeight = RadarRadius.controlSize)
+                    .then(
+                        if (onClick != null || contextMenu != null) {
+                            Modifier.combinedClickable(
+                                role = Role.Button,
+                                onClick = { onClick?.invoke() },
+                                onLongClick = if (contextMenu != null) ({ menuOpen = true }) else null,
+                            )
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .padding(
+                        start = RowMetrics.horizontal,
+                        end = if (trailing == null) RowMetrics.horizontal else RadarSpace.gap,
+                        top = RowMetrics.vertical,
+                        bottom = RowMetrics.vertical,
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(RowMetrics.gap),
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(20.dp)
-                        .clip(CircleShape)
-                        .background(colors.textTertiary.copy(alpha = 0.28f)),
-                    contentAlignment = Alignment.Center,
+                if (icon != null) {
+                    IconBadge(
+                        icon = icon,
+                        tint = iconTint ?: colors.textSecondary,
+                        size = RowMetrics.badge,
+                        tone = iconTone,
+                    )
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(RadarSpace.tight),
                 ) {
-                    RadarUiIcon(
-                        name = "xmark",
-                        tint = colors.surface,
-                        size = 10.dp,
-                        strokeScale = 1.4f,
+                    Text(
+                        text = title,
+                        style = RadarTypography.bodyMedium,
+                        color = colors.textPrimary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (!caption.isNullOrBlank()) {
+                        Text(
+                            text = caption,
+                            style = RadarTypography.body,
+                            color = colors.textSecondary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                if (!trailingValue.isNullOrBlank()) {
+                    Text(
+                        text = trailingValue,
+                        style = RadarTypography.body,
+                        color = colors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
-        } else {
-            Spacer(Modifier.width(8.dp))
+            if (trailing != null) {
+                Box(modifier = Modifier.padding(end = RadarSpace.gap)) {
+                    trailing()
+                }
+            }
         }
-    }
-}
 
-/**
- * Стрелка «Маршрут сюда» 1:1 с `RouteArrowButton` (`PlaceRows.swift`):
- * иконка `routeArrow` `24.dp` цветом `colors.accent` в области нажатия `44×44.dp`.
- */
-@Composable
-internal fun RouteArrowButton(
-    onClick: () -> Unit,
-    contentDescription: String,
-    modifier: Modifier = Modifier,
-) {
-    val colors = LocalRadarColors.current
-    Box(
-        modifier = modifier
-            .size(RadarRadius.controlSize)
-            .clip(CircleShape)
-            .semantics { this.contentDescription = contentDescription }
-            .clickable(role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        RadarUiIcon(
-            name = "routeArrow",
-            tint = colors.accent,
-            size = 24.dp,
-        )
-    }
-}
-
-/**
- * Кнопка маршрута у строки места:
- * без активного маршрута — мгновенно строит маршрут (`RouteArrowButton`);
- * при активном маршруте и наличии `onAddStop` — открывает меню «Заехать по пути» / «Новая цель».
- */
-@Composable
-internal fun RouteActionControl(
-    hasActiveRoute: Boolean,
-    onRoute: (() -> Unit)?,
-    onAddStop: (() -> Unit)?,
-    isUz: Boolean,
-    routeLabel: String = if (isUz) "Shu yerga marshrut" else "Маршрут сюда",
-) {
-    val colors = LocalRadarColors.current
-    if (hasActiveRoute && onAddStop != null) {
-        var menuOpen by remember { mutableStateOf(false) }
-        Box {
-            RouteArrowButton(
-                onClick = { menuOpen = true },
-                contentDescription = if (isUz) "Yo‘l-yo‘lakay kirish yoki yangi manzil" else "Заехать по пути или новая цель",
-            )
+        if (contextMenu != null) {
             DropdownMenu(
                 expanded = menuOpen,
                 onDismissRequest = { menuOpen = false },
                 containerColor = colors.surface,
             ) {
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            text = if (isUz) "Yo‘l-yo‘lakay kirish" else "Заехать по пути",
-                            style = RadarTypography.body,
-                            color = colors.textPrimary,
-                        )
-                    },
-                    leadingIcon = {
-                        RadarUiIcon(name = "plus", tint = colors.accent, size = 18.dp)
-                    },
-                    onClick = {
-                        menuOpen = false
-                        onAddStop()
-                    },
-                )
-                if (onRoute != null) {
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                text = if (isUz) "Yangi manzil" else "Новая цель",
-                                style = RadarTypography.body,
-                                color = colors.textPrimary,
-                            )
-                        },
-                        leadingIcon = {
-                            RadarUiIcon(name = "routeArrow", tint = colors.textSecondary, size = 18.dp)
-                        },
-                        onClick = {
-                            menuOpen = false
-                            onRoute()
-                        },
-                    )
-                }
+                contextMenu { menuOpen = false }
             }
         }
-    } else if (onRoute != null) {
-        RouteArrowButton(onClick = onRoute, contentDescription = routeLabel)
     }
 }
 
 /**
- * Виртуализированная строка сгруппированной карточки для `LazyColumn.itemsIndexed`:
- * - первая строка — скругление сверху `14.dp`,
- * - средние строки — `0.dp`,
- * - последняя — снизу `14.dp`,
- * - одиночная — все `14.dp`,
- * + тонкий разделитель `RowDivider` между строками.
+ * Пункты контекстного меню строки места по долгому нажатию (1:1 с `PlaceActions.menu`):
+ * при активном маршруте — «Новая цель вместо текущей», всегда — «Показать на карте».
  */
 @Composable
-internal fun GroupedCardRow(
-    isFirst: Boolean,
-    isLast: Boolean,
-    modifier: Modifier = Modifier,
-    dividerInsetStart: Dp = 58.dp,
-    content: @Composable () -> Unit,
+internal fun PlaceRouteContextMenuItems(
+    hasActiveRoute: Boolean,
+    isUz: Boolean,
+    onShowOnMap: () -> Unit,
+    onReplaceDestination: (() -> Unit)? = null,
+    onDismiss: () -> Unit,
 ) {
     val colors = LocalRadarColors.current
-    val top = if (isFirst) 14.dp else 0.dp
-    val bottom = if (isLast) 14.dp else 0.dp
-    val shape = RoundedCornerShape(
-        topStart = top,
-        topEnd = top,
-        bottomStart = bottom,
-        bottomEnd = bottom,
-    )
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(colors.surface),
-    ) {
-        content()
-        if (!isLast) {
-            RowDivider(insetStart = dividerInsetStart)
-        }
-    }
-}
-
-/**
- * Строка места 1:1 с `PlaceRow` (`PlaceRows.swift`):
- * `IconBadge(30.dp)` + заголовок `15sp SemiBold` + единая middot-подпись `12sp textTertiary`
- * (дистанция ВНУТРИ подписи!) + правый контрол (`RouteArrowButton`, «Заехать» и т.д.).
- */
-@Composable
-internal fun PlaceRow(
-    icon: String,
-    title: String,
-    caption: String? = null,
-    iconTint: Color? = null,
-    iconTone: IconTone? = null,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    trailing: (@Composable () -> Unit)? = null,
-) {
-    val colors = LocalRadarColors.current
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = 56.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .defaultMinSize(minHeight = 56.dp)
-                .clickable(role = Role.Button, onClick = onClick)
-                .padding(
-                    start = 16.dp,
-                    end = if (trailing == null) 16.dp else 4.dp,
-                    top = 10.dp,
-                    bottom = 10.dp,
-                ),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            IconBadge(
-                icon = icon,
-                tint = iconTint ?: colors.textSecondary,
-                size = 30.dp,
-                tone = iconTone,
-            )
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
+    if (hasActiveRoute && onReplaceDestination != null) {
+        DropdownMenuItem(
+            text = {
                 Text(
-                    text = title,
-                    style = RadarTypography.bodyMedium,
+                    text = if (isUz) "Joriy o‘rniga yangi manzil" else "Новая цель вместо текущей",
+                    style = RadarTypography.body,
                     color = colors.textPrimary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
                 )
-                if (!caption.isNullOrBlank()) {
-                    Text(
-                        text = caption,
-                        style = RadarTypography.caption,
-                        color = colors.textTertiary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
-        if (trailing != null) {
-            Box(modifier = Modifier.padding(end = 6.dp)) {
-                trailing()
-            }
-        }
+            },
+            leadingIcon = {
+                RadarUiIcon(name = "routeOverview", tint = colors.textSecondary, size = 18.dp)
+            },
+            onClick = {
+                onDismiss()
+                onReplaceDestination()
+            },
+        )
     }
+    DropdownMenuItem(
+        text = {
+            Text(
+                text = if (isUz) "Xaritada ko‘rsatish" else "Показать на карте",
+                style = RadarTypography.body,
+                color = colors.textPrimary,
+            )
+        },
+        leadingIcon = {
+            RadarUiIcon(name = "map", tint = colors.textSecondary, size = 18.dp)
+        },
+        onClick = {
+            onDismiss()
+            onShowOnMap()
+        },
+    )
 }
 
 /**
@@ -1004,7 +748,7 @@ internal fun PlaceActionRow(
     title: String,
     caption: String? = null,
     iconTint: Color? = null,
-    iconTone: IconTone? = null,
+    iconTone: IconTone = IconTone.NEUTRAL,
     showChevron: Boolean = false,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -1014,7 +758,7 @@ internal fun PlaceActionRow(
         title = title,
         subtitle = caption,
         icon = icon,
-        iconTint = iconTint ?: colors.accent,
+        iconTint = iconTint ?: colors.textSecondary,
         iconTone = iconTone,
         showChevron = showChevron,
         onClick = onClick,
@@ -1023,273 +767,7 @@ internal fun PlaceActionRow(
 }
 
 /**
- * Плитка Дома или Работы 1:1 с `PlaceSlotTile` (`PlaceRows.swift`, стиль D):
- * - `RoundedCornerShape(16.dp)`, `colors.surface`, тонкая обводка `1.dp edgePanel`, НОЛЬ тени.
- * - Слева от заголовка — `30.dp` `IconBadge` (`8.dp` зазор, `12.dp` ведущий отступ):
- *   Дом = `IconTone.ROUTE`, Работа = `IconTone.MONEY`; если не задано — тихий круг (`textTertiary`, `tone = null`).
- * - `minHeight = 104.dp`, `padding(start = 12.dp / 14.dp, end = 4.dp, bottom = 12.dp)`.
- * - Пустая: «задать» (`15sp SemiBold colors.accent`).
- * - Заданная: подписи `12sp Regular textSecondary` до 2 строк + `…` вверху справа + `RouteArrowButton` внизу справа.
- */
-@Composable
-internal fun PlaceSlotTile(
-    title: String,
-    isEmpty: Boolean,
-    lines: List<String>,
-    isUz: Boolean,
-    routeLabel: String,
-    onOpen: () -> Unit,
-    onRoute: (() -> Unit)?,
-    onChange: () -> Unit,
-    onDelete: (() -> Unit)?,
-    modifier: Modifier = Modifier,
-    icon: String? = null,
-    tone: IconTone = IconTone.SYSTEM,
-) {
-    val colors = LocalRadarColors.current
-    val shape = RoundedCornerShape(RadarRadius.medium)
-    val hasMenu = !isEmpty
-    var menuOpen by remember { mutableStateOf(false) }
-
-    Surface(
-        modifier = modifier.defaultMinSize(minHeight = 104.dp),
-        shape = shape,
-        color = colors.surface,
-        border = BorderStroke(1.dp, colors.edgePanel),
-    ) {
-        Box(modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 104.dp)) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = 104.dp)
-                    .clickable(role = Role.Button, onClick = onOpen)
-                    .padding(start = if (icon == null) 14.dp else 12.dp, end = 4.dp, bottom = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = RadarRadius.controlSize)
-                        .padding(end = if (hasMenu) 36.dp else 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    if (icon != null) {
-                        IconBadge(
-                            icon = icon,
-                            tint = if (isEmpty) colors.textTertiary else colors.textSecondary,
-                            size = 30.dp,
-                            tone = if (isEmpty) null else tone,
-                        )
-                    }
-                    Text(
-                        text = title,
-                        style = RadarTypography.headline,
-                        color = colors.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                if (isEmpty) {
-                    Text(
-                        text = if (isUz) "belgilash" else "задать",
-                        style = RadarTypography.bodyMedium,
-                        color = colors.accent,
-                        maxLines = 1,
-                    )
-                } else {
-                    val trailingPad = if (onRoute != null) 38.dp else 10.dp
-                    lines.forEach { line ->
-                        Text(
-                            text = line,
-                            style = RadarTypography.caption,
-                            color = colors.textSecondary,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(end = trailingPad),
-                        )
-                    }
-                }
-            }
-
-            if (hasMenu) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(2.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(RadarRadius.controlSize)
-                            .clip(CircleShape)
-                            .semantics {
-                                contentDescription = if (isUz) "Yana" else "Ещё"
-                            }
-                            .clickable(role = Role.Button) { menuOpen = true },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        RadarUiIcon(
-                            name = "ellipsis",
-                            tint = colors.textSecondary,
-                            size = 16.dp,
-                        )
-                    }
-                    DropdownMenu(
-                        expanded = menuOpen,
-                        onDismissRequest = { menuOpen = false },
-                        containerColor = colors.surface,
-                    ) {
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    text = if (isUz) "O‘zgartirish" else "Изменить",
-                                    style = RadarTypography.body,
-                                    color = colors.textPrimary,
-                                )
-                            },
-                            leadingIcon = {
-                                RadarUiIcon(name = "pencil", tint = colors.textSecondary, size = 16.dp)
-                            },
-                            onClick = {
-                                menuOpen = false
-                                onChange()
-                            },
-                        )
-                        if (onDelete != null) {
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = if (isUz) "O‘chirish" else "Удалить",
-                                        style = RadarTypography.body,
-                                        color = colors.danger,
-                                    )
-                                },
-                                leadingIcon = {
-                                    RadarUiIcon(name = "trash", tint = colors.danger, size = 16.dp)
-                                },
-                                onClick = {
-                                    menuOpen = false
-                                    onDelete()
-                                },
-                            )
-                        }
-                    }
-                }
-            }
-
-            if (!isEmpty && onRoute != null) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(2.dp),
-                ) {
-                    RouteArrowButton(
-                        onClick = onRoute,
-                        contentDescription = routeLabel,
-                    )
-                }
-            }
-        }
-    }
-}
-
-/**
- * 2-колоночный ряд плиток Дом и Работа (прямо на `colors.background`, `spacing = 8.dp`).
- */
-@Composable
-internal fun PlaceSlotRow(
-    homePlace: SavedPlace?,
-    workPlace: SavedPlace?,
-    tripHistory: List<TripRecord>,
-    isUz: Boolean,
-    lang: String,
-    onShow: (SearchSelection) -> Unit,
-    onRoute: (SearchSelection) -> Unit,
-    onAssignSlot: (PlaceSlot) -> Unit,
-    onDeleteSlot: (PlaceSlot, SavedPlace) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val homePoint = homePlace?.coordinate
-    val workPoint = workPlace?.coordinate
-    val commuteToHome = remember(tripHistory, homePoint, workPoint) {
-        if (homePoint != null && workPoint != null && tripHistory.isNotEmpty()) {
-            CommuteStats.summarize(tripHistory, homePoint, workPoint, toWork = false)
-        } else null
-    }
-    val commuteToWork = remember(tripHistory, homePoint, workPoint) {
-        if (homePoint != null && workPoint != null && tripHistory.isNotEmpty()) {
-            CommuteStats.summarize(tripHistory, homePoint, workPoint, toWork = true)
-        } else null
-    }
-
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.Top,
-    ) {
-        for (slot in listOf(PlaceSlot.HOME, PlaceSlot.WORK)) {
-            val place = if (slot == PlaceSlot.HOME) homePlace else workPlace
-            val commute = if (slot == PlaceSlot.HOME) commuteToHome else commuteToWork
-            val title = slotName(slot, isUz)
-            val slotIcon = if (slot == PlaceSlot.HOME) "home" else "work"
-            val slotTone = if (slot == PlaceSlot.HOME) IconTone.ROUTE else IconTone.MONEY
-            if (place != null) {
-                val lines = buildList {
-                    if (commute != null) {
-                        val dur = RadarFormatting.duration(commute.medianSeconds, lang)
-                        add(if (isUz) "odatda $dur" else "обычно $dur")
-                    }
-                    val addrLine = if (
-                        (place.name == "Дом" || place.name == "Uy" || place.name == "Работа" || place.name == "Ish") &&
-                        place.subtitle.isNotBlank()
-                    ) {
-                        PlaceNameHelper.shown(place.subtitle, isUz)
-                    } else {
-                        PlaceNameHelper.shown(place.name, isUz)
-                    }
-                    add(addrLine)
-                }
-                val sel = SearchSelection(
-                    title = title,
-                    subtitle = PlaceNameHelper.shown(place.name, isUz),
-                    coordinate = place.coordinate,
-                )
-                PlaceSlotTile(
-                    title = title,
-                    icon = slotIcon,
-                    tone = slotTone,
-                    isEmpty = false,
-                    lines = lines,
-                    isUz = isUz,
-                    routeLabel = slotRouteLabel(slot, isUz),
-                    onOpen = { onShow(sel) },
-                    onRoute = { onRoute(sel) },
-                    onChange = { onAssignSlot(slot) },
-                    onDelete = { onDeleteSlot(slot, place) },
-                    modifier = Modifier.weight(1f),
-                )
-            } else {
-                PlaceSlotTile(
-                    title = title,
-                    icon = slotIcon,
-                    tone = slotTone,
-                    isEmpty = true,
-                    lines = emptyList(),
-                    isUz = isUz,
-                    routeLabel = slotRouteLabel(slot, isUz),
-                    onOpen = { onAssignSlot(slot) },
-                    onRoute = null,
-                    onChange = { onAssignSlot(slot) },
-                    onDelete = null,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-    }
-}
-
-/**
- * Тост отмены сохранения/удаления 1:1 с `PlaceUndoToast` (`PlaceRows.swift`).
+ * Тост отмены сохранения/удаления 1:1 с `PlaceUndoToast` (`s34-1210/PlaceRows.swift`).
  */
 internal data class PlaceUndoState(
     val id: String = UUID.randomUUID().toString(),
@@ -1313,13 +791,18 @@ internal fun PlaceUndoToast(
         modifier = modifier
             .fillMaxWidth()
             .imePadding(),
-        cornerRadius = RadarRadius.medium,
-        contentPadding = PaddingValues(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+        cornerRadius = RadarRadius.cornerPanel,
+        contentPadding = PaddingValues(
+            start = RadarSpace.edge,
+            end = RadarSpace.gap,
+            top = RadarSpace.gap,
+            bottom = RadarSpace.gap,
+        ),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(RadarSpace.inset),
         ) {
             Text(
                 text = state.text,

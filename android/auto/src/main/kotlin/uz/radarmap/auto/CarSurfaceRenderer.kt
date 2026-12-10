@@ -12,8 +12,10 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
+import android.os.Build
 import android.os.Bundle
-import android.os.SystemClock
+import android.text.TextPaint
+import android.text.TextUtils
 import android.util.DisplayMetrics
 import android.util.Log
 import android.view.Display
@@ -51,7 +53,10 @@ import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
 import uz.radarmap.data.AppSettingsState
 import uz.radarmap.designsystem.RadarFormatting
+import uz.radarmap.designsystem.RadarRadius
+import uz.radarmap.designsystem.RadarSpace
 import uz.radarmap.domain.AppConfig
+import uz.radarmap.domain.ArrivalClock
 import uz.radarmap.domain.Camera
 import uz.radarmap.domain.CameraZonePolicy
 import uz.radarmap.domain.CngStationDto
@@ -61,7 +66,6 @@ import uz.radarmap.domain.GeoPoint
 import uz.radarmap.domain.RouteCut
 import uz.radarmap.domain.RouteHeading
 import uz.radarmap.domain.RouteProjection
-import uz.radarmap.domain.SpeedRingGate
 import uz.radarmap.domain.StyleReloadPolicy
 import uz.radarmap.domain.TileRelease
 import uz.radarmap.domain.TrafficSnapshot
@@ -80,6 +84,10 @@ import uz.radarmap.map.EngineRuntimeIcons
 import uz.radarmap.map.EngineTileGuard
 import uz.radarmap.map.MapIds
 import uz.radarmap.map.MapStyleConfig
+import uz.radarmap.network.ApiClient
+import uz.radarmap.network.NetworkMonitor
+import uz.radarmap.network.OfflineRegionService
+import java.io.File
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.cos
 import kotlin.math.ln
@@ -110,7 +118,17 @@ class CarSurfaceRenderer(
     private val driveAsphalt = EngineDriveAsphalt()
     private val routeLayers = EngineRouteLayers()
     private val driveDirector = DriveCamera.Director()
-    private val speedRingGate = SpeedRingGate.Gate()
+
+    private val fallbackOfflineRegionService: OfflineRegionService by lazy {
+        OfflineRegionService(appContext, ApiClient(baseUrl = AppConfig.SYNC_BASE_URL))
+    }
+    private val fallbackNetworkMonitor: NetworkMonitor by lazy {
+        NetworkMonitor(appContext)
+    }
+    private var ownsFallbackNetworkMonitor: Boolean = false
+    private var latestIsOnline: Boolean = true
+    private var latestTileServerDown: Boolean = false
+    private var latestOfflineFiles: Pair<File, File?>? = null
 
     private val _isFollowing = MutableStateFlow(true)
     val isFollowing: StateFlow<Boolean> = _isFollowing.asStateFlow()
@@ -124,23 +142,26 @@ class CarSurfaceRenderer(
     private var stableArea: Rect = Rect()
     private var isInPanMode: Boolean = false
     private var isInRouteOverview: Boolean = false
-    private var livePitchDeg: Double = 0.0
-    private var liveCarShare: Double = AppConfig.CAR_NO_COURSE_ME_SHARE
-    private var speedRingVisible: Boolean = false
-    private var lastSpeedRingOver: Boolean? = null
 
     private var virtualDisplay: VirtualDisplay? = null
     private var presentation: CarMapPresentation? = null
     private var mapView: MapView? = null
     private var mapLibreMap: MapLibreMap? = null
     private var mapStyle: Style? = null
-    private var speedOverlayView: CarSpeedLimitOverlayView? = null
+    private var hudOverlayView: CarHudOverlayView? = null
     private var useFallbackCanvas: Boolean = false
 
     private var currentStyleKey: String? = null
     private var lastStyleReloadSec: Double = Double.NEGATIVE_INFINITY
     private var styleConfig: MapStyleConfig = MapStyleConfig(carMode = true, driveMode = true)
     private var styleLoadedOnce: Boolean = false
+
+    // Текущая улица под курсором (только при свободной езде без маршрута, §4.2–4.3)
+    private var currentStreetName: String? = null
+    private var lastStreetProbeMs: Long = 0L
+    private var lastStreetProbeCoord: GeoPoint? = null
+    private var shownArrivalEpochSec: Double? = null
+    private var lastArrivalRouteId: String? = null
 
     // Последние снимки состояния для мгновенного восстановления и резервного Canvas
     private var latestTelemetry: LiveTelemetry = LiveTelemetry()
@@ -169,7 +190,6 @@ class CarSurfaceRenderer(
     private var familiarBuildJob: Job? = null
     private var trafficBuildJob: Job? = null
     private var cursorLoadJob: Job? = null
-    private var speedRingRecheckJob: Job? = null
     private val cameraBuildGen = AtomicLong(0L)
     private val routeZoneBuildGen = AtomicLong(0L)
     private val trafficBuildGen = AtomicLong(0L)
@@ -177,15 +197,7 @@ class CarSurfaceRenderer(
     private var lastFallbackDrawMs: Long = 0L
 
     // Переиспользуемые примитивы резервного Canvas-рендерера (0 аллокаций в кадре)
-    private val fallbackPillPainter = SpeedLimitPillPainter()
-    private val fallbackRingRect = RectF()
-    private val fallbackRingCasingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        color = Color.WHITE
-    }
-    private val fallbackRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-    }
+    private val fallbackHudPainter = CarHudPainter()
     private val fallbackGridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 2f }
     private val fallbackRoutePath = Path()
     private val fallbackRoutePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -241,14 +253,14 @@ class CarSurfaceRenderer(
         if (visibleArea.width() <= 0 || visibleArea.height() <= 0) return
         this.visibleArea = Rect(visibleArea)
         applyMapPadding()
-        speedOverlayView?.updateSafeArea(effectiveStableArea())
+        hudOverlayView?.updateSafeArea(effectiveStableArea())
         if (useFallbackCanvas) renderFallbackCanvas(force = true)
     }
 
     override fun onStableAreaChanged(stableArea: Rect) {
         if (stableArea.width() <= 0 || stableArea.height() <= 0) return
         this.stableArea = Rect(stableArea)
-        speedOverlayView?.updateSafeArea(effectiveStableArea())
+        hudOverlayView?.updateSafeArea(effectiveStableArea())
         if (useFallbackCanvas) renderFallbackCanvas(force = true)
     }
 
@@ -362,14 +374,7 @@ class CarSurfaceRenderer(
 
     fun onCarConfigurationChanged() {
         syncStyleIfNeeded()
-        speedOverlayView?.updateTelemetry(
-            speedKmh = latestTelemetry.speedKmh,
-            limitKmh = latestTelemetry.currentLimitKmh,
-            isOverspeeding = latestTelemetry.isOverspeeding,
-            isDark = resolveIsDark(),
-            languageCode = CarUiSupport.languageCode(latestSettings),
-        )
-        pushSpeedRingToOverlay()
+        pushHudStateToOverlay()
         if (useFallbackCanvas) renderFallbackCanvas(force = true)
     }
 
@@ -421,7 +426,7 @@ class CarSurfaceRenderer(
         isInRouteOverview = true
         _isFollowing.value = false
         driveDirector.reset()
-        updateSpeedRingState(over = null)
+        pushHudStateToOverlay()
         val m = mapLibreMap ?: run {
             if (useFallbackCanvas) renderFallbackCanvas(force = true)
             return
@@ -457,6 +462,7 @@ class CarSurfaceRenderer(
     fun exitRouteOverview() {
         if (!isInRouteOverview) return
         isInRouteOverview = false
+        pushHudStateToOverlay()
         recenter()
     }
 
@@ -491,15 +497,8 @@ class CarSurfaceRenderer(
             pres.show()
 
             val mv = pres.mapView
-            val overlay = pres.speedOverlayView
+            val overlay = pres.hudOverlayView
             overlay.updateSafeArea(effectiveStableArea())
-            overlay.updateTelemetry(
-                speedKmh = latestTelemetry.speedKmh,
-                limitKmh = latestTelemetry.currentLimitKmh,
-                isOverspeeding = latestTelemetry.isOverspeeding,
-                isDark = resolveIsDark(),
-                languageCode = CarUiSupport.languageCode(latestSettings),
-            )
 
             mv.onCreate(null)
             mv.onStart()
@@ -508,7 +507,8 @@ class CarSurfaceRenderer(
             virtualDisplay = vd
             presentation = pres
             mapView = mv
-            speedOverlayView = overlay
+            hudOverlayView = overlay
+            pushHudStateToOverlay()
 
             mv.getMapAsync { map ->
                 if (mapView !== mv) return@getMapAsync
@@ -544,7 +544,6 @@ class CarSurfaceRenderer(
         val pad = computeInsetsPx()
         map.setPadding(pad[0], pad[1], pad[2], pad[3])
         val initTilt = if (latestSettings.drive3DEnabled) AppConfig.DRIVE_FOLLOW_PITCH_DEGREES else 0.0
-        livePitchDeg = initTilt
         val initPos = CameraPosition.Builder()
             .target(LatLng(initial.lat, initial.lon))
             .zoom(AppConfig.DRIVE_TIER_ZOOM_CAR_FAST)
@@ -572,10 +571,6 @@ class CarSurfaceRenderer(
         trafficBuildJob = null
         cursorLoadJob?.cancel()
         cursorLoadJob = null
-        speedRingRecheckJob?.cancel()
-        speedRingRecheckJob = null
-        speedRingGate.reset()
-        speedRingVisible = false
         driveDirector.reset()
 
         mapStyle = null
@@ -589,7 +584,7 @@ class CarSurfaceRenderer(
             runCatching { mv.onDestroy() }
         }
         mapView = null
-        speedOverlayView = null
+        hudOverlayView = null
 
         presentation?.let { pres ->
             runCatching { pres.dismiss() }
@@ -607,9 +602,19 @@ class CarSurfaceRenderer(
 
     // ==================== Стиль и синхронизация слоёв ====================
 
+    private fun offlineRegions(): OfflineRegionService =
+        env?.offlineRegionService ?: fallbackOfflineRegionService
+
+    private fun activeNetworkMonitor(): NetworkMonitor =
+        env?.networkMonitor ?: fallbackNetworkMonitor
+
     private fun buildDesiredStyleConfig(): MapStyleConfig {
         val isDark = resolveIsDark()
         val s = latestSettings
+        val coord = latestTelemetry.snappedCoordinate ?: latestTelemetry.coordinate
+        val useOfflineTiles = !latestIsOnline || latestTileServerDown || latestRelease == null
+        val localFiles = if (useOfflineTiles) offlineRegions().localPmtilesFiles(coord) else null
+        latestOfflineFiles = localFiles
         return MapStyleConfig(
             isDark = isDark,
             driveMode = true,
@@ -620,7 +625,9 @@ class CarSurfaceRenderer(
             showPlaces = s.placesLayerEnabled,
             labelLanguage = CarUiSupport.languageCode(s),
             release = latestRelease,
-            useSeedOnly = env?.tileReleaseStore?.health?.isDown?.value == true,
+            useSeedOnly = !latestIsOnline || latestTileServerDown,
+            offlineOmtFile = localFiles?.first,
+            offlineMvtFile = localFiles?.second,
         )
     }
 
@@ -634,7 +641,9 @@ class CarSurfaceRenderer(
         val keyChanged = !styleLoadedOnce || currentStyleKey != desiredKey
         val urgentUpgrade = !styleLoadedOnce ||
             (prev.release == null && next.release != null) ||
-            (prev.useSeedOnly && !next.useSeedOnly)
+            (prev.useSeedOnly && !next.useSeedOnly) ||
+            prev.offlineOmtFile != next.offlineOmtFile ||
+            prev.offlineMvtFile != next.offlineMvtFile
         val canReloadNow = urgentUpgrade || StyleReloadPolicy.shouldReload(
             currentKey = currentStyleKey,
             desiredKey = desiredKey,
@@ -735,6 +744,8 @@ class CarSurfaceRenderer(
                     labelLanguage = cfg.labelLanguage,
                     release = cfg.release,
                     useSeedOnly = cfg.useSeedOnly,
+                    offlineOmtFile = cfg.offlineOmtFile,
+                    offlineMvtFile = cfg.offlineMvtFile,
                     showHouses = cfg.showHouses,
                     showBuildings3d = cfg.showBuildings3d,
                     showPlaces = cfg.showPlaces,
@@ -747,6 +758,8 @@ class CarSurfaceRenderer(
                 if (mapLibreMap !== m || currentStyleKey != key) return@setStyle
                 mapStyle = loaded
                 styleLoadedOnce = true
+                lastStreetProbeMs = 0L
+                lastStreetProbeCoord = null
                 driveAsphalt.styleLoaded()
                 routeLayers.styleLoaded()
 
@@ -1042,7 +1055,7 @@ class CarSurfaceRenderer(
     private fun followTelemetryOnMap(tel: LiveTelemetry, durationMs: Int = FOLLOW_DURATION_MS) {
         val pt = tel.snappedCoordinate ?: tel.coordinate
         mapStyle?.let { syncUserPuckLayer(it) }
-        updateSpeedRingState(over = env?.locationEngine?.speedRingOver(allowed = true))
+        probeStreetNameIfNeeded(pt)
         if (!_isFollowing.value || isInRouteOverview || pt == null || !pt.isValid) return
         val m = mapLibreMap ?: return
 
@@ -1087,9 +1100,6 @@ class CarSurfaceRenderer(
         val hasCourse = observedCourse.isFinite() && observedCourse >= 0.0
         val mapBearing = if (hasCourse) observedCourse % 360.0 else 0.0
         val carShare = if (hasCourse) smooth.carShare else AppConfig.CAR_NO_COURSE_ME_SHARE
-        livePitchDeg = smooth.pitchDegrees
-        liveCarShare = carShare
-        pushSpeedRingToOverlay()
 
         val spanMeters = DriveCamera.span(smooth.zoom, viewHeightDp, pt.lat)
         val aheadMeters = if (hasCourse) {
@@ -1116,46 +1126,113 @@ class CarSurfaceRenderer(
         m.easeCamera(CameraUpdateFactory.newCameraPosition(cameraPos), durationMs.coerceAtLeast(0), false)
     }
 
-    private fun updateSpeedRingState(over: Boolean?) {
-        lastSpeedRingOver = over
-        val pt = latestTelemetry.snappedCoordinate ?: latestTelemetry.coordinate
-        val cursorVisible = pt != null && pt.isValid && !isInRouteOverview && _isFollowing.value
-        val nowSec = System.nanoTime() / 1_000_000_000.0
-        val nextOn = speedRingGate.update(over = over, visible = cursorVisible, nowSec = nowSec)
-        if (speedRingVisible != nextOn) {
-            speedRingVisible = nextOn
-        }
-        pushSpeedRingToOverlay()
-
-        speedRingRecheckJob?.cancel()
-        speedRingRecheckJob = null
-        val waitSec = speedRingGate.secondsToChange(nowSec)
-        if (waitSec != null && cursorVisible) {
-            val waitMs = max(50L, (waitSec * 1000.0).toLong() + 20L)
-            speedRingRecheckJob = lifecycle.coroutineScope.launch(Dispatchers.Main.immediate) {
-                delay(waitMs)
-                updateSpeedRingState(env?.locationEngine?.speedRingOver(allowed = true) ?: lastSpeedRingOver)
+    /**
+     * Определяет название текущей улицы под курсором при свободной езде (§4.2–4.3).
+     * При активном маршруте скрыто (улицу называет инструкция манёвра).
+     */
+    private fun probeStreetNameIfNeeded(pt: GeoPoint?) {
+        if (latestRoute.activeRoute != null || isInRouteOverview || pt == null || !pt.isValid) {
+            if (currentStreetName != null) {
+                currentStreetName = null
+                pushHudStateToOverlay()
             }
+            return
+        }
+        val m = mapLibreMap ?: return
+        if (mapStyle?.isFullyLoaded != true) return
+
+        val nowMs = System.currentTimeMillis()
+        if ((nowMs - lastStreetProbeMs) < STREET_PROBE_INTERVAL_MS) return
+        val prevPt = lastStreetProbeCoord
+        if (currentStreetName != null && prevPt != null &&
+            GeoMath.fastDistance(prevPt, pt) < STREET_PROBE_STEP_METERS
+        ) {
+            return
+        }
+        lastStreetProbeMs = nowMs
+        lastStreetProbeCoord = pt
+
+        val screenPt = runCatching {
+            m.projection.toScreenLocation(LatLng(pt.lat, pt.lon))
+        }.getOrNull() ?: return
+        val halfPx = STREET_PROBE_HALF_DP * max(1f, surfaceDpi.toFloat() / DisplayMetrics.DENSITY_DEFAULT)
+        val probeRect = RectF(
+            screenPt.x - halfPx,
+            screenPt.y - halfPx,
+            screenPt.x + halfPx,
+            screenPt.y + halfPx,
+        )
+        val features = runCatching {
+            m.queryRenderedFeatures(probeRect, *STREET_PROBE_LAYERS)
+        }.getOrNull().orEmpty()
+
+        val lang = CarUiSupport.languageCode(latestSettings)
+        val keys = if (lang == "uz") STREET_KEYS_UZ else STREET_KEYS_RU
+        var found: String? = null
+        for (feature in features) {
+            for (key in keys) {
+                val raw = feature.getStringProperty(key)?.trim()
+                if (!raw.isNullOrEmpty()) {
+                    found = raw
+                    break
+                }
+            }
+            if (found != null) break
+        }
+        if (found == null) {
+            lastStreetProbeCoord = null
+        }
+        if (found != currentStreetName) {
+            currentStreetName = found
+            pushHudStateToOverlay()
         }
     }
 
-    private fun pushSpeedRingToOverlay() {
-        val overlay = speedOverlayView ?: return
-        val vis = effectiveVisibleArea()
-        val cx = vis.exactCenterX()
-        val cy = vis.top + vis.height() * liveCarShare.toFloat().coerceIn(0.35f, 0.88f)
-        val cursor = toMapCursorStyle(latestSettings.cursorStyle)
-        val cw = if (cursor == MapCursorStyle.ARROW) 40.0 else 44.0
-        val ch = if (cursor == MapCursorStyle.ARROW) 46.0 else 60.0
-        overlay.updateSpeedRing(
-            visible = speedRingVisible && _isFollowing.value && !isInRouteOverview,
-            centerX = cx,
-            centerY = cy,
-            pitchDeg = livePitchDeg.toFloat(),
-            cursorWidthDp = cw,
-            cursorHeightDp = ch,
+    private fun pushHudStateToOverlay() {
+        val overlay = hudOverlayView ?: return
+        val route = latestRoute
+        val activeRoute = route.activeRoute
+        val hasRoute = activeRoute != null && !isInRouteOverview && !route.hasArrived
+        val nowSec = System.currentTimeMillis() / 1000.0
+        val arrivalSec = if (hasRoute) {
+            computeHudArrivalEpochSec(route, nowSec)
+        } else {
+            shownArrivalEpochSec = null
+            lastArrivalRouteId = null
+            null
+        }
+        val remainingSec = if (arrivalSec != null) {
+            ArrivalClock.secondsUntil(arrivalSec, nowSec).coerceAtLeast(0.0)
+        } else {
+            0.0
+        }
+        val limitShown = if (latestSettings.speedLimitsEnabled) latestTelemetry.currentLimitKmh else null
+        overlay.updateHud(
+            speedKmh = latestTelemetry.speedKmh,
+            limitKmh = limitShown,
+            isOverspeeding = latestTelemetry.isOverspeeding && limitShown != null,
+            hasActiveRoute = hasRoute,
+            arrivalEpochSec = arrivalSec,
+            remainingSeconds = remainingSec,
+            remainingMeters = route.remainingMeters,
+            streetName = if (hasRoute || isInRouteOverview) null else currentStreetName,
             isDark = resolveIsDark(),
+            languageCode = CarUiSupport.languageCode(latestSettings),
         )
+    }
+
+    private fun computeHudArrivalEpochSec(route: LiveRouteState, nowSec: Double): Double {
+        val routeId = route.activeRoute?.id
+        val sameRoute = routeId != null && routeId == lastArrivalRouteId
+        val raw = route.arrivalEpochSec ?: ArrivalClock.raw(nowSec, route.remainingSeconds)
+        val next = ArrivalClock.next(
+            shownSec = if (sameRoute) shownArrivalEpochSec else null,
+            rawSec = raw,
+            sameRoute = sameRoute,
+        ) ?: ArrivalClock.rounded(raw)
+        lastArrivalRouteId = routeId
+        shownArrivalEpochSec = next
+        return next
     }
 
     private fun applyMapPadding() {
@@ -1186,7 +1263,6 @@ class CarSurfaceRenderer(
         if (_isFollowing.value) {
             _isFollowing.value = false
             driveDirector.reset()
-            updateSpeedRingState(over = null)
         }
     }
 
@@ -1210,6 +1286,8 @@ class CarSurfaceRenderer(
         latestCng = e.cngService.stations.value
         latestHotspots = e.hotspotService.spots.value
         latestRelease = e.tileReleaseStore.release.value
+        latestTileServerDown = e.tileReleaseStore.health.isDown.value
+        latestIsOnline = activeNetworkMonitor().isOnline.value
     }
 
     private fun startCollectorsIfNeeded() {
@@ -1217,16 +1295,28 @@ class CarSurfaceRenderer(
         val e = env ?: return
         val scope = lifecycle.coroutineScope
 
+        if (e.networkMonitor == null && !ownsFallbackNetworkMonitor) {
+            fallbackNetworkMonitor.start()
+            ownsFallbackNetworkMonitor = true
+        }
+        val offlineSvc = offlineRegions()
+        if (e.offlineRegionService == null) {
+            collectorJobs += scope.launch(Dispatchers.IO) {
+                offlineSvc.loadCatalog(forceRefresh = false)
+            }
+        }
+
         collectorJobs += scope.launch(Dispatchers.Main) {
             e.locationEngine.telemetry.collect { tel ->
                 latestTelemetry = tel
-                speedOverlayView?.updateTelemetry(
-                    speedKmh = tel.speedKmh,
-                    limitKmh = tel.currentLimitKmh,
-                    isOverspeeding = tel.isOverspeeding,
-                    isDark = resolveIsDark(),
-                    languageCode = CarUiSupport.languageCode(latestSettings),
-                )
+                if (!latestIsOnline || latestTileServerDown || latestRelease == null) {
+                    val coord = tel.snappedCoordinate ?: tel.coordinate
+                    val nextOffline = offlineSvc.localPmtilesFiles(coord)
+                    if (nextOffline != latestOfflineFiles) {
+                        syncStyleIfNeeded()
+                    }
+                }
+                pushHudStateToOverlay()
                 followTelemetryOnMap(tel)
                 if (useFallbackCanvas) renderFallbackCanvas(force = false)
             }
@@ -1234,8 +1324,12 @@ class CarSurfaceRenderer(
         collectorJobs += scope.launch(Dispatchers.Main) {
             e.locationEngine.routeState.collect { route ->
                 latestRoute = route
+                if (route.activeRoute != null) {
+                    currentStreetName = null
+                }
                 syncStyleIfNeeded()
                 syncRouteLayers()
+                pushHudStateToOverlay()
                 if (useFallbackCanvas) renderFallbackCanvas(force = true)
             }
         }
@@ -1311,14 +1405,12 @@ class CarSurfaceRenderer(
         collectorJobs += scope.launch(Dispatchers.Main) {
             e.settings.state.collect { settings ->
                 val smartSilenceChanged = settings.smartSilenceEnabled != latestSettings.smartSilenceEnabled
+                val langChanged = settings.language != latestSettings.language
                 latestSettings = settings
-                speedOverlayView?.updateTelemetry(
-                    speedKmh = latestTelemetry.speedKmh,
-                    limitKmh = latestTelemetry.currentLimitKmh,
-                    isOverspeeding = latestTelemetry.isOverspeeding,
-                    isDark = resolveIsDark(),
-                    languageCode = CarUiSupport.languageCode(settings),
-                )
+                if (langChanged) {
+                    lastStreetProbeMs = 0L
+                    lastStreetProbeCoord = null
+                }
                 if (smartSilenceChanged) {
                     recomputeFamiliarCameraIds()
                 }
@@ -1326,13 +1418,13 @@ class CarSurfaceRenderer(
                 syncTrafficLayer()
                 syncTripodHotspotsLayer()
                 syncUserPuckLayer()
-                pushSpeedRingToOverlay()
+                pushHudStateToOverlay()
             }
         }
         collectorJobs += scope.launch(Dispatchers.Main) {
             CarThemeSource.revision.collect {
                 syncStyleIfNeeded()
-                pushSpeedRingToOverlay()
+                pushHudStateToOverlay()
             }
         }
         collectorJobs += scope.launch(Dispatchers.Main) {
@@ -1341,11 +1433,36 @@ class CarSurfaceRenderer(
                 syncStyleIfNeeded()
             }
         }
+        collectorJobs += scope.launch(Dispatchers.Main) {
+            e.tileReleaseStore.health.isDown.collect { down ->
+                if (latestTileServerDown != down) {
+                    latestTileServerDown = down
+                    syncStyleIfNeeded()
+                }
+            }
+        }
+        collectorJobs += scope.launch(Dispatchers.Main) {
+            activeNetworkMonitor().isOnline.collect { online ->
+                if (latestIsOnline != online) {
+                    latestIsOnline = online
+                    syncStyleIfNeeded()
+                }
+            }
+        }
+        collectorJobs += scope.launch(Dispatchers.Main) {
+            offlineSvc.downloadedRegionIds.collect {
+                syncStyleIfNeeded()
+            }
+        }
     }
 
     private fun stopCollectors() {
         for (job in collectorJobs) job.cancel()
         collectorJobs.clear()
+        if (ownsFallbackNetworkMonitor) {
+            fallbackNetworkMonitor.stop()
+            ownsFallbackNetworkMonitor = false
+        }
     }
 
     // ==================== Резервный Canvas-рендерер ====================
@@ -1431,21 +1548,7 @@ class CarSurfaceRenderer(
                 canvas.drawCircle(px, py, if (cam.id == alertId) 14f else 9f, fallbackCamPaint)
             }
 
-            // Кольцо превышения скорости вокруг стрелки автомобиля (резервный Canvas)
-            if (speedRingVisible && _isFollowing.value && !isInRouteOverview) {
-                val fbDensity = max(1f, surfaceDpi.toFloat() / DisplayMetrics.DENSITY_DEFAULT)
-                val rx = SpeedRingGate.radiusDp(40.0, 46.0).toFloat() * fbDensity
-                val ry = rx * 0.72f
-                fallbackRingRect.set(cx - rx, cy - ry, cx + rx, cy + ry)
-                fallbackRingCasingPaint.strokeWidth = AppConfig.SPEED_RING_CASING_WIDTH.toFloat() * fbDensity
-                fallbackRingCasingPaint.alpha = (255f * AppConfig.SPEED_RING_CASING_ALPHA.toFloat()).roundToInt()
-                fallbackRingPaint.color = if (isDark) 0xFFFF7A70.toInt() else 0xFFC62828.toInt()
-                fallbackRingPaint.strokeWidth = AppConfig.SPEED_RING_LINE_WIDTH.toFloat() * fbDensity
-                canvas.drawOval(fallbackRingRect, fallbackRingCasingPaint)
-                canvas.drawOval(fallbackRingRect, fallbackRingPaint)
-            }
-
-            // Стрелка автомобиля
+            // Стрелка автомобиля (без кольца превышения — §4.3)
             fallbackPuckPath.rewind()
             fallbackPuckPath.moveTo(cx, cy - 22f)
             fallbackPuckPath.lineTo(cx + 16f, cy + 16f)
@@ -1455,14 +1558,25 @@ class CarSurfaceRenderer(
             canvas.drawPath(fallbackPuckPath, fallbackPuckFillPaint)
             canvas.drawPath(fallbackPuckPath, fallbackPuckStrokePaint)
 
-            // Компактная плашка скорости и лимита внутри stableArea
-            fallbackPillPainter.draw(
+            // HUD скорости, лимита, прибытия / улицы строго внутри stableArea (Stage 0 / Stage 2)
+            val route = latestRoute
+            val hasRoute = route.activeRoute != null && !isInRouteOverview && !route.hasArrived
+            val nowSec = System.currentTimeMillis() / 1000.0
+            val arrivalSec = if (hasRoute) computeHudArrivalEpochSec(route, nowSec) else null
+            val remainingSec = arrivalSec?.let { ArrivalClock.secondsUntil(it, nowSec).coerceAtLeast(0.0) } ?: 0.0
+            val limitShown = if (latestSettings.speedLimitsEnabled) latestTelemetry.currentLimitKmh else null
+            fallbackHudPainter.draw(
                 canvas = canvas,
                 safeArea = effectiveStableArea(),
                 density = max(1f, surfaceDpi.toFloat() / DisplayMetrics.DENSITY_DEFAULT),
                 speedKmh = latestTelemetry.speedKmh,
-                limitKmh = latestTelemetry.currentLimitKmh,
-                isOverspeeding = latestTelemetry.isOverspeeding,
+                limitKmh = limitShown,
+                isOverspeeding = latestTelemetry.isOverspeeding && limitShown != null,
+                hasActiveRoute = hasRoute,
+                arrivalEpochSec = arrivalSec,
+                remainingSeconds = remainingSec,
+                remainingMeters = route.remainingMeters,
+                streetName = if (hasRoute || isInRouteOverview) null else currentStreetName,
                 isDark = isDark,
                 languageCode = CarUiSupport.languageCode(latestSettings),
             )
@@ -1548,7 +1662,7 @@ class CarSurfaceRenderer(
         uz.radarmap.data.CursorStyle.MOTO -> MapCursorStyle.MOTO
     }
 
-    /** Встроенная `Presentation` для рендеринга MapLibre + плашки скорости на виртуальном дисплее машины. */
+    /** Встроенная `Presentation` для рендеринга MapLibre + HUD на виртуальном дисплее машины. */
     private class CarMapPresentation(
         outerContext: Context,
         display: Display,
@@ -1556,7 +1670,7 @@ class CarSurfaceRenderer(
 
         lateinit var mapView: MapView
             private set
-        lateinit var speedOverlayView: CarSpeedLimitOverlayView
+        lateinit var hudOverlayView: CarHudOverlayView
             private set
 
         override fun onCreate(savedInstanceState: Bundle?) {
@@ -1564,7 +1678,7 @@ class CarSurfaceRenderer(
             val root = FrameLayout(context)
             val options = MapLibreMapOptions.createFromAttributes(context).textureMode(true)
             mapView = MapView(context, options)
-            speedOverlayView = CarSpeedLimitOverlayView(context)
+            hudOverlayView = CarHudOverlayView(context)
 
             root.addView(
                 mapView,
@@ -1574,7 +1688,7 @@ class CarSurfaceRenderer(
                 ),
             )
             root.addView(
-                speedOverlayView,
+                hudOverlayView,
                 FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT,
@@ -1585,38 +1699,30 @@ class CarSurfaceRenderer(
     }
 
     /**
-     * Лёгкий оверлей поверх MapView, рисующий компактную плашку скорости и круглый знак
-     * ограничения строго внутри правого нижнего угла `stableArea` (требования Android Auto Quality).
-     * Все [Paint], [Typeface], [RectF], [Rect] и [Path] переиспользуются без аллокаций в `onDraw()`.
+     * Лёгкий HUD поверх MapView (Stage 0 / Stage 2 CarPlay parity, §4.3):
+     * - Скорость + знак ограничения в правом нижнем углу `stableArea` (`cornerPanel = 20dp`, `1dp edgeOverMap`,
+     *   без теней, колец и свечения; при превышении — сплошная `dangerFill` с белыми цифрами и `км/ч` / `km/soat`).
+     * - Прибытие при активном маршруте: время первым (`11:46`), остаток вторым (`24 мин · 18 км` / `24 daq · 18 km`),
+     *   строго в локали приложения, БЕЗ плиток «флаг» / «дорога».
+     * - Улица при свободной езде (скрыта при ведении): чистая строка `19sp` SemiBold на `cornerPanel = 20dp`,
+     *   НЕ капсула и БЕЗ плитки значка.
+     * - Без кольца превышения и без объявлений владельца поверх карты.
      */
-    private class CarSpeedLimitOverlayView(context: Context) : View(context) {
+    private class CarHudOverlayView(context: Context) : View(context) {
         private val safeArea: Rect = Rect()
         private val drawArea: Rect = Rect()
-        private val pillPainter = SpeedLimitPillPainter()
+        private val hudPainter = CarHudPainter()
+
         private var speedKmh: Double = 0.0
         private var limitKmh: Int? = null
         private var isOverspeeding: Boolean = false
+        private var hasActiveRoute: Boolean = false
+        private var arrivalEpochSec: Double? = null
+        private var remainingSeconds: Double = 0.0
+        private var remainingMeters: Double = 0.0
+        private var streetName: String? = null
         private var isDark: Boolean = true
         private var languageCode: String = "ru"
-
-        // Перспективное кольцо превышения скорости (0 аллокаций в onDraw)
-        private val speedRingRect = RectF()
-        private val speedRingCasingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            color = Color.WHITE
-        }
-        private val speedRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-        }
-        private var speedRingTargetOn: Boolean = false
-        private var speedRingAlpha: Float = 0f
-        private var speedRingAnimFrom: Float = 0f
-        private var speedRingAnimStartMs: Long = 0L
-        private var speedRingAnimating: Boolean = false
-        private var speedRingCx: Float = 0f
-        private var speedRingCy: Float = 0f
-        private var speedRingPitchDeg: Float = 0f
-        private var speedRingRadiusDp: Float = SpeedRingGate.radiusDp(40.0, 46.0).toFloat()
 
         init {
             setWillNotDraw(false)
@@ -1630,52 +1736,44 @@ class CarSurfaceRenderer(
             invalidate()
         }
 
-        fun updateSpeedRing(
-            visible: Boolean,
-            centerX: Float,
-            centerY: Float,
-            pitchDeg: Float,
-            cursorWidthDp: Double,
-            cursorHeightDp: Double,
-            isDark: Boolean,
-        ) {
-            val radiusDp = SpeedRingGate.radiusDp(cursorWidthDp, cursorHeightDp).toFloat()
-            val geomChanged = speedRingCx != centerX || speedRingCy != centerY ||
-                speedRingPitchDeg != pitchDeg || speedRingRadiusDp != radiusDp || this.isDark != isDark
-            val visibilityChanged = speedRingTargetOn != visible
-            if (!geomChanged && !visibilityChanged) return
-
-            speedRingCx = centerX
-            speedRingCy = centerY
-            speedRingPitchDeg = pitchDeg
-            speedRingRadiusDp = radiusDp
-            this.isDark = isDark
-            if (visibilityChanged) {
-                speedRingTargetOn = visible
-                speedRingAnimFrom = speedRingAlpha
-                speedRingAnimStartMs = SystemClock.uptimeMillis()
-                speedRingAnimating = true
-            }
-            invalidate()
-        }
-
-        fun updateTelemetry(
+        fun updateHud(
             speedKmh: Double,
             limitKmh: Int?,
             isOverspeeding: Boolean,
+            hasActiveRoute: Boolean,
+            arrivalEpochSec: Double?,
+            remainingSeconds: Double,
+            remainingMeters: Double,
+            streetName: String?,
             isDark: Boolean,
             languageCode: String,
         ) {
             val roundedSpeed = speedKmh.roundToInt()
+            val arrivalMin = arrivalEpochSec?.let { (it / 60.0).toLong() }
+            val prevArrivalMin = this.arrivalEpochSec?.let { (it / 60.0).toLong() }
+            val remMin = (remainingSeconds / 60.0).roundToInt()
+            val prevRemMin = (this.remainingSeconds / 60.0).roundToInt()
+            val remDistBucket = (remainingMeters / 100.0).roundToInt()
+            val prevRemDistBucket = (this.remainingMeters / 100.0).roundToInt()
             if (this.speedKmh.roundToInt() == roundedSpeed &&
                 this.limitKmh == limitKmh &&
                 this.isOverspeeding == isOverspeeding &&
+                this.hasActiveRoute == hasActiveRoute &&
+                arrivalMin == prevArrivalMin &&
+                remMin == prevRemMin &&
+                remDistBucket == prevRemDistBucket &&
+                this.streetName == streetName &&
                 this.isDark == isDark &&
                 this.languageCode == languageCode
             ) return
             this.speedKmh = speedKmh
             this.limitKmh = limitKmh
             this.isOverspeeding = isOverspeeding
+            this.hasActiveRoute = hasActiveRoute
+            this.arrivalEpochSec = arrivalEpochSec
+            this.remainingSeconds = remainingSeconds
+            this.remainingMeters = remainingMeters
+            this.streetName = streetName
             this.isDark = isDark
             this.languageCode = languageCode
             invalidate()
@@ -1684,38 +1782,6 @@ class CarSurfaceRenderer(
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
             val density = max(1f, resources.displayMetrics.density)
-
-            if (speedRingAnimating) {
-                val fadeMs = max(1f, (AppConfig.SPEED_RING_FADE_SECONDS * 1000.0).toFloat())
-                val t = ((SystemClock.uptimeMillis() - speedRingAnimStartMs).toFloat() / fadeMs).coerceIn(0f, 1f)
-                val target = if (speedRingTargetOn) 1f else 0f
-                speedRingAlpha = speedRingAnimFrom + (target - speedRingAnimFrom) * t
-                if (t >= 1f) {
-                    speedRingAlpha = target
-                    speedRingAnimating = false
-                } else {
-                    postInvalidateOnAnimation()
-                }
-            }
-            if (speedRingAlpha > 0.005f && speedRingCx > 0f && speedRingCy > 0f) {
-                val rx = speedRingRadiusDp * density
-                val squash = cos(Math.toRadians(speedRingPitchDeg.toDouble().coerceIn(0.0, 80.0)))
-                    .toFloat()
-                    .coerceAtLeast(0.28f)
-                val ry = rx * squash
-                speedRingRect.set(speedRingCx - rx, speedRingCy - ry, speedRingCx + rx, speedRingCy + ry)
-
-                speedRingCasingPaint.strokeWidth = AppConfig.SPEED_RING_CASING_WIDTH.toFloat() * density
-                speedRingCasingPaint.alpha =
-                    (255f * AppConfig.SPEED_RING_CASING_ALPHA.toFloat() * speedRingAlpha).roundToInt().coerceIn(0, 255)
-                speedRingPaint.color = if (isDark) 0xFFFF7A70.toInt() else 0xFFC62828.toInt()
-                speedRingPaint.strokeWidth = AppConfig.SPEED_RING_LINE_WIDTH.toFloat() * density
-                speedRingPaint.alpha = (255f * speedRingAlpha).roundToInt().coerceIn(0, 255)
-
-                canvas.drawOval(speedRingRect, speedRingCasingPaint)
-                canvas.drawOval(speedRingRect, speedRingPaint)
-            }
-
             val area = if (!safeArea.isEmpty) {
                 safeArea
             } else {
@@ -1723,25 +1789,39 @@ class CarSurfaceRenderer(
                 drawArea
             }
             if (area.width() <= 0 || area.height() <= 0) return
-            pillPainter.draw(
+            hudPainter.draw(
                 canvas = canvas,
                 safeArea = area,
                 density = density,
                 speedKmh = speedKmh,
                 limitKmh = limitKmh,
                 isOverspeeding = isOverspeeding,
+                hasActiveRoute = hasActiveRoute,
+                arrivalEpochSec = arrivalEpochSec,
+                remainingSeconds = remainingSeconds,
+                remainingMeters = remainingMeters,
+                streetName = streetName,
                 isDark = isDark,
                 languageCode = languageCode,
             )
         }
     }
 
-    /** Переиспользуемый рисовальщик плашки скорости + знака ограничения (0 аллокаций в `onDraw`). */
-    private class SpeedLimitPillPainter {
-        private val boldTypeface: Typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        private val normalTypeface: Typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
-        private val pillRect = RectF()
-        private val pillPath = Path()
+    /**
+     * Переиспользуемый рисовальщик автомобильного HUD (0 аллокаций в `onDraw`):
+     * строго 8pt-сетка (`4 / 8 / 12 / 16 dp`), `cornerPanel = 20 dp`, 1dp `edgeOverMap`,
+     * три веса шрифта (`Bold` / `SemiBold` / `Regular`), 0 теней, 0 колец/свечений, 0 плиток в капсулах.
+     */
+    private class CarHudPainter {
+        private val boldTypeface: Typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        private val semiBoldTypeface: Typeface = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            Typeface.create(Typeface.SANS_SERIF, 600, false)
+        } else {
+            Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        private val regularTypeface: Typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+
+        private val panelRect = RectF()
         private val fontMetrics = Paint.FontMetrics()
 
         private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -1756,7 +1836,7 @@ class CarSurfaceRenderer(
             fontFeatureSettings = "tnum"
         }
         private val unitPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = normalTypeface
+            typeface = semiBoldTypeface
             textAlign = Paint.Align.CENTER
         }
         private val signFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -1765,13 +1845,27 @@ class CarSurfaceRenderer(
         }
         private val signRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            color = CarIconFactory.COLOR_DANGER
+            color = CarIconFactory.COLOR_SIGN_RED
         }
         private val limitPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = CarIconFactory.COLOR_DARK_INK
+            color = CarIconFactory.COLOR_TEXT_PRIMARY_DAY
             typeface = boldTypeface
             textAlign = Paint.Align.CENTER
             fontFeatureSettings = "tnum"
+        }
+        private val arrivalClockPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = boldTypeface
+            textAlign = Paint.Align.LEFT
+            fontFeatureSettings = "tnum"
+        }
+        private val arrivalSubPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = regularTypeface
+            textAlign = Paint.Align.LEFT
+            fontFeatureSettings = "tnum"
+        }
+        private val streetPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = semiBoldTypeface
+            textAlign = Paint.Align.LEFT
         }
 
         fun draw(
@@ -1781,72 +1875,156 @@ class CarSurfaceRenderer(
             speedKmh: Double,
             limitKmh: Int?,
             isOverspeeding: Boolean,
+            hasActiveRoute: Boolean,
+            arrivalEpochSec: Double?,
+            remainingSeconds: Double,
+            remainingMeters: Double,
+            streetName: String?,
             isDark: Boolean,
             languageCode: String,
         ) {
-            val margin = 14f * density
-            val pillH = 56f * density
+            // Строго сетка 8pt (`RadarSpace`) и радиус `cornerPanel = 20 dp` (`RadarRadius`)
+            val edge = RadarSpace.edge.value * density       // 16dp
+            val inset = RadarSpace.inset.value * density     // 12dp
+            val gap = RadarSpace.gap.value * density         // 8dp
+            val tight = RadarSpace.tight.value * density     // 4dp
+            val cornerR = RadarRadius.cornerPanel.value * density // 20dp
+            val borderW = 1f * density
+
+            val surfaceColor = if (isDark) CarIconFactory.COLOR_SURFACE_NIGHT else CarIconFactory.COLOR_SURFACE_DAY
+            val edgeColor = if (isDark) CarIconFactory.COLOR_EDGE_OVER_MAP_NIGHT else CarIconFactory.COLOR_EDGE_OVER_MAP_DAY
+            val primaryColor = if (isDark) CarIconFactory.COLOR_TEXT_PRIMARY_NIGHT else CarIconFactory.COLOR_TEXT_PRIMARY_DAY
+            val secondaryColor = if (isDark) CarIconFactory.COLOR_TEXT_SECONDARY_NIGHT else CarIconFactory.COLOR_TEXT_SECONDARY_DAY
+            val dangerFill = if (isDark) CarIconFactory.COLOR_DANGER_FILL_NIGHT else CarIconFactory.COLOR_DANGER_FILL_DAY
+
+            val compact = (safeArea.height() / density) < 320f
+            val speedTextSize = (if (compact) 38f else 46f) * density
+            val unitTextSize = 15f * density
             val signDiameter = 44f * density
-            val limit = limitKmh
-            val hasLimit = limit != null && limit > 0
-            val pillW = (if (hasLimit) 132f else 82f) * density
-
-            // Не рисуем, если безопасная область слишком узкая
-            if (safeArea.width() < pillW + margin * 2f || safeArea.height() < pillH + margin * 2f) return
-
-            val right = safeArea.right - margin
-            val bottom = safeArea.bottom - margin
-            val left = right - pillW
-            val top = bottom - pillH
-            pillRect.set(left, top, right, bottom)
-            val cornerR = pillH * 0.5f
-
-            bgPaint.color = when {
-                isOverspeeding -> CarIconFactory.COLOR_DANGER
-                isDark -> 0xE614181D.toInt()
-                else -> 0xF2FFFFFF.toInt()
-            }
-            borderPaint.strokeWidth = 1.5f * density
-            borderPaint.color = when {
-                isOverspeeding -> 0x66FFFFFF
-                isDark -> 0x33FFFFFF
-                else -> 0x26000000
-            }
-            pillPath.rewind()
-            pillPath.addRoundRect(pillRect, cornerR, cornerR, Path.Direction.CW)
-            canvas.drawPath(pillPath, bgPaint)
-            canvas.drawPath(pillPath, borderPaint)
-
-            // Цифра скорости + единица измерения (слева в капсуле)
-            val speedCenterX = if (hasLimit) left + 40f * density else pillRect.centerX()
-            val textColor = if (isOverspeeding || isDark) Color.WHITE else CarIconFactory.COLOR_DARK_INK
-            val subColor = if (isOverspeeding) 0xE6FFFFFF.toInt() else if (isDark) 0xB3FFFFFF.toInt() else 0xFF5C5B57.toInt()
-
-            speedPaint.color = textColor
-            speedPaint.textSize = 24f * density
-            unitPaint.color = subColor
-            unitPaint.textSize = 10.5f * density
 
             val speedVal = max(0, speedKmh.roundToInt()).toString()
-            canvas.drawText(speedVal, speedCenterX, top + 31f * density, speedPaint)
-            canvas.drawText(RadarFormatting.speedUnit(languageCode), speedCenterX, top + 46f * density, unitPaint)
+            val unitVal = CarUiSupport.speedUnit(languageCode)
+            speedPaint.textSize = speedTextSize
+            unitPaint.textSize = unitTextSize
 
-            // Круглый знак ограничения скорости (белый круг + красная кайма)
-            if (hasLimit && limit != null) {
-                val cx = right - signDiameter * 0.5f - 6f * density
-                val cy = pillRect.centerY()
+            val speedColW = max(
+                max(speedPaint.measureText("888"), speedPaint.measureText(speedVal)),
+                unitPaint.measureText(unitVal),
+            )
+            speedPaint.getFontMetrics(fontMetrics)
+            val speedCapH = -fontMetrics.ascent * 0.78f
+            unitPaint.getFontMetrics(fontMetrics)
+            val unitCapH = -fontMetrics.ascent * 0.80f
+
+            val activeLimit = limitKmh?.takeIf { it > 0 }
+            val speedContentH = speedCapH + tight + unitCapH
+            val panelH = max(speedContentH + inset * 2f, signDiameter + inset * 2f)
+            val speedPanelW = edge + speedColW + (if (activeLimit != null) gap + signDiameter + inset else edge)
+
+            if (safeArea.width() < speedPanelW + edge * 2f || safeArea.height() < panelH + edge * 2f) return
+
+            // 1. Блок скорости (+ знак ограничения) в правом нижнем углу stableArea
+            val speedRight = safeArea.right - edge
+            val bottom = safeArea.bottom - edge
+            val speedLeft = speedRight - speedPanelW
+            val top = bottom - panelH
+            panelRect.set(speedLeft, top, speedRight, bottom)
+
+            bgPaint.color = if (isOverspeeding) dangerFill else surfaceColor
+            borderPaint.strokeWidth = borderW
+            borderPaint.color = edgeColor
+            canvas.drawRoundRect(panelRect, cornerR, cornerR, bgPaint)
+            canvas.drawRoundRect(panelRect, cornerR, cornerR, borderPaint)
+
+            val speedCenterX = speedLeft + edge + speedColW * 0.5f
+            val contentTop = top + (panelH - speedContentH) * 0.5f
+            speedPaint.color = if (isOverspeeding) Color.WHITE else primaryColor
+            unitPaint.color = if (isOverspeeding) Color.WHITE else secondaryColor
+            canvas.drawText(speedVal, speedCenterX, contentTop + speedCapH, speedPaint)
+            canvas.drawText(unitVal, speedCenterX, contentTop + speedCapH + tight + unitCapH, unitPaint)
+
+            // Круглый знак ограничения скорости — БЕЗ колец превышения и свечений (§4.3)
+            if (activeLimit != null) {
+                val cx = speedRight - inset - signDiameter * 0.5f
+                val cy = panelRect.centerY()
                 val r = signDiameter * 0.5f
-                val ringWidth = 4.2f * density
+                val ringWidth = 4f * density
 
                 signRingPaint.strokeWidth = ringWidth
                 canvas.drawCircle(cx, cy, r, signFillPaint)
                 canvas.drawCircle(cx, cy, r - ringWidth * 0.5f, signRingPaint)
 
-                limitPaint.textSize = (if (limit >= 100) 15f else 18f) * density
+                limitPaint.textSize = (if (activeLimit >= 100) 15f else 19f) * density
                 limitPaint.getFontMetrics(fontMetrics)
                 val baseline = cy - (fontMetrics.ascent + fontMetrics.descent) * 0.5f
-                canvas.drawText(limit.toString(), cx, baseline, limitPaint)
+                canvas.drawText(activeLimit.toString(), cx, baseline, limitPaint)
             }
+
+            // Свободное место левее блока скорости внутри stableArea
+            val leftAreaRight = speedLeft - gap
+            val leftAreaLeft = safeArea.left + edge
+            val availLeftW = leftAreaRight - leftAreaLeft
+            if (availLeftW < 96f * density) return
+
+            // 2A. Прибытие при активном маршруте: время первым (11:46), остаток вторым (24 мин · 18 км / 24 daq · 18 km),
+            //     строго в локали приложения, БЕЗ плитки «флаг» (§4.3). Улица при ведении скрыта всегда.
+            if (hasActiveRoute) {
+                if (arrivalEpochSec != null) {
+                    val clockStr = RadarFormatting.clockTime(arrivalEpochSec)
+                    val remStr = CarUiSupport.remainingSummary(remainingSeconds, remainingMeters, languageCode)
+
+                    arrivalClockPaint.textSize = (if (compact) 24f else 30f) * density
+                    arrivalClockPaint.color = primaryColor
+                    arrivalSubPaint.textSize = 15f * density
+                    arrivalSubPaint.color = secondaryColor
+
+                    val textW = max(arrivalClockPaint.measureText(clockStr), arrivalSubPaint.measureText(remStr))
+                    val arrW = textW + edge * 2f
+                    if (arrW <= availLeftW) {
+                        val arrLeft = leftAreaRight - arrW
+                        panelRect.set(arrLeft, top, leftAreaRight, bottom)
+                        bgPaint.color = surfaceColor
+                        canvas.drawRoundRect(panelRect, cornerR, cornerR, bgPaint)
+                        canvas.drawRoundRect(panelRect, cornerR, cornerR, borderPaint)
+
+                        arrivalClockPaint.getFontMetrics(fontMetrics)
+                        val clockCapH = -fontMetrics.ascent * 0.78f
+                        arrivalSubPaint.getFontMetrics(fontMetrics)
+                        val subCapH = -fontMetrics.ascent * 0.80f
+                        val totalTextH = clockCapH + tight + subCapH
+                        val textTop = top + (panelH - totalTextH) * 0.5f
+                        val textX = arrLeft + edge
+
+                        canvas.drawText(clockStr, textX, textTop + clockCapH, arrivalClockPaint)
+                        canvas.drawText(remStr, textX, textTop + clockCapH + tight + subCapH, arrivalSubPaint)
+                    }
+                }
+                return
+            }
+
+            // 2B. Улица при свободной езде (скрыта при ведении): чистая строка 19sp SemiBold на cornerPanel 20dp,
+            //     НЕ капсула и БЕЗ плитки «дорога» (§4.2–4.3)
+            val cleanStreet = streetName?.trim()?.takeIf { it.isNotEmpty() } ?: return
+            streetPaint.textSize = 19f * density
+            streetPaint.color = primaryColor
+            streetPaint.getFontMetrics(fontMetrics)
+            val streetLineH = fontMetrics.descent - fontMetrics.ascent
+            val streetPanelH = streetLineH + inset * 2f
+            val maxStreetTextW = (availLeftW - edge * 2f).coerceAtLeast(0f)
+            if (maxStreetTextW < 48f * density) return
+
+            val ellipsized = TextUtils.ellipsize(cleanStreet, streetPaint, maxStreetTextW, TextUtils.TruncateAt.END)
+            val measuredW = streetPaint.measureText(ellipsized, 0, ellipsized.length)
+            val streetPanelW = min(availLeftW, measuredW + edge * 2f)
+
+            val streetTop = bottom - streetPanelH
+            panelRect.set(leftAreaLeft, streetTop, leftAreaLeft + streetPanelW, bottom)
+            bgPaint.color = surfaceColor
+            canvas.drawRoundRect(panelRect, cornerR, cornerR, bgPaint)
+            canvas.drawRoundRect(panelRect, cornerR, cornerR, borderPaint)
+
+            val streetBaseline = panelRect.centerY() - (fontMetrics.ascent + fontMetrics.descent) * 0.5f
+            canvas.drawText(ellipsized, 0, ellipsized.length, leftAreaLeft + edge, streetBaseline, streetPaint)
         }
     }
 
@@ -1865,5 +2043,18 @@ class CarSurfaceRenderer(
         private const val TAP_HIT_RADIUS_DP = 24f
         private const val OVERVIEW_EXTRA_PADDING_DP = 36f
         private const val FALLBACK_MIN_FRAME_MS = 250L
+        private const val STREET_PROBE_INTERVAL_MS = 1_500L
+        private const val STREET_PROBE_STEP_METERS = 15.0
+        private const val STREET_PROBE_HALF_DP = 24f
+        private val STREET_PROBE_LAYERS = arrayOf(
+            "radar-roads",
+            "radar-roads-stub",
+            "radar-bridge",
+            "radar-tunnel",
+            "highway-name-major",
+            "highway-name-minor",
+        )
+        private val STREET_KEYS_RU = arrayOf("name:ru", "name", "name:latin", "name:uz")
+        private val STREET_KEYS_UZ = arrayOf("name:uz", "name:latin", "name", "name:ru")
     }
 }

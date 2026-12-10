@@ -32,6 +32,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -50,32 +53,35 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import uz.radarmap.domain.CameraType
 import kotlin.math.max
-import kotlin.math.roundToInt
 
 // ==================== Монетки камер и знак лимита (вариант D «Яркие камеры») ====================
 
@@ -94,7 +100,7 @@ fun CameraCoinIcon(
     size: Dp = 36.dp,
     alert: Boolean = false,
     dashedRim: Boolean = false,
-    shadow: Boolean = false,
+    @Suppress("UNUSED_PARAMETER") shadow: Boolean = false,
     active: Boolean = false,
     fillOverride: Color? = null,
     inkOverride: Color? = null,
@@ -147,21 +153,8 @@ fun CameraCoinIcon(
                         val dashedStroke = if (dashEffect != null) {
                             Stroke(width = rimW, join = StrokeJoin.Round, pathEffect = dashEffect)
                         } else null
-                        val shadowDy = 1.5.dp.toPx()
 
                         onDrawBehind {
-                            if (shadow) {
-                                translate(top = shadowDy) {
-                                    rotate(45f) {
-                                        drawRoundRect(
-                                            color = Color(0x38000000),
-                                            topLeft = outerTopLeft,
-                                            size = outerSize,
-                                            cornerRadius = outerRadius,
-                                        )
-                                    }
-                                }
-                            }
                             rotate(45f) {
                                 if (dashedStroke != null) {
                                     drawRoundRect(
@@ -203,13 +196,7 @@ fun CameraCoinIcon(
         }
     } else {
         Box(
-            modifier = modifier
-                .size(size)
-                .then(
-                    if (shadow) {
-                        Modifier.shadow(3.dp, CircleShape, ambientColor = Color(0x66000000), spotColor = Color(0x66000000))
-                    } else Modifier,
-                ),
+            modifier = modifier.size(size),
             contentAlignment = Alignment.Center,
         ) {
             Spacer(
@@ -256,7 +243,7 @@ fun SpeedLimitSign(
     modifier: Modifier = Modifier,
     size: Dp = 42.dp,
     isAssumed: Boolean = false,
-    glow: Boolean = false,
+    @Suppress("UNUSED_PARAMETER") glow: Boolean = false,
 ) {
     val colors = LocalRadarColors.current
     val density = LocalDensity.current
@@ -265,13 +252,7 @@ fun SpeedLimitSign(
     val label = if (isAssumed) "≈$limitKmh" else limitKmh.toString()
 
     Box(
-        modifier = modifier
-            .size(size)
-            .then(
-                if (glow) {
-                    Modifier.shadow(3.dp, CircleShape, ambientColor = Color(0x66000000), spotColor = Color(0x66000000))
-                } else Modifier,
-            ),
+        modifier = modifier.size(size),
         contentAlignment = Alignment.Center,
     ) {
         Spacer(
@@ -296,7 +277,7 @@ fun SpeedLimitSign(
             color = Color.Black,
             fontSize = fontSize,
             lineHeight = fontSize,
-            fontWeight = FontWeight.Black,
+            fontWeight = FontWeight.Bold,
             style = RadarTypography.metric.copy(fontSize = fontSize, lineHeight = fontSize),
             maxLines = 1,
             softWrap = false,
@@ -340,21 +321,21 @@ fun PrimaryButton(
         modifier = modifier
             .scale(scale)
             .alpha(if (enabled) 1f else 0.45f)
-            .defaultMinSize(minHeight = 54.dp),
-        shape = RoundedCornerShape(RadarRadius.medium),
+            .defaultMinSize(minHeight = 52.dp),
+        shape = RoundedCornerShape(RadarRadius.cornerInner),
         color = bg,
         contentColor = fg,
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 15.dp),
+                .padding(horizontal = RadarSpace.edge, vertical = RadarSpace.edge),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (icon != null) {
                 RadarUiIcon(name = icon, tint = fg, size = 19.dp)
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(RadarSpace.gap))
             }
             Text(
                 text = text,
@@ -365,7 +346,7 @@ fun PrimaryButton(
                 overflow = TextOverflow.Ellipsis,
             )
             if (trailingIcon != null) {
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(RadarSpace.gap))
                 RadarUiIcon(name = trailingIcon, tint = fg, size = 18.dp)
             }
         }
@@ -408,7 +389,7 @@ fun SecondaryButton(
             .scale(scale)
             .alpha(if (enabled) 1f else 0.45f)
             .defaultMinSize(minHeight = 52.dp),
-        shape = RoundedCornerShape(RadarRadius.medium),
+        shape = RoundedCornerShape(RadarRadius.cornerInner),
         color = colors.surface,
         contentColor = fg,
         border = BorderStroke(1.dp, colors.stroke),
@@ -416,13 +397,13 @@ fun SecondaryButton(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(horizontal = RadarSpace.edge, vertical = RadarSpace.edge),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (icon != null) {
                 RadarUiIcon(name = icon, tint = fg, size = 18.dp)
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(RadarSpace.gap))
             }
             Text(
                 text = text,
@@ -470,20 +451,20 @@ fun QuietButton(
             .scale(scale)
             .alpha(if (enabled) 1f else 0.45f)
             .defaultMinSize(minHeight = 52.dp),
-        shape = RoundedCornerShape(RadarRadius.medium),
+        shape = RoundedCornerShape(RadarRadius.cornerInner),
         color = colors.quietFill,
         contentColor = fg,
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(horizontal = RadarSpace.edge, vertical = RadarSpace.edge),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (icon != null) {
                 RadarUiIcon(name = icon, tint = fg, size = 18.dp)
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(RadarSpace.gap))
             }
             Text(
                 text = text,
@@ -499,7 +480,7 @@ fun QuietButton(
 
 enum class PillButtonStyle { ACCENT, QUIET, DESTRUCTIVE }
 
-/** Капсульная кнопка действия внутри строк и баннеров 1:1 с `PillButton`. */
+/** Кнопка действия внутри карточек, строк и баннеров 1:1 с `PillButton` (`cornerInner`, 44 dp). */
 @Composable
 fun PillButton(
     text: String,
@@ -534,18 +515,18 @@ fun PillButton(
             .scale(scale)
             .alpha(if (enabled) 1f else 0.45f)
             .defaultMinSize(minHeight = RadarRadius.controlSize),
-        shape = CircleShape,
+        shape = RoundedCornerShape(RadarRadius.cornerInner),
         color = colors.quietFill,
         contentColor = fg,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = RadarSpace.edge, vertical = RadarSpace.gap),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (icon != null) {
                 RadarUiIcon(name = icon, tint = fg, size = 15.dp)
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(RadarSpace.gap))
             }
             Text(
                 text = text,
@@ -603,7 +584,7 @@ fun CloseButton(
 
 /**
  * Круглая кнопка управления поверх карты 1:1 с `CircleControl`:
- * высокая контрастность тени в светлой теме (компенсирует внутреннее затухание RenderNode).
+ * сплошная поверхность `surface` и кромка 1 dp `edgeOverMap`, БЕЗ тени (`docs/design_language.md`, §1.3).
  */
 @Composable
 fun CircleControl(
@@ -625,7 +606,6 @@ fun CircleControl(
         animationSpec = spring(dampingRatio = 0.75f, stiffness = 520f),
         label = "circleScale",
     )
-    val shadowTint = if (colors.isDaylight) Color(0xA60B1B33) else Color(0xE6000000)
 
     Surface(
         onClick = {
@@ -635,17 +615,11 @@ fun CircleControl(
         interactionSource = interaction,
         modifier = modifier
             .scale(scale)
-            .size(size)
-            .shadow(
-                elevation = 6.dp,
-                shape = CircleShape,
-                ambientColor = shadowTint,
-                spotColor = shadowTint,
-            ),
+            .size(size),
         shape = CircleShape,
         color = containerColor ?: colors.surface,
         contentColor = contentColor ?: colors.textPrimary,
-        border = BorderStroke(borderWidth, borderColor ?: colors.edgeControl),
+        border = BorderStroke(borderWidth, borderColor ?: colors.edgeOverMap),
     ) {
         Box(contentAlignment = Alignment.Center) {
             content()
@@ -673,16 +647,16 @@ fun CircleActionButton(
     )
 }
 
-// ==================== Поверхности: StatCard (без тени) vs MapSurface (с тенью) ====================
+// ==================== Поверхности: StatCard (edgePanel) и MapSurface / MapChip (edgeOverMap) ====================
 
-/** Контентная карточка 1:1 с `.statCard(padding: 16, radius: 16)`: НОЛЬ тени. */
+/** Контентная карточка в листах 1:1 с `.statCard()` (`cornerPanel` 20 dp, кромка `edgePanel` 1 dp, НОЛЬ тени). */
 @Composable
 fun StatCard(
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = RadarRadius.medium,
+    cornerRadius: Dp = RadarRadius.cornerPanel,
     containerColor: Color? = null,
     showBorder: Boolean = true,
-    contentPadding: PaddingValues = PaddingValues(16.dp),
+    contentPadding: PaddingValues = PaddingValues(RadarSpace.edge),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = LocalRadarColors.current
@@ -697,42 +671,139 @@ fun StatCard(
 }
 
 /**
- * Плавающая панель поверх живой карты 1:1 с `.mapSurface()`:
- * чёткая тень в светлой и тёмной теме (`0xB30B1B33` / `0xFF000000` для RenderNode).
+ * Плавающая панель поверх карты 1:1 с `.mapSurface()`:
+ * сплошная поверхность `surface`, радиус `cornerPanel` (20 dp), кромка 1 dp `edgeOverMap`, НОЛЬ тени.
  */
 @Composable
 fun MapSurface(
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = RadarRadius.panel,
+    cornerRadius: Dp = RadarRadius.cornerPanel,
     containerColor: Color? = null,
     borderColor: Color? = null,
-    contentPadding: PaddingValues = PaddingValues(14.dp),
+    contentPadding: PaddingValues = PaddingValues(RadarSpace.inset),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = LocalRadarColors.current
     val shape = RoundedCornerShape(cornerRadius)
-    val shadowTint = if (colors.isDaylight) Color(0xB30B1B33) else Color(0xFF000000)
     Surface(
-        modifier = modifier.shadow(
-            elevation = 10.dp,
-            shape = shape,
-            ambientColor = shadowTint,
-            spotColor = shadowTint,
-        ),
+        modifier = modifier,
         shape = shape,
         color = containerColor ?: colors.surface,
-        border = BorderStroke(1.dp, borderColor ?: colors.edgePanel),
+        border = BorderStroke(1.dp, borderColor ?: colors.edgeOverMap),
     ) {
         Column(modifier = Modifier.padding(contentPadding), content = content)
+    }
+}
+
+/**
+ * Капсульный чип поверх карты 1:1 с `MapChip.swift`:
+ * `surface` + кромка 1 dp `edgeOverMap`, высота 44 dp (нажимаемый) или 36 dp (справочный), БЕЗ тени.
+ */
+@Composable
+fun MapChip(
+    title: String,
+    modifier: Modifier = Modifier,
+    caption: String? = null,
+    glyphIcon: String? = null,
+    glyphBackground: Color? = null,
+    glyphTint: Color? = null,
+    onClick: (() -> Unit)? = null,
+) {
+    val colors = LocalRadarColors.current
+    val haptic = LocalHapticFeedback.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && onClick != null) 0.96f else 1f,
+        animationSpec = spring(dampingRatio = 0.75f, stiffness = 520f),
+        label = "mapChipScale",
+    )
+    val shape = RoundedCornerShape(50)
+    val hasGlyph = glyphIcon != null
+    val chipModifier = modifier
+        .scale(scale)
+        .defaultMinSize(minHeight = if (onClick != null) RadarRadius.controlSize else 36.dp)
+
+    val rowContent: @Composable () -> Unit = {
+        Row(
+            modifier = Modifier.padding(
+                start = if (hasGlyph) RadarSpace.gap else RadarSpace.inset,
+                end = RadarSpace.inset,
+                top = RadarSpace.tight,
+                bottom = RadarSpace.tight,
+            ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap),
+        ) {
+            if (glyphIcon != null) {
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(glyphBackground ?: colors.accentFill),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    RadarUiIcon(
+                        name = glyphIcon,
+                        tint = glyphTint ?: colors.onAccentFill,
+                        size = 14.dp,
+                        strokeScale = 1.15f,
+                    )
+                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+                Text(
+                    text = title,
+                    style = RadarTypography.bodyMedium,
+                    color = colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (!caption.isNullOrBlank()) {
+                    Text(
+                        text = caption,
+                        style = RadarTypography.caption,
+                        color = colors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+
+    if (onClick != null) {
+        Surface(
+            onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            },
+            interactionSource = interaction,
+            modifier = chipModifier,
+            shape = shape,
+            color = colors.surface,
+            contentColor = colors.textPrimary,
+            border = BorderStroke(1.dp, colors.edgeOverMap),
+            content = rowContent,
+        )
+    } else {
+        Surface(
+            modifier = chipModifier,
+            shape = shape,
+            color = colors.surface,
+            contentColor = colors.textPrimary,
+            border = BorderStroke(1.dp, colors.edgeOverMap),
+            content = rowContent,
+        )
     }
 }
 
 @Composable
 fun SolidPanel(
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = RadarRadius.medium,
+    cornerRadius: Dp = RadarRadius.cornerPanel,
     containerColor: Color? = null,
-    contentPadding: PaddingValues = PaddingValues(16.dp),
+    contentPadding: PaddingValues = PaddingValues(RadarSpace.edge),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     StatCard(
@@ -747,19 +818,18 @@ fun SolidPanel(
 // ==================== Бейджи, чипы, статусы, шапки, сегменты ====================
 
 /**
- * Знак-иконка строки 1:1 с `IconBadge` / `IconTone.look` (стиль D «Тонированные плитки»):
+ * Знак-иконка строки 1:1 с `IconBadge` / `IconTone.look` (единый язык дизайна, §3):
  * 1. `IconBadgeStyle.GLYPH`: цветной глиф на тихом круге `quietFill`.
- * 2. Явный `tone`: для `CAMERA` + символа камеры -> `CameraCoinIcon`, иначе `IconTile`.
+ * 2. Явный `tone`: для [IconTone.RED] + символа камеры -> `CameraCoinIcon`, иначе `IconTile`.
  * 3. Незаданное (`tint == textTertiary`): тихий круг `quietFill` + глиф `textTertiary`.
  * 4. Символы монеток камер -> `CameraCoinIcon`.
- * 5. Семантический `tint` (`accent` -> ROUTE, `warning` -> MONEY, `success` -> TRIP; `danger` делегирует в `ofSymbol`).
- * 6. Фоллбэк -> `IconTile(icon, IconTone.ofSymbol(icon), size)`.
+ * 5. Без явного `tone` -> нейтральная плитка `IconTile(icon, IconTone.NEUTRAL, size)` (без радуги по символу/цвету).
  */
 @Composable
 fun IconBadge(
     icon: String,
     tint: Color? = null,
-    size: Dp = 30.dp,
+    size: Dp = RowMetrics.badge,
     modifier: Modifier = Modifier,
     tone: IconTone? = null,
     cameraActive: Boolean = false,
@@ -770,7 +840,7 @@ fun IconBadge(
 
     if (style == IconBadgeStyle.GLYPH) {
         val glyphTint = tint ?: tone?.ink(isDark) ?: colors.textSecondary
-        val cameraType = cameraTypeForSymbol(icon, allowGenericOther = tone == IconTone.CAMERA)
+        val cameraType = cameraTypeForSymbol(icon, allowGenericOther = tone == IconTone.RED)
         Box(
             modifier = modifier
                 .size(size)
@@ -797,7 +867,7 @@ fun IconBadge(
     }
 
     if (tone != null) {
-        if (tone == IconTone.CAMERA) {
+        if (tone == IconTone.RED) {
             val cameraType = cameraTypeForSymbol(icon, allowGenericOther = true)
             if (cameraType != null) {
                 CameraCoinIcon(
@@ -842,12 +912,10 @@ fun IconBadge(
         return
     }
 
-    val resolvedTone = (if (tint != null) IconTone.ofTint(tint, icon, colors) else null)
-        ?: IconTone.ofSymbol(icon)
-    IconTile(icon = icon, tone = resolvedTone, modifier = modifier, size = size)
+    IconTile(icon = icon, tone = IconTone.NEUTRAL, modifier = modifier, size = size)
 }
 
-/** Неинтерактивный тег статуса 1:1 с `StatusTag` (нейтральная капсула `quietFill`). */
+/** Неинтерактивный тег статуса 1:1 с `StatusTag` (`cornerSmall` 8 dp, `quietFill`). */
 @Composable
 fun StatusTag(
     text: String,
@@ -863,11 +931,11 @@ fun StatusTag(
     }
     Row(
         modifier = modifier
-            .clip(CircleShape)
+            .clip(RoundedCornerShape(RadarRadius.cornerSmall))
             .background(colors.quietFill)
-            .padding(horizontal = 8.dp, vertical = 4.dp),
+            .padding(horizontal = RadarSpace.gap, vertical = RadarSpace.tight),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(RadarSpace.tight),
     ) {
         if (icon != null) {
             RadarUiIcon(name = icon, tint = ink, size = 12.dp)
@@ -903,11 +971,12 @@ fun ChoiceChip(
     )
     val fg = if (selected) colors.onAccentFill else colors.textPrimary
     val hasTile = tone != null && icon != null
+    val capsule = RoundedCornerShape(50)
     Box(
         modifier = modifier
             .scale(scale)
             .defaultMinSize(minHeight = RadarRadius.controlSize)
-            .clip(CircleShape)
+            .clip(capsule)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -922,16 +991,16 @@ fun ChoiceChip(
         Row(
             modifier = Modifier
                 .defaultMinSize(minHeight = 36.dp)
-                .clip(CircleShape)
+                .clip(capsule)
                 .background(if (selected) colors.accentFill else colors.quietFill)
                 .padding(
-                    start = if (hasTile) 7.dp else 14.dp,
-                    end = 14.dp,
-                    top = if (hasTile) 7.dp else 8.dp,
-                    bottom = if (hasTile) 7.dp else 8.dp,
+                    start = if (hasTile) RadarSpace.gap else RadarSpace.inset,
+                    end = RadarSpace.inset,
+                    top = RadarSpace.tight,
+                    bottom = RadarSpace.tight,
                 ),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(if (hasTile) 8.dp else 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (hasTile) RadarSpace.gap else RadarSpace.tight),
         ) {
             if (icon != null && tone != null) {
                 IconTile(icon = icon, tone = tone, size = 22.dp, onAccent = selected)
@@ -985,23 +1054,23 @@ fun InlineNavBar(
     Layout(
         modifier = modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 50.dp)
-            .padding(horizontal = 8.dp, vertical = 4.dp),
+            .defaultMinSize(minHeight = RadarRadius.controlSize)
+            .padding(horizontal = RadarSpace.gap, vertical = RadarSpace.tight),
         content = {
             // Slot 0: Leading
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (onBack != null) {
                     Row(
                         modifier = Modifier
-                            .defaultMinSize(minHeight = RadarRadius.controlSize)
-                            .clip(RoundedCornerShape(10.dp))
+                            .defaultMinSize(minWidth = RadarRadius.controlSize, minHeight = RadarRadius.controlSize)
+                            .clip(RoundedCornerShape(RadarRadius.cornerSmall))
                             .clickable(role = Role.Button) {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onBack()
                             }
-                            .padding(horizontal = 8.dp, vertical = 10.dp),
+                            .padding(horizontal = RadarSpace.gap, vertical = RadarSpace.gap),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(RadarSpace.tight),
                     ) {
                         RadarUiIcon(name = "chevronLeft", tint = colors.accent, size = 18.dp, strokeScale = 1.2f)
                         if (!effectiveBackLabel.isNullOrBlank()) {
@@ -1016,13 +1085,13 @@ fun InlineNavBar(
                 } else if (leadingLabel != null && onLeading != null) {
                     Box(
                         modifier = Modifier
-                            .defaultMinSize(minHeight = RadarRadius.controlSize)
-                            .clip(RoundedCornerShape(10.dp))
+                            .defaultMinSize(minWidth = RadarRadius.controlSize, minHeight = RadarRadius.controlSize)
+                            .clip(RoundedCornerShape(RadarRadius.cornerSmall))
                             .clickable(role = Role.Button) {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onLeading()
                             }
-                            .padding(horizontal = 10.dp, vertical = 10.dp),
+                            .padding(horizontal = RadarSpace.inset, vertical = RadarSpace.gap),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
@@ -1038,19 +1107,19 @@ fun InlineNavBar(
             // Slot 1: Trailing
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                horizontalArrangement = Arrangement.spacedBy(RadarSpace.tight),
             ) {
                 trailingContent?.invoke()
                 if (trailingLabel != null && onTrailing != null) {
                     Box(
                         modifier = Modifier
-                            .defaultMinSize(minHeight = RadarRadius.controlSize)
-                            .clip(RoundedCornerShape(10.dp))
+                            .defaultMinSize(minWidth = RadarRadius.controlSize, minHeight = RadarRadius.controlSize)
+                            .clip(RoundedCornerShape(RadarRadius.cornerSmall))
                             .clickable(enabled = trailingEnabled, role = Role.Button) {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onTrailing()
                             }
-                            .padding(horizontal = 10.dp, vertical = 10.dp),
+                            .padding(horizontal = RadarSpace.inset, vertical = RadarSpace.gap),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
@@ -1074,7 +1143,7 @@ fun InlineNavBar(
         },
     ) { measurables, constraints ->
         val totalW = constraints.maxWidth
-        val gapPx = 8.dp.roundToPx()
+        val gapPx = RadarSpace.gap.roundToPx()
         val loose = constraints.copy(minWidth = 0, minHeight = 0)
         val leadingPlaceable = measurables[0].measure(loose)
         val trailingPlaceable = measurables[1].measure(loose)
@@ -1088,7 +1157,7 @@ fun InlineNavBar(
         )
 
         val height = max(
-            44.dp.roundToPx(),
+            RadarRadius.controlSize.roundToPx(),
             max(leadingPlaceable.height, max(trailingPlaceable.height, titlePlaceable.height)),
         )
 
@@ -1103,7 +1172,11 @@ fun InlineNavBar(
     }
 }
 
-/** Шапка коротких штор (`SheetHeader.swift`). */
+/**
+ * Единая шапка всех листов 1:1 с Stage 0 `SheetHeader.swift`:
+ * заголовок `24 sp Bold`, необязательная подпись `15 sp Regular`,
+ * необязательная 44 dp кнопка «Назад», справа аксессуар и «Готово» / `CloseButton` (44 dp).
+ */
 @Composable
 fun SheetHeader(
     title: String,
@@ -1112,27 +1185,51 @@ fun SheetHeader(
     modifier: Modifier = Modifier,
     doneLabel: String? = null,
     accessory: (@Composable () -> Unit)? = null,
+    onBack: (() -> Unit)? = null,
+    contentPadding: PaddingValues = PaddingValues(bottom = RadarSpace.gap),
 ) {
     val colors = LocalRadarColors.current
+    val haptic = LocalHapticFeedback.current
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(bottom = 8.dp),
+            .padding(contentPadding),
         verticalAlignment = Alignment.Top,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap),
     ) {
+        if (onBack != null) {
+            Box(
+                modifier = Modifier
+                    .size(RadarRadius.controlSize)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onBack()
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .background(colors.quietFill),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    RadarUiIcon(name = "chevronLeft", tint = colors.textPrimary, size = 14.dp, strokeScale = 1.2f)
+                }
+            }
+        }
         Column(
             modifier = Modifier
                 .weight(1f)
-                .padding(top = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+                .padding(top = RadarSpace.tight),
+            verticalArrangement = Arrangement.spacedBy(RadarSpace.tight),
         ) {
             Text(
                 text = title,
                 style = RadarTypography.title,
                 color = colors.textPrimary,
                 maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
             )
             if (!subtitle.isNullOrBlank()) {
                 Text(
@@ -1140,7 +1237,6 @@ fun SheetHeader(
                     style = RadarTypography.body,
                     color = colors.textSecondary,
                     maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -1148,10 +1244,13 @@ fun SheetHeader(
         if (doneLabel != null) {
             Box(
                 modifier = Modifier
-                    .defaultMinSize(minHeight = RadarRadius.controlSize)
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable(role = Role.Button, onClick = onClose)
-                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                    .defaultMinSize(minWidth = RadarRadius.controlSize, minHeight = RadarRadius.controlSize)
+                    .clip(RoundedCornerShape(RadarRadius.cornerInner))
+                    .clickable(role = Role.Button) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onClose()
+                    }
+                    .padding(horizontal = RadarSpace.inset, vertical = RadarSpace.gap),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -1167,9 +1266,136 @@ fun SheetHeader(
 }
 
 /**
- * Сегментированный переключатель 1:1 с iOS `.pickerStyle(.segmented)`:
- * - В тёмной теме трек темнее активной пилюли (`#141414` трек, `#333336` приподнятая пилюля с тонкой гранью).
- * - Плавная пружинная анимация скольжения пилюли + хаптик + адаптивный кегль против обрезки узбекских меток.
+ * Поле поиска под `SheetHeader` (1:1 с `SheetSearchField.swift`):
+ * радиус `cornerInner` (12 dp), кромка `edgePanel` 1 dp, мишень касания `48 dp`,
+ * автофокус при открытии и 48 dp кнопка очистки.
+ */
+@Composable
+fun SheetSearchField(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    autoFocus: Boolean = false,
+    focusRequester: FocusRequester = remember { FocusRequester() },
+    clearContentDescription: String? = null,
+    onSearch: (() -> Unit)? = null,
+) {
+    val colors = LocalRadarColors.current
+    val haptic = LocalHapticFeedback.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val shape = RoundedCornerShape(RadarRadius.cornerInner)
+
+    LaunchedEffect(autoFocus) {
+        if (autoFocus) {
+            runCatching { focusRequester.requestFocus() }
+            keyboard?.show()
+        }
+    }
+
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 48.dp)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+            ) {
+                runCatching { focusRequester.requestFocus() }
+                keyboard?.show()
+            },
+        shape = shape,
+        color = colors.surface,
+        border = BorderStroke(1.dp, colors.edgePanel),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 48.dp)
+                .padding(
+                    start = RadarSpace.inset,
+                    end = if (query.isEmpty()) RadarSpace.inset else 0.dp,
+                ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap),
+        ) {
+            RadarUiIcon(
+                name = "search",
+                tint = colors.textSecondary,
+                size = 16.dp,
+                strokeScale = 1.15f,
+            )
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(vertical = RadarSpace.inset),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                if (query.isEmpty()) {
+                    Text(
+                        text = placeholder,
+                        style = RadarTypography.headline,
+                        color = colors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                BasicTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    singleLine = true,
+                    textStyle = RadarTypography.headline.copy(color = colors.textPrimary),
+                    cursorBrush = SolidColor(colors.accent),
+                    keyboardOptions = KeyboardOptions(
+                        imeAction = ImeAction.Search,
+                        autoCorrectEnabled = false,
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onSearch = {
+                            onSearch?.invoke()
+                            keyboard?.hide()
+                        },
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(focusRequester),
+                )
+            }
+            if (query.isNotEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .then(
+                            if (clearContentDescription != null) {
+                                Modifier.semantics { contentDescription = clearContentDescription }
+                            } else Modifier,
+                        )
+                        .clickable(role = Role.Button) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onQueryChange("")
+                            runCatching { focusRequester.requestFocus() }
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(24.dp)
+                            .clip(CircleShape)
+                            .background(colors.quietFill),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        RadarUiIcon(name = "xmark", tint = colors.textTertiary, size = 12.dp, strokeScale = 1.25f)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Сегментированный переключатель 1:1 с iOS `.pickerStyle(.segmented)` (без теней):
+ * трек `cornerInner` (12 dp), активная пилюля `cornerSmall` (8 dp) с кромкой `edgePanel` 1 dp.
  */
 @Composable
 fun RadarSegmentedControl(
@@ -1184,22 +1410,16 @@ fun RadarSegmentedControl(
     val haptic = LocalHapticFeedback.current
     val safeIndex = selectedIndex.coerceIn(0, options.lastIndex)
     val trackColor = if (colors.isDaylight) Color(0xFFE9E9EC) else Color(0xFF141414)
-    val thumbColor = if (colors.isDaylight) Color(0xFFFFFFFF) else Color(0xFF333336)
-    val thumbBorder = if (colors.isDaylight) null else BorderStroke(0.5.dp, Color(0x26FFFFFF))
-    val maxLen = options.maxOfOrNull { it.length } ?: 0
-    val labelSize = when {
-        options.size >= 4 && maxLen >= 6 -> 11.5.sp
-        options.size >= 3 && maxLen >= 11 -> 11.5.sp
-        else -> 13.sp
-    }
+    val thumbColor = if (colors.isDaylight) colors.surface else Color(0xFF333336)
+    val thumbBorder = BorderStroke(1.dp, colors.edgePanel)
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .alpha(if (enabled) 1f else 0.45f)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(RadarRadius.cornerInner))
             .background(trackColor)
-            .padding(3.dp),
+            .padding(RadarSpace.tight),
     ) {
         val segWidth = maxWidth / options.size
         val thumbOffset by animateDpAsState(
@@ -1207,23 +1427,17 @@ fun RadarSegmentedControl(
             animationSpec = spring(dampingRatio = 0.82f, stiffness = 460f),
             label = "segmentSlide",
         )
-        val thumbShape = RoundedCornerShape(8.dp)
+        val thumbShape = RoundedCornerShape(RadarRadius.cornerSmall)
 
-        // Скользящая подложка активного сегмента
+        // Скользящая подложка активного сегмента (без тени — отделяется кромкой 1 dp)
         Box(
             modifier = Modifier
                 .offset(x = thumbOffset)
                 .width(segWidth)
                 .height(36.dp)
-                .shadow(
-                    elevation = if (colors.isDaylight) 2.dp else 0.dp,
-                    shape = thumbShape,
-                    ambientColor = Color(0x33000000),
-                    spotColor = Color(0x33000000),
-                )
                 .clip(thumbShape)
                 .background(thumbColor)
-                .then(if (thumbBorder != null) Modifier.border(thumbBorder, thumbShape) else Modifier),
+                .border(thumbBorder, thumbShape),
         )
 
         Row(modifier = Modifier.fillMaxWidth()) {
@@ -1240,13 +1454,12 @@ fun RadarSegmentedControl(
                                 onSelect(idx)
                             }
                         }
-                        .padding(horizontal = 4.dp),
+                        .padding(horizontal = RadarSpace.tight),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         text = label,
-                        style = if (selected) RadarTypography.captionSemibold else RadarTypography.captionMedium,
-                        fontSize = labelSize,
+                        style = if (selected) RadarTypography.captionSemibold else RadarTypography.caption,
                         color = if (selected) colors.textPrimary else colors.textSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -1270,7 +1483,12 @@ fun GroupTitle(
         text = text,
         style = RadarTypography.captionSemibold,
         color = colors.textSecondary,
-        modifier = modifier.padding(start = 4.dp, end = 4.dp, top = 8.dp, bottom = 6.dp),
+        modifier = modifier.padding(
+            start = RadarSpace.tight,
+            end = RadarSpace.tight,
+            top = RadarSpace.gap,
+            bottom = RadarSpace.gap,
+        ),
     )
 }
 
@@ -1288,7 +1506,11 @@ fun FormFooter(
         text = text,
         style = RadarTypography.caption,
         color = colors.textTertiary,
-        modifier = modifier.padding(start = 4.dp, end = 4.dp, top = 6.dp),
+        modifier = modifier.padding(
+            start = RadarSpace.tight,
+            end = RadarSpace.tight,
+            top = RadarSpace.gap,
+        ),
     )
 }
 
@@ -1304,14 +1526,13 @@ fun FormNote(
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.Top,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap),
     ) {
         if (icon != null) {
             RadarUiIcon(
                 name = icon,
                 tint = iconTint ?: colors.textSecondary,
                 size = 14.dp,
-                modifier = Modifier.padding(top = 1.dp),
             )
         }
         Text(
@@ -1322,7 +1543,7 @@ fun FormNote(
     }
 }
 
-/** Единая сгруппированная карточка списка 1:1 с `RowGroup` / `ActionRowGroup` (без тени, `radius 16dp`). */
+/** Единая сгруппированная карточка списка 1:1 с `RowGroup` / `ActionRowGroup` (без тени, `cornerPanel` 20 dp). */
 @Composable
 fun RowGroup(
     modifier: Modifier = Modifier,
@@ -1331,7 +1552,7 @@ fun RowGroup(
 ) {
     StatCard(
         modifier = modifier.fillMaxWidth(),
-        cornerRadius = RadarRadius.medium,
+        cornerRadius = RadarRadius.cornerPanel,
         showBorder = showBorder,
         contentPadding = PaddingValues(0.dp),
         content = content,
@@ -1341,13 +1562,13 @@ fun RowGroup(
 /** Тонкий делитель внутри [RowGroup]: по умолчанию отступ `58dp` (16 + 30 IconBadge + 12 gap). */
 @Composable
 fun RowDivider(
-    insetStart: Dp = 58.dp,
+    insetStart: Dp = RowMetrics.dividerLeading,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalRadarColors.current
     HorizontalDivider(
         modifier = modifier.padding(start = insetStart),
-        thickness = 0.75.dp,
+        thickness = 1.dp,
         color = colors.stroke,
     )
 }
@@ -1377,23 +1598,23 @@ fun RowItem(
             .fillMaxWidth()
             .defaultMinSize(minHeight = RadarRadius.controlSize)
             .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = RowMetrics.horizontal, vertical = RowMetrics.vertical),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(RowMetrics.gap),
     ) {
         when {
             leadingContent != null -> leadingContent()
             icon != null -> IconBadge(
                 icon = icon,
                 tint = iconTint ?: colors.textSecondary,
-                size = 30.dp,
+                size = RowMetrics.badge,
                 tone = iconTone,
                 cameraActive = cameraActive,
             )
         }
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            verticalArrangement = Arrangement.spacedBy(RadarSpace.tight),
         ) {
             Text(
                 text = title,
@@ -1454,7 +1675,7 @@ fun SettingsRow(
         titleRegular = titleRegular,
         onClick = onClick,
         modifier = modifier,
-        iconTone = iconTone,
+        iconTone = if (attention) (iconTone ?: RadarTheme.attentionTone) else iconTone,
     )
 }
 
@@ -1487,19 +1708,19 @@ fun SettingsToggleRow(
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onCheckedChange(!checked)
             }
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = RowMetrics.horizontal, vertical = RowMetrics.vertical),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(RowMetrics.gap),
     ) {
         if (icon != null) {
             IconBadge(
                 icon = icon,
                 tint = iconTint ?: colors.textSecondary,
-                size = 30.dp,
+                size = RowMetrics.badge,
                 tone = iconTone,
             )
         }
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(RadarSpace.tight)) {
             Text(text = title, style = RadarTypography.body, color = colors.textPrimary)
             if (!subtitle.isNullOrBlank()) {
                 Text(text = subtitle, style = RadarTypography.caption, color = colors.textTertiary)
@@ -1541,12 +1762,12 @@ fun EmptyState(
         Column(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(RadarSpace.inset),
         ) {
             IconBadge(
                 icon = icon,
                 tint = iconTint ?: colors.textSecondary,
-                size = 44.dp,
+                size = RadarRadius.controlSize,
                 tone = iconTone,
             )
             Text(
@@ -1562,7 +1783,7 @@ fun EmptyState(
                 textAlign = TextAlign.Center,
             )
             if (actionTitle != null && onAction != null) {
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(RadarSpace.tight))
                 SecondaryButton(
                     text = actionTitle,
                     onClick = onAction,
@@ -1572,13 +1793,18 @@ fun EmptyState(
         }
     }
     if (inCard) {
-        StatCard(modifier = modifier.fillMaxWidth(), contentPadding = PaddingValues(24.dp), content = body)
+        StatCard(
+            modifier = modifier.fillMaxWidth(),
+            cornerRadius = RadarRadius.cornerPanel,
+            contentPadding = PaddingValues(RadarSpace.section),
+            content = body,
+        )
     } else {
-        Column(modifier = modifier.fillMaxWidth().padding(24.dp), content = body)
+        Column(modifier = modifier.fillMaxWidth().padding(RadarSpace.section), content = body)
     }
 }
 
-/** Плавающий статусный баннер 1:1 с `StatusBanner.swift`. */
+/** Плавающий статусный баннер 1:1 с `StatusBanner.swift` (`cornerPanel` 20 dp, кромка `edgeOverMap` 1 dp). */
 @Composable
 fun StatusBanner(
     text: String,
@@ -1594,25 +1820,24 @@ fun StatusBanner(
     val tint = accentColor ?: colors.accent
     MapSurface(
         modifier = modifier.fillMaxWidth(),
-        cornerRadius = RadarRadius.panel,
+        cornerRadius = RadarRadius.cornerPanel,
         containerColor = colors.surface,
-        borderColor = tint.copy(alpha = 0.35f),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+        borderColor = colors.edgeOverMap,
+        contentPadding = PaddingValues(horizontal = RadarSpace.edge, vertical = RadarSpace.inset),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.Top,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(RadarSpace.inset),
         ) {
             RadarUiIcon(
                 name = icon,
                 tint = tint,
                 size = 20.dp,
-                modifier = Modifier.padding(top = 1.dp),
             )
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(RadarSpace.tight),
             ) {
                 Text(
                     text = text,
@@ -1631,7 +1856,7 @@ fun StatusBanner(
                     )
                 }
                 if (actionLabel != null && onAction != null) {
-                    Spacer(Modifier.height(2.dp))
+                    Spacer(Modifier.height(RadarSpace.tight))
                     PillButton(text = actionLabel, onClick = onAction, style = PillButtonStyle.ACCENT)
                 }
             }
@@ -1659,6 +1884,7 @@ fun SettingsExplainer(
     )
     StatCard(
         modifier = modifier.fillMaxWidth(),
+        cornerRadius = RadarRadius.cornerPanel,
         contentPadding = PaddingValues(0.dp),
     ) {
         Row(
@@ -1666,9 +1892,9 @@ fun SettingsExplainer(
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = 48.dp)
                 .clickable { expanded = !expanded }
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = RadarSpace.edge, vertical = RadarSpace.inset),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(RadarSpace.inset),
         ) {
             RadarUiIcon(name = "questionCircle", tint = colors.accent, size = 18.dp)
             Text(
@@ -1688,20 +1914,20 @@ fun SettingsExplainer(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                    .padding(start = RadarSpace.edge, end = RadarSpace.edge, bottom = RadarSpace.edge),
+                verticalArrangement = Arrangement.spacedBy(RadarSpace.gap),
             ) {
-                HorizontalDivider(thickness = 0.75.dp, color = colors.stroke)
-                Spacer(Modifier.height(2.dp))
+                HorizontalDivider(thickness = 1.dp, color = colors.stroke)
+                Spacer(Modifier.height(RadarSpace.tight))
                 bullets.forEach { line ->
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap),
                         verticalAlignment = Alignment.Top,
                     ) {
                         Box(
                             modifier = Modifier
-                                .padding(top = 7.dp)
-                                .size(5.dp)
+                                .padding(top = RadarSpace.gap)
+                                .size(RadarSpace.tight)
                                 .clip(CircleShape)
                                 .background(colors.textTertiary),
                         )
@@ -1717,7 +1943,7 @@ fun SettingsExplainer(
     }
 }
 
-/** Тонкая капсула прогресса `6dp` (`MeterBar`). */
+/** Тонкая полоса прогресса (`MeterBar`, радиус `cornerSmall` 8 dp). */
 @Composable
 fun MeterBar(
     progress: Float,
@@ -1727,10 +1953,11 @@ fun MeterBar(
 ) {
     val colors = LocalRadarColors.current
     val clamped = progress.coerceIn(0f, 1f)
+    val barShape = RoundedCornerShape(RadarRadius.cornerSmall)
     Box(
         modifier = modifier
             .height(height)
-            .clip(CircleShape)
+            .clip(barShape)
             .background(colors.quietFill),
     ) {
         if (clamped > 0f) {
@@ -1738,7 +1965,7 @@ fun MeterBar(
                 modifier = Modifier
                     .fillMaxWidth(clamped)
                     .fillMaxHeight()
-                    .clip(CircleShape)
+                    .clip(barShape)
                     .background(fillColor ?: colors.accent),
             )
         }
@@ -1815,7 +2042,7 @@ fun RatingRing(
             if (!caption.isNullOrBlank()) {
                 Text(
                     text = caption,
-                    style = RadarTypography.captionMedium,
+                    style = RadarTypography.caption,
                     color = colors.textSecondary,
                     maxLines = 1,
                 )
@@ -1824,7 +2051,7 @@ fun RatingRing(
     }
 }
 
-/** Дорожный промпт 1:1 с `RoadPromptCard.swift` (БЕЗ LinearProgressIndicator — только текстовый отсчёт). */
+/** Дорожный промпт 1:1 с `RoadPromptCard.swift` (`cornerPanel` 20 dp, кромка `edgeOverMap`, кнопки `cornerInner` 12 dp). */
 @Composable
 fun RoadPromptCard(
     title: String,
@@ -1843,13 +2070,14 @@ fun RoadPromptCard(
     val haptic = LocalHapticFeedback.current
     MapSurface(
         modifier = modifier.fillMaxWidth(),
-        cornerRadius = RadarRadius.panel,
-        contentPadding = PaddingValues(14.dp),
+        cornerRadius = RadarRadius.cornerPanel,
+        borderColor = colors.edgeOverMap,
+        contentPadding = PaddingValues(RadarSpace.inset),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap),
         ) {
             if (leadingIcon != null) {
                 Box(
@@ -1866,15 +2094,15 @@ fun RoadPromptCard(
                     )
                 }
             }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(RadarSpace.tight)) {
                 Text(text = title, style = RadarTypography.headlineNumeral, color = colors.textPrimary)
                 if (!subtitle.isNullOrBlank()) {
-                    Text(text = subtitle, style = RadarTypography.captionMedium, color = colors.textSecondary)
+                    Text(text = subtitle, style = RadarTypography.caption, color = colors.textSecondary)
                 }
             }
         }
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        Spacer(Modifier.height(RadarSpace.inset))
+        Row(horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap), modifier = Modifier.fillMaxWidth()) {
             if (secondaryLabel != null && onSecondary != null) {
                 Surface(
                     onClick = {
@@ -1883,12 +2111,13 @@ fun RoadPromptCard(
                     },
                     modifier = Modifier
                         .weight(1f)
-                        .defaultMinSize(minHeight = 52.dp),
-                    shape = RoundedCornerShape(RadarRadius.control),
+                        .defaultMinSize(minHeight = 56.dp),
+                    shape = RoundedCornerShape(RadarRadius.cornerInner),
                     color = colors.quietFill,
+                    border = BorderStroke(1.dp, colors.stroke),
                 ) {
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp)) {
-                        Text(text = secondaryLabel, style = RadarTypography.bodyBoldNumeral, color = colors.textPrimary, maxLines = 1)
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = RadarSpace.inset)) {
+                        Text(text = secondaryLabel, style = RadarTypography.bodyBoldNumeral, color = colors.textPrimary, maxLines = 2)
                     }
                 }
             }
@@ -1899,27 +2128,163 @@ fun RoadPromptCard(
                 },
                 modifier = Modifier
                     .weight(1f)
-                    .defaultMinSize(minHeight = 52.dp),
-                shape = RoundedCornerShape(RadarRadius.control),
+                    .defaultMinSize(minHeight = 56.dp),
+                shape = RoundedCornerShape(RadarRadius.cornerInner),
                 color = colors.accentFill,
             ) {
-                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 12.dp)) {
-                    Text(text = primaryLabel, style = RadarTypography.bodyBoldNumeral, color = colors.onAccentFill, maxLines = 1)
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = RadarSpace.inset)) {
+                    Text(text = primaryLabel, style = RadarTypography.bodyBoldNumeral, color = colors.onAccentFill, maxLines = 2)
                 }
             }
         }
         if (!countdownText.isNullOrBlank()) {
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(RadarSpace.gap))
             Text(
                 text = countdownText,
-                style = RadarTypography.captionMedium,
+                style = RadarTypography.caption,
                 color = colors.textTertiary,
             )
         }
     }
 }
 
-/** Совместимая компактная плитка метрики без тени (31D). */
+/** Элемент карточки метрик [MetricsCard] (1:1 с `MetricsCard.Item`). */
+data class MetricCardItem(
+    val value: String,
+    val label: String,
+    val icon: String? = null,
+    val tone: IconTone = IconTone.NEUTRAL,
+)
+
+/**
+ * Карточка метрик поездки 1:1 с `MetricsCard.swift`:
+ * две колонки в одной карточке `cornerPanel` (20 dp) с кромкой `edgePanel` 1 dp, без тени.
+ */
+@Composable
+fun MetricsCard(
+    items: List<MetricCardItem>,
+    modifier: Modifier = Modifier,
+) {
+    if (items.isEmpty()) return
+    val colors = LocalRadarColors.current
+    val rows = items.chunked(2)
+    StatCard(
+        modifier = modifier.fillMaxWidth(),
+        cornerRadius = RadarRadius.cornerPanel,
+        contentPadding = PaddingValues(RadarSpace.edge),
+    ) {
+        rows.forEachIndexed { rowIdx, pair ->
+            if (rowIdx > 0) {
+                HorizontalDivider(
+                    modifier = Modifier.padding(vertical = RadarSpace.inset),
+                    thickness = 1.dp,
+                    color = colors.stroke,
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(RadarSpace.inset),
+                verticalAlignment = Alignment.Top,
+            ) {
+                MetricCardCell(item = pair[0], modifier = Modifier.weight(1f))
+                if (pair.size > 1) {
+                    MetricCardCell(item = pair[1], modifier = Modifier.weight(1f))
+                } else {
+                    Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MetricCardCell(
+    item: MetricCardItem,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalRadarColors.current
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap),
+    ) {
+        if (item.icon != null) {
+            IconTile(icon = item.icon, tone = item.tone, size = RowMetrics.badge)
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(RadarSpace.tight)) {
+            Text(
+                text = item.value,
+                style = RadarTypography.headlineNumeral,
+                color = colors.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = item.label,
+                style = RadarTypography.caption,
+                color = colors.textSecondary,
+                maxLines = 2,
+            )
+        }
+    }
+}
+
+/**
+ * Каркас карточки для шеринга 1:1 с `ShareCardShell.swift` и `docs/design_language.md`, §4.9:
+ * всегда тёмная ровная поверхность `background` без градиентов, неона и теней;
+ * радиус `cornerPanel` (20 dp), кромка `edgePanel` 1 dp, сетка 8 pt.
+ */
+@Composable
+fun ShareCardShell(
+    subtitle: String,
+    modifier: Modifier = Modifier,
+    footerCaption: String = "RadarMap · radarmap.uz",
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    RadarMapTheme(daylight = false) {
+        val colors = LocalRadarColors.current
+        Surface(
+            modifier = modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(RadarRadius.cornerPanel),
+            color = colors.background,
+            border = BorderStroke(1.dp, colors.edgePanel),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(RadarSpace.section),
+                verticalArrangement = Arrangement.spacedBy(RadarSpace.edge),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap),
+                ) {
+                    Text(
+                        text = "RadarMap",
+                        style = RadarTypography.title,
+                        color = colors.textPrimary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = subtitle,
+                        style = RadarTypography.bodyMedium,
+                        color = colors.textSecondary,
+                    )
+                }
+                content()
+                HorizontalDivider(thickness = 1.dp, color = colors.stroke)
+                Text(
+                    text = footerCaption,
+                    style = RadarTypography.captionSemibold,
+                    color = colors.textTertiary,
+                )
+            }
+        }
+    }
+}
+
+/** Совместимая компактная плитка метрики без тени (`cornerPanel` 20 dp, `inset` 12 dp). */
 @Composable
 fun MetricTile(
     value: String,
@@ -1928,7 +2293,11 @@ fun MetricTile(
     valueColor: Color? = null,
 ) {
     val colors = LocalRadarColors.current
-    StatCard(modifier = modifier, cornerRadius = RadarRadius.medium, contentPadding = PaddingValues(14.dp)) {
+    StatCard(
+        modifier = modifier,
+        cornerRadius = RadarRadius.cornerPanel,
+        contentPadding = PaddingValues(RadarSpace.inset),
+    ) {
         Text(
             text = value,
             style = RadarTypography.titleNumeral,
@@ -1936,7 +2305,7 @@ fun MetricTile(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        Spacer(Modifier.height(2.dp))
+        Spacer(Modifier.height(RadarSpace.tight))
         Text(
             text = label,
             style = RadarTypography.caption,

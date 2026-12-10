@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -35,10 +34,12 @@ import uz.radarmap.data.SavedPlace
 import uz.radarmap.designsystem.EmptyState
 import uz.radarmap.designsystem.FormHeader
 import uz.radarmap.designsystem.IconTone
-import uz.radarmap.designsystem.InlineNavBar
 import uz.radarmap.designsystem.LocalRadarColors
-import uz.radarmap.designsystem.PillButton
-import uz.radarmap.designsystem.PillButtonStyle
+import uz.radarmap.designsystem.RadarSpace
+import uz.radarmap.designsystem.RowDivider
+import uz.radarmap.designsystem.RowGroup
+import uz.radarmap.designsystem.RowMetrics
+import uz.radarmap.designsystem.SheetHeader
 import uz.radarmap.domain.AppConfig
 import uz.radarmap.domain.GeoMath
 import uz.radarmap.domain.GeoPoint
@@ -58,12 +59,13 @@ private const val INITIAL_CATEGORY_LIMIT = 15
 private const val EXPANDED_CATEGORY_LIMIT = 40
 
 /**
- * Экран «{Категория} рядом» 1:1 с `SearchCategoryList.swift`:
- * - `InlineNavBar` с кнопкой назад и заголовком «Метан рядом» / «АЗС рядом».
- * - Для метана: ранжирование «газ есть → неизвестно/неподтверждено → подтверждено газа нет»;
- *   свежесть статуса и очередь вшиты в единую подпись `12sp textTertiary` через ` · `.
- * - Справа: `PillButton("Заехать")` при активном маршруте, иначе `RouteArrowButton`.
- * - В конце того же `RowGroup`: строка «Искать дальше» (`search`), расширяющая радиус и лимит.
+ * Экран «{Категория} рядом» 1:1 с `s34-1210/SearchCategoryList.swift`:
+ * - Шапка `SheetHeader` с кнопкой назад и заголовком «Метан рядом» / «АЗС рядом».
+ * - Карточка `RowGroup` (`cornerPanel = 20dp`, `1dp edgePanel`):
+ *   - Для метана: ранжирование «газ есть → неизвестно/неподтверждено → подтверждено газа нет»;
+ *   - Касание строки сразу строит маршрут (или добавляет остановку при активном маршруте) — без синих стрелок;
+ *   - Долгое нажатие — меню («Показать на карте» / «Новая цель вместо текущей»).
+ * - В конце того же `RowGroup`: строка «Искать дальше» (`IconTone.NEUTRAL`).
  */
 @Composable
 fun SearchCategoryList(
@@ -77,6 +79,7 @@ fun SearchCategoryList(
     onRoute: (SearchSelection) -> Unit,
     onAddStop: ((SearchSelection) -> Unit)? = null,
     onBack: () -> Unit,
+    onClose: () -> Unit = onBack,
 ) {
     val colors = LocalRadarColors.current
     val context = LocalContext.current
@@ -206,9 +209,16 @@ fun SearchCategoryList(
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {
-        InlineNavBar(
+        SheetHeader(
             title = navTitle,
             onBack = onBack,
+            onClose = onClose,
+            contentPadding = PaddingValues(
+                start = RadarSpace.gap,
+                end = RadarSpace.gap,
+                top = RadarSpace.edge,
+                bottom = RadarSpace.gap,
+            ),
         )
 
         when {
@@ -220,8 +230,8 @@ fun SearchCategoryList(
                     contentAlignment = Alignment.Center,
                 ) {
                     CircularProgressIndicator(
-                        modifier = Modifier.size(26.dp),
-                        strokeWidth = 2.5.dp,
+                        modifier = Modifier.size(24.dp),
+                        strokeWidth = 2.dp,
                         color = colors.accent,
                     )
                 }
@@ -231,7 +241,7 @@ fun SearchCategoryList(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
+                        .padding(horizontal = RadarSpace.edge),
                     contentAlignment = Alignment.Center,
                 ) {
                     EmptyState(
@@ -255,11 +265,17 @@ fun SearchCategoryList(
                 }
             }
             else -> {
+                val showFurtherRow = !searchedFurther && rankedRows.size < EXPANDED_CATEGORY_LIMIT
                 LazyColumn(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth(),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    contentPadding = PaddingValues(
+                        start = RadarSpace.edge,
+                        end = RadarSpace.edge,
+                        top = RadarSpace.inset,
+                        bottom = RadarSpace.section,
+                    ),
                 ) {
                     if (fromOfflineOnly && searchIndex == null) {
                         item("offline_header") {
@@ -270,67 +286,61 @@ fun SearchCategoryList(
                         }
                     }
 
-                    val showFurtherRow = !searchedFurther && rankedRows.size < EXPANDED_CATEGORY_LIMIT
-                    itemsIndexed(
-                        items = rankedRows,
-                        key = { index, item -> "cat_${item.id}_$index" },
-                    ) { index, item ->
-                        val cngCaption = if (kind == Venue.Kind.CNG && cngStations.isNotEmpty()) {
-                            CngRulesHelper.stationFor(item.coordinate, cngStations)
-                                ?.let { CngRulesHelper.caption(it, isUz) }
-                        } else null
-                        val distForCaption = userPosition?.let {
-                            GeoMath.fastDistance(it, item.coordinate)
-                        } ?: item.distanceMeters
-                        val caption = SearchCaptionHelper.venueCaption(
-                            kind = kind,
-                            former = null,
-                            distanceMeters = distForCaption,
-                            cngCaption = cngCaption,
-                            subtitle = item.subtitle.takeIf { it.isNotBlank() },
-                            includeKind = false,
-                            isUz = isUz,
-                            lang = lang,
-                        )
-                        val selection = SearchSelection(
-                            title = item.title,
-                            subtitle = kindTitle,
-                            coordinate = item.coordinate,
-                        )
-
-                        GroupedCardRow(
-                            isFirst = index == 0,
-                            isLast = index == rankedRows.lastIndex && !showFurtherRow,
-                        ) {
-                            PlaceRow(
-                                icon = kindIcon,
-                                iconTone = kindTone,
-                                title = item.title,
-                                caption = caption,
-                                onClick = {
-                                    scope.launch {
-                                        settings.addRecent(
-                                            SavedPlace(
-                                                id = item.id,
-                                                name = item.title,
-                                                subtitle = kindTitle,
-                                                lat = item.coordinate.lat,
-                                                lon = item.coordinate.lon,
-                                            ),
-                                        )
-                                    }
-                                    onShow(selection)
-                                },
-                                trailing = {
-                                    if (hasActiveRoute && onAddStop != null) {
-                                        PillButton(
-                                            text = if (isUz) "Kirish" else "Заехать",
-                                            style = PillButtonStyle.ACCENT,
-                                            onClick = { onAddStop(selection) },
-                                        )
-                                    } else {
-                                        RouteArrowButton(
-                                            onClick = {
+                    item("category_group") {
+                        RowGroup {
+                            rankedRows.forEachIndexed { index, item ->
+                                if (index > 0) RowDivider(insetStart = RowMetrics.dividerLeading)
+                                val cngCaption = if (kind == Venue.Kind.CNG && cngStations.isNotEmpty()) {
+                                    CngRulesHelper.stationFor(item.coordinate, cngStations)
+                                        ?.let { CngRulesHelper.caption(it, isUz) }
+                                } else null
+                                val distForCaption = userPosition?.let {
+                                    GeoMath.fastDistance(it, item.coordinate)
+                                } ?: item.distanceMeters
+                                val caption = SearchCaptionHelper.venueCaption(
+                                    kind = kind,
+                                    former = null,
+                                    distanceMeters = distForCaption,
+                                    cngCaption = cngCaption,
+                                    subtitle = item.subtitle.takeIf { it.isNotBlank() },
+                                    includeKind = false,
+                                    isUz = isUz,
+                                    lang = lang,
+                                )
+                                val selection = SearchSelection(
+                                    title = item.title,
+                                    subtitle = kindTitle,
+                                    coordinate = item.coordinate,
+                                )
+                                PlaceRow(
+                                    icon = kindIcon,
+                                    iconTone = kindTone,
+                                    title = item.title,
+                                    caption = caption,
+                                    onClick = {
+                                        if (hasActiveRoute && onAddStop != null) {
+                                            onAddStop(selection)
+                                        } else {
+                                            scope.launch {
+                                                settings.addRecent(
+                                                    SavedPlace(
+                                                        id = item.id,
+                                                        name = item.title,
+                                                        subtitle = kindTitle,
+                                                        lat = item.coordinate.lat,
+                                                        lon = item.coordinate.lon,
+                                                    ),
+                                                )
+                                            }
+                                            onRoute(selection)
+                                        }
+                                    },
+                                    contextMenu = { dismiss ->
+                                        PlaceRouteContextMenuItems(
+                                            hasActiveRoute = hasActiveRoute,
+                                            isUz = isUz,
+                                            onShowOnMap = { onShow(selection) },
+                                            onReplaceDestination = {
                                                 scope.launch {
                                                     settings.addRecent(
                                                         SavedPlace(
@@ -344,23 +354,19 @@ fun SearchCategoryList(
                                                 }
                                                 onRoute(selection)
                                             },
-                                            contentDescription = if (isUz) "Shu yerga marshrut" else "Маршрут сюда",
+                                            onDismiss = dismiss,
                                         )
-                                    }
-                                },
-                            )
-                        }
-                    }
+                                    },
+                                )
+                            }
 
-                    if (showFurtherRow) {
-                        item("search_further") {
-                            GroupedCardRow(
-                                isFirst = rankedRows.isEmpty(),
-                                isLast = true,
-                            ) {
+                            if (showFurtherRow) {
+                                if (rankedRows.isNotEmpty()) {
+                                    RowDivider(insetStart = RowMetrics.dividerLeading)
+                                }
                                 PlaceActionRow(
                                     icon = "search",
-                                    iconTone = IconTone.ROUTE,
+                                    iconTone = IconTone.NEUTRAL,
                                     title = if (isUz) "Uzoqroqdan qidirish" else "Искать дальше",
                                     onClick = { expandSearch() },
                                 )

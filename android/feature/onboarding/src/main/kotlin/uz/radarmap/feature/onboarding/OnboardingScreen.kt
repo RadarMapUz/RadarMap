@@ -55,7 +55,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -79,7 +79,10 @@ import uz.radarmap.designsystem.IconTone
 import uz.radarmap.designsystem.LocalRadarColors
 import uz.radarmap.designsystem.PrimaryButton
 import uz.radarmap.designsystem.QuietButton
+import uz.radarmap.designsystem.RadarRadius
+import uz.radarmap.designsystem.RadarSpace
 import uz.radarmap.designsystem.RadarTypography
+import uz.radarmap.designsystem.RowMetrics
 import java.util.Locale
 
 @Composable
@@ -339,11 +342,12 @@ fun OnboardingScreen(
                 .fillMaxSize()
                 .navigationBarsPadding(),
         ) {
-            // Страницы онбординга + мягкое затухание 28dp перед точками
+            // Страницы онбординга с чистым обрезанием области прокрутки перед точками
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth(),
+                    .fillMaxWidth()
+                    .clipToBounds(),
             ) {
                 HorizontalPager(
                     state = pagerState,
@@ -419,21 +423,6 @@ fun OnboardingScreen(
                     }
                 }
 
-                // 28dp градиентное затухание прокрутки над точками
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .height(28.dp)
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(
-                                    colors.background.copy(alpha = 0f),
-                                    colors.background,
-                                ),
-                            ),
-                        ),
-                )
             }
 
             // 3 анимированные точки (активная — 22×7dp пилюля цвета accent)
@@ -443,15 +432,15 @@ fun OnboardingScreen(
                 isUz = isUz,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 12.dp, bottom = 18.dp),
+                    .padding(top = RadarSpace.inset, bottom = RadarSpace.edge),
             )
 
             // Нижняя панель CTA (строго максимум одна жёлтая кнопка на странице)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .padding(bottom = 12.dp),
+                    .padding(horizontal = RadarSpace.edge)
+                    .padding(bottom = RadarSpace.inset),
             ) {
                 when (pagerState.currentPage) {
                     0 -> {
@@ -494,7 +483,7 @@ fun OnboardingScreen(
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .statusBarsPadding()
-                .padding(top = 8.dp, end = 16.dp),
+                .padding(top = RadarSpace.gap, end = RadarSpace.edge),
         ) {
             LanguageCapsuleSwitch(
                 isUz = isUz,
@@ -511,7 +500,7 @@ fun OnboardingScreen(
 
 /**
  * Компактная капсула переключения языка `RU | UZ` (1:1 с `OnboardingView.languageSwitch`):
- * фон `quietFill`, отступ `3.dp`, скользящая `surface`-капсула, зоны `44×36.dp`, `captionBold`.
+ * фон `quietFill`, отступ `RadarSpace.tight` (4dp), скользящая `surface`-капсула, зоны `44×36.dp`, `captionBold`.
  */
 @Composable
 private fun LanguageCapsuleSwitch(
@@ -521,7 +510,7 @@ private fun LanguageCapsuleSwitch(
 ) {
     val colors = LocalRadarColors.current
     val slideOffset by animateDpAsState(
-        targetValue = if (isUz) 46.dp else 0.dp,
+        targetValue = if (isUz) 48.dp else 0.dp,
         animationSpec = spring(dampingRatio = 0.8f, stiffness = 500f),
         label = "langCapsuleOffset",
     )
@@ -530,9 +519,9 @@ private fun LanguageCapsuleSwitch(
         modifier = modifier
             .clip(CircleShape)
             .background(colors.quietFill)
-            .padding(3.dp),
+            .padding(RadarSpace.tight),
     ) {
-        Box(modifier = Modifier.width(90.dp).height(36.dp)) {
+        Box(modifier = Modifier.width(92.dp).height(36.dp)) {
             Box(
                 modifier = Modifier
                     .offset(x = slideOffset)
@@ -541,7 +530,7 @@ private fun LanguageCapsuleSwitch(
                     .background(colors.surface),
             )
             Row(
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                horizontalArrangement = Arrangement.spacedBy(RadarSpace.tight),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 LanguageSegmentItem(
@@ -614,19 +603,19 @@ private fun OnboardingWelcomePage(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(bottom = 28.dp),
+            .padding(bottom = RadarSpace.section),
         horizontalAlignment = Alignment.Start,
     ) {
-        Spacer(Modifier.height(54.dp))
+        Spacer(Modifier.height(RadarRadius.controlSize + RadarSpace.gap))
 
         OnboardingRoadScene(
             isUz = isUz,
             playing = playing,
             height = sceneHeight,
-            modifier = Modifier.padding(horizontal = 20.dp),
+            modifier = Modifier.padding(horizontal = RadarSpace.edge),
         )
 
-        Spacer(Modifier.height(if (compactHeight) 16.dp else 24.dp))
+        Spacer(Modifier.height(if (compactHeight) RadarSpace.edge else RadarSpace.section))
 
         Text(
             text = if (isUz) {
@@ -636,21 +625,21 @@ private fun OnboardingWelcomePage(
             },
             style = RadarTypography.title,
             color = colors.textPrimary,
-            modifier = Modifier.padding(horizontal = 24.dp),
+            modifier = Modifier.padding(horizontal = RadarSpace.section),
         )
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(RadarSpace.edge))
 
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(horizontal = RadarSpace.section),
+            verticalArrangement = Arrangement.spacedBy(RadarSpace.gap),
         ) {
             WelcomeFeatureRow(
                 index = 0,
                 icon = "camera",
-                tone = IconTone.CAMERA,
+                tone = IconTone.NEUTRAL,
                 text = if (isUz) {
                     "Kamerani oldindan koʻrsatadi va titraydi"
                 } else {
@@ -662,7 +651,7 @@ private fun OnboardingWelcomePage(
             WelcomeFeatureRow(
                 index = 1,
                 icon = "speakerOn",
-                tone = IconTone.SOUND,
+                tone = IconTone.NEUTRAL,
                 text = if (isUz) {
                     "Ovoz bilan — tezlik oshganda va kutilmagan radar haqida"
                 } else {
@@ -674,7 +663,7 @@ private fun OnboardingWelcomePage(
             WelcomeFeatureRow(
                 index = 2,
                 icon = "locationFill",
-                tone = IconTone.TRIP,
+                tone = IconTone.NEUTRAL,
                 text = if (isUz) {
                     "Ekran oʻchiq boʻlsa ham — joylashuvga «Doim» ruxsat bersangiz"
                 } else {
@@ -707,7 +696,7 @@ private fun WelcomeFeatureRow(
         label = "welcomeRowAlpha$index",
     )
     val offsetY by animateDpAsState(
-        targetValue = if (shown || reduceMotion) 0.dp else 10.dp,
+        targetValue = if (shown || reduceMotion) 0.dp else RadarSpace.inset,
         animationSpec = tween(
             durationMillis = if (reduceMotion) 0 else 450,
             delayMillis = if (reduceMotion) 0 else delayMs,
@@ -720,10 +709,10 @@ private fun WelcomeFeatureRow(
             .fillMaxWidth()
             .alpha(alpha)
             .offset(y = offsetY),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(RadarSpace.inset),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconBadge(icon = icon, size = 30.dp, tone = tone)
+        IconBadge(icon = icon, size = RowMetrics.badge, tone = tone)
         Text(
             text = text,
             style = RadarTypography.body,
@@ -744,7 +733,7 @@ private fun PermissionBottomActions(
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(RadarSpace.gap),
     ) {
         when (step) {
             OnboardingStep.FineLocation,
@@ -817,7 +806,7 @@ private fun OnboardingPageDots(
         modifier = modifier.semantics(mergeDescendants = true) {
             contentDescription = accessibilityLabel
         },
-        horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally),
+        horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         for (index in 0 until pageCount) {

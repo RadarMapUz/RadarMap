@@ -51,11 +51,14 @@ import uz.radarmap.domain.GeoPoint
 import uz.radarmap.domain.LaneArrow
 import uz.radarmap.domain.ManeuverKind
 import uz.radarmap.domain.NavigationFlow
+import uz.radarmap.domain.ReportDraft
+import uz.radarmap.domain.ReportWords
 import uz.radarmap.domain.TripRecord
 import uz.radarmap.location.LiveAlertState
 import uz.radarmap.location.LiveRouteState
 import uz.radarmap.location.LiveTelemetry
 import uz.radarmap.location.LiveTripState
+import uz.radarmap.location.ReportFlowState
 import uz.radarmap.network.RouteStep
 import java.time.Instant
 import java.time.ZoneId
@@ -89,8 +92,8 @@ class CarNavigationScreen(
 
     private val guidanceYield = NavigationFlow.Yield()
     private val collectorJobs = ArrayList<Job>()
-    private var reportCountdownJob: Job? = null
-    private var reportUndoJob: Job? = null
+    private var reportCountdownTickJob: Job? = null
+    private var reportDismissGraceJob: Job? = null
     private var familiarComputeJob: Job? = null
     private var destinationOfferJob: Job? = null
 
@@ -98,6 +101,7 @@ class CarNavigationScreen(
     private var alertState: LiveAlertState = LiveAlertState()
     private var tripState: LiveTripState = LiveTripState()
     private var routeState: LiveRouteState = LiveRouteState()
+    private var reportFlowState: ReportFlowState = ReportFlowState()
     private var settingsState: AppSettingsState = AppSettingsState()
     private var tripHistory: List<TripRecord> = emptyList()
     private var familiarCameraIds: Set<Int> = emptySet()
@@ -127,14 +131,10 @@ class CarNavigationScreen(
     private var lastTripSignature: String? = null
     private var pendingInvalidateJob: Job? = null
 
-    // Очередь 9-уровневых алертов
-    private sealed interface ReportBannerState {
-        data object Idle : ReportBannerState
-        data class Countdown(val secondsLeft: Int, val expiresAtSec: Double) : ReportBannerState
-        data class Sent(val expiresAtSec: Double) : ReportBannerState
-    }
-
-    private var reportBanner: ReportBannerState = ReportBannerState.Idle
+    // Очередь 9-уровневых алертов + Phase 2 ReportFlow (в т.ч. поверх баннера камеры)
+    private var reportOverCamera: Boolean = false
+    private var lastShownNoticeSerial: Int? = null
+    private var dismissedSentSerial: Int? = null
     private var infoBannerEntry: CarAlertQueue.Entry? = null
     private var activeAlertId: Int? = null
     private var activeAlertFingerprint: String? = null
@@ -186,8 +186,8 @@ class CarNavigationScreen(
     }
 
     override fun onDestroy(owner: LifecycleOwner) {
-        reportCountdownJob?.cancel()
-        reportUndoJob?.cancel()
+        reportCountdownTickJob?.cancel()
+        reportDismissGraceJob?.cancel()
         familiarComputeJob?.cancel()
         destinationOfferJob?.cancel()
         pendingInvalidateJob?.cancel()
@@ -304,7 +304,7 @@ class CarNavigationScreen(
                     .setTitle(radarTitle)
                     .setIcon(CarIconFactory.radarActionIcon(carContext))
                     .setOnClickListener {
-                        triggerQuickReportCountdown()
+                        beginCarReport()
                     }
                     .build(),
             )
@@ -380,6 +380,7 @@ class CarNavigationScreen(
         alertState = e.locationEngine.alertState.value
         tripState = e.locationEngine.tripState.value
         routeState = e.locationEngine.routeState.value
+        reportFlowState = e.locationEngine.reportFlowState.value
         settingsState = e.settings.state.value
         tripHistory = e.tripStore.history.value
         familiarCameraIds = CarUiSupport.familiarCameraIds(
@@ -461,6 +462,13 @@ class CarNavigationScreen(
                     prevRoute.hasArrived != next.hasArrived ||
                     prevRoute.laneHint != next.laneHint
                 requestTemplateRefresh(immediate = structuralChange)
+            }
+        }
+        collectorJobs += scope.launch(Dispatchers.Main) {
+            e.locationEngine.reportFlowState.collect { next ->
+                val prev = reportFlowState
+                reportFlowState = next
+                handleReportFlowChanged(prev, next)
             }
         }
         collectorJobs += scope.launch(Dispatchers.Main) {
@@ -712,7 +720,8 @@ class CarNavigationScreen(
         val destDistBucket = ((route.remainingMeters / 50.0).roundToInt()) * 50
         val arrivalSec = computeSyncedArrivalEpochSec(route, nowSec)
         val etaMinute = (arrivalSec / 60.0).roundToLong()
-        val sig = "${activeRoute.id}|${route.nextManeuver?.distanceAlongMeters}|$stepDistBucket|$destDistBucket|$etaMinute|${route.laneHint.size}"
+        val langCode = CarUiSupport.languageCode(settingsState)
+        val sig = "${activeRoute.id}|${route.nextManeuver?.distanceAlongMeters}|$stepDistBucket|$destDistBucket|$etaMinute|${route.laneHint.size}|$langCode"
         if (sig == lastTripSignature) return
         if (lastTripSignature != null && !ArrivalClock.carMaySend(nowSec)) return
 
@@ -762,13 +771,25 @@ class CarNavigationScreen(
         val arrivalZdt = Instant.ofEpochSecond(arrivalSec.toLong()).atZone(ZoneId.systemDefault())
         val trafficColor = resolveTrafficColor()
 
-        return TravelEstimate.Builder(
+        val estimateBuilder = TravelEstimate.Builder(
             CarUiSupport.toCarDistance(route.remainingMeters),
             DateTimeWithZone.create(arrivalZdt),
         )
             .setRemainingTimeSeconds(remainingSec)
             .setRemainingTimeColor(trafficColor)
-            .build()
+
+        // Прибытие временем первым, остатком вторым — строго в локали приложения (RU/UZ), без плиток и английского ETA/min
+        if (carContext.carAppApiLevel >= MIN_ALERT_API_LEVEL) {
+            val lang = CarUiSupport.languageCode(settingsState)
+            val summary = CarUiSupport.arrivalSummary(
+                arrivalEpochSec = arrivalSec,
+                remainingSeconds = remainingSec.toDouble(),
+                remainingMeters = route.remainingMeters,
+                languageCode = lang,
+            )
+            estimateBuilder.setTripText(CarText.create(summary))
+        }
+        return estimateBuilder.build()
     }
 
     private fun computeSyncedArrivalEpochSec(route: LiveRouteState, nowSec: Double): Double {
@@ -890,53 +911,51 @@ class CarNavigationScreen(
         return if (cleanStreet.isNotEmpty() && kind != ManeuverKind.ARRIVE) "$base · $cleanStreet" else base
     }
 
-    // ==================== 9-уровневая очередь CarAlertQueue ====================
+    // ==================== Phase 2 ReportFlow & 9-уровневая очередь CarAlertQueue ====================
 
-    private fun triggerQuickReportCountdown() {
-        reportCountdownJob?.cancel()
-        reportUndoJob?.cancel()
-
-        val totalSec = CarReportChoice.AUTO_SUBMIT_SECONDS.roundToInt().coerceAtLeast(1)
-        val deadlineSec = nowEpochSec() + CarReportChoice.AUTO_SUBMIT_SECONDS
-        reportBanner = ReportBannerState.Countdown(totalSec, deadlineSec)
-        syncAlertQueue()
-
-        reportCountdownJob = lifecycle.coroutineScope.launch(Dispatchers.Main) {
-            var remaining = totalSec
-            while (remaining > 0) {
-                delay(1_000L)
-                remaining--
-                if (remaining > 0) {
-                    reportBanner = ReportBannerState.Countdown(remaining, deadlineSec)
-                    syncAlertQueue()
-                }
-            }
-            submitQuickTripodReport()
+    private fun beginCarReport() {
+        val engine = env?.locationEngine ?: return
+        val alertActive = isCameraApproachingCue()
+        if (!reportFlowState.isChoosing) {
+            reportOverCamera = alertActive
         }
+        val source = if (alertActive) ReportDraft.Source.CAR_ALERT else ReportDraft.Source.CAR_MAP
+        engine.beginReport(source = source, overCamera = alertActive)
     }
 
-    private fun cancelReportCountdown() {
-        reportCountdownJob?.cancel()
-        reportCountdownJob = null
-        reportBanner = ReportBannerState.Idle
+    private fun handleReportFlowChanged(prev: ReportFlowState, next: ReportFlowState) {
+        val choosing = next.choosing
+        if (choosing != null && choosing.silence == ReportDraft.Silence.TRIPOD) {
+            startReportCountdownTicker()
+        } else {
+            reportCountdownTickJob?.cancel()
+            reportCountdownTickJob = null
+        }
+
+        if (prev.isChoosing && !next.isChoosing && screenManager.top is CarReportGridScreen) {
+            screenManager.pop()
+        }
+
+        if (next.phase is ReportDraft.Phase.Idle) {
+            val wasOverCamera = reportOverCamera
+            reportOverCamera = false
+            val notice = next.notice
+            if (notice != null && notice.serial != lastShownNoticeSerial && (wasOverCamera || isCameraApproachingCue())) {
+                // Поверх активного баннера камеры причина 429 не вытесняет камеру — показываем короткий CarToast
+                lastShownNoticeSerial = notice.serial
+                CarToast.makeText(carContext, notice.text, CarToast.LENGTH_LONG).show()
+            }
+        }
+
         syncAlertQueue()
     }
 
-    private fun submitQuickTripodReport() {
-        reportCountdownJob?.cancel()
-        reportCountdownJob = null
-        env?.locationEngine?.reportMobileCamera("tripod")
-
-        val undoUntilSec = nowEpochSec() + CarReportChoice.UNDO_WINDOW_SECONDS
-        reportBanner = ReportBannerState.Sent(undoUntilSec)
-        syncAlertQueue()
-
-        reportUndoJob?.cancel()
-        reportUndoJob = lifecycle.coroutineScope.launch(Dispatchers.Main) {
-            delay((CarReportChoice.UNDO_WINDOW_SECONDS * 1000.0).roundToLong())
-            if (reportBanner is ReportBannerState.Sent) {
-                reportBanner = ReportBannerState.Idle
+    private fun startReportCountdownTicker() {
+        if (reportCountdownTickJob?.isActive == true) return
+        reportCountdownTickJob = lifecycle.coroutineScope.launch(Dispatchers.Main) {
+            while (reportFlowState.choosing?.silence == ReportDraft.Silence.TRIPOD) {
                 syncAlertQueue()
+                delay(REPORT_COUNTDOWN_TICK_MS)
             }
         }
     }
@@ -968,13 +987,21 @@ class CarNavigationScreen(
     private fun syncAlertQueue() {
         val nowSec = nowEpochSec()
         val lang = CarUiSupport.languageCode(settingsState)
+        val voiceLang = CarUiSupport.voiceLanguage(settingsState)
         val entries = ArrayList<CarAlertQueue.Entry>(5)
 
-        // Приоритет 0: Камера впереди (никогда не вытесняется; для «своей» камеры подавляется баннер, но не маркер на карте)
+        val repState = reportFlowState
+        val sentActive = repState.sent != null && dismissedSentSerial != repState.serial
+        val reportActiveOverCamera = reportOverCamera &&
+            (repState.isChoosing || repState.isInFlight || sentActive)
+
+        // Приоритет 0: Камера впереди (для «своей» камеры подавляется баннер, но не маркер на карте).
+        // Если водитель нажал «Радар!» поверх баннера камеры, выбор и «Отменить» встают поверх неё,
+        // а после завершения камера сразу возвращается (зеркало CarPlayBanners.requestOverCamera).
         val cam = alertState.displayCamera ?: alertState.nearestCamera
         val familiar = cam != null && cam.id in familiarCameraIds
         val camCue = CarUiSupport.cameraCue(cam?.id, alertState.isApproaching, familiar = familiar)
-        if (camCue.showBanner && cam != null) {
+        if (camCue.showBanner && cam != null && !reportActiveOverCamera) {
             val rawDist = max(0.0, alertState.distanceMeters)
             val bucket = if (rawDist >= CAMERA_ALERT_FAR_BUCKET_THRESHOLD_M) {
                 CAMERA_ALERT_FAR_BUCKET_M
@@ -1004,36 +1031,62 @@ class CarNavigationScreen(
             )
         }
 
-        // Приоритет 1: Отметка радара (3 с отсчёт → 8 с Отменить)
-        when (val rep = reportBanner) {
-            is ReportBannerState.Countdown -> {
-                entries.add(
-                    CarAlertQueue.Entry(
-                        id = "report:countdown",
-                        kind = CarAlertQueue.Kind.REPORT,
-                        title = CarUiSupport.string(
-                            carContext,
-                            settingsState,
-                            R.string.car_report_countdown_title,
-                            rep.secondsLeft,
+        // Приоритет 1: Единый конвейер отметок ReportFlow (выбор → отправка → Отменить / отказ 429)
+        when (val phase = repState.phase) {
+            is ReportDraft.Phase.Choosing -> {
+                if (phase.value.silence == ReportDraft.Silence.TRIPOD) {
+                    val secondsLeft = max(1, ceil(phase.value.deadlineSec - nowSec).toInt())
+                    entries.add(
+                        CarAlertQueue.Entry(
+                            id = "report:choosing:${repState.serial}",
+                            kind = CarAlertQueue.Kind.REPORT,
+                            title = CarUiSupport.reportCountdownTitle(secondsLeft, settingsState),
+                            subtitle = CarUiSupport.string(carContext, settingsState, R.string.car_report_countdown_sub),
+                            expiresAtSec = phase.value.deadlineSec,
                         ),
-                        subtitle = CarUiSupport.string(carContext, settingsState, R.string.car_report_countdown_sub),
-                        expiresAtSec = rep.expiresAtSec,
-                    ),
-                )
+                    )
+                }
             }
-            is ReportBannerState.Sent -> {
+            is ReportDraft.Phase.Sending -> {
                 entries.add(
                     CarAlertQueue.Entry(
-                        id = "report:sent",
+                        id = "report:sending:${repState.serial}",
                         kind = CarAlertQueue.Kind.REPORT,
-                        title = CarUiSupport.string(carContext, settingsState, R.string.car_report_sent_title),
-                        subtitle = CarUiSupport.string(carContext, settingsState, R.string.car_report_sent_sub),
-                        expiresAtSec = rep.expiresAtSec,
+                        title = ReportWords.sending(phase.kind, voiceLang),
+                        subtitle = null,
+                        expiresAtSec = null,
                     ),
                 )
             }
-            ReportBannerState.Idle -> Unit
+            is ReportDraft.Phase.Sent -> {
+                val remaining = phase.value.undoUntilSec - nowSec
+                val notDismissed = dismissedSentSerial != repState.serial
+                if (notDismissed && remaining > 0.0 && (CarReportChoice.showsUndoBanner(remaining) || activeAlertFingerprint?.startsWith("report:") == true || reportOverCamera)) {
+                    entries.add(
+                        CarAlertQueue.Entry(
+                            id = "report:sent:${repState.serial}",
+                            kind = CarAlertQueue.Kind.REPORT,
+                            title = ReportWords.marked(phase.value.kind, voiceLang),
+                            subtitle = ReportWords.sentDetail(phase.value, voiceLang),
+                            expiresAtSec = phase.value.undoUntilSec,
+                        ),
+                    )
+                }
+            }
+            ReportDraft.Phase.Idle -> {
+                val notice = repState.notice
+                if (notice != null && notice.untilEpochSec > nowSec) {
+                    entries.add(
+                        CarAlertQueue.Entry(
+                            id = "report:notice:${notice.serial}",
+                            kind = CarAlertQueue.Kind.REPORT,
+                            title = notice.text,
+                            subtitle = CarUiSupport.reportNoticeSubtitle(settingsState),
+                            expiresAtSec = notice.untilEpochSec,
+                        ),
+                    )
+                }
+            }
         }
 
         // Приоритет 3: Пробка впереди
@@ -1099,6 +1152,9 @@ class CarNavigationScreen(
         if (winner.kind == CarAlertQueue.Kind.OFFER) {
             offeredDestination = true
         }
+        if (winner.id.startsWith("report:notice:")) {
+            reportFlowState.notice?.let { lastShownNoticeSerial = it.serial }
+        }
 
         val fingerprint = "${winner.id}|${winner.title}|${winner.subtitle.orEmpty()}"
         if (fingerprint == activeAlertFingerprint) return
@@ -1134,12 +1190,21 @@ class CarNavigationScreen(
         cameraId: Int?,
         offer: DestinationOffer?,
     ): Alert {
+        val repState = reportFlowState
         val durationMs = when (entry.kind) {
             CarAlertQueue.Kind.CAMERA -> 30_000L
-            CarAlertQueue.Kind.REPORT -> when (val rep = reportBanner) {
-                is ReportBannerState.Countdown -> max(2_000L, ((rep.expiresAtSec - nowEpochSec()) * 1000.0).roundToLong())
-                is ReportBannerState.Sent -> max(2_000L, ((rep.expiresAtSec - nowEpochSec()) * 1000.0).roundToLong())
-                ReportBannerState.Idle -> 4_000L
+            CarAlertQueue.Kind.REPORT -> when (val phase = repState.phase) {
+                is ReportDraft.Phase.Choosing -> max(2_000L, ((phase.value.deadlineSec - nowEpochSec()) * 1000.0).roundToLong())
+                is ReportDraft.Phase.Sending -> 12_000L
+                is ReportDraft.Phase.Sent -> max(2_000L, ((phase.value.undoUntilSec - nowEpochSec()) * 1000.0).roundToLong())
+                ReportDraft.Phase.Idle -> {
+                    val notice = repState.notice
+                    if (notice != null) {
+                        max(2_000L, ((notice.untilEpochSec - nowEpochSec()) * 1000.0).roundToLong())
+                    } else {
+                        5_000L
+                    }
+                }
             }
             CarAlertQueue.Kind.JAM -> (AppConfig.CAR_JAM_MIN_SECONDS * 2000.0).roundToLong()
             CarAlertQueue.Kind.OFFER -> if (offer != null) {
@@ -1160,14 +1225,19 @@ class CarNavigationScreen(
                 carContext,
                 cameraType ?: CameraType.StationaryCamera,
             )
-            CarAlertQueue.Kind.REPORT -> CarIconFactory.reportTileIcon(carContext, "tripod")
+            CarAlertQueue.Kind.REPORT -> when (val phase = repState.phase) {
+                is ReportDraft.Phase.Choosing -> CarIconFactory.reportTileIcon(carContext, ReportDraft.DEFAULT_KIND)
+                is ReportDraft.Phase.Sending -> CarIconFactory.reportTileIcon(carContext, phase.kind)
+                is ReportDraft.Phase.Sent -> CarIconFactory.reportTileIcon(carContext, phase.value.kind)
+                ReportDraft.Phase.Idle -> CarIconFactory.noticeIcon(carContext)
+            }
             CarAlertQueue.Kind.JAM -> CarIconFactory.jamAlertIcon(carContext)
             CarAlertQueue.Kind.OFFER -> if (offer != null) {
                 val isDark = CarThemeSource.isDark(carContext, settingsState, telemetry.coordinate)
                 CarIconFactory.movingTileIcon(
                     context = carContext,
                     iconName = if (offer.isWork) "work" else "home",
-                    tone = if (offer.isWork) IconTone.MONEY else IconTone.ROUTE,
+                    tone = if (offer.isWork) IconTone.ofWork() else IconTone.ofHome(),
                     isDark = isDark,
                 )
             } else {
@@ -1193,13 +1263,14 @@ class CarNavigationScreen(
                 }
             }
             CarAlertQueue.Kind.REPORT -> {
-                when (reportBanner) {
-                    is ReportBannerState.Countdown -> {
+                when (repState.phase) {
+                    is ReportDraft.Phase.Choosing -> {
                         builder.addAction(
                             Action.Builder()
                                 .setTitle(CarUiSupport.string(carContext, settingsState, R.string.car_report_other_btn))
                                 .setOnClickListener {
-                                    cancelReportCountdown()
+                                    env?.locationEngine?.holdReportChoice()
+                                    dismissCurrentHostAlert()
                                     screenManager.push(CarReportGridScreen(carContext, env))
                                 }
                                 .build(),
@@ -1208,26 +1279,49 @@ class CarNavigationScreen(
                             Action.Builder()
                                 .setTitle(CarUiSupport.string(carContext, settingsState, R.string.car_alert_cancel))
                                 .setOnClickListener {
-                                    cancelReportCountdown()
+                                    env?.locationEngine?.cancelReportChoice()
+                                    dismissCurrentHostAlert()
                                 }
                                 .build(),
                         )
                     }
-                    is ReportBannerState.Sent -> {
+                    is ReportDraft.Phase.Sending -> Unit
+                    is ReportDraft.Phase.Sent -> {
+                        val canUndo = env?.locationEngine?.canUndoReport(nowEpochSec()) == true
+                        if (canUndo) {
+                            builder.addAction(
+                                Action.Builder()
+                                    .setTitle(CarUiSupport.string(carContext, settingsState, R.string.car_alert_undo))
+                                    .setOnClickListener {
+                                        env?.locationEngine?.undoLastReport()
+                                        dismissCurrentHostAlert()
+                                    }
+                                    .build(),
+                            )
+                        }
                         builder.addAction(
                             Action.Builder()
-                                .setTitle(CarUiSupport.string(carContext, settingsState, R.string.car_alert_undo))
+                                .setTitle(CarUiSupport.dismissLabel(settingsState))
                                 .setOnClickListener {
-                                    reportUndoJob?.cancel()
-                                    reportBanner = ReportBannerState.Idle
-                                    env?.locationEngine?.undoLastReport()
+                                    dismissedSentSerial = repState.serial
+                                    reportOverCamera = false
                                     dismissCurrentHostAlert()
-                                    pushInfoBanner(CarUiSupport.string(carContext, settingsState, R.string.car_report_cancelled))
+                                    syncAlertQueue()
                                 }
                                 .build(),
                         )
                     }
-                    ReportBannerState.Idle -> Unit
+                    ReportDraft.Phase.Idle -> {
+                        builder.addAction(
+                            Action.Builder()
+                                .setTitle(CarUiSupport.dismissLabel(settingsState))
+                                .setOnClickListener {
+                                    env?.locationEngine?.clearReportNotice()
+                                    dismissCurrentHostAlert()
+                                }
+                                .build(),
+                        )
+                    }
                 }
             }
             CarAlertQueue.Kind.JAM -> {
@@ -1270,11 +1364,18 @@ class CarNavigationScreen(
             else -> Unit
         }
 
+        val choosingSerialAtBuild = if (entry.id.startsWith("report:choosing:")) repState.serial else null
         builder.setCallback(
             object : AlertCallback {
                 override fun onCancel(reason: Int) {
                     if (entry.kind == CarAlertQueue.Kind.OFFER) {
                         activeOffer = null
+                    }
+                    if (entry.id.startsWith("report:notice:")) {
+                        env?.locationEngine?.clearReportNotice()
+                    }
+                    if (choosingSerialAtBuild != null && reason == AlertCallback.REASON_USER_ACTION) {
+                        scheduleReportChoiceCancelIfNotHandled(choosingSerialAtBuild)
                     }
                     if (activeAlertId == alertId) {
                         activeAlertId = null
@@ -1286,6 +1387,9 @@ class CarNavigationScreen(
                     if (entry.kind == CarAlertQueue.Kind.OFFER) {
                         activeOffer = null
                     }
+                    if (entry.id.startsWith("report:notice:")) {
+                        env?.locationEngine?.clearReportNotice()
+                    }
                     if (activeAlertId == alertId) {
                         activeAlertId = null
                         activeAlertFingerprint = null
@@ -1294,6 +1398,20 @@ class CarNavigationScreen(
             },
         )
         return builder.build()
+    }
+
+    private fun scheduleReportChoiceCancelIfNotHandled(serial: Int) {
+        reportDismissGraceJob?.cancel()
+        reportDismissGraceJob = lifecycle.coroutineScope.launch(Dispatchers.Main) {
+            delay(REPORT_DISMISS_GRACE_MS)
+            val cur = reportFlowState
+            if (screenManager.top !is CarReportGridScreen &&
+                cur.serial == serial &&
+                cur.choosing?.silence == ReportDraft.Silence.TRIPOD
+            ) {
+                env?.locationEngine?.cancelReportChoice()
+            }
+        }
     }
 
     private fun dismissCurrentHostAlert() {
@@ -1322,6 +1440,8 @@ class CarNavigationScreen(
         private const val CAMERA_ALERT_FAR_BUCKET_M = 50.0
         private const val CAMERA_ALERT_NEAR_BUCKET_M = 20.0
         private const val MIN_TEMPLATE_REFRESH_MS = 1_000L
+        private const val REPORT_COUNTDOWN_TICK_MS = 250L
+        private const val REPORT_DISMISS_GRACE_MS = 350L
         private const val INFO_BANNER_SECONDS = 4.0
         private const val OFFER_INITIAL_DELAY_MS = 2_000L
         private const val OFFER_BANNER_SECONDS = 12.0

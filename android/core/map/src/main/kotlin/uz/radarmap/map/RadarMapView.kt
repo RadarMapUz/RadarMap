@@ -52,6 +52,7 @@ import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
+import uz.radarmap.designsystem.RadarPalette
 import uz.radarmap.domain.AppConfig
 import uz.radarmap.domain.Camera
 import uz.radarmap.domain.CameraZonePolicy
@@ -1542,7 +1543,7 @@ fun SpeedRingOverlay(
         label = "speedRingAlpha",
     )
     val ringRadiusDp = SpeedRingGate.radiusDp(cursorWidthDp, cursorHeightDp)
-    val ringColor = if (isDark) Color(0xFFFF7A70) else Color(0xFFC62828)
+    val ringColor = if (isDark) RadarPalette.Dark.danger else RadarPalette.Light.danger
     val casingColor = Color.White.copy(alpha = AppConfig.SPEED_RING_CASING_ALPHA.toFloat())
 
     Box(

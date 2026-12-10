@@ -55,7 +55,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
@@ -65,6 +64,7 @@ import uz.radarmap.designsystem.MapSurface
 import uz.radarmap.designsystem.MeCursorCanvas
 import uz.radarmap.designsystem.RadarFormatting
 import uz.radarmap.designsystem.RadarRadius
+import uz.radarmap.designsystem.RadarSpace
 import uz.radarmap.designsystem.RadarTypography
 import uz.radarmap.designsystem.RadarUiIcon
 import uz.radarmap.designsystem.SpeedLimitSign
@@ -179,7 +179,7 @@ internal fun OnboardingRoadScene(
     }
 
     val hudHeightPxState = remember { mutableIntStateOf(0) }
-    val sceneShape = RoundedCornerShape(RadarRadius.large)
+    val sceneShape = RoundedCornerShape(RadarRadius.cornerPanel)
 
     BoxWithConstraints(
         modifier = modifier
@@ -328,7 +328,6 @@ internal fun OnboardingRoadScene(
                 type = CameraType.StationaryCamera,
                 size = 48.dp,
                 alert = true,
-                shadow = true,
             )
         }
 
@@ -348,7 +347,7 @@ internal fun OnboardingRoadScene(
             isUz = isUz,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = (88f * yScale).dp, start = 16.dp, end = 16.dp),
+                .padding(bottom = (88f * yScale).dp, start = RadarSpace.edge, end = RadarSpace.edge),
         )
 
         // Верхняя плавающая HUD-плашка (квантованный изолированный лист)
@@ -365,7 +364,7 @@ internal fun OnboardingRoadScene(
             },
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .padding(top = 16.dp, start = 14.dp, end = 14.dp)
+                .padding(top = RadarSpace.edge, start = RadarSpace.inset, end = RadarSpace.inset)
                 .fillMaxWidth(),
         )
     }
@@ -397,12 +396,12 @@ private fun RoadSceneVoiceBubble(
         modifier = modifier,
     ) {
         MapSurface(
-            cornerRadius = RadarRadius.medium,
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+            cornerRadius = RadarRadius.cornerPanel,
+            contentPadding = PaddingValues(horizontal = RadarSpace.inset, vertical = RadarSpace.gap),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap),
             ) {
                 OnboardingVoiceBars(
                     playing = voiceOn,
@@ -414,7 +413,7 @@ private fun RoadSceneVoiceBubble(
                     } else {
                         "«Камера, 300 метров. Ваша скорость 72, лимит 60»"
                     },
-                    style = RadarTypography.bodyMedium.copy(fontSize = 14.sp, lineHeight = 18.sp),
+                    style = RadarTypography.bodyMedium,
                     color = colors.textPrimary,
                     textAlign = TextAlign.Center,
                 )
@@ -448,15 +447,15 @@ private fun RoadSceneHudPlate(
                     1f
                 }
             },
-        cornerRadius = RadarRadius.medium,
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+        cornerRadius = RadarRadius.cornerPanel,
+        contentPadding = PaddingValues(horizontal = RadarSpace.inset, vertical = RadarSpace.gap),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = 44.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap),
         ) {
             if (hud.passed) {
                 RadarUiIcon(

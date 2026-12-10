@@ -13,6 +13,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,6 +30,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -77,19 +79,23 @@ import uz.radarmap.designsystem.EmptyState
 import uz.radarmap.designsystem.FormNote
 import uz.radarmap.designsystem.IconBadge
 import uz.radarmap.designsystem.IconTone
-import uz.radarmap.designsystem.InlineNavBar
 import uz.radarmap.designsystem.LocalRadarColors
 import uz.radarmap.designsystem.PillButton
+import uz.radarmap.designsystem.PrimaryButton
 import uz.radarmap.designsystem.RadarFormatting
 import uz.radarmap.designsystem.RadarRadius
+import uz.radarmap.designsystem.RadarSpace
+import uz.radarmap.designsystem.RadarTheme
 import uz.radarmap.designsystem.RadarTypography
 import uz.radarmap.designsystem.RadarUiIcon
 import uz.radarmap.designsystem.RowDivider
 import uz.radarmap.designsystem.RowGroup
 import uz.radarmap.designsystem.RowItem
+import uz.radarmap.designsystem.RowMetrics
 import uz.radarmap.designsystem.SecondaryButton
 import uz.radarmap.designsystem.SettingsRow
 import uz.radarmap.designsystem.SettingsToggleRow
+import uz.radarmap.designsystem.SheetHeader
 import uz.radarmap.domain.AppConfig
 import uz.radarmap.domain.FineSchedule
 import uz.radarmap.location.NotificationController
@@ -101,7 +107,6 @@ import java.time.format.DateTimeFormatter
 private const val ASSETS_LICENSES_DIR = "Licenses"
 private const val MIN_FEEDBACK_LENGTH = 2
 
-// URL-адреса источников данных и лицензий (1:1 с AppConfig.swift)
 private const val URL_OPEN_MAP_TILES = "https://openmaptiles.org/"
 private const val URL_OSM_COPYRIGHT = "https://www.openstreetmap.org/copyright"
 private const val URL_OPEN_DATA_UZ = "https://data.egov.uz"
@@ -115,18 +120,18 @@ private const val URL_CC_BY_4 = "https://creativecommons.org/licenses/by/4.0/"
 private const val URL_CC_BY_SA_4 = "https://creativecommons.org/licenses/by-sa/4.0/"
 
 // ============================================================================
-// 10. История поездок (1:1 с TripHistorySettingsPage.swift — БЕЗ 2×2 MetricTile!)
+// 10. История поездок (без «Как это работает», одна сноска на страницу)
 // ============================================================================
 
 @Composable
 internal fun TripHistorySettingsPage(
     isUz: Boolean,
-    backLabel: String,
     appState: AppSettingsState,
     settings: AppSettings,
     tripStore: TripStore,
     cameraStore: CameraStore,
     onBack: () -> Unit,
+    onClose: () -> Unit,
 ) {
     val colors = LocalRadarColors.current
     val context = LocalContext.current
@@ -138,7 +143,7 @@ internal fun TripHistorySettingsPage(
     var report by remember { mutableStateOf<String?>(null) }
     var failure by remember { mutableStateOf<String?>(null) }
     var erased by remember { mutableStateOf(false) }
-    var eraseConfirmStep by remember { mutableIntStateOf(0) } // 0=скрыт, 1=шаг 1, 2=шаг 2
+    var eraseConfirmStep by remember { mutableIntStateOf(0) }
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json"),
@@ -214,42 +219,23 @@ internal fun TripHistorySettingsPage(
 
     SettingsSubPageScaffold(
         title = if (isUz) "Safarlar tarixi" else "История поездок",
-        backLabel = backLabel,
         onBack = onBack,
+        onClose = onClose,
     ) {
-        // Секция 1: Запись и хранение
         SettingsSection(header = if (isUz) "Yozish va saqlash" else "Запись и хранение") {
             SettingsToggleRow(
                 title = if (isUz) "Batafsil trek" else "Подробный трек",
-                subtitle = if (isUz) "soniyasiga bir nuqta — videoregistrator uchun, joy egallaydi"
-                else "точка в секунду — для видео регистратора, занимает место",
+                subtitle = if (isUz) "soniyasiga bir nuqta — videoregistrator uchun, 30 kun saqlanadi"
+                else "точка в секунду — для видеорегистратора, хранится 30 дней",
                 checked = appState.timedTrackEnabled,
                 onCheckedChange = { v -> scope.launch { settings.update { it[SettingsPrefKeys.TIMED_TRACK] = v } } },
             )
-            RowDivider(insetStart = 16.dp)
-            SettingsInlineExplainer(
-                title = if (isUz) "Bu qanday ishlaydi" else "Как это работает",
-                bullets = if (isUz) {
-                    listOf(
-                        "Safarlar, joylar va jarimalar faqat telefoningizda saqlanadi va serverga yuborilmaydi.",
-                        "Batafsil trek telefonda 30 kun davomida saqlanadi.",
-                        "Boshqa telefonga (Android yoki iPhone) oʻtkazish uchun JSON nusxa faylini saqlang.",
-                    )
-                } else {
-                    listOf(
-                        "Поездки, места и штрафы хранятся только на вашем телефоне и никогда не уходят на сервер.",
-                        "Подробный трек хранится только на телефоне 30 дней.",
-                        "Для переноса на другой телефон (Android или iPhone) сохраните резервную копию в файл JSON.",
-                    )
-                },
-            )
         }
 
-        // Секция 2: Копия и перенос (простые строки действий, без тяжёлых кнопок)
         SettingsSection(
             header = if (isUz) "Nusxa va koʻchirish" else "Копия и перенос",
-            footer = if (isUz) "Nusxa — tarixni boshqa telefonga (Android yoki iPhone) oʻtkazish usuli."
-            else "Копия — способ перенести историю на другой телефон (Android или iPhone).",
+            footer = if (isUz) "Hammasi telefonda saqlanadi; boshqa telefonga koʻchirish uchun nusxani faylga saqlang."
+            else "Всё хранится только на телефоне; для переноса на другой телефон сохраните копию в файл.",
         ) {
             SettingsActionRow(
                 title = if (isUz) "Nusxani faylga saqlash" else "Сохранить копию в файл",
@@ -259,7 +245,7 @@ internal fun TripHistorySettingsPage(
                     exportLauncher.launch("RadarMap-$stamp.json")
                 },
             )
-            RowDivider(insetStart = 16.dp)
+            RowDivider(insetStart = RadarSpace.edge)
             SettingsActionRow(
                 title = if (isUz) "Fayldan tiklash" else "Восстановить из файла",
                 subtitle = if (isUz) "yetishmayotganlarini qoʻshadi, hech narsani oʻchirmaydi"
@@ -269,32 +255,30 @@ internal fun TripHistorySettingsPage(
             )
             val rep = report
             if (rep != null) {
-                RowDivider(insetStart = 16.dp)
+                RowDivider(insetStart = RadarSpace.edge)
                 FormNote(
                     text = rep,
                     icon = "checkCircle",
                     iconTint = colors.success,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    modifier = Modifier.padding(horizontal = RadarSpace.edge, vertical = RadarSpace.inset),
                 )
             }
             val fail = failure
             if (fail != null) {
-                RowDivider(insetStart = 16.dp)
+                RowDivider(insetStart = RadarSpace.edge)
                 FormNote(
                     text = fail,
                     icon = "warningTriangle",
                     iconTint = colors.warning,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    modifier = Modifier.padding(horizontal = RadarSpace.edge, vertical = RadarSpace.inset),
                 )
             }
         }
 
-        // Секция 3: Удалить всю историю
         Column(modifier = Modifier.fillMaxWidth()) {
-            RowGroup(showBorder = false) {
+            RowGroup {
                 SettingsDangerRow(
                     title = if (isUz) "Butun tarixni oʻchirish" else "Удалить всю историю",
-                    icon = "trash",
                     enabled = isLoaded,
                     onClick = { eraseConfirmStep = 1 },
                 )
@@ -304,7 +288,7 @@ internal fun TripHistorySettingsPage(
                     text = if (isUz) "Tarix oʻchirildi" else "История удалена",
                     icon = "checkCircle",
                     iconTint = colors.success,
-                    modifier = Modifier.padding(start = 4.dp, top = 8.dp),
+                    modifier = Modifier.padding(start = RadarSpace.tight, top = RadarSpace.gap),
                 )
             }
         }
@@ -347,26 +331,29 @@ internal fun TripHistorySettingsPage(
 }
 
 // ============================================================================
-// 11. Конфиденциальность (1:1 с PrivacySettingsPage в SettingsAppPages.swift)
+// 11. Конфиденциальность (без «Как это работает», одна сноска)
 // ============================================================================
 
 @Composable
 internal fun PrivacySettingsPage(
     isUz: Boolean,
-    backLabel: String,
     appState: AppSettingsState,
     settings: AppSettings,
     onBack: () -> Unit,
+    onClose: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
     SettingsSubPageScaffold(
         title = if (isUz) "Maxfiylik" else "Конфиденциальность",
-        backLabel = backLabel,
         onBack = onBack,
+        onClose = onClose,
     ) {
-        SettingsSection {
+        SettingsSection(
+            footer = if (isUz) "Bu sozlamalar kameralar haqidagi ogohlantirishlarga taʼsir qilmaydi."
+            else "На оповещения о камерах эти настройки не влияют.",
+        ) {
             SettingsToggleRow(
                 title = if (isUz) "Statistika yuborish" else "Отправлять статистику",
                 subtitle = if (isUz) "shaxssiz, kuniga bir marta: hisoblagichlar, telefon modeli va versiya — koordinata va marshrutlarsiz"
@@ -374,7 +361,7 @@ internal fun PrivacySettingsPage(
                 checked = appState.anonymousUsageStatsEnabled,
                 onCheckedChange = { v -> scope.launch { settings.setUsageStatsEnabled(v) } },
             )
-            RowDivider(insetStart = 16.dp)
+            RowDivider(insetStart = RadarSpace.edge)
             SettingsToggleRow(
                 title = if (isUz) "Tirbandliklarga yordam berish" else "Помогать с пробками",
                 subtitle = if (isUz) "safarda — koordinata va tezlikli yoʻl boʻlaklari, boshi, oxiri va uysiz"
@@ -382,7 +369,7 @@ internal fun PrivacySettingsPage(
                 checked = appState.trafficProbesEnabled,
                 onCheckedChange = { v -> scope.launch { settings.setTrafficProbesEnabled(v) } },
             )
-            RowDivider(insetStart = 16.dp)
+            RowDivider(insetStart = RadarSpace.edge)
             SettingsToggleRow(
                 title = if (isUz) "Manzilni koʻrsatmaslik" else "Не называть цель",
                 subtitle = if (isUz) "qulflangan ekranda «Uyga» oʻrniga «Yoʻl»"
@@ -390,24 +377,7 @@ internal fun PrivacySettingsPage(
                 checked = appState.lockScreenPrivate,
                 onCheckedChange = { v -> scope.launch { settings.setLockScreenPrivate(v) } },
             )
-            RowDivider(insetStart = 16.dp)
-            SettingsInlineExplainer(
-                title = if (isUz) "Bu qanday ishlaydi" else "Как это работает",
-                bullets = if (isUz) {
-                    listOf(
-                        "Statistika kuniga bir marta: safarlar, kilometrlar, ogohlantirishlar, telefon modeli va ilova versiyasi, har 30 kunda almashadigan tasodifiy ID. Marshrut va koordinatalarsiz.",
-                        "Tirbandliklar uchun taxminan 1 km yoʻl boʻlaklari yuboriladi — qurilma ID siz. Safarning boshi va oxiri (400 m) hamda uy/ishdan 300 m hech qachon yuborilmaydi.",
-                        "Bularning ikkalasi ham kameralar haqidagi ogohlantirishlarga taʼsir qilmaydi.",
-                    )
-                } else {
-                    listOf(
-                        "Статистика раз в сутки: поездки, километры, оповещения, проезды камер, отметки, открытые экраны; модель телефона, версии Android и приложения и номер устройства, который сам меняется раз в 30 дней. Без маршрутов, координат и времени событий.",
-                        "Для пробок уходят куски пути около километра: точки с временем от начала куска и скоростью. Без устройства и без времени суток; первые и последние 400 м поездки и всё ближе 300 м от дома и работы не уходят никогда.",
-                        "На оповещения о камерах ни то ни другое не влияет.",
-                    )
-                },
-            )
-            RowDivider(insetStart = 16.dp)
+            RowDivider(insetStart = RadarSpace.edge)
             SettingsExternalRow(
                 title = if (isUz) "Maxfiylik siyosati" else "Политика конфиденциальности",
                 onClick = { openExternalUrl(context, AppConfig.PRIVACY_POLICY_URL) },
@@ -417,16 +387,16 @@ internal fun PrivacySettingsPage(
 }
 
 // ============================================================================
-// 12. Язык · Til (1:1 с LanguageSettingsPage в SettingsAppPages.swift)
+// 12. Язык · Til
 // ============================================================================
 
 @Composable
 internal fun LanguageSettingsPage(
     isUz: Boolean,
-    backLabel: String,
     appState: AppSettingsState,
     settings: AppSettings,
     onBack: () -> Unit,
+    onClose: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val options = listOf(
@@ -437,15 +407,15 @@ internal fun LanguageSettingsPage(
 
     SettingsSubPageScaffold(
         title = "Язык · Til",
-        backLabel = backLabel,
         onBack = onBack,
+        onClose = onClose,
     ) {
         SettingsSection(
             footer = if (isUz) "Interfeys va ovoz tili darhol oʻzgaradi."
             else "Язык интерфейса и голоса изменится сразу.",
         ) {
             options.forEachIndexed { idx, (lang, title) ->
-                if (idx > 0) RowDivider(insetStart = 16.dp)
+                if (idx > 0) RowDivider(insetStart = RadarSpace.edge)
                 SettingsChoiceRow(
                     title = title,
                     selected = appState.language == lang,
@@ -465,19 +435,18 @@ internal fun LanguageSettingsPage(
 }
 
 // ============================================================================
-// 13. Уведомления (1:1 с NotificationsSettingsPage + 4 канала Android)
+// 13. Уведомления (1:1 с s34-1210: без дубля тумблера «Погода утром»!)
 // ============================================================================
 
 @Composable
 internal fun NotificationsSettingsPage(
     isUz: Boolean,
-    backLabel: String,
     appState: AppSettingsState,
-    settings: AppSettings,
     storage: Storage,
     resumeTick: Int,
-    onOpenAlerts: () -> Unit,
+    onNavigateTo: (SettingsDestination) -> Unit,
     onBack: () -> Unit,
+    onClose: () -> Unit,
 ) {
     val colors = LocalRadarColors.current
     val context = LocalContext.current
@@ -497,6 +466,7 @@ internal fun NotificationsSettingsPage(
         BackgroundAlertMode.RADARS_ONLY -> if (isUz) "Radarlar va uchoyoqlar" else "Радары и треноги"
         BackgroundAlertMode.OFF -> if (isUz) "Oʻchiq" else "Выкл."
     }
+    fun onOff(flag: Boolean): String = if (flag) (if (isUz) "Yoqiq" else "Вкл.") else (if (isUz) "Oʻchiq" else "Выкл.")
 
     val channels = listOf(
         Triple(
@@ -527,15 +497,15 @@ internal fun NotificationsSettingsPage(
 
     SettingsSubPageScaffold(
         title = if (isUz) "Bildirishnomalar" else "Уведомления",
-        backLabel = backLabel,
         onBack = onBack,
+        onClose = onClose,
     ) {
         // Статус в Android
         SettingsSection {
             RowItem(
-                icon = if (enabled) "bellBadge" else "bell",
+                icon = if (enabled) "bellBadge" else "bellSlash",
                 iconTint = if (enabled) colors.textSecondary else colors.warning,
-                iconTone = if (enabled) IconTone.SOUND else IconTone.MONEY,
+                iconTone = if (enabled) IconTone.NEUTRAL else RadarTheme.attentionTone,
                 title = if (isUz) "Android bildirishnomalari" else "Уведомления Android",
                 titleRegular = true,
                 trailingValue = if (enabled) {
@@ -547,7 +517,7 @@ internal fun NotificationsSettingsPage(
                 showChevron = false,
             )
             if (!enabled) {
-                RowDivider(insetStart = 16.dp)
+                RowDivider(insetStart = RadarSpace.edge)
                 SettingsActionRow(
                     title = if (isUz) "Android sozlamalarini ochish" else "Открыть настройки Android",
                     onClick = { openAppNotificationSettings(context) },
@@ -555,17 +525,17 @@ internal fun NotificationsSettingsPage(
             }
         }
 
-        // 5 видов уведомлений (1:1 с NotificationsSettingsPage.swift)
+        // Тумблер живёт у своей функции; здесь — только «Итоги недели» и переходы к разделам (без дубля «Погода утром»!)
         SettingsSection {
             RowItem(
                 title = if (isUz) "Safarsiz kameralar haqida" else "О камерах без поездки",
                 titleRegular = true,
                 trailingValue = backgroundTitle,
                 showChevron = true,
-                onClick = if (enabled) onOpenAlerts else null,
+                onClick = if (enabled) ({ onNavigateTo(SettingsDestination.Page(SettingsPage.CAMERAS_AND_SOUND)) }) else null,
                 modifier = Modifier.alpha(if (enabled) 1f else 0.45f),
             )
-            RowDivider(insetStart = 16.dp)
+            RowDivider(insetStart = RadarSpace.edge)
             SettingsToggleRow(
                 title = if (isUz) "Hafta yakunlari" else "Итоги недели",
                 subtitle = if (isUz) "yakshanba kunlari" else "по воскресеньям",
@@ -576,43 +546,39 @@ internal fun NotificationsSettingsPage(
                     scope.launch { storage.set(SettingsStorageKeys.NOTIF_WEEKLY_DIGEST, v) }
                 },
             )
-            RowDivider(insetStart = 16.dp)
-            SettingsToggleRow(
+            RowDivider(insetStart = RadarSpace.edge)
+            RowItem(
                 title = if (isUz) "Ertalabki ob-havo" else "Погода утром",
-                subtitle = if (appState.weatherTodayEnabled) {
-                    if (isUz) "chiqishdan 30 daqiqa oldin" else "за 30 минут до выезда"
-                } else {
-                    if (isUz) "xaritada ob-havo kerak" else "нужна погода на карте"
-                },
-                checked = appState.weatherMorningAlertEnabled,
-                enabled = enabled && appState.weatherTodayEnabled,
-                onCheckedChange = { v -> scope.launch { settings.update { it[SettingsPrefKeys.WEATHER_MORNING] = v } } },
+                titleRegular = true,
+                trailingValue = onOff(appState.weatherTodayEnabled && appState.weatherMorningAlertEnabled),
+                showChevron = true,
+                onClick = if (enabled) ({ onNavigateTo(SettingsDestination.Page(SettingsPage.ROUTE)) }) else null,
+                modifier = Modifier.alpha(if (enabled) 1f else 0.45f),
             )
-            RowDivider(insetStart = 16.dp)
-            SettingsToggleRow(
+            RowDivider(insetStart = RadarSpace.edge)
+            RowItem(
                 title = if (isUz) "Ishga qachon chiqish" else "Когда выезжать на работу",
-                subtitle = if (isUz) "ish kunlari" else "по будням",
-                checked = appState.departureRemindersEnabled,
-                enabled = enabled,
-                onCheckedChange = { v -> scope.launch { settings.update { it[SettingsPrefKeys.DEPARTURE_REMINDERS] = v } } },
+                titleRegular = true,
+                trailingValue = onOff(appState.departureRemindersEnabled),
+                showChevron = true,
+                onClick = if (enabled) ({ onNavigateTo(SettingsDestination.Page(SettingsPage.LEARNING)) }) else null,
+                modifier = Modifier.alpha(if (enabled) 1f else 0.45f),
             )
-            RowDivider(insetStart = 16.dp)
-            SettingsToggleRow(
+            RowDivider(insetStart = RadarSpace.edge)
+            RowItem(
                 title = if (isUz) "Mashina texnik xizmati" else "Обслуживание машины",
-                subtitle = if (isUz) "TX va hujjatlar" else "ТО и документы",
-                checked = maintenanceReminders,
-                enabled = enabled,
-                onCheckedChange = { v ->
-                    maintenanceReminders = v
-                    scope.launch { storage.set(SettingsStorageKeys.NOTIF_MAINTENANCE, v) }
-                },
+                titleRegular = true,
+                trailingValue = onOff(maintenanceReminders),
+                showChevron = true,
+                onClick = if (enabled) ({ onNavigateTo(SettingsDestination.Maintenance) }) else null,
+                modifier = Modifier.alpha(if (enabled) 1f else 0.45f),
             )
         }
 
         // Системные каналы Android
         SettingsSection(header = if (isUz) "Android kanallari" else "Каналы Android") {
             channels.forEachIndexed { idx, (channelId, title, desc) ->
-                if (idx > 0) RowDivider(insetStart = 16.dp)
+                if (idx > 0) RowDivider(insetStart = RadarSpace.edge)
                 RowItem(
                     title = title,
                     subtitle = desc,
@@ -645,16 +611,16 @@ private fun openChannelNotificationSettings(context: Context, channelId: String)
 }
 
 // ============================================================================
-// 14. Разрешения (1:1 с PermissionsSettingsPage.swift — БЕЗ зелёных галочек и кнопок в строках!)
+// 14. Разрешения (выданное — NEUTRAL, проблема — RadarTheme.attentionTone AMBER)
 // ============================================================================
 
 @Composable
 internal fun PermissionsSettingsPage(
     isUz: Boolean,
-    backLabel: String,
     resumeTick: Int,
     onRefreshPermissions: () -> Unit,
     onBack: () -> Unit,
+    onClose: () -> Unit,
 ) {
     val colors = LocalRadarColors.current
     val context = LocalContext.current
@@ -720,22 +686,20 @@ internal fun PermissionsSettingsPage(
 
     SettingsSubPageScaffold(
         title = if (isUz) "Ruxsatlar" else "Разрешения",
-        backLabel = backLabel,
         onBack = onBack,
+        onClose = onClose,
     ) {
         SettingsSection {
             PermissionStatusRow(
                 icon = "locationFill",
-                iconTone = IconTone.ROUTE,
                 title = if (isUz) "Geolokatsiya" else "Геолокация",
                 value = locationValue,
                 ok = locationOk,
                 caption = locationCaption,
             )
-            RowDivider(insetStart = 58.dp)
+            RowDivider(insetStart = RowMetrics.dividerLeading)
             PermissionStatusRow(
                 icon = "bellBadge",
-                iconTone = IconTone.SOUND,
                 title = if (isUz) "Bildirishnomalar" else "Уведомления",
                 value = if (snap.notifications) {
                     if (isUz) "Yoqilgan" else "Включены"
@@ -748,10 +712,9 @@ internal fun PermissionsSettingsPage(
                     else "без них нет уведомлений о камерах вне поездки"
                 },
             )
-            RowDivider(insetStart = 58.dp)
+            RowDivider(insetStart = RowMetrics.dividerLeading)
             PermissionStatusRow(
                 icon = "car",
-                iconTone = IconTone.TRIP,
                 title = if (isUz) "Harakatni aniqlash" else "Движение",
                 value = if (snap.activityRecognition) {
                     if (isUz) "Yoqilgan" else "Включено"
@@ -761,10 +724,9 @@ internal fun PermissionsSettingsPage(
                 ok = snap.activityRecognition,
                 caption = if (isUz) "safar oʻzi boshlanishi uchun" else "чтобы поездка начиналась сама",
             )
-            RowDivider(insetStart = 58.dp)
+            RowDivider(insetStart = RowMetrics.dividerLeading)
             PermissionStatusRow(
                 icon = "steeringWheel",
-                iconTone = IconTone.TRIP,
                 title = "Bluetooth",
                 value = if (snap.bluetoothConnect) {
                     if (isUz) "Yoqilgan" else "Включён"
@@ -776,10 +738,9 @@ internal fun PermissionsSettingsPage(
                     if (isUz) "mashina magnitolasini tanish uchun" else "для распознавания магнитолы авто"
                 },
             )
-            RowDivider(insetStart = 58.dp)
+            RowDivider(insetStart = RowMetrics.dividerLeading)
             PermissionStatusRow(
                 icon = "shieldCheck",
-                iconTone = IconTone.SYSTEM,
                 title = if (isUz) "Batareya (fon rejimi)" else "Работа в фоне (батарея)",
                 value = if (snap.batteryExempt) {
                     if (isUz) "Cheklovsiz" else "Без ограничений"
@@ -804,7 +765,7 @@ internal fun PermissionsSettingsPage(
                 RowItem(
                     icon = "settings",
                     iconTint = colors.textSecondary,
-                    iconTone = IconTone.SYSTEM,
+                    iconTone = IconTone.NEUTRAL,
                     title = SettingsOemBatteryHelper.vendorTitle(),
                     subtitle = SettingsOemBatteryHelper.hint(isUz),
                     titleRegular = true,
@@ -819,7 +780,6 @@ internal fun PermissionsSettingsPage(
 @Composable
 private fun PermissionStatusRow(
     icon: String,
-    iconTone: IconTone,
     title: String,
     value: String,
     ok: Boolean,
@@ -829,7 +789,7 @@ private fun PermissionStatusRow(
     RowItem(
         icon = icon,
         iconTint = if (ok) colors.textSecondary else colors.warning,
-        iconTone = if (ok) iconTone else IconTone.MONEY,
+        iconTone = if (ok) IconTone.NEUTRAL else RadarTheme.attentionTone,
         title = title,
         subtitle = caption,
         titleRegular = true,
@@ -840,12 +800,11 @@ private fun PermissionStatusRow(
 }
 
 // ============================================================================
-// 15. Помощь (1:1 с SettingsHelpPage.swift: 2 секции «За рулём» и «Телефон»)
+// 15. Помощь (1:1 с s34-1210/SettingsHelpPage.swift:
+//     вопросы по темам, НОЛЬ плиток значков — только простой знак «?»)
 // ============================================================================
 
 private data class HelpFaqEntry(
-    val icon: String,
-    val tone: IconTone,
     val questionRu: String,
     val questionUz: String,
     val answersRu: List<String>,
@@ -855,184 +814,198 @@ private data class HelpFaqEntry(
     val destination: SettingsDestination? = null,
 )
 
+private data class HelpFaqGroup(
+    val titleRu: String,
+    val titleUz: String,
+    val items: List<HelpFaqEntry>,
+)
+
 @Composable
 internal fun HelpSettingsPage(
     isUz: Boolean,
-    backLabel: String,
     onNavigateTo: (SettingsDestination) -> Unit,
     onOpenFeedback: () -> Unit,
     onBack: () -> Unit,
+    onClose: () -> Unit,
 ) {
     val lang = if (isUz) "uz" else "ru"
     val brvText = RadarFormatting.money(FineSchedule.BRV, lang)
 
-    val roadFaq = remember(brvText) {
+    val groups = remember(brvText) {
         listOf(
-            HelpFaqEntry(
-                icon = "speakerOff",
-                tone = IconTone.SOUND,
-                questionRu = "Почему не сказало о камере?",
-                questionUz = "Nega kamera haqida aytmadi?",
-                answersRu = listOf(
-                    "Проверьте звук — кнопка с динамиком на карте. Чаще всего молчит скрытая камера.",
-                    "Знакомые камеры без превышений молчат намеренно (Настройки → Приложение учится).",
+            HelpFaqGroup(
+                titleRu = "Голос и камеры",
+                titleUz = "Ovoz va kameralar",
+                items = listOf(
+                    HelpFaqEntry(
+                        questionRu = "Почему не сказало о камере?",
+                        questionUz = "Nega kamera haqida aytmadi?",
+                        answersRu = listOf(
+                            "Проверьте звук — кнопка с динамиком на карте. Чаще всего молчит скрытая камера.",
+                            "Знакомые камеры без превышений молчат намеренно (Настройки → Приложение учится).",
+                        ),
+                        answersUz = listOf(
+                            "Ovozni tekshiring — xaritadagi dinamik tugmasi. Koʻpincha yashirilgan kamera jim qoladi.",
+                            "Tezlik oshirmay oʻtgan tanish kameralar ataylab ovozsiz qoladi (Sozlamalar → Ilova oʻrganadi).",
+                        ),
+                        linkRu = "Открыть «Скрытые камеры»",
+                        linkUz = "«Yashirin kameralar»ni ochish",
+                        destination = SettingsDestination.HiddenCameras,
+                    ),
+                    HelpFaqEntry(
+                        questionRu = "Что значат «Обо всех», «При превышении» и «Без голоса»?",
+                        questionUz = "«Hammasi haqida», «Oshirganda» va «Ovozsiz» nimani anglatadi?",
+                        answersRu = listOf(
+                            "«Обо всех» — голос о каждой камере. «При превышении» — молчит в лимите и говорит при превышении и о внезапных точках: тренога, передвижной радар, ДТП. «Без голоса» — панель и вибрация.",
+                            "«Длина фраз: Авто» сама различает город и трассу: в городе коротко, на трассе подробно. «Коротко» и «Подробно» закрепляют одну длину.",
+                        ),
+                        answersUz = listOf(
+                            "«Hammasi haqida» — har bir kamera haqida ovoz. «Oshirganda» — chegarada jim, tezlik oshirganda hamda kutilmagan nuqtalar (uchoyoq, koʻchma radar, YTH) haqida aytadi. «Ovozsiz» — panel va tebranish.",
+                            "«Ibora uzunligi: Avto» shahar va trassani oʻzi farqlaydi: shaharda qisqa, trassada batafsil. «Qisqa» va «Batafsil» bitta uzunlikni mahkamlaydi.",
+                        ),
+                        linkRu = "Открыть «Камеры и звук»",
+                        linkUz = "«Kameralar va ovoz»ni ochish",
+                        destination = SettingsDestination.Page(SettingsPage.CAMERAS_AND_SOUND),
+                    ),
+                    HelpFaqEntry(
+                        questionRu = "Как выключить голос?",
+                        questionUz = "Ovozni qanday oʻchirish mumkin?",
+                        answersRu = listOf(
+                            "«Без голоса» в «Камеры и звук» — ни слова: камеру показывает панель, отмечает вибрация.",
+                            "Кнопка с динамиком на карте выключает звук до конца поездки.",
+                        ),
+                        answersUz = listOf(
+                            "«Kameralar va ovoz»dagi «Ovozsiz» — bir soʻz ham aytmaydi: kamerani panel koʻrsatadi, tebranish bildiradi.",
+                            "Xaritadagi dinamik tugmasi safar oxirigacha ovozni oʻchiradi.",
+                        ),
+                        linkRu = "Открыть «Камеры и звук»",
+                        linkUz = "«Kameralar va ovoz»ni ochish",
+                        destination = SettingsDestination.Page(SettingsPage.CAMERAS_AND_SOUND),
+                    ),
+                    HelpFaqEntry(
+                        questionRu = "Зачем отмечать треноги?",
+                        questionUz = "Nima uchun uchoyoq radarlarni belgilash kerak?",
+                        answersRu = listOf(
+                            "Передвижные радары и треноги меняют место каждый день — отметки водителей предупреждают всех, кто едет следом.",
+                            "Ответ «Стоит» или «Уже нет» после проезда держит отметку свежей для всех.",
+                        ),
+                        answersUz = listOf(
+                            "Koʻchma va uchoyoq radarlar har kuni joyini oʻzgartiradi — haydovchilar belgilari ortdan kelayotganlarni ogohlantiradi.",
+                            "Oʻtgandan keyin «Turibdi» yoki «Endi yoʻq» javobi belgini barcha uchun dolzarb saqlaydi.",
+                        ),
+                    ),
+                    HelpFaqEntry(
+                        questionRu = "Как считаются штрафы по БРВ?",
+                        questionUz = "BHM boʻyicha jarimalar qanday hisoblanadi?",
+                        answersRu = listOf(
+                            "По КоАО РУз ст. 128-3 (1 БРВ = $brvText, нештрафуемый допуск +5 км/ч): +6…20 км/ч = 1 БРВ, +21…40 км/ч = 5 БРВ, свыше +40 км/ч = 9 БРВ.",
+                            "При оплате в течение 15 дней действует скидка 50%.",
+                        ),
+                        answersUz = listOf(
+                            "OʻzR MJtK 128-3-moddasi (1 BHM = $brvText, jarimasiz +5 km/s): +6…20 km/s = 1 BHM, +21…40 km/s = 5 BHM, +40 km/s dan yuqori = 9 BHM.",
+                            "15 kun ichida toʻlansa 50% chegirma amal qiladi.",
+                        ),
+                    ),
                 ),
-                answersUz = listOf(
-                    "Ovozni tekshiring — xaritadagi dinamik tugmasi. Koʻpincha yashirilgan kamera jim qoladi.",
-                    "Tezlik oshirmay oʻtgan tanish kameralar ataylab ovozsiz qoladi (Sozlamalar → Ilova oʻrganadi).",
-                ),
-                linkRu = "Открыть «Скрытые камеры»",
-                linkUz = "«Yashirin kameralar»ni ochish",
-                destination = SettingsDestination.HiddenCameras,
             ),
-            HelpFaqEntry(
-                icon = "speakerOn",
-                tone = IconTone.SOUND,
-                questionRu = "Как выключить голос",
-                questionUz = "Ovozni qanday oʻchirish mumkin?",
-                answersRu = listOf(
-                    "Профиль «Тихий» — ни слова: камеру показывает панель, отмечает вибрация.",
-                    "Кнопка с динамиком на карте выключает звук до конца поездки.",
-                ),
-                answersUz = listOf(
-                    "«Jim» profili — bir soʻz ham aytmaydi: kamerani panel koʻrsatadi, tebranish bildiradi.",
-                    "Xaritadagi dinamik tugmasi safar oxirigacha ovozni oʻchiradi.",
-                ),
-                linkRu = "Открыть «Камеры и звук»",
-                linkUz = "«Kameralar va ovoz»ni ochish",
-                destination = SettingsDestination.Page(SettingsPage.CAMERAS_AND_SOUND),
-            ),
-            HelpFaqEntry(
-                icon = "layers",
-                tone = IconTone.MAP,
-                questionRu = "Можно ли пользоваться вместе с Яндекс Навигатором?",
-                questionUz = "Yandex Navigator bilan birga ishlatsa boʻladimi?",
-                answersRu = listOf(
-                    "Да. Начните поездку в RadarMap (или она начнётся сама), затем откройте Яндекс: голос о камерах прозвучит поверх него.",
-                    "Нужен доступ к геопозиции «Всегда» и работа в фоне без ограничений батареи.",
-                ),
-                answersUz = listOf(
-                    "Ha. RadarMapʼda safarni boshlang (yoki u oʻzi boshlanadi), soʻng Yandexʼni oching: kameralar ovozi uning ustidan eshitiladi.",
-                    "Geolokatsiyaga «Har doim» ruxsati va batareya cheklovisiz fon rejimi kerak.",
-                ),
-            ),
-            HelpFaqEntry(
-                icon = "tripod",
-                tone = IconTone.CAMERA,
-                questionRu = "Зачем отмечать треноги?",
-                questionUz = "Nima uchun uchoyoq radarlarni belgilash kerak?",
-                answersRu = listOf(
-                    "Передвижные радары и треноги меняют место каждый день — отметки водителей предупреждают всех, кто едет следом.",
-                    "Ответ «Стоит» или «Уже нет» после проезда держит отметку свежей для всех.",
-                ),
-                answersUz = listOf(
-                    "Koʻchma va uchoyoq radarlar har kuni joyini oʻzgartiradi — haydovchilar belgilari ortdan kelayotganlarni ogohlantiradi.",
-                    "Oʻtgandan keyin «Turibdi» yoki «Endi yoʻq» javobi belgini barcha uchun dolzarb saqlaydi.",
-                ),
-            ),
-            HelpFaqEntry(
-                icon = "creditCard",
-                tone = IconTone.MONEY,
-                questionRu = "Как считаются штрафы по БРВ?",
-                questionUz = "BHM boʻyicha jarimalar qanday hisoblanadi?",
-                answersRu = listOf(
-                    "По КоАО РУз ст. 128-3 (1 БРВ = $brvText, нештрафуемый допуск +5 км/ч): +6…20 км/ч = 1 БРВ, +21…40 км/ч = 5 БРВ, свыше +40 км/ч = 9 БРВ.",
-                    "При оплате в течение 15 дней действует скидка 50%.",
-                ),
-                answersUz = listOf(
-                    "OʻzR MJtK 128-3-moddasi (1 BHM = $brvText, jarimasiz +5 km/s): +6…20 km/s = 1 BHM, +21…40 km/s = 5 BHM, +40 km/s dan yuqori = 9 BHM.",
-                    "15 kun ichida toʻlansa 50% chegirma amal qiladi.",
+            HelpFaqGroup(
+                titleRu = "Поездка и маршрут",
+                titleUz = "Safar va marshrut",
+                items = listOf(
+                    HelpFaqEntry(
+                        questionRu = "Как начать поездку без Bluetooth?",
+                        questionUz = "Bluetoothʼsiz safarni qanday boshlash mumkin?",
+                        answersRu = listOf(
+                            "Старт «Авто» начинает поездку сам, как только машина поехала, — Bluetooth не нужен.",
+                            "«Умный» без своей магнитолы сначала спросит «вы за рулём?». Всегда можно начать кнопкой на карте.",
+                        ),
+                        answersUz = listOf(
+                            "«Avto» rejimi mashina yura boshlaganda safarni oʻzi boshlaydi — Bluetooth shart emas.",
+                            "«Aqlli» rejim magnitolasiz avval «ruldamisiz?» deb soʻraydi. Xaritadagi tugma bilan ham boshlash mumkin.",
+                        ),
+                        linkRu = "Открыть «Поездка»",
+                        linkUz = "«Safar»ni ochish",
+                        destination = SettingsDestination.Page(SettingsPage.TRIP_AND_CAR),
+                    ),
+                    HelpFaqEntry(
+                        questionRu = "Работают ли камеры и карты без интернета?",
+                        questionUz = "Kameralar va xaritalar internetsiz ishlaydimi?",
+                        answersRu = listOf(
+                            "База стационарных камер встроена в приложение и предупреждает без связи.",
+                            "Чтобы карта и поиск тоже работали офлайн, скачайте свою область в «Офлайн-картах».",
+                        ),
+                        answersUz = listOf(
+                            "Statsionar kameralar bazasi ilovaga oʻrnatilgan va aloqasiz ham ogohlantiradi.",
+                            "Xarita va qidiruv ham oflayn ishlashi uchun «Oflayn xaritalar»dan viloyatingizni yuklab oling.",
+                        ),
+                        linkRu = "Открыть «Офлайн-карты»",
+                        linkUz = "«Oflayn xaritalar»ni ochish",
+                        destination = SettingsDestination.Page(SettingsPage.OFFLINE_MAPS),
+                    ),
+                    HelpFaqEntry(
+                        questionRu = "Можно ли пользоваться вместе с Яндекс Навигатором?",
+                        questionUz = "Yandex Navigator bilan birga ishlatsa boʻladimi?",
+                        answersRu = listOf(
+                            "Да. Начните поездку в RadarMap (или она начнётся сама), затем откройте Яндекс: голос о камерах прозвучит поверх него.",
+                            "Нужен доступ к геопозиции «Всегда» и работа в фоне без ограничений батареи.",
+                        ),
+                        answersUz = listOf(
+                            "Ha. RadarMapʼda safarni boshlang (yoki u oʻzi boshlanadi), soʻng Yandexʼni oching: kameralar ovozi uning ustidan eshitiladi.",
+                            "Geolokatsiyaga «Har doim» ruxsati va batareya cheklovisiz fon rejimi kerak.",
+                        ),
+                    ),
                 ),
             ),
-            HelpFaqEntry(
-                icon = "download",
-                tone = IconTone.MAP,
-                questionRu = "Работают ли камеры и карты без интернета?",
-                questionUz = "Kameralar va xaritalar internetsiz ishlaydimi?",
-                answersRu = listOf(
-                    "База стационарных камер встроена в приложение и предупреждает без связи.",
-                    "Чтобы карта и поиск тоже работали офлайн, скачайте свою область в «Офлайн-картах».",
+            HelpFaqGroup(
+                titleRu = "Данные и телефон",
+                titleUz = "Maʼlumotlar va telefon",
+                items = listOf(
+                    HelpFaqEntry(
+                        questionRu = "Зачем доступ к геопозиции «Всегда»?",
+                        questionUz = "Geolokatsiyaga «Har doim» ruxsati nimaga kerak?",
+                        answersRu = listOf(
+                            "Без него поездка не начнётся сама, пока приложение свёрнуто, и о камерах оно промолчит.",
+                            "Вдали от камер точность GPS снижается автоматически, чтобы беречь батарею.",
+                        ),
+                        answersUz = listOf(
+                            "Usiz ilova yigʻilgan paytda safar oʻzi boshlanmaydi va kameralar haqida ogohlantirmaydi.",
+                            "Kameralardan uzoqda batareyani tejash uchun GPS aniqligi avtomatik pasayadi.",
+                        ),
+                        linkRu = "Открыть «Разрешения»",
+                        linkUz = "«Ruxsatlar»ni ochish",
+                        destination = SettingsDestination.Page(SettingsPage.PERMISSIONS),
+                    ),
+                    HelpFaqEntry(
+                        questionRu = "Как не терять GPS в фоне на Xiaomi, Samsung и Honor?",
+                        questionUz = "Xiaomi, Samsung va Honorʼda fonda GPS uzilmasligi uchun nima qilish kerak?",
+                        answersRu = listOf(
+                            "Выберите для RadarMap режим батареи «Без ограничений» и разрешите автозапуск.",
+                            "Больше всего батареи тратит экран: при доступе «Всегда» его можно погасить — о камерах скажет голос.",
+                        ),
+                        answersUz = listOf(
+                            "RadarMap uchun batareya rejimini «Cheklovlarsiz» qiling va avtoishga tushirishga ruxsat bering.",
+                            "Eng koʻp quvvatni ekran sarflaydi: «Har doim» ruxsati bilan ekranni oʻchirib qoʻyish mumkin — ovoz ogohlantiradi.",
+                        ),
+                        linkRu = "Открыть «Разрешения»",
+                        linkUz = "«Ruxsatlar»ni ochish",
+                        destination = SettingsDestination.Page(SettingsPage.PERMISSIONS),
+                    ),
+                    HelpFaqEntry(
+                        questionRu = "Как перенести поездки на другой телефон?",
+                        questionUz = "Safarlarni boshqa telefonga qanday oʻtkazish mumkin?",
+                        answersRu = listOf(
+                            "Настройки → История поездок → «Сохранить копию в файл», на новом телефоне (Android или iPhone) — «Восстановить из файла».",
+                            "Формат полностью совместим с iOS; на наш сервер история не уходит.",
+                        ),
+                        answersUz = listOf(
+                            "Sozlamalar → Safarlar tarixi → «Nusxani faylga saqlash», yangi telefonda (Android yoki iPhone) — «Fayldan tiklash».",
+                            "Format iOS bilan toʻliq mos; tarix serverga yuborilmaydi.",
+                        ),
+                        linkRu = "Открыть «История поездок»",
+                        linkUz = "«Safarlar tarixi»ni ochish",
+                        destination = SettingsDestination.Page(SettingsPage.HISTORY_BACKUP),
+                    ),
                 ),
-                answersUz = listOf(
-                    "Statsionar kameralar bazasi ilovaga oʻrnatilgan va aloqasiz ham ogohlantiradi.",
-                    "Xarita va qidiruv ham oflayn ishlashi uchun «Oflayn xaritalar»dan viloyatingizni yuklab oling.",
-                ),
-                linkRu = "Открыть «Офлайн-карты»",
-                linkUz = "«Oflayn xaritalar»ni ochish",
-                destination = SettingsDestination.Page(SettingsPage.OFFLINE_MAPS),
-            ),
-        )
-    }
-
-    val phoneFaq = remember {
-        listOf(
-            HelpFaqEntry(
-                icon = "car",
-                tone = IconTone.TRIP,
-                questionRu = "Начать поездку без Bluetooth",
-                questionUz = "Bluetoothʼsiz safarni boshlash",
-                answersRu = listOf(
-                    "Старт «Авто» начинает поездку сам, как только машина поехала, — Bluetooth не нужен.",
-                    "«Умный» без своей магнитолы сначала спросит «вы за рулём?». Всегда можно начать кнопкой на карте.",
-                ),
-                answersUz = listOf(
-                    "«Avto» rejimi mashina yura boshlaganda safarni oʻzi boshlaydi — Bluetooth shart emas.",
-                    "«Aqlli» rejim magnitolasiz avval «ruldamisiz?» deb soʻraydi. Xaritadagi tugma bilan ham boshlash mumkin.",
-                ),
-                linkRu = "Открыть «Поездка»",
-                linkUz = "«Safar»ni ochish",
-                destination = SettingsDestination.Page(SettingsPage.TRIP_AND_CAR),
-            ),
-            HelpFaqEntry(
-                icon = "locationFill",
-                tone = IconTone.ROUTE,
-                questionRu = "Зачем доступ к геопозиции «Всегда»?",
-                questionUz = "Geolokatsiyaga «Har doim» ruxsati nimaga kerak?",
-                answersRu = listOf(
-                    "Без него поездка не начнётся сама, пока приложение свёрнуто, и о камерах оно промолчит.",
-                    "Вдали от камер точность GPS снижается автоматически, чтобы беречь батарею.",
-                ),
-                answersUz = listOf(
-                    "Usiz ilova yigʻilgan paytda safar oʻzi boshlanmaydi va kameralar haqida ogohlantirmaydi.",
-                    "Kameralardan uzoqda batareyani tejash uchun GPS aniqligi avtomatik pasayadi.",
-                ),
-                linkRu = "Открыть «Разрешения»",
-                linkUz = "«Ruxsatlar»ni ochish",
-                destination = SettingsDestination.Page(SettingsPage.PERMISSIONS),
-            ),
-            HelpFaqEntry(
-                icon = "shieldCheck",
-                tone = IconTone.SYSTEM,
-                questionRu = "Как не терять GPS в фоне на Xiaomi, Samsung и Honor?",
-                questionUz = "Xiaomi, Samsung va Honorʼda fonda GPS uzilmasligi uchun nima qilish kerak?",
-                answersRu = listOf(
-                    "Выберите для RadarMap режим батареи «Без ограничений» и разрешите автозапуск.",
-                    "Больше всего батареи тратит экран: при доступе «Всегда» его можно погасить — о камерах скажет голос.",
-                ),
-                answersUz = listOf(
-                    "RadarMap uchun batareya rejimini «Cheklovlarsiz» qiling va avtoishga tushirishga ruxsat bering.",
-                    "Eng koʻp quvvatni ekran sarflaydi: «Har doim» ruxsati bilan ekranni oʻchirib qoʻyish mumkin — ovoz ogohlantiradi.",
-                ),
-                linkRu = "Открыть «Разрешения»",
-                linkUz = "«Ruxsatlar»ni ochish",
-                destination = SettingsDestination.Page(SettingsPage.PERMISSIONS),
-            ),
-            HelpFaqEntry(
-                icon = "archive",
-                tone = IconTone.SYSTEM,
-                questionRu = "Как перенести поездки на другой телефон?",
-                questionUz = "Safarlarni boshqa telefonga qanday oʻtkazish mumkin?",
-                answersRu = listOf(
-                    "Настройки → История поездок → «Сохранить копию в файл», на новом телефоне (Android или iPhone) — «Восстановить из файла».",
-                    "Формат полностью совместим с iOS; на наш сервер история не уходит.",
-                ),
-                answersUz = listOf(
-                    "Sozlamalar → Safarlar tarixi → «Nusxani faylga saqlash», yangi telefonda (Android yoki iPhone) — «Fayldan tiklash».",
-                    "Format iOS bilan toʻliq mos; tarix serverga yuborilmaydi.",
-                ),
-                linkRu = "Открыть «История поездок»",
-                linkUz = "«Safarlar tarixi»ni ochish",
-                destination = SettingsDestination.Page(SettingsPage.HISTORY_BACKUP),
             ),
         )
     }
@@ -1041,34 +1014,22 @@ internal fun HelpSettingsPage(
 
     SettingsSubPageScaffold(
         title = if (isUz) "Yordam" else "Помощь",
-        backLabel = backLabel,
         onBack = onBack,
+        onClose = onClose,
     ) {
-        SettingsSection(header = if (isUz) "Rulda" else "За рулём") {
-            roadFaq.forEachIndexed { idx, item ->
-                if (idx > 0) RowDivider(insetStart = 58.dp)
-                val key = "road_$idx"
-                HelpFaqDisclosureRow(
-                    item = item,
-                    isUz = isUz,
-                    expanded = expandedKey == key,
-                    onToggle = { expandedKey = if (expandedKey == key) null else key },
-                    onNavigate = { dest -> onNavigateTo(dest) },
-                )
-            }
-        }
-
-        SettingsSection(header = if (isUz) "Telefon" else "Телефон") {
-            phoneFaq.forEachIndexed { idx, item ->
-                if (idx > 0) RowDivider(insetStart = 58.dp)
-                val key = "phone_$idx"
-                HelpFaqDisclosureRow(
-                    item = item,
-                    isUz = isUz,
-                    expanded = expandedKey == key,
-                    onToggle = { expandedKey = if (expandedKey == key) null else key },
-                    onNavigate = { dest -> onNavigateTo(dest) },
-                )
+        groups.forEachIndexed { gIdx, group ->
+            SettingsSection(header = if (isUz) group.titleUz else group.titleRu) {
+                group.items.forEachIndexed { idx, item ->
+                    if (idx > 0) RowDivider(insetStart = RadarSpace.edge)
+                    val key = "${gIdx}_$idx"
+                    HelpFaqDisclosureRow(
+                        item = item,
+                        isUz = isUz,
+                        expanded = expandedKey == key,
+                        onToggle = { expandedKey = if (expandedKey == key) null else key },
+                        onNavigate = { dest -> onNavigateTo(dest) },
+                    )
+                }
             }
         }
 
@@ -1083,6 +1044,9 @@ internal fun HelpSettingsPage(
     }
 }
 
+/**
+ * Вопрос «Помощи» БЕЗ плитки значка: только простой знак `?` и текст (единый язык дизайна, §4.7).
+ */
 @Composable
 private fun HelpFaqDisclosureRow(
     item: HelpFaqEntry,
@@ -1101,18 +1065,17 @@ private fun HelpFaqDisclosureRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .defaultMinSize(minHeight = 52.dp)
+                .defaultMinSize(minHeight = RadarRadius.controlSize)
                 .clickable(role = Role.Button, onClick = onToggle)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = RadarSpace.edge, vertical = RadarSpace.inset),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap),
         ) {
-            IconBadge(
-                icon = item.icon,
-                tint = colors.textSecondary,
-                size = 30.dp,
-                tone = item.tone,
-                cameraActive = item.icon == "tripod",
+            Text(
+                text = "?",
+                style = RadarTypography.bodyMedium,
+                color = colors.textSecondary,
+                maxLines = 1,
             )
             Text(
                 text = if (isUz) item.questionUz else item.questionRu,
@@ -1131,19 +1094,19 @@ private fun HelpFaqDisclosureRow(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 58.dp, end = 16.dp, bottom = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                    .padding(start = RadarSpace.edge, end = RadarSpace.edge, bottom = RadarSpace.inset),
+                verticalArrangement = Arrangement.spacedBy(RadarSpace.gap),
             ) {
                 val lines = if (isUz) item.answersUz else item.answersRu
                 lines.forEach { line ->
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap),
                         verticalAlignment = Alignment.Top,
                     ) {
                         Box(
                             modifier = Modifier
-                                .padding(top = 7.dp)
-                                .size(5.dp)
+                                .padding(top = RadarSpace.gap)
+                                .size(RadarSpace.tight)
                                 .clip(CircleShape)
                                 .background(colors.textTertiary),
                         )
@@ -1157,18 +1120,18 @@ private fun HelpFaqDisclosureRow(
                 val target = item.destination
                 val linkLabel = if (isUz) item.linkUz else item.linkRu
                 if (target != null && !linkLabel.isNullOrBlank()) {
-                    HorizontalDivider(thickness = 0.75.dp, color = colors.stroke)
+                    HorizontalDivider(thickness = 1.dp, color = colors.stroke)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .defaultMinSize(minHeight = 40.dp)
+                            .defaultMinSize(minHeight = RadarRadius.controlSize)
                             .clickable(role = Role.Button) { onNavigate(target) }
-                            .padding(vertical = 4.dp),
+                            .padding(vertical = RadarSpace.tight),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
                             text = linkLabel,
-                            style = RadarTypography.body,
+                            style = RadarTypography.bodyMedium,
                             color = colors.accent,
                             modifier = Modifier.weight(1f),
                         )
@@ -1181,7 +1144,7 @@ private fun HelpFaqDisclosureRow(
 }
 
 // ============================================================================
-// 16. Письмо разработчику (1:1 с FeedbackFormView.swift)
+// 16. Написать разработчику (заголовок совпадает с пунктом меню — §4.7!)
 // ============================================================================
 
 private enum class FeedbackSendState { IDLE, SENDING, SENT, FAILED }
@@ -1203,7 +1166,8 @@ internal fun FeedbackFormSheet(
     var confirmDiscard by remember { mutableStateOf(false) }
 
     val hasDraft = sendState == FeedbackSendState.IDLE && message.trim().isNotEmpty()
-    val canSend = sendState == FeedbackSendState.IDLE && message.trim().length >= MIN_FEEDBACK_LENGTH
+    val canSend = (sendState == FeedbackSendState.IDLE || sendState == FeedbackSendState.FAILED) &&
+        message.trim().length >= MIN_FEEDBACK_LENGTH
 
     fun tryClose() {
         if (hasDraft) confirmDiscard = true else onDismiss()
@@ -1217,6 +1181,7 @@ internal fun FeedbackFormSheet(
         targetValue = if (isScrolled) 1f else 0f,
         label = "feedbackNavDividerAlpha",
     )
+    val fieldShape = RoundedCornerShape(RadarRadius.cornerInner)
 
     Column(
         modifier = Modifier
@@ -1225,34 +1190,18 @@ internal fun FeedbackFormSheet(
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {
-        InlineNavBar(
-            title = if (isUz) "Xat" else "Письмо",
-            leadingLabel = if (isUz) "Bekor qilish" else "Отмена",
-            onLeading = { tryClose() },
-            trailingLabel = if (sendState == FeedbackSendState.IDLE || sendState == FeedbackSendState.FAILED) {
-                if (isUz) "Yuborish" else "Отправить"
-            } else null,
-            trailingEnabled = canSend || (sendState == FeedbackSendState.FAILED && message.trim().length >= MIN_FEEDBACK_LENGTH),
-            onTrailing = {
-                scope.launch {
-                    sendState = FeedbackSendState.SENDING
-                    val ok = shareService.sendFeedback(
-                        message = message.trim(),
-                        contact = contact.trim().ifEmpty { null },
-                        appVersion = appVersionShort,
-                    )
-                    if (ok) {
-                        sendState = FeedbackSendState.SENT
-                        delay(1500)
-                        onDismiss()
-                    } else {
-                        sendState = FeedbackSendState.FAILED
-                    }
-                }
-            },
+        SheetHeader(
+            title = if (isUz) "Dasturchiga yozish" else "Написать разработчику",
+            onClose = { tryClose() },
+            contentPadding = PaddingValues(
+                start = RadarSpace.edge,
+                end = RadarSpace.gap,
+                top = RadarSpace.edge,
+                bottom = RadarSpace.gap,
+            ),
         )
         HorizontalDivider(
-            thickness = 0.75.dp,
+            thickness = 1.dp,
             color = colors.stroke,
             modifier = Modifier.graphicsLayer { alpha = dividerAlpha },
         )
@@ -1262,18 +1211,18 @@ internal fun FeedbackFormSheet(
                 .weight(1f)
                 .imePadding()
                 .verticalScroll(scrollState)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+                .padding(horizontal = RadarSpace.edge, vertical = RadarSpace.inset),
+            verticalArrangement = Arrangement.spacedBy(RadarSpace.edge),
         ) {
             if (sendState == FeedbackSendState.SENT) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 56.dp),
+                        .padding(vertical = 48.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(RadarSpace.inset),
                 ) {
-                    IconBadge(icon = "checkCircle", tint = colors.success, size = 44.dp, tone = IconTone.TRIP)
+                    IconBadge(icon = "checkCircle", tint = colors.success, size = RadarRadius.controlSize, tone = IconTone.NEUTRAL)
                     Text(
                         text = if (isUz) "Rahmat! Biz har bir xabarni oʻqiymiz."
                         else "Спасибо! Мы читаем каждое сообщение.",
@@ -1290,14 +1239,14 @@ internal fun FeedbackFormSheet(
                     color = colors.textSecondary,
                 )
 
-                // Многострочное поле на `colors.surface` (corner 12dp)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = 148.dp)
-                        .clip(RoundedCornerShape(RadarRadius.small))
+                        .clip(fieldShape)
                         .background(colors.surface)
-                        .padding(14.dp),
+                        .border(1.dp, colors.edgePanel, fieldShape)
+                        .padding(RadarSpace.inset),
                 ) {
                     if (message.isEmpty()) {
                         Text(
@@ -1317,20 +1266,21 @@ internal fun FeedbackFormSheet(
                     )
                 }
 
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(RadarSpace.gap)) {
                     Text(
                         text = if (isUz) "Javob uchun aloqa (ixtiyoriy)" else "Контакт для ответа (необязательно)",
                         style = RadarTypography.captionSemibold,
                         color = colors.textSecondary,
-                        modifier = Modifier.padding(start = 4.dp),
+                        modifier = Modifier.padding(start = RadarSpace.tight),
                     )
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .defaultMinSize(minHeight = 46.dp)
-                            .clip(RoundedCornerShape(RadarRadius.small))
+                            .defaultMinSize(minHeight = 48.dp)
+                            .clip(fieldShape)
                             .background(colors.surface)
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                            .border(1.dp, colors.edgePanel, fieldShape)
+                            .padding(horizontal = RadarSpace.edge, vertical = RadarSpace.inset),
                         contentAlignment = Alignment.CenterStart,
                     ) {
                         if (contact.isEmpty()) {
@@ -1351,12 +1301,35 @@ internal fun FeedbackFormSheet(
                     }
                 }
 
+                PrimaryButton(
+                    text = if (isUz) "Yuborish" else "Отправить",
+                    enabled = canSend,
+                    onClick = {
+                        scope.launch {
+                            sendState = FeedbackSendState.SENDING
+                            val ok = shareService.sendFeedback(
+                                message = message.trim(),
+                                contact = contact.trim().ifEmpty { null },
+                                appVersion = appVersionShort,
+                            )
+                            if (ok) {
+                                sendState = FeedbackSendState.SENT
+                                delay(1500)
+                                onDismiss()
+                            } else {
+                                sendState = FeedbackSendState.FAILED
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
                 when (sendState) {
                     FeedbackSendState.SENDING -> {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 8.dp),
+                                .padding(vertical = RadarSpace.gap),
                             horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -1365,10 +1338,10 @@ internal fun FeedbackFormSheet(
                                 strokeWidth = 2.dp,
                                 color = colors.accent,
                             )
-                            Spacer(Modifier.size(10.dp))
+                            Spacer(Modifier.width(RadarSpace.gap))
                             Text(
                                 text = if (isUz) "Yuborilmoqda…" else "Отправляем…",
-                                style = RadarTypography.bodyMediumRegular,
+                                style = RadarTypography.body,
                                 color = colors.textSecondary,
                             )
                         }
@@ -1387,7 +1360,7 @@ internal fun FeedbackFormSheet(
                             else "К письму приложим версию $appVersionShort.",
                             style = RadarTypography.caption,
                             color = colors.textTertiary,
-                            modifier = Modifier.padding(start = 4.dp),
+                            modifier = Modifier.padding(start = RadarSpace.tight),
                         )
                     }
                 }
@@ -1415,20 +1388,15 @@ internal fun FeedbackFormSheet(
 // 17. О приложении + База камер + Скрытые камеры + Источники + Лицензии
 // ============================================================================
 
-/**
- * «О приложении» 1:1 с `AboutSettingsPage` (`SettingsAppPages.swift`):
- * чистая 5-строчная карточка `RowGroup` + `FormFooter("Бесплатно, без рекламы и без слежки.")` —
- * БЕЗ гигантского героя-баннера!
- */
 @Composable
 internal fun AboutSettingsPage(
     isUz: Boolean,
-    backLabel: String,
     cameraStore: CameraStore,
     onOpenDatabase: () -> Unit,
     onOpenDataSources: () -> Unit,
     onOpenLicenses: () -> Unit,
     onBack: () -> Unit,
+    onClose: () -> Unit,
 ) {
     val context = LocalContext.current
     val dbVersion by cameraStore.dbVersion.collectAsStateWithLifecycle()
@@ -1436,8 +1404,8 @@ internal fun AboutSettingsPage(
 
     SettingsSubPageScaffold(
         title = if (isUz) "Ilova haqida" else "О приложении",
-        backLabel = backLabel,
         onBack = onBack,
+        onClose = onClose,
     ) {
         SettingsSection(
             footer = if (isUz) "Bepul, reklamasiz va kuzatuvsiz." else "Бесплатно, без рекламы и без слежки.",
@@ -1446,56 +1414,53 @@ internal fun AboutSettingsPage(
                 title = if (isUz) "Versiya" else "Версия",
                 icon = "infoCircle",
                 iconTint = LocalRadarColors.current.textSecondary,
-                iconTone = IconTone.SYSTEM,
+                iconTone = IconTone.NEUTRAL,
                 trailingValue = appVersionFull,
                 showChevron = false,
                 onClick = null,
             )
-            RowDivider(insetStart = 58.dp)
+            RowDivider(insetStart = RowMetrics.dividerLeading)
             SettingsRow(
                 title = if (isUz) "Kameralar bazasi" else "База камер",
                 icon = "camera",
-                iconTone = IconTone.CAMERA,
+                iconTone = IconTone.NEUTRAL,
                 trailingValue = "v$dbVersion",
                 onClick = onOpenDatabase,
             )
-            RowDivider(insetStart = 58.dp)
+            RowDivider(insetStart = RowMetrics.dividerLeading)
             SettingsExternalRow(
                 title = if (isUz) "Loyiha sahifasi" else "Страница проекта",
                 icon = "globe",
-                iconTone = IconTone.SYSTEM,
+                iconTone = IconTone.NEUTRAL,
                 onClick = { openExternalUrl(context, AppConfig.PUBLIC_WEB_URL) },
             )
-            RowDivider(insetStart = 58.dp)
+            RowDivider(insetStart = RowMetrics.dividerLeading)
             SettingsRow(
                 title = if (isUz) "Maʼlumot manbalari" else "Источники данных",
                 icon = "doc",
-                iconTone = IconTone.SYSTEM,
+                iconTone = IconTone.NEUTRAL,
                 onClick = onOpenDataSources,
             )
-            RowDivider(insetStart = 58.dp)
+            RowDivider(insetStart = RowMetrics.dividerLeading)
             SettingsRow(
                 title = if (isUz) "Litsenziyalar" else "Лицензии",
                 icon = "checkSeal",
-                iconTone = IconTone.SYSTEM,
+                iconTone = IconTone.NEUTRAL,
                 onClick = onOpenLicenses,
             )
         }
     }
 }
 
-/**
- * «База камер» 1:1 с `DatabaseSettingsPage` (`SettingsAppPages.swift`).
- */
 @Composable
 internal fun DatabaseSettingsPage(
     isUz: Boolean,
-    backLabel: String,
     storage: Storage,
     cameraStore: CameraStore,
     remoteSyncService: RemoteSyncService,
     onOpenHidden: () -> Unit,
     onBack: () -> Unit,
+    onClose: () -> Unit,
 ) {
     val colors = LocalRadarColors.current
     val scope = rememberCoroutineScope()
@@ -1522,26 +1487,26 @@ internal fun DatabaseSettingsPage(
 
     SettingsSubPageScaffold(
         title = if (isUz) "Kameralar bazasi" else "База камер",
-        backLabel = backLabel,
         onBack = onBack,
+        onClose = onClose,
     ) {
         SettingsSection(footer = checkedFooter) {
             SettingsInfoRow(
                 title = if (isUz) "Baza versiyasi" else "Версия базы",
                 value = "v$dbVersion",
             )
-            RowDivider(insetStart = 16.dp)
+            RowDivider(insetStart = RadarSpace.edge)
             SettingsInfoRow(
                 title = if (isUz) "Bazadagi kameralar" else "Камер в базе",
                 value = RadarFormatting.formatInt(cameras.size.toLong(), lang),
             )
-            RowDivider(insetStart = 16.dp)
+            RowDivider(insetStart = RadarSpace.edge)
             SettingsInfoRow(
                 title = if (isUz) "Oʻzingiz qoʻshgan kameralar" else "Своих камер",
                 value = customCount.toString(),
             )
             if (hiddenCount > 0) {
-                RowDivider(insetStart = 16.dp)
+                RowDivider(insetStart = RadarSpace.edge)
                 RowItem(
                     title = if (isUz) "Yashirin kameralar" else "Скрытые камеры",
                     titleRegular = true,
@@ -1550,7 +1515,7 @@ internal fun DatabaseSettingsPage(
                     onClick = onOpenHidden,
                 )
             }
-            RowDivider(insetStart = 16.dp)
+            RowDivider(insetStart = RadarSpace.edge)
             SettingsActionRow(
                 title = if (isUz) "Yangilanishlarni tekshirish" else "Проверить обновления",
                 enabled = !busy,
@@ -1572,7 +1537,7 @@ internal fun DatabaseSettingsPage(
                         RemoteSyncService.SyncState.UpToDate -> {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(RadarSpace.tight),
                             ) {
                                 RadarUiIcon(name = "checkCircle", tint = colors.success, size = 14.dp)
                                 Text(
@@ -1585,7 +1550,7 @@ internal fun DatabaseSettingsPage(
                         is RemoteSyncService.SyncState.Updated -> {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(RadarSpace.tight),
                             ) {
                                 RadarUiIcon(name = "download", tint = colors.accent, size = 14.dp)
                                 Text(
@@ -1601,27 +1566,24 @@ internal fun DatabaseSettingsPage(
             )
             val failed = syncState as? RemoteSyncService.SyncState.Failed
             if (failed != null) {
-                RowDivider(insetStart = 16.dp)
+                RowDivider(insetStart = RadarSpace.edge)
                 FormNote(
                     text = if (isUz) "Tekshirib boʻlmadi: ${failed.reason}" else "Не удалось проверить: ${failed.reason}",
                     icon = "warningTriangle",
                     iconTint = colors.warning,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    modifier = Modifier.padding(horizontal = RadarSpace.edge, vertical = RadarSpace.inset),
                 )
             }
         }
     }
 }
 
-/**
- * «Скрытые камеры» 1:1 с `HiddenCamerasPage` (`SettingsAppPages.swift`).
- */
 @Composable
 internal fun HiddenCamerasPage(
     isUz: Boolean,
-    backLabel: String,
     cameraStore: CameraStore,
     onBack: () -> Unit,
+    onClose: () -> Unit,
 ) {
     val colors = LocalRadarColors.current
     val scope = rememberCoroutineScope()
@@ -1635,15 +1597,15 @@ internal fun HiddenCamerasPage(
 
     SettingsSubPageScaffold(
         title = if (isUz) "Yashirin kameralar" else "Скрытые камеры",
-        backLabel = backLabel,
         onBack = onBack,
+        onClose = onClose,
     ) {
         if (restoredIds.isNotEmpty()) {
             SettingsSection {
                 RowItem(
                     icon = "checkCircle",
                     iconTint = colors.success,
-                    iconTone = IconTone.TRIP,
+                    iconTone = IconTone.NEUTRAL,
                     title = if (isUz) "Qaytarildi: ${restoredIds.size}" else "Вернули: ${restoredIds.size}",
                     titleRegular = true,
                     showChevron = false,
@@ -1667,7 +1629,7 @@ internal fun HiddenCamerasPage(
         if (hiddenIds.isEmpty() && restoredIds.isEmpty()) {
             EmptyState(
                 icon = "eyeSlash",
-                iconTone = IconTone.SYSTEM,
+                iconTone = IconTone.NEUTRAL,
                 title = if (isUz) "Yashirin kameralar yoʻq" else "Скрытых камер нет",
                 message = if (isUz) "Yashirilgan kameralar ogohlantirmaydi va shu yerda koʻrinadi."
                 else "Скрытые камеры не предупреждают и отображаются здесь.",
@@ -1678,11 +1640,11 @@ internal fun HiddenCamerasPage(
                 footer = if (isUz) "Yashirilgan kamera ovoz chiqarmaydi." else "Скрытая камера молчит.",
             ) {
                 hiddenIds.forEachIndexed { idx, camId ->
-                    if (idx > 0) RowDivider(insetStart = 58.dp)
+                    if (idx > 0) RowDivider(insetStart = RowMetrics.dividerLeading)
                     RowItem(
                         icon = "camera",
                         iconTint = colors.textSecondary,
-                        iconTone = IconTone.CAMERA,
+                        iconTone = IconTone.RED,
                         title = if (isUz) "Kamera #$camId" else "Камера #$camId",
                         titleRegular = true,
                         showChevron = false,
@@ -1700,7 +1662,7 @@ internal fun HiddenCamerasPage(
                     )
                 }
                 if (hiddenIds.size > 1) {
-                    RowDivider(insetStart = 16.dp)
+                    RowDivider(insetStart = RadarSpace.edge)
                     SettingsActionRow(
                         title = if (isUz) "Barchasini qaytarish" else "Вернуть все",
                         onClick = {
@@ -1718,35 +1680,28 @@ internal fun HiddenCamerasPage(
     }
 }
 
-/**
- * «Источники данных» 1:1 с `DataSourcesPage` (`LicensesPages.swift`).
- */
 @Composable
 internal fun DataSourcesPage(
     isUz: Boolean,
-    backLabel: String,
     onOpenLicenses: () -> Unit,
     onBack: () -> Unit,
+    onClose: () -> Unit,
 ) {
     val context = LocalContext.current
 
     SettingsSubPageScaffold(
         title = if (isUz) "Maʼlumot manbalari" else "Источники данных",
-        backLabel = backLabel,
         onBack = onBack,
+        onClose = onClose,
     ) {
-        SettingsSection(
-            header = if (isUz) "Xarita" else "Карта",
-            footer = if (isUz) "Xarita OpenMapTiles sxemasi boʻyicha OpenStreetMap maʼlumotlaridan tuzilgan."
-            else "Карта собрана из данных OpenStreetMap по схеме OpenMapTiles.",
-        ) {
+        SettingsSection(header = if (isUz) "Xarita" else "Карта") {
             DataSourceRow(
                 title = "© OpenMapTiles",
                 detail = if (isUz) "Vektor xarita sxemasi" else "Схема векторной карты",
                 license = "CC BY 4.0",
                 onClick = { openExternalUrl(context, URL_OPEN_MAP_TILES) },
             )
-            RowDivider(insetStart = 16.dp)
+            RowDivider(insetStart = RadarSpace.edge)
             DataSourceRow(
                 title = if (isUz) "© OpenStreetMap ishtirokchilari" else "© участники OpenStreetMap",
                 detail = if (isUz) "Yoʻllar, manzillar, muassasalar, tezlik cheklovlari, marshrutlar"
@@ -1765,14 +1720,14 @@ internal fun DataSourcesPage(
                 license = "CC BY-SA 4.0",
                 onClick = { openExternalUrl(context, URL_OPEN_DATA_UZ) },
             )
-            RowDivider(insetStart = 16.dp)
+            RowDivider(insetStart = RadarSpace.edge)
             DataSourceRow(
                 title = "Weather data by Open-Meteo.com",
                 detail = if (isUz) "Dovonlardagi ob-havo" else "Погода на перевалах",
                 license = "CC BY 4.0",
                 onClick = { openExternalUrl(context, URL_OPEN_METEO) },
             )
-            RowDivider(insetStart = 16.dp)
+            RowDivider(insetStart = RadarSpace.edge)
             DataSourceRow(
                 title = if (isUz) "Vikipediya, © maqola mualliflari" else "Википедия, © авторы статей",
                 detail = if (isUz) "Qidiruvda Toshkent metro bekatlari va tumanlarining avvalgi nomlari"
@@ -1780,7 +1735,7 @@ internal fun DataSourcesPage(
                 license = "CC BY-SA 4.0",
                 onClick = { openExternalUrl(context, URL_WIKIPEDIA_METRO) },
             )
-            RowDivider(insetStart = 16.dp)
+            RowDivider(insetStart = RadarSpace.edge)
             DataSourceRow(
                 title = "OSM Bright © MapTiler, OpenMapTiles, Mapbox",
                 detail = if (isUz) "Xarita uslubi asosi" else "Основа стиля карты",
@@ -1796,7 +1751,7 @@ internal fun DataSourcesPage(
             SettingsRow(
                 title = if (isUz) "Litsenziyalar" else "Лицензии",
                 icon = "checkSeal",
-                iconTone = IconTone.SYSTEM,
+                iconTone = IconTone.NEUTRAL,
                 onClick = onOpenLicenses,
             )
         }
@@ -1815,17 +1770,17 @@ private fun DataSourceRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = RadarSpace.edge, vertical = RadarSpace.inset),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(RadarSpace.inset),
     ) {
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
+            verticalArrangement = Arrangement.spacedBy(RadarSpace.tight),
         ) {
             Text(text = title, style = RadarTypography.body, color = colors.textPrimary)
-            Text(text = detail, style = RadarTypography.caption, color = colors.textSecondary)
-            Text(text = license, style = RadarTypography.captionMedium, color = colors.textTertiary)
+            Text(text = detail, style = RadarTypography.body, color = colors.textSecondary)
+            Text(text = license, style = RadarTypography.caption, color = colors.textTertiary)
         }
         RadarUiIcon(name = "arrowUpRight", tint = colors.textTertiary, size = 13.dp, strokeScale = 1.2f)
     }
@@ -1863,30 +1818,23 @@ private val THIRD_PARTY_LICENSES = listOf(
     ),
 )
 
-/**
- * «Лицензии» 1:1 с `LicensesPage` (`LicensesPages.swift`).
- */
 @Composable
 internal fun LicensesPage(
     isUz: Boolean,
-    backLabel: String,
     onOpenLicense: (String) -> Unit,
     onBack: () -> Unit,
+    onClose: () -> Unit,
 ) {
     val context = LocalContext.current
 
     SettingsSubPageScaffold(
         title = if (isUz) "Litsenziyalar" else "Лицензии",
-        backLabel = backLabel,
         onBack = onBack,
+        onClose = onClose,
     ) {
-        SettingsSection(
-            header = if (isUz) "Dasturlar va shriftlar" else "Программы и шрифты",
-            footer = if (isUz) "Litsenziyaning toʻliq matni — asl tilda."
-            else "Полный текст лицензии — на языке оригинала.",
-        ) {
+        SettingsSection(header = if (isUz) "Dasturlar va shriftlar" else "Программы и шрифты") {
             THIRD_PARTY_LICENSES.forEachIndexed { idx, lic ->
-                if (idx > 0) RowDivider(insetStart = 16.dp)
+                if (idx > 0) RowDivider(insetStart = RadarSpace.edge)
                 RowItem(
                     title = lic.name,
                     subtitle = lic.licenseName,
@@ -1899,19 +1847,19 @@ internal fun LicensesPage(
 
         SettingsSection(
             header = if (isUz) "Maʼlumot litsenziyalari" else "Лицензии данных",
-            footer = if (isUz) "OpenStreetMap maʼlumotlari, OpenMapTiles sxemasi, ob-havo va ochiq maʼlumotlar portali shu shartlarda tarqatiladi."
-            else "На этих условиях распространяются данные OpenStreetMap, схема OpenMapTiles, погода и наборы портала открытых данных.",
+            footer = if (isUz) "Litsenziyaning toʻliq matni — asl tilda."
+            else "Полный текст лицензий — на языке оригинала.",
         ) {
             SettingsExternalRow(
                 title = "Open Database License 1.0",
                 onClick = { openExternalUrl(context, URL_ODBL) },
             )
-            RowDivider(insetStart = 16.dp)
+            RowDivider(insetStart = RadarSpace.edge)
             SettingsExternalRow(
                 title = "Creative Commons Attribution 4.0",
                 onClick = { openExternalUrl(context, URL_CC_BY_4) },
             )
-            RowDivider(insetStart = 16.dp)
+            RowDivider(insetStart = RadarSpace.edge)
             SettingsExternalRow(
                 title = "Creative Commons Attribution-ShareAlike 4.0",
                 onClick = { openExternalUrl(context, URL_CC_BY_SA_4) },
@@ -1920,15 +1868,12 @@ internal fun LicensesPage(
     }
 }
 
-/**
- * Полный текст лицензии в `LazyColumn` (100 КБ MapLibre крутятся плавно при 60 fps).
- */
 @Composable
 internal fun LicenseTextPage(
     licenseId: String,
     isUz: Boolean,
-    backLabel: String,
     onBack: () -> Unit,
+    onClose: () -> Unit,
 ) {
     val colors = LocalRadarColors.current
     val context = LocalContext.current
@@ -1974,13 +1919,19 @@ internal fun LicenseTextPage(
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {
-        InlineNavBar(
+        SheetHeader(
             title = component.name,
             onBack = onBack,
-            backLabel = backLabel,
+            onClose = onClose,
+            contentPadding = PaddingValues(
+                start = RadarSpace.gap,
+                end = RadarSpace.gap,
+                top = RadarSpace.edge,
+                bottom = RadarSpace.gap,
+            ),
         )
         HorizontalDivider(
-            thickness = 0.75.dp,
+            thickness = 1.dp,
             color = colors.stroke,
             modifier = Modifier.graphicsLayer { alpha = dividerAlpha },
         )
@@ -1988,21 +1939,26 @@ internal fun LicenseTextPage(
         LazyColumn(
             state = listState,
             modifier = Modifier.weight(1f),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(
+                start = RadarSpace.edge,
+                end = RadarSpace.edge,
+                top = RadarSpace.gap,
+                bottom = RadarSpace.section,
+            ),
+            verticalArrangement = Arrangement.spacedBy(RadarSpace.inset),
         ) {
             item("url_header") {
                 Row(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(RadarRadius.cornerSmall))
                         .clickable(role = Role.Button) { openExternalUrl(context, component.url) }
-                        .padding(vertical = 4.dp),
+                        .padding(vertical = RadarSpace.tight),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap),
                 ) {
                     Text(
                         text = component.url.removePrefix("https://"),
-                        style = RadarTypography.bodyMediumRegular,
+                        style = RadarTypography.body,
                         color = colors.accent,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,

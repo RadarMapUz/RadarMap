@@ -28,7 +28,11 @@ class ApiClient(
     private val client: OkHttpClient = sharedClient,
     val json: Json = defaultJson,
 ) {
-    class HttpStatusException(val statusCode: Int, val path: String) : IOException("HTTP $statusCode at $path")
+    class HttpStatusException(
+        val statusCode: Int,
+        val path: String,
+        val responseBody: ByteArray = ByteArray(0),
+    ) : IOException("HTTP $statusCode at $path")
 
     data class ConditionalResult<T>(
         val value: T,
@@ -119,9 +123,31 @@ class ApiClient(
             .post(jsonBody.toRequestBody(JSON_MEDIA_TYPE))
             .build()
         client.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) throw HttpStatusException(resp.code, path)
+            if (!resp.isSuccessful) {
+                val errBody = runCatching { resp.peekBody(MAX_ERROR_BODY_BYTES).bytes() }.getOrDefault(ByteArray(0))
+                throw HttpStatusException(resp.code, path, errBody)
+            }
             val text = resp.body?.string().orEmpty()
             json.decodeFromString(serializer, text)
+        }
+    }
+
+    /**
+     * POST JSON с возвратом сырого HTTP-статуса и байтов тела (не бросает исключение на 4xx/5xx).
+     * Нужен для разбора тела 429 (`ReportRateLimit.refusal`) и точных кодов отказа (403/409/5xx).
+     */
+    suspend fun postRaw(path: String, jsonBody: String): RawStatusResult = withContext(Dispatchers.IO) {
+        val req = Request.Builder()
+            .url(resolveUrl(path))
+            .post(jsonBody.toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+        client.newCall(req).execute().use { resp ->
+            RawStatusResult(
+                statusCode = resp.code,
+                bytes = resp.body?.bytes() ?: ByteArray(0),
+                contentType = resp.header("Content-Type"),
+                headerValue = resp.header("Retry-After"),
+            )
         }
     }
 
@@ -176,6 +202,7 @@ class ApiClient(
 
     companion object {
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
+        private const val MAX_ERROR_BODY_BYTES: Long = 16L * 1024L
 
         val defaultJson: Json = Json {
             ignoreUnknownKeys = true

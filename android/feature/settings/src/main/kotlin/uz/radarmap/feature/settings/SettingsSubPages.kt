@@ -94,10 +94,13 @@ import uz.radarmap.designsystem.MeterBar
 import uz.radarmap.designsystem.PillButton
 import uz.radarmap.designsystem.RadarRadius
 import uz.radarmap.designsystem.RadarSegmentedControl
+import uz.radarmap.designsystem.RadarSpace
+import uz.radarmap.designsystem.RadarTheme
 import uz.radarmap.designsystem.RadarTypography
 import uz.radarmap.designsystem.RadarUiIcon
 import uz.radarmap.designsystem.RowDivider
 import uz.radarmap.designsystem.RowItem
+import uz.radarmap.designsystem.RowMetrics
 import uz.radarmap.designsystem.SettingsToggleRow
 import uz.radarmap.designsystem.StatCard
 import uz.radarmap.domain.RegionCatalog
@@ -115,7 +118,6 @@ private val OVERSPEED_STEPS = listOf(0, 5, 10, 15, 20)
 @Composable
 internal fun SettingsSubPageRouter(
     destination: SettingsDestination,
-    backLabel: String,
     isUz: Boolean,
     appState: AppSettingsState,
     settings: AppSettings,
@@ -137,12 +139,12 @@ internal fun SettingsSubPageRouter(
     onOpenPlacePicker: (PlaceSlot) -> Unit,
     onOpenFines: (() -> Unit)?,
     onBack: () -> Unit,
+    onClose: () -> Unit,
 ) {
     when (destination) {
         is SettingsDestination.Page -> when (destination.page) {
             SettingsPage.CAMERAS_AND_SOUND -> CamerasSoundPage(
                 isUz = isUz,
-                backLabel = backLabel,
                 appState = appState,
                 settings = settings,
                 cameraStore = cameraStore,
@@ -151,53 +153,53 @@ internal fun SettingsSubPageRouter(
                 resumeTick = resumeTick,
                 onOpenHiddenCameras = { onNavigateTo(SettingsDestination.HiddenCameras) },
                 onBack = onBack,
+                onClose = onClose,
             )
             SettingsPage.TRIP_AND_CAR -> TripSettingsPage(
                 isUz = isUz,
-                backLabel = backLabel,
                 appState = appState,
                 settings = settings,
                 locationEngine = locationEngine,
                 resumeTick = resumeTick,
                 onRefreshPermissions = onRequestRefreshPermissions,
                 onBack = onBack,
+                onClose = onClose,
             )
             SettingsPage.ROUTE -> RouteSettingsPage(
                 isUz = isUz,
-                backLabel = backLabel,
                 appState = appState,
                 settings = settings,
                 resumeTick = resumeTick,
                 onBack = onBack,
+                onClose = onClose,
             )
             SettingsPage.MAP_AND_CURSOR -> MapSettingsPage(
                 isUz = isUz,
-                backLabel = backLabel,
                 appState = appState,
                 settings = settings,
                 onBack = onBack,
+                onClose = onClose,
             )
             SettingsPage.OFFLINE_MAPS -> OfflineMapsPage(
                 isUz = isUz,
-                backLabel = backLabel,
                 appState = appState,
                 userStore = userStore,
                 locationEngine = locationEngine,
                 offlineRegionService = offlineRegionService,
                 onBack = onBack,
+                onClose = onClose,
             )
             SettingsPage.MY_PLACES -> PlacesSettingsPage(
                 isUz = isUz,
-                backLabel = backLabel,
                 appState = appState,
                 settings = settings,
                 userStore = userStore,
                 onOpenPlacePicker = onOpenPlacePicker,
                 onBack = onBack,
+                onClose = onClose,
             )
             SettingsPage.VEHICLE -> EnergySettingsPage(
                 isUz = isUz,
-                backLabel = backLabel,
                 appState = appState,
                 settings = settings,
                 fineStore = fineStore,
@@ -205,10 +207,10 @@ internal fun SettingsSubPageRouter(
                 onOpenMaintenance = { onNavigateTo(SettingsDestination.Maintenance) },
                 onOpenFines = onOpenFines,
                 onBack = onBack,
+                onClose = onClose,
             )
             SettingsPage.FAMILY_SHARE -> FamilyShareSettingsPage(
                 isUz = isUz,
-                backLabel = backLabel,
                 appState = appState,
                 settings = settings,
                 storage = storage,
@@ -216,62 +218,62 @@ internal fun SettingsSubPageRouter(
                 userStore = userStore,
                 onOpenRecipient = { id -> onNavigateTo(SettingsDestination.FamilyRecipientDetail(id)) },
                 onBack = onBack,
+                onClose = onClose,
             )
             SettingsPage.LEARNING -> LearningSettingsPage(
                 isUz = isUz,
-                backLabel = backLabel,
                 appState = appState,
                 settings = settings,
                 tripStore = tripStore,
                 resumeTick = resumeTick,
                 onBack = onBack,
+                onClose = onClose,
             )
             SettingsPage.HISTORY_BACKUP -> TripHistorySettingsPage(
                 isUz = isUz,
-                backLabel = backLabel,
                 appState = appState,
                 settings = settings,
                 tripStore = tripStore,
                 cameraStore = cameraStore,
                 onBack = onBack,
+                onClose = onClose,
             )
             SettingsPage.PRIVACY -> PrivacySettingsPage(
                 isUz = isUz,
-                backLabel = backLabel,
                 appState = appState,
                 settings = settings,
                 onBack = onBack,
+                onClose = onClose,
             )
             SettingsPage.LANGUAGE -> LanguageSettingsPage(
                 isUz = isUz,
-                backLabel = backLabel,
                 appState = appState,
                 settings = settings,
                 onBack = onBack,
+                onClose = onClose,
             )
             SettingsPage.NOTIFICATIONS -> NotificationsSettingsPage(
                 isUz = isUz,
-                backLabel = backLabel,
                 appState = appState,
-                settings = settings,
                 storage = storage,
                 resumeTick = resumeTick,
-                onOpenAlerts = { onNavigateTo(SettingsDestination.Page(SettingsPage.CAMERAS_AND_SOUND)) },
+                onNavigateTo = onNavigateTo,
                 onBack = onBack,
+                onClose = onClose,
             )
             SettingsPage.PERMISSIONS -> PermissionsSettingsPage(
                 isUz = isUz,
-                backLabel = backLabel,
                 resumeTick = resumeTick,
                 onRefreshPermissions = onRequestRefreshPermissions,
                 onBack = onBack,
+                onClose = onClose,
             )
             SettingsPage.HELP_FAQ -> HelpSettingsPage(
                 isUz = isUz,
-                backLabel = backLabel,
                 onNavigateTo = onNavigateTo,
                 onOpenFeedback = onOpenFeedback,
                 onBack = onBack,
+                onClose = onClose,
             )
             SettingsPage.FEEDBACK -> FeedbackFormSheet(
                 isUz = isUz,
@@ -280,76 +282,73 @@ internal fun SettingsSubPageRouter(
             )
             SettingsPage.ABOUT -> AboutSettingsPage(
                 isUz = isUz,
-                backLabel = backLabel,
                 cameraStore = cameraStore,
                 onOpenDatabase = { onNavigateTo(SettingsDestination.Database) },
                 onOpenDataSources = { onNavigateTo(SettingsDestination.DataSources) },
                 onOpenLicenses = { onNavigateTo(SettingsDestination.Licenses) },
                 onBack = onBack,
+                onClose = onClose,
             )
         }
         is SettingsDestination.FamilyRecipientDetail -> FamilyRecipientPage(
             recipientId = destination.recipientId,
-            backLabel = backLabel,
             isUz = isUz,
             storage = storage,
             secretStore = secretStore,
             userStore = userStore,
             shareService = shareService,
             onBack = onBack,
+            onClose = onClose,
         )
         SettingsDestination.Maintenance -> MaintenancePage(
             isUz = isUz,
-            backLabel = backLabel,
             userStore = userStore,
             onBack = onBack,
+            onClose = onClose,
         )
         SettingsDestination.Database -> DatabaseSettingsPage(
             isUz = isUz,
-            backLabel = backLabel,
             storage = storage,
             cameraStore = cameraStore,
             remoteSyncService = remoteSyncService,
             onOpenHidden = { onNavigateTo(SettingsDestination.HiddenCameras) },
             onBack = onBack,
+            onClose = onClose,
         )
         SettingsDestination.HiddenCameras -> HiddenCamerasPage(
             isUz = isUz,
-            backLabel = backLabel,
             cameraStore = cameraStore,
             onBack = onBack,
+            onClose = onClose,
         )
         SettingsDestination.DataSources -> DataSourcesPage(
             isUz = isUz,
-            backLabel = backLabel,
             onOpenLicenses = { onNavigateTo(SettingsDestination.Licenses) },
             onBack = onBack,
+            onClose = onClose,
         )
         SettingsDestination.Licenses -> LicensesPage(
             isUz = isUz,
-            backLabel = backLabel,
             onOpenLicense = { id -> onNavigateTo(SettingsDestination.LicenseText(id)) },
             onBack = onBack,
+            onClose = onClose,
         )
         is SettingsDestination.LicenseText -> LicenseTextPage(
             licenseId = destination.licenseId,
             isUz = isUz,
-            backLabel = backLabel,
             onBack = onBack,
+            onClose = onClose,
         )
     }
 }
 
 // ============================================================================
-// 1. Камеры и звук (1:1 с CamerasSoundPage в SettingsPages.swift)
+// 1. Камеры и звук (1:1 с s34-1210/SettingsPages.swift: единый словарь голоса)
 // ============================================================================
-
-private enum class AlertProfileOption { AUTO, CITY, HIGHWAY, QUIET, CUSTOM }
 
 @Composable
 private fun CamerasSoundPage(
     isUz: Boolean,
-    backLabel: String,
     appState: AppSettingsState,
     settings: AppSettings,
     cameraStore: CameraStore,
@@ -358,6 +357,7 @@ private fun CamerasSoundPage(
     resumeTick: Int,
     onOpenHiddenCameras: () -> Unit,
     onBack: () -> Unit,
+    onClose: () -> Unit,
 ) {
     val colors = LocalRadarColors.current
     val context = LocalContext.current
@@ -368,24 +368,30 @@ private fun CamerasSoundPage(
     val voiceLang = if (isUz) VoiceLanguage.UZ else VoiceLanguage.RU
     val permSnap = remember(resumeTick) { readPermissionSnapshot(context) }
 
-    var customSelected by remember { mutableStateOf(appState.voiceMode == VoiceMode.ALWAYS) }
-    val activeProfile = remember(customSelected, appState.voiceMode, appState.alertMode, appState.soundEnabled) {
-        when {
-            customSelected -> AlertProfileOption.CUSTOM
-            !appState.soundEnabled || appState.voiceMode == VoiceMode.OFF -> AlertProfileOption.QUIET
-            appState.voiceMode == VoiceMode.ALWAYS -> AlertProfileOption.CUSTOM
-            appState.alertMode == AlertMode.AUTO -> AlertProfileOption.AUTO
-            appState.alertMode == AlertMode.CITY -> AlertProfileOption.CITY
-            else -> AlertProfileOption.HIGHWAY
+    val hiddenCount = remember(cameras) { cameraStore.hiddenCameraIds().size }
+
+    val voiceDetailFooter = when (appState.voiceMode) {
+        VoiceMode.ALWAYS -> if (isUz) {
+            "Oldindagi har bir kamera haqida aytadi."
+        } else {
+            "Говорит о каждой камере впереди."
+        }
+        VoiceMode.SMART -> if (isUz) {
+            "Chegarada jim, tezlik oshirganda va kutilmagan radarlar haqida aytadi."
+        } else {
+            "Молчит в лимите, говорит при превышении и о внезапных радарах."
+        }
+        VoiceMode.OFF -> if (isUz) {
+            "Soʻzsiz: kamerani panel koʻrsatadi, tebranish bildiradi."
+        } else {
+            "Без слов: камеру показывает панель, отмечает вибрация."
         }
     }
 
-    val hiddenCount = remember(cameras) { cameraStore.hiddenCameraIds().size }
-
     SettingsSubPageScaffold(
         title = if (isUz) "Kameralar va ovoz" else "Камеры и звук",
-        backLabel = backLabel,
         onBack = onBack,
+        onClose = onClose,
     ) {
         if (appState.muteUntilTripEnd) {
             val inTrip = tripState.isActive
@@ -393,7 +399,7 @@ private fun CamerasSoundPage(
                 RowItem(
                     icon = "speakerOff",
                     iconTint = colors.warning,
-                    iconTone = IconTone.MONEY,
+                    iconTone = RadarTheme.attentionTone,
                     title = if (inTrip) {
                         if (isUz) "Ovoz safar oxirigacha oʻchirilgan" else "Звук выключен до конца поездки"
                     } else {
@@ -406,7 +412,7 @@ private fun CamerasSoundPage(
                     },
                     showChevron = false,
                 )
-                RowDivider(insetStart = 16.dp)
+                RowDivider(insetStart = RadarSpace.edge)
                 SettingsActionRow(
                     title = if (isUz) "Hozir yoqish" else "Включить сейчас",
                     onClick = {
@@ -419,167 +425,74 @@ private fun CamerasSoundPage(
             }
         }
 
-        // Секция «Как говорить»
+        // Единый словарь голоса: «Обо всех / При превышении / Без голоса»
         SettingsSection(
-            header = if (isUz) "Qanday aytish" else "Как говорить",
-            footer = if (isUz) "Ovoz ham kameralarni, ham burilishlarni aytadi." else "Голос читает и камеры, и повороты.",
+            header = if (isUz) "Kameralar haqida ovoz" else "Голос о камерах",
+            footer = voiceDetailFooter,
         ) {
-            val profiles = listOf(
-                Triple(
-                    AlertProfileOption.AUTO,
-                    if (isUz) "Avto" else "Авто",
-                    if (isUz) "shaharda qisqa, trassada toʻliq ibora" else "город коротко, трасса полной фразой",
-                ),
-                Triple(
-                    AlertProfileOption.CITY,
-                    if (isUz) "Shahar" else "Город",
-                    if (isUz) "doim qisqa" else "всегда коротко",
-                ),
-                Triple(
-                    AlertProfileOption.HIGHWAY,
-                    if (isUz) "Trassa" else "Трасса",
-                    if (isUz) "toʻliq ibora va oldindan" else "полная фраза и заранее",
-                ),
-                Triple(
-                    AlertProfileOption.QUIET,
-                    if (isUz) "Jim" else "Тихий",
-                    if (isUz) "ovozsiz: panel va tebranish" else "ни слова: панель и вибрация",
-                ),
-                Triple(
-                    AlertProfileOption.CUSTOM,
-                    if (isUz) "Oʻzimniki" else "Свой",
-                    if (isUz) "ovoz va rejim qoʻlda" else "голос и режим вручную",
-                ),
-            )
-            profiles.forEachIndexed { idx, (option, label, caption) ->
-                if (idx > 0) RowDivider(insetStart = 16.dp)
+            val voiceModes = listOf(VoiceMode.ALWAYS, VoiceMode.SMART, VoiceMode.OFF)
+            voiceModes.forEachIndexed { idx, mode ->
+                if (idx > 0) RowDivider(insetStart = RadarSpace.edge)
                 SettingsChoiceRow(
-                    title = label,
-                    caption = caption,
-                    selected = activeProfile == option,
+                    title = voiceModeLabel(mode, isUz),
+                    selected = appState.voiceMode == mode,
                     onClick = {
                         scope.launch {
                             settings.setMuteUntilTripEnd(false)
                             settings.setSoundEnabled(true)
-                            when (option) {
-                                AlertProfileOption.AUTO -> {
-                                    customSelected = false
-                                    settings.setVoiceMode(VoiceMode.SMART)
-                                    settings.setAlertMode(AlertMode.AUTO)
-                                }
-                                AlertProfileOption.CITY -> {
-                                    customSelected = false
-                                    settings.setVoiceMode(VoiceMode.SMART)
-                                    settings.setAlertMode(AlertMode.CITY)
-                                }
-                                AlertProfileOption.HIGHWAY -> {
-                                    customSelected = false
-                                    settings.setVoiceMode(VoiceMode.SMART)
-                                    settings.setAlertMode(AlertMode.HIGHWAY)
-                                }
-                                AlertProfileOption.QUIET -> {
-                                    customSelected = false
-                                    settings.setVoiceMode(VoiceMode.OFF)
-                                }
-                                AlertProfileOption.CUSTOM -> {
-                                    customSelected = true
-                                }
-                            }
+                            settings.setVoiceMode(mode)
                         }
                     },
                 )
             }
-            RowDivider(insetStart = 16.dp)
-            SettingsToggleRow(
-                title = if (isUz) "Kechasi qisqaroq" else "Ночью короче",
-                subtitle = if (isUz) "quyosh botgach «Kamera, 300 metr»" else "после заката «Камера, 300 метров»",
-                checked = appState.nightVoiceEnabled,
-                onCheckedChange = { v -> scope.launch { settings.setNightVoiceEnabled(v) } },
-            )
-            RowDivider(insetStart = 16.dp)
-            SettingsSegmentRow(
-                title = if (isUz) "Diktor ovozi" else "Голос диктора",
-                options = listOf(
-                    if (isUz) "Yozilgan" else "Записанный",
-                    if (isUz) "Tizimli" else "Системный",
-                ),
-                selectedIndex = if (appState.recordedVoiceEnabled) 0 else 1,
-                onSelect = { idx -> scope.launch { settings.setRecordedVoiceEnabled(idx == 0) } },
-            )
-            if (appState.recordedVoiceEnabled) {
-                RowDivider(insetStart = 16.dp)
-                SettingsSegmentRow(
-                    title = if (isUz) "Ovoz" else "Голос",
-                    options = listOf(
-                        if (isUz) "Ayol" else "Женский",
-                        if (isUz) "Erkak" else "Мужской",
-                    ),
-                    selectedIndex = if (appState.voiceGender == VoiceGender.FEMALE) 0 else 1,
-                    onSelect = { idx ->
-                        val g = if (idx == 0) VoiceGender.FEMALE else VoiceGender.MALE
-                        scope.launch { settings.setVoiceGender(g) }
-                    },
-                )
-            }
-            RowDivider(insetStart = 16.dp)
-            SettingsInlineExplainer(
-                title = if (isUz) "Bu qanday ishlaydi" else "Как это работает",
-                bullets = if (isUz) {
-                    listOf(
-                        "«Avto» shahar va trassani farqlaydi: shaharda qisqa, trassada toʻliq ibora, tezlik oshganda — balandroq va cheklov bilan.",
-                        "Har kuni xotirjam oʻtadigan kameralaringizda jim turadi — faqat tebranish. Tezlik oshsa ogohlantiradi.",
-                        "«Kechasi qisqaroq» — quyosh botgach ibora qisqaradi, balandlik oʻsha-oʻsha; tezlik oshganda toʻliq aytadi.",
-                    )
-                } else {
-                    listOf(
-                        "«Авто» различает город и трассу: в городе фраза короткая, на трассе полная, при превышении — громче и с лимитом.",
-                        "О камерах, что вы каждый день проезжаете спокойно, молчит — только вибрация. С превышением заговорит.",
-                        "«Ночью короче» — после заката фраза короче, громкость та же; при превышении фраза полная.",
-                    )
-                },
-            )
         }
 
-        // Условная секция «Профиль «Свой»»
-        if (activeProfile == AlertProfileOption.CUSTOM) {
-            val voiceFooter = when (appState.voiceMode) {
-                VoiceMode.OFF -> if (isUz) "Ovoz oʻchirilgan — faqat panel va tebranish." else "Голос выключен — только панель и вибрация."
-                VoiceMode.SMART -> if (isUz) "Tanish kameralarda jim, qolganlarida ogohlantiradi." else "У знакомых камер молчит, об остальных предупреждает."
-                VoiceMode.ALWAYS -> if (isUz) "Yoʻldagi barcha kameralarni istisnosiz aytadi." else "Называет все камеры на пути без исключений."
-            }
-            SettingsSection(
-                header = if (isUz) "«Oʻzimniki» profili" else "Профиль «Свой»",
-                footer = voiceFooter,
-            ) {
-                val voiceModes = listOf(VoiceMode.OFF, VoiceMode.SMART, VoiceMode.ALWAYS)
+        // Секция «Как говорить»: Длина фраз («Авто / Коротко / Подробно») + Ночью короче + Голос диктора
+        if (appState.voiceMode != VoiceMode.OFF) {
+            SettingsSection(header = if (isUz) "Qanday aytish" else "Как говорить") {
+                val lengthModes = listOf(AlertMode.AUTO, AlertMode.CITY, AlertMode.HIGHWAY)
                 SettingsSegmentRow(
-                    title = if (isUz) "Kameralar haqida ovoz" else "Голос о камерах",
-                    options = listOf(
-                        if (isUz) "Oʻchiq" else "Выкл.",
-                        if (isUz) "Aqlli" else "Умный",
-                        if (isUz) "Doim" else "Всегда",
-                    ),
-                    selectedIndex = voiceModes.indexOf(appState.voiceMode).coerceAtLeast(0),
-                    onSelect = { idx ->
-                        scope.launch {
-                            settings.setMuteUntilTripEnd(false)
-                            settings.setSoundEnabled(true)
-                            settings.setVoiceMode(voiceModes[idx])
-                        }
-                    },
-                )
-                RowDivider(insetStart = 16.dp)
-                val alertModes = listOf(AlertMode.AUTO, AlertMode.CITY, AlertMode.HIGHWAY)
-                SettingsSegmentRow(
-                    title = if (isUz) "Shahar yoki trassa" else "Город или трасса",
+                    title = if (isUz) "Ibora uzunligi" else "Длина фраз",
                     options = listOf(
                         if (isUz) "Avto" else "Авто",
-                        if (isUz) "Shahar" else "Город",
-                        if (isUz) "Trassa" else "Трасса",
+                        if (isUz) "Qisqa" else "Коротко",
+                        if (isUz) "Batafsil" else "Подробно",
                     ),
-                    selectedIndex = alertModes.indexOf(appState.alertMode).coerceAtLeast(0),
-                    onSelect = { idx -> scope.launch { settings.setAlertMode(alertModes[idx]) } },
+                    selectedIndex = lengthModes.indexOf(appState.alertMode).coerceAtLeast(0),
+                    onSelect = { idx -> scope.launch { settings.setAlertMode(lengthModes[idx]) } },
                 )
+                RowDivider(insetStart = RadarSpace.edge)
+                SettingsToggleRow(
+                    title = if (isUz) "Kechasi qisqaroq" else "Ночью короче",
+                    subtitle = if (isUz) "quyosh botgach «Kamera, 300 metr»" else "после заката «Камера, 300 метров»",
+                    checked = appState.nightVoiceEnabled,
+                    onCheckedChange = { v -> scope.launch { settings.setNightVoiceEnabled(v) } },
+                )
+                RowDivider(insetStart = RadarSpace.edge)
+                SettingsSegmentRow(
+                    title = if (isUz) "Diktor ovozi" else "Голос диктора",
+                    options = listOf(
+                        if (isUz) "Yozilgan" else "Записанный",
+                        if (isUz) "Tizimli" else "Системный",
+                    ),
+                    selectedIndex = if (appState.recordedVoiceEnabled) 0 else 1,
+                    onSelect = { idx -> scope.launch { settings.setRecordedVoiceEnabled(idx == 0) } },
+                )
+                if (appState.recordedVoiceEnabled) {
+                    RowDivider(insetStart = RadarSpace.edge)
+                    SettingsSegmentRow(
+                        title = if (isUz) "Ovoz" else "Голос",
+                        options = listOf(
+                            if (isUz) "Ayol" else "Женский",
+                            if (isUz) "Erkak" else "Мужской",
+                        ),
+                        selectedIndex = if (appState.voiceGender == VoiceGender.FEMALE) 0 else 1,
+                        onSelect = { idx ->
+                            val g = if (idx == 0) VoiceGender.FEMALE else VoiceGender.MALE
+                            scope.launch { settings.setVoiceGender(g) }
+                        },
+                    )
+                }
             }
         }
 
@@ -588,12 +501,12 @@ private fun CamerasSoundPage(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                    .padding(horizontal = RadarSpace.edge, vertical = RadarSpace.inset),
+                verticalArrangement = Arrangement.spacedBy(RadarSpace.tight),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
@@ -614,7 +527,7 @@ private fun CamerasSoundPage(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap),
                 ) {
                     RadarUiIcon(name = "speakerOff", tint = colors.textSecondary, size = 16.dp)
                     Slider(
@@ -631,9 +544,9 @@ private fun CamerasSoundPage(
                     RadarUiIcon(name = "speakerOn", tint = colors.textSecondary, size = 16.dp)
                 }
             }
-            RowDivider(insetStart = 16.dp)
+            RowDivider(insetStart = RadarSpace.edge)
             SettingsToggleRow(
-                title = if (isUz) "Kamera oldida signal" else "Сигнал у камер",
+                title = if (isUz) "Kamera oldida signal" else "Сигнал у камеры",
                 subtitle = if (isUz) "bip va bildirishnoma tovushi" else "бип и звук уведомления",
                 checked = appState.beepEnabled && appState.soundEnabled,
                 onCheckedChange = { v ->
@@ -644,18 +557,18 @@ private fun CamerasSoundPage(
                     }
                 },
             )
-            RowDivider(insetStart = 16.dp)
+            RowDivider(insetStart = RadarSpace.edge)
             SettingsToggleRow(
-                title = if (isUz) "Kamera oldida tebranish" else "Вибрация у камер",
+                title = if (isUz) "Kamera oldida tebranish" else "Вибрация у камеры",
                 checked = appState.hapticsEnabled,
                 onCheckedChange = { v -> scope.launch { settings.setHapticsEnabled(v) } },
             )
-            RowDivider(insetStart = 16.dp)
+            RowDivider(insetStart = RadarSpace.edge)
             val sampleAllowed = !tripState.isActive && !alertState.isApproaching
             RowItem(
                 icon = "play",
                 iconTint = if (sampleAllowed) colors.textSecondary else colors.textTertiary,
-                iconTone = if (sampleAllowed) IconTone.SOUND else null,
+                iconTone = IconTone.NEUTRAL,
                 title = if (isUz) "Namuna tinglash" else "Прослушать пример",
                 subtitle = if (sampleAllowed) null else (if (isUz) "safar vaqtida mavjud emas" else "недоступно в поездке"),
                 titleRegular = true,
@@ -670,14 +583,8 @@ private fun CamerasSoundPage(
             )
         }
 
-        // Секция «Превышение» (5-шаговый сегмент 0/+5/+10/+15/+20 — НЕ ползунок!)
-        SettingsSection(
-            header = if (isUz) "Tezlik oshirish" else "Превышение",
-            footer = if (appState.speedLimitsEnabled && appState.overspeedVoice == OverspeedVoice.NEAR_CAMERAS) {
-                if (isUz) "Kameralardan tashqarida oshish tezlik rangi bilan koʻrinadi."
-                else "Вне камер превышение видно цветом скорости."
-            } else null,
-        ) {
+        // Секция «Превышение»
+        SettingsSection(header = if (isUz) "Tezlik oshirish" else "Превышение") {
             SettingsToggleRow(
                 title = if (isUz) "Tezlik cheklovlari" else "Лимиты скорости",
                 subtitle = if (isUz) "cheklov belgisi va oshish haqida ovoz" else "знак лимита и фраза о превышении",
@@ -685,7 +592,7 @@ private fun CamerasSoundPage(
                 onCheckedChange = { v -> scope.launch { settings.setSpeedLimitsEnabled(v) } },
             )
             if (appState.speedLimitsEnabled) {
-                RowDivider(insetStart = 16.dp)
+                RowDivider(insetStart = RadarSpace.edge)
                 val closestIdx = OVERSPEED_STEPS.indices.minByOrNull {
                     abs(OVERSPEED_STEPS[it] - appState.overspeedToleranceKmh)
                 } ?: 1
@@ -695,7 +602,7 @@ private fun CamerasSoundPage(
                     selectedIndex = closestIdx,
                     onSelect = { idx -> scope.launch { settings.setOverspeedTolerance(OVERSPEED_STEPS[idx]) } },
                 )
-                RowDivider(insetStart = 16.dp)
+                RowDivider(insetStart = RadarSpace.edge)
                 val overModes = listOf(OverspeedVoice.ALWAYS, OverspeedVoice.NEAR_CAMERAS, OverspeedVoice.OFF)
                 SettingsSegmentRow(
                     title = if (isUz) "Tezlik oshganda ovoz" else "Голос о превышении",
@@ -711,10 +618,7 @@ private fun CamerasSoundPage(
         }
 
         // Секция «Когда поездка не идёт»
-        SettingsSection(
-            header = if (isUz) "Safar ketmayotganda" else "Когда поездка не идёт",
-            footer = if (isUz) "Uyda, toʻxtash joyida va piyoda — jimjitlik." else "Дома, на стоянке и пешком — тишина.",
-        ) {
+        SettingsSection(header = if (isUz) "Safar ketmayotganda" else "Когда поездка не идёт") {
             val bgModes = listOf(BackgroundAlertMode.ALL, BackgroundAlertMode.RADARS_ONLY, BackgroundAlertMode.OFF)
             SettingsSegmentRow(
                 title = if (isUz) "Kameralar haqida bildirishnomalar" else "Уведомления о камерах",
@@ -733,7 +637,7 @@ private fun CamerasSoundPage(
                 )
             }
             if (hiddenCount > 0) {
-                RowDivider(insetStart = 16.dp)
+                RowDivider(insetStart = RadarSpace.edge)
                 RowItem(
                     title = if (isUz) "Yashirin kameralar" else "Скрытые камеры",
                     titleRegular = true,
@@ -747,19 +651,19 @@ private fun CamerasSoundPage(
 }
 
 // ============================================================================
-// 2. Поездка (1:1 с TripSettingsPage + Bluetooth CarLink + OEM Battery)
+// 2. Поездка (1:1 с s34-1210/TripSettingsPage + Bluetooth CarLink + OEM Battery)
 // ============================================================================
 
 @Composable
 private fun TripSettingsPage(
     isUz: Boolean,
-    backLabel: String,
     appState: AppSettingsState,
     settings: AppSettings,
     locationEngine: LocationEngine,
     resumeTick: Int,
     onRefreshPermissions: () -> Unit,
     onBack: () -> Unit,
+    onClose: () -> Unit,
 ) {
     val colors = LocalRadarColors.current
     val context = LocalContext.current
@@ -783,8 +687,8 @@ private fun TripSettingsPage(
 
     SettingsSubPageScaffold(
         title = if (isUz) "Safar" else "Поездка",
-        backLabel = backLabel,
         onBack = onBack,
+        onClose = onClose,
     ) {
         // Старт поездки
         SettingsSection(header = if (isUz) "Safar boshlanishi" else "Старт поездки") {
@@ -811,7 +715,7 @@ private fun TripSettingsPage(
                 ),
             )
             modes.forEachIndexed { idx, (mode, label, caption) ->
-                if (idx > 0) RowDivider(insetStart = 16.dp)
+                if (idx > 0) RowDivider(insetStart = RadarSpace.edge)
                 SettingsChoiceRow(
                     title = label,
                     caption = caption,
@@ -819,23 +723,6 @@ private fun TripSettingsPage(
                     onClick = { scope.launch { settings.setTripStartMode(mode) } },
                 )
             }
-            RowDivider(insetStart = 16.dp)
-            SettingsInlineExplainer(
-                title = if (isUz) "Bu qanday ishlaydi" else "Как это работает",
-                bullets = if (isUz) {
-                    listOf(
-                        "«Aqlli» oʻz mashinangizda (Android Auto yoki tanish magnitola) oʻzi boshlanadi; begona mashinada avval «ruldamisiz?» deb soʻraydi.",
-                        "«Avto» har qanday avtomobil safarini yozadi, taksida ham. «Qoʻlda» — faqat tugma bilan.",
-                        "Yoʻl-yoʻlakay doʻkon yoki zapravkaga kirish yangi safar boʻlmaydi — shu safarning toʻxtashi boʻlib qoladi.",
-                    )
-                } else {
-                    listOf(
-                        "«Умный» стартует сам в вашей машине — Android Auto или знакомая магнитола; в чужой сначала спросит «вы за рулём?».",
-                        "«Авто» пишет любую поездку на машине, и в такси тоже. «Вручную» — только кнопкой, слежение за движением выключено.",
-                        "Заезд по пути — магазин, заправка — новой поездкой не становится: это остановка внутри той же.",
-                    )
-                },
-            )
         }
 
         // Моя машина (Bluetooth CarLink)
@@ -844,32 +731,28 @@ private fun TripSettingsPage(
             val available = remember(carLink.bondedAudioDevices, savedIds) {
                 carLink.bondedAudioDevices.filter { it.id !in savedIds }
             }
-            SettingsSection(
-                header = if (isUz) "Mening mashinam" else "Моя машина",
-                footer = if (isUz) "Shu qurilmalarga ulanganda safar boshlanadi."
-                else "Поездка начинается при подключении к этим устройствам.",
-            ) {
+            SettingsSection(header = if (isUz) "Mening mashinam" else "Моя машина") {
                 SettingsInfoRow(
                     icon = "car",
                     iconTint = colors.textSecondary,
-                    iconTone = IconTone.TRIP,
+                    iconTone = IconTone.NEUTRAL,
                     title = "Android Auto",
                     value = if (isUz) "doim" else "всегда",
                 )
                 if (!hasBtPerm && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    RowDivider(insetStart = 16.dp)
+                    RowDivider(insetStart = RadarSpace.edge)
                     SettingsActionRow(
                         title = if (isUz) "Bluetooth ruxsatini berish" else "Разрешить доступ к Bluetooth",
                         onClick = { btPermissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT) },
                     )
                 } else {
                     for (dev in appState.knownCarDevices) {
-                        RowDivider(insetStart = 58.dp)
+                        RowDivider(insetStart = RowMetrics.dividerLeading)
                         val isConnectedNow = carLink.isLinked && carLink.connectedDeviceAddress.equals(dev.id, ignoreCase = true)
                         RowItem(
                             icon = "car",
                             iconTint = colors.textSecondary,
-                            iconTone = IconTone.TRIP,
+                            iconTone = IconTone.NEUTRAL,
                             title = dev.name,
                             subtitle = if (isConnectedNow) {
                                 if (isUz) "Hozir ulangan" else "Подключено сейчас"
@@ -893,7 +776,7 @@ private fun TripSettingsPage(
                         )
                     }
                     for (dev in available) {
-                        RowDivider(insetStart = 16.dp)
+                        RowDivider(insetStart = RadarSpace.edge)
                         RowItem(
                             title = dev.name,
                             titleRegular = true,
@@ -919,31 +802,16 @@ private fun TripSettingsPage(
                         )
                     }
                     if (appState.knownCarDevices.isEmpty() && available.isEmpty()) {
-                        RowDivider(insetStart = 16.dp)
+                        RowDivider(insetStart = RadarSpace.edge)
                         Text(
                             text = if (isUz) "Mashinaga oʻtiring va telefoningizni Bluetooth orqali magnitolaga ulang — u shu yerda paydo boʻladi."
                             else "Сядьте в машину, подключите телефон к магнитоле по Bluetooth — она появится здесь.",
                             style = RadarTypography.body,
                             color = colors.textSecondary,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                            modifier = Modifier.padding(horizontal = RadarSpace.edge, vertical = RadarSpace.inset),
                         )
                     }
                 }
-                RowDivider(insetStart = 16.dp)
-                SettingsInlineExplainer(
-                    title = if (isUz) "Bu qanday ishlaydi" else "Как это работает",
-                    bullets = if (isUz) {
-                        listOf(
-                            "Android Auto va Bluetooth magnitola ulanganda safar avtomatik boshlanadi.",
-                            "Uzilgandan ikki daqiqa oʻtib safar tugaydi — zapravka yoki qisqa toʻxtash bitta safar boʻlib qoladi.",
-                        )
-                    } else {
-                        listOf(
-                            "Android Auto и знакомая Bluetooth-магнитола начинают поездку сразу при подключении.",
-                            "Отключились — поездка закончится через две минуты. Заправка и магазин по пути останутся одной поездкой.",
-                        )
-                    },
-                )
             }
         }
 
@@ -954,31 +822,16 @@ private fun TripSettingsPage(
                 checked = appState.keepScreenOn,
                 onCheckedChange = { v -> scope.launch { settings.setKeepScreenOn(v) } },
             )
-            RowDivider(insetStart = 16.dp)
+            RowDivider(insetStart = RadarSpace.edge)
             SettingsToggleRow(
                 title = if (isUz) "Haydovchi boʻlib ishlayman" else "Работаю водителем",
                 subtitle = if (isUz) "safarlar smenalarga yigʻiladi, ovoz qisqaroq" else "поездки собираются в смены, голос короче",
                 checked = appState.workDriverMode,
                 onCheckedChange = { v -> scope.launch { settings.setWorkDriverMode(v) } },
             )
-            RowDivider(insetStart = 16.dp)
-            SettingsInlineExplainer(
-                title = if (isUz) "Bu qanday ishlaydi" else "Как это работает",
-                bullets = if (isUz) {
-                    listOf(
-                        "Ekran telefon taymeri boʻyicha oʻchadi, kameralar haqida esa ovoz ogohlantiradi.",
-                        "«Haydovchi boʻlib ishlayman» — taksi va yetkazib berish uchun: «Uyga/Ishga» maslahatlarisiz smena.",
-                    )
-                } else {
-                    listOf(
-                        "Экран гаснет по таймеру Android, а о камерах скажет голос.",
-                        "«Работаю водителем» — для такси и доставки: смена от первого рейса до простоя дольше часа, без подсказок «Домой» и «На работу».",
-                    )
-                },
-            )
         }
 
-        // Работа в фоне (OEM-батарея на Android)
+        // Работа в фоне (OEM-батарея на Android — единственная сноска на странице)
         SettingsSection(
             header = if (isUz) "Fonda ishlash" else "Работа в фоне",
             footer = SettingsOemBatteryHelper.hint(isUz),
@@ -1000,7 +853,7 @@ private fun TripSettingsPage(
                     }
                 } else null,
             )
-            RowDivider(insetStart = 16.dp)
+            RowDivider(insetStart = RadarSpace.edge)
             SettingsActionRow(
                 title = if (isUz) "Avtoishga tushirish sozlamalari" else "Настройки автозапуска",
                 onClick = { SettingsOemBatteryHelper.openVendorAutostartOrBattery(context) },
@@ -1010,17 +863,17 @@ private fun TripSettingsPage(
 }
 
 // ============================================================================
-// 3. Маршрут и погода (1:1 с RouteSettingsPage в SettingsPages.swift)
+// 3. Маршрут и погода (1:1 с s34-1210/RouteSettingsPage)
 // ============================================================================
 
 @Composable
 private fun RouteSettingsPage(
     isUz: Boolean,
-    backLabel: String,
     appState: AppSettingsState,
     settings: AppSettings,
     resumeTick: Int,
     onBack: () -> Unit,
+    onClose: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -1029,8 +882,8 @@ private fun RouteSettingsPage(
 
     SettingsSubPageScaffold(
         title = if (isUz) "Marshrut va ob-havo" else "Маршрут и погода",
-        backLabel = backLabel,
         onBack = onBack,
+        onClose = onClose,
     ) {
         SettingsSection(header = if (isUz) "Marshrut" else "Маршрут") {
             SettingsToggleRow(
@@ -1038,13 +891,13 @@ private fun RouteSettingsPage(
                 checked = appState.routeVoiceEnabled,
                 onCheckedChange = { v -> scope.launch { settings.setRouteVoiceEnabled(v) } },
             )
-            RowDivider(insetStart = 16.dp)
+            RowDivider(insetStart = RadarSpace.edge)
             SettingsToggleRow(
                 title = if (isUz) "Variantlarni taklif qilish" else "Предлагать варианты",
                 checked = appState.routeAlternativesEnabled,
                 onCheckedChange = { v -> scope.launch { settings.update { it[SettingsPrefKeys.ROUTE_ALTS] = v } } },
             )
-            RowDivider(insetStart = 16.dp)
+            RowDivider(insetStart = RadarSpace.edge)
             SettingsToggleRow(
                 title = if (isUz) "Mening safarlarimni hisobga olish" else "Учитывать мои поездки",
                 subtitle = if (appState.routeAlternativesEnabled) {
@@ -1056,7 +909,7 @@ private fun RouteSettingsPage(
                 enabled = appState.routeAlternativesEnabled,
                 onCheckedChange = { v -> scope.launch { settings.update { it[SettingsPrefKeys.PERSONAL_ROUTES] = v } } },
             )
-            RowDivider(insetStart = 16.dp)
+            RowDivider(insetStart = RadarSpace.edge)
             SettingsToggleRow(
                 title = if (isUz) "Yetib borish vaqti mening tempim boʻyicha" else "Время прибытия по моей езде",
                 subtitle = if (isUz) "telefonda hisoblanadi" else "считается на телефоне",
@@ -1069,25 +922,9 @@ private fun RouteSettingsPage(
                     }
                 },
             )
-            RowDivider(insetStart = 16.dp)
-            SettingsInlineExplainer(
-                title = if (isUz) "Bu qanday ishlaydi" else "Как это работает",
-                bullets = if (isUz) {
-                    listOf(
-                        "«Tanish» — siz avval yurgan yoʻl, «Xotirjamroq» — ilgari tezlik oshirgan kameralarsiz yoʻl.",
-                        "Yetib borish vaqti 50 km safardan soʻng sizning odatiy tempingizga moslanadi — 15 % dan koʻp emas.",
-                        "Hammasi telefonda hisoblanadi va hech qayerga yuborilmaydi.",
-                    )
-                } else {
-                    listOf(
-                        "«Знакомый» — путь, которым вы уже ездили, «Спокойнее» — без камер, где вы раньше превышали.",
-                        "Время прибытия поправляется на ваш темп по свободной дороге — не больше 15 %, после 50 км поездок.",
-                        "Всё считается на телефоне и никуда не отправляется.",
-                    )
-                },
-            )
         }
 
+        // Единственная точка настройки «Погода утром» + единственная сноска на странице
         SettingsSection(
             header = if (isUz) "Ob-havo" else "Погода",
             footer = if (isUz) "Bu prognoz, fakt emas: ilova kameralar haqida doim ogohlantiradi."
@@ -1099,7 +936,7 @@ private fun RouteSettingsPage(
                 checked = appState.weatherTodayEnabled,
                 onCheckedChange = { v -> scope.launch { settings.update { it[SettingsPrefKeys.WEATHER_TODAY] = v } } },
             )
-            RowDivider(insetStart = 16.dp)
+            RowDivider(insetStart = RadarSpace.edge)
             SettingsToggleRow(
                 title = if (isUz) "Ertalabki ob-havo" else "Погода утром",
                 subtitle = if (appState.weatherTodayEnabled) {
@@ -1117,29 +954,12 @@ private fun RouteSettingsPage(
                     onOpenSettings = { openAppNotificationSettings(context) },
                 )
             }
-            RowDivider(insetStart = 16.dp)
+            RowDivider(insetStart = RadarSpace.edge)
             SettingsToggleRow(
                 title = if (isUz) "Dovonlarda" else "На перевалах",
                 subtitle = if (isUz) "Qamchiq, Taxtaqaracha — bitta ibora" else "Камчик, Тахтакарача — одна фраза",
                 checked = appState.roadWeatherAlertsEnabled,
                 onCheckedChange = { v -> scope.launch { settings.update { it[SettingsPrefKeys.ROAD_WEATHER] = v } } },
-            )
-            RowDivider(insetStart = 16.dp)
-            SettingsInlineExplainer(
-                title = if (isUz) "Bu qanday ishlaydi" else "Как это работает",
-                bullets = if (isUz) {
-                    listOf(
-                        "Muzlamani yoʻl harorati va yogʻingarchilik boʻyicha hisoblaymiz; Oʻzgidromet ogohlantirishi ustuvor.",
-                        "Dovonlarda qor, muzlama, tuman yoki shamol haqida 20–40 km oldindan aytadi; kamera ogohlantirishini boʻlmaydi.",
-                        "Chiqish vaqti telefonda qoladi; ob-havo serveri qayerdaligingizni bilmaydi.",
-                    )
-                } else {
-                    listOf(
-                        "Гололёд считаем по температуре дороги и осадкам; предупреждение Узгидромета важнее расчёта.",
-                        "На перевалах — фраза о снеге, гололёде, тумане или ветре за 20–40 км; она не перебивает предупреждение о камере.",
-                        "Время выезда остаётся на телефоне; где вы, сервер погоды не знает.",
-                    )
-                },
             )
         }
     }
@@ -1162,34 +982,31 @@ private fun RouteSettingsPage(
 }
 
 // ============================================================================
-// 4. Карта и тема + CursorStylePicker (1:1 с MapSettingsPage + CursorStylePicker.swift)
+// 4. Карта и тема + CursorStylePicker (без дубля «Кнопки масштаба» — он в Слоях)
 // ============================================================================
 
 @Composable
 private fun MapSettingsPage(
     isUz: Boolean,
-    backLabel: String,
     appState: AppSettingsState,
     settings: AppSettings,
     onBack: () -> Unit,
+    onClose: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
 
     SettingsSubPageScaffold(
         title = if (isUz) "Xarita va mavzu" else "Карта и тема",
-        backLabel = backLabel,
         onBack = onBack,
+        onClose = onClose,
     ) {
         // Секция «Тема»: 3 сегмента Светлая / По солнцу / Тёмная
         val appearanceOrder = listOf(MapAppearance.LIGHT, MapAppearance.AUTO, MapAppearance.DARK)
-        SettingsSection(
-            header = if (isUz) "Mavzu" else "Тема",
-            footer = if (isUz) "Faqat xarita emas, butun ilova uchun." else "Для всего приложения, не только карты.",
-        ) {
+        SettingsSection(header = if (isUz) "Mavzu" else "Тема") {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .padding(horizontal = RadarSpace.edge, vertical = RadarSpace.inset),
             ) {
                 RadarSegmentedControl(
                     options = appearanceOrder.map { mapAppearanceLabel(it, isUz) },
@@ -1199,13 +1016,13 @@ private fun MapSettingsPage(
             }
         }
 
-        // Секция «Значок на карте»: CursorStylePicker (4-колоночная сетка в StatCard)
+        // Секция «Значок на карте»: CursorStylePicker (4-колоночная сетка в StatCard с кромкой edgePanel)
         Column(modifier = Modifier.fillMaxWidth()) {
             FormHeader(if (isUz) "Xaritadagi belgi" else "Значок на карте")
             StatCard(
                 modifier = Modifier.fillMaxWidth(),
-                showBorder = false,
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
+                showBorder = true,
+                contentPadding = PaddingValues(RadarSpace.edge),
             ) {
                 CursorStylePicker(
                     selected = appState.cursorStyle,
@@ -1215,7 +1032,7 @@ private fun MapSettingsPage(
             }
         }
 
-        // Секция «На карте»
+        // Секция «На карте» (без дубля «Масштаб +/−» — он живёт в Слоях)
         val filterOrder = listOf(CameraFilter.ALL, CameraFilter.RADARS, CameraFilter.CAMERAS)
         SettingsSection(
             header = if (isUz) "Xaritada" else "На карте",
@@ -1232,30 +1049,18 @@ private fun MapSettingsPage(
                 selectedIndex = filterOrder.indexOf(appState.cameraFilter).coerceAtLeast(0),
                 onSelect = { idx -> scope.launch { settings.setCameraFilter(filterOrder[idx]) } },
             )
-            RowDivider(insetStart = 16.dp)
+            RowDivider(insetStart = RadarSpace.edge)
             SettingsToggleRow(
                 title = if (isUz) "Panelda keyingi kamera" else "Следующая камера в панели",
                 checked = appState.showNextCameraInPanel,
                 onCheckedChange = { v -> scope.launch { settings.update { it[SettingsPrefKeys.NEXT_CAM_PANEL] = v } } },
-            )
-            RowDivider(insetStart = 16.dp)
-            SettingsToggleRow(
-                title = if (isUz) "Masshtab tugmalari" else "Кнопки масштаба",
-                checked = appState.showZoomButtons,
-                onCheckedChange = { v -> scope.launch { settings.setShowZoomButtons(v) } },
             )
         }
     }
 }
 
 /**
- * Выбор значка водителя на карте 1:1 с `CursorStylePicker.swift`:
- * - 4 колонки (`horizontal = 10dp`, `vertical = 12dp`),
- * - отдельная превью-коробка `72dp` (`radius = 12dp`, фон `colors.background`) с вертикальной
- *   полосой асфальта `34dp` (`textTertiary @ 16%`) и пунктирной осевой (`textTertiary @ 35%`),
- * - живой `MeCursorCanvas` / машинка с пружинным прыжком (`scale 1.12f`, `offset y = -4dp`),
- * - обводка `2dp accent` (vs `1dp stroke`) + правый верхний `checkCircle`,
- * - подпись `12sp` ПОД превью-коробкой.
+ * Выбор значка водителя на карте 1:1 с `CursorStylePicker.swift` (сетка 8 pt, `cornerInner = 12dp`).
  */
 @Composable
 fun CursorStylePicker(
@@ -1266,12 +1071,12 @@ fun CursorStylePicker(
 ) {
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(RadarSpace.inset),
     ) {
         CursorStyle.entries.chunked(4).forEach { rowItems ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap),
             ) {
                 for (style in rowItems) {
                     CursorStyleTile(
@@ -1299,7 +1104,7 @@ private fun CursorStyleTile(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalRadarColors.current
-    val shape = RoundedCornerShape(RadarRadius.small)
+    val shape = RoundedCornerShape(RadarRadius.cornerInner)
     val cursorScale by animateFloatAsState(
         targetValue = if (isSelected) 1.12f else 1f,
         animationSpec = spring(dampingRatio = 0.6f, stiffness = 360f),
@@ -1316,7 +1121,7 @@ private fun CursorStyleTile(
             .clip(shape)
             .clickable(role = Role.RadioButton, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(RadarSpace.tight),
     ) {
         Box(
             modifier = Modifier
@@ -1331,7 +1136,6 @@ private fun CursorStyleTile(
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            // Полотно дороги (34dp) и пунктирная осевая
             Box(
                 modifier = Modifier
                     .width(34.dp)
@@ -1350,7 +1154,6 @@ private fun CursorStyleTile(
                 }
             }
 
-            // Живой курсор на дороге
             val drawableRes = cursorDrawableRes(style)
             Box(
                 modifier = Modifier
@@ -1370,14 +1173,13 @@ private fun CursorStyleTile(
                 }
             }
 
-            // Правый верхний значок выбора
             androidx.compose.animation.AnimatedVisibility(
                 visible = isSelected,
                 enter = scaleIn() + fadeIn(),
                 exit = scaleOut() + fadeOut(),
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(4.dp),
+                    .padding(RadarSpace.tight),
             ) {
                 Box(
                     modifier = Modifier
@@ -1396,7 +1198,6 @@ private fun CursorStyleTile(
             }
         }
 
-        // Подпись 12sp ПОД коробкой
         Text(
             text = label,
             style = if (isSelected) RadarTypography.captionSemibold else RadarTypography.caption,
@@ -1431,18 +1232,18 @@ private fun cursorStyleLabel(style: CursorStyle, isUz: Boolean): String = when (
 }
 
 // ============================================================================
-// 5. Офлайн-карты (1:1 с OfflineMapsView.swift — БЕЗ сводной карточки и синих кнопок)
+// 5. Офлайн-карты (1:1 с OfflineMapsView.swift — нейтральные плитки)
 // ============================================================================
 
 @Composable
 private fun OfflineMapsPage(
     isUz: Boolean,
-    backLabel: String,
     appState: AppSettingsState,
     userStore: UserPlacesAndCarStore,
     locationEngine: LocationEngine,
     offlineRegionService: OfflineRegionService,
     onBack: () -> Unit,
+    onClose: () -> Unit,
 ) {
     val colors = LocalRadarColors.current
     val scope = rememberCoroutineScope()
@@ -1475,7 +1276,7 @@ private fun OfflineMapsPage(
                     failedRegions = failedRegions + region.id
                 }
             } catch (_: CancellationException) {
-                // Пользователь отменил загрузку — не помечаем как ошибку
+                // Отменено пользователем
             } finally {
                 activeJobs.remove(region.id)
             }
@@ -1489,8 +1290,8 @@ private fun OfflineMapsPage(
 
     SettingsSubPageScaffold(
         title = if (isUz) "Oflayn xaritalar" else "Офлайн-карты",
-        backLabel = backLabel,
         onBack = onBack,
+        onClose = onClose,
     ) {
         val cat = catalog
         if (isLoading && cat == null) {
@@ -1498,9 +1299,9 @@ private fun OfflineMapsPage(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                        .padding(horizontal = RadarSpace.edge, vertical = RadarSpace.inset),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(RadarSpace.inset),
                 ) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(18.dp),
@@ -1519,12 +1320,12 @@ private fun OfflineMapsPage(
                 RowItem(
                     icon = "warningTriangle",
                     iconTint = colors.warning,
-                    iconTone = IconTone.MONEY,
+                    iconTone = RadarTheme.attentionTone,
                     title = if (isUz) "Viloyatlar roʻyxatini yuklab boʻlmadi." else "Не удалось загрузить список областей.",
                     titleRegular = true,
                     showChevron = false,
                 )
-                RowDivider(insetStart = 16.dp)
+                RowDivider(insetStart = RadarSpace.edge)
                 SettingsActionRow(
                     title = if (isUz) "Qayta urinish" else "Повторить",
                     onClick = {
@@ -1558,10 +1359,7 @@ private fun OfflineMapsPage(
             }
 
             if (mine != null) {
-                SettingsSection(
-                    header = if (isUz) "Sizning viloyatingiz" else "Ваша область",
-                    footer = if (isUz) "Internetsiz xarita va qidiruv." else "Карта и поиск без интернета.",
-                ) {
+                SettingsSection(header = if (isUz) "Sizning viloyatingiz" else "Ваша область") {
                     OfflineRegionRow(
                         region = mine,
                         lang = lang,
@@ -1577,14 +1375,11 @@ private fun OfflineMapsPage(
                 }
             }
 
-            val othersFooter = when {
-                downloadedBytes > 0L -> if (isUz) {
-                    "Band: ${formatMb(downloadedBytes, lang)}."
-                } else {
-                    "Занято ${formatMb(downloadedBytes, lang)}."
-                }
-                mine == null -> if (isUz) "Internetsiz xarita va qidiruv." else "Карта и поиск без интернета."
-                else -> null
+            val pageFooter = if (downloadedBytes > 0L) {
+                if (isUz) "Internetsiz xarita va qidiruv · Band: ${formatMb(downloadedBytes, lang)}."
+                else "Карта и поиск без интернета · Занято ${formatMb(downloadedBytes, lang)}."
+            } else {
+                if (isUz) "Internetsiz xarita va qidiruv." else "Карта и поиск без интернета."
             }
 
             SettingsSection(
@@ -1593,10 +1388,10 @@ private fun OfflineMapsPage(
                 } else {
                     if (isUz) "Boshqa viloyatlar" else "Остальные области"
                 },
-                footer = othersFooter,
+                footer = pageFooter,
             ) {
                 otherRegions.forEachIndexed { idx, region ->
-                    if (idx > 0) RowDivider(insetStart = 58.dp)
+                    if (idx > 0) RowDivider(insetStart = RowMetrics.dividerLeading)
                     OfflineRegionRow(
                         region = region,
                         lang = lang,
@@ -1615,7 +1410,6 @@ private fun OfflineMapsPage(
                 SettingsSection {
                     SettingsDangerRow(
                         title = if (isUz) "Barcha xaritalarni oʻchirish" else "Удалить все карты",
-                        icon = "trash",
                         onClick = { confirmDeleteAll = true },
                     )
                 }
@@ -1699,18 +1493,18 @@ private fun OfflineRegionRow(
                     Modifier.clickable(role = Role.Button, onClick = onRequestDelete)
                 } else Modifier,
             )
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = RadarSpace.edge, vertical = RadarSpace.inset),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(RadarSpace.inset),
     ) {
         IconTile(
             icon = if (isRecommended) "download" else "map",
-            tone = IconTone.MAP,
-            size = if (isRecommended) 36.dp else 30.dp,
+            tone = IconTone.NEUTRAL,
+            size = if (isRecommended) 36.dp else RowMetrics.badge,
         )
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            verticalArrangement = Arrangement.spacedBy(RadarSpace.tight),
         ) {
             Text(
                 text = region.title(lang),
@@ -1721,7 +1515,7 @@ private fun OfflineRegionRow(
             )
             Text(
                 text = caption,
-                style = RadarTypography.caption,
+                style = RadarTypography.body,
                 color = colors.textSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -1732,7 +1526,7 @@ private fun OfflineRegionRow(
             progress != null -> {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap),
                 ) {
                     MeterBar(
                         progress = progress.toFloat(),

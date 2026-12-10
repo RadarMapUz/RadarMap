@@ -25,10 +25,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
@@ -43,12 +41,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
@@ -58,22 +54,23 @@ import uz.radarmap.data.FineStore
 import uz.radarmap.data.TripStore
 import uz.radarmap.designsystem.CameraCoinIcon
 import uz.radarmap.designsystem.EmptyState
-import uz.radarmap.designsystem.GroupTitle
 import uz.radarmap.designsystem.IconBadge
 import uz.radarmap.designsystem.IconTone
-import uz.radarmap.designsystem.InlineNavBar
 import uz.radarmap.designsystem.LocalRadarColors
 import uz.radarmap.designsystem.PillButton
 import uz.radarmap.designsystem.PillButtonStyle
 import uz.radarmap.designsystem.RadarFormatting
 import uz.radarmap.designsystem.RadarRadius
 import uz.radarmap.designsystem.RadarSegmentedControl
+import uz.radarmap.designsystem.RadarSpace
+import uz.radarmap.designsystem.RadarTheme
 import uz.radarmap.designsystem.RadarTypography
 import uz.radarmap.designsystem.RadarUiIcon
 import uz.radarmap.designsystem.RowDivider
 import uz.radarmap.designsystem.RowGroup
 import uz.radarmap.designsystem.RowItem
-import uz.radarmap.designsystem.SettingsExplainer
+import uz.radarmap.designsystem.RowMetrics
+import uz.radarmap.designsystem.SheetHeader
 import uz.radarmap.designsystem.SpeedLimitSign
 import uz.radarmap.designsystem.StatCard
 import uz.radarmap.designsystem.StatusLevel
@@ -271,6 +268,7 @@ fun FinesScreen(
                 countedItems = countedPossible,
                 langCode = langCode,
                 onBack = { subPage = null },
+                onClose = onClose,
             )
         }
 
@@ -286,6 +284,7 @@ fun FinesScreen(
                     langCode = langCode,
                     zone = zone,
                     onBack = { subPage = null },
+                    onClose = onClose,
                     onArrived = {
                         entryRequest = FineEntryRequest(
                             prefilledPass = pass,
@@ -320,15 +319,15 @@ fun FinesScreen(
                         .background(colors.background)
                         .statusBarsPadding(),
                 ) {
-                    InlineNavBar(
+                    SheetHeader(
                         title = if (uz) "Jarimalar" else "Штрафы",
-                        trailingLabel = if (uz) "Tayyor" else "Готово",
-                        onTrailing = onClose,
-                        trailingContent = if (showAddPlus) {
+                        onClose = onClose,
+                        contentPadding = PaddingValues(horizontal = RadarSpace.edge, vertical = RadarSpace.inset),
+                        accessory = if (showAddPlus) {
                             {
                                 Box(
                                     modifier = Modifier
-                                        .size(RadarRadius.controlSize)
+                                        .size(44.dp)
                                         .clip(CircleShape)
                                         .clickable(role = Role.Button) {
                                             entryRequest = FineEntryRequest()
@@ -352,38 +351,35 @@ fun FinesScreen(
                         .weight(1f)
                         .fillMaxWidth()
                         .navigationBarsPadding(),
-                    contentPadding = PaddingValues(16.dp),
+                    contentPadding = PaddingValues(RadarSpace.edge),
+                    verticalArrangement = Arrangement.spacedBy(RadarSpace.edge),
                 ) {
                     // Единая шапка на обе вкладки
                     item(key = "summary_card") {
-                        Box(modifier = Modifier.padding(bottom = 16.dp)) {
-                            FinesSummaryCard(
-                                possibleSum = possibleSum,
-                                possibleCount = countedPossible.size,
-                                unpaidTotal = unpaidTotal,
-                                unpaidUnknownCount = unpaidUnknownCount,
-                                arrivedCount = arrivedCount,
-                                paidTotal = paidTotal,
-                                firstUnpaidStatus = receivedItems.firstOrNull { !it.fine.isPaid }?.status,
-                                langCode = langCode,
-                            )
-                        }
+                        FinesSummaryCard(
+                            possibleSum = possibleSum,
+                            possibleCount = countedPossible.size,
+                            unpaidTotal = unpaidTotal,
+                            unpaidUnknownCount = unpaidUnknownCount,
+                            arrivedCount = arrivedCount,
+                            paidTotal = paidTotal,
+                            firstUnpaidStatus = receivedItems.firstOrNull { !it.fine.isPaid }?.status,
+                            langCode = langCode,
+                        )
                     }
 
                     // Сегмент-переключатель без счётчиков
                     item(key = "segmented") {
-                        Box(modifier = Modifier.padding(bottom = 16.dp)) {
-                            RadarSegmentedControl(
-                                options = listOf(
-                                    if (uz) "Kelishi mumkin" else "Могут прийти",
-                                    if (uz) "Kelgan" else "Пришли",
-                                ),
-                                selectedIndex = if (selectedTab == FinesTab.POSSIBLE) 0 else 1,
-                                onSelect = { idx ->
-                                    selectedTab = if (idx == 0) FinesTab.POSSIBLE else FinesTab.RECEIVED
-                                },
-                            )
-                        }
+                        RadarSegmentedControl(
+                            options = listOf(
+                                if (uz) "Kelishi mumkin" else "Могут прийти",
+                                if (uz) "Kelgan" else "Пришли",
+                            ),
+                            selectedIndex = if (selectedTab == FinesTab.POSSIBLE) 0 else 1,
+                            onSelect = { idx ->
+                                selectedTab = if (idx == 0) FinesTab.POSSIBLE else FinesTab.RECEIVED
+                            },
+                        )
                     }
 
                     when (selectedTab) {
@@ -393,7 +389,7 @@ fun FinesScreen(
                                     EmptyState(
                                         icon = "shieldCheck",
                                         iconTint = colors.success,
-                                        iconTone = IconTone.TRIP,
+                                        iconTone = IconTone.NEUTRAL,
                                         title = if (uz) {
                                             "Jarima xavfi bilan oʻtishlar yoʻq"
                                         } else {
@@ -404,55 +400,49 @@ fun FinesScreen(
                                         } else {
                                             "Отмечать «не пришёл» можно только по сохранённым поездкам — у самых старых остались лишь итоги дня."
                                         },
-                                        modifier = Modifier.padding(bottom = 16.dp),
                                     )
                                 }
                             } else {
-                                itemsIndexed(
-                                    items = possibleItems,
-                                    key = { index, item -> "possible_${item.trip.id}_${item.pass.id}_$index" },
-                                ) { index, item ->
-                                    GroupedCardItem(
-                                        index = index,
-                                        count = possibleItems.size,
-                                        dividerInsetStart = 58.dp,
-                                        bottomSpacing = 16.dp,
-                                    ) {
-                                        PossibleFineRow(
-                                            item = item,
-                                            nowEpochSec = nowEpochSec,
-                                            langCode = langCode,
-                                            zone = zone,
-                                            onOpenPass = {
-                                                if (onOpenPass != null) {
-                                                    onOpenPass(item.trip.id, item.pass.id)
-                                                } else {
-                                                    subPage = FinesSubPage.PassInfo(item.trip.id, item.pass.id)
-                                                }
-                                            },
-                                            onArrived = {
-                                                entryRequest = FineEntryRequest(
-                                                    prefilledPass = item.pass,
-                                                    prefilledTripId = item.trip.id,
-                                                )
-                                            },
-                                            onSetOutcome = { outcome ->
-                                                scope.launch {
-                                                    tripStore.setFineOutcome(
-                                                        tripId = item.trip.id,
-                                                        passId = item.pass.id,
-                                                        outcome = outcome,
+                                item(key = "possible_group") {
+                                    RowGroup {
+                                        possibleItems.forEachIndexed { index, item ->
+                                            if (index > 0) RowDivider(insetStart = RowMetrics.dividerLeading)
+                                            PossibleFineRow(
+                                                item = item,
+                                                nowEpochSec = nowEpochSec,
+                                                langCode = langCode,
+                                                zone = zone,
+                                                onOpenPass = {
+                                                    if (onOpenPass != null) {
+                                                        onOpenPass(item.trip.id, item.pass.id)
+                                                    } else {
+                                                        subPage = FinesSubPage.PassInfo(item.trip.id, item.pass.id)
+                                                    }
+                                                },
+                                                onArrived = {
+                                                    entryRequest = FineEntryRequest(
+                                                        prefilledPass = item.pass,
+                                                        prefilledTripId = item.trip.id,
                                                     )
-                                                }
-                                            },
-                                        )
+                                                },
+                                                onSetOutcome = { outcome ->
+                                                    scope.launch {
+                                                        tripStore.setFineOutcome(
+                                                            tripId = item.trip.id,
+                                                            passId = item.pass.id,
+                                                            outcome = outcome,
+                                                        )
+                                                    }
+                                                },
+                                            )
+                                        }
                                     }
                                 }
                             }
 
                             // Ссылка «Как считаем и ступени штрафа»
                             item(key = "explainer_link") {
-                                RowGroup(modifier = Modifier.padding(bottom = 16.dp)) {
+                                RowGroup {
                                     RowItem(
                                         title = if (uz) {
                                             "Qanday hisoblaymiz va jarima pogʻonalari"
@@ -461,7 +451,7 @@ fun FinesScreen(
                                         },
                                         icon = "infoCircle",
                                         iconTint = colors.textSecondary,
-                                        iconTone = IconTone.SYSTEM,
+                                        iconTone = IconTone.NEUTRAL,
                                         showChevron = true,
                                         onClick = { subPage = FinesSubPage.Explainer },
                                     )
@@ -475,7 +465,7 @@ fun FinesScreen(
                                     EmptyState(
                                         icon = "doc",
                                         iconTint = colors.textSecondary,
-                                        iconTone = IconTone.MONEY,
+                                        iconTone = IconTone.NEUTRAL,
                                         title = if (uz) "Kelgan jarimalar yoʻq" else "Пришедших штрафов нет",
                                         message = if (uz) {
                                             "Qaror keldimi — SMS matnini joylang yoki shaklni toʻldiring: safar bilan solishtiramiz va toʻlov muddatini eslatamiz."
@@ -484,120 +474,87 @@ fun FinesScreen(
                                         },
                                         actionTitle = if (uz) "Jarima kiritish" else "Внести штраф",
                                         onAction = { entryRequest = FineEntryRequest() },
-                                        modifier = Modifier.padding(bottom = 16.dp),
                                     )
                                 }
                             }
 
                             if (receivedItems.isNotEmpty()) {
-                                itemsIndexed(
-                                    items = receivedItems,
-                                    key = { _, item -> "received_${item.fine.id}" },
-                                ) { index, item ->
-                                    GroupedCardItem(
-                                        index = index,
-                                        count = receivedItems.size,
-                                        dividerInsetStart = 58.dp,
-                                        bottomSpacing = 16.dp,
-                                    ) {
-                                        ReceivedFineRow(
-                                            item = item,
-                                            nowEpochSec = nowEpochSec,
-                                            resolutionCopied = copiedFineId == item.fine.id,
-                                            langCode = langCode,
-                                            zone = zone,
-                                            onEdit = {
-                                                entryRequest = FineEntryRequest(editing = item.fine)
-                                            },
-                                            onPay = { payFine(item.fine) },
-                                            onTogglePaid = {
-                                                scope.launch {
-                                                    if (item.fine.isPaid) {
-                                                        fineStore.addOrUpdate(item.fine.copy(paidAtEpochSec = null))
-                                                    } else {
-                                                        fineStore.markPaid(item.fine.id)
+                                item(key = "received_group") {
+                                    RowGroup {
+                                        receivedItems.forEachIndexed { index, item ->
+                                            if (index > 0) RowDivider(insetStart = RowMetrics.dividerLeading)
+                                            ReceivedFineRow(
+                                                item = item,
+                                                nowEpochSec = nowEpochSec,
+                                                resolutionCopied = copiedFineId == item.fine.id,
+                                                langCode = langCode,
+                                                zone = zone,
+                                                onEdit = {
+                                                    entryRequest = FineEntryRequest(editing = item.fine)
+                                                },
+                                                onPay = { payFine(item.fine) },
+                                                onTogglePaid = {
+                                                    scope.launch {
+                                                        if (item.fine.isPaid) {
+                                                            fineStore.addOrUpdate(item.fine.copy(paidAtEpochSec = null))
+                                                        } else {
+                                                            fineStore.markPaid(item.fine.id)
+                                                        }
                                                     }
-                                                }
-                                            },
-                                        )
+                                                },
+                                            )
+                                        }
                                     }
                                 }
                             }
 
                             if (markedWithoutReceipt.isNotEmpty()) {
-                                item(key = "marked_header") {
-                                    GroupTitle(
-                                        text = if (uz) {
-                                            "Qarorsiz «keldi» deb belgilangan"
-                                        } else {
-                                            "Отмечены «пришёл» без постановления"
-                                        },
-                                        modifier = Modifier.padding(bottom = 2.dp),
-                                    )
-                                }
-                                itemsIndexed(
-                                    items = markedWithoutReceipt,
-                                    key = { index, item -> "marked_${item.trip.id}_${item.pass.id}_$index" },
-                                ) { index, item ->
-                                    GroupedCardItem(
-                                        index = index,
-                                        count = markedWithoutReceipt.size,
-                                        dividerInsetStart = 58.dp,
-                                        bottomSpacing = 16.dp,
-                                    ) {
-                                        MarkedWithoutReceiptRow(
-                                            item = item,
-                                            langCode = langCode,
-                                            zone = zone,
-                                            onAddReceipt = {
-                                                entryRequest = FineEntryRequest(
-                                                    prefilledPass = item.pass,
-                                                    prefilledTripId = item.trip.id,
-                                                )
+                                item(key = "marked_group") {
+                                    Column(verticalArrangement = Arrangement.spacedBy(RadarSpace.gap)) {
+                                        Text(
+                                            text = if (uz) {
+                                                "Qarorsiz «keldi» deb belgilangan"
+                                            } else {
+                                                "Отмечены «пришёл» без постановления"
                                             },
+                                            style = RadarTypography.headline,
+                                            color = colors.textPrimary,
+                                            modifier = Modifier.padding(horizontal = RadarSpace.tight),
                                         )
+                                        RowGroup {
+                                            markedWithoutReceipt.forEachIndexed { index, item ->
+                                                if (index > 0) RowDivider(insetStart = RowMetrics.dividerLeading)
+                                                MarkedWithoutReceiptRow(
+                                                    item = item,
+                                                    langCode = langCode,
+                                                    zone = zone,
+                                                    onAddReceipt = {
+                                                        entryRequest = FineEntryRequest(
+                                                            prefilledPass = item.pass,
+                                                            prefilledTripId = item.trip.id,
+                                                        )
+                                                    },
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
                     }
 
-                    // Подвал: приватность + свёрнутый «Как это работает»
+                    // Единая краткая сноска внизу экрана («не постановления»)
                     item(key = "footnote") {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 4.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text(
-                                text = if (uz) {
-                                    "Faqat telefoningizda saqlanadi"
-                                } else {
-                                    "Хранится только на телефоне"
-                                },
-                                style = RadarTypography.caption,
-                                color = colors.textTertiary,
-                                modifier = Modifier.padding(horizontal = 4.dp),
-                            )
-                            SettingsExplainer(
-                                title = if (uz) "Bu qanday ishlaydi" else "Как это работает",
-                                bullets = if (uz) {
-                                    listOf(
-                                        "Muddatlar va imtiyozli muddat — umumiy qoidalar boʻyicha moʻljal; aniq sana va summalar qarorda koʻrsatiladi.",
-                                        "«Kelishi mumkin» — aniq cheklovli kameralardan oʻtishlar boʻyicha jarima pogʻonalari taxmini. Belgilar reytingni oʻzgartirmaydi.",
-                                        "Jarimalar faqat telefoningizda saqlanadi. Mashina davlat raqami hech qayerga yuborilmaydi.",
-                                    )
-                                } else {
-                                    listOf(
-                                        "Сроки и льготный срок — ориентир по общим правилам; точные даты и суммы — в постановлении.",
-                                        "«Могут прийти» — оценка по ступеням штрафа за проезды с достоверным лимитом. Рейтинг от отметок не меняется.",
-                                        "Штрафы хранятся только на телефоне. Номер машины никуда не отправляется.",
-                                    )
-                                },
-                                initiallyExpanded = false,
-                            )
-                        }
+                        Text(
+                            text = if (uz) {
+                                "Summalar — taxmin, qaror emas. Jarimalar faqat telefonda saqlanadi."
+                            } else {
+                                "Суммы — оценка, а не постановления. Штрафы хранятся только на телефоне."
+                            },
+                            style = RadarTypography.captionSemibold,
+                            color = colors.textSecondary,
+                            modifier = Modifier.padding(horizontal = RadarSpace.tight),
+                        )
                     }
                 }
             }
@@ -632,10 +589,10 @@ private fun FinesSummaryCard(
 
     StatCard(
         modifier = Modifier.fillMaxWidth(),
-        cornerRadius = RadarRadius.medium,
-        contentPadding = PaddingValues(16.dp),
+        cornerRadius = RadarRadius.cornerPanel,
+        contentPadding = PaddingValues(RadarSpace.edge),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(RadarSpace.tight)) {
             Text(
                 text = if (uz) "Kelishi mumkin" else "Могут прийти",
                 style = RadarTypography.captionSemibold,
@@ -739,7 +696,7 @@ private fun SummaryFigure(
     val colors = LocalRadarColors.current
     Column(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+        verticalArrangement = Arrangement.spacedBy(RadarSpace.tight),
     ) {
         Text(
             text = title,
@@ -760,36 +717,6 @@ private fun SummaryFigure(
                 color = colors.textTertiary,
             )
         }
-    }
-}
-
-@Composable
-private fun GroupedCardItem(
-    index: Int,
-    count: Int,
-    dividerInsetStart: Dp,
-    bottomSpacing: Dp,
-    content: @Composable () -> Unit,
-) {
-    val colors = LocalRadarColors.current
-    val corner = 14.dp
-    val shape = when {
-        count <= 1 -> RoundedCornerShape(corner)
-        index == 0 -> RoundedCornerShape(topStart = corner, topEnd = corner)
-        index == count - 1 -> RoundedCornerShape(bottomStart = corner, bottomEnd = corner)
-        else -> RectangleShape
-    }
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(bottom = if (index == count - 1) bottomSpacing else 0.dp)
-            .clip(shape)
-            .background(colors.surface),
-    ) {
-        if (index > 0) {
-            RowDivider(insetStart = dividerInsetStart)
-        }
-        content()
     }
 }
 
@@ -821,16 +748,16 @@ private fun PossibleFineRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .defaultMinSize(minHeight = RadarRadius.controlSize)
+                .defaultMinSize(minHeight = 44.dp)
                 .clickable(role = Role.Button, onClick = onOpenPass)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = RadarSpace.edge, vertical = RadarSpace.inset),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(RadarSpace.inset),
         ) {
-            CameraCoinIcon(type = pass.kind, size = 30.dp)
+            CameraCoinIcon(type = pass.kind, size = RowMetrics.badge)
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+                verticalArrangement = Arrangement.spacedBy(RadarSpace.tight),
             ) {
                 Text(
                     text = pass.location.ifBlank { RadarFormatting.cameraTypeTitle(pass.kind, langCode) },
@@ -855,12 +782,12 @@ private fun PossibleFineRow(
             )
         }
 
-        // Подвал с отступом 58dp (16 + 30 + 12)
+        // Подвал с выравниванием по заголовку строки
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 58.dp, end = 16.dp, bottom = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(start = RowMetrics.dividerLeading, end = RadarSpace.edge, bottom = RadarSpace.inset),
+            verticalArrangement = Arrangement.spacedBy(RadarSpace.gap),
         ) {
             val amountLabel = if (outcome == PassedCamera.FineOutcome.PAID && paidAmount != null) {
                 RadarFormatting.money(paidAmount, langCode)
@@ -899,7 +826,7 @@ private fun PossibleFineRow(
             if (receiptId != null) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap),
                 ) {
                     RadarUiIcon(name = "doc", tint = colors.textSecondary, size = 14.dp)
                     Text(
@@ -1000,26 +927,32 @@ private fun ReceivedFineRow(
         }
     }
 
+    val badgeTone = when {
+        fine.isPaid -> IconTone.NEUTRAL
+        item.status is FineDeadline.Status.Overdue -> IconTone.RED
+        else -> RadarTheme.attentionTone
+    }
+
     Column(modifier = Modifier.fillMaxWidth()) {
         // Шапка строки — прямой тап открывает форму редактирования
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .defaultMinSize(minHeight = RadarRadius.controlSize)
+                .defaultMinSize(minHeight = 44.dp)
                 .clickable(role = Role.Button, onClick = onEdit)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = RadarSpace.edge, vertical = RadarSpace.inset),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(RadarSpace.inset),
         ) {
             IconBadge(
                 icon = if (fine.isPaid) "checkSeal" else "doc",
                 tint = colors.textSecondary,
-                size = 30.dp,
-                tone = if (fine.isPaid) IconTone.TRIP else IconTone.MONEY,
+                size = RowMetrics.badge,
+                tone = badgeTone,
             )
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+                verticalArrangement = Arrangement.spacedBy(RadarSpace.tight),
             ) {
                 Text(
                     text = finePlace ?: (if (uz) "Manzil koʻrsatilmagan" else "Место не указано"),
@@ -1061,12 +994,12 @@ private fun ReceivedFineRow(
             )
         }
 
-        // Подвал с отступом 58dp
+        // Подвал с выравниванием по заголовку строки
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 58.dp, end = 16.dp, bottom = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(start = RowMetrics.dividerLeading, end = RadarSpace.edge, bottom = RadarSpace.inset),
+            verticalArrangement = Arrangement.spacedBy(RadarSpace.gap),
         ) {
             // StatusTag скрыт для FineDeadline.Status.Unknown
             when (val status = item.status) {
@@ -1181,7 +1114,7 @@ private fun ReceivedFineRow(
             }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap),
             ) {
                 RadarUiIcon(name = linkIcon, tint = colors.textSecondary, size = 13.dp)
                 Text(
@@ -1250,14 +1183,14 @@ private fun MarkedWithoutReceiptRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = RadarSpace.edge, vertical = RadarSpace.inset),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(RadarSpace.inset),
         ) {
-            CameraCoinIcon(type = pass.kind, size = 30.dp)
+            CameraCoinIcon(type = pass.kind, size = RowMetrics.badge)
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+                verticalArrangement = Arrangement.spacedBy(RadarSpace.tight),
             ) {
                 Text(
                     text = pass.location.ifBlank { RadarFormatting.cameraTypeTitle(pass.kind, langCode) },
@@ -1278,7 +1211,7 @@ private fun MarkedWithoutReceiptRow(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 58.dp, end = 16.dp, bottom = 12.dp),
+                .padding(start = RowMetrics.dividerLeading, end = RadarSpace.edge, bottom = RadarSpace.inset),
         ) {
             PillButton(
                 text = if (uz) "Qaror kiritish" else "Внести постановление",
@@ -1303,6 +1236,7 @@ private fun FinesExplainerPage(
     countedItems: List<PossibleFineItem>,
     langCode: String,
     onBack: () -> Unit,
+    onClose: () -> Unit = onBack,
 ) {
     val colors = LocalRadarColors.current
     val uz = RadarFormatting.isUzbek(langCode)
@@ -1332,9 +1266,11 @@ private fun FinesExplainerPage(
                 .background(colors.background)
                 .statusBarsPadding(),
         ) {
-            InlineNavBar(
+            SheetHeader(
                 title = if (uz) "Qanday hisoblaymiz" else "Как считаем",
                 onBack = onBack,
+                onClose = onClose,
+                contentPadding = PaddingValues(horizontal = RadarSpace.edge, vertical = RadarSpace.inset),
             )
             HorizontalDivider(thickness = 0.75.dp, color = colors.stroke)
         }
@@ -1344,8 +1280,8 @@ private fun FinesExplainerPage(
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+                .padding(RadarSpace.edge),
+            verticalArrangement = Arrangement.spacedBy(RadarSpace.edge),
         ) {
             if (sources.size >= 2) {
                 StatCard(modifier = Modifier.fillMaxWidth()) {
@@ -1354,18 +1290,18 @@ private fun FinesExplainerPage(
                         style = RadarTypography.captionSemibold,
                         color = colors.textSecondary,
                     )
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(RadarSpace.inset))
                     val shown = sources.take(5)
                     shown.forEachIndexed { idx, src ->
                         if (idx > 0) {
-                            Spacer(Modifier.height(8.dp))
+                            Spacer(Modifier.height(RadarSpace.gap))
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(RadarSpace.inset),
                         ) {
-                            CameraCoinIcon(type = src.kind, size = 30.dp)
+                            CameraCoinIcon(type = src.kind, size = RowMetrics.badge)
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = src.location,
@@ -1389,7 +1325,7 @@ private fun FinesExplainerPage(
                     }
                     val rest = sources.drop(5)
                     if (rest.isNotEmpty()) {
-                        Spacer(Modifier.height(10.dp))
+                        Spacer(Modifier.height(RadarSpace.inset))
                         Row(modifier = Modifier.fillMaxWidth()) {
                             Text(
                                 text = if (uz) "Qolgan kameralar: ${rest.size}" else "Остальные камеры: ${rest.size}",
@@ -1417,25 +1353,25 @@ private fun FinesExplainerPage(
                     style = RadarTypography.captionSemibold,
                     color = colors.textSecondary,
                 )
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(RadarSpace.inset))
                 FineTierRow(
                     range = if (uz) "+6…20 km/s" else "+6…20 км/ч",
                     brvCount = 1,
                     langCode = langCode,
                 )
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(RadarSpace.gap))
                 FineTierRow(
                     range = if (uz) "+21…40 km/s" else "+21…40 км/ч",
                     brvCount = 5,
                     langCode = langCode,
                 )
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(RadarSpace.gap))
                 FineTierRow(
                     range = if (uz) "+40 km/s dan yuqori" else "свыше +40 км/ч",
                     brvCount = 9,
                     langCode = langCode,
                 )
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(RadarSpace.inset))
                 Text(
                     text = if (uz) {
                         "Cheklovdan ortiq dastlabki ~${FineSchedule.TOLERANCE_KMH.roundToInt()} km/s uchun kameralar odatda jarima solmaydi. Summalar — birinchi qayd etish uchun, takroriy qoidabuzarlik sezilarli qimmatroq."
@@ -1453,7 +1389,7 @@ private fun FinesExplainerPage(
                     style = RadarTypography.captionSemibold,
                     color = colors.textSecondary,
                 )
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(RadarSpace.gap))
                 Text(
                     text = if (uz) {
                         "Yoʻl cheklovi maʼlum boʻlgan har bir kameradan oʻtishni olamiz va qayd etish nuqtasidagi tezlik bilan solishtiramiz. Jarima pogʻonasiga tushsa — uning summasini xavfga qoʻshamiz. Cheklovi nomaʼlum kameralarni qoidabuzarlik deb hisoblamaymiz."
@@ -1463,7 +1399,7 @@ private fun FinesExplainerPage(
                     style = RadarTypography.body,
                     color = colors.textPrimary,
                 )
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(RadarSpace.gap))
                 Text(
                     text = if (uz) {
                         "Bu taxmin, rasmiy qaror emas: takroriy qoidabuzarliklar va muayyan kameralar ruxsati bizga maʼlum emas."
@@ -1520,6 +1456,7 @@ private fun PossiblePassInfoPage(
     onBack: () -> Unit,
     onArrived: () -> Unit,
     onSetOutcome: (PassedCamera.FineOutcome) -> Unit,
+    onClose: () -> Unit = onBack,
 ) {
     val colors = LocalRadarColors.current
     val uz = RadarFormatting.isUzbek(langCode)
@@ -1541,9 +1478,11 @@ private fun PossiblePassInfoPage(
                 .background(colors.background)
                 .statusBarsPadding(),
         ) {
-            InlineNavBar(
+            SheetHeader(
                 title = if (uz) "Kamera oʻtishi" else "Проезд камеры",
                 onBack = onBack,
+                onClose = onClose,
+                contentPadding = PaddingValues(horizontal = RadarSpace.edge, vertical = RadarSpace.inset),
             )
             HorizontalDivider(thickness = 0.75.dp, color = colors.stroke)
         }
@@ -1553,14 +1492,14 @@ private fun PossiblePassInfoPage(
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+                .padding(RadarSpace.edge),
+            verticalArrangement = Arrangement.spacedBy(RadarSpace.edge),
         ) {
             StatCard(modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(RadarSpace.inset),
                 ) {
                     CameraCoinIcon(type = pass.kind, size = 36.dp)
                     Column(modifier = Modifier.weight(1f)) {
@@ -1579,10 +1518,10 @@ private fun PossiblePassInfoPage(
                         SpeedLimitSign(limitKmh = lim, size = 44.dp, isAssumed = pass.limitAssumed == true)
                     }
                 }
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(RadarSpace.inset))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(RadarSpace.inset),
                 ) {
                     Text(
                         text = "${pass.speedKmh.roundToInt()}\u00A0$unit",

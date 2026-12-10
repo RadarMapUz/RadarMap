@@ -13,27 +13,20 @@ import androidx.activity.compose.BackHandler
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -44,14 +37,9 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -62,7 +50,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import uz.radarmap.audio.AlertPlayer
-import uz.radarmap.data.AlertMode
 import uz.radarmap.data.AppLanguage
 import uz.radarmap.data.AppSettings
 import uz.radarmap.data.AppSettingsState
@@ -81,15 +68,17 @@ import uz.radarmap.data.VoiceMode
 import uz.radarmap.designsystem.EmptyState
 import uz.radarmap.designsystem.FormHeader
 import uz.radarmap.designsystem.IconTone
-import uz.radarmap.designsystem.InlineNavBar
 import uz.radarmap.designsystem.LocalRadarColors
 import uz.radarmap.designsystem.RadarFormatting
-import uz.radarmap.designsystem.RadarTypography
-import uz.radarmap.designsystem.RadarUiIcon
+import uz.radarmap.designsystem.RadarSpace
+import uz.radarmap.designsystem.RadarTheme
 import uz.radarmap.designsystem.RowDivider
 import uz.radarmap.designsystem.RowGroup
 import uz.radarmap.designsystem.RowItem
+import uz.radarmap.designsystem.RowMetrics
 import uz.radarmap.designsystem.SettingsRow
+import uz.radarmap.designsystem.SheetHeader
+import uz.radarmap.designsystem.SheetSearchField
 import uz.radarmap.location.LocationEngine
 import uz.radarmap.network.OfflineRegionService
 import uz.radarmap.network.RemoteSyncService
@@ -98,7 +87,7 @@ import java.util.Locale
 
 private const val BYTES_PER_MIB = 1024.0 * 1024.0
 
-/** Все 17 основных разделов экрана настроек RadarMap (совместимость с внешним кодом). */
+/** Основные разделы экрана настроек RadarMap (совместимость с внешним кодом). */
 enum class SettingsPage {
     CAMERAS_AND_SOUND,
     TRIP_AND_CAR,
@@ -119,7 +108,7 @@ enum class SettingsPage {
     ABOUT,
 }
 
-/** Внутренний стек маршрутов Настроек: 17 основных страниц + глубокие подстраницы. */
+/** Внутренний стек маршрутов Настроек. */
 internal sealed interface SettingsDestination {
     data class Page(val page: SettingsPage) : SettingsDestination
     data class FamilyRecipientDetail(val recipientId: String) : SettingsDestination
@@ -131,7 +120,7 @@ internal sealed interface SettingsDestination {
     data class LicenseText(val licenseId: String) : SettingsDestination
 }
 
-/** Элемент индекса поиска по всем разделам настроек (RU + UZ, 1:1 с `SettingsSearchIndex.swift`). */
+/** Элемент индекса поиска по разделам настроек (RU + UZ). */
 internal data class SettingsSearchEntry(
     val page: SettingsPage,
     val titleRu: String,
@@ -147,7 +136,8 @@ internal data class SettingsSearchEntry(
 }
 
 /**
- * Единый индекс поиска по всем 17 разделам и отдельным строкам настроек (RU + UZ).
+ * Единый индекс поиска по разделам настроек (RU + UZ).
+ * «Дом и работа» живёт в «Моих местах», поэтому в Настройках его нет.
  */
 internal object SettingsSearchIndex {
     val entries: List<SettingsSearchEntry> = listOf(
@@ -160,9 +150,15 @@ internal object SettingsSearchIndex {
         ),
         entry(
             SettingsPage.CAMERAS_AND_SOUND,
-            "Как говорить", "Qanday aytish",
+            "Голос о камерах", "Kameralar haqida ovoz",
             "Камеры и звук", "Kameralar va ovoz",
-            listOf("голос", "профиль", "авто", "город", "трасса", "тихий", "свой", "shahar", "trassa", "jim", "ovoz"),
+            listOf("голос", "обо всех", "при превышении", "без голоса", "hammasi", "oshirganda", "ovozsiz", "ovoz"),
+        ),
+        entry(
+            SettingsPage.CAMERAS_AND_SOUND,
+            "Длина фраз", "Ibora uzunligi",
+            "Камеры и звук", "Kameralar va ovoz",
+            listOf("длина", "фраза", "авто", "коротко", "подробно", "ibora", "uzunlik", "avto", "qisqa", "batafsil"),
         ),
         entry(
             SettingsPage.CAMERAS_AND_SOUND,
@@ -259,7 +255,7 @@ internal object SettingsSearchIndex {
             SettingsPage.MAP_AND_CURSOR,
             "Карта и тема", "Xarita va mavzu",
             "Настройки", "Sozlamalar",
-            listOf("карта", "тема", "курсор", "значок", "машинка", "зум", "xarita", "mavzu", "kursor", "mashtab"),
+            listOf("карта", "тема", "курсор", "значок", "машинка", "xarita", "mavzu", "kursor"),
         ),
         entry(
             SettingsPage.MAP_AND_CURSOR,
@@ -288,15 +284,7 @@ internal object SettingsSearchIndex {
             listOf("офлайн", "оффлайн", "область", "регион", "скачать", "без интернета", "ташкент", "самарканд", "oflayn", "viloyat", "yuklab olish", "internetsiz"),
         ),
 
-        // 6. Дом и работа
-        entry(
-            SettingsPage.MY_PLACES,
-            "Дом и работа", "Uy va ish",
-            "Настройки", "Sozlamalar",
-            listOf("дом", "работа", "избранное", "адрес", "места", "uy", "ish", "tanlanganlar", "manzil"),
-        ),
-
-        // 7. Машина
+        // 6. Машина
         entry(
             SettingsPage.VEHICLE,
             "Машина", "Mashina",
@@ -317,7 +305,7 @@ internal object SettingsSearchIndex {
             listOf("госномер", "номер", "штраф", "портал", "my.gov", "raqam", "jarima"),
         ),
 
-        // 8. Близкие видят прибытие
+        // 7. Близкие видят прибытие
         entry(
             SettingsPage.FAMILY_SHARE,
             "Близкие видят прибытие", "Yaqinlar yetib borishni koʻradi",
@@ -325,7 +313,7 @@ internal object SettingsSearchIndex {
             listOf("близкие", "семья", "eta", "прибытие", "ссылка", "telegram", "мама", "пауза", "yaqinlar", "oila", "havola", "kelish"),
         ),
 
-        // 9. Приложение учится
+        // 8. Приложение учится
         entry(
             SettingsPage.LEARNING,
             "Приложение учится", "Ilova oʻrganadi",
@@ -333,7 +321,7 @@ internal object SettingsSearchIndex {
             listOf("тишина", "знакомые камеры", "треноги", "подсказки", "парковка", "выезд", "учится", "jimjitlik", "uchoyoq", "parkovka", "maslahat"),
         ),
 
-        // 10. История поездок
+        // 9. История поездок
         entry(
             SettingsPage.HISTORY_BACKUP,
             "История поездок", "Safarlar tarixi",
@@ -347,7 +335,7 @@ internal object SettingsSearchIndex {
             listOf("экспорт", "импорт", "восстановить", "перенос", "iphone", "android", "eksport", "import", "tiklash"),
         ),
 
-        // 11. Конфиденциальность
+        // 10. Конфиденциальность
         entry(
             SettingsPage.PRIVACY,
             "Конфиденциальность", "Maxfiylik",
@@ -355,7 +343,7 @@ internal object SettingsSearchIndex {
             listOf("приватность", "конфиденциальность", "статистика", "пробки", "блокировка", "политика", "maxfiylik", "statistika", "tirbandlik", "siyosat"),
         ),
 
-        // 12. Язык · Til
+        // 11. Язык · Til
         entry(
             SettingsPage.LANGUAGE,
             "Язык · Til", "Язык · Til",
@@ -363,7 +351,7 @@ internal object SettingsSearchIndex {
             listOf("язык", "русский", "узбекский", "системный", "til", "oʻzbekcha", "rus", "tizim"),
         ),
 
-        // 13. Уведомления
+        // 12. Уведомления
         entry(
             SettingsPage.NOTIFICATIONS,
             "Уведомления", "Bildirishnomalar",
@@ -371,7 +359,7 @@ internal object SettingsSearchIndex {
             listOf("уведомления", "каналы", "шторка", "часы", "wear", "итоги недели", "bildirishnoma", "kanallar"),
         ),
 
-        // 14. Разрешения
+        // 13. Разрешения
         entry(
             SettingsPage.PERMISSIONS,
             "Разрешения", "Ruxsatlar",
@@ -379,7 +367,7 @@ internal object SettingsSearchIndex {
             listOf("разрешения", "геолокация", "gps", "всегда", "движение", "bluetooth", "батарея", "ruxsatlar", "geolokatsiya", "harakat", "batareya"),
         ),
 
-        // 15. Помощь
+        // 14. Помощь
         entry(
             SettingsPage.HELP_FAQ,
             "Помощь", "Yordam",
@@ -387,7 +375,7 @@ internal object SettingsSearchIndex {
             listOf("помощь", "вопросы", "faq", "брв", "штрафы", "яндекс", "офлайн", "yordam", "savol", "bhm", "jarima"),
         ),
 
-        // 16. Написать разработчику
+        // 15. Написать разработчику
         entry(
             SettingsPage.FEEDBACK,
             "Написать разработчику", "Dasturchiga yozish",
@@ -395,7 +383,7 @@ internal object SettingsSearchIndex {
             listOf("обратная связь", "написать", "письмо", "разработчик", "ошибка", "баг", "предложение", "fikr", "xato", "yozish", "taklif"),
         ),
 
-        // 17. О приложении + подстраницы
+        // 16. О приложении + подстраницы
         entry(
             SettingsPage.ABOUT,
             "О приложении", "Ilova haqida",
@@ -479,8 +467,7 @@ internal object SettingsStorageKeys {
 }
 
 /**
- * Помощник по настройке OEM-батареи и автозапуска для устройств Узбекистана
- * (Xiaomi/Redmi/POCO, Samsung, Honor/Huawei, Oppo/Realme/OnePlus, Vivo/iQOO).
+ * Помощник по настройке OEM-батареи и автозапуска для устройств Узбекистана.
  */
 internal object SettingsOemBatteryHelper {
     enum class Vendor { XIAOMI, SAMSUNG, HUAWEI_HONOR, OPPO_REALME, VIVO, GENERIC }
@@ -662,9 +649,13 @@ internal fun readPermissionSnapshot(context: Context): PermissionSnapshot {
 }
 
 /**
- * Главный экран настроек RadarMap (31D, 1:1 с `SettingsView.swift`):
- * `InlineNavBar`, компактный поиск, 4 группы (17 разделов) с нейтральными `IconBadge(30dp)`,
- * вниманием к разрешениям без дублирования и полным стеком подстраниц.
+ * Главный экран настроек RadarMap (Stage 4, 1:1 с `s34-1210/SettingsView.swift`):
+ * - `SheetHeader` (`24sp Bold`) + `SheetSearchField` (`cornerInner = 12dp`).
+ * - Все плитки строк корня — `IconTone.NEUTRAL` (без радуги!).
+ * - Одна строка «Разрешения»: при проблеме поднимается первой с `RadarTheme.attentionTone` (`IconTone.AMBER`),
+ *   когда всё в порядке — сидит в «Приложении» с `IconTone.NEUTRAL`. Никогда не дублируется.
+ * - «Дом и работа» убраны (живут в «Моих местах»).
+ * - Единая ссылка «Помощь» внизу корня Настроек.
  */
 @Composable
 fun SettingsScreen(
@@ -688,7 +679,6 @@ fun SettingsScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val appState by settings.state.collectAsStateWithLifecycle()
     val familyRecipients by userStore.familyRecipients.collectAsStateWithLifecycle()
-    val userPlaces by userStore.places.collectAsStateWithLifecycle()
     val catalog by offlineRegionService.catalog.collectAsStateWithLifecycle()
     val downloadedIds by offlineRegionService.downloadedRegionIds.collectAsStateWithLifecycle()
 
@@ -747,7 +737,7 @@ fun SettingsScreen(
         }
     }
 
-    // Модальный лист «Письмо» поверх любого экрана настроек (1:1 с `.sheet { FeedbackFormView() }`)
+    // Модальный лист «Написать разработчику» поверх любого экрана настроек
     if (showFeedbackSheet) {
         FeedbackFormSheet(
             isUz = isUz,
@@ -759,14 +749,8 @@ fun SettingsScreen(
 
     val activeDestination = navStack.lastOrNull()
     if (activeDestination != null) {
-        val parentLabel = if (navStack.size <= 1) {
-            if (isUz) "Sozlamalar" else "Настройки"
-        } else {
-            destinationBackTitle(navStack[navStack.size - 2], isUz)
-        }
         SettingsSubPageRouter(
             destination = activeDestination,
-            backLabel = parentLabel,
             isUz = isUz,
             appState = appState,
             settings = settings,
@@ -788,11 +772,12 @@ fun SettingsScreen(
             onOpenPlacePicker = onOpenPlacePicker,
             onOpenFines = onOpenFines,
             onBack = navigateBack,
+            onClose = onClose,
         )
         return
     }
 
-    // --- Корневой экран настроек (31D, 1:1 с SettingsView.swift) ---
+    // --- Корневой экран настроек ---
     val colors = LocalRadarColors.current
     val appVersionShort = remember { resolveAppVersionName(context) }
     val permissionsOK = permSnap.essentialOk
@@ -808,18 +793,6 @@ fun SettingsScreen(
         } else {
             val first = downloaded.first().title(lang)
             if (downloaded.size > 1) "$first +${downloaded.size - 1}" else first
-        }
-    }
-    val placesSummary = remember(appState.homePlace, appState.workPlace, userPlaces, isUz) {
-        val home = appState.homePlace
-        val work = appState.workPlace
-        val hasHome = home != null || userPlaces.any { it.kind == UserPlacesAndCarStore.KIND_HOME }
-        val hasWork = work != null || userPlaces.any { it.kind == UserPlacesAndCarStore.KIND_WORK }
-        when {
-            hasHome && hasWork -> if (isUz) "belgilangan" else "заданы"
-            hasHome -> if (isUz) "faqat uy" else "только дом"
-            hasWork -> if (isUz) "faqat ish" else "только работа"
-            else -> if (isUz) "belgilanmagan" else "не заданы"
         }
     }
     val vehicleSummary = remember(appState.vehicleEnergy, isUz) { vehicleEnergyShortLabel(appState.vehicleEnergy, isUz) }
@@ -890,22 +863,30 @@ fun SettingsScreen(
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {
-        InlineNavBar(
+        SheetHeader(
             title = if (isUz) "Sozlamalar" else "Настройки",
-            trailingLabel = if (isUz) "Tayyor" else "Готово",
-            onTrailing = onClose,
+            onClose = onClose,
+            contentPadding = PaddingValues(
+                start = RadarSpace.edge,
+                end = RadarSpace.gap,
+                top = RadarSpace.edge,
+                bottom = RadarSpace.gap,
+            ),
         )
 
-        // Компактное скруглённое поле поиска (`quietFill`, 12dp, без обводки)
-        SettingsSearchField(
+        SheetSearchField(
             query = searchQuery,
             onQueryChange = { searchQuery = it },
             placeholder = if (isUz) "Sozlamalardan qidirish" else "Поиск в настройках",
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+            autoFocus = false,
+            clearContentDescription = if (isUz) "Tozalash" else "Очистить",
+            modifier = Modifier.padding(horizontal = RadarSpace.edge),
         )
 
+        Spacer(Modifier.height(RadarSpace.gap))
+
         HorizontalDivider(
-            thickness = 0.75.dp,
+            thickness = 1.dp,
             color = colors.stroke,
             modifier = Modifier.graphicsLayer { alpha = dividerAlpha },
         )
@@ -916,13 +897,18 @@ fun SettingsScreen(
                 modifier = Modifier
                     .weight(1f)
                     .imePadding(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp),
+                contentPadding = PaddingValues(
+                    start = RadarSpace.edge,
+                    end = RadarSpace.edge,
+                    top = RadarSpace.gap,
+                    bottom = RadarSpace.section,
+                ),
             ) {
                 if (searchResults.isEmpty()) {
                     item("no_results") {
                         EmptyState(
                             icon = "search",
-                            iconTone = IconTone.ROUTE,
+                            iconTone = IconTone.NEUTRAL,
                             title = if (isUz) "Hech narsa topilmadi" else "Ничего не нашли",
                             message = if (isUz) "Boshqa soʻz bilan urinib koʻring." else "Попробуйте другое слово.",
                             inCard = false,
@@ -930,9 +916,9 @@ fun SettingsScreen(
                     }
                 } else {
                     item("search_results_group") {
-                        RowGroup(showBorder = false) {
+                        RowGroup {
                             searchResults.forEachIndexed { idx, entry ->
-                                if (idx > 0) RowDivider(insetStart = 16.dp)
+                                if (idx > 0) RowDivider(insetStart = RadarSpace.edge)
                                 RowItem(
                                     title = entry.title(isUz),
                                     titleRegular = true,
@@ -949,17 +935,22 @@ fun SettingsScreen(
             LazyColumn(
                 state = mainListState,
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(RadarSpace.section),
+                contentPadding = PaddingValues(
+                    start = RadarSpace.edge,
+                    end = RadarSpace.edge,
+                    top = RadarSpace.gap,
+                    bottom = RadarSpace.section,
+                ),
             ) {
-                // Первая строка — только если не хватает разрешений (без дублирования в «Приложение»!)
+                // Одна строка «Разрешения»: при проблеме поднимается первой с янтарной плиткой (НЕ дублируется!)
                 if (!permissionsOK) {
                     item("perm_attention") {
-                        RowGroup(showBorder = false) {
+                        RowGroup {
                             SettingsRow(
                                 title = if (isUz) "Ruxsatlar" else "Разрешения",
                                 icon = "shieldCheck",
-                                iconTone = IconTone.MONEY,
+                                iconTone = RadarTheme.attentionTone,
                                 trailingValue = if (isUz) "Eʼtibor kerak" else "Нужно внимание",
                                 attention = true,
                                 onClick = { navigateToPage(SettingsPage.PERMISSIONS) },
@@ -968,46 +959,46 @@ fun SettingsScreen(
                     }
                 }
 
-                // Группа 1: В дороге (5 строк)
+                // Группа 1: В дороге (все плитки IconTone.NEUTRAL)
                 item("group_road") {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         FormHeader(if (isUz) "Yoʻlda" else "В дороге")
-                        RowGroup(showBorder = false) {
+                        RowGroup {
                             SettingsRow(
                                 title = if (isUz) "Kameralar va ovoz" else "Камеры и звук",
                                 icon = "bellBadge",
-                                iconTone = IconTone.SOUND,
+                                iconTone = IconTone.NEUTRAL,
                                 trailingValue = alertsSummary,
                                 onClick = { navigateToPage(SettingsPage.CAMERAS_AND_SOUND) },
                             )
-                            RowDivider(insetStart = 58.dp)
+                            RowDivider(insetStart = RowMetrics.dividerLeading)
                             SettingsRow(
                                 title = if (isUz) "Safar" else "Поездка",
                                 icon = "car",
-                                iconTone = IconTone.TRIP,
+                                iconTone = IconTone.NEUTRAL,
                                 trailingValue = tripSummary,
                                 onClick = { navigateToPage(SettingsPage.TRIP_AND_CAR) },
                             )
-                            RowDivider(insetStart = 58.dp)
+                            RowDivider(insetStart = RowMetrics.dividerLeading)
                             SettingsRow(
                                 title = if (isUz) "Marshrut va ob-havo" else "Маршрут и погода",
                                 icon = "routeOverview",
-                                iconTone = IconTone.ROUTE,
+                                iconTone = IconTone.NEUTRAL,
                                 onClick = { navigateToPage(SettingsPage.ROUTE) },
                             )
-                            RowDivider(insetStart = 58.dp)
+                            RowDivider(insetStart = RowMetrics.dividerLeading)
                             SettingsRow(
                                 title = if (isUz) "Xarita va mavzu" else "Карта и тема",
                                 icon = "map",
-                                iconTone = IconTone.MAP,
+                                iconTone = IconTone.NEUTRAL,
                                 trailingValue = mapSummary,
                                 onClick = { navigateToPage(SettingsPage.MAP_AND_CURSOR) },
                             )
-                            RowDivider(insetStart = 58.dp)
+                            RowDivider(insetStart = RowMetrics.dividerLeading)
                             SettingsRow(
                                 title = if (isUz) "Oflayn xaritalar" else "Офлайн-карты",
                                 icon = "download",
-                                iconTone = IconTone.MAP,
+                                iconTone = IconTone.NEUTRAL,
                                 trailingValue = offlineSummary,
                                 onClick = { navigateToPage(SettingsPage.OFFLINE_MAPS) },
                             )
@@ -1015,121 +1006,113 @@ fun SettingsScreen(
                     }
                 }
 
-                // Группа 2: Моё (4 строки)
+                // Группа 2: Моё (без «Дом и работа» — они в «Моих местах»; все плитки IconTone.NEUTRAL)
                 item("group_mine") {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         FormHeader(if (isUz) "Mening" else "Моё")
-                        RowGroup(showBorder = false) {
-                            SettingsRow(
-                                title = if (isUz) "Uy va ish" else "Дом и работа",
-                                icon = "home",
-                                iconTone = IconTone.ROUTE,
-                                trailingValue = placesSummary,
-                                onClick = { navigateToPage(SettingsPage.MY_PLACES) },
-                            )
-                            RowDivider(insetStart = 58.dp)
+                        RowGroup {
                             SettingsRow(
                                 title = if (isUz) "Mashina" else "Машина",
                                 icon = "fuel",
-                                iconTone = IconTone.TRIP,
+                                iconTone = IconTone.NEUTRAL,
                                 trailingValue = vehicleSummary,
                                 onClick = { navigateToPage(SettingsPage.VEHICLE) },
                             )
-                            RowDivider(insetStart = 58.dp)
+                            RowDivider(insetStart = RowMetrics.dividerLeading)
                             SettingsRow(
                                 title = if (isUz) "Yaqinlar yetib borishni koʻradi" else "Близкие видят прибытие",
                                 icon = "person2",
-                                iconTone = IconTone.ROUTE,
+                                iconTone = IconTone.NEUTRAL,
                                 trailingValue = familySummary,
                                 onClick = { navigateToPage(SettingsPage.FAMILY_SHARE) },
                             )
-                            RowDivider(insetStart = 58.dp)
+                            RowDivider(insetStart = RowMetrics.dividerLeading)
                             SettingsRow(
                                 title = if (isUz) "Ilova oʻrganadi" else "Приложение учится",
                                 icon = "sparkles",
-                                iconTone = IconTone.TRIP,
+                                iconTone = IconTone.NEUTRAL,
                                 onClick = { navigateToPage(SettingsPage.LEARNING) },
                             )
                         }
                     }
                 }
 
-                // Группа 3: Данные и приватность (2 строки)
+                // Группа 3: Данные и приватность (все плитки IconTone.NEUTRAL)
                 item("group_data") {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         FormHeader(if (isUz) "Maʼlumotlar va maxfiylik" else "Данные и приватность")
-                        RowGroup(showBorder = false) {
+                        RowGroup {
                             SettingsRow(
                                 title = if (isUz) "Safarlar tarixi" else "История поездок",
                                 icon = "clock",
-                                iconTone = IconTone.TRIP,
+                                iconTone = IconTone.NEUTRAL,
                                 trailingValue = historySummary,
                                 onClick = { navigateToPage(SettingsPage.HISTORY_BACKUP) },
                             )
-                            RowDivider(insetStart = 58.dp)
+                            RowDivider(insetStart = RowMetrics.dividerLeading)
                             SettingsRow(
                                 title = if (isUz) "Maxfiylik" else "Конфиденциальность",
                                 icon = "handRaised",
-                                iconTone = IconTone.SYSTEM,
+                                iconTone = IconTone.NEUTRAL,
                                 onClick = { navigateToPage(SettingsPage.PRIVACY) },
                             )
                         }
                     }
                 }
 
-                // Группа 4: Приложение (5 или 6 строк — «Разрешения» только если всё ОК)
+                // Группа 4: Приложение («Разрешения» только если всё ОК; «Помощь» одной ссылкой внизу)
                 item("group_app") {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         FormHeader(if (isUz) "Ilova" else "Приложение")
-                        RowGroup(showBorder = false) {
+                        RowGroup {
                             SettingsRow(
                                 title = "Язык · Til",
                                 icon = "globe",
-                                iconTone = IconTone.SYSTEM,
+                                iconTone = IconTone.NEUTRAL,
                                 trailingValue = languageSummary,
                                 onClick = { navigateToPage(SettingsPage.LANGUAGE) },
                             )
-                            RowDivider(insetStart = 58.dp)
+                            RowDivider(insetStart = RowMetrics.dividerLeading)
                             SettingsRow(
                                 title = if (isUz) "Bildirishnomalar" else "Уведомления",
                                 icon = "bell",
-                                iconTone = if (notifAttention) IconTone.MONEY else IconTone.SOUND,
+                                iconTone = if (notifAttention) RadarTheme.attentionTone else IconTone.NEUTRAL,
                                 trailingValue = notificationsSummary,
                                 attention = notifAttention,
                                 onClick = { navigateToPage(SettingsPage.NOTIFICATIONS) },
                             )
                             if (permissionsOK) {
-                                RowDivider(insetStart = 58.dp)
+                                RowDivider(insetStart = RowMetrics.dividerLeading)
                                 SettingsRow(
                                     title = if (isUz) "Ruxsatlar" else "Разрешения",
                                     icon = "shieldCheck",
-                                    iconTone = IconTone.SYSTEM,
+                                    iconTone = IconTone.NEUTRAL,
                                     trailingValue = if (isUz) "Hammasi yoqilgan" else "Всё включено",
                                     onClick = { navigateToPage(SettingsPage.PERMISSIONS) },
                                 )
                             }
-                            RowDivider(insetStart = 58.dp)
-                            SettingsRow(
-                                title = if (isUz) "Yordam" else "Помощь",
-                                icon = "questionCircle",
-                                iconTone = IconTone.ROUTE,
-                                onClick = { navigateToPage(SettingsPage.HELP_FAQ) },
-                            )
-                            RowDivider(insetStart = 58.dp)
+                            RowDivider(insetStart = RowMetrics.dividerLeading)
                             SettingsRow(
                                 title = if (isUz) "Dasturchiga yozish" else "Написать разработчику",
                                 icon = "envelope",
-                                iconTone = IconTone.ROUTE,
+                                iconTone = IconTone.NEUTRAL,
                                 showChevron = false,
                                 onClick = { showFeedbackSheet = true },
                             )
-                            RowDivider(insetStart = 58.dp)
+                            RowDivider(insetStart = RowMetrics.dividerLeading)
                             SettingsRow(
                                 title = if (isUz) "Ilova haqida" else "О приложении",
                                 icon = "infoCircle",
-                                iconTone = IconTone.SYSTEM,
+                                iconTone = IconTone.NEUTRAL,
                                 trailingValue = appVersionShort,
                                 onClick = { navigateToPage(SettingsPage.ABOUT) },
+                            )
+                            RowDivider(insetStart = RowMetrics.dividerLeading)
+                            SettingsRow(
+                                title = if (isUz) "Yordam" else "Помощь",
+                                icon = "questionCircle",
+                                iconTone = IconTone.NEUTRAL,
+                                onClick = { navigateToPage(SettingsPage.HELP_FAQ) },
                             )
                         }
                     }
@@ -1139,113 +1122,25 @@ fun SettingsScreen(
     }
 }
 
-@Composable
-private fun SettingsSearchField(
-    query: String,
-    onQueryChange: (String) -> Unit,
-    placeholder: String,
-    modifier: Modifier = Modifier,
-) {
-    val colors = LocalRadarColors.current
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = 44.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(colors.quietFill)
-            .padding(start = 12.dp, end = if (query.isNotEmpty()) 2.dp else 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        RadarUiIcon(
-            name = "search",
-            tint = colors.textTertiary,
-            size = 16.dp,
-        )
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .padding(vertical = 10.dp),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            if (query.isEmpty()) {
-                Text(
-                    text = placeholder,
-                    style = RadarTypography.body,
-                    color = colors.textTertiary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            BasicTextField(
-                value = query,
-                onValueChange = onQueryChange,
-                singleLine = true,
-                textStyle = RadarTypography.body.copy(color = colors.textPrimary),
-                cursorBrush = SolidColor(colors.accent),
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        if (query.isNotEmpty()) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .clickable(role = Role.Button) { onQueryChange("") },
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(22.dp)
-                        .clip(CircleShape)
-                        .background(colors.stroke),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    RadarUiIcon(
-                        name = "xmark",
-                        tint = colors.textSecondary,
-                        size = 10.dp,
-                        strokeScale = 1.3f,
-                    )
-                }
-            }
-        }
-    }
-}
-
-private fun destinationBackTitle(dest: SettingsDestination, isUz: Boolean): String = when (dest) {
-    is SettingsDestination.Page -> when (dest.page) {
-        SettingsPage.CAMERAS_AND_SOUND -> if (isUz) "Kameralar" else "Камеры"
-        SettingsPage.VEHICLE -> if (isUz) "Mashina" else "Машина"
-        SettingsPage.FAMILY_SHARE -> if (isUz) "Yaqinlar" else "Близкие"
-        SettingsPage.ABOUT -> if (isUz) "Ilova haqida" else "О приложении"
-        SettingsPage.HELP_FAQ -> if (isUz) "Yordam" else "Помощь"
-        else -> if (isUz) "Orqaga" else "Назад"
-    }
-    SettingsDestination.Database -> if (isUz) "Baza" else "База камер"
-    SettingsDestination.DataSources -> if (isUz) "Manbalar" else "Источники"
-    SettingsDestination.Licenses -> if (isUz) "Litsenziya" else "Лицензии"
-    else -> if (isUz) "Orqaga" else "Назад"
+/** Единый словарь голоса везде (§4.7): «Обо всех / При превышении / Без голоса». */
+internal fun voiceModeLabel(mode: VoiceMode, isUz: Boolean): String = when (mode) {
+    VoiceMode.ALWAYS -> if (isUz) "Hammasi haqida" else "Обо всех"
+    VoiceMode.SMART -> if (isUz) "Oshirganda" else "При превышении"
+    VoiceMode.OFF -> if (isUz) "Ovozsiz" else "Без голоса"
 }
 
 internal fun formatAlertsSummary(state: AppSettingsState, isUz: Boolean): String {
-    if (state.muteUntilTripEnd || !state.soundEnabled || (state.voiceMode == VoiceMode.OFF && !state.beepEnabled)) {
+    if (state.muteUntilTripEnd || !state.soundEnabled) {
         return if (isUz) "Ovozsiz" else "Без звука"
     }
-    val profile = when {
-        state.voiceMode == VoiceMode.OFF -> if (isUz) "Jim" else "Тихий"
-        state.voiceMode == VoiceMode.ALWAYS -> if (isUz) "Oʻzimniki" else "Свой"
-        state.alertMode == AlertMode.AUTO -> if (isUz) "Avto" else "Авто"
-        state.alertMode == AlertMode.CITY -> if (isUz) "Shahar" else "Город"
-        else -> if (isUz) "Trassa" else "Трасса"
-    }
-    if (!state.speedLimitsEnabled) return profile
+    val voice = voiceModeLabel(state.voiceMode, isUz)
+    if (!state.speedLimitsEnabled) return voice
     val tol = if (state.overspeedToleranceKmh == 0) {
         if (isUz) "0 km/s" else "0 км/ч"
     } else {
         if (isUz) "+${state.overspeedToleranceKmh} km/s" else "+${state.overspeedToleranceKmh} км/ч"
     }
-    return "$profile · $tol"
+    return "$voice · $tol"
 }
 
 internal fun tripStartModeLabel(mode: TripStartMode, isUz: Boolean): String = when (mode) {

@@ -62,17 +62,17 @@ import kotlinx.coroutines.delay
 import uz.radarmap.data.TripStartMode
 import uz.radarmap.data.VoiceMode
 import uz.radarmap.designsystem.FormNote
-import uz.radarmap.designsystem.IconBadge
-import uz.radarmap.designsystem.IconTone
 import uz.radarmap.designsystem.LocalRadarColors
 import uz.radarmap.designsystem.RadarFormatting
 import uz.radarmap.designsystem.RadarGlyphIcon
 import uz.radarmap.designsystem.RadarMapTheme
 import uz.radarmap.designsystem.RadarRadius
+import uz.radarmap.designsystem.RadarSpace
 import uz.radarmap.designsystem.RadarTypography
 import uz.radarmap.designsystem.RadarUiIcon
 import uz.radarmap.designsystem.RowDivider
 import uz.radarmap.designsystem.RowGroup
+import uz.radarmap.designsystem.RowMetrics
 import uz.radarmap.designsystem.SecondaryButton
 import uz.radarmap.designsystem.SpeedLimitSign
 import uz.radarmap.designsystem.StatCard
@@ -126,12 +126,11 @@ internal fun OnboardingSetupPage(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp)
-            .padding(top = 20.dp, bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
+            .padding(horizontal = RadarSpace.edge, vertical = RadarSpace.edge),
+        verticalArrangement = Arrangement.spacedBy(RadarSpace.section),
     ) {
         // Заголовок + подзаголовок
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(RadarSpace.tight)) {
             Text(
                 text = if (isUz) "Sizga moslaymiz" else "Настроим под вас",
                 style = RadarTypography.title,
@@ -146,7 +145,7 @@ internal fun OnboardingSetupPage(
 
         // Блок 1: Голос о камерах
         EntranceBlock(index = 0, shown = entered || reduceMotion, reduceMotion = reduceMotion) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(RadarSpace.gap)) {
                 Text(
                     text = if (isUz) "Kameralar haqida ovoz" else "Голос о камерах",
                     style = RadarTypography.bodyMedium,
@@ -179,7 +178,7 @@ internal fun OnboardingSetupPage(
 
         // Блок 2: Начало поездки (2 варианта: «Само» / «Кнопкой»)
         EntranceBlock(index = 1, shown = entered || reduceMotion, reduceMotion = reduceMotion) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(RadarSpace.gap)) {
                 Text(
                     text = if (isUz) "Safar boshlanishi" else "Начало поездки",
                     style = RadarTypography.bodyMedium,
@@ -226,7 +225,7 @@ internal fun OnboardingSetupPage(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap),
             ) {
                 FormNote(
                     text = if (hasFineLocation) {
@@ -243,9 +242,9 @@ internal fun OnboardingSetupPage(
                 Box(
                     modifier = Modifier
                         .defaultMinSize(minHeight = RadarRadius.controlSize)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(RadarRadius.cornerSmall))
                         .clickable(role = Role.Button, onClick = onOpenSettings)
-                        .padding(horizontal = 8.dp, vertical = 10.dp),
+                        .padding(horizontal = RadarSpace.gap, vertical = RadarSpace.gap),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
@@ -311,7 +310,7 @@ private fun <T> OnboardingChoiceList(
     RowGroup {
         options.forEachIndexed { index, option ->
             if (index > 0) {
-                RowDivider(insetStart = 16.dp)
+                RowDivider(insetStart = RowMetrics.horizontal)
             }
             val isOn = option == selected
             Row(
@@ -320,13 +319,13 @@ private fun <T> OnboardingChoiceList(
                     .defaultMinSize(minHeight = RadarRadius.controlSize)
                     .clickable(role = Role.RadioButton) { onPick(option) }
                     .semantics { this.selected = isOn }
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    .padding(horizontal = RowMetrics.horizontal, vertical = RadarSpace.gap),
+                horizontalArrangement = Arrangement.spacedBy(RowMetrics.gap),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalArrangement = Arrangement.spacedBy(RadarSpace.tight),
                 ) {
                     Text(
                         text = title(option),
@@ -367,24 +366,28 @@ private fun OnboardingVoicePreview(
     StatCard(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(RadarRadius.medium))
+            .clip(RoundedCornerShape(RadarRadius.cornerPanel))
             .clickable(role = Role.Button, onClick = onClick),
-        cornerRadius = RadarRadius.medium,
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        cornerRadius = RadarRadius.cornerPanel,
+        contentPadding = PaddingValues(horizontal = RadarSpace.edge, vertical = RadarSpace.inset),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = 36.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(RadarSpace.inset),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconBadge(
-                icon = if (mode == VoiceMode.OFF) "speakerOff" else "speakerOn",
-                tint = if (mode == VoiceMode.OFF) colors.textTertiary else colors.textSecondary,
-                size = 30.dp,
-                tone = if (mode == VoiceMode.OFF) null else IconTone.SOUND,
-            )
+            Box(
+                modifier = Modifier.size(26.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                RadarUiIcon(
+                    name = if (mode == VoiceMode.OFF) "speakerOff" else "speakerOn",
+                    tint = if (mode == VoiceMode.OFF) colors.textSecondary else colors.accent,
+                    size = 20.dp,
+                )
+            }
             AnimatedContent(
                 targetState = phrase,
                 modifier = Modifier.weight(1f),
@@ -411,8 +414,8 @@ private fun OnboardingVoicePreview(
 
 private fun voiceModeTitle(mode: VoiceMode, isUz: Boolean): String = when (mode) {
     VoiceMode.SMART -> if (isUz) "Oshirganda" else "При превышении"
-    VoiceMode.ALWAYS -> if (isUz) "Barchasi haqida" else "Обо всех"
-    VoiceMode.OFF -> if (isUz) "Ovozli xabarsiz" else "Без голоса"
+    VoiceMode.ALWAYS -> if (isUz) "Hammasi haqida" else "Обо всех"
+    VoiceMode.OFF -> if (isUz) "Ovozsiz" else "Без голоса"
 }
 
 private fun voiceModeNote(mode: VoiceMode, isUz: Boolean): String = when (mode) {
@@ -513,8 +516,8 @@ private fun AlertSampleDialog(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = 24.dp)
-                        .padding(top = 12.dp, bottom = 16.dp),
+                        .padding(horizontal = RadarSpace.section)
+                        .padding(top = RadarSpace.inset, bottom = RadarSpace.edge),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     // Плашка «Пример»
@@ -522,7 +525,7 @@ private fun AlertSampleDialog(
                         modifier = Modifier
                             .clip(CircleShape)
                             .background(colors.quietFill)
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                            .padding(horizontal = RadarSpace.edge, vertical = RadarSpace.gap),
                     ) {
                         Text(
                             text = if (isUz) "Misol" else "Пример",
@@ -531,18 +534,18 @@ private fun AlertSampleDialog(
                         )
                     }
 
-                    Spacer(Modifier.height(14.dp))
+                    Spacer(Modifier.height(RadarSpace.inset))
 
                     // Шапка типа камеры (44dp квадрат цвета тревоги + название)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(RadarSpace.inset),
                     ) {
                         Box(
                             modifier = Modifier
                                 .size(44.dp)
-                                .clip(RoundedCornerShape(RadarRadius.small))
+                                .clip(RoundedCornerShape(RadarRadius.cornerInner))
                                 .background(colors.cameraEmblem.alertRed),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -567,10 +570,10 @@ private fun AlertSampleDialog(
                     // Главное число: 300 м + подпись «до камеры · ↑ прямо»
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(RadarSpace.gap),
                     ) {
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(RadarSpace.tight),
                         ) {
                             Text(
                                 text = "300",
@@ -589,7 +592,7 @@ private fun AlertSampleDialog(
                         }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(RadarSpace.tight),
                         ) {
                             Text(
                                 text = if (isUz) "kameragacha" else "до камеры",
@@ -620,14 +623,14 @@ private fun AlertSampleDialog(
                     // 8 делений приближения (300 из 500 м → 4 зажжены красным)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(RadarSpace.tight),
                     ) {
                         for (index in 0 until 8) {
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(6.dp)
-                                    .clip(RoundedCornerShape(4.dp))
+                                    .clip(CircleShape)
                                     .background(
                                         if (index < 4) colors.cameraEmblem.alertRed else colors.edgeControl,
                                     ),
@@ -635,12 +638,12 @@ private fun AlertSampleDialog(
                         }
                     }
 
-                    Spacer(Modifier.height(20.dp))
+                    Spacer(Modifier.height(RadarSpace.section))
 
                     // Знак 60 и скорость 52 («ваша скорость»)
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(RadarSpace.inset),
                     ) {
                         SpeedLimitSign(limitKmh = 60, size = 64.dp)
                         Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
@@ -667,14 +670,14 @@ private fun AlertSampleDialog(
                         modifier = Modifier
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = 48.dp),
-                        shape = RoundedCornerShape(RadarRadius.control),
+                        shape = RoundedCornerShape(RadarRadius.cornerInner),
                         color = colors.quietFill,
                         contentColor = colors.textPrimary,
                     ) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 12.dp),
+                                .padding(vertical = RadarSpace.inset),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(

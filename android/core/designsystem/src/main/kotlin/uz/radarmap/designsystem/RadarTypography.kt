@@ -3,67 +3,100 @@ package uz.radarmap.designsystem
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 
 /**
- * 7-ступенчатая модульная шкала RadarMap `[12, 15, 19, 24, 30, 38, 46]` sp (зеркало `Theme.swift`).
- * Обычный текст использует системный гротеск (без округления),
- * все живые цифры и крупные KPI — табличные цифры (`tnum`).
+ * Кегли по ролям (`docs/design_language.md`, §2.3; 1:1 с `TypeRole` в `Theme.swift`).
+ * 7-ступенчатая шкала `[12, 15, 19, 24, 30, 38, 46] sp`.
+ * Весов ровно три: [FontWeight.Bold] (числа и заголовки от 24 sp),
+ * [FontWeight.SemiBold] (текст и кнопки), [FontWeight.Normal] (вторичное).
+ */
+object TypeRole {
+    /** Скорость (телефон и машина), число-герой «Итогов». Bold. */
+    val hero: TextUnit = 46.sp
+
+    /** Расстояние до манёвра, число-герой виджета. Bold. */
+    val maneuver: TextUnit = 38.sp
+
+    /** Время прибытия, расстояние до камеры в поездке. Bold. */
+    val figure: TextUnit = 30.sp
+
+    /** Заголовок листа (`SheetHeader`). Bold. */
+    val sheetTitle: TextUnit = 24.sp
+
+    /** Инструкция манёвра, улица, заголовок панели и группы, поле поиска, кнопки. SemiBold. */
+    val heading: TextUnit = 19.sp
+
+    /** Заголовок строки и факт — SemiBold/Bold; вторичный текст, подпись, выбор — Regular. */
+    val body: TextUnit = 15.sp
+
+    /** Только оси графиков и одна сноска на страницу. SemiBold. */
+    val axis: TextUnit = 12.sp
+
+    /** Полная 7-ступенчатая шкала кеглей по возрастанию. */
+    val scale: List<TextUnit> = listOf(axis, body, heading, sheetTitle, figure, maneuver, hero)
+}
+
+/**
+ * Типографика единого языка дизайна (`docs/design_language.md`, §2.3; зеркало `Theme.swift`).
+ * Только 3 начертания: [FontWeight.Bold], [FontWeight.SemiBold], [FontWeight.Normal].
+ * Все живые цифры и крупные KPI используют табличные цифры (`tnum`).
  */
 object RadarTypography {
-    /** 12 sp Regular — подписи строк, футеры форм, детали баннеров. */
+    /** 12 sp Regular — сноски, детали баннеров, таймер отсчёта. */
     val caption = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontSize = 12.sp,
+        fontSize = TypeRole.axis,
         lineHeight = 16.sp,
         fontWeight = FontWeight.Normal,
     )
 
-    /** 12 sp Medium — заметки приватности, «из 100», таймер отсчёта. */
+    /** 12 sp Regular — алиас для заметок приватности, «из 100», таймера отсчёта. */
     val captionMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontSize = 12.sp,
+        fontSize = TypeRole.axis,
         lineHeight = 16.sp,
-        fontWeight = FontWeight.Medium,
+        fontWeight = FontWeight.Normal,
     )
 
-    /** 12 sp SemiBold — `GroupTitle`, `FormHeader`, `StatusTag`, подписи на графиках. */
+    /** 12 sp SemiBold — оси графиков, `GroupTitle`, `FormHeader`, `StatusTag`. */
     val captionSemibold = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontSize = 12.sp,
+        fontSize = TypeRole.axis,
         lineHeight = 16.sp,
         fontWeight = FontWeight.SemiBold,
     )
 
-    /** 12 sp Bold — `RU`/`UZ` переключатель, бейджи на плашках, метки выбора маршрута. */
+    /** 12 sp Bold (`tnum`) — `RU`/`UZ` переключатель, бейджи на плашках, метки выбора маршрута. */
     val captionBold = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontSize = 12.sp,
-        lineHeight = 15.sp,
+        fontSize = TypeRole.axis,
+        lineHeight = 16.sp,
         fontWeight = FontWeight.Bold,
         fontFeatureSettings = "tnum",
     )
 
-    /** 15 sp Regular — основной текст, значения `.choice`, пункты подстраниц Настроек. */
+    /** 15 sp Regular — вторичный текст, подпись под строкой, значения выбора, остаток пути. */
     val body = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontSize = 15.sp,
+        fontSize = TypeRole.body,
         lineHeight = 20.sp,
         fontWeight = FontWeight.Normal,
     )
 
-    /** 15 sp Medium — подписи HUD, счётчики в `TripLiveBar`. */
+    /** 15 sp Regular — вторичные подписи HUD и счётчики. */
     val bodyMediumRegular = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontSize = 15.sp,
+        fontSize = TypeRole.body,
         lineHeight = 20.sp,
-        fontWeight = FontWeight.Medium,
+        fontWeight = FontWeight.Normal,
     )
 
     /** 15 sp SemiBold — заголовки строк, `PillButton`, `ChoiceChip`, `MapChip`, «Готово». */
     val bodyMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontSize = 15.sp,
+        fontSize = TypeRole.body,
         lineHeight = 20.sp,
         fontWeight = FontWeight.SemiBold,
     )
@@ -71,24 +104,24 @@ object RadarTypography {
     /** 15 sp Bold (`tnum`) — факты в строках, суммы в списке штрафов, скорость проезда. */
     val bodyBoldNumeral = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontSize = 15.sp,
+        fontSize = TypeRole.body,
         lineHeight = 20.sp,
         fontWeight = FontWeight.Bold,
         fontFeatureSettings = "tnum",
     )
 
-    /** 17 sp SemiBold — заголовок встроенной iOS-подобной шапки `InlineNavBar`. */
+    /** 19 sp SemiBold — заголовок навигационной панели `InlineNavBar`. */
     val navTitle = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontSize = 17.sp,
-        lineHeight = 22.sp,
+        fontSize = TypeRole.heading,
+        lineHeight = 24.sp,
         fontWeight = FontWeight.SemiBold,
     )
 
-    /** 19 sp SemiBold — полноширинные кнопки (`PrimaryButton`, `SecondaryButton`, `QuietButton`), подзаголовки карточек. */
+    /** 19 sp SemiBold — инструкция манёвра, улица, заголовок панели/группы, поле поиска, кнопки. */
     val headline = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontSize = 19.sp,
+        fontSize = TypeRole.heading,
         lineHeight = 24.sp,
         fontWeight = FontWeight.SemiBold,
     )
@@ -96,8 +129,8 @@ object RadarTypography {
     /** 19 sp Bold (`tnum`) — дистанция на чипах камер, значения `MetricsCard`, ETA альтернатив. */
     val headlineNumeral = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontSize = 19.sp,
-        lineHeight = 23.sp,
+        fontSize = TypeRole.heading,
+        lineHeight = 24.sp,
         fontWeight = FontWeight.Bold,
         fontFeatureSettings = "tnum",
     )
@@ -105,53 +138,53 @@ object RadarTypography {
     /** 24 sp Bold — заголовки `SheetHeader` и экранов онбординга. */
     val title = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontSize = 24.sp,
+        fontSize = TypeRole.sheetTitle,
         lineHeight = 29.sp,
         fontWeight = FontWeight.Bold,
     )
 
-    /** 24 sp Heavy (`tnum`) — время прибытия в `TripLiveBar`, компактная скорость. */
+    /** 24 sp Bold (`tnum`) — компактные числовые заголовки. */
     val titleNumeral = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontSize = 24.sp,
+        fontSize = TypeRole.sheetTitle,
         lineHeight = 28.sp,
-        fontWeight = FontWeight.ExtraBold,
+        fontWeight = FontWeight.Bold,
         fontFeatureSettings = "tnum",
     )
 
-    /** 30 sp Heavy (`tnum`) — `RatingRing`, сумма риска в «Штрафах», длительность «Обычно». */
+    /** 30 sp Bold (`tnum`) — время прибытия, расстояние до камеры в поездке, `RatingRing`. */
     val metric = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontSize = 30.sp,
+        fontSize = TypeRole.figure,
         lineHeight = 34.sp,
-        fontWeight = FontWeight.ExtraBold,
+        fontWeight = FontWeight.Bold,
         fontFeatureSettings = "tnum",
     )
 
-    /** 38 sp Heavy (`tnum`) — главный пробег в «Итогах», дистанция в `ManeuverBanner` и компактном алерте. */
+    /** 38 sp Bold (`tnum`) — расстояние до манёвра, число-герой виджета. */
     val speedHud = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontSize = 38.sp,
-        lineHeight = 41.sp,
-        fontWeight = FontWeight.ExtraBold,
+        fontSize = TypeRole.maneuver,
+        lineHeight = 42.sp,
+        fontWeight = FontWeight.Bold,
         fontFeatureSettings = "tnum",
     )
 
-    /** 46 sp Bold (`tnum`) — крупный спидометр `SpeedHUDView`. */
+    /** 46 sp Bold (`tnum`) — скорость (телефон и машина), число-герой «Итогов». */
     val alertHero = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontSize = 46.sp,
+        fontSize = TypeRole.hero,
         lineHeight = 48.sp,
         fontWeight = FontWeight.Bold,
         fontFeatureSettings = "tnum",
     )
 
-    /** 96 sp Black (`tnum`) — дистанция до камеры на полноэкранном `ApproachAlertView`. */
+    /** 96 sp Bold (`tnum`) — дистанция до камеры на полноэкранном `ApproachAlertView`. */
     val alertMega = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontSize = 96.sp,
         lineHeight = 98.sp,
-        fontWeight = FontWeight.Black,
+        fontWeight = FontWeight.Bold,
         fontFeatureSettings = "tnum",
     )
 }

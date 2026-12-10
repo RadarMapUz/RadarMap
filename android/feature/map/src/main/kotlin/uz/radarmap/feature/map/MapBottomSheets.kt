@@ -10,6 +10,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -78,17 +79,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import uz.radarmap.data.AppSettingsState
 import uz.radarmap.data.VehicleEnergy
 import uz.radarmap.data.VoiceMode
 import uz.radarmap.designsystem.CameraCoinIcon
+import uz.radarmap.designsystem.ChoiceChip
 import uz.radarmap.designsystem.CloseButton
 import uz.radarmap.designsystem.EmptyState
 import uz.radarmap.designsystem.GroupTitle
+import uz.radarmap.designsystem.IconTile
 import uz.radarmap.designsystem.IconTone
 import uz.radarmap.designsystem.LocalRadarColors
 import uz.radarmap.designsystem.MapSurface
@@ -99,6 +99,7 @@ import uz.radarmap.designsystem.QuietButton
 import uz.radarmap.designsystem.RadarFormatting
 import uz.radarmap.designsystem.RadarRadius
 import uz.radarmap.designsystem.RadarSegmentedControl
+import uz.radarmap.designsystem.RadarSpace
 import uz.radarmap.designsystem.RadarTypography
 import uz.radarmap.designsystem.RadarUiIcon
 import uz.radarmap.designsystem.RowDivider
@@ -107,176 +108,118 @@ import uz.radarmap.designsystem.RowItem
 import uz.radarmap.designsystem.SecondaryButton
 import uz.radarmap.designsystem.SettingsToggleRow
 import uz.radarmap.designsystem.SheetHeader
+import uz.radarmap.designsystem.SpeedLimitSign
 import uz.radarmap.designsystem.StatCard
 import uz.radarmap.designsystem.TrafficColors
 import uz.radarmap.domain.AppConfig
 import uz.radarmap.domain.Camera
 import uz.radarmap.domain.CameraType
+import uz.radarmap.domain.CngStationDto
 import uz.radarmap.domain.DriveCamera
 import uz.radarmap.domain.GeoMath
 import uz.radarmap.domain.GeoPoint
-import uz.radarmap.location.LocationEngine
+import uz.radarmap.domain.MercatorPoint
+import uz.radarmap.domain.RegionCatalog
+import uz.radarmap.domain.RouteCorridor
+import uz.radarmap.domain.RouteProjection
+import uz.radarmap.domain.SearchIndex
+import uz.radarmap.domain.TripodHotspot
+import uz.radarmap.domain.Venue
 import uz.radarmap.map.MapCameraSnapshot
 import uz.radarmap.map.RadarMapController
+import uz.radarmap.network.RouteOption
 import java.util.Locale
+import kotlin.math.roundToInt
 
 private const val NEARBY_CAMERAS_LIMIT = 25
 private const val POPOVER_IDLE_CLOSE_MS = 8_000L
-private const val PARKED_SPEED_KMH = 20.0
 
-// ==================== 1. Поповер «Ещё» (TripMenuPanel, открывается кнопкой ⋯) ====================
+// ==================== 1. Поповер «Ещё» (Stage 1 / Stage 2: чисто текстовые строки БЕЗ плиток значков!) ====================
 
 internal enum class TripMenuAction {
+    // Покой (Stage 1)
     LAYERS,
-    SEARCH,
     MY_PLACES,
-    NEARBY_STOPS,
-    CAMERAS,
-    SHARE,
-    PAUSE_FAMILY,
-    START_TRIP,
-    ITOGI,
-    FINES,
     ADD_CAMERA,
+    GOING_HOME,
+    START_TRIP,
+    // Поездка (Stage 2)
+    ALONG_ROUTE,
+    SHARE,
+    ROUTE_OVERVIEW,
+    QUICK_TOGGLES,
+    PASSENGER,
+    // Общее
     SETTINGS,
 }
 
-private data class TripMenuRowModel(
+private data class MenuTextRow(
     val action: TripMenuAction,
     val title: String,
-    val icon: String,
-    val tone: IconTone,
-    val enabled: Boolean = true,
-    val hint: String? = null,
+    val subtitle: String? = null,
 )
 
 /**
- * Поповер меню «Ещё» (1:1 с `TripMenuPanel.swift` + `TripMenuSlots.swift`):
- * якорится над нижними панелями, вертикальные строки `44dp` `RowItem` со стилем D (`IconTone`),
- * фиксирует снимок раскладки при открытии (`openedParked` / `openedRow`) и автозакрывается через 8 с.
+ * Меню «Ещё» (Stage 1 / Stage 2, `docs/design_language.md`, §4.1, §4.2, §4.11):
+ * - Заголовок «Ещё» `19sp Bold` + `CloseButton` в `MapSurface` (`cornerPanel = 20.dp`, `edgeOverMap`, БЕЗ тени).
+ * - Только текстовые строки БЕЗ плиток иконок и БЕЗ заблокированных пунктов.
+ * - В покое: Слои, Мои места, Добавить камеру, Еду домой (если есть близкие), Начать поездку (если автостарт), Настройки.
+ * - В поездке: По пути, Поделиться прибытием (если ведение), Весь маршрут (если ведение), Звук и сигнал, Я пассажир, Настройки.
  */
 @Composable
 internal fun TripMenuPopoverHost(
-    locationEngine: LocationEngine,
     isTripActive: Boolean,
-    hasRoute: Boolean,
-    searchOnScreen: Boolean,
-    vehicleEnergy: VehicleEnergy,
+    isGuiding: Boolean,
+    isManualStartMode: Boolean,
+    hasFamilyRecipients: Boolean,
     isUz: Boolean,
     maxHeight: Dp,
     onAction: (TripMenuAction) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
-    tripDestinationsVisible: Boolean = false,
-    familySharingActive: Boolean = false,
-    parkedOverride: Boolean? = null,
 ) {
-    // Снимок состояния при открытии меню (TripMenuSlots.Opened): строки не прыгают под пальцем
-    val initialSpeed = remember { locationEngine.telemetry.value.speedKmh }
-    val openedParked = remember { !isTripActive || (parkedOverride ?: (initialSpeed < PARKED_SPEED_KMH)) }
-    val openedRow = remember { tripDestinationsVisible }
-
-    val underLeaveFlow = remember(locationEngine) {
-        locationEngine.telemetry.map { it.speedKmh < AppConfig.VOICE_MIN_SPEED_KMH }.distinctUntilChanged()
-    }
-    val underLeave by underLeaveFlow.collectAsStateWithLifecycle(
-        initialValue = initialSpeed < AppConfig.VOICE_MIN_SPEED_KMH,
-    )
     val latestOnClose by rememberUpdatedState(onClose)
 
-    val parkedSection = !isTripActive || (openedParked && underLeave)
-    val effectiveSearchOnScreen = searchOnScreen || openedRow
-    val placesMoved = openedRow && parkedSection
-
-    // Автозакрытие через 8 секунд простоя
-    LaunchedEffect(parkedSection, hasRoute, isTripActive) {
+    LaunchedEffect(isTripActive, isGuiding, isManualStartMode, hasFamilyRecipients) {
+        if (!isTripActive) return@LaunchedEffect
         delay(POPOVER_IDLE_CLOSE_MS)
         latestOnClose()
     }
 
-    val (stopLabel, stopIcon) = nearbyStopMenuLabelAndIcon(vehicleEnergy, isUz)
-    val stopTone = remember(vehicleEnergy) { IconTone.ofFuel(vehicleEnergy.name) }
-    val familyPauseActive = familySharingActive && isTripActive
-    val rows = remember(
-        isTripActive,
-        hasRoute,
-        effectiveSearchOnScreen,
-        placesMoved,
-        parkedSection,
-        familyPauseActive,
-        stopLabel,
-        stopIcon,
-        stopTone,
-        isUz,
-    ) {
+    val rows = remember(isTripActive, isGuiding, isManualStartMode, hasFamilyRecipients, isUz) {
         buildList {
-            add(TripMenuRowModel(TripMenuAction.LAYERS, if (isUz) "Qatlamlar" else "Слои", "layers", IconTone.MAP))
-            if (effectiveSearchOnScreen) {
-                add(TripMenuRowModel(TripMenuAction.SETTINGS, if (isUz) "Sozlamalar" else "Настройки", "settings", IconTone.SYSTEM))
-            } else {
-                add(TripMenuRowModel(TripMenuAction.SEARCH, if (isUz) "Qidiruv" else "Поиск", "search", IconTone.ROUTE))
-            }
-            if (placesMoved) {
-                add(TripMenuRowModel(TripMenuAction.ITOGI, if (isUz) "Natijalar" else "Итоги", "chart", IconTone.TRIP))
-            } else {
-                add(TripMenuRowModel(TripMenuAction.MY_PLACES, if (isUz) "Mening joylarim" else "Мои места", "star", IconTone.MONEY))
-            }
-            add(TripMenuRowModel(TripMenuAction.NEARBY_STOPS, stopLabel, stopIcon, stopTone))
-            add(
-                TripMenuRowModel(
-                    action = TripMenuAction.CAMERAS,
-                    title = if (hasRoute) {
-                        if (isUz) "Yoʻldagi kameralar" else "Камеры на маршруте"
-                    } else {
-                        if (isUz) "Yaqin kameralar" else "Ближайшие камеры"
-                    },
-                    icon = "camera",
-                    tone = IconTone.CAMERA,
-                ),
-            )
-            if (familyPauseActive && !hasRoute) {
+            if (!isTripActive) {
+                add(MenuTextRow(TripMenuAction.LAYERS, if (isUz) "Qatlamlar" else "Слои"))
                 add(
-                    TripMenuRowModel(
-                        action = TripMenuAction.PAUSE_FAMILY,
-                        title = if (isUz) "Yaqinlar uchun pauza" else "Пауза для близких",
-                        icon = "eyeSlash",
-                        tone = IconTone.SYSTEM,
+                    MenuTextRow(
+                        action = TripMenuAction.MY_PLACES,
+                        title = if (isUz) "Mening joylarim" else "Мои места",
+                        subtitle = if (isUz) "Uy, ish, sevimlilar" else "Дом, работа, избранное",
                     ),
                 )
-            } else {
-                add(
-                    TripMenuRowModel(
-                        action = TripMenuAction.SHARE,
-                        title = if (isUz) "Ulashish" else "Поделиться",
-                        icon = "share",
-                        tone = IconTone.ROUTE,
-                        enabled = hasRoute,
-                        hint = if (hasRoute) null else (if (isUz) "Yoʻnalish kerak" else "Нужен маршрут"),
-                    ),
-                )
-                if (familyPauseActive) {
+                add(MenuTextRow(TripMenuAction.ADD_CAMERA, if (isUz) "Kamera qoʻshish" else "Добавить камеру"))
+                if (hasFamilyRecipients) {
+                    add(MenuTextRow(TripMenuAction.GOING_HOME, if (isUz) "Uyga ketyapman" else "Еду домой"))
+                }
+                if (!isManualStartMode) {
                     add(
-                        TripMenuRowModel(
-                            action = TripMenuAction.PAUSE_FAMILY,
-                            title = if (isUz) "Yaqinlar uchun pauza" else "Пауза для близких",
-                            icon = "eyeSlash",
-                            tone = IconTone.SYSTEM,
+                        MenuTextRow(
+                            action = TripMenuAction.START_TRIP,
+                            title = if (isUz) "Safarni boshlash" else "Начать поездку",
+                            subtitle = if (isUz) "Odatda oʻzi boshlanadi" else "Обычно начинается сама",
                         ),
                     )
                 }
-            }
-            if (parkedSection) {
-                if (!isTripActive) {
-                    add(TripMenuRowModel(TripMenuAction.START_TRIP, if (isUz) "Safarni boshlash" else "Начать поездку", "play", IconTone.TRIP))
+                add(MenuTextRow(TripMenuAction.SETTINGS, if (isUz) "Sozlamalar" else "Настройки"))
+            } else {
+                add(MenuTextRow(TripMenuAction.ALONG_ROUTE, if (isUz) "Yoʻl-yoʻlakay" else "По пути"))
+                if (isGuiding) {
+                    add(MenuTextRow(TripMenuAction.SHARE, if (isUz) "Yetib borishni ulashish" else "Поделиться прибытием"))
+                    add(MenuTextRow(TripMenuAction.ROUTE_OVERVIEW, if (isUz) "Butun yoʻnalish" else "Весь маршрут"))
                 }
-                if (!placesMoved) {
-                    add(TripMenuRowModel(TripMenuAction.ITOGI, if (isUz) "Natijalar" else "Итоги", "chart", IconTone.TRIP))
-                }
-                add(TripMenuRowModel(TripMenuAction.FINES, if (isUz) "Jarimalar" else "Штрафы", "doc", IconTone.MONEY))
-                add(TripMenuRowModel(TripMenuAction.ADD_CAMERA, if (isUz) "Kamera qoʻshish" else "Добавить камеру", "plusViewfinder", IconTone.CAMERA))
-                if (!effectiveSearchOnScreen) {
-                    add(TripMenuRowModel(TripMenuAction.SETTINGS, if (isUz) "Sozlamalar" else "Настройки", "settings", IconTone.SYSTEM))
-                }
+                add(MenuTextRow(TripMenuAction.QUICK_TOGGLES, if (isUz) "Ovoz va signal" else "Звук и сигнал"))
+                add(MenuTextRow(TripMenuAction.PASSENGER, if (isUz) "Men yoʻlovchiman" else "Я пассажир"))
+                add(MenuTextRow(TripMenuAction.SETTINGS, if (isUz) "Sozlamalar" else "Настройки"))
             }
         }
     }
@@ -286,20 +229,19 @@ internal fun TripMenuPopoverHost(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(max = maxHeight),
-        cornerRadius = RadarRadius.panel,
-        contentPadding = PaddingValues(top = 4.dp, bottom = 6.dp),
+        cornerRadius = RadarRadius.cornerPanel,
+        contentPadding = PaddingValues(top = RadarSpace.gap, bottom = RadarSpace.gap),
     ) {
-        // Шапка поповера «Ещё» + CloseButton
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 16.dp, end = 6.dp),
+                .padding(start = RadarSpace.edge, end = RadarSpace.gap),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 text = if (isUz) "Yana" else "Ещё",
-                style = RadarTypography.captionSemibold,
-                color = colors.textSecondary,
+                style = RadarTypography.headlineNumeral,
+                color = colors.textPrimary,
                 modifier = Modifier.weight(1f),
             )
             CloseButton(onClick = onClose)
@@ -312,29 +254,25 @@ internal fun TripMenuPopoverHost(
         ) {
             rows.forEachIndexed { idx, row ->
                 if (idx > 0) {
-                    RowDivider(insetStart = 58.dp)
+                    RowDivider(insetStart = RadarSpace.edge)
                 }
-                Box(modifier = Modifier.alpha(if (row.enabled) 1f else 0.45f)) {
-                    RowItem(
-                        title = row.title,
-                        subtitle = row.hint,
-                        icon = row.icon,
-                        iconTone = row.tone,
-                        showChevron = false,
-                        onClick = if (row.enabled) ({ onAction(row.action) }) else null,
-                    )
-                }
+                RowItem(
+                    title = row.title,
+                    subtitle = row.subtitle,
+                    showChevron = false,
+                    onClick = { onAction(row.action) },
+                )
             }
         }
     }
 }
 
-// ==================== 2. Поповер «Оповещения» (QuickTogglesBar) ====================
+// ==================== 2. Поповер «Звук и сигнал» (QuickTogglesBar, открывается строго из Trip «…») ====================
 
 /**
- * Поповер быстрых тумблеров «Оповещения» (1:1 с `QuickTogglesBar.swift`):
- * открывается нажатием на `SpeedHUDView` или долгим нажатием на кнопку звука;
- * якорится на `10dp` ниже `topPanels`, автозакрытие через 8 с без касаний.
+ * Поповер «Звук и сигнал» (Stage 2, `docs/design_language.md`, §4.2, §4.7):
+ * открывается ТОЛЬКО из меню поездки «…» (без скрытых жестов по скорости или звуку);
+ * единый словарь голоса: «Обо всех / При превышении / Без голоса».
  */
 @Composable
 internal fun QuickTogglesBar(
@@ -346,44 +284,40 @@ internal fun QuickTogglesBar(
     onSelectVoiceMode: (VoiceMode) -> Unit,
     onToggleBeep: (Boolean) -> Unit,
     onToggleHaptics: (Boolean) -> Unit,
-    onMarkPassenger: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalRadarColors.current
     val latestOnClose by rememberUpdatedState(onClose)
 
-    // Перезапускаем 8-секундный таймер простоя при любом изменении тумблеров
     LaunchedEffect(isMuted, appState.voiceMode, appState.beepEnabled, appState.hapticsEnabled) {
         delay(POPOVER_IDLE_CLOSE_MS)
         latestOnClose()
     }
 
-    val voiceModes = remember { listOf(VoiceMode.OFF, VoiceMode.SMART, VoiceMode.ALWAYS) }
+    val voiceModes = remember { listOf(VoiceMode.ALWAYS, VoiceMode.SMART, VoiceMode.OFF) }
     val voiceLabels = remember(isUz) { voiceModes.map { voiceModeTitle(it, isUz) } }
     val selectedVoiceIdx = voiceModes.indexOf(appState.voiceMode).coerceAtLeast(0)
 
     MapSurface(
         modifier = modifier.fillMaxWidth(),
-        cornerRadius = RadarRadius.panel,
-        contentPadding = PaddingValues(14.dp),
+        cornerRadius = RadarRadius.cornerPanel,
+        contentPadding = PaddingValues(RadarSpace.edge),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            // Шапка «Оповещения» + CloseButton
+        Column(verticalArrangement = Arrangement.spacedBy(RadarSpace.inset)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = if (isUz) "Ogohlantirishlar" else "Оповещения",
-                    style = RadarTypography.captionSemibold,
-                    color = colors.textSecondary,
+                    text = if (isUz) "Ovoz va signal" else "Звук и сигнал",
+                    style = RadarTypography.headlineNumeral,
+                    color = colors.textPrimary,
                     modifier = Modifier.weight(1f),
                 )
                 CloseButton(onClick = onClose)
             }
 
-            // Полноширинная капсула звука
             val muteLabel = when {
                 isMuted -> if (isUz) "Ovozni yoqish" else "Включить звук"
                 isTripActive -> if (isUz) "Safar oxirigacha ovozsiz" else "Без звука до конца поездки"
@@ -397,8 +331,7 @@ internal fun QuickTogglesBar(
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            // 3-позиционный RadarSegmentedControl для VoiceMode + пояснение
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(RadarSpace.gap)) {
                 RadarSegmentedControl(
                     options = voiceLabels,
                     selectedIndex = selectedVoiceIdx,
@@ -407,11 +340,10 @@ internal fun QuickTogglesBar(
                 Text(
                     text = voiceModeDetail(appState.voiceMode, isUz),
                     style = RadarTypography.caption,
-                    color = colors.textTertiary,
+                    color = colors.textSecondary,
                 )
             }
 
-            // Переключатели «Сигнал у камеры» и «Вибрация»
             Column(modifier = Modifier.fillMaxWidth()) {
                 PopoverSwitchRow(
                     icon = "bell",
@@ -419,7 +351,7 @@ internal fun QuickTogglesBar(
                     checked = appState.beepEnabled,
                     onCheckedChange = onToggleBeep,
                 )
-                HorizontalDivider(thickness = 0.75.dp, color = colors.stroke)
+                HorizontalDivider(thickness = 1.dp, color = colors.stroke)
                 PopoverSwitchRow(
                     icon = "bellBadge",
                     title = if (isUz) "Tebranish" else "Вибрация",
@@ -431,39 +363,13 @@ internal fun QuickTogglesBar(
             if (appState.voiceMode == VoiceMode.OFF && !appState.beepEnabled && !appState.hapticsEnabled) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap),
                 ) {
                     RadarUiIcon(name = "infoCircle", tint = colors.warning, size = 16.dp)
                     Text(
                         text = if (isUz) "Kameralar faqat ekranda koʻrinadi" else "У камер — только экран",
-                        style = RadarTypography.bodyMediumRegular,
+                        style = RadarTypography.body,
                         color = colors.warning,
-                    )
-                }
-            }
-
-            // В активной поездке — «Я пассажир — завершить без записи»
-            if (isTripActive) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 2.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    QuietButton(
-                        text = if (isUz) "Men yoʻlovchiman — yozmasdan tugatish" else "Я пассажир — завершить без записи",
-                        destructive = true,
-                        onClick = {
-                            onMarkPassenger()
-                            onClose()
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Text(
-                        text = if (isUz) "Safar saqlanmaydi" else "Поездка не сохранится",
-                        style = RadarTypography.caption,
-                        color = colors.textTertiary,
                     )
                 }
             }
@@ -491,9 +397,9 @@ private fun PopoverSwitchRow(
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onCheckedChange(!checked)
             }
-            .padding(vertical = 4.dp),
+            .padding(vertical = RadarSpace.tight),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(RadarSpace.inset),
     ) {
         RadarUiIcon(name = icon, tint = colors.textSecondary, size = 18.dp)
         Text(
@@ -522,8 +428,7 @@ private fun PopoverSwitchRow(
 // ==================== 3. Встроенные нижние бары: MapPointBar + ReportPickerBar ====================
 
 /**
- * Встроенная нижняя панель долгого нажатия по карте (1:1 с `MapPointBar.swift`):
- * НЕ модальный шит, БЕЗ сырых координат широты/долготы!
+ * Встроенная нижняя панель долгого нажатия по карте (без сырых координат и без дубля «Своя камера»).
  */
 @Composable
 internal fun MapPointBar(
@@ -535,7 +440,6 @@ internal fun MapPointBar(
     onRouteHere: () -> Unit,
     onAddStop: (() -> Unit)?,
     onRadarHere: () -> Unit,
-    onOwnCamera: () -> Unit,
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -548,16 +452,16 @@ internal fun MapPointBar(
 
     MapSurface(
         modifier = modifier.fillMaxWidth(),
-        cornerRadius = RadarRadius.panel,
-        contentPadding = PaddingValues(12.dp),
+        cornerRadius = RadarRadius.cornerPanel,
+        contentPadding = PaddingValues(RadarSpace.inset),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(RadarSpace.inset)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap),
             ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(RadarSpace.tight)) {
                     Text(
                         text = title?.takeIf { it.isNotBlank() }
                             ?: if (isUz) "Xaritadagi nuqta" else "Точка на карте",
@@ -583,7 +487,7 @@ internal fun MapPointBar(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(IntrinsicSize.Min),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap),
                 ) {
                     MapPointDualButton(
                         text = if (isUz) "Yoʻl-yoʻlakay" else "По пути",
@@ -609,23 +513,12 @@ internal fun MapPointBar(
                 )
             }
 
-            Row(
+            QuietButton(
+                text = if (isUz) "Bu yerda radar!" else "Отметить радар здесь",
+                icon = "reportTriangle",
+                onClick = onRadarHere,
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                PointActionTile(
-                    icon = "reportTriangle",
-                    label = if (isUz) "Radar!" else "Радар!",
-                    onClick = onRadarHere,
-                    modifier = Modifier.weight(1f),
-                )
-                PointActionTile(
-                    icon = "scope",
-                    label = if (isUz) "Oʻz kameram" else "Своя камера",
-                    onClick = onOwnCamera,
-                    modifier = Modifier.weight(1f),
-                )
-            }
+            )
         }
     }
 }
@@ -643,8 +536,8 @@ private fun MapPointDualButton(
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             onClick()
         },
-        modifier = modifier.defaultMinSize(minHeight = 50.dp),
-        shape = RoundedCornerShape(RadarRadius.medium),
+        modifier = modifier.defaultMinSize(minHeight = 48.dp),
+        shape = RoundedCornerShape(RadarRadius.cornerInner),
         color = colors.surface,
         contentColor = colors.accent,
         border = BorderStroke(1.dp, colors.stroke),
@@ -652,16 +545,12 @@ private fun MapPointDualButton(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 10.dp),
+                .padding(horizontal = RadarSpace.inset, vertical = RadarSpace.gap),
             contentAlignment = Alignment.Center,
         ) {
             Text(
                 text = text,
-                style = RadarTypography.bodyMedium.copy(
-                    fontSize = 14.sp,
-                    lineHeight = 18.sp,
-                    fontWeight = FontWeight.SemiBold,
-                ),
+                style = RadarTypography.bodyMedium,
                 color = colors.accent,
                 textAlign = TextAlign.Center,
                 maxLines = 2,
@@ -671,38 +560,7 @@ private fun MapPointDualButton(
     }
 }
 
-@Composable
-private fun PointActionTile(
-    icon: String,
-    label: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = LocalRadarColors.current
-    Surface(
-        onClick = onClick,
-        modifier = modifier.defaultMinSize(minHeight = RadarRadius.controlSize),
-        shape = RoundedCornerShape(RadarRadius.small),
-        color = colors.quietFill,
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            RadarUiIcon(name = icon, tint = colors.textPrimary, size = 16.dp)
-            Text(
-                text = label,
-                style = RadarTypography.bodyMedium,
-                color = colors.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
-/** Встроенный пикер типа отметки для точки долгого нажатия (1:1 с `ReportPickerBar`). */
+/** Встроенный пикер типа отметки для точки долгого нажатия на карте. */
 @Composable
 internal fun ReportPickerBar(
     isUz: Boolean,
@@ -722,14 +580,14 @@ internal fun ReportPickerBar(
 
     MapSurface(
         modifier = modifier.fillMaxWidth(),
-        cornerRadius = RadarRadius.panel,
-        contentPadding = PaddingValues(12.dp),
+        cornerRadius = RadarRadius.cornerPanel,
+        contentPadding = PaddingValues(RadarSpace.inset),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(RadarSpace.inset)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap),
             ) {
                 RadarUiIcon(name = "reportTriangle", tint = colors.textPrimary, size = 16.dp)
                 Text(
@@ -742,7 +600,7 @@ internal fun ReportPickerBar(
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap),
             ) {
                 for ((wire, type, label) in items) {
                     Surface(
@@ -750,22 +608,18 @@ internal fun ReportPickerBar(
                         modifier = Modifier
                             .weight(1f)
                             .defaultMinSize(minHeight = 68.dp),
-                        shape = RoundedCornerShape(RadarRadius.small),
+                        shape = RoundedCornerShape(RadarRadius.cornerInner),
                         color = colors.quietFill,
                     ) {
                         Column(
-                            modifier = Modifier.padding(horizontal = 2.dp, vertical = 8.dp),
+                            modifier = Modifier.padding(horizontal = RadarSpace.tight, vertical = RadarSpace.gap),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
+                            verticalArrangement = Arrangement.spacedBy(RadarSpace.tight, Alignment.CenterVertically),
                         ) {
                             CameraCoinIcon(type = type, size = 30.dp)
                             Text(
                                 text = label,
-                                style = RadarTypography.captionSemibold.copy(
-                                    fontSize = 11.sp,
-                                    lineHeight = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                ),
+                                style = RadarTypography.captionSemibold,
                                 color = colors.textPrimary,
                                 textAlign = TextAlign.Center,
                                 maxLines = 1,
@@ -788,11 +642,6 @@ private enum class AddPointOption(val cameraType: CameraType, val isTripod: Bool
     TRIPOD(CameraType.Tripod, true),
 }
 
-/**
- * Прицел выбора точки / добавления своей камеры (1:1 с `AddCameraBar.swift` + `AddPointCrosshair`):
- * - Синий прицел строго по центру ВИДИМОЙ области карты НАД нижней панелью (измеряет высоту панели!).
- * - БЕЗ сырых координат широты/долготы!
- */
 @Composable
 internal fun AddPointCrosshairOverlay(
     mapController: RadarMapController,
@@ -821,7 +670,6 @@ internal fun AddPointCrosshairOverlay(
             .fillMaxSize()
             .onSizeChanged { overlayHeightPx = it.height },
     ) {
-        // Синий прицел строго по центру видимого окна карты НАД панелью
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -831,7 +679,6 @@ internal fun AddPointCrosshairOverlay(
             BlueMapCrosshair()
         }
 
-        // Нижняя панель выбора (учитывает клавиатуру через imePadding)
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -839,7 +686,7 @@ internal fun AddPointCrosshairOverlay(
                 .onSizeChanged { barHeightPx = it.height }
                 .navigationBarsPadding()
                 .imePadding()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .padding(horizontal = RadarSpace.edge, vertical = RadarSpace.gap),
         ) {
             if (isCustomCamera) {
                 AddCameraBar(
@@ -865,11 +712,6 @@ internal fun AddPointCrosshairOverlay(
     }
 }
 
-/**
- * Вычисляет точную географическую координату под центром синего прицела
- * `(H - barHeight) / 2` с учётом текущего масштаба, азимута и 3D-наклона карты
- * (через `DriveCamera.span` + `DriveCamera.groundOffset` — 1:1 с `AddPointAim`).
- */
 private fun resolveCrosshairCoordinate(
     snap: MapCameraSnapshot,
     overlayHeightDp: Double,
@@ -894,11 +736,9 @@ private fun BlueMapCrosshair() {
         val white = Color.White
         val accent = colors.accentFill
 
-        // Белая окантовка под синим кольцом
         drawCircle(color = white, radius = ringR, center = Offset(cx, cy), style = Stroke(width = 6.dp.toPx()))
         drawCircle(color = accent, radius = ringR, center = Offset(cx, cy), style = Stroke(width = 3.dp.toPx()))
 
-        // 4 штриха по сторонам света
         val tickLen = 11.dp.toPx()
         val inner = ringR - tickLen * 0.45f
         val outer = ringR + tickLen * 0.55f
@@ -913,7 +753,6 @@ private fun BlueMapCrosshair() {
             drawLine(accent, a, b, strokeWidth = 2.8.dp.toPx(), cap = StrokeCap.Round)
         }
 
-        // Центральная точка
         drawCircle(color = white, radius = 5.5.dp.toPx(), center = Offset(cx, cy))
         drawCircle(color = accent, radius = 3.8.dp.toPx(), center = Offset(cx, cy))
     }
@@ -933,14 +772,14 @@ private fun AddCameraBar(
         modifier = Modifier
             .fillMaxWidth()
             .imePadding(),
-        cornerRadius = RadarRadius.panel,
-        contentPadding = PaddingValues(14.dp),
+        cornerRadius = RadarRadius.cornerPanel,
+        contentPadding = PaddingValues(RadarSpace.edge),
     ) {
         Column(
             modifier = Modifier.verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(RadarSpace.inset),
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(RadarSpace.tight)) {
                 Text(
                     text = if (selected.isTripod) {
                         if (isUz) "Uchoyoq qayerda turibdi?" else "Где стоит тренога?"
@@ -957,7 +796,7 @@ private fun AddCameraBar(
                 )
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(RadarSpace.gap)) {
                 for (opt in AddPointOption.entries) {
                     val isSel = opt == selected
                     val title = when (opt) {
@@ -970,15 +809,15 @@ private fun AddCameraBar(
                         modifier = Modifier
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = RadarRadius.controlSize),
-                        shape = RoundedCornerShape(RadarRadius.small),
-                        color = if (isSel) colors.accentFill else colors.background,
+                        shape = RoundedCornerShape(RadarRadius.cornerInner),
+                        color = if (isSel) colors.accentFill else colors.quietFill,
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier.padding(horizontal = RadarSpace.inset, vertical = RadarSpace.gap),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(RadarSpace.inset),
                         ) {
-                            CameraCoinIcon(type = opt.cameraType, size = 26.dp, dashedRim = opt.isTripod)
+                            CameraCoinIcon(type = opt.cameraType, size = 28.dp, dashedRim = opt.isTripod)
                             Text(
                                 text = title,
                                 style = RadarTypography.bodyMedium,
@@ -1007,9 +846,9 @@ private fun AddCameraBar(
                     modifier = Modifier
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = RadarRadius.controlSize)
-                        .clip(RoundedCornerShape(RadarRadius.small))
-                        .background(colors.background)
-                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                        .clip(RoundedCornerShape(RadarRadius.cornerInner))
+                        .background(colors.quietFill)
+                        .padding(horizontal = RadarSpace.inset, vertical = RadarSpace.inset),
                     contentAlignment = Alignment.CenterStart,
                 ) {
                     if (name.isEmpty()) {
@@ -1032,7 +871,7 @@ private fun AddCameraBar(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(RadarSpace.inset),
             ) {
                 QuietButton(
                     text = if (isUz) "Bekor" else "Отмена",
@@ -1063,11 +902,11 @@ private fun PickPlaceBar(
     val colors = LocalRadarColors.current
     MapSurface(
         modifier = Modifier.fillMaxWidth(),
-        cornerRadius = RadarRadius.panel,
-        contentPadding = PaddingValues(14.dp),
+        cornerRadius = RadarRadius.cornerPanel,
+        contentPadding = PaddingValues(RadarSpace.edge),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(RadarSpace.inset)) {
+            Column(verticalArrangement = Arrangement.spacedBy(RadarSpace.tight)) {
                 Text(
                     text = if (isUz) "Xaritadan nuqtani tanlang" else "Выберите точку на карте",
                     style = RadarTypography.headline,
@@ -1081,7 +920,7 @@ private fun PickPlaceBar(
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(RadarSpace.inset),
             ) {
                 QuietButton(
                     text = if (isUz) "Bekor" else "Отмена",
@@ -1099,7 +938,7 @@ private fun PickPlaceBar(
     }
 }
 
-// ==================== Общая оболочка модальных штор 31D (фон background, карточки StatCard/RowGroup) ====================
+// ==================== Общая оболочка модальных штор (фон background, 8pt сетка, НОЛЬ тени) ====================
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -1120,15 +959,15 @@ private fun RadarModalSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 16.dp)
-                .padding(bottom = 16.dp),
+                .padding(horizontal = RadarSpace.edge)
+                .padding(bottom = RadarSpace.edge),
         ) {
             content()
         }
     }
 }
 
-// ==================== 5. CameraDetailSheet (1:1 с CameraDetailSheet.swift — БЕЗ жёлтой кнопки!) ====================
+// ==================== 5. CameraDetailSheet (Stage 3: 1 шапка, 1 RowGroup фактов, QuietButton) ====================
 
 private enum class CameraConfirmDialog { HIDE, DELETE_CUSTOM, GONE }
 
@@ -1143,6 +982,10 @@ fun CameraDetailSheet(
     onDeleteCustomCamera: (Camera) -> Unit,
     onDismiss: () -> Unit,
     liveLookRevision: Int = 0,
+    speedLimit: Int? = null,
+    canCancelOwn: Boolean = false,
+    onReportIssue: (camera: Camera, reason: String) -> Unit = { _, _ -> },
+    onCancelOwnReport: (Camera) -> Unit = {},
 ) {
     val colors = LocalRadarColors.current
     val context = LocalContext.current
@@ -1162,21 +1005,47 @@ fun CameraDetailSheet(
         String.format(Locale.US, "%.6f, %.6f", camera.lat, camera.lon)
     }
 
-    val sheetTitle = if (isMobile) {
-        if (isUz) "Haydovchilar belgisi" else "Отметка водителей"
-    } else {
-        RadarFormatting.cameraTypeTitle(camera.kind, lang)
+    val typeTitle = RadarFormatting.cameraTypeTitle(camera.kind, lang)
+    val addressSubtitle = remember(camera, isMobile, isCustom, typeTitle, isUz) {
+        when {
+            isMobile -> if (isUz) "Haydovchilar belgisi" else "Отметка водителей"
+            camera.displayTitle.isNotBlank() && camera.displayTitle != typeTitle -> camera.displayTitle
+            camera.city.isNotBlank() -> camera.city
+            camera.region.isNotBlank() -> camera.region
+            isCustom -> if (isUz) "Sizning kamerangiz" else "Ваша камера"
+            else -> null
+        }
     }
+
+    val factsLine = remember(distMeters, camera, isCustom, isMobile, lang, isUz) {
+        buildList {
+            if (distMeters != null) {
+                val d = RadarFormatting.distance(distMeters, lang)
+                add(if (isUz) "sizdan $d" else "$d от вас")
+            }
+            if (isCustom) {
+                add(if (isUz) "Sizning kamerangiz" else "Ваша камера")
+            } else if (!isMobile) {
+                val area = camera.city.ifBlank { camera.region }
+                if (area.isNotBlank() && area != addressSubtitle) add(area)
+            }
+            camera.dir?.let { add(formatCompassHeading(it, isUz)) }
+        }.joinToString(" · ")
+    }
+
+    val violations = camera.effectiveViolations
 
     RadarModalSheet(onDismiss = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(RadarSpace.inset),
         ) {
+            // Единая шапка: тип + адрес (БЕЗ второго заголовка в теле!)
             SheetHeader(
-                title = sheetTitle,
+                title = typeTitle,
+                subtitle = addressSubtitle,
                 onClose = onDismiss,
                 accessory = {
                     Box {
@@ -1194,7 +1063,7 @@ fun CameraDetailSheet(
                                     .background(colors.quietFill),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                RadarUiIcon(name = "ellipsis", tint = colors.accent, size = 14.dp)
+                                RadarUiIcon(name = "ellipsis", tint = colors.textSecondary, size = 14.dp)
                             }
                         }
                         DropdownMenu(
@@ -1250,79 +1119,68 @@ fun CameraDetailSheet(
                 },
             )
 
-            // Сводка: монетка 44dp + название/место + расстояние и направление
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                CameraCoinIcon(
-                    type = camera.kind,
-                    size = 44.dp,
-                    active = liveLookRevision >= 0 && camera.isActiveLiveMark(),
-                    dashedRim = camera.isUnconfirmedLiveMark,
-                )
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = if (isMobile) {
-                            RadarFormatting.cameraTypeTitle(camera.kind, lang)
-                        } else {
-                            camera.displayTitle.ifBlank { RadarFormatting.cameraTypeTitle(camera.kind, lang) }
-                        },
-                        style = RadarTypography.headline,
-                        color = colors.textPrimary,
+            // ОДИН RowGroup для всех фактов (15sp), монетка камеры — единственное цветовое пятно
+            RowGroup {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = RadarSpace.edge, vertical = RadarSpace.inset),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(RadarSpace.inset),
+                ) {
+                    CameraCoinIcon(
+                        type = camera.kind,
+                        size = 40.dp,
+                        active = liveLookRevision >= 0 && camera.isActiveLiveMark(),
+                        dashedRim = camera.isUnconfirmedLiveMark,
                     )
-                    val placeParts = buildList {
-                        if (distMeters != null) {
-                            val d = RadarFormatting.distance(distMeters, lang)
-                            add(if (isUz) "sizdan $d" else "$d от вас")
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(RadarSpace.tight),
+                    ) {
+                        if (factsLine.isNotEmpty()) {
+                            Text(
+                                text = factsLine,
+                                style = RadarTypography.body,
+                                color = colors.textPrimary,
+                            )
                         }
-                        if (isCustom) {
-                            add(if (isUz) "Sizning kamerangiz" else "Ваша камера")
-                        } else if (camera.city.isNotBlank()) {
-                            add(camera.city)
-                        } else if (camera.region.isNotBlank()) {
-                            add(camera.region)
+                        if (isMobile) {
+                            val trustText = if (camera.isUnconfirmedMobile) {
+                                if (isUz) "Hali tasdiqlanmagan" else "Ещё не подтверждена"
+                            } else {
+                                if (isUz) "Haydovchilar tasdiqlagan" else "Подтверждена водителями"
+                            }
+                            Text(
+                                text = trustText,
+                                style = RadarTypography.body,
+                                color = if (camera.isUnconfirmedMobile) colors.warning else colors.textSecondary,
+                            )
+                        } else if (factsLine.isEmpty()) {
+                            Text(
+                                text = if (isUz) "Statsionar nazorat" else "Стационарный контроль",
+                                style = RadarTypography.body,
+                                color = colors.textSecondary,
+                            )
                         }
-                        camera.dir?.let { add(formatCompassHeading(it, isUz)) }
                     }
-                    if (placeParts.isNotEmpty()) {
-                        Text(
-                            text = placeParts.joinToString(" · "),
-                            style = RadarTypography.body,
-                            color = colors.textSecondary,
-                        )
-                    }
-                    if (isMobile) {
-                        val trustText = if (camera.isUnconfirmedMobile) {
-                            if (isUz) "Hali tasdiqlanmagan" else "Ещё не подтверждена"
-                        } else {
-                            if (isUz) "Haydovchilar tasdiqlagan" else "Подтверждена водителями"
-                        }
-                        Text(
-                            text = trustText,
-                            style = RadarTypography.captionMedium,
-                            color = if (camera.isUnconfirmedMobile) colors.warning else colors.textSecondary,
-                        )
+                    if (speedLimit != null && speedLimit > 0) {
+                        SpeedLimitSign(limitKmh = speedLimit, size = 36.dp)
                     }
                 }
-            }
 
-            // Приблизительная позиция — раскрывашка StatCard
-            if (camera.isApproximate) {
-                StatCard(contentPadding = PaddingValues(0.dp)) {
+                if (camera.isApproximate) {
+                    RowDivider(insetStart = RadarSpace.edge)
                     RowItem(
                         title = if (isUz) "Joylashuv aniqlanmoqda — zaxira bilan ogohlantiramiz"
                         else "Место уточняется — предупреждаем с запасом",
-                        icon = "warningTriangle",
-                        iconTint = colors.warning,
                         titleRegular = true,
                         showChevron = false,
                         trailingContent = {
                             RadarUiIcon(
                                 name = if (reviewExpanded) "chevronUp" else "chevronDown",
                                 tint = colors.textTertiary,
-                                size = 13.dp,
+                                size = 14.dp,
                             )
                         },
                         onClick = { reviewExpanded = !reviewExpanded },
@@ -1336,137 +1194,38 @@ fun CameraDetailSheet(
                             },
                             style = RadarTypography.body,
                             color = colors.textSecondary,
-                            modifier = Modifier.padding(start = 58.dp, end = 16.dp, bottom = 12.dp),
+                            modifier = Modifier.padding(
+                                start = RadarSpace.edge,
+                                end = RadarSpace.edge,
+                                bottom = RadarSpace.inset,
+                            ),
                         )
                     }
                 }
-            }
 
-            // Блок действий: голосование / проверка актуальности / удаление своей
-            if (isMobile) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    GroupTitle(text = if (isUz) "Hali ham turibdimi?" else "Ещё стоит?")
-                    if (feedbackSent) {
-                        StatCard(contentPadding = PaddingValues(14.dp)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                RadarUiIcon(name = "checkCircle", tint = colors.success, size = 18.dp)
-                                Text(
-                                    text = if (isUz) "Rahmat, ovozingiz hisobga olindi." else "Спасибо! Голос учтён.",
-                                    style = RadarTypography.bodyMedium,
-                                    color = colors.success,
-                                )
-                            }
-                        }
-                    } else {
-                        RowGroup {
-                            RowItem(
-                                title = if (isUz) "Turibdi" else "Стоит",
-                                icon = "check",
-                                iconTint = colors.accent,
-                                showChevron = false,
-                                onClick = {
-                                    feedbackSent = true
-                                    onVoteMobile(camera, 1)
-                                },
-                            )
-                            RowDivider()
-                            RowItem(
-                                title = if (isUz) "Endi yoʻq" else "Уже нет",
-                                icon = "xmark",
-                                iconTint = colors.accent,
-                                showChevron = false,
-                                onClick = {
-                                    feedbackSent = true
-                                    onVoteMobile(camera, -1)
-                                },
-                            )
-                            RowDivider()
-                            RowItem(
-                                title = if (isUz) "Boshqa joyda turibdi" else "Стоит не там",
-                                icon = "pin",
-                                iconTint = colors.accent,
-                                showChevron = false,
-                                onClick = {
-                                    feedbackSent = true
-                                    onVoteMobile(camera, -1)
-                                },
-                            )
-                        }
-                    }
-                }
-            } else if (isCustom) {
-                QuietButton(
-                    text = if (isUz) "Kamerani oʻchirish" else "Удалить камеру",
-                    icon = "trash",
-                    destructive = true,
-                    onClick = { pendingConfirm = CameraConfirmDialog.DELETE_CUSTOM },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    GroupTitle(text = if (isUz) "Kamera joyidami?" else "Камера на месте?")
-                    if (feedbackSent) {
-                        StatCard(contentPadding = PaddingValues(14.dp)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                RadarUiIcon(name = "checkCircle", tint = colors.success, size = 18.dp)
-                                Text(
-                                    text = if (isUz) "Rahmat! Tekshiramiz va bazani yangilaymiz." else "Спасибо! Проверим и обновим базу.",
-                                    style = RadarTypography.bodyMedium,
-                                    color = colors.success,
-                                )
-                            }
-                        }
-                    } else {
-                        RowGroup {
-                            RowItem(
-                                title = if (isUz) "Joyida" else "На месте",
-                                icon = "check",
-                                iconTint = colors.accent,
-                                showChevron = false,
-                                onClick = { feedbackSent = true },
-                            )
-                            RowDivider()
-                            RowItem(
-                                title = if (isUz) "U yerda yoʻq" else "Её нет",
-                                icon = "xmark",
-                                iconTint = colors.accent,
-                                showChevron = false,
-                                onClick = { pendingConfirm = CameraConfirmDialog.GONE },
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Раскрывашка «Что умеет такой комплекс»
-            val violations = camera.effectiveViolations
-            if (!isMobile && violations.isNotEmpty()) {
-                StatCard(contentPadding = PaddingValues(0.dp)) {
+                if (!isMobile && violations.isNotEmpty()) {
+                    RowDivider(insetStart = RadarSpace.edge)
                     RowItem(
                         title = if (isUz) "Bunday majmua nimalarni qayd etadi" else "Что умеет такой комплекс",
-                        icon = "doc",
-                        iconTint = colors.textSecondary,
                         titleRegular = true,
                         showChevron = false,
                         trailingContent = {
                             RadarUiIcon(
                                 name = if (violationsExpanded) "chevronUp" else "chevronDown",
                                 tint = colors.textTertiary,
-                                size = 13.dp,
+                                size = 14.dp,
                             )
                         },
                         onClick = { violationsExpanded = !violationsExpanded },
                     )
                     AnimatedVisibility(visible = violationsExpanded) {
                         Column(
-                            modifier = Modifier.padding(start = 58.dp, end = 16.dp, bottom = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.padding(
+                                start = RadarSpace.edge,
+                                end = RadarSpace.edge,
+                                bottom = RadarSpace.inset,
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(RadarSpace.tight),
                         ) {
                             for (v in violations) {
                                 Text(
@@ -1483,33 +1242,111 @@ fun CameraDetailSheet(
                                 },
                                 style = RadarTypography.caption,
                                 color = colors.textTertiary,
-                                modifier = Modifier.padding(top = 4.dp),
+                                modifier = Modifier.padding(top = RadarSpace.tight),
                             )
                         }
                     }
                 }
             }
 
-            // Тихая разрушающая «Скрыть на моей карте» для камер реестра
-            if (!isMobile && !isCustom) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
+            // Действия по камере — тихие кнопки (QuietButton)
+            if (isMobile) {
+                if (canCancelOwn) {
                     QuietButton(
-                        text = if (isUz) "Xaritamdan yashirish" else "Скрыть на моей карте",
-                        icon = "eyeSlash",
+                        text = if (isUz) "Belgimni olib tashlash" else "Убрать мою отметку",
                         destructive = true,
-                        onClick = { pendingConfirm = CameraConfirmDialog.HIDE },
+                        onClick = {
+                            onCancelOwnReport(camera)
+                            onDismiss()
+                        },
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    Text(
-                        text = if (isUz) "Kamera ogohlantirmaydi. Tasdiq soʻraymiz" else "Камера замолчит. Спросим подтверждение",
-                        style = RadarTypography.caption,
-                        color = colors.textTertiary,
-                    )
+                } else if (feedbackSent) {
+                    StatCard(contentPadding = PaddingValues(RadarSpace.edge)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap),
+                        ) {
+                            RadarUiIcon(name = "checkCircle", tint = colors.success, size = 18.dp)
+                            Text(
+                                text = if (isUz) "Rahmat, ovozingiz hisobga olindi." else "Спасибо! Голос учтён.",
+                                style = RadarTypography.bodyMedium,
+                                color = colors.success,
+                            )
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap),
+                    ) {
+                        QuietButton(
+                            text = if (isUz) "Turibdi" else "Стоит",
+                            onClick = {
+                                feedbackSent = true
+                                onVoteMobile(camera, 1)
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                        QuietButton(
+                            text = if (isUz) "Endi yoʻq" else "Уже нет",
+                            onClick = {
+                                feedbackSent = true
+                                onVoteMobile(camera, -1)
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
+            } else if (isCustom) {
+                QuietButton(
+                    text = if (isUz) "Kamerani oʻchirish" else "Удалить камеру",
+                    destructive = true,
+                    onClick = { pendingConfirm = CameraConfirmDialog.DELETE_CUSTOM },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else {
+                if (feedbackSent) {
+                    StatCard(contentPadding = PaddingValues(RadarSpace.edge)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap),
+                        ) {
+                            RadarUiIcon(name = "checkCircle", tint = colors.success, size = 18.dp)
+                            Text(
+                                text = if (isUz) "Rahmat! Tekshiramiz va bazani yangilaymiz." else "Спасибо! Проверим и обновим базу.",
+                                style = RadarTypography.bodyMedium,
+                                color = colors.success,
+                            )
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap),
+                    ) {
+                        QuietButton(
+                            text = if (isUz) "Notoʻgʻri joy" else "Неверное место",
+                            onClick = {
+                                feedbackSent = true
+                                onReportIssue(camera, "wrong_place")
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                        QuietButton(
+                            text = if (isUz) "Kamera yoʻq" else "Камеры нет",
+                            onClick = { pendingConfirm = CameraConfirmDialog.GONE },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+
+                QuietButton(
+                    text = if (isUz) "Xaritamdan yashirish" else "Скрыть на моей карте",
+                    destructive = true,
+                    onClick = { pendingConfirm = CameraConfirmDialog.HIDE },
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
 
             // Вторичная кнопка «Маршрут сюда» (НИКОГДА не жёлтая на CameraDetail!)
@@ -1525,7 +1362,6 @@ fun CameraDetailSheet(
         }
     }
 
-    // Диалог подтверждения скрытия / удаления / жалобы
     pendingConfirm?.let { dialog ->
         val (dTitle, dMessage, dConfirm) = when (dialog) {
             CameraConfirmDialog.HIDE -> Triple(
@@ -1567,6 +1403,7 @@ fun CameraDetailSheet(
                             }
                             CameraConfirmDialog.GONE -> {
                                 feedbackSent = true
+                                onReportIssue(camera, "gone")
                             }
                         }
                     },
@@ -1583,7 +1420,499 @@ fun CameraDetailSheet(
     }
 }
 
-// ==================== 6. MapLayersSheet (1:1 с MapLayersControl.swift) ====================
+// ==================== 6. TripodPlaceSheet (Stage 3: 1 шапка + 1 связное предложение 15sp) ====================
+
+@Composable
+fun TripodPlaceSheet(
+    hotspot: TripodHotspot,
+    isUz: Boolean,
+    onDismiss: () -> Unit,
+) {
+    val colors = LocalRadarColors.current
+    val summary = remember(hotspot, isUz) {
+        val peak = when (hotspot.peak) {
+            0 -> if (isUz) "kechasi" else "ночью"
+            1 -> if (isUz) "ertalab" else "утром"
+            2 -> if (isUz) "kunduzi" else "днём"
+            3 -> if (isUz) "kechqurun" else "вечером"
+            else -> null
+        }
+        if (isUz) {
+            when {
+                peak != null && hotspot.days >= 2 ->
+                    "Haydovchilar bu yerda uchoyoqni tez-tez, ayniqsa $peak koʻrishgan. Yana paydo boʻlsa, oldindan ogohlantiramiz."
+                hotspot.n >= 3 ->
+                    "Haydovchilar bu joyda uchoyoqni bir necha bor belgilashgan. Yana paydo boʻlsa, oldindan ogohlantiramiz."
+                else ->
+                    "Bu uchastkada koʻchma radar tez-tez uchraydi. Paydo boʻlsa, oldindan ogohlantiramiz."
+            }
+        } else {
+            when {
+                peak != null && hotspot.days >= 2 ->
+                    "Водители не раз отмечали здесь треногу, чаще $peak. Предупредим заранее, если снова появится."
+                hotspot.n >= 3 ->
+                    "Водители не раз отмечали здесь треногу. Предупредим заранее, если снова появится."
+                else ->
+                    "На этом участке часто ставят передвижной радар. Предупредим заранее, если появится."
+            }
+        }
+    }
+
+    RadarModalSheet(onDismiss = onDismiss) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(RadarSpace.inset),
+        ) {
+            SheetHeader(
+                title = if (isUz) "Bu yerda tez-tez uchoyoq qoʻyiladi" else "Здесь часто ставят треногу",
+                onClose = onDismiss,
+            )
+            StatCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(RadarSpace.inset),
+                ) {
+                    CameraCoinIcon(
+                        type = CameraType.Tripod,
+                        size = 40.dp,
+                        active = false,
+                    )
+                    Text(
+                        text = summary,
+                        style = RadarTypography.body,
+                        color = colors.textPrimary,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+    }
+}
+
+// ==================== 7. AlongRouteSheet & LongTripSheet (Stage 3: SheetHeader, ChoiceChip, RowGroup) ====================
+
+private enum class AlongFilter { ALL, FUEL, HOTEL, FOOD }
+
+private data class CorridorVenue(
+    val venue: Venue,
+    val alongMeters: Double,
+    val offsetMeters: Double,
+    val cngStatus: CngStationDto? = null,
+)
+
+private fun fuelKindsFor(energy: VehicleEnergy): List<Venue.Kind> = when (energy) {
+    VehicleEnergy.CNG -> listOf(Venue.Kind.CNG, Venue.Kind.FUEL)
+    VehicleEnergy.LPG -> listOf(Venue.Kind.LPG, Venue.Kind.FUEL)
+    VehicleEnergy.ELECTRIC -> listOf(Venue.Kind.CHARGING)
+    VehicleEnergy.HYBRID -> listOf(Venue.Kind.FUEL, Venue.Kind.CHARGING)
+    else -> listOf(Venue.Kind.FUEL, Venue.Kind.CNG, Venue.Kind.LPG)
+}
+
+private fun queryWordFor(kind: Venue.Kind): String = when (kind) {
+    Venue.Kind.FUEL -> "азс"
+    Venue.Kind.CNG -> "метан"
+    Venue.Kind.LPG -> "пропан"
+    Venue.Kind.CHARGING -> "зарядка"
+    Venue.Kind.HOTEL -> "гостиница"
+    Venue.Kind.FOOD -> "кафе"
+    else -> kind.searchWords.firstOrNull().orEmpty()
+}
+
+private fun collectCorridorVenues(
+    routeCoordinates: List<GeoPoint>,
+    minAlongMeters: Double,
+    kinds: List<Venue.Kind>,
+    searchIndex: SearchIndex?,
+    cngStations: List<CngStationDto>,
+    limit: Int = 30,
+): List<CorridorVenue> {
+    if (routeCoordinates.size < 2 || searchIndex == null) return emptyList()
+    val mercator = routeCoordinates.map { MercatorPoint.from(it) }
+    val cumulative = DoubleArray(routeCoordinates.size)
+    var acc = 0.0
+    for (i in 1 until routeCoordinates.size) {
+        acc += GeoMath.fastDistance(routeCoordinates[i - 1], routeCoordinates[i])
+        cumulative[i] = acc
+    }
+    val sampleCount = 3
+    val anchors = (0 until sampleCount).map { idx ->
+        val pos = ((routeCoordinates.lastIndex.toDouble() * idx) / (sampleCount - 1).coerceAtLeast(1)).roundToInt()
+            .coerceIn(0, routeCoordinates.lastIndex)
+        routeCoordinates[pos]
+    }.distinct()
+
+    val seen = HashSet<String>()
+    val candidates = ArrayList<Venue>()
+    for (kind in kinds) {
+        val word = queryWordFor(kind)
+        if (word.isEmpty()) continue
+        for (anchor in anchors) {
+            val hits = searchIndex.search(word, near = anchor, streetLimit = 0, venueLimit = 80).venues
+            for (v in hits) {
+                if (v.kind == kind && seen.add(v.id)) candidates.add(v)
+            }
+        }
+    }
+
+    val out = ArrayList<CorridorVenue>()
+    for (venue in candidates) {
+        val proj = RouteProjection.project(
+            point = venue.point,
+            coords = routeCoordinates,
+            mercator = mercator,
+            cumulative = cumulative,
+            allowFullScan = true,
+        )
+        if (proj.deviationMeters > AppConfig.CORRIDOR_VENUE_METERS) continue
+        if (proj.along < minAlongMeters) continue
+        val cng = if (venue.kind == Venue.Kind.CNG) {
+            cngStations.firstOrNull { GeoMath.fastDistance(venue.point, GeoPoint(it.lat, it.lon)) <= 180.0 }
+        } else {
+            null
+        }
+        out.add(CorridorVenue(venue = venue, alongMeters = proj.along, offsetMeters = proj.deviationMeters, cngStatus = cng))
+    }
+    return out.sortedBy { it.alongMeters }.take(limit)
+}
+
+private fun formatCngTag(dto: CngStationDto, isUz: Boolean): String? {
+    val parts = buildList {
+        when (dto.status) {
+            "gas" -> add(if (isUz) "gaz bor" else "есть газ")
+            "nogas" -> add(if (isUz) "gaz yoʻq" else "нет газа")
+        }
+        val q = dto.queue
+        if (q != null && q > 0) {
+            add(if (isUz) "navbat ~$q daq" else "очередь ~$q мин")
+        }
+    }
+    return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
+}
+
+@Composable
+fun AlongRouteSheet(
+    routeCoordinates: List<GeoPoint>,
+    currentAlongMeters: Double,
+    vehicleEnergy: VehicleEnergy,
+    searchIndex: SearchIndex?,
+    cngStations: List<CngStationDto>,
+    isUz: Boolean,
+    onAddStop: (GeoPoint, String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val lang = if (isUz) "uz" else "ru"
+    var filter by remember { mutableStateOf(AlongFilter.ALL) }
+
+    val fuelLabel = remember(vehicleEnergy, isUz) {
+        when (vehicleEnergy) {
+            VehicleEnergy.ELECTRIC -> if (isUz) "Quvvatlash" else "Зарядки"
+            VehicleEnergy.CNG -> if (isUz) "Metan" else "Метан"
+            VehicleEnergy.LPG -> if (isUz) "Propan" else "Пропан"
+            else -> if (isUz) "Zapravkalar" else "Заправки"
+        }
+    }
+
+    val kinds = remember(filter, vehicleEnergy) {
+        when (filter) {
+            AlongFilter.ALL -> (fuelKindsFor(vehicleEnergy) + listOf(Venue.Kind.HOTEL, Venue.Kind.FOOD)).distinct()
+            AlongFilter.FUEL -> fuelKindsFor(vehicleEnergy)
+            AlongFilter.HOTEL -> listOf(Venue.Kind.HOTEL)
+            AlongFilter.FOOD -> listOf(Venue.Kind.FOOD)
+        }
+    }
+
+    val items = remember(routeCoordinates, currentAlongMeters, kinds, searchIndex, cngStations) {
+        collectCorridorVenues(
+            routeCoordinates = routeCoordinates,
+            minAlongMeters = (currentAlongMeters - 200.0).coerceAtLeast(0.0),
+            kinds = kinds,
+            searchIndex = searchIndex,
+            cngStations = cngStations,
+            limit = 30,
+        )
+    }
+
+    RadarModalSheet(onDismiss = onDismiss) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(RadarSpace.inset),
+        ) {
+            SheetHeader(
+                title = if (isUz) "Yoʻl-yoʻlakay" else "По пути",
+                onClose = onDismiss,
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap),
+            ) {
+                ChoiceChip(
+                    label = if (isUz) "Barchasi" else "Все",
+                    selected = filter == AlongFilter.ALL,
+                    onClick = { filter = AlongFilter.ALL },
+                )
+                ChoiceChip(
+                    label = fuelLabel,
+                    selected = filter == AlongFilter.FUEL,
+                    onClick = { filter = AlongFilter.FUEL },
+                )
+                ChoiceChip(
+                    label = if (isUz) "Mehmonxona" else "Гостиницы",
+                    selected = filter == AlongFilter.HOTEL,
+                    onClick = { filter = AlongFilter.HOTEL },
+                )
+                ChoiceChip(
+                    label = if (isUz) "Kafe" else "Кафе",
+                    selected = filter == AlongFilter.FOOD,
+                    onClick = { filter = AlongFilter.FOOD },
+                )
+            }
+
+            if (items.isEmpty()) {
+                EmptyState(
+                    icon = "routeArrow",
+                    title = if (isUz) "Yoʻl boʻyida joylar topilmadi" else "По пути ничего не нашлось",
+                    message = if (isUz) {
+                        "Boshqa toifani tanlang yoki yoʻnalish boʻylab oldinga harakatlaning."
+                    } else {
+                        "Попробуйте другую категорию или посмотрите дальше по маршруту."
+                    },
+                    inCard = false,
+                )
+            } else {
+                RowGroup {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 420.dp),
+                    ) {
+                        itemsIndexed(items, key = { _, item -> item.venue.id }) { idx, item ->
+                            if (idx > 0) RowDivider()
+                            val ahead = (item.alongMeters - currentAlongMeters).coerceAtLeast(0.0)
+                            val title = item.venue.name.ifBlank { venueKindTitle(item.venue.kind, isUz) }
+                            val distPart = if (isUz) {
+                                "${RadarFormatting.distance(ahead, lang)} dan"
+                            } else {
+                                "через ${RadarFormatting.distance(ahead, lang)}"
+                            }
+                            val offsetPart = if (item.offsetMeters >= 150.0) {
+                                val off = RadarFormatting.distance(item.offsetMeters, lang)
+                                if (isUz) "$off chetda" else "$off в сторону"
+                            } else {
+                                null
+                            }
+                            val cngPart = item.cngStatus?.let { formatCngTag(it, isUz) }
+                            val subtitle = listOfNotNull(distPart, offsetPart, cngPart).joinToString(" · ")
+
+                            RowItem(
+                                title = title,
+                                subtitle = subtitle,
+                                showChevron = false,
+                                leadingContent = {
+                                    IconTile(
+                                        icon = venueKindGlyph(item.venue.kind),
+                                        tone = IconTone.ofVenueKind(item.venue.kind),
+                                    )
+                                },
+                                trailingContent = {
+                                    PillButton(
+                                        text = if (isUz) "Kirib oʻtish" else "Заехать",
+                                        style = PillButtonStyle.QUIET,
+                                        onClick = {
+                                            onAddStop(item.venue.point, title)
+                                            onDismiss()
+                                        },
+                                    )
+                                },
+                                onClick = {
+                                    onAddStop(item.venue.point, title)
+                                    onDismiss()
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun LongTripSheet(
+    route: RouteOption,
+    routeCameras: List<RouteCameraEntry>,
+    vehicleEnergy: VehicleEnergy,
+    searchIndex: SearchIndex?,
+    cngStations: List<CngStationDto>,
+    regions: List<RegionCatalog.Region>,
+    downloadedRegionIds: Set<String>,
+    isUz: Boolean,
+    onAddStop: (GeoPoint, String) -> Unit,
+    onSelectCamera: (Camera) -> Unit,
+    onDismiss: () -> Unit,
+    liveLookRevision: Int = 0,
+) {
+    val colors = LocalRadarColors.current
+    val lang = if (isUz) "uz" else "ru"
+
+    val fuelStops = remember(route.points, vehicleEnergy, searchIndex, cngStations) {
+        collectCorridorVenues(
+            routeCoordinates = route.points,
+            minAlongMeters = 1_000.0,
+            kinds = fuelKindsFor(vehicleEnergy),
+            searchIndex = searchIndex,
+            cngStations = cngStations,
+            limit = 6,
+        )
+    }
+
+    val regionSummary = remember(regions, downloadedRegionIds, lang, isUz) {
+        if (regions.isEmpty()) null else {
+            val names = RouteCorridor.shortNames(regions.map { it.title(lang) })
+            val missingCount = regions.count { it.id !in downloadedRegionIds }
+            val listText = names.joinToString(" → ")
+            if (missingCount > 0) {
+                val tail = if (isUz) "$missingCount ta hudud oflayn yuklanmagan" else "без офлайн-карты: $missingCount"
+                "$listText · $tail"
+            } else {
+                listText
+            }
+        }
+    }
+
+    RadarModalSheet(onDismiss = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(RadarSpace.inset),
+        ) {
+            SheetHeader(
+                title = if (isUz) "Uzoq yoʻl oldidan" else "Перед дальней дорогой",
+                onClose = onDismiss,
+            )
+
+            StatCard {
+                Column(verticalArrangement = Arrangement.spacedBy(RadarSpace.gap)) {
+                    Text(
+                        text = "${RadarFormatting.distance(route.distanceMeters, lang)} · ${RadarFormatting.duration(route.durationSeconds, lang)}",
+                        style = RadarTypography.headlineNumeral,
+                        color = colors.textPrimary,
+                    )
+                    Text(
+                        text = if (routeCameras.isEmpty()) {
+                            if (isUz) "Yoʻnalishda kameralar topilmadi" else "Камер на маршруте не найдено"
+                        } else {
+                            camerasCountLabel(routeCameras.size, isUz)
+                        },
+                        style = RadarTypography.body,
+                        color = colors.textSecondary,
+                    )
+                    if (regionSummary != null) {
+                        Text(
+                            text = regionSummary,
+                            style = RadarTypography.body,
+                            color = colors.textSecondary,
+                        )
+                    }
+                }
+            }
+
+            if (fuelStops.isNotEmpty()) {
+                GroupTitle(
+                    text = when (vehicleEnergy) {
+                        VehicleEnergy.ELECTRIC -> if (isUz) "Yoʻldagi quvvatlash" else "Зарядки по пути"
+                        VehicleEnergy.CNG -> if (isUz) "Yoʻldagi metan" else "Метан по пути"
+                        VehicleEnergy.LPG -> if (isUz) "Yoʻldagi propan" else "Пропан по пути"
+                        else -> if (isUz) "Yoʻldagi zapravkalar" else "Заправки по пути"
+                    },
+                )
+                RowGroup {
+                    fuelStops.forEachIndexed { idx, item ->
+                        if (idx > 0) RowDivider()
+                        val title = item.venue.name.ifBlank { venueKindTitle(item.venue.kind, isUz) }
+                        val kmText = if (isUz) {
+                            "${RadarFormatting.distance(item.alongMeters, lang)} da"
+                        } else {
+                            "на ${RadarFormatting.distance(item.alongMeters, lang)}"
+                        }
+                        val cngPart = item.cngStatus?.let { formatCngTag(it, isUz) }
+                        val subtitle = listOfNotNull(kmText, cngPart).joinToString(" · ")
+                        RowItem(
+                            title = title,
+                            subtitle = subtitle,
+                            showChevron = false,
+                            leadingContent = {
+                                IconTile(
+                                    icon = venueKindGlyph(item.venue.kind),
+                                    tone = IconTone.ofVenueKind(item.venue.kind),
+                                )
+                            },
+                            trailingContent = {
+                                PillButton(
+                                    text = if (isUz) "Kirib oʻtish" else "Заехать",
+                                    style = PillButtonStyle.QUIET,
+                                    onClick = {
+                                        onAddStop(item.venue.point, title)
+                                        onDismiss()
+                                    },
+                                )
+                            },
+                            onClick = {
+                                onAddStop(item.venue.point, title)
+                                onDismiss()
+                            },
+                        )
+                    }
+                }
+            }
+
+            if (routeCameras.isNotEmpty()) {
+                GroupTitle(text = if (isUz) "Yoʻldagi kameralar" else "Камеры на маршруте")
+                RowGroup {
+                    routeCameras.take(20).forEachIndexed { idx, entry ->
+                        if (idx > 0) RowDivider()
+                        val kmText = RadarFormatting.distance(entry.alongMeters, lang)
+                        RowItem(
+                            title = entry.camera.displayTitle.ifBlank { RadarFormatting.cameraTypeTitle(entry.camera.kind, lang) },
+                            subtitle = RadarFormatting.cameraTypeTitle(entry.camera.kind, lang),
+                            trailingValue = kmText,
+                            showChevron = false,
+                            leadingContent = {
+                                CameraCoinIcon(
+                                    type = entry.camera.kind,
+                                    size = 30.dp,
+                                    active = liveLookRevision >= 0 && entry.camera.isActiveLiveMark(),
+                                    dashedRim = entry.camera.isUnconfirmedLiveMark,
+                                )
+                            },
+                            onClick = {
+                                onDismiss()
+                                onSelectCamera(entry.camera)
+                            },
+                        )
+                    }
+                }
+            }
+
+            Text(
+                text = if (isUz) {
+                    "Aloqa uziladigan hududlar uchun oflayn xaritalarni oldindan yuklab oling."
+                } else {
+                    "Офлайн-карты областей и база камер работают в дороге без связи."
+                },
+                style = RadarTypography.caption,
+                color = colors.textSecondary,
+                modifier = Modifier.padding(horizontal = RadarSpace.tight),
+            )
+        }
+    }
+}
+
+// ==================== 8. MapLayersSheet (нейтральные плитки IconTone.NEUTRAL, 8pt сетка) ====================
 
 @Composable
 fun MapLayersSheet(
@@ -1607,7 +1936,7 @@ fun MapLayersSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(RadarSpace.gap),
         ) {
             SheetHeader(
                 title = if (isUz) "Qatlamlar" else "Слои",
@@ -1620,13 +1949,13 @@ fun MapLayersSheet(
                     options = tiltOptions,
                     selectedIndex = if (appState.tilt3DEnabled) 1 else 0,
                     onSelect = { idx -> onToggleTilt3d(idx == 1) },
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    modifier = Modifier.padding(horizontal = RadarSpace.edge, vertical = RadarSpace.inset),
                 )
-                RowDivider(insetStart = 16.dp)
+                RowDivider(insetStart = RadarSpace.edge)
                 SettingsToggleRow(
                     title = if (isUz) "Tirbandlik" else "Пробки",
                     icon = "map",
-                    iconTone = IconTone.MAP,
+                    iconTone = IconTone.NEUTRAL,
                     checked = appState.trafficLayerEnabled,
                     onCheckedChange = onToggleTraffic,
                 )
@@ -1634,7 +1963,7 @@ fun MapLayersSheet(
                 SettingsToggleRow(
                     title = if (isUz) "Kafe va doʻkonlar" else "Кафе и магазины",
                     icon = "cafe",
-                    iconTone = IconTone.MAP,
+                    iconTone = IconTone.NEUTRAL,
                     checked = appState.placesLayerEnabled,
                     onCheckedChange = onTogglePlaces,
                 )
@@ -1642,7 +1971,7 @@ fun MapLayersSheet(
                 SettingsToggleRow(
                     title = if (isUz) "Binolar" else "Здания",
                     icon = "home",
-                    iconTone = IconTone.MAP,
+                    iconTone = IconTone.NEUTRAL,
                     checked = appState.buildingsLayerEnabled,
                     onCheckedChange = onToggleBuildings3d,
                 )
@@ -1655,7 +1984,7 @@ fun MapLayersSheet(
                     subtitle = if (isUz) "Safarda qiyalik tezlikka qarab oʻzi tanlanadi"
                     else "Наклон в поездке подбирается по скорости сам",
                     icon = "layers",
-                    iconTone = IconTone.MAP,
+                    iconTone = IconTone.NEUTRAL,
                     checked = appState.drive3DEnabled,
                     onCheckedChange = onToggleDrive3d,
                 )
@@ -1666,18 +1995,18 @@ fun MapLayersSheet(
                 SettingsToggleRow(
                     title = if (isUz) "Masshtab +/−" else "Масштаб +/−",
                     icon = "plus",
-                    iconTone = IconTone.MAP,
+                    iconTone = IconTone.NEUTRAL,
                     checked = appState.showZoomButtons,
                     onCheckedChange = onToggleZoomButtons,
                 )
             }
 
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(RadarSpace.tight))
             RowGroup {
                 RowItem(
                     title = if (isUz) "Tirbandlik belgilari" else "Обозначения пробок",
                     icon = "infoCircle",
-                    iconTone = IconTone.SYSTEM,
+                    iconTone = IconTone.NEUTRAL,
                     titleRegular = true,
                     onClick = onOpenTrafficLegend,
                 )
@@ -1686,7 +2015,7 @@ fun MapLayersSheet(
     }
 }
 
-// ==================== 7. NearbyCamerasSheet (31D RowGroup + EmptyState) ====================
+// ==================== 9. NearbyCamerasSheet ====================
 
 @Composable
 fun NearbyCamerasSheet(
@@ -1778,7 +2107,7 @@ fun NearbyCamerasSheet(
     }
 }
 
-// ==================== 8. RouteCamerasSheet (31D RowGroup, Впереди / Позади + «Все камеры рядом») ====================
+// ==================== 10. RouteCamerasSheet ====================
 
 @Composable
 fun RouteCamerasSheet(
@@ -1800,13 +2129,15 @@ fun RouteCamerasSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(RadarSpace.gap),
         ) {
             SheetHeader(
                 title = if (isUz) "Yoʻldagi kameralar" else "Камеры на маршруте",
                 subtitle = if (ahead.isNotEmpty()) {
                     if (isUz) "oldinda ${ahead.size}" else "впереди ${ahead.size}"
-                } else null,
+                } else {
+                    null
+                },
                 onClose = onDismiss,
             )
 
@@ -1895,7 +2226,7 @@ fun RouteCamerasSheet(
     }
 }
 
-// ==================== 9. TrafficLegendSheet (31D StatCard + TrafficColors) ====================
+// ==================== 11. TrafficLegendSheet ====================
 
 @Composable
 internal fun TrafficLegendSheet(
@@ -1911,7 +2242,7 @@ internal fun TrafficLegendSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(RadarSpace.inset),
         ) {
             SheetHeader(
                 title = if (isUz) "Tirbandlik" else "Пробки",
@@ -1927,13 +2258,13 @@ internal fun TrafficLegendSheet(
                 StatCard {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(RadarSpace.inset),
                     ) {
                         Box(
                             modifier = Modifier
-                                .width(34.dp)
-                                .height(7.dp)
-                                .clip(CircleShape)
+                                .width(32.dp)
+                                .height(8.dp)
+                                .clip(RoundedCornerShape(50))
                                 .background(TrafficColors.levelColor(score.level, day)),
                         )
                         Text(
@@ -1942,7 +2273,7 @@ internal fun TrafficLegendSheet(
                             color = colors.textPrimary,
                         )
                     }
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(RadarSpace.tight))
                     Text(
                         text = if (isUz) "Hozirgi haydovchilar maʼlumoti boʻyicha" else "По данным водителей сейчас",
                         style = RadarTypography.body,
@@ -1952,10 +2283,10 @@ internal fun TrafficLegendSheet(
             }
 
             StatCard {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(RadarSpace.inset)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(RadarSpace.edge),
                     ) {
                         TrafficLegendItem(
                             color = TrafficColors.levelColor(1, day),
@@ -1970,7 +2301,7 @@ internal fun TrafficLegendSheet(
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(RadarSpace.edge),
                     ) {
                         TrafficLegendItem(
                             color = TrafficColors.levelColor(3, day),
@@ -1983,16 +2314,16 @@ internal fun TrafficLegendSheet(
                             modifier = Modifier.weight(1f),
                         )
                     }
-                    HorizontalDivider(thickness = 0.75.dp, color = colors.stroke)
+                    HorizontalDivider(thickness = 1.dp, color = colors.stroke)
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(RadarSpace.inset),
                     ) {
                         Box(
                             modifier = Modifier
-                                .width(26.dp)
-                                .height(3.5.dp)
-                                .clip(CircleShape)
+                                .width(24.dp)
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(50))
                                 .background(TrafficColors.levelColor(1, day).copy(alpha = 0.5f)),
                         )
                         Text(
@@ -2021,13 +2352,13 @@ private fun TrafficLegendItem(
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap),
     ) {
         Box(
             modifier = Modifier
-                .width(26.dp)
-                .height(6.dp)
-                .clip(CircleShape)
+                .width(24.dp)
+                .height(8.dp)
+                .clip(RoundedCornerShape(50))
                 .background(color),
         )
         Text(

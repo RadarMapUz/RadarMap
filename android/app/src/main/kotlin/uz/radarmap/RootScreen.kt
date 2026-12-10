@@ -65,6 +65,8 @@ fun RootScreen(
     val scope = rememberCoroutineScope()
     val appSettings by env.settings.state.collectAsStateWithLifecycle()
     val isCarConnected by CarSessionBridge.isCarConnected.collectAsStateWithLifecycle()
+    val familySharingActive by env.locationEngine.familySharingActive.collectAsStateWithLifecycle()
+    val familyRecipients by env.userStore.familyRecipients.collectAsStateWithLifecycle()
     val mapController = remember { RadarMapController() }
 
     var onboardingCompleted by remember { mutableStateOf<Boolean?>(null) }
@@ -245,7 +247,10 @@ fun RootScreen(
                     BackHandler(enabled = overlay != RootOverlay.None) {
                         overlay = when (val cur = overlay) {
                             is RootOverlay.PlacePicker -> {
-                                if (cur.slot != null) RootOverlay.Settings else RootOverlay.Search()
+                                if (cur.slot != null) RootOverlay.MyPlaces else RootOverlay.Search()
+                            }
+                            is RootOverlay.Search -> {
+                                if (cur.pickingSlot != null) RootOverlay.MyPlaces else RootOverlay.None
                             }
                             else -> RootOverlay.None
                         }
@@ -272,6 +277,22 @@ fun RootScreen(
                             onOpenSettings = { overlay = RootOverlay.Settings },
                             onOpenTripDetail = { overlay = RootOverlay.Itogi },
                             mobileCameraService = env.mobileCameraService,
+                            offlineRegionService = env.offlineRegionService,
+                            searchIndexStore = env.searchIndexStore,
+                            speedLimitService = env.speedLimitService,
+                            shareService = env.shareService,
+                            familySharingActive = familySharingActive,
+                            hasFamilyRecipients = familyRecipients.any { it.enabled },
+                            onGoingHome = {
+                                env.shareService.markGoingHome()
+                                val home = appSettings.homePlace
+                                if (home != null) {
+                                    env.locationEngine.buildRoute(home.coordinate, home.name)
+                                } else {
+                                    env.locationEngine.startTrip(manual = true)
+                                }
+                            },
+                            onPauseFamily = { env.locationEngine.pauseFamilySharing() },
                         )
 
                         val currentPos = env.locationEngine.telemetry.value.coordinate
@@ -294,7 +315,7 @@ fun RootScreen(
                                         val slot = active.pickingSlot
                                         if (slot != null) {
                                             saveSlotPlace(slot, sel)
-                                            overlay = RootOverlay.Settings
+                                            overlay = RootOverlay.MyPlaces
                                         } else {
                                             overlay = RootOverlay.None
                                             mapController.moveTo(sel.coordinate, zoom = 16.0)
@@ -307,7 +328,9 @@ fun RootScreen(
                                     onPickOnMap = {
                                         overlay = RootOverlay.PlacePicker(active.pickingSlot)
                                     },
-                                    onClose = { overlay = RootOverlay.None },
+                                    onClose = {
+                                        overlay = if (active.pickingSlot != null) RootOverlay.MyPlaces else RootOverlay.None
+                                    },
                                 )
                             }
                             RootOverlay.MyPlaces -> {
@@ -343,14 +366,14 @@ fun RootScreen(
                                         val slot = active.slot
                                         if (slot != null) {
                                             saveSlotPlace(slot, sel)
-                                            overlay = RootOverlay.Settings
+                                            overlay = RootOverlay.MyPlaces
                                         } else {
                                             overlay = RootOverlay.None
                                             env.locationEngine.buildRoute(sel.coordinate, sel.title)
                                         }
                                     },
                                     onCancel = {
-                                        overlay = if (active.slot != null) RootOverlay.Settings else RootOverlay.Search()
+                                        overlay = if (active.slot != null) RootOverlay.MyPlaces else RootOverlay.Search()
                                     },
                                 )
                             }

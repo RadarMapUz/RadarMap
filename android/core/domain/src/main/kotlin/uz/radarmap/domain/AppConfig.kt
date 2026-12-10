@@ -465,4 +465,28 @@ object AppConfig {
     const val COMMUTE_PLACE_RADIUS_METERS: Double = 400.0
     const val COMMUTE_MIN_TRIPS: Int = 3
     const val COMMUTE_WINDOW_DAYS: Int = 30
+
+    // --- Отметка водителя: выбор типа, «Отменить», сдвиг по треку и отказ «рано» (429, 10.12) ---
+    const val REPORT_SNAP_MAX_METERS: Double = 40.0
+    const val REPORT_MAX_FIX_ACCURACY_METERS: Double = MAX_HORIZONTAL_ACCURACY_METERS
+    const val REPORT_MAX_FIX_AGE_SECONDS: Double = 15.0
+    const val REPORT_MAX_FIX_AGE_CONTINUOUS_SECONDS: Double = 10 * 60.0
+    const val REPORT_CANCEL_WINDOW_SECONDS: Double = 10 * 60.0
+    const val REPORT_CHOOSE_SECONDS: Double = 3.0
+    const val REPORT_CHOOSE_RESUME_SECONDS: Double = 1.5
+    const val REPORT_UNDO_SECONDS: Double = 8.0
+    const val REPORT_UNDO_RESUME_SECONDS: Double = 5.0
+    const val REPORT_FAILURE_NOTICE_SECONDS: Double = 5.0
+    const val REPORT_GRID_IDLE_SECONDS: Double = 10.0
+    const val REPORT_NO_FIX_WAIT_SECONDS: Double = 3.0
+    const val REPORT_REMOTE_FIX_WAIT_SECONDS: Double = 6.0
+    const val REPORT_REACTION_SECONDS: Double = 3.5
+    const val REPORT_SIRI_EXTRA_SECONDS: Double = 3.0
+    const val REPORT_TRACK_SECONDS: Double = 15.0
+    const val REPORT_MAX_BACK_METERS: Double = 150.0
+    const val REPORT_QUEUED_CANCEL_WAIT_SECONDS: Double = 15.0
+    const val REPORT_TOO_SOON_FALLBACK_SECONDS: Double = 125.0
+    const val REPORT_TOO_SOON_MARGIN_SECONDS: Double = 3.0
+    const val REPORT_TOO_SOON_RETRY_MIN_SECONDS: Double = 5.0
+    const val REPORT_TOO_SOON_MAX_ATTEMPTS: Int = 4
 }

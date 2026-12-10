@@ -38,6 +38,7 @@ import uz.radarmap.designsystem.LocalRadarColors
 import uz.radarmap.designsystem.RadarFormatting
 import uz.radarmap.designsystem.RadarGlyphIcon
 import uz.radarmap.designsystem.RadarMapTheme
+import uz.radarmap.designsystem.RadarSpace
 import uz.radarmap.designsystem.RadarTypography
 import uz.radarmap.designsystem.SecondaryButton
 import uz.radarmap.designsystem.SolidPanel
@@ -74,7 +75,7 @@ fun CarHandoffView(
                 .background(Color.Black)
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(horizontal = 24.dp, vertical = 20.dp),
+                .padding(horizontal = RadarSpace.section, vertical = RadarSpace.edge),
             contentAlignment = Alignment.Center,
         ) {
             Column(
@@ -84,15 +85,15 @@ fun CarHandoffView(
                 verticalArrangement = Arrangement.SpaceBetween,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(RadarSpace.inset))
 
                 Column(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(RadarSpace.edge),
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(RadarSpace.inset),
                     ) {
                         RadarGlyphIcon(glyph = "car", tint = colors.accent, size = 30.dp)
                         Column {
@@ -101,7 +102,7 @@ fun CarHandoffView(
                                 style = RadarTypography.title,
                                 color = colors.textPrimary,
                             )
-                            Spacer(Modifier.height(2.dp))
+                            Spacer(Modifier.height(RadarSpace.tight))
                             Text(
                                 text = if (isUz) {
                                     "Xarita va ogohlantirishlar — mashina ekranida. Telefon dam olmoqda va qizimaydi."
@@ -119,20 +120,20 @@ fun CarHandoffView(
                             if (isGuiding) {
                                 HandoffArrivalLeaf(env = env, lang = lang, isUz = isUz)
                                 HorizontalDivider(
-                                    modifier = Modifier.padding(vertical = 10.dp),
+                                    modifier = Modifier.padding(vertical = RadarSpace.gap),
                                     color = colors.hairline,
                                 )
                             }
                             HandoffCameraLeaf(env = env, lang = lang, isUz = isUz)
                             HorizontalDivider(
-                                modifier = Modifier.padding(vertical = 10.dp),
+                                modifier = Modifier.padding(vertical = RadarSpace.gap),
                                 color = colors.hairline,
                             )
                             HandoffTripProgressLeaf(env = env, lang = lang, isUz = isUz)
                         } else {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(RadarSpace.inset),
                             ) {
                                 RadarGlyphIcon(glyph = "car", tint = colors.accent, size = 22.dp)
                                 Text(
@@ -186,11 +187,11 @@ private fun HandoffArrivalLeaf(env: AppEnvironment, lang: String, isUz: Boolean)
             )
             Text(
                 text = arrival?.let { RadarFormatting.clockTime(it) } ?: "—:—",
-                style = RadarTypography.speedHud,
+                style = RadarTypography.metric,
                 color = colors.textPrimary,
             )
         }
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(RadarSpace.gap))
         Text(
             text = "${RadarFormatting.duration(route.remainingSeconds, lang)} · ${RadarFormatting.distance(route.remainingMeters, lang)}",
             style = RadarTypography.bodyMedium,
@@ -210,7 +211,7 @@ private fun HandoffCameraLeaf(env: AppEnvironment, lang: String, isUz: Boolean) 
         val isLiveActive = remember(cam, liveLookRevision) { cam.isActiveLiveMark() }
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(RadarSpace.inset),
         ) {
             CameraCoinIcon(
                 type = cam.kind,
@@ -237,7 +238,7 @@ private fun HandoffCameraLeaf(env: AppEnvironment, lang: String, isUz: Boolean) 
     } else {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(RadarSpace.inset),
         ) {
             RadarGlyphIcon(glyph = "shield", tint = colors.success, size = 24.dp)
             Text(
@@ -268,7 +269,7 @@ private fun HandoffTripProgressLeaf(env: AppEnvironment, lang: String, isUz: Boo
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap),
     ) {
         Text(
             text = if (isUz) "Yo‘lda:" else "В пути:",

@@ -13,6 +13,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -58,7 +59,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import uz.radarmap.data.AppSettings
@@ -74,17 +74,20 @@ import uz.radarmap.designsystem.EmptyState
 import uz.radarmap.designsystem.FormNote
 import uz.radarmap.designsystem.IconBadge
 import uz.radarmap.designsystem.IconTone
-import uz.radarmap.designsystem.InlineNavBar
 import uz.radarmap.designsystem.LocalRadarColors
 import uz.radarmap.designsystem.PillButton
 import uz.radarmap.designsystem.RadarFormatting
 import uz.radarmap.designsystem.RadarRadius
+import uz.radarmap.designsystem.RadarSpace
 import uz.radarmap.designsystem.RadarTypography
 import uz.radarmap.designsystem.RadarUiIcon
 import uz.radarmap.designsystem.RowDivider
 import uz.radarmap.designsystem.RowItem
-import uz.radarmap.designsystem.SettingsExplainer
+import uz.radarmap.designsystem.RowMetrics
 import uz.radarmap.designsystem.SettingsToggleRow
+import uz.radarmap.designsystem.SheetHeader
+import uz.radarmap.designsystem.StatusLevel
+import uz.radarmap.designsystem.StatusTag
 import uz.radarmap.domain.AppConfig
 import uz.radarmap.domain.FamilyRecipient
 import uz.radarmap.domain.MaintenanceItem
@@ -97,22 +100,24 @@ import java.util.UUID
 private const val MAX_FAMILY_RECIPIENTS = 5
 private const val MAX_DRIVER_NAME_LENGTH = 32
 private const val FAMILY_SECRET_PREFIX = "family_w_"
+private const val SECONDS_PER_DAY = 86_400.0
+private const val MAINTENANCE_SOON_DAYS = 14
 
 private val FAMILY_EMOJIS = listOf("👩‍🦳", "👨‍🦳", "👩", "👨", "👧", "👦", "👵", "👴", "❤️", "🏠")
 
 // ============================================================================
-// 6. Дом и работа (1:1 с PlacesSettingsPage в SettingsMinePages.swift)
+// 6. Мои места (маршрут сохранён для совместимости; основной вход — из «Ещё»)
 // ============================================================================
 
 @Composable
 internal fun PlacesSettingsPage(
     isUz: Boolean,
-    backLabel: String,
     appState: AppSettingsState,
     settings: AppSettings,
     userStore: UserPlacesAndCarStore,
     onOpenPlacePicker: (PlaceSlot) -> Unit,
     onBack: () -> Unit,
+    onClose: () -> Unit,
 ) {
     val colors = LocalRadarColors.current
     val scope = rememberCoroutineScope()
@@ -133,40 +138,33 @@ internal fun PlacesSettingsPage(
     }
 
     SettingsSubPageScaffold(
-        title = if (isUz) "Uy va ish" else "Дом и работа",
-        backLabel = backLabel,
+        title = if (isUz) "Mening joylarim" else "Мои места",
         onBack = onBack,
+        onClose = onClose,
     ) {
-        // Секция «Дом»
-        SettingsSection(header = if (isUz) "Uy" else "Дом") {
+        SettingsSection(
+            footer = if (isUz) "Manzil — qidiruv yoki xaritadagi nuqta orqali."
+            else "Адрес — поиском или точкой на карте.",
+        ) {
             RowItem(
                 icon = "home",
                 iconTint = if (homeName != null) colors.textSecondary else colors.textTertiary,
-                iconTone = if (homeName != null) IconTone.ROUTE else null,
-                title = homeName ?: (if (isUz) "Belgilanmagan" else "Не задан"),
+                iconTone = if (homeName != null) IconTone.BLUE else IconTone.NEUTRAL,
+                title = homeName ?: (if (isUz) "Uy belgilanmagan" else "Дом не задан"),
                 titleRegular = true,
-                trailingValue = if (homeName == null) (if (isUz) "Belgilash" else "Задать") else null,
+                trailingValue = if (homeName == null) {
+                    if (isUz) "Belgilash" else "Задать"
+                } else {
+                    if (isUz) "Oʻzgartirish" else "Изменить"
+                },
                 trailingValueColor = colors.accent,
-                showChevron = homeName == null,
-                trailingContent = if (homeName != null) {
-                    {
-                        Box(
-                            modifier = Modifier
-                                .size(RadarRadius.controlSize)
-                                .clip(CircleShape)
-                                .clickable(role = Role.Button) { onOpenPlacePicker(PlaceSlot.HOME) },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            RadarUiIcon(name = "pencil", tint = colors.accent, size = 18.dp)
-                        }
-                    }
-                } else null,
+                showChevron = false,
                 onClick = { onOpenPlacePicker(PlaceSlot.HOME) },
             )
             if (homeName != null) {
-                RowDivider(insetStart = 58.dp)
+                RowDivider(insetStart = RowMetrics.dividerLeading)
                 SettingsDangerRow(
-                    title = if (isUz) "Uyni oʻchirish" else "Удалить",
+                    title = if (isUz) "Uyni oʻchirish" else "Удалить Дом",
                     onClick = {
                         scope.launch {
                             settings.setPlaceSlot(PlaceSlot.HOME, null)
@@ -175,42 +173,26 @@ internal fun PlacesSettingsPage(
                     },
                 )
             }
-        }
-
-        // Секция «Работа»
-        SettingsSection(
-            header = if (isUz) "Ish" else "Работа",
-            footer = if (isUz) "Manzil — qidiruv yoki xaritadagi nuqta orqali."
-            else "Адрес — поиском или точкой на карте.",
-        ) {
+            RowDivider(insetStart = RowMetrics.dividerLeading)
             RowItem(
                 icon = "work",
                 iconTint = if (workName != null) colors.textSecondary else colors.textTertiary,
-                iconTone = if (workName != null) IconTone.MONEY else null,
-                title = workName ?: (if (isUz) "Belgilanmagan" else "Не задана"),
+                iconTone = if (workName != null) IconTone.AMBER else IconTone.NEUTRAL,
+                title = workName ?: (if (isUz) "Ish belgilanmagan" else "Работа не задана"),
                 titleRegular = true,
-                trailingValue = if (workName == null) (if (isUz) "Belgilash" else "Задать") else null,
+                trailingValue = if (workName == null) {
+                    if (isUz) "Belgilash" else "Задать"
+                } else {
+                    if (isUz) "Oʻzgartirish" else "Изменить"
+                },
                 trailingValueColor = colors.accent,
-                showChevron = workName == null,
-                trailingContent = if (workName != null) {
-                    {
-                        Box(
-                            modifier = Modifier
-                                .size(RadarRadius.controlSize)
-                                .clip(CircleShape)
-                                .clickable(role = Role.Button) { onOpenPlacePicker(PlaceSlot.WORK) },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            RadarUiIcon(name = "pencil", tint = colors.accent, size = 18.dp)
-                        }
-                    }
-                } else null,
+                showChevron = false,
                 onClick = { onOpenPlacePicker(PlaceSlot.WORK) },
             )
             if (workName != null) {
-                RowDivider(insetStart = 58.dp)
+                RowDivider(insetStart = RowMetrics.dividerLeading)
                 SettingsDangerRow(
-                    title = if (isUz) "Ishni oʻchirish" else "Удалить",
+                    title = if (isUz) "Ishni oʻchirish" else "Удалить Работу",
                     onClick = {
                         scope.launch {
                             settings.setPlaceSlot(PlaceSlot.WORK, null)
@@ -221,11 +203,10 @@ internal fun PlacesSettingsPage(
             }
         }
 
-        // Избранные места (если есть)
         if (combinedFavorites.isNotEmpty()) {
             SettingsSection(header = if (isUz) "Tanlanganlar" else "Избранное") {
                 combinedFavorites.forEachIndexed { idx, (id, name, subtitle) ->
-                    if (idx > 0) RowDivider(insetStart = 16.dp)
+                    if (idx > 0) RowDivider(insetStart = RadarSpace.edge)
                     RowItem(
                         title = name,
                         subtitle = subtitle.takeIf { it.isNotBlank() },
@@ -255,13 +236,14 @@ internal fun PlacesSettingsPage(
 }
 
 // ============================================================================
-// 7. Машина + VehicleTypeSheet + MaintenancePage (1:1 с EnergySettingsPage.swift)
+// 7. Машина + VehicleTypeSheet + MaintenancePage
+//    Смысловые тона: только топливо (`BLUE`/`TEAL`/`AMBER`/`GREEN`),
+//    обслуживание просрочено (`RED`) и скоро (`AMBER`); остальное — `NEUTRAL`.
 // ============================================================================
 
 @Composable
 internal fun EnergySettingsPage(
     isUz: Boolean,
-    backLabel: String,
     appState: AppSettingsState,
     settings: AppSettings,
     fineStore: FineStore,
@@ -269,6 +251,7 @@ internal fun EnergySettingsPage(
     onOpenMaintenance: () -> Unit,
     onOpenFines: (() -> Unit)?,
     onBack: () -> Unit,
+    onClose: () -> Unit,
 ) {
     val colors = LocalRadarColors.current
     val context = LocalContext.current
@@ -303,10 +286,10 @@ internal fun EnergySettingsPage(
 
     SettingsSubPageScaffold(
         title = if (isUz) "Mashina" else "Машина",
-        backLabel = backLabel,
         onBack = onBack,
+        onClose = onClose,
     ) {
-        // Секция 1: Тип машины + Обслуживание
+        // Секция 1: Тип машины (смысловой тон топлива) + Обслуживание
         SettingsSection {
             RowItem(
                 icon = vehicleEnergyIcon(appState.vehicleEnergy),
@@ -318,7 +301,7 @@ internal fun EnergySettingsPage(
                 showChevron = true,
                 onClick = { showVehicleTypeSheet = true },
             )
-            RowDivider(insetStart = 16.dp)
+            RowDivider(insetStart = RadarSpace.edge)
             RowItem(
                 title = if (isUz) "Texnik xizmat" else "Обслуживание",
                 subtitle = maintenanceSummary,
@@ -328,7 +311,7 @@ internal fun EnergySettingsPage(
             )
         }
 
-        // Секция 2: Штрафы (Госномер + Проверить на портале + опционально Мои штрафы)
+        // Секция 2: Штрафы (единственная сноска на странице)
         SettingsSection(
             header = if (isUz) "Jarimalar" else "Штрафы",
             footer = if (isUz) "Raqam faqat telefonda saqlanadi; jarimalarni portal koʻrsatadi."
@@ -359,16 +342,16 @@ internal fun EnergySettingsPage(
                 ),
             )
             if (plateDraft.isNotBlank() && normalizedPlate == null) {
-                RowDivider(insetStart = 16.dp)
+                RowDivider(insetStart = RadarSpace.edge)
                 FormNote(
                     text = if (isUz) "Oʻzbekiston raqamiga oʻxshamaydi — harf va raqamlarni tekshiring."
                     else "Не похоже на номер Узбекистана — проверьте буквы и цифры.",
                     icon = "exclamationCircle",
                     iconTint = colors.warning,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    modifier = Modifier.padding(horizontal = RadarSpace.edge, vertical = RadarSpace.inset),
                 )
             }
-            RowDivider(insetStart = 16.dp)
+            RowDivider(insetStart = RadarSpace.edge)
             SettingsExternalRow(
                 title = if (isUz) "Portalda tekshirish" else "Проверить на портале",
                 caption = if (plateCopied) {
@@ -385,7 +368,7 @@ internal fun EnergySettingsPage(
                 },
             )
             if (onOpenFines != null) {
-                RowDivider(insetStart = 16.dp)
+                RowDivider(insetStart = RadarSpace.edge)
                 RowItem(
                     title = if (isUz) "Mening jarimalarim" else "Мои штрафы",
                     titleRegular = true,
@@ -399,13 +382,7 @@ internal fun EnergySettingsPage(
         }
 
         // Секция 3: Автодневник
-        SettingsSection(
-            header = if (isUz) "Avtokundalik" else "Автодневник",
-            footer = if (!appState.carLogEnabled) {
-                if (isUz) "Oʻchirsangiz ham yozuvlar telefonda saqlanib qoladi."
-                else "Выключите — записи останутся на телефоне."
-            } else null,
-        ) {
+        SettingsSection(header = if (isUz) "Avtokundalik" else "Автодневник") {
             SettingsToggleRow(
                 title = if (isUz) "Avtokundalik yuritish" else "Вести автодневник",
                 subtitle = if (isUz) "zapravkalar jurnali va haqiqiy sarf" else "журнал заправок и расход по факту",
@@ -417,8 +394,8 @@ internal fun EnergySettingsPage(
 }
 
 /**
- * Лист выбора типа машины 1:1 с `VehicleTypeSheet` (`EnergyChoiceEditors.swift`):
- * 6 вариантов с `IconBadge(30dp)`, подписью «в «Куда» — …» и галочкой `check`.
+ * Лист выбора типа машины 1:1 с `VehicleTypeSheet`:
+ * 6 вариантов с смысловыми тонами топлива (`BLUE` бензин, `TEAL` метан, `AMBER` пропан, `GREEN` электро/гибрид).
  */
 @Composable
 internal fun VehicleTypeSheet(
@@ -441,13 +418,19 @@ internal fun VehicleTypeSheet(
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {
-        InlineNavBar(
+        SheetHeader(
             title = if (isUz) "Mashina turi" else "Тип машины",
-            trailingLabel = if (isUz) "Tayyor" else "Готово",
-            onTrailing = onDismiss,
+            doneLabel = if (isUz) "Tayyor" else "Готово",
+            onClose = onDismiss,
+            contentPadding = PaddingValues(
+                start = RadarSpace.edge,
+                end = RadarSpace.gap,
+                top = RadarSpace.edge,
+                bottom = RadarSpace.gap,
+            ),
         )
         HorizontalDivider(
-            thickness = 0.75.dp,
+            thickness = 1.dp,
             color = colors.stroke,
             modifier = Modifier.graphicsLayer { alpha = dividerAlpha },
         )
@@ -455,12 +438,12 @@ internal fun VehicleTypeSheet(
             modifier = Modifier
                 .weight(1f)
                 .verticalScroll(scrollState)
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+                .padding(horizontal = RadarSpace.edge, vertical = RadarSpace.gap),
+            verticalArrangement = Arrangement.spacedBy(RadarSpace.section),
         ) {
             SettingsSection {
                 VehicleEnergy.entries.forEachIndexed { idx, energy ->
-                    if (idx > 0) RowDivider(insetStart = 58.dp)
+                    if (idx > 0) RowDivider(insetStart = RowMetrics.dividerLeading)
                     SettingsChoiceRow(
                         title = vehicleEnergyLabel(energy, isUz),
                         caption = vehicleEnergyCaption(energy, isUz),
@@ -471,7 +454,7 @@ internal fun VehicleTypeSheet(
                     )
                 }
             }
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(RadarSpace.section))
         }
     }
 }
@@ -509,21 +492,37 @@ private fun formatUzPlate(norm: String): String =
         "${norm.substring(0, 2)} ${norm.substring(2, 5)} ${norm.substring(5, 8)}"
     } else norm
 
+private enum class MaintenanceUrgency { NORMAL, DUE_SOON, OVERDUE }
+
+private fun maintenanceUrgency(item: MaintenanceItem, nowEpochSec: Double): MaintenanceUrgency {
+    val ivDays = item.intervalDays
+    val doneAt = item.lastDoneEpochSec
+    if (ivDays != null && doneAt != null) {
+        val elapsedDays = ((nowEpochSec - doneAt) / SECONDS_PER_DAY).toInt()
+        val remainingDays = ivDays - elapsedDays
+        if (remainingDays <= 0) return MaintenanceUrgency.OVERDUE
+        if (remainingDays <= MAINTENANCE_SOON_DAYS) return MaintenanceUrgency.DUE_SOON
+    }
+    return MaintenanceUrgency.NORMAL
+}
+
 /**
- * Подстраница «Обслуживание» (регламент ТО и документы, 31D).
+ * Подстраница «Обслуживание»:
+ * просрочено — `IconTone.RED`, скоро (≤ 14 дн.) — `IconTone.AMBER`, норма — `IconTone.NEUTRAL`.
  */
 @Composable
 internal fun MaintenancePage(
     isUz: Boolean,
-    backLabel: String,
     userStore: UserPlacesAndCarStore,
     onBack: () -> Unit,
+    onClose: () -> Unit,
 ) {
     val colors = LocalRadarColors.current
     val scope = rememberCoroutineScope()
     val items by userStore.maintenanceItems.collectAsStateWithLifecycle()
     val lang = if (isUz) "uz" else "ru"
     val zone = remember { ZoneId.systemDefault() }
+    val nowSec = remember(items) { System.currentTimeMillis() / 1000.0 }
 
     var newTitle by remember { mutableStateOf("") }
     var newKm by remember { mutableStateOf("") }
@@ -531,13 +530,13 @@ internal fun MaintenancePage(
 
     SettingsSubPageScaffold(
         title = if (isUz) "Texnik xizmat" else "Обслуживание",
-        backLabel = backLabel,
         onBack = onBack,
+        onClose = onClose,
     ) {
         if (items.isEmpty()) {
             EmptyState(
                 icon = "carRepair",
-                iconTone = IconTone.MONEY,
+                iconTone = IconTone.NEUTRAL,
                 title = if (isUz) "Eslatmalar yoʻq" else "Пунктов ТО пока нет",
                 message = if (isUz) "Moy almashtirish, OSAGO yoki texnik koʻrikni quyidan qoʻshing."
                 else "Добавьте замену масла, ОСАГО или техосмотр ниже.",
@@ -546,7 +545,13 @@ internal fun MaintenancePage(
         } else {
             SettingsSection(header = if (isUz) "Mashina va hujjatlar" else "Машина и документы") {
                 items.forEachIndexed { idx, item ->
-                    if (idx > 0) RowDivider(insetStart = 58.dp)
+                    if (idx > 0) RowDivider(insetStart = RowMetrics.dividerLeading)
+                    val urgency = maintenanceUrgency(item, nowSec)
+                    val tileTone = when (urgency) {
+                        MaintenanceUrgency.OVERDUE -> IconTone.RED
+                        MaintenanceUrgency.DUE_SOON -> IconTone.AMBER
+                        MaintenanceUrgency.NORMAL -> IconTone.NEUTRAL
+                    }
                     val ivKm = item.intervalKm
                     val ivDays = item.intervalDays
                     val doneAt = item.lastDoneEpochSec
@@ -562,32 +567,51 @@ internal fun MaintenancePage(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                            .padding(horizontal = RadarSpace.edge, vertical = RadarSpace.inset),
+                        verticalArrangement = Arrangement.spacedBy(RadarSpace.gap),
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(RadarSpace.inset),
                         ) {
-                            // Тон — группа «деньги и обслуживание» (IconTone.MONEY); срочность передаёт текст/статус, НЕ красный значок.
                             IconBadge(
                                 icon = "carRepair",
-                                size = 30.dp,
-                                tone = IconTone.MONEY,
+                                size = RowMetrics.badge,
+                                tone = tileTone,
                             )
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    text = item.title,
-                                    style = RadarTypography.bodyMedium,
-                                    color = colors.textPrimary,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(RadarSpace.tight),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap),
+                                ) {
+                                    Text(
+                                        text = item.title,
+                                        style = RadarTypography.bodyMedium,
+                                        color = colors.textPrimary,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                    when (urgency) {
+                                        MaintenanceUrgency.OVERDUE -> StatusTag(
+                                            text = if (isUz) "Vaqti keldi" else "Пора",
+                                            level = StatusLevel.ALARM,
+                                        )
+                                        MaintenanceUrgency.DUE_SOON -> StatusTag(
+                                            text = if (isUz) "Tez orada" else "Скоро",
+                                            level = StatusLevel.ATTENTION,
+                                        )
+                                        MaintenanceUrgency.NORMAL -> Unit
+                                    }
+                                }
                                 if (meta.isNotEmpty()) {
                                     Text(
                                         text = meta,
-                                        style = RadarTypography.caption,
+                                        style = RadarTypography.body,
                                         color = colors.textSecondary,
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
@@ -609,11 +633,11 @@ internal fun MaintenancePage(
                         PillButton(
                             text = if (isUz) "Bugun bajarildi" else "Выполнено сегодня",
                             icon = "check",
-                            modifier = Modifier.padding(start = 42.dp),
+                            modifier = Modifier.padding(start = RowMetrics.badge + RadarSpace.inset),
                             onClick = {
-                                val nowSec = System.currentTimeMillis() / 1000.0
+                                val updatedNow = System.currentTimeMillis() / 1000.0
                                 scope.launch {
-                                    userStore.addOrUpdateMaintenance(item.copy(lastDoneEpochSec = nowSec))
+                                    userStore.addOrUpdateMaintenance(item.copy(lastDoneEpochSec = updatedNow))
                                 }
                             },
                         )
@@ -622,7 +646,7 @@ internal fun MaintenancePage(
             }
         }
 
-        // Добавление нового пункта ТО
+        // Добавление нового пункта ТО (единственная сноска на странице)
         SettingsSection(
             header = if (isUz) "Yangi eslatma qoʻshish" else "Добавить пункт",
             footer = if (isUz) "Barcha maʼlumotlar faqat telefoningizda saqlanadi."
@@ -635,7 +659,7 @@ internal fun MaintenancePage(
                 onValueChange = { newTitle = it.take(64) },
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
             )
-            RowDivider(insetStart = 16.dp)
+            RowDivider(insetStart = RadarSpace.edge)
             SettingsLabeledInputRow(
                 label = if (isUz) "Interval, km" else "Интервал, км",
                 value = newKm,
@@ -643,7 +667,7 @@ internal fun MaintenancePage(
                 onValueChange = { newKm = it.filter(Char::isDigit).take(6) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             )
-            RowDivider(insetStart = 16.dp)
+            RowDivider(insetStart = RadarSpace.edge)
             SettingsLabeledInputRow(
                 label = if (isUz) "Interval, kun" else "Интервал, дн.",
                 value = newDays,
@@ -651,7 +675,7 @@ internal fun MaintenancePage(
                 onValueChange = { newDays = it.filter(Char::isDigit).take(4) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             )
-            RowDivider(insetStart = 16.dp)
+            RowDivider(insetStart = RadarSpace.edge)
             SettingsActionRow(
                 title = if (isUz) "Qoʻshish" else "Добавить",
                 enabled = newTitle.isNotBlank(),
@@ -677,13 +701,12 @@ internal fun MaintenancePage(
 }
 
 // ============================================================================
-// 8. Близкие видят прибытие + FamilyAvatar + FamilyRecipientPage (1:1 с iOS)
+// 8. Близкие видят прибытие + FamilyAvatar + FamilyRecipientPage
 // ============================================================================
 
 @Composable
 internal fun FamilyShareSettingsPage(
     isUz: Boolean,
-    backLabel: String,
     appState: AppSettingsState,
     settings: AppSettings,
     storage: Storage,
@@ -691,6 +714,7 @@ internal fun FamilyShareSettingsPage(
     userStore: UserPlacesAndCarStore,
     onOpenRecipient: (String) -> Unit,
     onBack: () -> Unit,
+    onClose: () -> Unit,
 ) {
     val colors = LocalRadarColors.current
     val scope = rememberCoroutineScope()
@@ -714,13 +738,13 @@ internal fun FamilyShareSettingsPage(
 
     SettingsSubPageScaffold(
         title = if (isUz) "Yaqinlar yetib borishni koʻradi" else "Близкие видят прибытие",
-        backLabel = backLabel,
         onBack = onBack,
+        onClose = onClose,
     ) {
         if (recipients.isEmpty()) {
             EmptyState(
                 icon = "person2",
-                iconTone = IconTone.ROUTE,
+                iconTone = IconTone.NEUTRAL,
                 title = if (isUz) "Hozircha yaqinlar yoʻq" else "Близких пока нет",
                 message = if (isUz) "Havola orqali uyga qachon yetib borishingiz koʻrinadi."
                 else "По ссылке видно, когда вы будете дома.",
@@ -733,15 +757,9 @@ internal fun FamilyShareSettingsPage(
             )
         } else {
             val canAdd = recipients.size < MAX_FAMILY_RECIPIENTS
-            SettingsSection(
-                header = if (isUz) "Kim koʻradi" else "Кто видит",
-                footer = if (!canAdd) {
-                    if (isUz) "Allaqachon besh kishi — koʻproq qoʻshib boʻlmaydi."
-                    else "Уже пятеро — больше нельзя."
-                } else null,
-            ) {
+            SettingsSection(header = if (isUz) "Kim koʻradi" else "Кто видит") {
                 recipients.forEachIndexed { idx, recipient ->
-                    if (idx > 0) RowDivider(insetStart = 68.dp)
+                    if (idx > 0) RowDivider(insetStart = RadarSpace.edge + 40.dp + RadarSpace.inset)
                     val sentAt = sentMap[recipient.id]
                     val modeText = if (recipient.everyTrip) {
                         if (isUz) "Har bir safar" else "Каждая поездка"
@@ -764,14 +782,14 @@ internal fun FamilyShareSettingsPage(
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = 60.dp)
                             .clickable(role = Role.Button) { onOpenRecipient(recipient.id) }
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                            .padding(horizontal = RadarSpace.edge, vertical = RadarSpace.inset),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(RadarSpace.inset),
                     ) {
                         FamilyAvatar(recipient = recipient, size = 40.dp)
                         Column(
                             modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                            verticalArrangement = Arrangement.spacedBy(RadarSpace.tight),
                         ) {
                             Text(
                                 text = recipient.name,
@@ -782,7 +800,7 @@ internal fun FamilyShareSettingsPage(
                             )
                             Text(
                                 text = statusText,
-                                style = RadarTypography.caption,
+                                style = RadarTypography.body,
                                 color = statusColor,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
@@ -792,7 +810,7 @@ internal fun FamilyShareSettingsPage(
                     }
                 }
                 if (canAdd) {
-                    RowDivider(insetStart = 16.dp)
+                    RowDivider(insetStart = RadarSpace.edge)
                     SettingsActionRow(
                         title = if (isUz) "Yaqin kishi qoʻshish" else "Добавить близкого",
                         onClick = {
@@ -804,13 +822,14 @@ internal fun FamilyShareSettingsPage(
             }
         }
 
-        // Секция «Для всех близких»
+        // Секция «Для всех близких» (единственная сноска на странице)
         SettingsSection(
             header = if (isUz) "Barcha yaqinlar uchun" else "Для всех близких",
             footer = if (isPaused) {
                 if (isUz) "Ertagacha safarlaringizni hech kim koʻrmaydi." else "До завтра поездок не видит никто."
             } else {
-                if (isUz) "Boʻsh boʻlsa — «Haydovchi»." else "Пусто — «Водитель»."
+                if (isUz) "Yaqiningiz faqat yetib borish vaqtini koʻradi — xarita va tezliksiz."
+                else "Близкий видит только время прибытия — без карты, маршрута и скорости."
             },
         ) {
             SettingsLabeledInputRow(
@@ -824,7 +843,7 @@ internal fun FamilyShareSettingsPage(
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
             )
             if (recipients.isNotEmpty()) {
-                RowDivider(insetStart = 16.dp)
+                RowDivider(insetStart = RadarSpace.edge)
                 SettingsActionRow(
                     title = if (isPaused) {
                         if (isUz) "Pauzani olish" else "Снять паузу"
@@ -849,27 +868,6 @@ internal fun FamilyShareSettingsPage(
                 )
             }
         }
-
-        SettingsExplainer(
-            title = if (isUz) "Bu qanday ishlaydi" else "Как это работает",
-            bullets = if (isUz) {
-                listOf(
-                    "«Uyga ketganda» — ilova uyga ketayotganingizni marshrut manzili, odatiy kuningiz yoki «Uyga ketyapman» tugmasi orqali biladi.",
-                    "Yaqiningiz faqat vaqt va «yoʻlda / kechikmoqda / uyda» holatini koʻradi — xarita, nuqta, marshrut va tezlik yoʻq.",
-                    "Serverga faqat yetib borish vaqti, holat va ismingiz ketadi; safar tugagach oʻzi oʻchadi.",
-                    "Havola doimiy. Begonaga tushib qolsa — shu kishida «Havolani almashtirish»ni bosing.",
-                    "Safar vaqtida «Koʻrmoqda» va bir bosishda pauza bor. «Men yoʻlovchiman»da hech kim koʻrmaydi.",
-                )
-            } else {
-                listOf(
-                    "«Когда еду домой» — поездку домой приложение узнаёт по цели маршрута, по вашему распорядку или по кнопке «Еду домой» в поездке.",
-                    "Близкий видит только время и «в пути / задерживается / дома» — ни карты, ни точки, ни маршрута, ни скорости.",
-                    "На сервер уходят время, статус и ваше имя для близких. Хранятся в памяти сервера, пока идёт поездка, и гаснут сами.",
-                    "Ссылка постоянная. Ушла не тому — «Сменить ссылку» у этого человека: остальные не заметят.",
-                    "В поездке — пауза одним касанием. «Я пассажир» — не видит никто.",
-                )
-            },
-        )
     }
 
     if (showAddDialog) {
@@ -886,7 +884,7 @@ internal fun FamilyShareSettingsPage(
                 )
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(RadarSpace.gap)) {
                     Text(
                         text = if (isUz) "Ism faqat sizga koʻrinadi." else "Имя видно только вам.",
                         style = RadarTypography.body,
@@ -895,7 +893,7 @@ internal fun FamilyShareSettingsPage(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(RadarRadius.cornerInner))
                             .background(colors.quietFill),
                     ) {
                         SettingsPlainInputRow(
@@ -951,7 +949,7 @@ internal fun FamilyShareSettingsPage(
 }
 
 /**
- * Кружок `40dp` `quietFill` со смайликом или первой буквой имени (1:1 с `FamilyAvatar`).
+ * Кружок `40dp` `quietFill` со смайликом или первой буквой имени.
  */
 @Composable
 internal fun FamilyAvatar(
@@ -994,20 +992,18 @@ internal fun FamilyAvatar(
 }
 
 /**
- * Страница одного близкого 1:1 с `FamilyRecipientPage.swift`:
- * имя, 10-эмодзи пикер `44dp` кружками, режим («Когда еду домой» / «Каждая поездка»),
- * «Отправить ссылку», тумблер «Показывать поездки», «Сменить ссылку», «Убрать».
+ * Страница одного близкого 1:1 с `FamilyRecipientPage.swift`.
  */
 @Composable
 internal fun FamilyRecipientPage(
     recipientId: String,
-    backLabel: String,
     isUz: Boolean,
     storage: Storage,
     secretStore: SecretStore,
     userStore: UserPlacesAndCarStore,
     shareService: TelemetryAndShareService,
     onBack: () -> Unit,
+    onClose: () -> Unit,
 ) {
     val colors = LocalRadarColors.current
     val context = LocalContext.current
@@ -1102,13 +1098,11 @@ internal fun FamilyRecipientPage(
 
     SettingsSubPageScaffold(
         title = navTitle,
-        backLabel = backLabel,
         onBack = onBack,
+        onClose = onClose,
     ) {
         // Секция 1: Имя + 10-эмодзи 44dp кружки
-        SettingsSection(
-            footer = if (isUz) "Ism va smaylik faqat sizga koʻrinadi." else "Имя и смайлик видны только вам.",
-        ) {
+        SettingsSection {
             SettingsPlainInputRow(
                 value = nameDraft,
                 onValueChange = { v ->
@@ -1121,19 +1115,19 @@ internal fun FamilyRecipientPage(
                 placeholder = if (isUz) "Ism, masalan «Ona»" else "Имя, например «Мама»",
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
             )
-            RowDivider(insetStart = 16.dp)
+            RowDivider(insetStart = RadarSpace.edge)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    .padding(horizontal = RadarSpace.inset, vertical = RadarSpace.gap),
+                horizontalArrangement = Arrangement.spacedBy(RadarSpace.tight),
             ) {
                 for (emoji in FAMILY_EMOJIS) {
                     val selected = recipient.emoji == emoji
                     Box(
                         modifier = Modifier
-                            .size(44.dp)
+                            .size(RadarRadius.controlSize)
                             .clip(CircleShape)
                             .background(if (selected) colors.quietFill else Color.Transparent)
                             .then(
@@ -1145,55 +1139,46 @@ internal fun FamilyRecipientPage(
                             },
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(text = emoji, fontSize = 24.sp)
+                        Text(text = emoji, style = RadarTypography.title)
                     }
                 }
             }
         }
 
         // Секция 2: Когда видит
-        SettingsSection(
-            header = if (isUz) "Qachon koʻradi" else "Когда видит",
-            footer = if (!recipient.everyTrip) {
-                if (isUz) "Marshrut manzili Uy boʻlsa, yoʻl «uyga» deb tanilsa yoki «Uyga ketyapman» tugmasi bosilsa."
-                else "Когда цель маршрута — Дом, дорога узнана как «домой» или вы нажали «Еду домой»."
-            } else {
-                if (isUz) "Yangi haydovchining ota-onalari uchun." else "Для родителей начинающего водителя."
-            },
-        ) {
+        SettingsSection(header = if (isUz) "Qachon koʻradi" else "Когда видит") {
             SettingsChoiceRow(
                 title = if (isUz) "Uyga ketganda" else "Когда еду домой",
                 selected = !recipient.everyTrip,
                 onClick = { scope.launch { userStore.addOrUpdateFamily(recipient.copy(everyTrip = false)) } },
             )
-            RowDivider(insetStart = 16.dp)
+            RowDivider(insetStart = RadarSpace.edge)
             SettingsChoiceRow(
                 title = if (isUz) "Har bir safar" else "Каждая поездка",
                 selected = recipient.everyTrip,
                 onClick = { scope.launch { userStore.addOrUpdateFamily(recipient.copy(everyTrip = true)) } },
             )
             if (recipient.everyTrip) {
-                RowDivider(insetStart = 16.dp)
+                RowDivider(insetStart = RadarSpace.edge)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        .padding(horizontal = RadarSpace.edge, vertical = RadarSpace.inset),
+                    horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap),
                     verticalAlignment = Alignment.Top,
                 ) {
                     RadarUiIcon(
                         name = "warningTriangle",
                         tint = colors.warning,
                         size = 18.dp,
-                        modifier = Modifier.padding(top = 1.dp),
                     )
                     Text(
                         text = if (isUz) {
-                            "${recipient.name} har bir safaringizni — ishga, doʻkonga, doʻstlaringizga — koʻradi: yetib borish vaqti va «yoʻlda / yetib bordi». Xarita va manzillar koʻrinmaydi."
+                            "${recipient.name} har bir safaringizni koʻradi: yetib borish vaqti va «yoʻlda / yetib bordi». Xarita va manzillar koʻrinmaydi."
                         } else {
-                            "${recipient.name} будет видеть каждую вашу поездку — на работу, в магазин, к друзьям: время прибытия и «в пути / на месте». Карта и адреса не видны."
+                            "${recipient.name} будет видеть каждую вашу поездку: время прибытия и «в пути / на месте». Карта и адреса не видны."
                         },
-                        style = RadarTypography.bodyMediumRegular,
+                        style = RadarTypography.body,
                         color = colors.warning,
                     )
                 }
@@ -1201,16 +1186,13 @@ internal fun FamilyRecipientPage(
         }
 
         // Секция 3: Отправить ссылку + статус + Показывать поездки
-        SettingsSection(
-            footer = if (isUz) "Istalgan messenjerga; havolada Telegram xabarlariga obuna ham bor."
-            else "В любой мессенджер; в ссылке — подписка на сообщения в Telegram.",
-        ) {
+        SettingsSection {
             SettingsActionRow(
                 title = if (isUz) "Havolani yuborish" else "Отправить ссылку",
                 icon = "share",
                 onClick = { shareLink(recipient) },
             )
-            RowDivider(insetStart = 16.dp)
+            RowDivider(insetStart = RadarSpace.edge)
             val sent = sentAtEpochSec
             if (sent != null) {
                 val zone = remember { ZoneId.systemDefault() }
@@ -1219,18 +1201,18 @@ internal fun FamilyRecipientPage(
                     text = if (isUz) "Havola yuborilgan: $dateLabel" else "Ссылка отправлена $dateLabel",
                     style = RadarTypography.body,
                     color = colors.textSecondary,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    modifier = Modifier.padding(horizontal = RadarSpace.edge, vertical = RadarSpace.inset),
                 )
             } else {
                 Text(
                     text = if (isUz) "Havola hali yuborilmagan — hozircha hech narsa koʻrinmaydi."
                     else "Ссылка ещё не отправлена — пока ничего не видно.",
-                    style = RadarTypography.bodyMediumRegular,
+                    style = RadarTypography.body,
                     color = colors.warning,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    modifier = Modifier.padding(horizontal = RadarSpace.edge, vertical = RadarSpace.inset),
                 )
             }
-            RowDivider(insetStart = 16.dp)
+            RowDivider(insetStart = RadarSpace.edge)
             SettingsToggleRow(
                 title = if (isUz) "Safarlarni koʻrsatish" else "Показывать поездки",
                 checked = recipient.enabled,
@@ -1240,7 +1222,7 @@ internal fun FamilyRecipientPage(
             )
         }
 
-        // Секция 4: Сменить ссылку + Убрать
+        // Секция 4: Сменить ссылку + Убрать (единственная сноска на странице)
         SettingsSection(
             footer = if (isUz) "Havola begonaga tushgan boʻlsa almashtiring: eskisi ishlamay qoladi."
             else "Сменить — если ссылка ушла не тому: старая перестанет работать.",
@@ -1249,7 +1231,7 @@ internal fun FamilyRecipientPage(
                 title = if (isUz) "Havolani almashtirish" else "Сменить ссылку",
                 onClick = { confirmChangeLink = true },
             )
-            RowDivider(insetStart = 16.dp)
+            RowDivider(insetStart = RadarSpace.edge)
             SettingsDangerRow(
                 title = if (isUz) "Olib tashlash" else "Убрать",
                 onClick = { confirmRemove = true },
@@ -1291,18 +1273,18 @@ internal fun FamilyRecipientPage(
 }
 
 // ============================================================================
-// 9. Приложение учится (1:1 с LearningSettingsPage в SettingsMinePages.swift)
+// 9. Приложение учится (без «Как это работает», одна сноска на страницу)
 // ============================================================================
 
 @Composable
 internal fun LearningSettingsPage(
     isUz: Boolean,
-    backLabel: String,
     appState: AppSettingsState,
     settings: AppSettings,
     tripStore: TripStore,
     resumeTick: Int,
     onBack: () -> Unit,
+    onClose: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -1313,8 +1295,8 @@ internal fun LearningSettingsPage(
 
     SettingsSubPageScaffold(
         title = if (isUz) "Ilova oʻrganadi" else "Приложение учится",
-        backLabel = backLabel,
         onBack = onBack,
+        onClose = onClose,
     ) {
         SettingsSection(header = if (isUz) "Kameralar va uchoyoqlar" else "Камеры и треноги") {
             SettingsToggleRow(
@@ -1323,7 +1305,7 @@ internal fun LearningSettingsPage(
                 checked = appState.smartSilenceEnabled,
                 onCheckedChange = { v -> scope.launch { settings.update { it[SettingsPrefKeys.SMART_SILENCE] = v } } },
             )
-            RowDivider(insetStart = 16.dp)
+            RowDivider(insetStart = RadarSpace.edge)
             SettingsToggleRow(
                 title = if (isUz) "Uchoyoq radarlar koʻp turadigan joylar" else "Частые места треног",
                 subtitle = if (isUz) "xaritada chiziq bilan" else "полосой на карте",
@@ -1343,31 +1325,20 @@ internal fun LearningSettingsPage(
                     }
                 },
             )
-            RowDivider(insetStart = 16.dp)
-            SettingsInlineExplainer(
-                title = if (isUz) "Bu qanday ishlaydi" else "Как это работает",
-                bullets = if (isUz) {
-                    listOf(
-                        "Oyiga 6 va undan koʻp marta tezlik oshirmay oʻtgan kamerangizni ilova ovozda aytmay qoʻyadi. Bir marta oshirsangiz — yana gapiradi.",
-                        "Uchoyoq joylari — haydovchilar turli kunlarda belgilagan joylar. Bu oʻtmish xotirasi: hozir turgan-turmaganini ilova bilmaydi.",
-                    )
-                } else {
-                    listOf(
-                        "Камеру, которую вы проезжаете шесть и больше раз за месяц и ни разу с превышением, приложение перестаёт называть вслух. Одно превышение — и она снова говорит.",
-                        "Места треног — где разные водители в разные дни отмечали треногу. Это память о прошлом, а не отметка: стоит ли тренога сейчас, приложение не знает.",
-                    )
-                },
-            )
         }
 
-        SettingsSection(header = if (isUz) "Joylar va yoʻl" else "Места и дорога") {
+        SettingsSection(
+            header = if (isUz) "Joylar va yoʻl" else "Места и дорога",
+            footer = if (isUz) "Hammasi telefonda hisoblanadi va hech qayerga yuborilmaydi."
+            else "Всё считается на телефоне и никуда не отправляется.",
+        ) {
             SettingsToggleRow(
                 title = if (isUz) "«Uyga» maslahati" else "Подсказка «Домой»",
                 subtitle = if (isUz) "va kun tartibi boʻyicha «Ishga»" else "и «На работу» по распорядку",
                 checked = appState.destinationSuggestionsEnabled,
                 onCheckedChange = { v -> scope.launch { settings.update { it[SettingsPrefKeys.DEST_SUGGESTIONS] = v } } },
             )
-            RowDivider(insetStart = 16.dp)
+            RowDivider(insetStart = RadarSpace.edge)
             SettingsToggleRow(
                 title = if (isUz) "Yoʻl vaqtini eslab qolish" else "Запоминать время дороги",
                 subtitle = if (isUz) "«9:12 da yetib boraman» uchun" else "для «приеду в 9:12»",
@@ -1387,7 +1358,7 @@ internal fun LearningSettingsPage(
                     }
                 },
             )
-            RowDivider(insetStart = 16.dp)
+            RowDivider(insetStart = RadarSpace.edge)
             SettingsToggleRow(
                 title = if (isUz) "Qachon chiqishni eslatish" else "Напоминать, когда выезжать",
                 subtitle = if (isUz) "ish kunlari, ertaroq chiqish foydaliroq boʻlsa" else "по будням, если выгоднее раньше",
@@ -1400,7 +1371,7 @@ internal fun LearningSettingsPage(
                     onOpenSettings = { openAppNotificationSettings(context) },
                 )
             }
-            RowDivider(insetStart = 16.dp)
+            RowDivider(insetStart = RadarSpace.edge)
             SettingsToggleRow(
                 title = if (isUz) "Mashina qayerda qolganini eslab qolish" else "Запоминать, где машина",
                 subtitle = if (isUz) "parkovkadan keyingi belgi" else "метка после парковки",
@@ -1417,25 +1388,6 @@ internal fun LearningSettingsPage(
                             }
                         }
                     }
-                },
-            )
-            RowDivider(insetStart = 16.dp)
-            SettingsInlineExplainer(
-                title = if (isUz) "Bu qanday ishlaydi" else "Как это работает",
-                bullets = if (isUz) {
-                    listOf(
-                        "Uy va ish kun tartibingizga qarab aniqlanadi: kechqurun qayerga borasiz va ish kunlari ertalab qayerga.",
-                        "Yoʻl vaqti uchastkalar boʻyicha eslab qolinadi — shundan «odatdagidek 9:12 da yetib boraman» chiqadi.",
-                        "Mashina belgisi yoniga qaytganingizda, safar boshlaganingizda yoki uch kun oʻtgach unutiladi.",
-                        "Hammasi telefonda hisoblanadi va hech qayerga yuborilmaydi.",
-                    )
-                } else {
-                    listOf(
-                        "Дом и работа определяются по распорядку: куда вы приезжаете вечером и куда утром буднего дня.",
-                        "Время дороги запоминается по участкам — из него прогноз «приеду в 9:12, как обычно».",
-                        "Метка машины забывается, когда вы вернулись к ней, начали поездку или прошло трое суток.",
-                        "Всё считается на телефоне и никуда не отправляется.",
-                    )
                 },
             )
         }

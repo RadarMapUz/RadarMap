@@ -61,19 +61,19 @@ import uz.radarmap.designsystem.CameraCoinIcon
 import uz.radarmap.designsystem.FormFooter
 import uz.radarmap.designsystem.FormHeader
 import uz.radarmap.designsystem.FormNote
-import uz.radarmap.designsystem.IconTile
-import uz.radarmap.designsystem.IconTone
-import uz.radarmap.designsystem.InlineNavBar
 import uz.radarmap.designsystem.LocalRadarColors
 import uz.radarmap.designsystem.PillButton
 import uz.radarmap.designsystem.PillButtonStyle
 import uz.radarmap.designsystem.RadarFormatting
-import uz.radarmap.designsystem.RadarRadius
+import uz.radarmap.designsystem.RadarSpace
 import uz.radarmap.designsystem.RadarTypography
 import uz.radarmap.designsystem.RadarUiIcon
 import uz.radarmap.designsystem.RowDivider
 import uz.radarmap.designsystem.RowGroup
+import uz.radarmap.designsystem.RowMetrics
+import uz.radarmap.designsystem.SecondaryButton
 import uz.radarmap.designsystem.SettingsToggleRow
+import uz.radarmap.designsystem.SheetHeader
 import uz.radarmap.designsystem.StatCard
 import uz.radarmap.domain.CalendarBounds
 import uz.radarmap.domain.FineDraft
@@ -462,23 +462,28 @@ fun FineEntrySheet(
                     .navigationBarsPadding()
                     .imePadding(),
             ) {
-                // Навбар: «Отмена» · «Штраф пришёл / Штраф» · «Сохранить»
+                // Шапка листа: «Штраф пришёл / Штраф» + «Сохранить» + закрыть
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(colors.background),
                 ) {
-                    InlineNavBar(
+                    SheetHeader(
                         title = if (editingFine == null) {
                             if (uz) "Jarima keldi" else "Штраф пришёл"
                         } else {
                             if (uz) "Jarima" else "Штраф"
                         },
-                        leadingLabel = if (uz) "Bekor" else "Отмена",
-                        onLeading = onDismiss,
-                        trailingLabel = if (uz) "Saqlash" else "Сохранить",
-                        trailingEnabled = canSave,
-                        onTrailing = ::saveAndDismiss,
+                        onClose = onDismiss,
+                        contentPadding = PaddingValues(horizontal = RadarSpace.edge, vertical = RadarSpace.inset),
+                        accessory = {
+                            PillButton(
+                                text = if (uz) "Saqlash" else "Сохранить",
+                                onClick = ::saveAndDismiss,
+                                enabled = canSave,
+                                style = PillButtonStyle.ACCENT,
+                            )
+                        },
                     )
                     HorizontalDivider(thickness = 0.75.dp, color = colors.stroke)
                 }
@@ -487,14 +492,14 @@ fun FineEntrySheet(
                     modifier = Modifier
                         .weight(1f)
                         .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                        .padding(horizontal = RadarSpace.edge, vertical = RadarSpace.edge),
+                    verticalArrangement = Arrangement.spacedBy(RadarSpace.edge),
                 ) {
-                    // Причина, почему «Сохранить» недоступна — сразу под навбаром
+                    // Причина, почему «Сохранить» недоступна — сразу под шапкой
                     if (!canSave) {
                         StatCard(
                             modifier = Modifier.fillMaxWidth(),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                            contentPadding = PaddingValues(horizontal = RadarSpace.edge, vertical = RadarSpace.inset),
                         ) {
                             FormNote(
                                 text = if (violationDate == null) {
@@ -572,9 +577,9 @@ fun FineEntrySheet(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                                    .padding(horizontal = RadarSpace.edge, vertical = RadarSpace.inset),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap),
                             ) {
                                 PillButton(
                                     text = if (uz) "Buferdan joylash" else "Вставить из буфера",
@@ -603,8 +608,8 @@ fun FineEntrySheet(
                             }
 
                             if (clipboardEmptyHint) {
-                                RowDivider(insetStart = 16.dp)
-                                Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                                RowDivider(insetStart = RadarSpace.edge)
+                                Box(modifier = Modifier.padding(horizontal = RadarSpace.edge, vertical = RadarSpace.inset)) {
                                     FormNote(
                                         text = if (uz) "Bufer boʻsh" else "Буфер обмена пуст",
                                         icon = "questionCircle",
@@ -614,11 +619,11 @@ fun FineEntrySheet(
                             }
 
                             parseFeedback?.let { fb ->
-                                RowDivider(insetStart = 16.dp)
+                                RowDivider(insetStart = RadarSpace.edge)
                                 ParseFeedbackRow(
                                     feedback = fb,
                                     uz = uz,
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                    modifier = Modifier.padding(horizontal = RadarSpace.edge, vertical = RadarSpace.inset),
                                 )
                             }
                         }
@@ -827,9 +832,9 @@ fun FineEntrySheet(
                                                 unsureFields = unsureFields - FineFieldKey.DATE
                                             }
                                         }
-                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                        .padding(horizontal = RadarSpace.edge, vertical = RadarSpace.inset),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(RadarSpace.inset),
                                 ) {
                                     RadarUiIcon(name = "calendar", tint = colors.accent, size = 18.dp)
                                     Text(
@@ -840,13 +845,13 @@ fun FineEntrySheet(
                                 }
                             }
 
-                            RowDivider(insetStart = 16.dp)
+                            RowDivider(insetStart = RadarSpace.edge)
 
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    .padding(horizontal = RadarSpace.edge, vertical = RadarSpace.inset),
+                                verticalArrangement = Arrangement.spacedBy(RadarSpace.gap),
                             ) {
                                 FieldLabelWithUnsure(
                                     title = if (uz) "Manzil" else "Место",
@@ -899,27 +904,15 @@ fun FineEntrySheet(
 
                     // 5. Удалить штраф (только при редактировании)
                     if (editingFine != null) {
-                        RowGroup {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .defaultMinSize(minHeight = 48.dp)
-                                    .clickable(role = Role.Button) { confirmDelete = true }
-                                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                IconTile(icon = "trash", tone = IconTone.CAMERA, size = 30.dp)
-                                Text(
-                                    text = if (uz) "Jarimani oʻchirish" else "Удалить штраф",
-                                    style = RadarTypography.bodyMedium,
-                                    color = colors.danger,
-                                )
-                            }
-                        }
+                        SecondaryButton(
+                            text = if (uz) "Jarimani oʻchirish" else "Удалить штраф",
+                            onClick = { confirmDelete = true },
+                            destructive = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
 
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(RadarSpace.inset))
                 }
             }
         }
@@ -1053,9 +1046,14 @@ private fun OptionalDateRow(
             .fillMaxWidth()
             .defaultMinSize(minHeight = 48.dp)
             .clickable(role = Role.Button, onClick = onPick)
-            .padding(start = 16.dp, end = if (date != null) 8.dp else 16.dp, top = 6.dp, bottom = 6.dp),
+            .padding(
+                start = RadarSpace.edge,
+                end = if (date != null) RadarSpace.gap else RadarSpace.edge,
+                top = RadarSpace.gap,
+                bottom = RadarSpace.gap,
+            ),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap),
     ) {
         FieldLabelWithUnsure(
             title = title,
@@ -1072,7 +1070,7 @@ private fun OptionalDateRow(
         if (date != null) {
             Box(
                 modifier = Modifier
-                    .size(RadarRadius.controlSize)
+                    .size(44.dp)
                     .clip(CircleShape)
                     .clickable(role = Role.Button, onClick = onClear),
                 contentAlignment = Alignment.Center,
@@ -1108,7 +1106,7 @@ private fun FieldLabelWithUnsure(
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap),
     ) {
         Text(
             text = title,
@@ -1120,7 +1118,7 @@ private fun FieldLabelWithUnsure(
         if (unsure) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(RadarSpace.tight),
             ) {
                 RadarUiIcon(
                     name = "warningTriangle",
@@ -1150,13 +1148,12 @@ private fun ParseFeedbackRow(
             Row(
                 modifier = modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap),
             ) {
                 RadarUiIcon(
                     name = "questionCircle",
                     tint = colors.warning,
                     size = 15.dp,
-                    modifier = Modifier.padding(top = 1.dp),
                 )
                 Text(
                     text = if (uz) {
@@ -1174,13 +1171,12 @@ private fun ParseFeedbackRow(
             Row(
                 modifier = modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap),
             ) {
                 RadarUiIcon(
                     name = "questionCircle",
                     tint = colors.warning,
                     size = 15.dp,
-                    modifier = Modifier.padding(top = 1.dp),
                 )
                 Text(
                     text = if (uz) {
@@ -1197,17 +1193,16 @@ private fun ParseFeedbackRow(
         is ParseFeedback.Parsed -> {
             Column(
                 modifier = modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(RadarSpace.gap),
             ) {
                 Row(
                     verticalAlignment = Alignment.Top,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap),
                 ) {
                     RadarUiIcon(
                         name = "checkCircle",
                         tint = colors.success,
                         size = 15.dp,
-                        modifier = Modifier.padding(top = 1.dp),
                     )
                     Text(
                         text = if (uz) {
@@ -1222,13 +1217,12 @@ private fun ParseFeedbackRow(
                 if (feedback.unsure.isNotEmpty()) {
                     Row(
                         verticalAlignment = Alignment.Top,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap),
                     ) {
                         RadarUiIcon(
                             name = "warningTriangle",
                             tint = colors.warning,
                             size = 15.dp,
-                            modifier = Modifier.padding(top = 1.dp),
                         )
                         Text(
                             text = if (uz) {
@@ -1274,7 +1268,7 @@ private fun FineMatchSection(
                     },
                     style = RadarTypography.body,
                     color = colors.textSecondary,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                    modifier = Modifier.padding(horizontal = RadarSpace.edge, vertical = RadarSpace.inset),
                 )
             } else {
                 when (val ch = manualChoice) {
@@ -1289,7 +1283,7 @@ private fun FineMatchSection(
                                 zone = zone,
                                 onClick = null,
                             )
-                            RowDivider(insetStart = 16.dp)
+                            RowDivider(insetStart = RadarSpace.edge)
                         }
                         ActionTextRow(
                             text = if (uz) "Qayta solishtirish" else "Сверить заново",
@@ -1301,9 +1295,9 @@ private fun FineMatchSection(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                                .padding(horizontal = RadarSpace.edge, vertical = RadarSpace.inset),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(RadarSpace.inset),
                         ) {
                             RadarUiIcon(name = "minus", tint = colors.textSecondary, size = 16.dp)
                             Text(
@@ -1312,7 +1306,7 @@ private fun FineMatchSection(
                                 color = colors.textSecondary,
                             )
                         }
-                        RowDivider(insetStart = 16.dp)
+                        RowDivider(insetStart = RadarSpace.edge)
                         ActionTextRow(
                             text = if (uz) "Qayta solishtirish" else "Сверить заново",
                             onClick = { onChoose(null) },
@@ -1332,7 +1326,7 @@ private fun FineMatchSection(
                                         zone = zone,
                                         onClick = null,
                                     )
-                                    RowDivider(insetStart = 16.dp)
+                                    RowDivider(insetStart = RadarSpace.edge)
                                 }
                                 ActionTextRow(
                                     text = if (uz) "Bu emas — safarsiz" else "Не тот проезд — без поездки",
@@ -1349,12 +1343,12 @@ private fun FineMatchSection(
                                     },
                                     style = RadarTypography.bodyMedium,
                                     color = colors.textPrimary,
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                                    modifier = Modifier.padding(horizontal = RadarSpace.edge, vertical = RadarSpace.inset),
                                 )
                                 m.candidates.forEach { cand ->
                                     val pass = findPass(cand.tripId, cand.passId)
                                     if (pass != null) {
-                                        RowDivider(insetStart = 46.dp)
+                                        RowDivider(insetStart = RowMetrics.dividerLeading)
                                         RadioPassRow(
                                             pass = pass,
                                             selected = false,
@@ -1367,7 +1361,7 @@ private fun FineMatchSection(
                                         )
                                     }
                                 }
-                                RowDivider(insetStart = 16.dp)
+                                RowDivider(insetStart = RadarSpace.edge)
                                 ActionTextRow(
                                     text = if (uz) "Hech biri emas — safarsiz" else "Ни один из них — без поездки",
                                     onClick = { onChoose(ManualMatchChoice.None) },
@@ -1378,15 +1372,14 @@ private fun FineMatchSection(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                        .padding(horizontal = RadarSpace.edge, vertical = RadarSpace.inset),
                                     verticalAlignment = Alignment.Top,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(RadarSpace.inset),
                                 ) {
                                     RadarUiIcon(
                                         name = "calendar",
                                         tint = colors.textSecondary,
                                         size = 16.dp,
-                                        modifier = Modifier.padding(top = 2.dp),
                                     )
                                     Text(
                                         text = if (uz) {
@@ -1404,15 +1397,14 @@ private fun FineMatchSection(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                        .padding(horizontal = RadarSpace.edge, vertical = RadarSpace.inset),
                                     verticalAlignment = Alignment.Top,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(RadarSpace.inset),
                                 ) {
                                     RadarUiIcon(
                                         name = "minus",
                                         tint = colors.textSecondary,
                                         size = 16.dp,
-                                        modifier = Modifier.padding(top = 2.dp),
                                     )
                                     Text(
                                         text = if (uz) {
@@ -1430,13 +1422,13 @@ private fun FineMatchSection(
                 }
 
                 if (sameDayPasses.isNotEmpty()) {
-                    RowDivider(insetStart = 16.dp)
+                    RowDivider(insetStart = RadarSpace.edge)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = 48.dp)
                             .clickable(role = Role.Button, onClick = onToggleDayPasses)
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                            .padding(horizontal = RadarSpace.edge, vertical = RadarSpace.inset),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
@@ -1458,7 +1450,7 @@ private fun FineMatchSection(
                     AnimatedVisibility(visible = showDayPasses) {
                         Column(modifier = Modifier.fillMaxWidth()) {
                             sameDayPasses.forEach { (rec, p) ->
-                                RowDivider(insetStart = 46.dp)
+                                RowDivider(insetStart = RowMetrics.dividerLeading)
                                 val isSelected = manualChoice == ManualMatchChoice.Pass(rec.id, p.id)
                                 RadioPassRow(
                                     pass = p,
@@ -1514,9 +1506,9 @@ private fun RadioPassRow(
             .fillMaxWidth()
             .defaultMinSize(minHeight = 52.dp)
             .then(if (onClick != null) Modifier.clickable(role = Role.RadioButton, onClick = onClick) else Modifier)
-            .padding(horizontal = 16.dp, vertical = 11.dp),
+            .padding(horizontal = RadarSpace.edge, vertical = RadarSpace.inset),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(RadarSpace.inset),
     ) {
         RadarUiIcon(
             name = if (selected) "checkCircle" else "circle",
@@ -1526,7 +1518,7 @@ private fun RadioPassRow(
         CameraCoinIcon(type = pass.kind, size = 26.dp)
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            verticalArrangement = Arrangement.spacedBy(RadarSpace.tight),
         ) {
             if (!label.isNullOrBlank()) {
                 Text(
@@ -1560,9 +1552,9 @@ private fun ActionTextRow(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 46.dp)
+            .defaultMinSize(minHeight = 48.dp)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = RadarSpace.edge, vertical = RadarSpace.inset),
         contentAlignment = Alignment.CenterStart,
     ) {
         Text(

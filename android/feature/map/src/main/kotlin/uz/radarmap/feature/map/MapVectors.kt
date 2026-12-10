@@ -26,6 +26,7 @@ import uz.radarmap.domain.CameraType
 import uz.radarmap.domain.LaneArrow
 import uz.radarmap.domain.ManeuverKind
 import uz.radarmap.domain.TrafficSnapshot
+import uz.radarmap.domain.Venue
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
@@ -69,7 +70,7 @@ internal fun ManeuverArrowIcon(
                 text = roundaboutExit.toString(),
                 color = tint,
                 fontSize = (size.value * 0.34f).sp,
-                fontWeight = FontWeight.Black,
+                fontWeight = FontWeight.Bold,
             )
         }
     }
@@ -343,28 +344,28 @@ internal fun computeCityTrafficScore(snapshot: TrafficSnapshot?): CityTrafficSco
     return CityTrafficScore(value = score, level = level)
 }
 
-/** Подписи режима голоса для `QuickTogglesBar` (1:1 с `VoiceMode`). */
+/** Подписи режима голоса для `QuickTogglesBar` (единый язык, §4.7 / §6.5). */
 internal fun voiceModeTitle(mode: VoiceMode, isUz: Boolean): String = when (mode) {
-    VoiceMode.OFF -> if (isUz) "Ovoz yoʻq" else "Молча"
-    VoiceMode.SMART -> if (isUz) "Aqlli" else "Умно"
-    VoiceMode.ALWAYS -> if (isUz) "Barchasi" else "Обо всех"
+    VoiceMode.ALWAYS -> if (isUz) "Barchasi haqida" else "Обо всех"
+    VoiceMode.SMART -> if (isUz) "Tezlik oshganda" else "При превышении"
+    VoiceMode.OFF -> if (isUz) "Ovozsiz" else "Без голоса"
 }
 
 internal fun voiceModeDetail(mode: VoiceMode, isUz: Boolean): String = when (mode) {
-    VoiceMode.OFF -> if (isUz) {
-        "Ovoz oʻchirilgan. Kameralar ekranda va signal bilan koʻrsatiladi."
-    } else {
-        "Голос выключен. Камеры останутся на экране и сигналом."
-    }
-    VoiceMode.SMART -> if (isUz) {
-        "Tanish kameralarda jim, lekin uchoyoq, tezlik oshganda va notanish joylarda aytadi."
-    } else {
-        "Молчит о знакомых камерах, но предупредит о треноге, превышении и в новых местах."
-    }
     VoiceMode.ALWAYS -> if (isUz) {
         "Yoʻldagi har bir kamera va radar haqida ovoz bilan ogohlantiradi."
     } else {
         "Предупреждает голосом о каждой камере и радаре на пути."
+    }
+    VoiceMode.SMART -> if (isUz) {
+        "Tezlik oshganda, uchoyoq va notanish kameralarda ovoz bilan ogohlantiradi."
+    } else {
+        "Предупредит при превышении, о треноге и в новых местах. Знакомые — без голоса."
+    }
+    VoiceMode.OFF -> if (isUz) {
+        "Ovoz oʻchirilgan. Kameralar ekranda va signal bilan koʻrsatiladi."
+    } else {
+        "Голос выключен. Камеры останутся на экране и сигналом."
     }
 }
 
@@ -374,4 +375,83 @@ internal fun nearbyStopMenuLabelAndIcon(energy: VehicleEnergy, isUz: Boolean): P
     VehicleEnergy.LPG -> (if (isUz) "Yaqin propan" else "Пропан рядом") to "lpg"
     VehicleEnergy.ELECTRIC -> (if (isUz) "Yaqin quvvatlash" else "Зарядка рядом") to "charging"
     else -> (if (isUz) "Yaqin AYOQSH" else "АЗС рядом") to "fuel"
+}
+
+/** Имя глифа `IconPaths` для вида заведения (`Venue.Kind`). */
+internal fun venueKindGlyph(kind: Venue.Kind): String = when (kind) {
+    Venue.Kind.FUEL -> "fuel"
+    Venue.Kind.CNG -> "cng"
+    Venue.Kind.LPG -> "lpg"
+    Venue.Kind.CHARGING -> "charging"
+    Venue.Kind.HOTEL -> "hotel"
+    Venue.Kind.FOOD -> "food"
+    Venue.Kind.PARKING -> "parking"
+    Venue.Kind.CAR_WASH -> "carWash"
+    Venue.Kind.CAR_REPAIR -> "carRepair"
+    Venue.Kind.TYRES -> "tyres"
+    Venue.Kind.PHARMACY -> "pharmacy"
+    Venue.Kind.HOSPITAL -> "hospital"
+    Venue.Kind.ATM -> "atm"
+    Venue.Kind.SUPERMARKET -> "supermarket"
+    Venue.Kind.MALL -> "mall"
+    Venue.Kind.MARKET -> "bazaar"
+    Venue.Kind.METRO -> "metro"
+    Venue.Kind.STATION -> "train"
+    Venue.Kind.AIRPORT -> "plane"
+    Venue.Kind.UNIVERSITY -> "university"
+    Venue.Kind.GOVERNMENT -> "bank"
+    Venue.Kind.PLACE -> "pin"
+}
+
+/** Локализованное название категории заведения (RU / UZ). */
+internal fun venueKindTitle(kind: Venue.Kind, isUz: Boolean): String = if (isUz) {
+    when (kind) {
+        Venue.Kind.FUEL -> "AYOQSH"
+        Venue.Kind.CNG -> "Metan"
+        Venue.Kind.LPG -> "Propan"
+        Venue.Kind.CHARGING -> "Quvvatlash"
+        Venue.Kind.HOTEL -> "Mehmonxona"
+        Venue.Kind.FOOD -> "Kafe"
+        Venue.Kind.PARKING -> "Avtoturargoh"
+        Venue.Kind.CAR_WASH -> "Avtomoyka"
+        Venue.Kind.CAR_REPAIR -> "Avtoservis"
+        Venue.Kind.TYRES -> "Shinomontaj"
+        Venue.Kind.PHARMACY -> "Dorixona"
+        Venue.Kind.HOSPITAL -> "Shifoxona"
+        Venue.Kind.ATM -> "Bankomat"
+        Venue.Kind.SUPERMARKET -> "Supermarket"
+        Venue.Kind.MALL -> "Savdo markazi"
+        Venue.Kind.MARKET -> "Bozor"
+        Venue.Kind.METRO -> "Metro"
+        Venue.Kind.STATION -> "Vokzal"
+        Venue.Kind.AIRPORT -> "Aeroport"
+        Venue.Kind.UNIVERSITY -> "Universitet"
+        Venue.Kind.GOVERNMENT -> "Idora"
+        Venue.Kind.PLACE -> "Joy"
+    }
+} else {
+    when (kind) {
+        Venue.Kind.FUEL -> "АЗС"
+        Venue.Kind.CNG -> "Метан"
+        Venue.Kind.LPG -> "Пропан"
+        Venue.Kind.CHARGING -> "Зарядка"
+        Venue.Kind.HOTEL -> "Гостиница"
+        Venue.Kind.FOOD -> "Кафе"
+        Venue.Kind.PARKING -> "Парковка"
+        Venue.Kind.CAR_WASH -> "Автомойка"
+        Venue.Kind.CAR_REPAIR -> "Автосервис"
+        Venue.Kind.TYRES -> "Шиномонтаж"
+        Venue.Kind.PHARMACY -> "Аптека"
+        Venue.Kind.HOSPITAL -> "Больница"
+        Venue.Kind.ATM -> "Банкомат"
+        Venue.Kind.SUPERMARKET -> "Супермаркет"
+        Venue.Kind.MALL -> "ТЦ"
+        Venue.Kind.MARKET -> "Рынок"
+        Venue.Kind.METRO -> "Метро"
+        Venue.Kind.STATION -> "Вокзал"
+        Venue.Kind.AIRPORT -> "Аэропорт"
+        Venue.Kind.UNIVERSITY -> "Вуз"
+        Venue.Kind.GOVERNMENT -> "Ведомство"
+        Venue.Kind.PLACE -> "Место"
+    }
 }

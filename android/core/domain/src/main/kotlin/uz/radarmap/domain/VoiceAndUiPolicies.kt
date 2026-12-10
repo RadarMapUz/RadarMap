@@ -122,6 +122,7 @@ sealed class VoiceEvent {
         REPORT_ACCEPTED, REPORT_CONFIRMED, REPORT_AMENDED, REPORT_DUPLICATE,
         REPORT_NO_POSITION, REPORT_NOT_DRIVING, REPORT_QUEUED_OFFLINE, REPORT_QUEUED_SERVER,
         OFFLINE, TOO_OFTEN, REPORT_REFUSED, SERVER_DOWN, REPORTS_DISABLED, BAD_ANSWER,
+        REPORT_TOO_SOON, REPORT_TOO_SOON_QUEUED, REPORT_TOO_MANY_ACTIVE, REPORT_DAILY_CAP, REPORT_IP_CAP,
         THANKS, REPORT_REMOVED, NOT_SENT, CLOSURE, ROADWORK_SHORT,
         ROUTE_NO_POSITION, ROUTE_FAILED, TRIP_STARTED, TRIP_ENDED, ROUTE_FINISHED, SAMPLE,
     }
@@ -248,6 +249,11 @@ object VoiceComposer {
         VoiceEvent.Phrase.REPORT_QUEUED_SERVER -> listOf(SegmentId("p.server_down"), SegmentId.COMMA, SegmentId("w.send_later"))
         VoiceEvent.Phrase.OFFLINE -> listOf(SegmentId("p.offline"))
         VoiceEvent.Phrase.TOO_OFTEN -> listOf(SegmentId("p.too_often"))
+        VoiceEvent.Phrase.REPORT_TOO_SOON -> listOf(SegmentId("p.report_too_soon"))
+        VoiceEvent.Phrase.REPORT_TOO_SOON_QUEUED -> listOf(SegmentId("p.report_too_soon_queued"))
+        VoiceEvent.Phrase.REPORT_TOO_MANY_ACTIVE -> listOf(SegmentId("p.report_too_many_active"))
+        VoiceEvent.Phrase.REPORT_DAILY_CAP -> listOf(SegmentId("p.report_daily_cap"))
+        VoiceEvent.Phrase.REPORT_IP_CAP -> listOf(SegmentId("p.report_ip_cap"))
         VoiceEvent.Phrase.REPORT_REFUSED -> listOf(SegmentId("p.report_refused"))
         VoiceEvent.Phrase.SERVER_DOWN -> listOf(SegmentId("p.server_down"))
         VoiceEvent.Phrase.REPORTS_DISABLED -> listOf(SegmentId("p.reports_disabled"))
@@ -447,6 +453,181 @@ object VoiceComposer {
             )
         }
         return out
+    }
+}
+
+/**
+ * Локализованные тексты фраз голоса RU и UZ (зеркало `VoiceText.swift` и `docs/voice_phrases_uz.md`).
+ * Используются для TTS-фолбэка, баннеров отказа и сверки записанных сегментов.
+ */
+object VoiceText {
+    fun phrase(phrase: VoiceEvent.Phrase, language: VoiceLanguage): String = when (language) {
+        VoiceLanguage.RU -> when (phrase) {
+            VoiceEvent.Phrase.OVERSPEED -> "Превышение скорости"
+            VoiceEvent.Phrase.REROUTED -> "Маршрут перестроен"
+            VoiceEvent.Phrase.ARRIVED -> "Вы прибыли"
+            VoiceEvent.Phrase.ROAD_CLOSURE -> "Впереди перекрытие дороги"
+            VoiceEvent.Phrase.ROAD_CLOSURE_FROM_DRIVERS -> "Отметка водителей: впереди перекрытие"
+            VoiceEvent.Phrase.ROADWORK -> "Впереди ремонт дороги"
+            VoiceEvent.Phrase.REPORT_ACCEPTED -> "Принято, спасибо"
+            VoiceEvent.Phrase.REPORT_CONFIRMED -> "Подтвердили, спасибо"
+            VoiceEvent.Phrase.REPORT_AMENDED -> "Тип уточнён"
+            VoiceEvent.Phrase.REPORT_DUPLICATE -> "Уже отметили здесь"
+            VoiceEvent.Phrase.REPORT_NO_POSITION -> "Ждём спутники"
+            VoiceEvent.Phrase.REPORT_NOT_DRIVING -> "Отметка ставится в движении"
+            VoiceEvent.Phrase.REPORT_QUEUED_OFFLINE -> "Нет связи, отправлю позже"
+            VoiceEvent.Phrase.REPORT_QUEUED_SERVER -> "Сервер не отвечает, отправлю позже"
+            VoiceEvent.Phrase.OFFLINE -> "Нет связи"
+            VoiceEvent.Phrase.TOO_OFTEN -> "Слишком часто, подождите минуту"
+            VoiceEvent.Phrase.REPORT_TOO_SOON -> "Только что отмечали, подождите пару минут"
+            VoiceEvent.Phrase.REPORT_TOO_SOON_QUEUED -> "Только что отмечали — отправлю через пару минут"
+            VoiceEvent.Phrase.REPORT_TOO_MANY_ACTIVE -> "Ваших отметок на карте уже много"
+            VoiceEvent.Phrase.REPORT_DAILY_CAP -> "На сегодня лимит отметок исчерпан"
+            VoiceEvent.Phrase.REPORT_IP_CAP -> "С этой сети слишком много отметок"
+            VoiceEvent.Phrase.REPORT_REFUSED -> "Сервер отклонил отметку"
+            VoiceEvent.Phrase.SERVER_DOWN -> "Сервер не отвечает"
+            VoiceEvent.Phrase.REPORTS_DISABLED -> "Отметки сейчас выключены"
+            VoiceEvent.Phrase.BAD_ANSWER -> "Странный ответ сервера"
+            VoiceEvent.Phrase.THANKS -> "Спасибо!"
+            VoiceEvent.Phrase.REPORT_REMOVED -> "Отметка убрана"
+            VoiceEvent.Phrase.NOT_SENT -> "Не отправилось, нет связи"
+            VoiceEvent.Phrase.CLOSURE -> "Перекрыто"
+            VoiceEvent.Phrase.ROADWORK_SHORT -> "Ремонт"
+            VoiceEvent.Phrase.ROUTE_NO_POSITION -> "Не вижу точного положения — маршрут пока не построить"
+            VoiceEvent.Phrase.ROUTE_FAILED -> "Маршрут не построился"
+            VoiceEvent.Phrase.TRIP_STARTED -> "Поездка началась — слежу за камерами"
+            VoiceEvent.Phrase.TRIP_ENDED -> "Поездка завершена"
+            VoiceEvent.Phrase.ROUTE_FINISHED -> "Маршрут завершён"
+            VoiceEvent.Phrase.SAMPLE -> "Камера, триста метров"
+        }
+        VoiceLanguage.UZ -> when (phrase) {
+            VoiceEvent.Phrase.OVERSPEED -> "Tezlik oshirildi"
+            VoiceEvent.Phrase.REROUTED -> "Marshrut qayta qurildi"
+            VoiceEvent.Phrase.ARRIVED -> "Siz yetib keldingiz"
+            VoiceEvent.Phrase.ROAD_CLOSURE -> "Oldinda yoʻl yopiq"
+            VoiceEvent.Phrase.ROAD_CLOSURE_FROM_DRIVERS -> "Haydovchilar belgisi: oldinda yoʻl yopiq"
+            VoiceEvent.Phrase.ROADWORK -> "Oldinda yoʻl taʼmirlanmoqda"
+            VoiceEvent.Phrase.REPORT_ACCEPTED -> "Qabul qilindi, rahmat"
+            VoiceEvent.Phrase.REPORT_CONFIRMED -> "Tasdiqlandi, rahmat"
+            VoiceEvent.Phrase.REPORT_AMENDED -> "Turi aniqlashtirildi"
+            VoiceEvent.Phrase.REPORT_DUPLICATE -> "Bu yerda allaqachon belgilangan"
+            VoiceEvent.Phrase.REPORT_NO_POSITION -> "Sunʼiy yoʻldoshlarni kutmoqdamiz"
+            VoiceEvent.Phrase.REPORT_NOT_DRIVING -> "Belgi harakat paytida qoʻyiladi"
+            VoiceEvent.Phrase.REPORT_QUEUED_OFFLINE -> "Aloqa yoʻq, keyinroq yuboraman"
+            VoiceEvent.Phrase.REPORT_QUEUED_SERVER -> "Server javob bermayapti, keyinroq yuboraman"
+            VoiceEvent.Phrase.OFFLINE -> "Aloqa yoʻq"
+            VoiceEvent.Phrase.TOO_OFTEN -> "Juda tez-tez, bir daqiqa kuting"
+            VoiceEvent.Phrase.REPORT_TOO_SOON -> "Hozirgina belgilangan, bir-ikki daqiqa kuting"
+            VoiceEvent.Phrase.REPORT_TOO_SOON_QUEUED -> "Hozirgina belgilangan — bir-ikki daqiqadan soʻng yuboraman"
+            VoiceEvent.Phrase.REPORT_TOO_MANY_ACTIVE -> "Xaritada belgilaringiz allaqachon koʻp"
+            VoiceEvent.Phrase.REPORT_DAILY_CAP -> "Bugungi belgilar limiti tugadi"
+            VoiceEvent.Phrase.REPORT_IP_CAP -> "Bu tarmoqdan belgilar juda koʻp"
+            VoiceEvent.Phrase.REPORT_REFUSED -> "Server belgini rad etdi"
+            VoiceEvent.Phrase.SERVER_DOWN -> "Server javob bermayapti"
+            VoiceEvent.Phrase.REPORTS_DISABLED -> "Belgilar hozir oʻchirilgan"
+            VoiceEvent.Phrase.BAD_ANSWER -> "Serverdan gʻalati javob"
+            VoiceEvent.Phrase.THANKS -> "Rahmat!"
+            VoiceEvent.Phrase.REPORT_REMOVED -> "Belgi olib tashlandi"
+            VoiceEvent.Phrase.NOT_SENT -> "Yuborilmadi, aloqa yoʻq"
+            VoiceEvent.Phrase.CLOSURE -> "Yopiq"
+            VoiceEvent.Phrase.ROADWORK_SHORT -> "Taʼmir"
+            VoiceEvent.Phrase.ROUTE_NO_POSITION -> "Aniq joylashuv yoʻq — hozircha yoʻnalish tuzib boʻlmaydi"
+            VoiceEvent.Phrase.ROUTE_FAILED -> "Yoʻnalish tuzilmadi"
+            VoiceEvent.Phrase.TRIP_STARTED -> "Safar boshlandi — kameralarni kuzatyapman"
+            VoiceEvent.Phrase.TRIP_ENDED -> "Safar yakunlandi"
+            VoiceEvent.Phrase.ROUTE_FINISHED -> "Marshrut yakunlandi"
+            VoiceEvent.Phrase.SAMPLE -> "Kamera, uch yuz metr"
+        }
+    }
+
+    /** Фраза для причины 429 (`ReportRateLimit.Reason`). */
+    fun rateLimitPhrase(reason: ReportRateLimit.Reason): VoiceEvent.Phrase = when (reason) {
+        ReportRateLimit.Reason.TOO_SOON -> VoiceEvent.Phrase.REPORT_TOO_SOON
+        ReportRateLimit.Reason.TOO_MANY_ACTIVE -> VoiceEvent.Phrase.REPORT_TOO_MANY_ACTIVE
+        ReportRateLimit.Reason.DAILY_CAP -> VoiceEvent.Phrase.REPORT_DAILY_CAP
+        ReportRateLimit.Reason.IP_CAP -> VoiceEvent.Phrase.REPORT_IP_CAP
+        ReportRateLimit.Reason.OTHER -> VoiceEvent.Phrase.TOO_OFTEN
+    }
+}
+
+/**
+ * Сценарий записанных сегментов диктора (зеркало `VoiceScript.swift` для фраз `p.*`).
+ */
+object VoiceScript {
+    val russianPhrases: Map<SegmentId, String> = mapOf(
+        SegmentId("p.overspeed") to "Превышение скорости",
+        SegmentId("p.rerouted") to "Маршрут перестроен",
+        SegmentId("p.arrived") to "Вы прибыли",
+        SegmentId("p.road_closure") to "Впереди перекрытие дороги",
+        SegmentId("p.road_closure_mark") to "впереди перекрытие",
+        SegmentId("p.roadwork") to "Впереди ремонт дороги",
+        SegmentId("p.tripod_often") to "Здесь часто ставят треногу",
+        SegmentId("p.report_accepted") to "Принято, спасибо",
+        SegmentId("p.report_confirmed") to "Подтвердили, спасибо",
+        SegmentId("p.report_amended") to "Тип уточнён",
+        SegmentId("p.report_duplicate") to "Уже отметили здесь",
+        SegmentId("p.report_no_position") to "Ждём спутники",
+        SegmentId("p.report_not_driving") to "Отметка ставится в движении",
+        SegmentId("p.offline") to "Нет связи",
+        SegmentId("p.too_often") to "Слишком часто, подождите минуту",
+        SegmentId("p.report_too_soon") to "Только что отмечали, подождите пару минут",
+        SegmentId("p.report_too_soon_queued") to "Только что отмечали — отправлю через пару минут",
+        SegmentId("p.report_too_many_active") to "Ваших отметок на карте уже много",
+        SegmentId("p.report_daily_cap") to "На сегодня лимит отметок исчерпан",
+        SegmentId("p.report_ip_cap") to "С этой сети слишком много отметок",
+        SegmentId("p.report_refused") to "Сервер отклонил отметку",
+        SegmentId("p.server_down") to "Сервер не отвечает",
+        SegmentId("p.reports_disabled") to "Отметки сейчас выключены",
+        SegmentId("p.bad_answer") to "Странный ответ сервера",
+        SegmentId("p.thanks") to "Спасибо!",
+        SegmentId("p.report_removed") to "Отметка убрана",
+        SegmentId("p.closure") to "Перекрыто",
+        SegmentId("p.roadwork_short") to "Ремонт",
+        SegmentId("p.route_no_position") to "Не вижу точного положения — маршрут пока не построить",
+        SegmentId("p.route_failed") to "Маршрут не построился",
+        SegmentId("p.trip_started") to "Поездка началась — слежу за камерами",
+        SegmentId("p.trip_ended") to "Поездка завершена",
+        SegmentId("p.route_finished") to "Маршрут завершён",
+    )
+
+    val uzbekPhrases: Map<SegmentId, String> = mapOf(
+        SegmentId("p.overspeed") to "Tezlik oshirildi",
+        SegmentId("p.rerouted") to "Marshrut qayta qurildi",
+        SegmentId("p.arrived") to "Siz yetib keldingiz",
+        SegmentId("p.road_closure") to "Oldinda yoʻl yopiq",
+        SegmentId("p.roadwork") to "Oldinda yoʻl taʼmirlanmoqda",
+        SegmentId("p.tripod_often") to "Bu yerda tez-tez uchoyoq qoʻyiladi",
+        SegmentId("p.report_accepted") to "Qabul qilindi, rahmat",
+        SegmentId("p.report_confirmed") to "Tasdiqlandi, rahmat",
+        SegmentId("p.report_amended") to "Turi aniqlashtirildi",
+        SegmentId("p.report_duplicate") to "Bu yerda allaqachon belgilangan",
+        SegmentId("p.report_no_position") to "Sunʼiy yoʻldoshlarni kutmoqdamiz",
+        SegmentId("p.report_not_driving") to "Belgi harakat paytida qoʻyiladi",
+        SegmentId("p.offline") to "Aloqa yoʻq",
+        SegmentId("p.too_often") to "Juda tez-tez, bir daqiqa kuting",
+        SegmentId("p.report_too_soon") to "Hozirgina belgilangan, bir-ikki daqiqa kuting",
+        SegmentId("p.report_too_soon_queued") to "Hozirgina belgilangan — bir-ikki daqiqadan soʻng yuboraman",
+        SegmentId("p.report_too_many_active") to "Xaritada belgilaringiz allaqachon koʻp",
+        SegmentId("p.report_daily_cap") to "Bugungi belgilar limiti tugadi",
+        SegmentId("p.report_ip_cap") to "Bu tarmoqdan belgilar juda koʻp",
+        SegmentId("p.report_refused") to "Server belgini rad etdi",
+        SegmentId("p.server_down") to "Server javob bermayapti",
+        SegmentId("p.reports_disabled") to "Belgilar hozir oʻchirilgan",
+        SegmentId("p.bad_answer") to "Serverdan gʻalati javob",
+        SegmentId("p.thanks") to "Rahmat!",
+        SegmentId("p.report_removed") to "Belgi olib tashlandi",
+        SegmentId("p.closure") to "Yopiq",
+        SegmentId("p.roadwork_short") to "Taʼmir",
+        SegmentId("p.route_no_position") to "Aniq joylashuv yoʻq — hozircha yoʻnalish tuzib boʻlmaydi",
+        SegmentId("p.route_failed") to "Yoʻnalish tuzilmadi",
+        SegmentId("p.trip_started") to "Safar boshlandi — kameralarni kuzatyapman",
+        SegmentId("p.trip_ended") to "Safar yakunlandi",
+        SegmentId("p.route_finished") to "Marshrut yakunlandi",
+    )
+
+    fun phraseText(id: SegmentId, language: VoiceLanguage): String? = when (language) {
+        VoiceLanguage.RU -> russianPhrases[id]
+        VoiceLanguage.UZ -> uzbekPhrases[id]
     }
 }
 

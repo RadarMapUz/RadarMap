@@ -3,15 +3,14 @@ package uz.radarmap.feature.settings
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -24,7 +23,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -36,13 +34,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
@@ -56,29 +51,30 @@ import uz.radarmap.designsystem.FormHeader
 import uz.radarmap.designsystem.IconBadge
 import uz.radarmap.designsystem.IconTile
 import uz.radarmap.designsystem.IconTone
-import uz.radarmap.designsystem.InlineNavBar
 import uz.radarmap.designsystem.LocalRadarColors
 import uz.radarmap.designsystem.RadarRadius
 import uz.radarmap.designsystem.RadarSegmentedControl
+import uz.radarmap.designsystem.RadarSpace
+import uz.radarmap.designsystem.RadarTheme
 import uz.radarmap.designsystem.RadarTypography
 import uz.radarmap.designsystem.RadarUiIcon
 import uz.radarmap.designsystem.RowDivider
 import uz.radarmap.designsystem.RowGroup
 import uz.radarmap.designsystem.RowItem
+import uz.radarmap.designsystem.RowMetrics
+import uz.radarmap.designsystem.SheetHeader
 
 /**
- * Единый каркас подстраницы Настроек (31D, 1:1 с `.settingsPage(...)` в iOS):
- * фон `colors.background`, системные отступы status/navigation bar, встроенная шапка `InlineNavBar`
- * без круглых кнопок с тенью, прокручиваемый список секций с шагом `16dp`.
+ * Единый каркас подстраницы Настроек (единый язык дизайна, §4.7):
+ * - Шапка `SheetHeader` (`24sp Bold` + кнопка «Назад» + «Закрыть»/«Готово»);
+ * - Сгруппированные секции `RowGroup` (`cornerPanel = 20dp`, `1dp edgePanel`, шаг секций `24dp`, ноль теней).
  */
 @Composable
 internal fun SettingsSubPageScaffold(
     title: String,
     onBack: () -> Unit,
-    backLabel: String? = null,
-    trailingLabel: String? = null,
-    trailingEnabled: Boolean = true,
-    onTrailing: (() -> Unit)? = null,
+    onClose: () -> Unit = onBack,
+    doneLabel: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = LocalRadarColors.current
@@ -95,16 +91,20 @@ internal fun SettingsSubPageScaffold(
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {
-        InlineNavBar(
+        SheetHeader(
             title = title,
             onBack = onBack,
-            backLabel = backLabel,
-            trailingLabel = trailingLabel,
-            trailingEnabled = trailingEnabled,
-            onTrailing = onTrailing,
+            doneLabel = doneLabel,
+            onClose = onClose,
+            contentPadding = PaddingValues(
+                start = RadarSpace.gap,
+                end = RadarSpace.gap,
+                top = RadarSpace.edge,
+                bottom = RadarSpace.gap,
+            ),
         )
         HorizontalDivider(
-            thickness = 0.75.dp,
+            thickness = 1.dp,
             color = colors.stroke,
             modifier = Modifier.graphicsLayer { alpha = dividerAlpha },
         )
@@ -113,19 +113,18 @@ internal fun SettingsSubPageScaffold(
                 .weight(1f)
                 .imePadding()
                 .verticalScroll(scrollState)
-                .padding(horizontal = 16.dp, vertical = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+                .padding(horizontal = RadarSpace.edge, vertical = RadarSpace.gap),
+            verticalArrangement = Arrangement.spacedBy(RadarSpace.section),
         ) {
             content()
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(RadarSpace.section))
         }
     }
 }
 
 /**
- * Секция формы 1:1 с iOS `Section { ... } header: { FormHeader(...) } footer: { FormFooter(...) }`:
- * заголовок в обычном регистре, чистая карточка `RowGroup(showBorder = false)` без тени и внешней рамки,
- * подпись в `textTertiary`.
+ * Секция формы 1:1 с `Section { ... } header: { FormHeader(...) } footer: { FormFooter(...) }`:
+ * карточка `RowGroup` (`cornerPanel = 20dp`, кромка `1dp edgePanel`, ноль теней).
  */
 @Composable
 internal fun SettingsSection(
@@ -138,7 +137,7 @@ internal fun SettingsSection(
         if (!header.isNullOrBlank()) {
             FormHeader(text = header)
         }
-        RowGroup(showBorder = false, content = content)
+        RowGroup(showBorder = true, content = content)
         if (!footer.isNullOrBlank()) {
             FormFooter(text = footer)
         }
@@ -147,7 +146,6 @@ internal fun SettingsSection(
 
 /**
  * Строка выбора с галочкой справа 1:1 с `SettingsChoiceRow` (`SettingsView.swift`).
- * Использует векторный `"check"` (без Unicode `✓`).
  */
 @Composable
 internal fun SettingsChoiceRow(
@@ -165,21 +163,21 @@ internal fun SettingsChoiceRow(
             .fillMaxWidth()
             .defaultMinSize(minHeight = RadarRadius.controlSize)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = RadarSpace.edge, vertical = RadarSpace.inset),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(RadarSpace.inset),
     ) {
         if (icon != null) {
             IconBadge(
                 icon = icon,
                 tint = colors.textSecondary,
-                size = 30.dp,
+                size = RowMetrics.badge,
                 tone = iconTone,
             )
         }
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            verticalArrangement = Arrangement.spacedBy(RadarSpace.tight),
         ) {
             Text(
                 text = title,
@@ -191,8 +189,8 @@ internal fun SettingsChoiceRow(
             if (!caption.isNullOrBlank()) {
                 Text(
                     text = caption,
-                    style = RadarTypography.caption,
-                    color = colors.textTertiary,
+                    style = RadarTypography.body,
+                    color = colors.textSecondary,
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -230,10 +228,10 @@ internal fun SettingsSegmentRow(
         modifier = modifier
             .fillMaxWidth()
             .alpha(if (enabled) 1f else 0.45f)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(horizontal = RadarSpace.edge, vertical = RadarSpace.inset),
+        verticalArrangement = Arrangement.spacedBy(RadarSpace.gap),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(RadarSpace.tight)) {
             Text(
                 text = title,
                 style = RadarTypography.body,
@@ -242,8 +240,8 @@ internal fun SettingsSegmentRow(
             if (!caption.isNullOrBlank()) {
                 Text(
                     text = caption,
-                    style = RadarTypography.caption,
-                    color = colors.textTertiary,
+                    style = RadarTypography.body,
+                    color = colors.textSecondary,
                 )
             }
         }
@@ -279,20 +277,20 @@ internal fun SettingsActionRow(
             .alpha(if (enabled) 1f else 0.45f)
             .defaultMinSize(minHeight = 48.dp)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = RadarSpace.edge, vertical = RadarSpace.inset),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(RadarSpace.inset),
     ) {
         if (icon != null) {
             if (iconTone != null) {
-                IconTile(icon = icon, tone = iconTone, size = 30.dp)
+                IconTile(icon = icon, tone = iconTone, size = RowMetrics.badge)
             } else {
                 RadarUiIcon(name = icon, tint = fg, size = 18.dp)
             }
         }
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            verticalArrangement = Arrangement.spacedBy(RadarSpace.tight),
         ) {
             Text(
                 text = title,
@@ -304,8 +302,8 @@ internal fun SettingsActionRow(
             if (!subtitle.isNullOrBlank()) {
                 Text(
                     text = subtitle,
-                    style = RadarTypography.caption,
-                    color = colors.textTertiary,
+                    style = RadarTypography.body,
+                    color = colors.textSecondary,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -317,21 +315,21 @@ internal fun SettingsActionRow(
 
 /**
  * Красная строка необратимого действия 1:1 с `SettingsDangerRow` (`SettingsView.swift`).
+ * Без красной плитки (единый язык дизайна, §2.4).
  */
 @Composable
 internal fun SettingsDangerRow(
     title: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    icon: String? = null,
     enabled: Boolean = true,
 ) {
     SettingsActionRow(
         title = title,
         onClick = onClick,
         modifier = modifier,
-        icon = icon,
-        iconTone = if (icon != null) IconTone.CAMERA else null,
+        icon = null,
+        iconTone = null,
         textColor = LocalRadarColors.current.danger,
         enabled = enabled,
     )
@@ -400,8 +398,7 @@ internal fun SettingsInfoRow(
 }
 
 /**
- * Безрамочное однострочное поле с подписью слева и значением справа
- * 1:1 с `LabeledContent { TextField(...) .multilineTextAlignment(.trailing) } label: { Text(...) }`.
+ * Безрамочное однострочное поле с подписью слева и значением справа.
  */
 @Composable
 internal fun SettingsLabeledInputRow(
@@ -418,9 +415,9 @@ internal fun SettingsLabeledInputRow(
         modifier = modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 48.dp)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = RadarSpace.edge, vertical = RadarSpace.inset),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(RadarSpace.inset),
     ) {
         Text(
             text = label,
@@ -460,7 +457,7 @@ internal fun SettingsLabeledInputRow(
 }
 
 /**
- * Безрамочное однострочное поле на всю ширину внутри `RowGroup` (например, имя близкого).
+ * Безрамочное однострочное поле на всю ширину внутри `RowGroup`.
  */
 @Composable
 internal fun SettingsPlainInputRow(
@@ -475,7 +472,7 @@ internal fun SettingsPlainInputRow(
         modifier = modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 48.dp)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = RadarSpace.edge, vertical = RadarSpace.inset),
         contentAlignment = Alignment.CenterStart,
     ) {
         if (value.isEmpty()) {
@@ -500,81 +497,6 @@ internal fun SettingsPlainInputRow(
 }
 
 /**
- * Раскрывающийся блок «Как это работает» ВНУТРИ `RowGroup` (без вложенной карточки и двойной рамки),
- * 1:1 с `SettingsExplainer` внутри `Section` в iOS.
- */
-@Composable
-internal fun SettingsInlineExplainer(
-    title: String,
-    bullets: List<String>,
-    modifier: Modifier = Modifier,
-    initiallyExpanded: Boolean = false,
-) {
-    val colors = LocalRadarColors.current
-    var expanded by remember { mutableStateOf(initiallyExpanded) }
-    val chevronRotation by animateFloatAsState(
-        targetValue = if (expanded) 180f else 0f,
-        animationSpec = spring(dampingRatio = 0.85f, stiffness = 450f),
-        label = "inlineExplainerChevron",
-    )
-    Column(modifier = modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .defaultMinSize(minHeight = 48.dp)
-                .clickable(role = Role.Button) { expanded = !expanded }
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            RadarUiIcon(name = "questionCircle", tint = colors.accent, size = 18.dp)
-            Text(
-                text = title,
-                style = RadarTypography.body,
-                color = colors.accent,
-                modifier = Modifier.weight(1f),
-            )
-            RadarUiIcon(
-                name = "chevronDown",
-                tint = colors.accent,
-                size = 13.dp,
-                modifier = Modifier.graphicsLayer { rotationZ = chevronRotation },
-            )
-        }
-        AnimatedVisibility(visible = expanded) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                HorizontalDivider(thickness = 0.75.dp, color = colors.stroke)
-                Spacer(Modifier.height(2.dp))
-                bullets.forEach { line ->
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.Top,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .padding(top = 7.dp)
-                                .size(5.dp)
-                                .clip(CircleShape)
-                                .background(colors.textTertiary),
-                        )
-                        Text(
-                            text = line,
-                            style = RadarTypography.body,
-                            color = colors.textSecondary,
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-/**
  * Предупреждение о выключенных системных уведомлениях 1:1 с `NotificationsOffNote`.
  */
 @Composable
@@ -583,11 +505,11 @@ internal fun NotificationsOffNoteRow(
     onOpenSettings: () -> Unit,
 ) {
     val colors = LocalRadarColors.current
-    RowDivider(insetStart = 16.dp)
+    RowDivider(insetStart = RadarSpace.edge)
     RowItem(
-        icon = "bell",
+        icon = "bellSlash",
         iconTint = colors.warning,
-        iconTone = IconTone.MONEY,
+        iconTone = RadarTheme.attentionTone,
         title = if (isUz) "Bildirishnomalar tizimda oʻchirilgan" else "Уведомления выключены в системе",
         subtitle = if (isUz) "Android sozlamalarini ochish" else "Открыть настройки Android",
         titleRegular = true,
@@ -597,7 +519,7 @@ internal fun NotificationsOffNoteRow(
 }
 
 /**
- * Аккуратный системный диалог подтверждения в палитре 31D (светлая/тёмная тема).
+ * Аккуратный системный диалог подтверждения в единой палитре.
  */
 @Composable
 internal fun SettingsConfirmDialog(

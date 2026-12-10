@@ -14,26 +14,44 @@ import uz.radarmap.data.AppSettings
 import uz.radarmap.data.AppSettingsState
 import uz.radarmap.data.Storage
 import uz.radarmap.domain.CameraType
+import uz.radarmap.domain.PeriodSummary
 import java.util.Locale
 
 /**
- * Палитра А «Синий навигатор» для всех виджетов главного экрана (день/ночь).
+ * Палитра единого языка дизайна (`docs/design_language.md`, §2.4 & §4.11) для виджетов главного экрана.
  * Зеркалит `RadarPalette.Light` и `RadarPalette.Dark` из `:core:designsystem`.
  */
 internal object WidgetPalette {
     val surface = ColorProvider(day = Color(0xFFFFFFFF), night = Color(0xFF1F1F1F))
     val background = ColorProvider(day = Color(0xFFF2F1EE), night = Color(0xFF121212))
     val quietFill = ColorProvider(day = Color(0xFFE7E5E0), night = Color(0xFF2B2B2B))
+    val divider = ColorProvider(day = Color(0xFFE0DFDA), night = Color(0xFF333333))
     val textPrimary = ColorProvider(day = Color(0xFF1D1D1B), night = Color(0xFFF2F1EE))
     val textSecondary = ColorProvider(day = Color(0xFF5C5B57), night = Color(0xFFAAA9A4))
+    val textTertiary = ColorProvider(day = Color(0xFF706F6A), night = Color(0xFF8C8B86))
+    val bar = ColorProvider(day = Color(0xFF5C5B57), night = Color(0xFFAAA9A4))
     val accent = ColorProvider(day = Color(0xFF0B62D0), night = Color(0xFF5FA2FF))
     val accentFill = ColorProvider(day = Color(0xFF0B62D0), night = Color(0xFF1E5DC4))
     val action = ColorProvider(day = Color(0xFFFFD43B), night = Color(0xFFFFD43B))
     val onAction = ColorProvider(day = Color(0xFF1C1C1E), night = Color(0xFF1C1C1E))
+    val warning = ColorProvider(day = Color(0xFFD97706), night = Color(0xFFFFB020))
     val danger = ColorProvider(day = Color(0xFFC62828), night = Color(0xFFFF7A70))
-    val dangerFill = ColorProvider(day = Color(0xFFC62828), night = Color(0xFFD93025))
     val success = ColorProvider(day = Color(0xFF177A41), night = Color(0xFF4CC27A))
     val white = ColorProvider(day = Color(0xFFFFFFFF), night = Color(0xFFFFFFFF))
+
+    /** Пороги балла вождения (≥75 / ≥60 / <60 — единые с `RadarColors.scoreColor`). */
+    fun scoreColor(score: Int) = when {
+        score >= 75 -> success
+        score >= 60 -> warning
+        else -> danger
+    }
+
+    fun scoreLevelWord(score: Int, uz: Boolean): String = when {
+        score >= 90 -> if (uz) "aʼlo" else "отлично"
+        score >= 75 -> if (uz) "yaxshi" else "хорошо"
+        score >= 60 -> if (uz) "meʼyorda" else "нормально"
+        else -> if (uz) "diqqat" else "есть над чем поработать"
+    }
 
     // --- Вариант D «Яркие камеры» (1:1 с Shared/WidgetPalette.swift и CameraEmblem) ---
     const val CAMERA_FILL_RGB: Long = 0xD93025L
@@ -97,6 +115,33 @@ internal object WidgetPalette {
         "exclamationmark.triangle.fill" -> CameraType.Accident
         "mappin" -> CameraType.Other(typeRaw)
         else -> CameraType.fromRaw(typeRaw)
+    }
+}
+
+/**
+ * Словесный вердикт у камер для виджетов (`docs/design_language.md`, §4.11):
+ * без денежных сумм — суммы живут только внутри «Итогов».
+ */
+internal sealed interface WidgetCameraVerdict {
+    data object Clean : WidgetCameraVerdict
+    data class Over(val count: Int) : WidgetCameraVerdict
+
+    val isClean: Boolean get() = this is Clean
+
+    fun title(uz: Boolean): String = when (this) {
+        Clean -> if (uz) "Kameralarda tezlik oshirilmagan" else "Без превышений у камер"
+        is Over -> if (uz) "Jarimali oshirishlar: $count" else "Штрафуемых превышений: $count"
+    }
+
+    companion object {
+        fun of(summary: PeriodSummary): WidgetCameraVerdict? {
+            val judged = summary.cleanPasses + summary.overPasses
+            return when {
+                summary.overPasses > 0 -> Over(summary.overPasses)
+                judged > 0 -> Clean
+                else -> null
+            }
+        }
     }
 }
 

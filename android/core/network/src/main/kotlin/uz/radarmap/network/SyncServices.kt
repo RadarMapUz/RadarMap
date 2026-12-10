@@ -1,6 +1,9 @@
 package uz.radarmap.network
 
 import android.content.Context
+import androidx.datastore.preferences.core.doublePreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -10,7 +13,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -43,9 +49,15 @@ import uz.radarmap.domain.LimitsTrust
 import uz.radarmap.domain.MobileReportsResponse
 import uz.radarmap.domain.OfflineLandmarks
 import uz.radarmap.domain.OfflineRouteGraph
+import uz.radarmap.domain.PendingReport
 import uz.radarmap.domain.RegionCatalog
 import uz.radarmap.domain.RemoteConfig
+import uz.radarmap.domain.ReportGuard
+import uz.radarmap.domain.ReportKind
+import uz.radarmap.domain.ReportQueue
+import uz.radarmap.domain.ReportRateLimit
 import uz.radarmap.domain.ReportSubmitResponse
+import uz.radarmap.domain.ReportWords
 import uz.radarmap.domain.RoadEvent
 import uz.radarmap.domain.RoadTiles
 import uz.radarmap.domain.RoadTilesIndex
@@ -58,9 +70,14 @@ import uz.radarmap.domain.TripodFreshness
 import uz.radarmap.domain.TripodHotspot
 import uz.radarmap.domain.TripodHotspotsFile
 import uz.radarmap.domain.VenueBook
+import uz.radarmap.domain.VoiceEvent
+import uz.radarmap.domain.VoiceLanguage
+import uz.radarmap.domain.VoiceText
 import uz.radarmap.domain.VoteResponse
 import uz.radarmap.domain.WeatherTodayFeed
 import java.io.File
+import kotlin.math.max
+import kotlin.math.round
 
 /** Пульт управления (`config.json`, Ed25519 fail-closed, правило 19 и 20). */
 class RemoteConfigService(
@@ -199,21 +216,208 @@ class MobileCameraService(
     private val api: ApiClient,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
 ) {
+    /** Исход одного POST `/api/report` (зеркало `MobileCameraService.ReportResult`). */
+    sealed interface ReportResult {
+        data class Created(val id: Int) : ReportResult
+        data class Confirmed(val id: Int) : ReportResult
+        data class Amended(val id: Int) : ReportResult
+        /** Своя отметка уже стоит здесь — сервер ничего не записал. */
+        data class Mine(val id: Int) : ReportResult
+        data class Failed(val failure: Failure) : ReportResult
+
+        val isFailure: Boolean get() = this is Failed
+
+        val serverId: Int?
+            get() = when (this) {
+                is Created -> id
+                is Confirmed -> id
+                is Amended -> id
+                is Mine -> id
+                is Failed -> null
+            }
+
+        sealed interface Failure {
+            data object Offline : Failure
+            data class RateLimited(val reason: ReportRateLimit.Reason) : Failure
+            data object Refused : Failure
+            data object ServerBroken : Failure
+            data object Disabled : Failure
+            data object BadAnswer : Failure
+            data object TooLate : Failure
+
+            /** Стоит ли класть в очередь: только сеть, 5xx и `too_soon` (ReportRateLimit). */
+            val isWorthRetrying: Boolean
+                get() = when (this) {
+                    Offline, ServerBroken -> true
+                    is RateLimited -> reason == ReportRateLimit.Reason.TOO_SOON
+                    Refused, Disabled, BadAnswer, TooLate -> false
+                }
+
+            fun voicePhrase(): VoiceEvent.Phrase? = when (this) {
+                Offline -> VoiceEvent.Phrase.OFFLINE
+                is RateLimited -> VoiceText.rateLimitPhrase(reason)
+                Refused -> VoiceEvent.Phrase.REPORT_REFUSED
+                ServerBroken -> VoiceEvent.Phrase.SERVER_DOWN
+                Disabled -> VoiceEvent.Phrase.REPORTS_DISABLED
+                BadAnswer -> VoiceEvent.Phrase.BAD_ANSWER
+                TooLate -> null
+            }
+
+            fun spoken(lang: VoiceLanguage = VoiceLanguage.RU): String =
+                voicePhrase()?.let { VoiceText.phrase(it, lang) }
+                    ?: if (lang == VoiceLanguage.UZ) "Endi oʻzgartirib boʻlmaydi" else "Уже нельзя изменить"
+        }
+    }
+
+    /** Итог отметки водителя с учётом защиты от дублей и очереди (зеркало `QuickOutcome`). */
+    sealed interface QuickOutcome {
+        data class Sent(val result: ReportResult) : QuickOutcome
+        data class Refused(val refusal: ReportGuard.Refusal) : QuickOutcome
+        data class Queued(val failure: ReportResult.Failure) : QuickOutcome
+
+        val isSuccess: Boolean
+            get() = when (this) {
+                is Queued -> true
+                is Sent -> !result.isFailure
+                is Refused -> false
+            }
+
+        val pointExists: Boolean
+            get() = (this is Refused && refusal == ReportGuard.Refusal.DUPLICATE) || isSuccess
+
+        fun voicePhrase(): VoiceEvent.Phrase? = when (this) {
+            is Sent -> when (val r = result) {
+                is ReportResult.Created -> VoiceEvent.Phrase.REPORT_ACCEPTED
+                is ReportResult.Confirmed -> VoiceEvent.Phrase.REPORT_CONFIRMED
+                is ReportResult.Amended -> VoiceEvent.Phrase.REPORT_AMENDED
+                is ReportResult.Mine -> VoiceEvent.Phrase.REPORT_DUPLICATE
+                is ReportResult.Failed -> r.failure.voicePhrase()
+            }
+            is Refused -> when (refusal) {
+                ReportGuard.Refusal.DUPLICATE -> VoiceEvent.Phrase.REPORT_DUPLICATE
+                ReportGuard.Refusal.NO_POSITION -> VoiceEvent.Phrase.REPORT_NO_POSITION
+                ReportGuard.Refusal.NOT_DRIVING -> VoiceEvent.Phrase.REPORT_NOT_DRIVING
+            }
+            is Queued -> when (failure) {
+                ReportResult.Failure.ServerBroken -> VoiceEvent.Phrase.REPORT_QUEUED_SERVER
+                is ReportResult.Failure.RateLimited -> VoiceEvent.Phrase.REPORT_TOO_SOON_QUEUED
+                else -> VoiceEvent.Phrase.REPORT_QUEUED_OFFLINE
+            }
+        }
+
+        fun spoken(lang: VoiceLanguage = VoiceLanguage.RU): String = when (this) {
+            is Sent -> if (result is ReportResult.Failed) {
+                result.failure.spoken(lang)
+            } else {
+                voicePhrase()?.let { VoiceText.phrase(it, lang) }.orEmpty()
+            }
+            is Refused, is Queued -> voicePhrase()?.let { VoiceText.phrase(it, lang) }.orEmpty()
+        }
+
+        fun spoken(kind: ReportKind, lang: VoiceLanguage = VoiceLanguage.RU): String =
+            if (this is Sent && result is ReportResult.Created) {
+                ReportWords.marked(kind, lang)
+            } else {
+                spoken(lang)
+            }
+    }
+
+    private data class SendOutcome(
+        val result: ReportResult,
+        val refusal: ReportRateLimit.Refusal? = null,
+    )
+
+    private data class OwnReport(
+        val id: Int,
+        val atSec: Double,
+    )
+
     private val _roadEvents = MutableStateFlow<List<RoadEvent>>(emptyList())
     val roadEvents: StateFlow<List<RoadEvent>> = _roadEvents.asStateFlow()
+
+    private val _pendingCount = MutableStateFlow(0)
+    val pendingCount: StateFlow<Int> = _pendingCount.asStateFlow()
+
+    private val _undeliveredCount = MutableStateFlow(0)
+    val undeliveredCount: StateFlow<Int> = _undeliveredCount.asStateFlow()
+
+    /** Проверка наличия сети (подключается из `AppEnvironment`). */
+    @Volatile
+    var isOnlineProvider: () -> Boolean = { true }
+
+    /** Выключатель краудсорса с пульта (`RemoteConfig.areMobileReportsEnabled`). */
+    @Volatile
+    var isEnabledProvider: () -> Boolean = { true }
+
+    val isEnabled: Boolean get() = isEnabledProvider()
 
     /** Вызывается при погасании свежей отметки водителей по 40-минутному таймеру (без нового ответа сервера). */
     @Volatile
     var onLiveMarksFaded: (() -> Unit)? = null
+
+    /** Вызывается, когда отметка реально принята сервером (живая или из очереди). */
+    @Volatile
+    var onReportSent: (() -> Unit)? = null
+
+    /** Вызывается, когда обещанная отложенная отметка протухла или окончательно отвергнута сервером. */
+    @Volatile
+    var onReportsUndelivered: ((Int) -> Unit)? = null
+
+    @Volatile
+    var lastSent: ReportGuard.Sent? = null
+        private set
+
+    @Volatile
+    var lastSentId: Int? = null
+        private set
 
     private val fadeLock = Any()
     private var fadeJob: Job? = null
     @Volatile
     private var lastMobileCameras: List<Camera> = emptyList()
 
+    private val queueMutex = Mutex()
+    private var queueLoaded = false
+    private val pending = mutableListOf<PendingReport>()
+    private val ownReports = mutableListOf<OwnReport>()
+    @Volatile
+    private var queueNotBeforeSec: Double? = null
+    @Volatile
+    private var flushingAtSec: Double? = null
+    private var isFlushing = false
+    private var isReporting = false
+    private var retryTimerJob: Job? = null
+
+    /** Загружает сохранённую очередь отложенных отметок и восстанавливает таймер `too_soon`. */
+    suspend fun loadQueue() {
+        queueMutex.withLock {
+            ensureQueueLoadedLocked()
+            val notBefore = queueNotBeforeSec
+            if (pending.isNotEmpty() && notBefore != null) {
+                scheduleQueueRetryLocked(notBefore)
+            }
+        }
+    }
+
+    /** Есть ли отметки в очереди, чей срок `too_soon` уже вышел. */
+    fun isQueueDue(nowSec: Double = System.currentTimeMillis() / 1000.0): Boolean =
+        isEnabled && ReportQueue.isDue(_pendingCount.value, queueNotBeforeSec, nowSec)
+
+    suspend fun acknowledgeUndelivered() {
+        queueMutex.withLock {
+            if (_undeliveredCount.value != 0) {
+                _undeliveredCount.value = 0
+                storage.set(KEY_UNDELIVERED_REPORTS, 0)
+            }
+        }
+    }
+
     suspend fun poll(): Boolean {
         val okMobile = pollMobile()
         val okRoad = pollRoad()
+        if (isQueueDue()) {
+            scope.launch { flushPending() }
+        }
         return okMobile || okRoad
     }
 
@@ -283,6 +487,221 @@ class MobileCameraService(
         false
     }
 
+    /**
+     * Единая дверь отправки отметки водителя (зеркало `MobileCameraService.quickReport`):
+     * проверяет `ReportGuard`, разбирает HTTP 429 через [ReportRateLimit.refusal],
+     * при `too_soon` / офлайне / 5xx ставит в очередь с исходным [touchedAtSec] (`age` сохраняется!)
+     * и планирует автоматический повтор по `retry_after`.
+     */
+    suspend fun quickReport(
+        kind: ReportKind,
+        coordinate: GeoPoint?,
+        speedKmh: Double,
+        isTripActive: Boolean,
+        placement: ReportGuard.Placement = ReportGuard.Placement.BLIND,
+        fix: ReportGuard.Fix?,
+        course: Double = -1.0,
+        roadClassOsm: String = "",
+        touchedAtSec: Double = System.currentTimeMillis() / 1000.0,
+        nowSec: Double = System.currentTimeMillis() / 1000.0,
+    ): QuickOutcome {
+        val reserved = queueMutex.withLock {
+            ensureQueueLoadedLocked()
+            if (isReporting) return QuickOutcome.Refused(ReportGuard.Refusal.DUPLICATE)
+            val guardRefusal = ReportGuard.check(
+                kind = kind,
+                coordinate = coordinate,
+                speedKmh = speedKmh,
+                isTripActive = isTripActive,
+                placement = placement,
+                fix = fix,
+                lastSent = lastSent,
+                nowSec = nowSec,
+            )
+            if (guardRefusal != null) return QuickOutcome.Refused(guardRefusal)
+            if (coordinate == null) return QuickOutcome.Refused(ReportGuard.Refusal.NO_POSITION)
+            isReporting = true
+            true
+        }
+        if (!reserved || coordinate == null) return QuickOutcome.Refused(ReportGuard.Refusal.NO_POSITION)
+
+        return try {
+            if (!isEnabled) return QuickOutcome.Sent(ReportResult.Failed(ReportResult.Failure.Disabled))
+            val item = PendingReport(
+                kind = kind.wire,
+                lat = coordinate.lat,
+                lon = coordinate.lon,
+                cls = roadClassOsm,
+                atSec = touchedAtSec,
+                course = course.takeIf { it.isFinite() && it >= 0.0 },
+            )
+            val outcome = sendRaw(item, live = true, nowSec = nowSec)
+            val queued = queueMutex.withLock {
+                handleSendOutcomeLocked(item, outcome, live = true, nowSec = nowSec)
+                pending.any { it.atSec == touchedAtSec }
+            }
+            if (outcome.result is ReportResult.Failed && outcome.result.failure.isWorthRetrying && queued) {
+                QuickOutcome.Queued(outcome.result.failure)
+            } else {
+                if (outcome.result is ReportResult.Created || outcome.result is ReportResult.Confirmed) {
+                    onReportSent?.invoke()
+                }
+                QuickOutcome.Sent(outcome.result)
+            }
+        } finally {
+            queueMutex.withLock { isReporting = false }
+        }
+    }
+
+    /**
+     * Дослать накопленные отметки из очереди (вызывается на возврате сети,
+     * такте `SyncPlan.Job.REPORTS` и по таймеру `retry_after` после `too_soon`).
+     * Исходный `item.atSec` не сдвигается — `age` всегда честный от касания.
+     */
+    suspend fun flushPending(nowSecProvider: () -> Double = { System.currentTimeMillis() / 1000.0 }): Boolean {
+        val started = queueMutex.withLock {
+            ensureQueueLoadedLocked()
+            if (!isEnabled || pending.isEmpty() || !isOnlineProvider() || isFlushing) return true
+            isFlushing = true
+            true
+        }
+        if (!started) return true
+
+        var allOk = true
+        try {
+            queueMutex.withLock { dropExpiredPendingLocked(nowSecProvider(), notify = true) }
+            while (true) {
+                val nowSec = nowSecProvider()
+                val item = queueMutex.withLock {
+                    if (!isEnabled || !isOnlineProvider()) return@withLock null
+                    if (!ReportQueue.isDue(pending.size, queueNotBeforeSec, nowSec)) return@withLock null
+                    val first = pending.firstOrNull() ?: return@withLock null
+                    flushingAtSec = first.atSec
+                    first
+                } ?: break
+
+                val outcome = sendRaw(item, live = false, nowSec = nowSec)
+                var shouldBreak = false
+                var shouldReturnFalse = false
+                var deliveredNotify = false
+                var shouldPoll = false
+                var undeliveredNotify = 0
+
+                queueMutex.withLock {
+                    flushingAtSec = null
+                    when (val res = outcome.result) {
+                        is ReportResult.Failed -> {
+                            val why = res.failure
+                            if (why is ReportResult.Failure.RateLimited) {
+                                val nextAnswers = (item.tooSoonAnswers ?: 0) + 1
+                                val rescheduled = outcome.refusal != null &&
+                                    noteRateLimitedLocked(item, outcome.refusal, nextAnswers, nowSec)
+                                if (rescheduled) {
+                                    shouldBreak = true
+                                } else {
+                                    undeliveredNotify = 1
+                                    noteUndeliveredLocked(1)
+                                    removePendingItemLocked(item)
+                                }
+                            } else if (why.isWorthRetrying) {
+                                allOk = false
+                                shouldReturnFalse = true
+                            } else {
+                                undeliveredNotify = 1
+                                noteUndeliveredLocked(1)
+                                removePendingItemLocked(item)
+                            }
+                        }
+                        else -> {
+                            clearQueueNotBeforeLocked()
+                            recordDeliveredLocked(item, res, live = false)
+                            shouldPoll = true
+                            if (res is ReportResult.Created || res is ReportResult.Confirmed) {
+                                deliveredNotify = true
+                            }
+                            removePendingItemLocked(item)
+                        }
+                    }
+                }
+
+                if (undeliveredNotify > 0) onReportsUndelivered?.invoke(undeliveredNotify)
+                if (deliveredNotify) onReportSent?.invoke()
+                if (shouldPoll) scope.launch { poll() }
+                if (shouldReturnFalse) return false
+                if (shouldBreak) break
+            }
+            return allOk
+        } finally {
+            queueMutex.withLock {
+                flushingAtSec = null
+                isFlushing = false
+            }
+        }
+    }
+
+    /**
+     * Отменить отметку из очереди по моменту касания [touchedAtSec] (зеркало `cancelQueued`):
+     * - если ждёт в очереди — снимает локально без сети;
+     * - если досылка прямо сейчас в полёте — ждёт завершения до `REPORT_QUEUED_CANCEL_WAIT_SECONDS`;
+     * - если уже ушла на сервер — отзывает по её `serverId`.
+     */
+    suspend fun cancelQueued(touchedAtSec: Double): ReportResult.Failure? {
+        var waited = 0.0
+        while (flushingAtSec == touchedAtSec && waited < AppConfig.REPORT_QUEUED_CANCEL_WAIT_SECONDS) {
+            delay(200L)
+            waited += 0.2
+        }
+        val ownId: Int? = queueMutex.withLock {
+            ensureQueueLoadedLocked()
+            if (flushingAtSec != touchedAtSec && pending.any { it.atSec == touchedAtSec }) {
+                pending.removeAll { it.atSec == touchedAtSec }
+                persistPendingLocked()
+                if (pending.isEmpty()) clearQueueNotBeforeLocked()
+                if (lastSent?.atSec == touchedAtSec) lastSent = null
+                return null
+            }
+            ownReports.lastOrNull { it.atSec == touchedAtSec }?.id
+        }
+        return if (ownId != null) cancelReportDetailed(ownId) else ReportResult.Failure.TooLate
+    }
+
+    /** Серверный id последней своей отметки, если окно отзыва (10 мин) ещё открыто. */
+    fun cancellableReportId(nowSec: Double = System.currentTimeMillis() / 1000.0): Int? {
+        val id = lastSentId ?: return null
+        val sent = lastSent ?: return null
+        if ((nowSec - sent.atSec) > AppConfig.REPORT_CANCEL_WINDOW_SECONDS) return null
+        return id
+    }
+
+    /** Отзыв своей отметки на сервере с точной причиной ошибки (`null` — успех). */
+    suspend fun cancelReportDetailed(id: Int): ReportResult.Failure? {
+        if (!isEnabled) return ReportResult.Failure.Disabled
+        return try {
+            val device = storage.anonymousId(Storage.AnonScope.MOBILE)
+            val body = buildJsonObject {
+                put("id", id)
+                put("device", device)
+            }.toString()
+            val raw = api.postRaw("api/report/cancel", body)
+            if (raw.statusCode !in 200..299) return failureForStatus(raw.statusCode, raw.bytes)
+            queueMutex.withLock {
+                ownReports.removeAll { it.id == id }
+                if (lastSentId == id) {
+                    lastSentId = null
+                    lastSent = null
+                }
+            }
+            scope.launch { poll() }
+            null
+        } catch (_: Exception) {
+            ReportResult.Failure.Offline
+        }
+    }
+
+    /**
+     * Прямая отправка отметки (обратная совместимость для вызовов с карты/прицела).
+     * При 429 `too_soon` или отсутствии сети (если `amendId == null`) также ставит в очередь с `retry_after`.
+     */
     suspend fun submitReport(
         lat: Double,
         lon: Double,
@@ -290,29 +709,226 @@ class MobileCameraService(
         courseDeg: Double? = null,
         roadClassOsm: String? = null,
         amendId: Int? = null,
-    ): ReportSubmitResponse? = try {
-        val device = storage.anonymousId(Storage.AnonScope.MOBILE)
-        val body = buildJsonObject {
-            put("lat", lat)
-            put("lon", lon)
-            put("device", device)
-            put("type", type)
-            if (courseDeg != null && courseDeg >= 0.0) put("course", courseDeg)
-            if (!roadClassOsm.isNullOrEmpty()) put("cls", roadClassOsm)
-            if (amendId != null) put("amend_id", amendId)
-        }.toString()
-        api.postJson("api/report", body, ReportSubmitResponse.serializer())
-    } catch (_: Exception) {
-        null
+    ): ReportSubmitResponse? {
+        if (!isEnabled) return null
+        if (amendId != null) {
+            return try {
+                val device = storage.anonymousId(Storage.AnonScope.MOBILE)
+                val body = buildJsonObject {
+                    put("lat", lat)
+                    put("lon", lon)
+                    put("device", device)
+                    put("type", type)
+                    if (courseDeg != null && courseDeg >= 0.0) put("course", courseDeg)
+                    if (!roadClassOsm.isNullOrEmpty()) put("cls", roadClassOsm)
+                    put("amend_id", amendId)
+                }.toString()
+                api.postJson("api/report", body, ReportSubmitResponse.serializer())
+            } catch (_: Exception) {
+                null
+            }
+        }
+        val nowSec = System.currentTimeMillis() / 1000.0
+        val item = PendingReport(
+            kind = type,
+            lat = lat,
+            lon = lon,
+            cls = roadClassOsm.orEmpty(),
+            atSec = nowSec,
+            course = courseDeg?.takeIf { it.isFinite() && it >= 0.0 },
+        )
+        val outcome = sendRaw(item, live = true, nowSec = nowSec)
+        queueMutex.withLock {
+            ensureQueueLoadedLocked()
+            handleSendOutcomeLocked(item, outcome, live = true, nowSec = nowSec)
+        }
+        return when (val r = outcome.result) {
+            is ReportResult.Created -> ReportSubmitResponse(id = r.id)
+            is ReportResult.Confirmed -> ReportSubmitResponse(id = r.id, merged = true)
+            is ReportResult.Amended -> ReportSubmitResponse(id = r.id, amended = true)
+            is ReportResult.Mine -> ReportSubmitResponse(id = r.id, own = true)
+            is ReportResult.Failed -> null
+        }
     }
 
-    suspend fun cancelReport(id: Int): Boolean {
-        val device = storage.anonymousId(Storage.AnonScope.MOBILE)
-        val body = buildJsonObject {
-            put("id", id)
-            put("device", device)
-        }.toString()
-        return api.postOutcome("api/report/cancel", body) == ApiClient.PostOutcome.ACCEPTED
+    suspend fun cancelReport(id: Int): Boolean = cancelReportDetailed(id) == null
+
+    private suspend fun sendRaw(item: PendingReport, live: Boolean, nowSec: Double): SendOutcome {
+        return try {
+            val device = storage.anonymousId(Storage.AnonScope.MOBILE)
+            val age = nowSec - item.atSec
+            val body = buildJsonObject {
+                put("lat", item.lat)
+                put("lon", item.lon)
+                put("device", device)
+                put("type", item.kind)
+                put("fresh", true)
+                if (age >= (if (live) 30.0 else 1.0)) put("age", age.toInt())
+                if (item.cls.isNotEmpty()) put("cls", item.cls)
+                item.course?.takeIf { it.isFinite() && it >= 0.0 }?.let {
+                    put("course", round(it * 10.0) / 10.0)
+                }
+            }.toString()
+            val raw = api.postRaw("api/report", body)
+            if (raw.statusCode == 429) {
+                val refusal = ReportRateLimit.refusal(raw.bytes)
+                return SendOutcome(
+                    result = ReportResult.Failed(ReportResult.Failure.RateLimited(refusal.reason)),
+                    refusal = refusal,
+                )
+            }
+            if (raw.statusCode !in 200..299) {
+                return SendOutcome(ReportResult.Failed(failureForStatus(raw.statusCode, raw.bytes)))
+            }
+            val resp = try {
+                api.json.decodeFromString(ReportSubmitResponse.serializer(), raw.bytes.toString(Charsets.UTF_8))
+            } catch (_: Exception) {
+                return SendOutcome(ReportResult.Failed(ReportResult.Failure.BadAnswer))
+            }
+            val result = when {
+                resp.amended -> ReportResult.Amended(resp.id)
+                resp.own -> ReportResult.Mine(resp.id)
+                resp.merged -> ReportResult.Confirmed(resp.id)
+                else -> ReportResult.Created(resp.id)
+            }
+            SendOutcome(result)
+        } catch (_: Exception) {
+            SendOutcome(ReportResult.Failed(ReportResult.Failure.Offline))
+        }
+    }
+
+    private suspend fun handleSendOutcomeLocked(
+        item: PendingReport,
+        outcome: SendOutcome,
+        live: Boolean,
+        nowSec: Double,
+    ) {
+        when (val res = outcome.result) {
+            is ReportResult.Failed -> {
+                if (live && res.failure.isWorthRetrying && ReportQueue.split(listOf(item), nowSec).expired.isEmpty()) {
+                    val updated = ReportQueue.enqueued(item, pending)
+                    pending.clear()
+                    pending.addAll(updated)
+                    if (outcome.refusal != null) {
+                        noteRateLimitedLocked(item, outcome.refusal, answers = 1, nowSec = nowSec)
+                    } else {
+                        persistPendingLocked()
+                    }
+                }
+            }
+            else -> {
+                recordDeliveredLocked(item, res, live = live)
+                scope.launch { poll() }
+            }
+        }
+    }
+
+    private fun recordDeliveredLocked(item: PendingReport, result: ReportResult, live: Boolean) {
+        val kind = ReportKind.fromWire(item.kind) ?: ReportKind.RADAR
+        val id = result.serverId ?: return
+        val delivered = ReportGuard.Sent(
+            kind = kind,
+            latitude = item.lat,
+            longitude = item.lon,
+            atSec = item.atSec,
+            serverId = id,
+        )
+        lastSent = ReportGuard.lastAfterDelivery(lastSent, delivered, isLive = live)
+        if (live) lastSentId = id
+        if (result is ReportResult.Created && ownReports.none { it.id == id }) {
+            ownReports.add(OwnReport(id = id, atSec = item.atSec))
+            if (ownReports.size > MAX_OWN_REPORTS) ownReports.removeAt(0)
+        }
+    }
+
+    private suspend fun noteRateLimitedLocked(
+        item: PendingReport,
+        refusal: ReportRateLimit.Refusal,
+        answers: Int,
+        nowSec: Double,
+    ): Boolean {
+        val retryAt = ReportRateLimit.retryAt(refusal, answers = answers, nowSec = nowSec) ?: return false
+        val index = pending.indexOfFirst { it.atSec == item.atSec && it.kind == item.kind }
+        if (index < 0) return false
+        pending[index] = pending[index].copy(tooSoonAnswers = answers)
+        queueNotBeforeSec = retryAt
+        persistPendingLocked()
+        storage.set(KEY_REPORT_QUEUE_NOT_BEFORE, retryAt)
+        scheduleQueueRetryLocked(retryAt)
+        return true
+    }
+
+    private suspend fun dropExpiredPendingLocked(nowSec: Double, notify: Boolean) {
+        val split = ReportQueue.split(pending, nowSec)
+        if (split.expired.isEmpty()) return
+        pending.clear()
+        pending.addAll(split.send)
+        persistPendingLocked()
+        if (pending.isEmpty()) clearQueueNotBeforeLocked()
+        noteUndeliveredLocked(split.expired.size)
+        if (notify) {
+            val count = split.expired.size
+            scope.launch { onReportsUndelivered?.invoke(count) }
+        }
+    }
+
+    private suspend fun removePendingItemLocked(item: PendingReport) {
+        val idx = pending.indexOfFirst { it.atSec == item.atSec && it.kind == item.kind }
+        if (idx >= 0) pending.removeAt(idx)
+        persistPendingLocked()
+        if (pending.isEmpty()) clearQueueNotBeforeLocked()
+    }
+
+    private suspend fun clearQueueNotBeforeLocked() {
+        queueNotBeforeSec = null
+        retryTimerJob?.cancel()
+        retryTimerJob = null
+        storage.remove(KEY_REPORT_QUEUE_NOT_BEFORE)
+    }
+
+    private fun scheduleQueueRetryLocked(retryAtSec: Double) {
+        retryTimerJob?.cancel()
+        val delayMs = max(1_000L, ((retryAtSec - System.currentTimeMillis() / 1000.0) * 1000.0).toLong() + 250L)
+        retryTimerJob = scope.launch {
+            delay(delayMs)
+            flushPending()
+        }
+    }
+
+    private suspend fun noteUndeliveredLocked(count: Int) {
+        val next = _undeliveredCount.value + count
+        _undeliveredCount.value = next
+        storage.set(KEY_UNDELIVERED_REPORTS, next)
+    }
+
+    private suspend fun ensureQueueLoadedLocked() {
+        if (queueLoaded) return
+        queueLoaded = true
+        val raw = storage.get(KEY_PENDING_REPORTS)
+        if (!raw.isNullOrBlank()) {
+            val decoded = runCatching {
+                api.json.decodeFromString(ListSerializer(PendingReport.serializer()), raw)
+            }.getOrDefault(emptyList())
+            pending.clear()
+            pending.addAll(decoded)
+        }
+        queueNotBeforeSec = storage.get(KEY_REPORT_QUEUE_NOT_BEFORE)
+        _pendingCount.value = pending.size
+        _undeliveredCount.value = storage.getOrDefault(KEY_UNDELIVERED_REPORTS, 0)
+    }
+
+    private suspend fun persistPendingLocked() {
+        _pendingCount.value = pending.size
+        val encoded = api.json.encodeToString(ListSerializer(PendingReport.serializer()), pending)
+        storage.set(KEY_PENDING_REPORTS, encoded)
+    }
+
+    private fun failureForStatus(code: Int, body: ByteArray): ReportResult.Failure = when (code) {
+        429 -> ReportResult.Failure.RateLimited(ReportRateLimit.refusal(body).reason)
+        401, 403 -> ReportResult.Failure.Refused
+        409 -> ReportResult.Failure.TooLate
+        in 500..599 -> ReportResult.Failure.ServerBroken
+        else -> ReportResult.Failure.BadAnswer
     }
 
     suspend fun vote(id: Int, value: Int, kind: String = "pass", courseDeg: Double? = null): VoteResponse? = try {
@@ -331,6 +947,10 @@ class MobileCameraService(
 
     companion object {
         private const val FADE_TIMER_SLACK_MS = 500L
+        private const val MAX_OWN_REPORTS = 200
+        private val KEY_PENDING_REPORTS = stringPreferencesKey("pending_reports")
+        private val KEY_REPORT_QUEUE_NOT_BEFORE = doublePreferencesKey("report_queue_not_before")
+        private val KEY_UNDELIVERED_REPORTS = intPreferencesKey("undelivered_reports")
     }
 }
 
@@ -903,18 +1523,26 @@ class OfflineRegionService(
     private val _downloadedRegionIds = MutableStateFlow<Set<String>>(emptySet())
     val downloadedRegionIds: StateFlow<Set<String>> = _downloadedRegionIds.asStateFlow()
 
+    @Volatile
+    private var downloadedFilesCache: Map<String, Pair<File, File?>> = emptyMap()
+
     private fun refreshDownloadedIds(catalog: RegionCatalog? = _catalog.value) {
         val cat = catalog ?: run {
+            downloadedFilesCache = emptyMap()
             _downloadedRegionIds.value = emptySet()
             return
         }
         val ver = cat.version
         val downloaded = HashSet<String>(cat.regions.size)
+        val filesMap = LinkedHashMap<String, Pair<File, File?>>(cat.regions.size)
         for (region in cat.regions) {
-            if (isRegionDownloaded(region, ver)) {
+            val pair = localPmtilesFiles(region, ver)
+            if (pair != null) {
                 downloaded.add(region.id)
+                filesMap[region.id] = pair.first to pair.second
             }
         }
+        downloadedFilesCache = filesMap
         _downloadedRegionIds.value = downloaded
     }
 
@@ -953,6 +1581,27 @@ class OfflineRegionService(
         return if (omtFile.isFile && mvtFile.isFile) omtFile to mvtFile else null
     }
 
+    /**
+     * Неблокирующий поиск локальных PMTiles (`omt` и опционально `mvt`) для координаты [coord].
+     * Читает in-memory кэш без `stat()`-вызовов на главном потоке.
+     * - При заданной [coord]: возвращает файлы только если точка лежит внутри скачанного региона.
+     * - При `coord == null`: пробует регион центра по умолчанию ([AppConfig.MAP_FALLBACK_CENTER]),
+     *   иначе первый скачанный регион.
+     */
+    fun localPmtilesFiles(coord: GeoPoint?): Pair<File, File?>? {
+        val cat = _catalog.value ?: return null
+        val cache = downloadedFilesCache
+        if (cache.isEmpty()) return null
+        if (coord != null && coord.isValid) {
+            val region = cat.regionContaining(coord) ?: return null
+            return cache[region.id]
+        }
+        cat.regionContaining(AppConfig.MAP_FALLBACK_CENTER)?.let { fallback ->
+            cache[fallback.id]?.let { return it }
+        }
+        return cache.values.firstOrNull()
+    }
+
     fun isRegionDownloaded(region: RegionCatalog.Region, version: Long): Boolean =
         localPmtilesFiles(region, version) != null
 
@@ -989,8 +1638,11 @@ class OfflineRegionService(
             val cat = _catalog.value
             if (cat != null) {
                 refreshDownloadedIds(cat)
-            } else if (isRegionDownloaded(region, version)) {
-                _downloadedRegionIds.value = _downloadedRegionIds.value + region.id
+            } else {
+                localPmtilesFiles(region, version)?.let { pair ->
+                    downloadedFilesCache = downloadedFilesCache + (region.id to (pair.first to pair.second))
+                    _downloadedRegionIds.value = _downloadedRegionIds.value + region.id
+                }
             }
         }
     }
@@ -1000,6 +1652,7 @@ class OfflineRegionService(
         if (_catalog.value != null) {
             refreshDownloadedIds()
         } else {
+            downloadedFilesCache = downloadedFilesCache - region.id
             _downloadedRegionIds.value = _downloadedRegionIds.value - region.id
         }
     }
@@ -1010,6 +1663,36 @@ class TelemetryAndShareService(
     private val storage: Storage,
     private val api: ApiClient,
 ) {
+    private val _familySharingActive = MutableStateFlow(false)
+    val familySharingActive: StateFlow<Boolean> = _familySharingActive.asStateFlow()
+
+    private val _familyPausedThisTrip = MutableStateFlow(false)
+    val familyPausedThisTrip: StateFlow<Boolean> = _familyPausedThisTrip.asStateFlow()
+
+    private val _isHeadingHome = MutableStateFlow(false)
+    val isHeadingHome: StateFlow<Boolean> = _isHeadingHome.asStateFlow()
+
+    /** Обновить флаг активности семейной трансляции (вызывается из `AppEnvironment`). */
+    fun setFamilySharingActive(active: Boolean) {
+        _familySharingActive.value = active && !_familyPausedThisTrip.value
+    }
+
+    /** Пауза семейной трансляции на текущую поездку (один тап из меню «…»). */
+    fun pauseFamilySharing() {
+        _familyPausedThisTrip.value = true
+        _familySharingActive.value = false
+    }
+
+    /** Снять паузу текущей поездки (вызывается при старте новой поездки). */
+    fun resetTripFamilyPause() {
+        _familyPausedThisTrip.value = false
+        _isHeadingHome.value = false
+    }
+
+    /** Водитель нажал «Еду домой» в текущей поездке. */
+    fun markGoingHome() {
+        _isHeadingHome.value = true
+    }
     suspend fun pushEta(
         writeKey: String,
         publicToken: String,

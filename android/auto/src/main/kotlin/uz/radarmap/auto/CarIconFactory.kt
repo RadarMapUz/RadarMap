@@ -17,12 +17,15 @@ import androidx.core.graphics.drawable.IconCompat
 import uz.radarmap.data.VoiceMode
 import uz.radarmap.designsystem.IconPaths
 import uz.radarmap.designsystem.IconTone
+import uz.radarmap.designsystem.RadarPalette
+import uz.radarmap.designsystem.RadarRadius
 import uz.radarmap.designsystem.cornerTile
 import uz.radarmap.designsystem.drawCameraSignGlyph
 import uz.radarmap.domain.CameraType
 import uz.radarmap.domain.LaneArrow
 import uz.radarmap.domain.LaneHint
 import uz.radarmap.domain.ManeuverKind
+import uz.radarmap.domain.ReportKind
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
@@ -33,16 +36,30 @@ import kotlin.math.roundToInt
  * и собственных векторных контуров (для действий, сетки отметок, манёвров и полос).
  */
 object CarIconFactory {
-    // Палитра А «Синий навигатор»
+    // Палитра Stage 0 (`RadarPalette` Light/Dark, §2.4 — без теней, стекла и неона)
     const val COLOR_ACCENT_DAY: Int = 0xFF0B62D0.toInt()
     const val COLOR_ACCENT_NIGHT: Int = 0xFF5FA2FF.toInt()
-    const val COLOR_CARD_BLUE_DAY: Int = 0xFF0A4DA6.toInt()
-    const val COLOR_CARD_BLUE_NIGHT: Int = 0xFF0E3E85.toInt()
+    const val COLOR_CARD_BLUE_DAY: Int = 0xFF0B62D0.toInt()
+    const val COLOR_CARD_BLUE_NIGHT: Int = 0xFF1E5DC4.toInt()
+    const val COLOR_SURFACE_DAY: Int = 0xFFFFFFFF.toInt()
+    const val COLOR_SURFACE_NIGHT: Int = 0xFF1F1F1F.toInt()
+    const val COLOR_TEXT_PRIMARY_DAY: Int = 0xFF1D1D1B.toInt()
+    const val COLOR_TEXT_PRIMARY_NIGHT: Int = 0xFFF2F1EE.toInt()
+    const val COLOR_TEXT_SECONDARY_DAY: Int = 0xFF5C5B57.toInt()
+    const val COLOR_TEXT_SECONDARY_NIGHT: Int = 0xFFAAA9A4.toInt()
+    const val COLOR_EDGE_OVER_MAP_DAY: Int = 0x2E000000
+    const val COLOR_EDGE_OVER_MAP_NIGHT: Int = 0x24FFFFFF
     const val COLOR_DANGER: Int = 0xFFD93025.toInt()
+    const val COLOR_DANGER_FILL_DAY: Int = 0xFFC62828.toInt()
+    const val COLOR_DANGER_FILL_NIGHT: Int = 0xFFD0362C.toInt()
+    const val COLOR_SIGN_RED: Int = 0xFFD90D1A.toInt()
+    const val COLOR_ACTION: Int = 0xFFFFD43B.toInt()
+    const val COLOR_ON_ACTION: Int = 0xFF1C1C1E.toInt()
     const val COLOR_ACCIDENT: Int = 0xFFC62828.toInt()
     const val COLOR_DPS_PURPLE: Int = 0xFF7A2FB0.toInt()
     const val COLOR_OTHER_TEAL: Int = 0xFF007C80.toInt()
     const val COLOR_FRESH_AMBER: Int = 0xFFFFA000.toInt()
+    const val COLOR_WARNING_DAY: Int = 0xFF9A5800.toInt()
     const val COLOR_WARNING_AMBER: Int = 0xFFFFB020.toInt()
     const val COLOR_SUCCESS: Int = 0xFF177A41.toInt()
     const val COLOR_DARK_INK: Int = 0xFF14181D.toInt()
@@ -52,8 +69,11 @@ object CarIconFactory {
     const val COLOR_WHITE: Int = 0xFFFFFFFF.toInt()
     const val COLOR_JAM_BURGUNDY: Int = 0xFF993357.toInt()
 
-    /** Контрастный синий фон карточки `NavigationTemplate` (>= 7:1 к белому). */
-    val NAV_CARD_CAR_COLOR: CarColor = CarColor.createCustom(COLOR_CARD_BLUE_DAY, COLOR_CARD_BLUE_NIGHT)
+    /** Контрастный синий фон карточки `NavigationTemplate` (`accentFill` Light/Dark, >= 7:1 к белому). */
+    val NAV_CARD_CAR_COLOR: CarColor = CarColor.createCustom(
+        RadarPalette.Light.accentFill.toArgb(),
+        RadarPalette.Dark.accentFill.toArgb(),
+    )
 
     private const val ACTION_ICON_PX = 96
     private const val GRID_ICON_PX = 128
@@ -142,10 +162,11 @@ object CarIconFactory {
                     canvas.drawOval(rimRect, strokePaint(rimColor, rimW))
                 }
             } else {
-                val radius = rect.width() * 0.27f
+                val rectDp = (rect.width() / density).dp
+                val radius = min(rect.width() * 0.5f, cornerTile(rectDp).value * density)
                 canvas.drawRoundRect(rect, radius, radius, bgPaint)
                 if (rimColor != null) {
-                    val rimW = max(2f, rect.width() * rimWidthRatio)
+                    val rimW = max(1f * density, rect.width() * rimWidthRatio)
                     val rimRect = RectF(
                         rect.left + rimW * 0.5f,
                         rect.top + rimW * 0.5f,
@@ -252,19 +273,44 @@ object CarIconFactory {
     fun jamAlertIcon(context: Context): CarIcon =
         badgeFromGlyph(context, "accident", COLOR_JAM_BURGUNDY, COLOR_WHITE, sizePx = GRID_ICON_PX, circle = true)
 
-    fun reportTileIcon(context: Context, reportType: String): CarIcon = when (reportType) {
-        "tripod" -> badgeFromGlyph(
+    fun reportTileIcon(context: Context, kind: ReportKind): CarIcon = when (kind) {
+        ReportKind.TRIPOD -> badgeFromGlyph(
             context, "tripod", COLOR_FRESH_AMBER, COLOR_FRESH_INK, GRID_ICON_PX,
-            rimColor = COLOR_FRESH_INK, rimWidthRatio = 0.06f,
+            circle = true, rimColor = COLOR_FRESH_INK, rimWidthRatio = 0.06f,
         )
-        "radar" -> badgeFromGlyph(
+        ReportKind.RADAR -> badgeFromGlyph(
             context, "mobileRadar", COLOR_FRESH_AMBER, COLOR_FRESH_INK, GRID_ICON_PX,
-            rimColor = COLOR_FRESH_INK, rimWidthRatio = 0.06f,
+            circle = true, rimColor = COLOR_FRESH_INK, rimWidthRatio = 0.06f,
         )
-        "post" -> badgeFromGlyph(context, "post", COLOR_DPS_PURPLE, COLOR_WHITE, GRID_ICON_PX)
-        "accident" -> badgeFromGlyph(context, "accident", COLOR_ACCIDENT, COLOR_WHITE, GRID_ICON_PX)
-        else -> badgeFromGlyph(context, "camera", COLOR_DANGER, COLOR_WHITE, GRID_ICON_PX)
+        ReportKind.POST -> badgeFromGlyph(
+            context, "post", COLOR_DPS_PURPLE, COLOR_WHITE, GRID_ICON_PX,
+            circle = true, rimColor = COLOR_WHITE, rimWidthRatio = 0.06f,
+        )
+        ReportKind.ACCIDENT -> badgeFromGlyph(
+            context, "accident", COLOR_ACCIDENT, COLOR_WHITE, GRID_ICON_PX,
+            circle = true, rimColor = COLOR_WHITE, rimWidthRatio = 0.06f,
+        )
+        ReportKind.ROADWORK, ReportKind.CLOSURE -> badgeFromGlyph(
+            context, "other", COLOR_OTHER_TEAL, COLOR_WHITE, GRID_ICON_PX,
+            circle = true, rimColor = COLOR_WHITE, rimWidthRatio = 0.06f,
+        )
     }
+
+    fun reportTileIcon(context: Context, reportType: String): CarIcon =
+        ReportKind.fromWire(reportType)?.let { reportTileIcon(context, it) }
+            ?: badgeFromGlyph(
+                context, "other", COLOR_OTHER_TEAL, COLOR_WHITE, GRID_ICON_PX,
+                circle = true, rimColor = COLOR_WHITE, rimWidthRatio = 0.06f,
+            )
+
+    fun noticeIcon(context: Context): CarIcon = badgeFromGlyph(
+        context = context,
+        glyphKey = "accident",
+        backgroundColor = COLOR_WARNING_AMBER,
+        inkColor = COLOR_ON_ACTION,
+        sizePx = GRID_ICON_PX,
+        circle = true,
+    )
 
     // ==================== ActionStrip & MapActionStrip ====================
 
@@ -278,15 +324,14 @@ object CarIconFactory {
         return CarIcon.Builder(IconCompat.createWithBitmap(bmp)).build()
     }
 
+    /** Главная кнопка «Радар!» — жёлтый `action` (`#FFD43B`) с тёмным глифом `onAction` (`#1C1C1E`, §2.4). */
     fun radarActionIcon(context: Context): CarIcon = badgeFromGlyph(
         context = context,
         glyphKey = "tripod",
-        backgroundColor = COLOR_FRESH_AMBER,
-        inkColor = COLOR_FRESH_INK,
+        backgroundColor = COLOR_ACTION,
+        inkColor = COLOR_ON_ACTION,
         sizePx = ACTION_ICON_PX,
         circle = true,
-        rimColor = COLOR_FRESH_INK,
-        rimWidthRatio = 0.07f,
     )
 
     fun soundIcon(context: Context, muted: Boolean, tint: Int = COLOR_WHITE): CarIcon =
@@ -350,7 +395,7 @@ object CarIconFactory {
             }
             canvas.drawPath(speaker, fill)
 
-            val stroke = strokePaint(if (stateKey == "silent") COLOR_DANGER else tint, w * 0.08f)
+            val stroke = strokePaint(if (stateKey == "silent") COLOR_WARNING_AMBER else tint, w * 0.08f)
             when (stateKey) {
                 "silent" -> {
                     canvas.drawLine(w * 0.65f, h * 0.35f, w * 0.87f, h * 0.65f, stroke)
@@ -372,13 +417,16 @@ object CarIconFactory {
     }
 
     fun tripToggleIcon(context: Context, active: Boolean): CarIcon {
-        val dpi = context.resources.displayMetrics.densityDpi
+        val dm = context.resources.displayMetrics
+        val dpi = dm.densityDpi
+        val density = max(1f, dm.density)
         val bmp = cachedBitmap("act:trip:$active:$dpi", ACTION_ICON_PX, ACTION_ICON_PX, dpi) { canvas, w, h ->
             if (active) {
-                val bg = fillPaint(COLOR_DANGER)
+                val bg = fillPaint(COLOR_DANGER_FILL_DAY)
                 canvas.drawCircle(w * 0.5f, h * 0.5f, w * 0.42f, bg)
                 val sq = RectF(w * 0.33f, h * 0.33f, w * 0.67f, h * 0.67f)
-                canvas.drawRoundRect(sq, w * 0.06f, w * 0.06f, fillPaint(COLOR_WHITE))
+                val cornerPx = min(sq.width() * 0.25f, RadarRadius.cornerSmall.value * density * 0.5f)
+                canvas.drawRoundRect(sq, cornerPx, cornerPx, fillPaint(COLOR_WHITE))
             } else {
                 val bg = fillPaint(COLOR_ACCENT_DAY)
                 canvas.drawCircle(w * 0.5f, h * 0.5f, w * 0.42f, bg)
@@ -452,16 +500,16 @@ object CarIconFactory {
         return CarIcon.Builder(IconCompat.createWithBitmap(bmp)).build()
     }
 
-    // ==================== Списки мест (Дом / Работа / Недавние — Стиль D) ====================
+    // ==================== Списки мест (Дом / Работа / Недавние — Stage 0 IconTone) ====================
 
     fun homeIcon(context: Context, isDark: Boolean = false): CarIcon =
-        movingTileIcon(context, "home", IconTone.ROUTE, isDark)
+        movingTileIcon(context, "home", IconTone.ofHome(), isDark)
 
     fun workIcon(context: Context, isDark: Boolean = false): CarIcon =
-        movingTileIcon(context, "work", IconTone.MONEY, isDark)
+        movingTileIcon(context, "work", IconTone.ofWork(), isDark)
 
     fun recentIcon(context: Context, isDark: Boolean = false): CarIcon =
-        movingTileIcon(context, "clock", IconTone.TRIP, isDark)
+        movingTileIcon(context, "clock", IconTone.NEUTRAL, isDark)
 
     // ==================== Манёвры и полосы (RoutingInfo / Step) ====================
 

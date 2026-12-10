@@ -27,10 +27,13 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextAlign
 import androidx.glance.text.TextStyle
 import uz.radarmap.designsystem.RadarFormatting
+import uz.radarmap.designsystem.RadarRadius
+import uz.radarmap.designsystem.RadarSpace
 
 /**
  * Компактный 2×1 виджет быстрого старта поездки:
- * большая жёлтая кнопка «Поехать» (`radarmap://trip`) + кнопка «Радар!» (`radarmap://report`).
+ * жёлтая главная кнопка «Поехать» (`radarmap://trip`) + спокойная кнопка «Радар!» (`radarmap://report`)
+ * без красной плашки (`docs/design_language.md`, §4.11).
  */
 class StartTripWidget : GlanceAppWidget() {
 
@@ -63,19 +66,19 @@ private fun StartTripWidgetContent(
             .fillMaxSize()
             .appWidgetBackground()
             .background(WidgetPalette.surface)
-            .cornerRadius(20.dp)
-            .padding(10.dp),
+            .cornerRadius(RadarRadius.cornerPanel)
+            .padding(RadarSpace.inset),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Главная жёлтая CTA-кнопка «Поехать» (Палитра А)
+        // Главная жёлтая CTA-кнопка «Поехать»
         Box(
             modifier = GlanceModifier
                 .defaultWeight()
                 .fillMaxHeight()
                 .background(WidgetPalette.action)
-                .cornerRadius(14.dp)
+                .cornerRadius(RadarRadius.cornerInner)
                 .clickable(onStartTrip)
-                .padding(horizontal = 10.dp),
+                .padding(horizontal = RadarSpace.inset),
             contentAlignment = Alignment.Center,
         ) {
             Text(
@@ -90,23 +93,23 @@ private fun StartTripWidgetContent(
             )
         }
 
-        Spacer(modifier = GlanceModifier.width(8.dp))
+        Spacer(modifier = GlanceModifier.width(RadarSpace.gap))
 
-        // Кнопка мгновенной отметки радара «Радар!»
+        // Вторая кнопка «Радар!» на спокойном quietFill без красной плашки
         Box(
             modifier = GlanceModifier
                 .defaultWeight()
                 .fillMaxHeight()
-                .background(WidgetPalette.dangerFill)
-                .cornerRadius(14.dp)
+                .background(WidgetPalette.quietFill)
+                .cornerRadius(RadarRadius.cornerInner)
                 .clickable(onReportRadar)
-                .padding(horizontal = 10.dp),
+                .padding(horizontal = RadarSpace.inset),
             contentAlignment = Alignment.Center,
         ) {
             Text(
                 text = if (isUz) "Radar!" else "Радар!",
                 style = TextStyle(
-                    color = WidgetPalette.white,
+                    color = WidgetPalette.textPrimary,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center,

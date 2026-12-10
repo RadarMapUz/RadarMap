@@ -22,6 +22,7 @@ import androidx.car.app.model.PlaceMarker
 import androidx.car.app.model.Row
 import androidx.car.app.model.SearchTemplate
 import androidx.car.app.model.Template
+import androidx.car.app.navigation.model.MapWithContentTemplate
 import androidx.car.app.navigation.model.PlaceListNavigationTemplate
 import androidx.car.app.navigation.model.RoutePreviewNavigationTemplate
 import androidx.lifecycle.DefaultLifecycleObserver
@@ -36,11 +37,16 @@ import uz.radarmap.data.AppSettingsState
 import uz.radarmap.data.SavedPlace
 import uz.radarmap.designsystem.IconTone
 import uz.radarmap.designsystem.RadarFormatting
+import uz.radarmap.designsystem.RecentPlaceLook
 import uz.radarmap.domain.AppConfig
+import uz.radarmap.domain.ArrivalClock
 import uz.radarmap.domain.Camera
 import uz.radarmap.domain.CameraType
 import uz.radarmap.domain.GeoMath
 import uz.radarmap.domain.GeoPoint
+import uz.radarmap.domain.ReportDraft
+import uz.radarmap.domain.ReportKind
+import uz.radarmap.domain.ReportWords
 import uz.radarmap.domain.SearchIndex
 import uz.radarmap.domain.Venue
 import uz.radarmap.location.LiveRouteState
@@ -51,6 +57,7 @@ import kotlin.math.roundToLong
 
 private const val MAX_CAR_LIST_ITEMS = 6
 private const val MAX_ROUTE_ALTERNATIVES = 3
+private const val MAP_WITH_CONTENT_API_LEVEL = 7
 
 // ==================== 1. CarDestinationsScreen ====================
 
@@ -149,7 +156,7 @@ class CarDestinationsScreen(
                 .setTitle(CarUiSupport.string(carContext, settings, R.string.car_dest_search))
                 .addText(CarUiSupport.string(carContext, settings, R.string.car_dest_search_sub))
                 .setImage(
-                    CarIconFactory.movingTileIcon(carContext, "search", IconTone.ROUTE, isDark),
+                    CarIconFactory.movingTileIcon(carContext, "search", IconTone.NEUTRAL, isDark),
                     Row.IMAGE_TYPE_SMALL,
                 )
                 .setBrowsable(true)
@@ -166,7 +173,7 @@ class CarDestinationsScreen(
                 .setTitle(CarUiSupport.string(carContext, settings, R.string.car_dest_cameras_nearby))
                 .addText(CarUiSupport.string(carContext, settings, R.string.car_dest_cameras_count, nearbyCount))
                 .setImage(
-                    CarIconFactory.movingTileIcon(carContext, "camera", IconTone.CAMERA, isDark),
+                    CarIconFactory.movingTileIcon(carContext, "camera", IconTone.RED, isDark),
                     Row.IMAGE_TYPE_SMALL,
                 )
                 .setBrowsable(true)
@@ -189,7 +196,7 @@ class CarDestinationsScreen(
                     },
                 )
                 .setImage(
-                    CarIconFactory.movingTileIcon(carContext, "star", IconTone.MONEY, isDark),
+                    CarIconFactory.movingTileIcon(carContext, "star", IconTone.NEUTRAL, isDark),
                     Row.IMAGE_TYPE_SMALL,
                 )
                 .setBrowsable(favs.isNotEmpty())
@@ -452,12 +459,26 @@ class CarSearchScreen(
 
         val lang = CarUiSupport.languageCode(settings)
         val here = currentPosition(env)
+        val homeCoord = settings.homePlace?.coordinate
+        val workCoord = settings.workPlace?.coordinate
+        val favCoords = settings.favorites.map { it.coordinate }
+        // Недавние: без плиток значков и без сохранённых / текущей точки (§3, §4.5)
         for (recent in settings.recents) {
             if (out.size >= MAX_CAR_LIST_ITEMS) break
+            if (!RecentPlaceLook.isShown(
+                    lat = recent.lat,
+                    lon = recent.lon,
+                    home = homeCoord,
+                    work = workCoord,
+                    saved = favCoords,
+                    here = here,
+                )
+            ) {
+                continue
+            }
             val dist = here?.let { RadarFormatting.distance(GeoMath.fastDistance(it, recent.coordinate), lang) }
             val rowBuilder = Row.Builder()
                 .setTitle(recent.name)
-                .setImage(CarIconFactory.recentIcon(carContext, isDark), Row.IMAGE_TYPE_SMALL)
                 .setOnClickListener {
                     env?.locationEngine?.buildRoute(recent.coordinate, label = recent.name)
                     surfaceRenderer.recenter()
@@ -507,7 +528,7 @@ class CarSearchScreen(
                                 subtitle = listOfNotNull(distStr, former).joinToString(" · "),
                                 point = addr.point,
                                 glyphKey = "pin",
-                                tone = IconTone.ROUTE,
+                                tone = IconTone.NEUTRAL,
                             )
                         }
                         is SearchIndex.Row.Place -> {
@@ -640,11 +661,72 @@ class CarRoutePreviewScreen(
     override fun onGetTemplate(): Template {
         val title = routeState.destinationLabel?.takeIf { it.isNotBlank() }
             ?: CarUiSupport.string(carContext, settings, R.string.car_route_preview_title)
+        val lang = CarUiSupport.languageCode(settings)
+        val nowSec = System.currentTimeMillis() / 1000.0
+        val alternatives = routeState.alternatives.take(MAX_ROUTE_ALTERNATIVES)
+        val navigateAction = Action.Builder()
+            .setTitle(CarUiSupport.string(carContext, settings, R.string.car_route_start_btn))
+            .setOnClickListener {
+                env?.locationEngine?.startGuidance()
+                surfaceRenderer.exitRouteOverview()
+                screenManager.popToRoot()
+            }
+            .build()
+
+        // API >= 7: MapWithContentTemplate + ListTemplate — 100% локаль приложения (RU/UZ) без английских span-подмен:
+        // время прибытия ПЕРВЫМ (11:46), остаток ВТОРЫМ (24 мин · 18 км / 24 daq · 18 km).
+        if (carContext.carAppApiLevel >= MAP_WITH_CONTENT_API_LEVEL) {
+            if (routeState.isBuildingRoute || alternatives.isEmpty()) {
+                return MapWithContentTemplate.Builder()
+                    .setLoading(true)
+                    .build()
+            }
+            val selectedIdx = routeState.selectedIndex.coerceIn(0, alternatives.lastIndex)
+            val listBuilder = ItemList.Builder()
+                .setSelectedIndex(selectedIdx)
+                .setOnSelectedListener { index ->
+                    if (index in alternatives.indices) {
+                        env?.locationEngine?.selectAlternative(index)
+                    }
+                }
+            for (option in alternatives) {
+                val arrivalSec = ArrivalClock.rounded(ArrivalClock.raw(nowSec, option.durationSeconds))
+                val arrivalClock = RadarFormatting.clockTime(arrivalSec)
+                val remainingText = CarUiSupport.remainingSummary(option.durationSeconds, option.distanceMeters, lang)
+                val camCount = cameraCounts[option.id] ?: 0
+                val camLabel = CarUiSupport.string(carContext, settings, R.string.car_route_cameras_count, camCount)
+                val secondary = if (option.isOffline) {
+                    "$camLabel · ${CarUiSupport.string(carContext, settings, R.string.car_route_offline_tag)}"
+                } else {
+                    camLabel
+                }
+                listBuilder.addItem(
+                    Row.Builder()
+                        .setTitle(arrivalClock)
+                        .addText(remainingText)
+                        .addText(secondary)
+                        .build(),
+                )
+            }
+            val contentList = ListTemplate.Builder()
+                .setTitle(title)
+                .setHeaderAction(Action.BACK)
+                .setSingleList(listBuilder.build())
+                .build()
+            return MapWithContentTemplate.Builder()
+                .setContentTemplate(contentList)
+                .setActionStrip(
+                    ActionStrip.Builder()
+                        .addAction(navigateAction)
+                        .build(),
+                )
+                .build()
+        }
+
         val builder = RoutePreviewNavigationTemplate.Builder()
             .setTitle(title)
             .setHeaderAction(Action.BACK)
 
-        val alternatives = routeState.alternatives.take(MAX_ROUTE_ALTERNATIVES)
         if (routeState.isBuildingRoute || alternatives.isEmpty()) {
             builder.setLoading(true)
             return builder.build()
@@ -660,31 +742,25 @@ class CarRoutePreviewScreen(
             }
 
         for (option in alternatives) {
+            val arrivalSec = ArrivalClock.rounded(ArrivalClock.raw(nowSec, option.durationSeconds))
+            val arrivalClock = RadarFormatting.clockTime(arrivalSec)
+            val remainingText = CarUiSupport.remainingSummary(option.durationSeconds, option.distanceMeters, lang)
             val camCount = cameraCounts[option.id] ?: 0
             val camLabel = CarUiSupport.string(carContext, settings, R.string.car_route_cameras_count, camCount)
             val secondary = if (option.isOffline) {
-                "$camLabel · ${CarUiSupport.string(carContext, settings, R.string.car_route_offline_tag)}"
+                "$remainingText · $camLabel · ${CarUiSupport.string(carContext, settings, R.string.car_route_offline_tag)}"
             } else {
-                camLabel
+                "$remainingText · $camLabel"
             }
-            // В RoutePreviewNavigationTemplate каждая строка ОБЯЗАНА содержать DurationSpan или DistanceSpan
-            // и НЕ должна иметь собственного OnClickListener (выбор ведёт ItemList.setOnSelectedListener).
+            // В RoutePreviewNavigationTemplate (API < 7) каждая строка ОБЯЗАНА содержать DurationSpan или DistanceSpan:
+            // ставим время прибытия ПЕРВЫМ, а полный локализованный остаток — во второй строке.
             listBuilder.addItem(
                 Row.Builder()
-                    .setTitle(buildRouteSpanTitle(option.durationSeconds, option.distanceMeters))
+                    .setTitle(buildLegacyRouteSpanTitle(arrivalClock, option.durationSeconds))
                     .addText(secondary)
                     .build(),
             )
         }
-
-        val navigateAction = Action.Builder()
-            .setTitle(CarUiSupport.string(carContext, settings, R.string.car_route_start_btn))
-            .setOnClickListener {
-                env?.locationEngine?.startGuidance()
-                surfaceRenderer.exitRouteOverview()
-                screenManager.popToRoot()
-            }
-            .build()
 
         return builder
             .setItemList(listBuilder.build())
@@ -718,19 +794,14 @@ class CarRoutePreviewScreen(
     }
 
     companion object {
-        private fun buildRouteSpanTitle(durationSeconds: Double, distanceMeters: Double): SpannableString {
-            val templateText = "   ·   "
+        private fun buildLegacyRouteSpanTitle(arrivalClock: String, durationSeconds: Double): SpannableString {
+            val templateText = "$arrivalClock ·   "
+            val spanStart = arrivalClock.length + 3
             return SpannableString(templateText).apply {
                 setSpan(
                     DurationSpan.create(durationSeconds.roundToLong().coerceAtLeast(60L)),
-                    0,
-                    2,
-                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
-                )
-                setSpan(
-                    DistanceSpan.create(CarUiSupport.toCarDistance(distanceMeters)),
-                    5,
-                    7,
+                    spanStart,
+                    templateText.length,
                     Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
                 )
             }
@@ -798,43 +869,109 @@ class CarRoutePreviewScreen(
 // ==================== 4. CarReportGridScreen ====================
 
 /**
- * Сетка из 4 векторных плиток для отметки события в 1 нажатие:
- * Тренога, Передвижной радар, Пост ДПС, ДТП.
+ * Сетка выбора типа отметки в 1 нажатие (Phase 2 ReportFlow):
+ * Тренога, Пост ДПС, ДТП, Передвижной радар, Ремонт, Перекрыто.
+ * Работает с единым `locationEngine.reportFlowState`: при открытом выборе вызывает
+ * `chooseReportKind(kind)`, закрывается автоматически по таймауту `holdReportChoice()`,
+ * а выход кнопкой «Назад» без выбора отменяет черновик (`cancelReportChoice`).
  */
 class CarReportGridScreen(
     carContext: CarContext,
     private val env: CarEnvironmentAccess?,
-) : Screen(carContext) {
+) : Screen(carContext), DefaultLifecycleObserver {
+
+    private var settings: AppSettingsState = env?.settings?.state?.value ?: AppSettingsState()
+    private var openedWithChoice: Boolean = env?.locationEngine?.reportFlowState?.value?.isChoosing == true
+    private var handledDecision: Boolean = false
+    private val jobs = ArrayList<Job>()
+
+    init {
+        lifecycle.addObserver(this)
+    }
+
+    override fun onCreate(owner: LifecycleOwner) {
+        val e = env ?: return
+        val scope = lifecycle.coroutineScope
+        jobs += scope.launch(Dispatchers.Main) {
+            e.settings.state.collect { next ->
+                settings = next
+                invalidate()
+            }
+        }
+        jobs += scope.launch(Dispatchers.Main) {
+            e.locationEngine.reportFlowState.collect { next ->
+                if (openedWithChoice && !next.isChoosing && !handledDecision) {
+                    handledDecision = true
+                    if (screenManager.top === this@CarReportGridScreen) {
+                        screenManager.pop()
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onDestroy(owner: LifecycleOwner) {
+        for (j in jobs) j.cancel()
+        jobs.clear()
+        if (openedWithChoice && !handledDecision && env?.locationEngine?.reportFlowState?.value?.isChoosing == true) {
+            env.locationEngine.cancelReportChoice()
+        }
+    }
 
     override fun onGetTemplate(): Template {
-        val settings = env?.settings?.state?.value
-        val tiles = listOf(
-            R.string.car_report_tripod to "tripod",
-            R.string.car_report_mobile to "radar",
-            R.string.car_report_dps to "post",
-            R.string.car_report_accident to "accident",
+        val voiceLang = CarUiSupport.voiceLanguage(settings)
+        val kinds = listOf(
+            ReportKind.TRIPOD,
+            ReportKind.POST,
+            ReportKind.ACCIDENT,
+            ReportKind.RADAR,
+            ReportKind.ROADWORK,
+            ReportKind.CLOSURE,
         )
 
         val gridListBuilder = ItemList.Builder()
-        for ((titleRes, reportType) in tiles) {
-            val label = CarUiSupport.string(carContext, settings, titleRes)
+        for (kind in kinds) {
+            val label = if (kind == ReportKind.RADAR) {
+                CarUiSupport.string(carContext, settings, R.string.car_report_mobile)
+            } else {
+                ReportWords.title(kind, voiceLang)
+            }
             gridListBuilder.addItem(
                 GridItem.Builder()
                     .setTitle(label)
-                    .setImage(CarIconFactory.reportTileIcon(carContext, reportType), GridItem.IMAGE_TYPE_LARGE)
+                    .setImage(CarIconFactory.reportTileIcon(carContext, kind), GridItem.IMAGE_TYPE_LARGE)
                     .setOnClickListener {
-                        env?.locationEngine?.reportMobileCamera(reportType)
-                        val sentMsg = CarUiSupport.string(carContext, settings, R.string.car_report_sent_title)
-                        CarToast.makeText(carContext, "$label · $sentMsg", CarToast.LENGTH_SHORT).show()
+                        handledDecision = true
+                        val engine = env?.locationEngine
+                        if (engine != null) {
+                            if (engine.reportFlowState.value.isChoosing) {
+                                engine.chooseReportKind(kind)
+                            } else {
+                                engine.reportExplicitKind(
+                                    kind = kind,
+                                    source = ReportDraft.Source.CAR_MAP,
+                                )
+                            }
+                        }
                         screenManager.popToRoot()
                     }
                     .build(),
             )
         }
 
+        val cancelAction = Action.Builder()
+            .setTitle(CarUiSupport.string(carContext, settings, R.string.car_alert_cancel))
+            .setOnClickListener {
+                handledDecision = true
+                env?.locationEngine?.cancelReportChoice()
+                screenManager.popToRoot()
+            }
+            .build()
+
         return GridTemplate.Builder()
             .setTitle(CarUiSupport.string(carContext, settings, R.string.car_report_grid_title))
             .setHeaderAction(Action.BACK)
+            .setActionStrip(ActionStrip.Builder().addAction(cancelAction).build())
             .setSingleList(gridListBuilder.build())
             .build()
     }
@@ -842,7 +979,7 @@ class CarReportGridScreen(
 
 // ==================== Вспомогательные списки (Камеры рядом / Избранные / Недавние) ====================
 
-/** Список до 6 ближайших камер (`PlaceListNavigationTemplate` с `Place` и `DistanceSpan`). */
+/** Список до 6 ближайших камер (API >= 7: MapWithContentTemplate в локали приложения; API < 7: PlaceListNavigationTemplate). */
 @Suppress("DEPRECATION")
 internal class CarNearbyCamerasScreen(
     carContext: CarContext,
@@ -857,6 +994,7 @@ internal class CarNearbyCamerasScreen(
         val nowEpochSec = System.currentTimeMillis() / 1000L
         val nearest = env?.cameraStore?.nearestCameras(here, MAX_CAR_LIST_ITEMS).orEmpty()
 
+        val useLocalizedList = carContext.carAppApiLevel >= MAP_WITH_CONTENT_API_LEVEL
         val listBuilder = ItemList.Builder()
         if (nearest.isEmpty()) {
             listBuilder.setNoItemsMessage(CarUiSupport.string(carContext, settings, R.string.car_dest_empty))
@@ -864,58 +1002,70 @@ internal class CarNearbyCamerasScreen(
             for (cam in nearest.take(MAX_CAR_LIST_ITEMS)) {
                 val distMeters = GeoMath.fastDistance(here, cam.coordinate)
                 val title = RadarFormatting.cameraTypeTitle(cam.kind, lang)
-                val subtitle = buildDistancePrefixedText(distMeters, cam.displayTitle)
                 val active = cam.isActiveLiveMark(nowEpochSec)
-                val markerColor = when (cam.kind) {
-                    CameraType.DpsPost -> CarColor.createCustom(
-                        CarIconFactory.COLOR_DPS_PURPLE,
-                        CarIconFactory.COLOR_DPS_PURPLE,
+                val rowBuilder = Row.Builder()
+                    .setTitle(title)
+                    .setImage(
+                        CarIconFactory.cameraAlertIcon(
+                            context = carContext,
+                            type = cam.kind,
+                            alert = false,
+                            active = active,
+                            isDark = isDark,
+                        ),
+                        Row.IMAGE_TYPE_SMALL,
                     )
-                    CameraType.Tripod, CameraType.MobileRadar -> if (active) {
-                        CarColor.YELLOW
-                    } else {
-                        CarColor.DEFAULT
+                    .setOnClickListener {
+                        val msg = if (cam.displayTitle.isNotBlank()) "$title · ${cam.displayTitle}" else title
+                        CarToast.makeText(carContext, msg, CarToast.LENGTH_SHORT).show()
                     }
-                    is CameraType.Other -> CarColor.createCustom(
-                        CarIconFactory.COLOR_OTHER_TEAL,
-                        CarIconFactory.COLOR_OTHER_TEAL,
-                    )
-                    else -> CarColor.RED
-                }
-                val place = Place.Builder(CarLocation.create(cam.lat, cam.lon))
-                    .setMarker(
-                        PlaceMarker.Builder()
-                            .setColor(markerColor)
-                            .build(),
-                    )
-                    .build()
 
-                listBuilder.addItem(
-                    Row.Builder()
-                        .setTitle(title)
-                        .addText(subtitle)
-                        .setImage(
-                            CarIconFactory.cameraAlertIcon(
-                                context = carContext,
-                                type = cam.kind,
-                                alert = false,
-                                active = active,
-                                isDark = isDark,
-                            ),
-                            Row.IMAGE_TYPE_SMALL,
+                if (useLocalizedList) {
+                    val distStr = RadarFormatting.distance(distMeters, lang)
+                    val subtitle = if (cam.displayTitle.isNotBlank()) "$distStr · ${cam.displayTitle}" else distStr
+                    rowBuilder.addText(subtitle)
+                } else {
+                    val markerColor = when (cam.kind) {
+                        CameraType.DpsPost -> CarColor.createCustom(
+                            CarIconFactory.COLOR_DPS_PURPLE,
+                            CarIconFactory.COLOR_DPS_PURPLE,
                         )
-                        .setMetadata(Metadata.Builder().setPlace(place).build())
-                        .setOnClickListener {
-                            val msg = if (cam.displayTitle.isNotBlank()) "$title · ${cam.displayTitle}" else title
-                            CarToast.makeText(carContext, msg, CarToast.LENGTH_SHORT).show()
+                        CameraType.Tripod, CameraType.MobileRadar -> if (active) {
+                            CarColor.YELLOW
+                        } else {
+                            CarColor.DEFAULT
                         }
-                        .build(),
-                )
+                        is CameraType.Other -> CarColor.createCustom(
+                            CarIconFactory.COLOR_OTHER_TEAL,
+                            CarIconFactory.COLOR_OTHER_TEAL,
+                        )
+                        else -> CarColor.RED
+                    }
+                    val place = Place.Builder(CarLocation.create(cam.lat, cam.lon))
+                        .setMarker(PlaceMarker.Builder().setColor(markerColor).build())
+                        .build()
+                    rowBuilder
+                        .addText(buildDistancePrefixedText(distMeters, cam.displayTitle))
+                        .setMetadata(Metadata.Builder().setPlace(place).build())
+                }
+                listBuilder.addItem(rowBuilder.build())
             }
         }
 
+        val screenTitle = CarUiSupport.string(carContext, settings, R.string.car_dest_cameras_nearby)
+        if (useLocalizedList) {
+            val contentList = ListTemplate.Builder()
+                .setTitle(screenTitle)
+                .setHeaderAction(Action.BACK)
+                .setSingleList(listBuilder.build())
+                .build()
+            return MapWithContentTemplate.Builder()
+                .setContentTemplate(contentList)
+                .build()
+        }
+
         return PlaceListNavigationTemplate.Builder()
-            .setTitle(CarUiSupport.string(carContext, settings, R.string.car_dest_cameras_nearby))
+            .setTitle(screenTitle)
             .setHeaderAction(Action.BACK)
             .setItemList(listBuilder.build())
             .build()
@@ -935,7 +1085,7 @@ internal class CarNearbyCamerasScreen(
     }
 }
 
-/** Список сохранённых мест (Избранные / Недавние) до 6 пунктов. */
+/** Список сохранённых мест (Избранные с плиткой вида заведения / Недавние без плиток значков, §3, §4.5–4.6). */
 internal class CarSavedPlacesScreen(
     carContext: CarContext,
     private val env: CarEnvironmentAccess?,
@@ -948,12 +1098,10 @@ internal class CarSavedPlacesScreen(
         val lang = CarUiSupport.languageCode(settings)
         val here = currentPosition(env)
         val isDark = CarThemeSource.isDark(carContext, settings, here)
+        val isRecents = titleResId == R.string.car_dest_recents
         val places = placesProvider(settings).take(MAX_CAR_LIST_ITEMS)
-        val tileIcon = if (titleResId == R.string.car_dest_favorites) {
-            CarIconFactory.movingTileIcon(carContext, "star", IconTone.MONEY, isDark)
-        } else {
-            CarIconFactory.recentIcon(carContext, isDark)
-        }
+        val homeCoord = settings.homePlace?.coordinate
+        val workCoord = settings.workPlace?.coordinate
 
         val listBuilder = ItemList.Builder()
         if (places.isEmpty()) {
@@ -964,11 +1112,23 @@ internal class CarSavedPlacesScreen(
                 val sub = listOfNotNull(place.subtitle.takeIf { it.isNotBlank() }, dist).joinToString(" · ")
                 val row = Row.Builder()
                     .setTitle(place.name)
-                    .setImage(tileIcon, Row.IMAGE_TYPE_SMALL)
                     .setOnClickListener {
                         env?.locationEngine?.buildRoute(place.coordinate, label = place.name)
                         screenManager.popToRoot()
                     }
+                if (!isRecents) {
+                    val look = RecentPlaceLook.classify(
+                        title = place.name,
+                        lat = place.lat,
+                        lon = place.lon,
+                        home = homeCoord,
+                        work = workCoord,
+                    )
+                    row.setImage(
+                        CarIconFactory.movingTileIcon(carContext, look.icon, look.tone, isDark),
+                        Row.IMAGE_TYPE_SMALL,
+                    )
+                }
                 if (sub.isNotBlank()) row.addText(sub)
                 listBuilder.addItem(row.build())
             }

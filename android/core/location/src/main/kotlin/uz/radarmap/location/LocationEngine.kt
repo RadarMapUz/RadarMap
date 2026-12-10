@@ -55,6 +55,11 @@ import uz.radarmap.domain.OverspeedRun
 import uz.radarmap.domain.ParkedCar
 import uz.radarmap.domain.PassTracker
 import uz.radarmap.domain.PassedCamera
+import uz.radarmap.domain.ReportDraft
+import uz.radarmap.domain.ReportGuard
+import uz.radarmap.domain.ReportKind
+import uz.radarmap.domain.ReportTrack
+import uz.radarmap.domain.ReportWords
 import uz.radarmap.domain.RerouteGate
 import uz.radarmap.domain.RoadSnapper
 import uz.radarmap.domain.RouteCut
@@ -71,6 +76,7 @@ import uz.radarmap.domain.TripRecord
 import uz.radarmap.domain.VoiceDirector
 import uz.radarmap.domain.VoiceEvent
 import uz.radarmap.domain.VoiceLanguage
+import uz.radarmap.domain.VoiceText
 import uz.radarmap.network.CngService
 import uz.radarmap.network.LaneOverlaySyncService
 import uz.radarmap.network.MobileCameraService
@@ -79,6 +85,7 @@ import uz.radarmap.network.RouteFetchResult
 import uz.radarmap.network.RouteOption
 import uz.radarmap.network.RouteStep
 import uz.radarmap.network.SpeedLimitSyncService
+import uz.radarmap.network.TelemetryAndShareService
 import uz.radarmap.network.TrafficService
 import java.time.Instant
 import java.time.ZoneId
@@ -159,6 +166,34 @@ data class LiveRouteState(
     val routeError: String? = null,
 )
 
+/** Карточка отказа сервера на отметку водителя (показывается на месте выбора / «Отменить» ~5 с). */
+data class ReportNotice(
+    val serial: Int,
+    val text: String,
+    val untilEpochSec: Double,
+)
+
+/** Публичный снимок состояния черновика отметки (зеркало `ReportFlow.swift`) для UI телефона и Android Auto. */
+data class ReportFlowState(
+    val phase: ReportDraft.Phase = ReportDraft.Phase.Idle,
+    val serial: Int = 0,
+    val isPaused: Boolean = false,
+    val origin: ReportDraft.Source? = null,
+    val awaitingFix: Boolean = false,
+    val notice: ReportNotice? = null,
+) {
+    val choosing: ReportDraft.Choosing?
+        get() = (phase as? ReportDraft.Phase.Choosing)?.value
+    val sent: ReportDraft.Sent?
+        get() = (phase as? ReportDraft.Phase.Sent)?.value
+    val isInFlight: Boolean
+        get() = phase is ReportDraft.Phase.Sending
+    val isChoosing: Boolean
+        get() = phase is ReportDraft.Phase.Choosing
+    val canUndo: Boolean
+        get() = sent?.canUndo == true
+}
+
 /**
  * Центральный MV-координатор геолокации, камер, оповещений, поездок и ведения маршрута
  * (зеркало `LocationService.swift` + `RouteService.swift`, чистый state-holder на `StateFlow`).
@@ -181,10 +216,12 @@ class LocationEngine(
     private val mobileCameraService: MobileCameraService? = null,
     private val cngService: CngService? = null,
     private val laneOverlayService: LaneOverlaySyncService? = null,
+    private val shareService: TelemetryAndShareService? = null,
 ) {
     private val appContext = context.applicationContext
     private val motionLogStore = MotionLogStore(appContext)
     private val engineMutex = Mutex()
+    private val reportMutex = Mutex()
 
     // --- Выходные гранулярные StateFlow ---
     private val _telemetry = MutableStateFlow(LiveTelemetry())
@@ -198,6 +235,13 @@ class LocationEngine(
 
     private val _routeState = MutableStateFlow(LiveRouteState())
     val routeState: StateFlow<LiveRouteState> = _routeState.asStateFlow()
+
+    private val _reportFlowState = MutableStateFlow(ReportFlowState())
+    val reportFlowState: StateFlow<ReportFlowState> = _reportFlowState.asStateFlow()
+
+    private val _familySharingActive = MutableStateFlow(false)
+    val familySharingActive: StateFlow<Boolean> =
+        shareService?.familySharingActive ?: _familySharingActive.asStateFlow()
 
     val carLinkState: StateFlow<CarLinkState> get() = carLinkService.state
     val deviceHealth: StateFlow<DeviceHealthState> get() = thermalMonitor.state
@@ -233,6 +277,15 @@ class LocationEngine(
     private var routeBuildJob: Job? = null
     private var routeCameraPrecomputeJob: Job? = null
     private var undoReportJob: Job? = null
+    private var reportChoiceJob: Job? = null
+    private var reportNoticeJob: Job? = null
+
+    private val reportTrack = ReportTrack()
+    private val reportDraft = ReportDraft()
+    private var reportAwaitingFix: Boolean = false
+    private var reportNotice: ReportNotice? = null
+    @Volatile
+    private var familyPausedThisTrip: Boolean = false
 
     private val isCarLinked: Boolean
         get() = carLinkService.state.value.isLinked || isCarSessionConnected
@@ -501,10 +554,15 @@ class LocationEngine(
         routeBuildJob?.cancel()
         routeCameraPrecomputeJob?.cancel()
         undoReportJob?.cancel()
+        reportChoiceJob?.cancel()
+        reportNoticeJob?.cancel()
         fixJob = null
         commandJob = null
         tickJob = null
         routeCameraPrecomputeJob = null
+        undoReportJob = null
+        reportChoiceJob = null
+        reportNoticeJob = null
         cameraAlongRouteCache = null
         gpsRunning = false
         locationProvider.stop()
@@ -672,68 +730,571 @@ class LocationEngine(
         }
     }
 
-    fun reportMobileCamera(type: String = "radar") {
+    /** Пауза семейной трансляции на текущую поездку (один тап из меню «…»). */
+    fun pauseFamilySharing() {
+        familyPausedThisTrip = true
+        _familySharingActive.value = false
+        shareService?.pauseFamilySharing()
+    }
+
+    /** Обновление статуса семейной трансляции (при автономной работе без `shareService`). */
+    fun setFamilySharingActive(active: Boolean) {
+        if (shareService != null) {
+            shareService.setFamilySharingActive(active)
+        } else {
+            _familySharingActive.value = active && !familyPausedThisTrip
+        }
+    }
+
+    /**
+     * Начать сценарий отметки водителя (зеркало `ReportFlow.begin`):
+     * открывает 3-секундный выбор типа (Тренога / Пост ДПС / ДТП / ✕) — включая
+     * нажатие поверх окна оповещения о камере ([ReportDraft.Source.PHONE_ALERT], [ReportDraft.Source.CAR_ALERT]).
+     * Повторное касание во время выбора отправляет треногу сразу по ПЕРВОЙ точке.
+     */
+    fun beginReport(
+        source: ReportDraft.Source = ReportDraft.Source.PHONE,
+        overCamera: Boolean = false,
+        speak: Boolean = true,
+    ) {
         scope.launch(Dispatchers.Default) {
-            val (coord, course) = engineMutex.withLock {
-                (lastKnownCoord ?: _telemetry.value.coordinate) to lastAcceptedCourse.takeIf { it >= 0.0 }
+            val secondTapEffect = reportMutex.withLock {
+                if (reportDraft.choosing != null) {
+                    val effect = reportDraft.tap(placeholderTouch(source), refusal = null, showsChoice = false)
+                    publishReportFlowLocked()
+                    effect
+                } else {
+                    null
+                }
             }
-            if (coord == null) {
-                speakPhrase(VoiceEvent.Phrase.REPORT_NO_POSITION, urgent = false)
+            if (secondTapEffect != null) {
+                performReportEffect(secondTapEffect, speak = speak)
                 return@launch
             }
 
-            val service = mobileCameraService
-            val resp = service?.submitReport(
-                lat = coord.lat,
-                lon = coord.lon,
-                type = type,
-                courseDeg = course,
-            )
+            val canStart = reportMutex.withLock {
+                if (reportDraft.isInFlight || reportAwaitingFix) {
+                    false
+                } else {
+                    clearReportNoticeLocked()
+                    reportAwaitingFix = true
+                    publishReportFlowLocked()
+                    true
+                }
+            }
+            if (!canStart) return@launch
 
-            if (resp != null && resp.id > 0) {
-                engineMutex.withLock {
-                    lastSubmittedReportId = resp.id
-                    _tripState.value = _tripState.value.copy(canUndoLastReport = true)
-                    DrivingServiceBridge.updateUndoReportFlag(true)
+            val tappedAtSec = nowEpochSec()
+            val touch = snapshotReportTouch(source, tappedAtSec)
+            val refusal = refusalForReportTouch(touch, ReportDraft.DEFAULT_KIND)
+            val effect = reportMutex.withLock {
+                reportAwaitingFix = false
+                val eff = reportDraft.tap(
+                    touch = touch,
+                    refusal = refusal,
+                    showsChoice = source.offersChoice,
+                    shownAtSec = nowEpochSec(),
+                )
+                publishReportFlowLocked()
+                eff
+            }
+            performReportEffect(
+                effect = effect,
+                speak = speak,
+                promptOverCamera = overCamera || source == ReportDraft.Source.PHONE_ALERT || source == ReportDraft.Source.CAR_ALERT,
+            )
+        }
+    }
+
+    /** Выбрать конкретный тип в открытом окне выбора. */
+    fun chooseReportKind(kind: ReportKind, speak: Boolean = true) {
+        scope.launch(Dispatchers.Default) {
+            val effect = reportMutex.withLock {
+                val eff = reportDraft.choose(kind)
+                publishReportFlowLocked()
+                eff
+            }
+            performReportEffect(effect, speak = speak)
+        }
+    }
+
+    /** Нажать «✕» в открытом окне выбора: ничего не отправляется. */
+    fun cancelReportChoice(speak: Boolean = true) {
+        scope.launch(Dispatchers.Default) {
+            val effect = reportMutex.withLock {
+                val eff = reportDraft.cancel()
+                publishReportFlowLocked()
+                eff
+            }
+            performReportEffect(effect, speak = speak)
+        }
+    }
+
+    /** Перевести открытый выбор в режим удержания (сетка в машине: молчание ничего не отправляет). */
+    fun holdReportChoice() {
+        scope.launch(Dispatchers.Default) {
+            val deadline = nowEpochSec() + AppConfig.REPORT_GRID_IDLE_SECONDS
+            reportMutex.withLock {
+                if (reportDraft.choosing != null) {
+                    reportDraft.hold(deadline)
+                    armReportChoiceTimerLocked(deadline)
+                    publishReportFlowLocked()
                 }
-                undoReportJob?.cancel()
-                undoReportJob = scope.launch(Dispatchers.Default) {
-                    delay(DrivingForegroundService.UNDO_REPORT_WINDOW_MS)
-                    engineMutex.withLock {
-                        lastSubmittedReportId = null
-                        _tripState.value = _tripState.value.copy(canUndoLastReport = false)
-                        DrivingServiceBridge.updateUndoReportFlag(false)
-                    }
-                }
-                val phrase = when {
-                    resp.amended -> VoiceEvent.Phrase.REPORT_AMENDED
-                    resp.merged -> VoiceEvent.Phrase.REPORT_CONFIRMED
-                    else -> VoiceEvent.Phrase.REPORT_ACCEPTED
-                }
-                speakPhrase(phrase, urgent = false)
-            } else {
-                speakPhrase(VoiceEvent.Phrase.REPORT_QUEUED_OFFLINE, urgent = false)
             }
         }
     }
 
-    fun undoLastReport() {
-        undoReportJob?.cancel()
+    /** Поставить часы выбора и окна «Отменить» на паузу, пока экран телефона занят оповещением о камере. */
+    fun pauseReportClocks() {
         scope.launch(Dispatchers.Default) {
-            val reportId = engineMutex.withLock {
+            reportMutex.withLock {
+                if (reportDraft.pause(nowEpochSec())) {
+                    reportChoiceJob?.cancel()
+                    reportChoiceJob = null
+                    undoReportJob?.cancel()
+                    undoReportJob = null
+                    publishReportFlowLocked()
+                }
+            }
+        }
+    }
+
+    /** Возобновить часы выбора / окна «Отменить» после освобождения экрана телефона. */
+    fun resumeReportClocks() {
+        scope.launch(Dispatchers.Default) {
+            reportMutex.withLock {
+                val dl = reportDraft.resume(nowEpochSec())
+                if (dl != null) {
+                    if (reportDraft.choosing != null) {
+                        armReportChoiceTimerLocked(dl)
+                    } else if (reportDraft.sent != null) {
+                        armReportUndoTimerLocked(dl)
+                    }
+                }
+                publishReportFlowLocked()
+            }
+        }
+    }
+
+    /** Скрыть карточку отказа сервера раньше срока. */
+    fun clearReportNotice() {
+        scope.launch(Dispatchers.Default) {
+            reportMutex.withLock {
+                clearReportNoticeLocked()
+                publishReportFlowLocked()
+            }
+        }
+    }
+
+    /** Проверить, доступно ли прямо сейчас «Отменить» для последней отметки. */
+    fun canUndoReport(nowSec: Double = nowEpochSec()): Boolean {
+        val state = _reportFlowState.value
+        val sent = state.sent ?: return _tripState.value.canUndoLastReport
+        if (!sent.canUndo) return false
+        if (!state.isPaused && nowSec >= sent.undoUntilSec) return false
+        val id = sent.serverId
+        if (id != null) {
+            val cancellable = mobileCameraService?.cancellableReportId(nowSec)
+            if (cancellable != null && cancellable != id) return false
+        }
+        return true
+    }
+
+    /** Явная отправка конкретного типа (закрывает открытый выбор первой точкой или шлёт сразу). */
+    fun reportExplicitKind(
+        kind: ReportKind,
+        source: ReportDraft.Source = ReportDraft.Source.PHONE,
+        speak: Boolean = true,
+    ) {
+        scope.launch(Dispatchers.Default) {
+            val openChoiceEffect = reportMutex.withLock {
+                if (reportDraft.choosing != null) {
+                    val eff = reportDraft.explicit(kind, placeholderTouch(source), refusal = null)
+                    publishReportFlowLocked()
+                    eff
+                } else {
+                    null
+                }
+            }
+            if (openChoiceEffect != null) {
+                performReportEffect(openChoiceEffect, speak = speak)
+                return@launch
+            }
+
+            val canStart = reportMutex.withLock {
+                if (reportDraft.isInFlight || reportAwaitingFix) {
+                    false
+                } else {
+                    clearReportNoticeLocked()
+                    reportAwaitingFix = true
+                    publishReportFlowLocked()
+                    true
+                }
+            }
+            if (!canStart) return@launch
+
+            val tappedAtSec = nowEpochSec()
+            val touch = snapshotReportTouch(source, tappedAtSec)
+            val refusal = refusalForReportTouch(touch, kind)
+            val effect = reportMutex.withLock {
+                reportAwaitingFix = false
+                val eff = reportDraft.explicit(kind, touch, refusal)
+                publishReportFlowLocked()
+                eff
+            }
+            performReportEffect(effect, speak = speak)
+        }
+    }
+
+    /** Обратная совместимость: прямая отправка типа отметки через единый конвейер `ReportFlow`. */
+    fun reportMobileCamera(type: String = "radar") {
+        val kind = ReportKind.fromWire(type) ?: ReportKind.RADAR
+        reportExplicitKind(kind = kind, source = ReportDraft.Source.PHONE, speak = true)
+    }
+
+    /** Отменить последнюю ушедшую или отложенную в очередь отметку. */
+    fun undoLastReport() {
+        scope.launch(Dispatchers.Default) {
+            val sent = reportMutex.withLock {
+                undoReportJob?.cancel()
+                undoReportJob = null
+                val curSent = reportDraft.sent
+                if (curSent != null) {
+                    reportDraft.undone()
+                    publishReportFlowLocked()
+                }
+                curSent
+            }
+            val legacyId = engineMutex.withLock {
                 val id = lastSubmittedReportId
                 lastSubmittedReportId = null
                 _tripState.value = _tripState.value.copy(canUndoLastReport = false)
                 DrivingServiceBridge.updateUndoReportFlag(false)
                 id
             }
-            if (reportId != null) {
-                val ok = mobileCameraService?.cancelReport(reportId) ?: false
-                if (ok) {
-                    speakPhrase(VoiceEvent.Phrase.REPORT_REMOVED, urgent = false)
+
+            val service = mobileCameraService ?: return@launch
+            val sentServerId = sent?.serverId
+            val failure: MobileCameraService.ReportResult.Failure? = when {
+                sentServerId != null -> service.cancelReportDetailed(sentServerId)
+                sent != null && sent.queued -> service.cancelQueued(sent.touchedAtSec)
+                legacyId != null -> service.cancelReportDetailed(legacyId)
+                else -> return@launch
+            }
+
+            if (failure == null) {
+                speakPhrase(VoiceEvent.Phrase.REPORT_REMOVED, urgent = false)
+            } else {
+                val lang = activeVoiceLanguage()
+                val phrase = failure.voicePhrase()
+                if (phrase != null) {
+                    speakPhrase(phrase, urgent = false)
+                } else {
+                    alertPlayer.speak(
+                        event = null,
+                        fallbackText = failure.spoken(lang),
+                        language = lang,
+                        urgent = false,
+                        voicePackId = activeVoicePackId(lang),
+                    )
                 }
             }
         }
+    }
+
+    private suspend fun performReportEffect(
+        effect: ReportDraft.Effect,
+        speak: Boolean,
+        promptOverCamera: Boolean = false,
+    ) {
+        when (effect) {
+            ReportDraft.Effect.None, ReportDraft.Effect.Busy -> Unit
+            is ReportDraft.Effect.Refused -> {
+                if (_reportFlowState.value.sent == null) {
+                    DrivingServiceBridge.updateUndoReportFlag(false)
+                }
+                val outcome = MobileCameraService.QuickOutcome.Refused(effect.refusal)
+                if (speak) {
+                    outcome.voicePhrase()?.let { speakPhrase(it, urgent = false) }
+                }
+            }
+            is ReportDraft.Effect.Choose -> {
+                reportMutex.withLock {
+                    if (reportDraft.choosing?.deadlineSec == effect.deadlineSec) {
+                        armReportChoiceTimerLocked(effect.deadlineSec)
+                    }
+                }
+                if (speak && (promptOverCamera || !_alertState.value.isApproaching)) {
+                    val lang = activeVoiceLanguage()
+                    alertPlayer.speak(
+                        event = null,
+                        fallbackText = ReportWords.choosePrompt(lang),
+                        language = lang,
+                        urgent = false,
+                        voicePackId = activeVoicePackId(lang),
+                    )
+                }
+            }
+            ReportDraft.Effect.Cancelled -> {
+                reportMutex.withLock {
+                    reportChoiceJob?.cancel()
+                    reportChoiceJob = null
+                }
+                if (speak) {
+                    val lang = activeVoiceLanguage()
+                    alertPlayer.speak(
+                        event = null,
+                        fallbackText = ReportWords.notMarked(lang),
+                        language = lang,
+                        urgent = false,
+                        voicePackId = activeVoicePackId(lang),
+                    )
+                }
+            }
+            is ReportDraft.Effect.Send -> {
+                reportMutex.withLock {
+                    reportChoiceJob?.cancel()
+                    reportChoiceJob = null
+                }
+                sendDraftReport(effect.touch, effect.kind, speak = speak)
+            }
+        }
+    }
+
+    private suspend fun sendDraftReport(touch: ReportDraft.Touch, kind: ReportKind, speak: Boolean) {
+        val service = mobileCameraService
+        val outcome = if (service == null) {
+            MobileCameraService.QuickOutcome.Sent(
+                MobileCameraService.ReportResult.Failed(MobileCameraService.ReportResult.Failure.Disabled),
+            )
+        } else {
+            service.quickReport(
+                kind = kind,
+                coordinate = touch.coordinate,
+                speedKmh = touch.speedKmh,
+                isTripActive = touch.isTripActive,
+                placement = ReportGuard.Placement.BLIND,
+                fix = touch.fix,
+                course = touch.course,
+                touchedAtSec = touch.atSec,
+            )
+        }
+
+        var queued = false
+        var waitsForPause = false
+        var serverId: Int? = null
+        when (outcome) {
+            is MobileCameraService.QuickOutcome.Sent -> {
+                val created = outcome.result as? MobileCameraService.ReportResult.Created
+                if (created != null) {
+                    serverId = created.id
+                }
+            }
+            is MobileCameraService.QuickOutcome.Queued -> {
+                queued = true
+                if (outcome.failure is MobileCameraService.ReportResult.Failure.RateLimited) {
+                    waitsForPause = true
+                }
+            }
+            is MobileCameraService.QuickOutcome.Refused -> Unit
+        }
+
+        val nowSec = nowEpochSec()
+        val lang = activeVoiceLanguage()
+        val sentAfter = reportMutex.withLock {
+            reportDraft.finished(
+                delivered = outcome.isSuccess,
+                serverId = serverId,
+                queued = queued,
+                waitsForPause = waitsForPause,
+                nowSec = nowSec,
+            )
+            if (outcome is MobileCameraService.QuickOutcome.Sent &&
+                outcome.result is MobileCameraService.ReportResult.Failed
+            ) {
+                showReportNoticeLocked(outcome.spoken(lang), nowSec)
+            }
+            reportDraft.sent?.let { armReportUndoTimerLocked(it.undoUntilSec) }
+            publishReportFlowLocked()
+            reportDraft.sent
+        }
+
+        engineMutex.withLock {
+            lastSubmittedReportId = sentAfter?.serverId
+            val canUndo = sentAfter?.canUndo == true
+            _tripState.value = _tripState.value.copy(canUndoLastReport = canUndo)
+            DrivingServiceBridge.updateUndoReportFlag(canUndo)
+        }
+
+        if (speak) {
+            val phrase = outcome.voicePhrase()
+            val text = outcome.spoken(kind, lang)
+            alertPlayer.speak(
+                event = phrase?.let { VoiceEvent.PhraseEvent(it) },
+                fallbackText = text,
+                language = lang,
+                urgent = false,
+                voicePackId = activeVoicePackId(lang),
+            )
+        }
+    }
+
+    private suspend fun snapshotReportTouch(source: ReportDraft.Source, tappedAtSec: Double): ReportDraft.Touch {
+        val initiallyTrusted = engineMutex.withLock { ReportGuard.isTrusted(reportFixLocked(nowEpochSec())) }
+        if (!initiallyTrusted) {
+            val deadline = nowEpochSec() + source.fixWaitSeconds
+            while (nowEpochSec() < deadline) {
+                delay(200L)
+                val ready = engineMutex.withLock { ReportGuard.isTrusted(reportFixLocked(nowEpochSec())) }
+                if (ready) break
+            }
+        }
+        return engineMutex.withLock {
+            val nowSec = nowEpochSec()
+            val raw = lastKnownCoord ?: _telemetry.value.coordinate
+            val fix = reportFixLocked(nowSec)
+            if (raw == null || !raw.isValid) {
+                ReportDraft.Touch(
+                    latitude = 0.0,
+                    longitude = 0.0,
+                    speedKmh = 0.0,
+                    course = -1.0,
+                    isTripActive = _tripState.value.isActive,
+                    fix = fix,
+                    atSec = tappedAtSec,
+                    source = source,
+                )
+            } else {
+                val origin = ReportTrack.origin(
+                    points = reportTrack.points,
+                    touchSec = tappedAtSec,
+                    reactionSec = source.reactionSeconds,
+                    coordinate = raw,
+                    course = lastAcceptedCourse,
+                    speedKmh = lastSmoothedSpeedKmh,
+                )
+                ReportDraft.Touch(
+                    latitude = origin.latitude,
+                    longitude = origin.longitude,
+                    speedKmh = lastSmoothedSpeedKmh,
+                    course = origin.course,
+                    isTripActive = _tripState.value.isActive,
+                    fix = fix,
+                    atSec = tappedAtSec,
+                    source = source,
+                )
+            }
+        }
+    }
+
+    private fun reportFixLocked(nowSec: Double): ReportGuard.Fix {
+        val tel = _telemetry.value
+        val lastAcc = lastAcceptedFixEpochSec
+        val ageSec = lastAcc?.let { max(0.0, nowSec - it) }
+        val isSignalStale = tel.isGpsStale ||
+            (lastFixEpochSec > 0.0 && (nowSec - lastFixEpochSec) > AppConfig.GPS_STALE_SECONDS)
+        return ReportGuard.Fix(
+            isCoarse = isPositionCoarse,
+            isSignalStale = isSignalStale,
+            accuracy = tel.accuracyMeters,
+            ageSec = ageSec,
+            isContinuous = gpsRunning,
+        )
+    }
+
+    private fun placeholderTouch(source: ReportDraft.Source): ReportDraft.Touch = ReportDraft.Touch(
+        latitude = 0.0,
+        longitude = 0.0,
+        speedKmh = 0.0,
+        course = -1.0,
+        isTripActive = false,
+        fix = null,
+        atSec = nowEpochSec(),
+        source = source,
+    )
+
+    private fun refusalForReportTouch(touch: ReportDraft.Touch, kind: ReportKind): ReportGuard.Refusal? {
+        val point = if (touch.latitude == 0.0 && touch.longitude == 0.0) null else touch.coordinate
+        return ReportGuard.check(
+            kind = kind,
+            coordinate = point,
+            speedKmh = touch.speedKmh,
+            isTripActive = touch.isTripActive,
+            placement = ReportGuard.Placement.BLIND,
+            fix = touch.fix,
+            lastSent = mobileCameraService?.lastSent,
+            nowSec = touch.atSec,
+        )
+    }
+
+    private fun armReportChoiceTimerLocked(deadlineSec: Double) {
+        reportChoiceJob?.cancel()
+        val delayMs = max(0L, ((deadlineSec - nowEpochSec()) * 1000.0).toLong())
+        reportChoiceJob = scope.launch(Dispatchers.Default) {
+            delay(delayMs)
+            val effect = reportMutex.withLock {
+                val eff = reportDraft.expire(max(nowEpochSec(), deadlineSec))
+                publishReportFlowLocked()
+                eff
+            }
+            performReportEffect(effect, speak = true)
+        }
+    }
+
+    private fun armReportUndoTimerLocked(untilSec: Double) {
+        undoReportJob?.cancel()
+        val delayMs = max(0L, ((untilSec - nowEpochSec()) * 1000.0).toLong())
+        undoReportJob = scope.launch(Dispatchers.Default) {
+            delay(delayMs)
+            val closed = reportMutex.withLock {
+                val didClose = reportDraft.closeUndo(max(nowEpochSec(), untilSec))
+                if (didClose) publishReportFlowLocked()
+                didClose
+            }
+            if (closed) {
+                engineMutex.withLock {
+                    lastSubmittedReportId = null
+                    _tripState.value = _tripState.value.copy(canUndoLastReport = false)
+                    DrivingServiceBridge.updateUndoReportFlag(false)
+                }
+            }
+        }
+    }
+
+    private fun showReportNoticeLocked(text: String, nowSec: Double) {
+        val until = nowSec + AppConfig.REPORT_FAILURE_NOTICE_SECONDS
+        val notice = ReportNotice(serial = reportDraft.serial, text = text, untilEpochSec = until)
+        reportNotice = notice
+        reportNoticeJob?.cancel()
+        val delayMs = max(0L, (AppConfig.REPORT_FAILURE_NOTICE_SECONDS * 1000.0).toLong())
+        reportNoticeJob = scope.launch(Dispatchers.Default) {
+            delay(delayMs)
+            reportMutex.withLock {
+                if (reportNotice?.untilEpochSec == until) {
+                    reportNotice = null
+                    publishReportFlowLocked()
+                }
+            }
+        }
+    }
+
+    private fun clearReportNoticeLocked() {
+        if (reportNotice == null) return
+        reportNotice = null
+        reportNoticeJob?.cancel()
+        reportNoticeJob = null
+    }
+
+    private fun publishReportFlowLocked() {
+        val snap = reportDraft.snapshot()
+        _reportFlowState.value = ReportFlowState(
+            phase = snap.phase,
+            serial = snap.serial,
+            isPaused = snap.pausedLeftSec != null,
+            origin = snap.origin,
+            awaitingFix = reportAwaitingFix,
+            notice = reportNotice,
+        )
     }
 
     // ==================== Внутренняя логика поездки ====================
@@ -765,6 +1326,8 @@ class LocationEngine(
             alertEngine.reset()
             dismissedCameraIds.clear()
             lastMovementEpochSec = nowSec
+            familyPausedThisTrip = false
+            shareService?.resetTripFamilyPause()
 
             _tripState.value = _tripState.value.copy(
                 isActive = true,
@@ -875,6 +1438,8 @@ class LocationEngine(
             }
 
             pendingArrival = null
+            _familySharingActive.value = false
+            shareService?.setFamilySharingActive(false)
             DrivingServiceBridge.setTripActive(false)
             notificationController.clearCameraApproaching()
             notificationController.clearDriverCheckPrompt()
@@ -924,7 +1489,11 @@ class LocationEngine(
         when (cmd) {
             DrivingServiceBridge.Command.StartTrip -> startTripInternal(manual = true, byCarLink = false)
             DrivingServiceBridge.Command.StopTrip -> stopTripInternal(NavigationFlow.TripEnd.MANUAL)
-            DrivingServiceBridge.Command.ReportRadar -> reportMobileCamera("radar")
+            DrivingServiceBridge.Command.ReportRadar -> reportExplicitKind(
+                kind = ReportDraft.DEFAULT_KIND,
+                source = ReportDraft.Source.LIVE_ACTIVITY,
+                speak = true,
+            )
             DrivingServiceBridge.Command.UndoReport -> undoLastReport()
             DrivingServiceBridge.Command.ToggleSound -> toggleMuteThisTrip()
             DrivingServiceBridge.Command.ConfirmDriver -> {
@@ -980,6 +1549,7 @@ class LocationEngine(
 
         val fix = outcome.fix
         val coord = fix.coordinate
+        reportTrack.append(coord, fix.timestampSec)
         val rawKmh = if (outcome.trustedSpeedMps >= 0.0) outcome.trustedSpeedMps * 3.6 else -1.0
         val speedAccKmh = if (fix.speedAccuracy >= 0.0) fix.speedAccuracy * 3.6 else -1.0
 
@@ -2160,42 +2730,8 @@ private object VoicePhraseFormatter {
         return if (lang == VoiceLanguage.UZ) "$meters metrdan keyin $cmd" else "Через $meters метров — $cmd"
     }
 
-    fun phraseText(phrase: VoiceEvent.Phrase, lang: VoiceLanguage): String = when (lang) {
-        VoiceLanguage.RU -> when (phrase) {
-            VoiceEvent.Phrase.OVERSPEED -> "Превышение скорости"
-            VoiceEvent.Phrase.REROUTED -> "Маршрут перестроен"
-            VoiceEvent.Phrase.ARRIVED -> "Вы прибыли"
-            VoiceEvent.Phrase.TRIP_STARTED -> "Поездка началась — слежу за камерами"
-            VoiceEvent.Phrase.TRIP_ENDED -> "Поездка завершена"
-            VoiceEvent.Phrase.ROUTE_FINISHED -> "Маршрут завершён"
-            VoiceEvent.Phrase.ROUTE_NO_POSITION -> "Не вижу точного положения"
-            VoiceEvent.Phrase.ROUTE_FAILED -> "Маршрут не построился"
-            VoiceEvent.Phrase.REPORT_ACCEPTED -> "Принято, спасибо"
-            VoiceEvent.Phrase.REPORT_CONFIRMED -> "Подтвердили, спасибо"
-            VoiceEvent.Phrase.REPORT_AMENDED -> "Тип уточнён"
-            VoiceEvent.Phrase.REPORT_REMOVED -> "Отметка убрана"
-            VoiceEvent.Phrase.REPORT_NO_POSITION -> "Ждём спутники"
-            VoiceEvent.Phrase.REPORT_QUEUED_OFFLINE -> "Нет связи, отправлю позже"
-            else -> "Внимание"
-        }
-        VoiceLanguage.UZ -> when (phrase) {
-            VoiceEvent.Phrase.OVERSPEED -> "Tezlik oshdi"
-            VoiceEvent.Phrase.REROUTED -> "Yo‘nalish qayta tuzildi"
-            VoiceEvent.Phrase.ARRIVED -> "Manzilga yetdingiz"
-            VoiceEvent.Phrase.TRIP_STARTED -> "Safar boshlandi, kameralarni kuzataman"
-            VoiceEvent.Phrase.TRIP_ENDED -> "Safar yakunlandi"
-            VoiceEvent.Phrase.ROUTE_FINISHED -> "Yo‘nalish yakunlandi"
-            VoiceEvent.Phrase.ROUTE_NO_POSITION -> "Joylashuv aniqlanmadi"
-            VoiceEvent.Phrase.ROUTE_FAILED -> "Yo‘nalish tuzilmadi"
-            VoiceEvent.Phrase.REPORT_ACCEPTED -> "Qabul qilindi, rahmat"
-            VoiceEvent.Phrase.REPORT_CONFIRMED -> "Tasdiqlandi, rahmat"
-            VoiceEvent.Phrase.REPORT_AMENDED -> "Turi aniqlashtirildi"
-            VoiceEvent.Phrase.REPORT_REMOVED -> "Belgi olib tashlandi"
-            VoiceEvent.Phrase.REPORT_NO_POSITION -> "Sun’iy yo‘ldosh kutilmoqda"
-            VoiceEvent.Phrase.REPORT_QUEUED_OFFLINE -> "Aloqa yo‘q, keyinroq yuboraman"
-            else -> "Diqqat"
-        }
-    }
+    fun phraseText(phrase: VoiceEvent.Phrase, lang: VoiceLanguage): String =
+        VoiceText.phrase(phrase, lang)
 
     private fun kindTitle(kind: VoiceEvent.Kind, lang: VoiceLanguage): String = when (lang) {
         VoiceLanguage.RU -> when (kind) {

@@ -31,6 +31,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import uz.radarmap.designsystem.RadarFormatting
+import uz.radarmap.designsystem.RadarRadius
+import uz.radarmap.designsystem.RadarSpace
 import java.util.Locale
 
 /**
@@ -80,9 +82,9 @@ private fun RadarCommuteWidgetContent(
             .fillMaxSize()
             .appWidgetBackground()
             .background(WidgetPalette.surface)
-            .cornerRadius(20.dp)
+            .cornerRadius(RadarRadius.cornerPanel)
             .clickable(onTapAction)
-            .padding(14.dp),
+            .padding(RadarSpace.edge),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
@@ -102,14 +104,14 @@ private fun RadarCommuteWidgetContent(
             Box(
                 modifier = GlanceModifier
                     .background(WidgetPalette.accentFill)
-                    .cornerRadius(10.dp)
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .cornerRadius(RadarRadius.cornerSmall)
+                    .padding(horizontal = RadarSpace.gap, vertical = RadarSpace.tight),
             ) {
                 Text(
                     text = if (isUz) "Marshrut" else "Маршрут",
                     style = TextStyle(
                         color = WidgetPalette.white,
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                     ),
                     maxLines = 1,
@@ -117,21 +119,21 @@ private fun RadarCommuteWidgetContent(
             }
         }
 
-        Spacer(modifier = GlanceModifier.height(8.dp))
+        Spacer(modifier = GlanceModifier.height(RadarSpace.gap))
 
         if (!snapshot.hasHomeAndWork || snapshot.medianSeconds == null) {
             Text(
                 text = if (isUz) "Uy va ishni belgilang" else "Укажите Дом и Работу",
                 style = TextStyle(
                     color = WidgetPalette.accent,
-                    fontSize = 16.sp,
+                    fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
                 ),
                 maxLines = 2,
             )
-            Spacer(modifier = GlanceModifier.height(4.dp))
+            Spacer(modifier = GlanceModifier.height(RadarSpace.tight))
             Text(
-                text = if (isUz) "Sozlamalar → Mening joylarim" else "Настройки → Мои места",
+                text = if (isUz) "Yana → Mening joylarim" else "Ещё → Мои места",
                 style = TextStyle(
                     color = WidgetPalette.textSecondary,
                     fontSize = 12.sp,
@@ -144,12 +146,12 @@ private fun RadarCommuteWidgetContent(
                 text = if (snapshot.sampleCount > 0) durationStr else "~$durationStr",
                 style = TextStyle(
                     color = WidgetPalette.textPrimary,
-                    fontSize = 26.sp,
+                    fontSize = 30.sp,
                     fontWeight = FontWeight.Bold,
                 ),
                 maxLines = 1,
             )
-            Spacer(modifier = GlanceModifier.height(4.dp))
+            Spacer(modifier = GlanceModifier.height(RadarSpace.tight))
             val subtitle = when {
                 snapshot.typicalDepartureMinute != null -> {
                     val h = snapshot.typicalDepartureMinute / 60

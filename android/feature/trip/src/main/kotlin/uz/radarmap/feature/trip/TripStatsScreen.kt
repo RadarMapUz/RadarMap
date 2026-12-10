@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
@@ -48,8 +47,6 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
@@ -62,7 +59,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -77,27 +73,29 @@ import uz.radarmap.data.FineStore
 import uz.radarmap.data.TripStartMode
 import uz.radarmap.data.TripStore
 import uz.radarmap.data.UserPlacesAndCarStore
+import uz.radarmap.designsystem.ChoiceChip
 import uz.radarmap.designsystem.EmptyState
-import uz.radarmap.designsystem.GroupTitle
 import uz.radarmap.designsystem.IconBadge
 import uz.radarmap.designsystem.IconTile
 import uz.radarmap.designsystem.IconTone
-import uz.radarmap.designsystem.InlineNavBar
 import uz.radarmap.designsystem.LocalRadarColors
 import uz.radarmap.designsystem.MapSurface
 import uz.radarmap.designsystem.MeterBar
 import uz.radarmap.designsystem.PillButton
 import uz.radarmap.designsystem.PillButtonStyle
 import uz.radarmap.designsystem.RadarFormatting
-import uz.radarmap.designsystem.RadarGlyphIcon
 import uz.radarmap.designsystem.RadarRadius
 import uz.radarmap.designsystem.RadarSegmentedControl
+import uz.radarmap.designsystem.RadarSpace
+import uz.radarmap.designsystem.RadarTheme
 import uz.radarmap.designsystem.RadarTypography
 import uz.radarmap.designsystem.RadarUiIcon
 import uz.radarmap.designsystem.RatingRing
 import uz.radarmap.designsystem.RowDivider
 import uz.radarmap.designsystem.RowGroup
 import uz.radarmap.designsystem.RowItem
+import uz.radarmap.designsystem.RowMetrics
+import uz.radarmap.designsystem.SheetHeader
 import uz.radarmap.designsystem.StatCard
 import uz.radarmap.designsystem.StatusLevel
 import uz.radarmap.designsystem.StatusTag
@@ -176,6 +174,115 @@ object ReviewPromptHelper {
     }
 }
 
+/**
+ * Единый вердикт у камер одной строкой (`Shared/CameraVerdict.swift`, `docs/design_language.md` §4.9–4.10):
+ * «Без превышений у камер» (`success`) или «Штрафуемых превышений: N» (`danger`).
+ * Денег здесь нет; если камер с известным исходом не было — `null`.
+ */
+sealed interface CameraVerdict {
+    data object Clean : CameraVerdict
+    data class Over(val count: Int) : CameraVerdict
+
+    val isClean: Boolean get() = this is Clean
+    val icon: String get() = if (isClean) "checkCircle" else "warningTriangle"
+
+    fun title(uz: Boolean): String = when (this) {
+        Clean -> if (uz) "Kameralarda tezlik oshirilmagan" else "Без превышений у камер"
+        is Over -> if (uz) "Jarimali oshirishlar: $count" else "Штрафуемых превышений: $count"
+    }
+
+    companion object {
+        fun of(judged: Int, over: Int): CameraVerdict? = when {
+            over > 0 -> Over(over)
+            judged > 0 -> Clean
+            else -> null
+        }
+
+        fun of(summary: PeriodSummary): CameraVerdict? =
+            of(judged = summary.cleanPasses + summary.overPasses, over = summary.overPasses)
+
+        fun of(trip: TripRecord): CameraVerdict? {
+            val tally = trip.cameraTally
+            return of(judged = tally.judged, over = tally.over)
+        }
+    }
+}
+
+/** 1-строчный вердикт с глифом (`ItogiVerdictLine` в `ItogiPeriodHero.swift`). */
+@Composable
+internal fun ItogiVerdictLine(
+    verdict: CameraVerdict,
+    uz: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalRadarColors.current
+    val tint = if (verdict.isClean) colors.success else colors.danger
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap),
+    ) {
+        RadarUiIcon(name = verdict.icon, tint = tint, size = 16.dp)
+        Text(
+            text = verdict.title(uz),
+            style = RadarTypography.bodyMedium,
+            color = colors.textPrimary,
+            maxLines = 2,
+        )
+    }
+}
+
+/** Единая запись балла «86 · хорошо» (`ScoreWord` в `ItogiKit.swift`). */
+@Composable
+internal fun ScoreWord(
+    score: Int,
+    uz: Boolean,
+    modifier: Modifier = Modifier,
+    headline: Boolean = false,
+) {
+    val colors = LocalRadarColors.current
+    val baseStyle = if (headline) RadarTypography.headline else RadarTypography.body
+    Text(
+        text = buildAnnotatedString {
+            withStyle(
+                SpanStyle(
+                    fontWeight = FontWeight.Bold,
+                    color = colors.scoreColor(score),
+                ),
+            ) {
+                append(score.toString())
+            }
+            withStyle(
+                SpanStyle(
+                    fontWeight = FontWeight.Normal,
+                    color = colors.textSecondary,
+                ),
+            ) {
+                append(" · ")
+                append(ratingLevelWord(score, uz))
+            }
+        },
+        style = baseStyle.copy(fontFeatureSettings = "tnum"),
+        maxLines = 1,
+        modifier = modifier,
+    )
+}
+
+/** Заголовок группы «Итогов» — `19 sp SemiBold` (`docs/design_language.md`, §2.3 & §4.9). */
+@Composable
+internal fun ItogiSectionHeader(
+    title: String,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalRadarColors.current
+    Text(
+        text = title,
+        style = RadarTypography.headline,
+        color = colors.textPrimary,
+        modifier = modifier.padding(top = RadarSpace.gap),
+    )
+}
+
 private enum class ItogiSegment { WEEK, MONTH, LIFETIME }
 
 /** Внутренний стек экранов раздела «Итоги». */
@@ -190,6 +297,8 @@ sealed interface TripDestination {
     data object RatingDetail : TripDestination
     data class CommuteDetail(val toWork: Boolean? = null) : TripDestination
     data object EnergyJournal : TripDestination
+    data object AllSections : TripDestination
+    data object WorkShifts : TripDestination
     data class PeriodMap(val focusTripId: Double? = null, val focusPassId: String? = null) : TripDestination
 }
 
@@ -349,6 +458,7 @@ fun TripStatsScreen(
                 commuteLearningEnabled = appState.commuteLearningEnabled,
                 speedLimitsEnabled = appState.speedLimitsEnabled,
                 carLogEnabled = appState.carLogEnabled,
+                workDriverMode = appState.workDriverMode,
                 langCode = langCode,
                 onSelectSegment = { next ->
                     if (next != segment) {
@@ -386,6 +496,7 @@ fun TripStatsScreen(
                 onOpenRoadHabit = { isJams -> push(TripDestination.RoadHabit(isJams)) },
                 onOpenCommuteDetail = { toWork -> push(TripDestination.CommuteDetail(toWork)) },
                 onOpenEnergyJournal = { push(TripDestination.EnergyJournal) },
+                onOpenAllSections = { push(TripDestination.AllSections) },
                 onOpenPeriodMap = { focusPassId -> push(TripDestination.PeriodMap(focusPassId = focusPassId)) },
                 onOpenTripsList = { push(TripDestination.TripsList) },
                 onOpenArchive = { push(TripDestination.ArchiveTrips) },
@@ -422,6 +533,7 @@ fun TripStatsScreen(
                 dismissedMergeId = mergeSuggestionDismissedId,
                 langCode = langCode,
                 onBack = ::pop,
+                onClose = onClose,
                 onOpenTrip = { trip -> push(TripDestination.TripDetail(trip.id)) },
                 onMergeTrips = { older, newer ->
                     scope.launch { tripStore.mergeTrips(older.id, newer.id) }
@@ -438,6 +550,7 @@ fun TripStatsScreen(
                 work = workPoint,
                 langCode = langCode,
                 onBack = ::pop,
+                onClose = onClose,
                 onOpenTrip = { trip -> push(TripDestination.TripDetail(trip.id)) },
             )
         }
@@ -457,6 +570,7 @@ fun TripStatsScreen(
                     pop()
                 },
                 onBack = ::pop,
+                onClose = onClose,
             )
         }
 
@@ -467,6 +581,7 @@ fun TripStatsScreen(
                 summary = summary,
                 langCode = langCode,
                 onBack = ::pop,
+                onClose = onClose,
             )
         }
 
@@ -479,6 +594,7 @@ fun TripStatsScreen(
                     trip = trip,
                     langCode = langCode,
                     onBack = ::pop,
+                    onClose = onClose,
                     onOpenPass = { pass -> push(TripDestination.PassDetail(trip.id, pass.id)) },
                     onOpenFullMap = { push(TripDestination.PeriodMap(focusTripId = trip.id)) },
                     onShareTrip = { bmp ->
@@ -536,6 +652,7 @@ fun TripStatsScreen(
                     tripStore = tripStore,
                     langCode = langCode,
                     onBack = ::pop,
+                    onClose = onClose,
                     onOpenFullMap = { push(TripDestination.PeriodMap(focusTripId = trip.id, focusPassId = pass.id)) },
                     onOpenFines = onOpenFines,
                 )
@@ -545,10 +662,12 @@ fun TripStatsScreen(
         TripDestination.RatingDetail -> {
             RatingDetailView(
                 periodTitle = periodTitle,
+                period = period,
                 summary = summary,
                 trips = periodTrips,
                 langCode = langCode,
                 onBack = ::pop,
+                onClose = onClose,
                 onOpenTrip = { trip -> push(TripDestination.TripDetail(trip.id)) },
             )
         }
@@ -560,6 +679,7 @@ fun TripStatsScreen(
                 work = workPoint,
                 langCode = langCode,
                 onBack = ::pop,
+                onClose = onClose,
                 onOpenTrip = { trip -> push(TripDestination.TripDetail(trip.id)) },
                 initialToWork = dest.toWork,
             )
@@ -571,6 +691,27 @@ fun TripStatsScreen(
                 settings = settings,
                 langCode = langCode,
                 onBack = ::pop,
+                onClose = onClose,
+            )
+        }
+
+        TripDestination.AllSections -> {
+            AllSectionsPage(
+                workTripsCount = history.count { it.work == true },
+                langCode = langCode,
+                onBack = ::pop,
+                onClose = onClose,
+                onOpenShifts = { push(TripDestination.WorkShifts) },
+            )
+        }
+
+        TripDestination.WorkShifts -> {
+            WorkShiftsPage(
+                workTrips = history.filter { it.work == true },
+                langCode = langCode,
+                onBack = ::pop,
+                onClose = onClose,
+                onOpenTrip = { trip -> push(TripDestination.TripDetail(trip.id)) },
             )
         }
 
@@ -592,6 +733,7 @@ fun TripStatsScreen(
                 focusPassId = dest.focusPassId,
                 langCode = langCode,
                 onBack = ::pop,
+                onClose = onClose,
             )
         }
     }
@@ -643,6 +785,7 @@ private fun TripOverviewContent(
     commuteLearningEnabled: Boolean,
     speedLimitsEnabled: Boolean,
     carLogEnabled: Boolean,
+    workDriverMode: Boolean,
     langCode: String,
     onSelectSegment: (ItogiSegment) -> Unit,
     onShiftPeriod: (Int) -> Unit,
@@ -655,6 +798,7 @@ private fun TripOverviewContent(
     onOpenRoadHabit: (Boolean) -> Unit,
     onOpenCommuteDetail: (Boolean) -> Unit,
     onOpenEnergyJournal: () -> Unit,
+    onOpenAllSections: () -> Unit,
     onOpenPeriodMap: (String?) -> Unit,
     onOpenTripsList: () -> Unit,
     onOpenArchive: () -> Unit,
@@ -735,54 +879,65 @@ private fun TripOverviewContent(
             .fillMaxSize()
             .background(colors.background),
     ) {
-        // Верхняя закреплённая шапка: InlineNavBar + сегмент + навигатор окна
+        // Верхняя закреплённая шапка: SheetHeader + сегмент «Неделя / Месяц / Всё» + навигатор окна
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(colors.background)
                 .statusBarsPadding(),
         ) {
-            InlineNavBar(
-                title = if (uz) "Yakunlar" else "Итоги",
-                trailingLabel = if (uz) "Tayyor" else "Готово",
-                onTrailing = onClose,
-                trailingContent = {
-                    if (canExport) {
-                        Box(
-                            modifier = Modifier
-                                .size(RadarRadius.controlSize)
-                                .clip(CircleShape)
-                                .clickable(role = Role.Button, onClick = onOpenExport),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            RadarUiIcon(name = "ellipsis", tint = colors.accent, size = 19.dp)
-                        }
-                    }
-                    if (canShare) {
-                        Box(
-                            modifier = Modifier
-                                .size(RadarRadius.controlSize)
-                                .clip(CircleShape)
-                                .clickable(role = Role.Button, onClick = onOpenShare),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            RadarUiIcon(name = "share", tint = colors.accent, size = 19.dp)
-                        }
-                    }
-                },
-            )
-
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                    .padding(
+                        start = RadarSpace.edge,
+                        end = RadarSpace.edge,
+                        top = RadarSpace.edge,
+                        bottom = RadarSpace.gap,
+                    ),
+                verticalArrangement = Arrangement.spacedBy(RadarSpace.gap),
             ) {
+                SheetHeader(
+                    title = if (uz) "Natijalar" else "Итоги",
+                    doneLabel = if (uz) "Tayyor" else "Готово",
+                    onClose = onClose,
+                    contentPadding = PaddingValues(0.dp),
+                    accessory = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(RadarSpace.tight),
+                        ) {
+                            if (canExport) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(RadarRadius.controlSize)
+                                        .clip(CircleShape)
+                                        .clickable(role = Role.Button, onClick = onOpenExport),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    RadarUiIcon(name = "ellipsis", tint = colors.accent, size = 19.dp)
+                                }
+                            }
+                            if (canShare) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(RadarRadius.controlSize)
+                                        .clip(CircleShape)
+                                        .clickable(role = Role.Button, onClick = onOpenShare),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    RadarUiIcon(name = "share", tint = colors.accent, size = 19.dp)
+                                }
+                            }
+                        }
+                    },
+                )
+
                 RadarSegmentedControl(
                     options = listOf(
                         if (uz) "Hafta" else "Неделя",
                         if (uz) "Oy" else "Месяц",
-                        if (uz) "Barcha vaqt" else "Всё время",
+                        if (uz) "Barchasi" else "Всё",
                     ),
                     selectedIndex = when (segment) {
                         ItogiSegment.WEEK -> 0
@@ -824,7 +979,7 @@ private fun TripOverviewContent(
                                 } else {
                                     "На этой неделе поездок ещё нет — показана прошлая"
                                 },
-                                style = RadarTypography.captionMedium,
+                                style = RadarTypography.body,
                                 color = colors.textSecondary,
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier.fillMaxWidth(),
@@ -848,9 +1003,9 @@ private fun TripOverviewContent(
                                 modifier = Modifier
                                     .weight(1f)
                                     .defaultMinSize(minHeight = RadarRadius.controlSize)
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .clip(RoundedCornerShape(RadarRadius.cornerInner))
                                     .clickable(role = Role.Button, onClick = onOpenCalendar)
-                                    .padding(horizontal = 8.dp),
+                                    .padding(horizontal = RadarSpace.gap),
                                 horizontalArrangement = Arrangement.Center,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -861,7 +1016,7 @@ private fun TripOverviewContent(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
-                                Spacer(Modifier.width(4.dp))
+                                Spacer(Modifier.width(RadarSpace.tight))
                                 RadarUiIcon(name = "chevronDown", tint = colors.accent, size = 12.dp, strokeScale = 1.25f)
                             }
                             Box(
@@ -882,7 +1037,7 @@ private fun TripOverviewContent(
                     }
                 }
             }
-            HorizontalDivider(thickness = 0.75.dp, color = colors.stroke)
+            HorizontalDivider(thickness = 1.dp, color = colors.stroke)
         }
 
         // Прокручиваемое тело
@@ -891,8 +1046,8 @@ private fun TripOverviewContent(
                 .weight(1f)
                 .fillMaxWidth()
                 .navigationBarsPadding(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            contentPadding = PaddingValues(RadarSpace.edge),
+            verticalArrangement = Arrangement.spacedBy(RadarSpace.edge),
         ) {
             if (isFirstRun) {
                 item(key = "first_run") {
@@ -915,55 +1070,54 @@ private fun TripOverviewContent(
                     }
                     EmptyState(
                         icon = "car",
-                        iconTone = IconTone.TRIP,
+                        iconTone = IconTone.NEUTRAL,
                         title = if (uz) "Bu yerda safarlaringiz paydo boʻladi" else "Здесь появятся ваши поездки",
                         message = msg,
                     )
                 }
             } else if (segment == ItogiSegment.LIFETIME) {
-                // ==================== Вкладка «Всё время» ====================
+                // ==================== Вкладка «Всё» ====================
                 item(key = "lifetime_hero") {
                     val (distMeters, movSec, totalTrips) = lifetimeDaysFacts
                     val (numText, unitText) = RadarFormatting.distanceParts(distMeters, langCode)
-                    StatCard(modifier = Modifier.fillMaxWidth()) {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    StatCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        cornerRadius = RadarRadius.cornerPanel,
+                        contentPadding = PaddingValues(RadarSpace.edge),
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(RadarSpace.tight)) {
                             Text(
-                                text = if (uz) "Masofa" else "Пробег",
-                                style = RadarTypography.bodyMedium,
+                                text = if (uz) "Probeg" else "Пробег",
+                                style = RadarTypography.body,
                                 color = colors.textSecondary,
                             )
                             Row(
                                 verticalAlignment = Alignment.Bottom,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(RadarSpace.tight),
                             ) {
                                 Text(
                                     text = numText,
-                                    style = RadarTypography.speedHud,
+                                    style = RadarTypography.alertHero,
                                     color = colors.textPrimary,
                                     modifier = Modifier.alignByBaseline(),
                                 )
                                 Text(
                                     text = unitText,
-                                    style = RadarTypography.headline,
+                                    style = RadarTypography.bodyMedium,
                                     color = colors.textSecondary,
                                     modifier = Modifier.alignByBaseline(),
                                 )
                             }
                             Text(
-                                text = buildAnnotatedString {
+                                text = buildString {
                                     if (movSec > 0.0) {
-                                        withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = colors.textPrimary)) {
-                                            append(RadarFormatting.duration(movSec, langCode))
-                                        }
-                                        withStyle(SpanStyle(color = colors.textSecondary)) {
-                                            append(if (uz) " rulda · " else " за рулём · ")
-                                        }
+                                        append(RadarFormatting.duration(movSec, langCode))
+                                        append(if (uz) " rulda · " else " за рулём · ")
                                     }
-                                    withStyle(SpanStyle(color = colors.textSecondary)) {
-                                        append(formatTripsCount(totalTrips, uz))
-                                    }
+                                    append(formatTripsCount(totalTrips, uz))
                                 },
                                 style = RadarTypography.body,
+                                color = colors.textSecondary,
                             )
                         }
                     }
@@ -975,8 +1129,7 @@ private fun TripOverviewContent(
                             RowItem(
                                 title = if (uz) "Jarimasiz rekord" else "Рекорд без штрафа",
                                 icon = "trophy",
-                                iconTint = colors.textSecondary,
-                                iconTone = IconTone.TRIP,
+                                iconTone = IconTone.NEUTRAL,
                                 trailingValue = if (uz) {
                                     "${lifetime.bestStreak} safar ketma-ket"
                                 } else {
@@ -984,13 +1137,12 @@ private fun TripOverviewContent(
                                 },
                                 showChevron = false,
                             )
-                            RowDivider(insetStart = 58.dp)
+                            RowDivider(insetStart = RowMetrics.dividerLeading)
                         }
                         RowItem(
                             title = if (uz) "Oylar boʻyicha safarlar" else "Поездки по месяцам",
                             icon = "archive",
-                            iconTint = colors.textSecondary,
-                            iconTone = IconTone.TRIP,
+                            iconTone = IconTone.NEUTRAL,
                             trailingValue = history.size.toString(),
                             showChevron = true,
                             onClick = onOpenArchive,
@@ -1000,9 +1152,9 @@ private fun TripOverviewContent(
 
                 if (earnedAchievements.isNotEmpty()) {
                     item(key = "achievements_earned") {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            GroupTitle(
-                                text = if (uz) {
+                        Column(verticalArrangement = Arrangement.spacedBy(RadarSpace.gap)) {
+                            ItogiSectionHeader(
+                                title = if (uz) {
                                     "Yutuqlar · olindi ${earnedAchievements.size}"
                                 } else {
                                     "Достижения · получено ${earnedAchievements.size}"
@@ -1010,12 +1162,11 @@ private fun TripOverviewContent(
                             )
                             RowGroup {
                                 earnedAchievements.forEachIndexed { idx, badge ->
-                                    if (idx > 0) RowDivider(insetStart = 58.dp)
+                                    if (idx > 0) RowDivider(insetStart = RowMetrics.dividerLeading)
                                     RowItem(
                                         title = badge.title,
                                         icon = badge.icon,
-                                        iconTint = colors.textSecondary,
-                                        iconTone = IconTone.TRIP,
+                                        iconTone = IconTone.NEUTRAL,
                                         showChevron = true,
                                         onClick = { selectedBadge = badge },
                                     )
@@ -1027,32 +1178,31 @@ private fun TripOverviewContent(
 
                 if (aheadAchievements.isNotEmpty()) {
                     item(key = "achievements_ahead") {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            GroupTitle(if (uz) "Oldinda" else "Впереди")
+                        Column(verticalArrangement = Arrangement.spacedBy(RadarSpace.gap)) {
+                            ItogiSectionHeader(if (uz) "Oldinda" else "Впереди")
                             RowGroup {
                                 aheadAchievements.forEachIndexed { idx, badge ->
-                                    if (idx > 0) RowDivider(insetStart = 58.dp)
+                                    if (idx > 0) RowDivider(insetStart = RowMetrics.dividerLeading)
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .clickable(role = Role.Button) { selectedBadge = badge }
-                                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                            .padding(horizontal = RadarSpace.edge, vertical = RadarSpace.inset),
+                                        verticalArrangement = Arrangement.spacedBy(RadarSpace.gap),
                                     ) {
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(RadarSpace.inset),
                                         ) {
                                             IconBadge(
                                                 icon = badge.icon,
-                                                tint = colors.textSecondary,
-                                                size = 30.dp,
-                                                tone = IconTone.TRIP,
+                                                size = RowMetrics.badge,
+                                                tone = IconTone.NEUTRAL,
                                             )
                                             Column(
                                                 modifier = Modifier.weight(1f),
-                                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                                verticalArrangement = Arrangement.spacedBy(RadarSpace.tight),
                                             ) {
                                                 Text(
                                                     text = badge.title,
@@ -1061,8 +1211,8 @@ private fun TripOverviewContent(
                                                 )
                                                 Text(
                                                     text = badge.subtitle,
-                                                    style = RadarTypography.caption,
-                                                    color = colors.textTertiary,
+                                                    style = RadarTypography.body,
+                                                    color = colors.textSecondary,
                                                 )
                                             }
                                             Text(
@@ -1079,10 +1229,10 @@ private fun TripOverviewContent(
                                         }
                                         MeterBar(
                                             progress = badge.progress,
-                                            height = 6.dp,
+                                            height = 4.dp,
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .padding(start = 42.dp),
+                                                .padding(start = RowMetrics.badge + RowMetrics.gap),
                                         )
                                     }
                                 }
@@ -1095,7 +1245,7 @@ private fun TripOverviewContent(
                 item(key = "empty_period") {
                     EmptyState(
                         icon = "calendar",
-                        iconTone = IconTone.TRIP,
+                        iconTone = IconTone.NEUTRAL,
                         title = if (uz) "Bu davrda safarlar boʻlmagan" else "В этом периоде поездок не было",
                         message = if (uz) {
                             "Boshqa hafta yoki oyni tanlang — barcha yozuvlar taqvimda saqlanadi."
@@ -1125,19 +1275,18 @@ private fun TripOverviewContent(
                         langCode = langCode,
                         onClearDay = onClearDayFilter,
                         onSelectBar = onToggleDayFilter,
-                        onOpenJams = { onOpenRoadHabit(true) },
                         onOpenMap = { onOpenPeriodMap(null) },
                     )
                 }
 
                 if (selectedDayEpochSec != null) {
-                    // Выбран день: «Как ездили в этот день» (деньги) + «Поездки дня»
+                    // Выбран день: «Деньги в этот день» + «Поездки дня»
                     if (selectedDaySummary != null && !selectedDaySummary.isEmpty) {
                         val dayJudged = selectedDaySummary.cleanPasses + selectedDaySummary.overPasses
                         if (dayJudged > 0) {
                             item(key = "day_money") {
-                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    GroupTitle(if (uz) "Shu kuni qanday haydadingiz" else "Как ездили в этот день")
+                                Column(verticalArrangement = Arrangement.spacedBy(RadarSpace.gap)) {
+                                    ItogiSectionHeader(if (uz) "Shu kuni pul" else "Деньги в этот день")
                                     RowGroup {
                                         PossibleMoneyRow(
                                             summary = selectedDaySummary,
@@ -1158,9 +1307,9 @@ private fun TripOverviewContent(
                                 } else {
                                     "Полные записи за этот день уже удалены — остались дневные итоги."
                                 },
-                                style = RadarTypography.caption,
+                                style = RadarTypography.body,
                                 color = colors.textSecondary,
-                                modifier = Modifier.padding(horizontal = 4.dp),
+                                modifier = Modifier.padding(horizontal = RadarSpace.tight),
                             )
                         } else {
                             TripsPreviewGroup(
@@ -1195,8 +1344,8 @@ private fun TripOverviewContent(
                     val showDuesRow = unpaidFines.isNotEmpty()
                     if (judged > 0 || showDuesRow) {
                         item(key = "money_group") {
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                GroupTitle(if (uz) "Pul" else "Деньги")
+                            Column(verticalArrangement = Arrangement.spacedBy(RadarSpace.gap)) {
+                                ItogiSectionHeader(if (uz) "Pul" else "Деньги")
                                 RowGroup {
                                     var hasPrev = false
                                     if (judged > 0) {
@@ -1208,7 +1357,7 @@ private fun TripOverviewContent(
                                         hasPrev = true
                                     }
                                     if (showDuesRow) {
-                                        if (hasPrev) RowDivider(insetStart = 58.dp)
+                                        if (hasPrev) RowDivider(insetStart = RowMetrics.dividerLeading)
                                         val duesTitle = if (unpaidSum > 0.0) {
                                             if (uz) {
                                                 "Toʻlash kerak ${RadarFormatting.money(unpaidSum, langCode)}"
@@ -1240,8 +1389,7 @@ private fun TripOverviewContent(
                                             title = duesTitle,
                                             subtitle = duesSubtitle,
                                             icon = "doc",
-                                            iconTint = colors.textSecondary,
-                                            iconTone = IconTone.MONEY,
+                                            iconTone = if (overdueCount > 0) IconTone.RED else RadarTheme.attentionTone,
                                             showChevron = true,
                                             onClick = onOpenFines,
                                         )
@@ -1254,15 +1402,16 @@ private fun TripOverviewContent(
                     // ==================== 4. Дорога ====================
                     val showWorkRow = commuteLearningEnabled && (commuteToWork != null || lastCommuteToWork != null)
                     val showHomeRow = commuteLearningEnabled && (commuteToHome != null || lastCommuteToHome != null)
+                    val jamSeconds = summary.jamSeconds?.takeIf { it >= 60.0 }
                     val overLimitShare = if (speedLimitsEnabled && summary.limitKnownMeters >= 1000.0) {
                         (summary.overLimitMeters / summary.limitKnownMeters).coerceIn(0.0, 1.0)
                     } else null
-                    val hasRoadRows = showWorkRow || showHomeRow || overLimitShare != null || carLogEnabled
+                    val hasRoadRows = showWorkRow || showHomeRow || jamSeconds != null || overLimitShare != null || carLogEnabled
 
                     if (hasRoadRows) {
                         item(key = "road_group") {
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                GroupTitle(if (uz) "Yoʻl" else "Дорога")
+                            Column(verticalArrangement = Arrangement.spacedBy(RadarSpace.gap)) {
+                                ItogiSectionHeader(if (uz) "Yoʻl" else "Дорога")
                                 RowGroup {
                                     var hasPrev = false
                                     if (showWorkRow) {
@@ -1279,16 +1428,16 @@ private fun TripOverviewContent(
                                                 }
                                             },
                                             icon = "work",
-                                            iconTint = colors.textSecondary,
-                                            iconTone = IconTone.MONEY,
+                                            iconTone = IconTone.NEUTRAL,
                                             trailingValue = RadarFormatting.duration(durSec, langCode),
+                                            trailingValueBold = true,
                                             showChevron = true,
                                             onClick = { onOpenCommuteDetail(true) },
                                         )
                                         hasPrev = true
                                     }
                                     if (showHomeRow) {
-                                        if (hasPrev) RowDivider(insetStart = 58.dp)
+                                        if (hasPrev) RowDivider(insetStart = RowMetrics.dividerLeading)
                                         val durSec = commuteToHome?.medianSeconds ?: lastCommuteToHome?.movingDuration ?: 0.0
                                         RowItem(
                                             title = if (uz) "Uyga" else "Домой",
@@ -1302,40 +1451,52 @@ private fun TripOverviewContent(
                                                 }
                                             },
                                             icon = "home",
-                                            iconTint = colors.textSecondary,
-                                            iconTone = IconTone.ROUTE,
+                                            iconTone = IconTone.NEUTRAL,
                                             trailingValue = RadarFormatting.duration(durSec, langCode),
+                                            trailingValueBold = true,
                                             showChevron = true,
                                             onClick = { onOpenCommuteDetail(false) },
                                         )
                                         hasPrev = true
                                     }
+                                    if (jamSeconds != null) {
+                                        if (hasPrev) RowDivider(insetStart = RowMetrics.dividerLeading)
+                                        RowItem(
+                                            title = if (uz) "Tirbandlikda" else "В пробках",
+                                            icon = "clock",
+                                            iconTone = IconTone.NEUTRAL,
+                                            trailingValue = RadarFormatting.duration(jamSeconds, langCode),
+                                            trailingValueBold = true,
+                                            showChevron = true,
+                                            onClick = { onOpenRoadHabit(true) },
+                                        )
+                                        hasPrev = true
+                                    }
                                     if (overLimitShare != null) {
-                                        if (hasPrev) RowDivider(insetStart = 58.dp)
+                                        if (hasPrev) RowDivider(insetStart = RowMetrics.dividerLeading)
                                         RowItem(
                                             title = if (uz) "Kamerasiz tezlik" else "Скорость вне камер",
                                             subtitle = if (summary.overLimitMeters < 1.0) {
-                                                if (uz) "cheklovi maʼlum butun yoʻl — meʼyorda" else "весь путь с известным лимитом — не выше"
+                                                null
                                             } else {
                                                 if (uz) "cheklovdan 10+ km/s yuqori" else "выше лимита на 10+ км/ч"
                                             },
                                             icon = "gauge",
-                                            iconTint = colors.textSecondary,
-                                            iconTone = IconTone.TRIP,
+                                            iconTone = IconTone.NEUTRAL,
                                             trailingValue = "${formatPercentShare(overLimitShare, uz)} ${if (uz) "yoʻl" else "пути"}",
+                                            trailingValueBold = true,
                                             showChevron = true,
                                             onClick = { onOpenRoadHabit(false) },
                                         )
                                         hasPrev = true
                                     }
                                     if (carLogEnabled) {
-                                        if (hasPrev) RowDivider(insetStart = 58.dp)
+                                        if (hasPrev) RowDivider(insetStart = RowMetrics.dividerLeading)
                                         RowItem(
                                             title = if (uz) "Yonilgʻi jurnali" else "Журнал заправок",
-                                            subtitle = if (uz) "Quyish va quvvatlashlar" else "Заправки и зарядки с ценой и пробегом",
+                                            subtitle = if (uz) "Quyish va quvvatlashlar" else "Заправки и зарядки",
                                             icon = "fuel",
-                                            iconTint = colors.textSecondary,
-                                            iconTone = IconTone.MONEY,
+                                            iconTone = IconTone.NEUTRAL,
                                             showChevron = true,
                                             onClick = onOpenEnergyJournal,
                                         )
@@ -1364,6 +1525,21 @@ private fun TripOverviewContent(
                                 onOpenTrip = onOpenTrip,
                                 onOpenAll = onOpenTripsList,
                             )
+                        }
+                    }
+
+                    // ==================== 6. Все разделы (Смены и отметки радаров) ====================
+                    item(key = "all_sections") {
+                        Box(modifier = Modifier.padding(top = RadarSpace.gap)) {
+                            RowGroup {
+                                RowItem(
+                                    title = if (uz) "Barcha boʻlimlar" else "Все разделы",
+                                    icon = "ellipsis",
+                                    iconTone = IconTone.NEUTRAL,
+                                    showChevron = true,
+                                    onClick = onOpenAllSections,
+                                )
+                            }
                         }
                     }
                 }
@@ -1396,117 +1572,89 @@ private fun ItogiPeriodHeroCard(
     langCode: String,
     onClearDay: () -> Unit,
     onSelectBar: (Double) -> Unit,
-    onOpenJams: () -> Unit,
     onOpenMap: () -> Unit,
 ) {
     val colors = LocalRadarColors.current
     val uz = RadarFormatting.isUzbek(langCode)
     val zone = remember { ZoneId.systemDefault() }
 
-    val shownMeters = selectedDaySummary?.distance ?: summary.distance
-    val shownMoving = selectedDaySummary?.movingDuration ?: summary.movingDuration
-    val shownTrips = selectedDaySummary?.trips ?: summary.trips
+    val activeSummary = selectedDaySummary ?: summary
+    val shownMeters = activeSummary.distance
+    val shownMoving = activeSummary.movingDuration
+    val shownTrips = activeSummary.trips
+    val shownVerdict = remember(activeSummary) { CameraVerdict.of(activeSummary) }
     val (numText, unitText) = RadarFormatting.distanceParts(shownMeters, langCode)
 
-    val comparisonText = remember(summary, period, langCode) {
-        if (summary.previousDistance <= 0.0 || summary.distance <= 0.0) return@remember null
-        val diff = summary.distance - summary.previousDistance
-        val pct = ((diff / summary.previousDistance) * 100.0).roundToInt()
-        val versus = if (period == StatsPeriod.MONTH) {
-            if (uz) "oʻtgan oyga nisbatan" else "к прошлому месяцу"
-        } else {
-            if (uz) "oʻtgan haftaga nisbatan" else "к прошлой неделе"
-        }
-        if (abs(pct) in 3..250) {
-            "${RadarFormatting.signed(pct)}\u00A0% $versus"
-        } else {
-            val sign = if (diff >= 0.0) "+" else "−"
-            "$sign${RadarFormatting.distance(abs(diff), langCode)} $versus"
-        }
-    }
-
     val hasMapContent = periodTrips.any { it.hasTrack || it.passed.isNotEmpty() }
-    val passesCount = selectedDaySummary?.cameras ?: summary.cameras
-    val jamSeconds = summary.jamSeconds
+    val passesCount = activeSummary.cameras
 
     StatCard(
         modifier = Modifier.fillMaxWidth(),
-        cornerRadius = RadarRadius.medium,
-        contentPadding = PaddingValues(16.dp),
+        cornerRadius = RadarRadius.cornerPanel,
+        contentPadding = PaddingValues(RadarSpace.edge),
     ) {
-        // Заголовок «Пробег» + синий чип выбранного дня
+        // Заголовок «Пробег» (15sp Regular textSecondary) + капсульный чип выбранного дня
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = 28.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap),
         ) {
             Text(
-                text = if (uz) "Masofa" else "Пробег",
-                style = RadarTypography.bodyMedium,
+                text = if (uz) "Probeg" else "Пробег",
+                style = RadarTypography.body,
                 color = colors.textSecondary,
                 modifier = Modifier.weight(1f),
             )
             if (selectedDayEpochSec != null) {
-                Row(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(colors.accentFill)
-                        .clickable(role = Role.Button, onClick = onClearDay)
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(
-                        text = formatShortWeekdayDate(selectedDayEpochSec, langCode, zone),
-                        style = RadarTypography.captionSemibold,
-                        color = colors.onAccentFill,
-                    )
-                    RadarUiIcon(name = "xmark", tint = colors.onAccentFill, size = 10.dp, strokeScale = 1.3f)
-                }
+                ChoiceChip(
+                    label = formatShortWeekdayDate(selectedDayEpochSec, langCode, zone),
+                    selected = true,
+                    onClick = onClearDay,
+                    icon = "xmark",
+                )
             }
         }
 
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(RadarSpace.tight))
 
-        // Разделённая цифра 38sp Heavy + 19sp SemiBold единица
+        // Число-герой 46sp Bold + единица 15sp SemiBold textSecondary
         Row(
             verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(RadarSpace.tight),
         ) {
             Text(
                 text = numText,
-                style = RadarTypography.speedHud,
+                style = RadarTypography.alertHero,
                 color = if (selectedDayEpochSec == null) colors.textPrimary else colors.accent,
                 modifier = Modifier.alignByBaseline(),
             )
             Text(
                 text = unitText,
-                style = RadarTypography.headline,
+                style = RadarTypography.bodyMedium,
                 color = colors.textSecondary,
                 modifier = Modifier.alignByBaseline(),
             )
         }
 
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(RadarSpace.tight))
 
-        // «8 ч 30 мин за рулём · 14 поездок»
+        // «3 ч 10 мин за рулём · 9 поездок» (15sp Regular textSecondary, movingDuration)
         Text(
-            text = buildAnnotatedString {
-                withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = colors.textPrimary)) {
-                    append(RadarFormatting.duration(shownMoving, langCode))
-                }
-                withStyle(SpanStyle(color = colors.textSecondary)) {
-                    append(if (uz) " rulda · " else " за рулём · ")
-                    append(formatTripsCount(shownTrips, uz))
-                }
-            },
+            text = "${RadarFormatting.duration(shownMoving, langCode)} ${if (uz) "rulda" else "за рулём"} · ${formatTripsCount(shownTrips, uz)}",
             style = RadarTypography.body,
+            color = colors.textSecondary,
         )
 
+        // Единый 1-строчный вердикт у камер с глифом
+        if (shownVerdict != null) {
+            Spacer(Modifier.height(RadarSpace.gap))
+            ItogiVerdictLine(verdict = shownVerdict, uz = uz)
+        }
+
         if (selectedDayEpochSec != null) {
-            Spacer(Modifier.height(2.dp))
+            Spacer(Modifier.height(RadarSpace.tight))
             val totalStr = RadarFormatting.distance(summary.distance, langCode)
             Text(
                 text = if (period == StatsPeriod.MONTH) {
@@ -1514,45 +1662,14 @@ private fun ItogiPeriodHeroCard(
                 } else {
                     if (uz) "haftalik $totalStr dan" else "из $totalStr за неделю"
                 },
-                style = RadarTypography.caption,
-                color = colors.textTertiary,
+                style = RadarTypography.body,
+                color = colors.textSecondary,
             )
-        } else {
-            if (jamSeconds != null && jamSeconds >= 60.0) {
-                Row(
-                    modifier = Modifier
-                        .padding(top = 2.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable(role = Role.Button, onClick = onOpenJams)
-                        .padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Text(
-                        text = if (uz) {
-                            "shundan ${RadarFormatting.duration(jamSeconds, langCode)} tirbandlikda"
-                        } else {
-                            "из них ${RadarFormatting.duration(jamSeconds, langCode)} в пробках"
-                        },
-                        style = RadarTypography.captionSemibold,
-                        color = colors.accent,
-                    )
-                    RadarUiIcon(name = "chevronRight", tint = colors.accent, size = 11.dp, strokeScale = 1.3f)
-                }
-            }
-            if (comparisonText != null) {
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = comparisonText,
-                    style = RadarTypography.caption,
-                    color = colors.textTertiary,
-                )
-            }
         }
 
         // График столбцов ВНУТРИ той же карточки
         if (bars.isNotEmpty()) {
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(RadarSpace.edge))
             ItogiBarsChart(
                 bars = bars,
                 period = period,
@@ -1566,9 +1683,9 @@ private fun ItogiPeriodHeroCard(
 
         // Строка «Карта проездов» с 56×56 миниатюрой ВНУТРИ той же карточки
         if (hasMapContent) {
-            Spacer(Modifier.height(14.dp))
-            HorizontalDivider(thickness = 0.75.dp, color = colors.stroke)
-            val thumbShape = RoundedCornerShape(RadarRadius.small)
+            Spacer(Modifier.height(RadarSpace.inset))
+            HorizontalDivider(thickness = 1.dp, color = colors.stroke)
+            val thumbShape = RoundedCornerShape(RadarRadius.cornerInner)
             val mapTripsToDraw = if (selectedDayEpochSec != null && selectedDayTrips.isNotEmpty()) {
                 selectedDayTrips
             } else {
@@ -1578,9 +1695,9 @@ private fun ItogiPeriodHeroCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable(role = Role.Button, onClick = onOpenMap)
-                    .padding(top = 12.dp),
+                    .padding(top = RadarSpace.inset),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(RadarSpace.inset),
             ) {
                 Box(
                     modifier = Modifier
@@ -1605,27 +1722,25 @@ private fun ItogiPeriodHeroCard(
                             modifier = Modifier.fillMaxSize(),
                         )
                     } else {
-                        IconTile(icon = "map", tone = IconTone.MAP, size = 36.dp)
+                        IconTile(icon = "map", tone = IconTone.NEUTRAL, size = 36.dp)
                     }
                 }
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalArrangement = Arrangement.spacedBy(RadarSpace.tight),
                 ) {
                     Text(
                         text = if (uz) "Oʻtishlar xaritasi" else "Карта проездов",
                         style = RadarTypography.bodyMedium,
                         color = colors.textPrimary,
                     )
-                    Text(
-                        text = if (passesCount > 0) {
-                            formatPassesCount(passesCount, uz)
-                        } else {
-                            if (uz) "Yoʻlda kameralar boʻlmagan" else "Камер по пути не было"
-                        },
-                        style = RadarTypography.caption,
-                        color = colors.textTertiary,
-                    )
+                    if (passesCount == 0) {
+                        Text(
+                            text = if (uz) "Yoʻlda kameralar boʻlmagan" else "Камер по пути не было",
+                            style = RadarTypography.body,
+                            color = colors.textSecondary,
+                        )
+                    }
                 }
                 RadarUiIcon(name = "chevronRight", tint = colors.textTertiary, size = 13.dp, strokeScale = 1.2f)
             }
@@ -1636,11 +1751,11 @@ private fun ItogiPeriodHeroCard(
 // ==================== График столбцов (`ItogiBarsChart`) ====================
 
 /**
- * Столбчатый график 1:1 с iOS `ItogiBarsChart.swift`:
- * - нейтрально-серые столбцы (`colors.chart.bar`), приглушённые при выборе (`barMuted`), синий (`colors.accent`) ТОЛЬКО у выбранного дня;
- * - без зелёных столбцов и без красных шапок;
- * - красная точка (`5.dp`) при `overPasses > 0`, полое красное кольцо (`6.dp`) при `edgePasses > 0`;
- * - пунктир среднего дня и условная легенда только по присутствующим маркерам.
+ * Столбчатый график 1:1 с Stage 5 `ItogiBarsChart.swift`:
+ * - графитовые столбцы (`colors.chart.bar` / `barMuted`), синий (`colors.accent`) ТОЛЬКО у выбранного дня;
+ * - радиус столбиков недели — `RadarRadius.cornerSmall` (`8.dp`), пустой прошедший день — «—»;
+ * - БЕЗ пунктира среднего, БЕЗ линии максимума, БЕЗ легенды с нулями;
+ * - красная точка (`5.dp`) при `overPasses > 0`, полое красное кольцо (`6.dp`) при `edgePasses > 0`.
  */
 private data class PreparedDayBar(
     val dayEpochSec: Double,
@@ -1703,22 +1818,6 @@ fun ItogiBarsChart(
     }
 
     val peakKm = remember(preparedBars) { max(0.1, preparedBars.maxOfOrNull { it.km } ?: 0.1) }
-    val peakIdx = remember(preparedBars, isMonth) {
-        if (!isMonth) null else preparedBars.indices.maxByOrNull { preparedBars[it].km }?.takeIf { preparedBars[it].km > 0.0 }
-    }
-
-    // Средний день — по прошедшим дням периода (>= 2 дней с поездками)
-    val averageKm = remember(preparedBars, today) {
-        val past = preparedBars.filter { !it.date.isAfter(today) }
-        if (past.count { it.km > 0.0 } >= 2) {
-            past.sumOf { it.km } / past.size.toDouble()
-        } else null
-    }
-    val averageLabel = remember(averageKm, langCode) {
-        val avg = averageKm ?: return@remember null
-        val (num, unit) = RadarFormatting.kilometersParts(avg * 1000.0, langCode)
-        if (uz) "oʻrt. $num\u00A0$unit/kun" else "ср. $num\u00A0$unit/день"
-    }
 
     val selectedDate = remember(selectedDayEpochSec, zone) {
         selectedDayEpochSec?.let { CalendarBounds.localDate(it, zone) }
@@ -1731,26 +1830,14 @@ fun ItogiBarsChart(
     val latestSelectedDate by rememberUpdatedState(selectedDate)
     val latestOnSelectBar by rememberUpdatedState(onSelectBar)
 
-    val valueTextPx = with(density) { 11.sp.toPx() }
+    val valueTextPx = with(density) { 12.sp.toPx() }
     val xAxisTextPx = with(density) { 12.sp.toPx() }
-    val dashPx = with(density) { 4.dp.toPx() }
-    val avgDashEffect = remember(dashPx) {
-        PathEffect.dashPathEffect(floatArrayOf(dashPx, dashPx), 0f)
-    }
     val ringStrokeWidthPx = with(density) { 1.2.dp.toPx() }
     val ringStroke = remember(ringStrokeWidthPx) { Stroke(width = ringStrokeWidthPx) }
 
-    val valuePaintPrimary = remember(colors.textPrimary, valueTextPx) {
+    val valuePaintAccent = remember(colors.accent, valueTextPx) {
         android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            color = androidColorInt(colors.textPrimary)
-            textSize = valueTextPx
-            textAlign = android.graphics.Paint.Align.CENTER
-            typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
-        }
-    }
-    val valuePaintSecondary = remember(colors.textSecondary, valueTextPx) {
-        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            color = androidColorInt(colors.textSecondary)
+            color = androidColorInt(colors.accent)
             textSize = valueTextPx
             textAlign = android.graphics.Paint.Align.CENTER
             typeface = android.graphics.Typeface.create(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
@@ -1773,20 +1860,16 @@ fun ItogiBarsChart(
         }
     }
 
-    val legendItems = remember(preparedBars, peakIdx, peakKm, isMonth, colors, langCode) {
+    // Легенда — только тех точек, что реально присутствуют на графике (без нулей и линий!)
+    val legendItems = remember(preparedBars, colors, langCode) {
         val hasOver = preparedBars.any { it.overPasses > 0 }
         val hasEdge = preparedBars.any { it.overPasses == 0 && it.edgePasses > 0 }
-        val showPeakLegend = isMonth && peakIdx != null
         buildList {
             if (hasOver) {
                 add(
                     ChartLegendItem.Dot(
                         colors.chart.over,
-                        if (isMonth) {
-                            if (uz) "jarimali oshirish" else "штрафуемое превышение"
-                        } else {
-                            if (uz) "kamerada jarimali oshirish" else "штрафуемое превышение у камеры"
-                        },
+                        if (uz) "kamerada jarimali oshirish" else "штрафуемое превышение у камеры",
                     ),
                 )
             }
@@ -1798,69 +1881,18 @@ fun ItogiBarsChart(
                     ),
                 )
             }
-            if (showPeakLegend) {
-                add(
-                    ChartLegendItem.Rule(
-                        colors.chart.grid,
-                        if (uz) {
-                            "yuqori chiziq — oy maksimumi, ${RadarFormatting.distance(peakKm * 1000.0, langCode)}"
-                        } else {
-                            "линия сверху — максимум месяца, ${RadarFormatting.distance(peakKm * 1000.0, langCode)}"
-                        },
-                    ),
-                )
-            }
         }
     }
 
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(RadarSpace.tight),
     ) {
-        // Заголовок графика + компактный образец пунктира среднего дня (помещается в 1 строку на 360dp)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                text = if (uz) "Kunlar boʻyicha kilometrlar" else "Километры по дням",
-                style = RadarTypography.captionSemibold,
-                color = colors.textSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            if (averageLabel != null) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    Canvas(modifier = Modifier.size(width = 14.dp, height = 2.dp)) {
-                        drawLine(
-                            color = colors.textTertiary,
-                            start = Offset(0f, size.height * 0.5f),
-                            end = Offset(size.width, size.height * 0.5f),
-                            strokeWidth = 1.5.dp.toPx(),
-                            pathEffect = avgDashEffect,
-                        )
-                    }
-                    Text(
-                        text = averageLabel,
-                        style = RadarTypography.captionSemibold,
-                        color = colors.textTertiary,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                }
-            }
-        }
-
-        // Поле столбцов (barMax = 72dp + 22dp зона цифр сверху + 22dp ось X для месяца)
+        // Поле столбцов (barMax = 72dp + 20dp зона подписи/точки сверху + 20dp ось X для месяца)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(if (isWeek) 94.dp else 116.dp)
+                .height(if (isWeek) 92.dp else 112.dp)
                 .pointerInput(preparedBars, today) {
                     if (preparedBars.isEmpty()) return@pointerInput
                     detectTapGestures { offset ->
@@ -1889,43 +1921,19 @@ fun ItogiBarsChart(
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 if (preparedBars.isEmpty()) return@Canvas
-                val xAxisZonePx = if (isWeek) 0f else 22.dp.toPx()
+                val xAxisZonePx = if (isWeek) 0f else 20.dp.toPx()
                 val barsBottomY = size.height - xAxisZonePx
                 val barMaxPx = 72.dp.toPx()
-                val topZonePx = barsBottomY - barMaxPx
                 val count = preparedBars.size
                 val slotW = size.width / count.toFloat()
-                val gapPx = if (isWeek) 8.dp.toPx() else 3.dp.toPx()
+                val gapPx = if (isWeek) RadarSpace.gap.toPx() else 2.dp.toPx()
                 val barW = (slotW - gapPx).coerceAtLeast(2.5.dp.toPx())
-                val cornerPx = if (isWeek) 5.dp.toPx() else 2.dp.toPx()
-                val minBarHPx = 4.dp.toPx()
-                val markR = 2.5.dp.toPx() // 5dp диаметр для over
-                val ringR = 3.dp.toPx()   // 6dp диаметр для edge
-                val dotGap = 3.dp.toPx()
-                val labelGap = 5.dp.toPx()
+                val cornerPx = if (isWeek) RadarRadius.cornerSmall.toPx() else 0f
+                val minBarHPx = RadarSpace.tight.toPx()
+                val markR = 2.5.dp.toPx()
+                val ringR = 3.dp.toPx()
+                val labelGap = RadarSpace.tight.toPx()
                 val dotOffset = 6.dp.toPx()
-
-                // Линия максимума месяца
-                if (isMonth && peakIdx != null) {
-                    drawLine(
-                        color = colors.chart.grid,
-                        start = Offset(0f, topZonePx),
-                        end = Offset(size.width, topZonePx),
-                        strokeWidth = 1.dp.toPx(),
-                    )
-                }
-
-                // Пунктир среднего дня
-                if (averageKm != null) {
-                    val avgY = barsBottomY - ((averageKm / peakKm).toFloat() * barMaxPx).coerceIn(0f, barMaxPx)
-                    drawLine(
-                        color = colors.textTertiary,
-                        start = Offset(0f, avgY),
-                        end = Offset(size.width, avgY),
-                        strokeWidth = 1.5.dp.toPx(),
-                        pathEffect = avgDashEffect,
-                    )
-                }
 
                 for (i in preparedBars.indices) {
                     val bar = preparedBars[i]
@@ -1942,55 +1950,27 @@ fun ItogiBarsChart(
                             anySelected -> colors.chart.barMuted
                             else -> colors.chart.bar
                         }
-                        drawRoundRect(
-                            color = barColor,
-                            topLeft = Offset(left, barTop),
-                            size = Size(barW, barH),
-                            cornerRadius = CornerRadius(cornerPx, cornerPx),
-                        )
+                        if (cornerPx > 0f) {
+                            drawRoundRect(
+                                color = barColor,
+                                topLeft = Offset(left, barTop),
+                                size = Size(barW, barH),
+                                cornerRadius = CornerRadius(cornerPx, cornerPx),
+                            )
+                        } else {
+                            drawRect(
+                                color = barColor,
+                                topLeft = Offset(left, barTop),
+                                size = Size(barW, barH),
+                            )
+                        }
 
-                        val showValue = isWeek || isSelected || i == peakIdx
-
-                        if (showValue) {
+                        if (isSelected) {
                             val label = bar.kmLabel
-                            val paint = when {
-                                isSelected -> valuePaintPrimary
-                                anySelected -> valuePaintTertiary
-                                else -> valuePaintSecondary
-                            }
+                            val halfTextW = valuePaintAccent.measureText(label) * 0.5f
                             val textY = (barTop - labelGap).coerceAtLeast(valueTextPx)
-                            val textW = paint.measureText(label)
-                            val halfTextW = textW * 0.5f
-                            val hasMarkOnWeek = isWeek && (bar.overPasses > 0 || bar.edgePasses > 0)
-                            if (hasMarkOnWeek) {
-                                val dotD = if (bar.overPasses > 0) markR * 2f else ringR * 2f
-                                val totalW = dotD + dotGap + textW
-                                val startX = (cx - totalW * 0.5f).coerceIn(0f, (size.width - totalW).coerceAtLeast(0f))
-                                val dotCy = textY - valueTextPx * 0.35f
-                                if (bar.overPasses > 0) {
-                                    drawCircle(
-                                        color = colors.chart.over,
-                                        radius = markR,
-                                        center = Offset(startX + markR, dotCy),
-                                    )
-                                } else {
-                                    drawCircle(
-                                        color = colors.chart.over,
-                                        radius = ringR,
-                                        center = Offset(startX + ringR, dotCy),
-                                        style = ringStroke,
-                                    )
-                                }
-                                drawContext.canvas.nativeCanvas.drawText(
-                                    label,
-                                    startX + dotD + dotGap + halfTextW,
-                                    textY,
-                                    paint,
-                                )
-                            } else {
-                                val clampedX = cx.coerceIn(halfTextW, (size.width - halfTextW).coerceAtLeast(halfTextW))
-                                drawContext.canvas.nativeCanvas.drawText(label, clampedX, textY, paint)
-                            }
+                            val clampedX = cx.coerceIn(halfTextW, (size.width - halfTextW).coerceAtLeast(halfTextW))
+                            drawContext.canvas.nativeCanvas.drawText(label, clampedX, textY, valuePaintAccent)
                         } else if (bar.overPasses > 0) {
                             drawCircle(
                                 color = colors.chart.over,
@@ -2010,16 +1990,16 @@ fun ItogiBarsChart(
                         drawContext.canvas.nativeCanvas.drawText(
                             "—",
                             cx,
-                            barsBottomY - 4.dp.toPx(),
+                            barsBottomY - RadarSpace.tight.toPx(),
                             valuePaintTertiary,
                         )
                     }
                 }
 
-                // Ось X для месяца рисуем прямо в Canvas с безопасным зажимом в [halfW, width - halfW]
+                // Ось X для месяца: числа с шагом 7
                 if (!isWeek) {
-                    val labelY = barsBottomY + 6.dp.toPx() + xAxisTextPx * 0.85f
-                    val minGapPx = 6.dp.toPx()
+                    val labelY = barsBottomY + RadarSpace.tight.toPx() + xAxisTextPx * 0.85f
+                    val minGapPx = RadarSpace.gap.toPx()
                     var lastDrawnRight = Float.NEGATIVE_INFINITY
                     for (i in preparedBars.indices) {
                         if (i % 7 != 0) continue
@@ -2032,16 +2012,6 @@ fun ItogiBarsChart(
                             lastDrawnRight = x + halfW
                         }
                     }
-                    val lastIdx = preparedBars.lastIndex
-                    if (lastIdx > 0 && lastIdx % 7 != 0) {
-                        val lbl = preparedBars[lastIdx].dayOfMonthLabel
-                        val halfW = xAxisPaint.measureText(lbl) * 0.5f
-                        val cx = slotW * lastIdx + slotW * 0.5f
-                        val x = cx.coerceIn(halfW, (size.width - halfW).coerceAtLeast(halfW))
-                        if (x - halfW >= lastDrawnRight + minGapPx) {
-                            drawContext.canvas.nativeCanvas.drawText(lbl, x, labelY, xAxisPaint)
-                        }
-                    }
                 }
             }
         }
@@ -2050,13 +2020,15 @@ fun ItogiBarsChart(
         if (isWeek) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap),
             ) {
-                preparedBars.forEach { bar ->
+                preparedBars.forEachIndexed { idx, bar ->
+                    val chosen = idx == selectedBarIndex
                     Text(
                         text = bar.weekdayLabel,
-                        style = if (bar.isToday) RadarTypography.captionBold else RadarTypography.captionSemibold,
+                        style = if (bar.isToday || chosen) RadarTypography.captionBold else RadarTypography.captionSemibold,
                         color = when {
+                            chosen -> colors.accent
                             bar.isToday -> colors.textPrimary
                             bar.isFuture -> colors.textTertiary.copy(alpha = 0.45f)
                             else -> colors.textTertiary
@@ -2069,11 +2041,11 @@ fun ItogiBarsChart(
             }
         }
 
-        // Условная компактная легенда
+        // Условная компактная легенда (только по реально присутствующим точкам)
         if (legendItems.isNotEmpty()) {
             ChartLegendRow(
                 items = legendItems,
-                modifier = Modifier.padding(top = 4.dp),
+                modifier = Modifier.padding(top = RadarSpace.tight),
             )
         }
     }
@@ -2096,95 +2068,81 @@ private fun HowYouDroveGroup(
 
     val allPasses = remember(periodTrips) { periodTrips.flatMap { it.passed } }
     val silentPasses = remember(allPasses) { allPasses.filter { it.silent == true } }
-    val warnedCount = allPasses.size - silentPasses.size
     val topOverLoc = summary.topOverLocation?.takeIf { it.isNotBlank() && summary.topOverCount > 0 }
     val topOverPass = remember(topOverLoc, allPasses) {
         if (topOverLoc == null) null else allPasses.firstOrNull { it.location == topOverLoc && it.verdict == PassVerdict.OVER }
     }
-    val topOverTotalAtLoc = remember(topOverLoc, allPasses) {
-        if (topOverLoc == null) 0 else allPasses.count { it.location == topOverLoc }
-    }
 
+    val judged = summary.cleanPasses + summary.overPasses
+    val inLimit = (judged - summary.overPasses).coerceAtLeast(0)
     val ratingVal = summary.rating
-    val ratingDeltaVal = summary.ratingDelta
     val ratingTitle = if (period == StatsPeriod.MONTH) {
         if (uz) "Oy reytingi" else "Рейтинг месяца"
     } else {
         if (uz) "Hafta reytingi" else "Рейтинг недели"
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        GroupTitle(if (uz) "Qanday haydadingiz" else "Как ездили")
+    Column(verticalArrangement = Arrangement.spacedBy(RadarSpace.gap)) {
+        ItogiSectionHeader(if (uz) "Qanday haydadingiz" else "Как ездили")
         RowGroup {
-            // Строка рейтинга (пороги 75/60 через colors.scoreColor)
-            if (ratingVal != null) {
-                val rColor = colors.scoreColor(ratingVal)
-                val deltaLine = if (ratingDeltaVal != null && ratingDeltaVal != 0) {
-                    val cmp = if (period == StatsPeriod.MONTH) {
-                        if (uz) "oʻtgan oyga" else "к прошлому месяцу"
-                    } else {
-                        if (uz) "oʻtgan haftaga" else "к прошлой неделе"
-                    }
-                    "\n${RadarFormatting.signed(ratingDeltaVal)} $cmp"
-                } else ""
-                val subtitle = if (ratingVal >= 100) {
-                    if (uz) "Ball yechilmadi — shunday davom eting$deltaLine" else "Ничего не сняли — так держать$deltaLine"
-                } else {
-                    val lost = 100 - ratingVal
-                    if (uz) {
-                        "$lost ball yechilgan · meʼyorda ${summary.cleanPasses}, oshirish ${summary.overPasses}$deltaLine"
-                    } else {
-                        "Сняли $lost: в лимите ${summary.cleanPasses}, превышений ${summary.overPasses}$deltaLine"
-                    }
-                }
+            var hasPrev = false
+
+            // 1. Число проездов — ЗДЕСЬ И ТОЛЬКО ЗДЕСЬ («37 из 38 в лимите»), монета камеры
+            if (judged > 0) {
                 RowItem(
-                    title = "$ratingTitle · ${ratingTierTitle(ratingVal, uz)}",
-                    subtitle = subtitle,
-                    icon = "gauge",
-                    iconTint = colors.textSecondary,
-                    iconTone = IconTone.TRIP,
-                    trailingValue = ratingVal.toString(),
-                    trailingValueColor = rColor,
+                    title = if (uz) "Kameralarda limit ichida" else "У камер в лимите",
+                    icon = "camera",
+                    iconTone = IconTone.RED,
+                    trailingValue = if (uz) "$inLimit / $judged" else "$inLimit из $judged",
                     trailingValueBold = true,
+                    showChevron = false,
+                )
+                hasPrev = true
+            }
+
+            // 2. Блок балла: целое число цветом ступени + слово уровня («86 · хорошо»)
+            if (hasPrev) RowDivider(insetStart = RowMetrics.dividerLeading)
+            if (ratingVal != null) {
+                RowItem(
+                    title = ratingTitle,
+                    icon = "gauge",
+                    iconTone = IconTone.NEUTRAL,
+                    trailingContent = { ScoreWord(score = ratingVal, uz = uz) },
                     showChevron = true,
                     onClick = onOpenRating,
                 )
             } else {
-                // Рейтинга ещё нет — тихий нейтральный круг (`textTertiary`, без `iconTone`), чтобы не читался зелёным хорошим баллом.
                 RowItem(
                     title = ratingTitle,
                     subtitle = if (uz) "bir nechta safardan keyin paydo boʻladi" else "появится после нескольких поездок",
                     icon = "gauge",
-                    iconTint = colors.textTertiary,
-                    iconTone = null,
+                    iconTone = IconTone.NEUTRAL,
                     trailingValue = "—",
                     trailingValueColor = colors.textTertiary,
                     showChevron = false,
                 )
             }
 
-            // Строка «Предупреждения»
+            // 3. Предупреждения (без повторения числа проездов)
             if (allPasses.isNotEmpty()) {
-                RowDivider(insetStart = 58.dp)
-                val warnSubtitle = if (silentPasses.isNotEmpty()) {
-                    if (uz) "ogohlantirishsiz: ${silentPasses.size}" else "без предупреждения: ${silentPasses.size}"
-                } else {
-                    if (uz) "har bir kamera haqida oldindan aytdik" else "о каждой камере сказали заранее"
-                }
+                RowDivider(insetStart = RowMetrics.dividerLeading)
                 RowItem(
                     title = if (uz) "Ogohlantirishlar" else "Предупреждения",
-                    subtitle = warnSubtitle,
                     icon = "bell",
-                    iconTint = colors.textSecondary,
-                    iconTone = IconTone.SOUND,
-                    trailingValue = if (uz) "$warnedCount / ${allPasses.size}" else "$warnedCount из ${allPasses.size}",
+                    iconTone = IconTone.NEUTRAL,
+                    trailingValue = if (silentPasses.isNotEmpty()) {
+                        if (uz) "ogohlantirishsiz: ${silentPasses.size}" else "без предупреждения: ${silentPasses.size}"
+                    } else {
+                        if (uz) "hammasi haqida oldindan" else "обо всех заранее"
+                    },
+                    trailingValueColor = if (silentPasses.isNotEmpty()) colors.textPrimary else colors.textSecondary,
                     showChevron = false,
                 )
             }
 
-            // Строка совета у проблемной камеры
+            // 4. Совет у проблемной камеры (нейтральная плитка, без повтора числа проездов)
             if (topOverLoc != null) {
-                RowDivider(insetStart = 58.dp)
+                RowDivider(insetStart = RowMetrics.dividerLeading)
                 val shortLoc = topOverLoc.substringBefore(",").take(36)
                 val topLimit = topOverPass?.limitKmh
                 val insightTitle = if (topLimit != null) {
@@ -2192,57 +2150,30 @@ private fun HowYouDroveGroup(
                 } else {
                     if (uz) "«$shortLoc» da sekinlashing" else "Сбавьте у «$shortLoc»"
                 }
-                val totalAt = max(summary.topOverCount, topOverTotalAtLoc)
                 RowItem(
                     title = insightTitle,
-                    subtitle = if (uz) {
-                        "$totalAt oʻtishdan ${summary.topOverCount} tasi cheklovdan yuqori"
-                    } else {
-                        "${summary.topOverCount} из $totalAt проездов выше лимита"
-                    },
                     icon = "lightbulb",
-                    iconTint = colors.textSecondary,
-                    iconTone = IconTone.MONEY,
+                    iconTone = IconTone.NEUTRAL,
                     showChevron = true,
                     onClick = { onOpenPassCameraOnMap(topOverPass?.id) },
                 )
             }
 
-            // Строка цели недели (только на текущей неделе!)
+            // 5. Цель недели (только на текущей неделе, статус словом справа)
             if (isCurrentWeek) {
-                RowDivider(insetStart = 58.dp)
+                RowDivider(insetStart = RowMetrics.dividerLeading)
                 val (goalCaption, goalStatus) = when {
                     summary.cameras == 0 -> {
                         (if (uz) "Bu haftada kameralardan hali oʻtilmadi" else "На этой неделе у камер ещё не проезжали") to null
                     }
-                    summary.overPasses > 0 -> {
-                        (if (uz) {
-                            "Buzildi: ${summary.overPasses} oshirish. Keyingi haftadan yangi urinish"
-                        } else {
-                            "Сорвана: ${summary.overPasses} превышений. Новая попытка со следующей недели"
-                        }) to (if (uz) "buzildi" else "сорвана")
-                    }
-                    summary.edgePasses > 0 -> {
-                        (if (uz) {
-                            "Hozircha jarimali oshirishsiz: ${summary.cleanPasses} oʻtish, chegarada bor"
-                        } else {
-                            "Пока без штрафуемых превышений: ${summary.cleanPasses} проездов, есть на грани"
-                        }) to null
-                    }
-                    else -> {
-                        (if (uz) {
-                            "Hozircha oshirishsiz: ${summary.cleanPasses} oʻtish"
-                        } else {
-                            "Пока без превышений: ${summary.cleanPasses} проездов"
-                        }) to null
-                    }
+                    summary.overPasses > 0 -> null to (if (uz) "buzildi" else "сорвана")
+                    else -> null to (if (uz) "hozircha saqlanmoqda" else "пока держится")
                 }
                 RowItem(
                     title = if (uz) "Maqsad: oshirishsiz hafta" else "Цель: неделя без превышений",
                     subtitle = goalCaption,
                     icon = "target",
-                    iconTint = colors.textSecondary,
-                    iconTone = IconTone.TRIP,
+                    iconTone = IconTone.NEUTRAL,
                     trailingValue = goalStatus,
                     trailingValueColor = colors.textSecondary,
                     showChevron = false,
@@ -2260,68 +2191,30 @@ private fun PossibleMoneyRow(
     langCode: String,
     onClick: () -> Unit,
 ) {
-    val colors = LocalRadarColors.current
     val uz = RadarFormatting.isUzbek(langCode)
-    val judged = summary.cleanPasses + summary.overPasses
     val over = summary.overPasses
 
-    when {
-        over > 0 && summary.fineRisk > 0.0 -> {
-            RowItem(
-                title = if (uz) "$over ta jarima kelishi mumkin" else "Могут прийти ${finesWordRu(over)}",
-                subtitle = "≈\u00A0${RadarFormatting.money(summary.fineRisk, langCode)} · " + if (uz) {
-                    "taxmin: $judged oʻtishdan $over tasi · qaror emas"
-                } else {
-                    "оценка: $over из $judged проездов · не постановления"
-                },
-                icon = "doc",
-                iconTint = colors.textSecondary,
-                iconTone = IconTone.MONEY,
-                showChevron = true,
-                onClick = onClick,
-            )
-        }
-        over > 0 -> {
-            RowItem(
-                title = if (uz) "Davr jarimalari belgilangan" else "Штрафы периода отмечены",
-                subtitle = if (uz) "$judged oʻtishdan $over oshirish" else "$over из $judged проездов",
-                icon = "doc",
-                iconTint = colors.textSecondary,
-                iconTone = IconTone.MONEY,
-                showChevron = true,
-                onClick = onClick,
-            )
-        }
-        summary.edgePasses > 0 -> {
-            RowItem(
-                title = if (uz) "Jarimali oshirishlar yoʻq" else "Штрафуемых превышений нет",
-                subtitle = if (uz) {
-                    "chegarada: $judged oʻtishdan ${summary.edgePasses} tasi — jarima yoʻq, ball yechilgan"
-                } else {
-                    "на грани: ${summary.edgePasses} из $judged проездов — штрафа обычно нет, балл снят"
-                },
-                icon = "exclamationCircle",
-                iconTint = colors.warning,
-                iconTone = IconTone.MONEY,
-                showChevron = true,
-                onClick = onClick,
-            )
-        }
-        else -> {
-            RowItem(
-                title = if (uz) "Jarimali oshirishlar yoʻq" else "Штрафуемых превышений нет",
-                subtitle = if (uz) {
-                    "Hozircha oshirishsiz: $judged oʻtish"
-                } else {
-                    "Пока без превышений: $judged проездов"
-                },
-                icon = "checkCircle",
-                iconTint = colors.success,
-                iconTone = IconTone.TRIP,
-                showChevron = true,
-                onClick = onClick,
-            )
-        }
+    if (over > 0 && summary.fineRisk > 0.0) {
+        RowItem(
+            title = if (uz) "$over ta jarima kelishi mumkin" else "Могут прийти ${finesWordRu(over)}",
+            subtitle = "≈\u00A0${RadarFormatting.money(summary.fineRisk, langCode)}",
+            icon = "doc",
+            iconTone = RadarTheme.attentionTone,
+            showChevron = true,
+            onClick = onClick,
+        )
+    } else {
+        RowItem(
+            title = if (over > 0) {
+                if (uz) "Davr jarimalari belgilangan" else "Штрафы периода отмечены"
+            } else {
+                if (uz) "Jarima yoʻq" else "Штрафов нет"
+            },
+            icon = "doc",
+            iconTone = IconTone.NEUTRAL,
+            showChevron = true,
+            onClick = onClick,
+        )
     }
 }
 
@@ -2342,12 +2235,12 @@ private fun TripsPreviewGroup(
     val colors = LocalRadarColors.current
     val uz = RadarFormatting.isUzbek(langCode)
 
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        GroupTitle(title)
+    Column(verticalArrangement = Arrangement.spacedBy(RadarSpace.gap)) {
+        ItogiSectionHeader(title)
         RowGroup {
             trips.forEachIndexed { idx, trip ->
                 if (idx > 0) {
-                    RowDivider(insetStart = 70.dp)
+                    RowDivider(insetStart = RowMetrics.horizontal)
                 }
                 TripListRow(
                     trip = trip,
@@ -2367,7 +2260,7 @@ private fun TripsPreviewGroup(
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = RadarRadius.controlSize)
                         .clickable(role = Role.Button, onClick = onOpenAll)
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                        .padding(horizontal = RowMetrics.horizontal, vertical = RowMetrics.vertical),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
@@ -2388,10 +2281,10 @@ private fun TripsPreviewGroup(
 }
 
 /**
- * Строка поездки 1:1 с iOS `TripListRow`:
- * - слева `44×44` скруглённый (`12.dp`) силуэт трека Canvas (или иконка `car`, если трека нет);
- * - заголовок, пробег/время, самая дорогая камера (если сняла балл), остановки;
- * - справа обычный текст балла `"92"` / `"балл"` (БЕЗ цветного квадрата и БЕЗ кнопки `✕`!) + шеврон.
+ * Строка поездки 1:1 с Stage 5 `TripListRow` (`TripHistorySection.swift`):
+ * единые метрики `RowMetrics` (`16×12`), заголовок `15sp SemiBold`,
+ * факты одной строкой (`15sp Regular textSecondary`, `movingDuration`),
+ * справа — единственное целое число балла цветом ступени (без тройных бейджей и без подписи «балл»).
  */
 @Composable
 internal fun TripListRow(
@@ -2400,28 +2293,12 @@ internal fun TripListRow(
     langCode: String,
     onClick: () -> Unit,
     finishTag: String? = null,
-    finishIcon: String? = null,
 ) {
     val colors = LocalRadarColors.current
     val uz = RadarFormatting.isUzbek(langCode)
     val scoreInt = trip.score?.roundToInt()
-    val stops = trip.stops.orEmpty()
 
-    val worstPenalty = remember(trip.passed, langCode) {
-        var worstPts = 0
-        var worstPlace = ""
-        var worstEdge = false
-        for (p in trip.passed) {
-            val pts = passPenaltyPoints(p)
-            if (pts > worstPts) {
-                worstPts = pts
-                worstPlace = p.location.ifBlank { RadarFormatting.cameraTypeTitle(p.kind, langCode) }
-                worstEdge = p.verdict == PassVerdict.EDGE
-            }
-        }
-        if (worstPts > 0) Triple(worstPts, worstPlace, worstEdge) else null
-    }
-
+    val fullTitle = if (!finishTag.isNullOrBlank()) "$title · $finishTag" else title
     val factsLine = buildString {
         append(RadarFormatting.distance(trip.distanceMeters, langCode))
         append(" · ")
@@ -2435,152 +2312,44 @@ internal fun TripListRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 64.dp)
+            .defaultMinSize(minHeight = RadarRadius.controlSize)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = RowMetrics.horizontal, vertical = RowMetrics.vertical),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap),
     ) {
-        // 44×44 мини-силуэт трека (или car icon)
-        val thinnedPoints = remember(trip.id, trip.track) {
-            if (trip.hasTrack) thinTrackPoints(trip.trackPoints, 60) else emptyList()
-        }
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .clip(RoundedCornerShape(RadarRadius.small))
-                .background(colors.background.copy(alpha = 0.6f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (thinnedPoints.size >= 2) {
-                TrackSilhouetteCanvas(
-                    points = thinnedPoints,
-                    lineWidth = 2.dp,
-                    endpointSize = 6.dp,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            } else {
-                RadarGlyphIcon(glyph = "car", tint = colors.textTertiary, size = 18.dp)
-            }
-        }
-
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
+            verticalArrangement = Arrangement.spacedBy(RadarSpace.tight),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(
-                    text = title,
-                    style = RadarTypography.bodyMedium,
-                    color = colors.textPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (finishTag != null && finishIcon != null) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                    ) {
-                        RadarUiIcon(name = finishIcon, tint = colors.textSecondary, size = 11.dp)
-                        Text(
-                            text = finishTag,
-                            style = RadarTypography.captionSemibold,
-                            color = colors.textSecondary,
-                            maxLines = 1,
-                        )
-                    }
-                }
-            }
+            Text(
+                text = fullTitle,
+                style = RadarTypography.bodyMedium,
+                color = colors.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
             Text(
                 text = factsLine,
-                style = RadarTypography.caption,
+                style = RadarTypography.body,
                 color = colors.textSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (worstPenalty != null) {
-                val (pts, place, isEdge) = worstPenalty
-                Text(
-                    text = if (uz) "balldan −$pts · $place" else "−$pts к баллу · $place",
-                    style = RadarTypography.captionMedium,
-                    color = if (isEdge) colors.warning else colors.danger,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (stops.isNotEmpty()) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    RadarUiIcon(name = "pauseCircle", tint = colors.textTertiary, size = 12.dp)
-                    Text(
-                        text = if (uz) "Yoʻlda toʻxtashlar: ${stops.size}" else "Остановок в пути: ${stops.size}",
-                        style = RadarTypography.captionMedium,
-                        color = colors.textTertiary,
-                    )
-                }
-            }
         }
-
         if (scoreInt != null) {
-            Column(
-                modifier = Modifier.defaultMinSize(minWidth = 38.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(
-                    text = scoreInt.toString(),
-                    style = RadarTypography.bodyBoldNumeral,
-                    color = colors.scoreColor(scoreInt),
-                    maxLines = 1,
-                )
-                Text(
-                    text = if (uz) "ball" else "балл",
-                    style = RadarTypography.caption,
-                    color = colors.textTertiary,
-                    maxLines = 1,
-                )
-            }
+            Text(
+                text = scoreInt.toString(),
+                style = RadarTypography.bodyBoldNumeral,
+                color = colors.scoreColor(scoreInt),
+                maxLines = 1,
+            )
         }
-
         RadarUiIcon(name = "chevronRight", tint = colors.textTertiary, size = 13.dp, strokeScale = 1.2f)
     }
 }
 
 // ==================== Полный список поездок окна (`TripsListPage`) ====================
-
-@Composable
-private fun TripGroupedCardItem(
-    index: Int,
-    count: Int,
-    dividerInsetStart: Dp = 70.dp,
-    bottomSpacing: Dp = 16.dp,
-    content: @Composable () -> Unit,
-) {
-    val colors = LocalRadarColors.current
-    val corner = 14.dp
-    val shape = when {
-        count <= 1 -> RoundedCornerShape(corner)
-        index == 0 -> RoundedCornerShape(topStart = corner, topEnd = corner)
-        index == count - 1 -> RoundedCornerShape(bottomStart = corner, bottomEnd = corner)
-        else -> RectangleShape
-    }
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(bottom = if (index == count - 1) bottomSpacing else 0.dp)
-            .clip(shape)
-            .background(colors.surface),
-    ) {
-        if (index > 0) {
-            RowDivider(insetStart = dividerInsetStart)
-        }
-        content()
-    }
-}
 
 @Composable
 private fun TripsListPage(
@@ -2590,6 +2359,7 @@ private fun TripsListPage(
     dismissedMergeId: Double?,
     langCode: String,
     onBack: () -> Unit,
+    onClose: () -> Unit,
     onOpenTrip: (TripRecord) -> Unit,
     onMergeTrips: (older: TripRecord, newer: TripRecord) -> Unit,
     onDismissMerge: (Double) -> Unit,
@@ -2598,7 +2368,6 @@ private fun TripsListPage(
     val uz = RadarFormatting.isUzbek(langCode)
     val zone = remember { ZoneId.systemDefault() }
 
-    // Предложение склеить две последние соседние поездки
     val mergePair = remember(trips, dismissedMergeId, zone) {
         if (trips.size < 2) return@remember null
         val newer = trips[0]
@@ -2624,11 +2393,20 @@ private fun TripsListPage(
                 .background(colors.background)
                 .statusBarsPadding(),
         ) {
-            InlineNavBar(
+            SheetHeader(
                 title = if (uz) "Safarlar" else "Поездки",
+                subtitle = "$periodTitle · ${formatTripsCount(summary.trips, uz)} · ${RadarFormatting.distance(summary.distance, langCode)}",
                 onBack = onBack,
+                onClose = onClose,
+                doneLabel = if (uz) "Tayyor" else "Готово",
+                contentPadding = PaddingValues(
+                    start = RadarSpace.edge,
+                    end = RadarSpace.edge,
+                    top = RadarSpace.edge,
+                    bottom = RadarSpace.inset,
+                ),
             )
-            HorizontalDivider(thickness = 0.75.dp, color = colors.stroke)
+            HorizontalDivider(thickness = 1.dp, color = colors.stroke)
         }
 
         LazyColumn(
@@ -2636,44 +2414,35 @@ private fun TripsListPage(
                 .weight(1f)
                 .fillMaxWidth()
                 .navigationBarsPadding(),
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(RadarSpace.edge),
+            verticalArrangement = Arrangement.spacedBy(RadarSpace.edge),
         ) {
-            item(key = "caption") {
-                Text(
-                    text = "$periodTitle · ${formatTripsCount(summary.trips, uz)} · ${RadarFormatting.distance(summary.distance, langCode)}",
-                    style = RadarTypography.caption,
-                    color = colors.textSecondary,
-                    modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 16.dp),
-                )
-            }
-
             if (mergePair != null) {
                 val (older, newer) = mergePair
                 val gapSec = max(0.0, newer.startedAtEpochSec - older.endedAtEpochSec)
                 item(key = "merge_card") {
                     StatCard(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 16.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                        cornerRadius = RadarRadius.cornerPanel,
+                        contentPadding = PaddingValues(RadarSpace.edge),
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(RadarSpace.inset),
                         ) {
                             IconBadge(
                                 icon = "routeOverview",
-                                tint = colors.textSecondary,
-                                size = 30.dp,
-                                tone = IconTone.TRIP,
+                                size = RowMetrics.badge,
+                                tone = IconTone.NEUTRAL,
                             )
                             Column(
                                 modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                verticalArrangement = Arrangement.spacedBy(RadarSpace.tight),
                             ) {
                                 Text(
                                     text = if (uz) "Bu bitta safarga oʻxshaydi" else "Похоже, это одна поездка",
-                                    style = RadarTypography.bodyBoldNumeral,
+                                    style = RadarTypography.bodyMedium,
                                     color = colors.textPrimary,
                                 )
                                 Text(
@@ -2687,10 +2456,10 @@ private fun TripsListPage(
                                 )
                             }
                         }
-                        Spacer(Modifier.height(12.dp))
+                        Spacer(Modifier.height(RadarSpace.inset))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(RadarSpace.gap),
                         ) {
                             PillButton(
                                 text = if (uz) "Birlashtirish" else "Объединить",
@@ -2710,28 +2479,20 @@ private fun TripsListPage(
             }
 
             dayGroups.forEach { (date, recs) ->
-                item(key = "day_header_$date") {
-                    GroupTitle(
-                        text = formatDayGroupHeader(date, langCode, zone),
-                        modifier = Modifier.padding(bottom = 2.dp),
-                    )
-                }
-                itemsIndexed(
-                    items = recs,
-                    key = { index, rec -> "day_${date}_trip_${rec.id}_$index" },
-                ) { idx, rec ->
-                    TripGroupedCardItem(
-                        index = idx,
-                        count = recs.size,
-                        dividerInsetStart = 70.dp,
-                        bottomSpacing = 16.dp,
-                    ) {
-                        TripListRow(
-                            trip = rec,
-                            title = RadarFormatting.clockTime(rec.startedAtEpochSec, zone),
-                            langCode = langCode,
-                            onClick = { onOpenTrip(rec) },
-                        )
+                item(key = "day_group_$date") {
+                    Column(verticalArrangement = Arrangement.spacedBy(RadarSpace.gap)) {
+                        ItogiSectionHeader(formatDayGroupHeader(date, langCode, zone))
+                        RowGroup {
+                            recs.forEachIndexed { idx, rec ->
+                                if (idx > 0) RowDivider(insetStart = RowMetrics.horizontal)
+                                TripListRow(
+                                    trip = rec,
+                                    title = RadarFormatting.clockTime(rec.startedAtEpochSec, zone),
+                                    langCode = langCode,
+                                    onClick = { onOpenTrip(rec) },
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -2749,6 +2510,7 @@ private fun ArchiveTripsPage(
     work: GeoPoint?,
     langCode: String,
     onBack: () -> Unit,
+    onClose: () -> Unit,
     onOpenTrip: (TripRecord) -> Unit,
 ) {
     val colors = LocalRadarColors.current
@@ -2783,11 +2545,19 @@ private fun ArchiveTripsPage(
                 .background(colors.background)
                 .statusBarsPadding(),
         ) {
-            InlineNavBar(
+            SheetHeader(
                 title = if (uz) "Safarlar" else "Поездки",
                 onBack = onBack,
+                onClose = onClose,
+                doneLabel = if (uz) "Tayyor" else "Готово",
+                contentPadding = PaddingValues(
+                    start = RadarSpace.edge,
+                    end = RadarSpace.edge,
+                    top = RadarSpace.edge,
+                    bottom = RadarSpace.inset,
+                ),
             )
-            HorizontalDivider(thickness = 0.75.dp, color = colors.stroke)
+            HorizontalDivider(thickness = 1.dp, color = colors.stroke)
         }
 
         LazyColumn(
@@ -2795,13 +2565,14 @@ private fun ArchiveTripsPage(
                 .weight(1f)
                 .fillMaxWidth()
                 .navigationBarsPadding(),
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(RadarSpace.edge),
+            verticalArrangement = Arrangement.spacedBy(RadarSpace.edge),
         ) {
             if (history.isEmpty()) {
                 item(key = "archive_empty") {
                     EmptyState(
                         icon = "car",
-                        iconTone = IconTone.TRIP,
+                        iconTone = IconTone.NEUTRAL,
                         title = if (uz) "Safarlar hali yoʻq" else "Поездок пока нет",
                         message = if (uz) {
                             "Birinchi safaringiz tugashi bilan bu yerda koʻrinadi."
@@ -2812,16 +2583,14 @@ private fun ArchiveTripsPage(
                 }
             } else {
                 item(key = "archive_filter") {
-                    Box(modifier = Modifier.padding(bottom = 12.dp)) {
-                        RadarSegmentedControl(
-                            options = listOf(
-                                if (uz) "Barchasi" else "Все",
-                                if (uz) "Oshirish bilan" else "С превышениями",
-                            ),
-                            selectedIndex = if (onlyFined) 1 else 0,
-                            onSelect = { onlyFined = it == 1 },
-                        )
-                    }
+                    RadarSegmentedControl(
+                        options = listOf(
+                            if (uz) "Barchasi" else "Все",
+                            if (uz) "Oshirish bilan" else "С превышениями",
+                        ),
+                        selectedIndex = if (onlyFined) 1 else 0,
+                        onSelect = { onlyFined = it == 1 },
+                    )
                 }
 
                 if (byMonth.isEmpty() && onlyFined) {
@@ -2834,7 +2603,7 @@ private fun ArchiveTripsPage(
                             },
                             style = RadarTypography.body,
                             color = colors.textSecondary,
-                            modifier = Modifier.padding(top = 8.dp, start = 4.dp),
+                            modifier = Modifier.padding(top = RadarSpace.gap, start = RadarSpace.tight),
                         )
                     }
                 }
@@ -2844,54 +2613,48 @@ private fun ArchiveTripsPage(
                         .format(DateTimeFormatter.ofPattern("LLLL yyyy", RadarFormatting.decimalLocale(langCode)))
                         .replaceFirstChar { it.uppercaseChar() }
                     val dist = monthMeters[ym] ?: 0.0
-                    item(key = "am_hdr_$ym") {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 6.dp),
-                            verticalAlignment = Alignment.Bottom,
-                        ) {
-                            Text(
-                                text = monthTitle,
-                                style = RadarTypography.bodyMedium,
-                                color = colors.textPrimary,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Text(
-                                text = RadarFormatting.distance(dist, langCode),
-                                style = RadarTypography.body,
-                                color = colors.textSecondary,
-                            )
-                        }
-                    }
-                    itemsIndexed(
-                        items = recs,
-                        key = { index, rec -> "am_${ym}_trip_${rec.id}_$index" },
-                    ) { idx, rec ->
-                        val endCoord = rec.endCoordinate
-                        val finishPair = when {
-                            endCoord != null && home != null &&
-                                GeoMath.fastDistance(endCoord.lat, endCoord.lon, home.lat, home.lon) <= AppConfig.COMMUTE_PLACE_RADIUS_METERS ->
-                                (if (uz) "Uy" else "Дом") to "home"
-                            endCoord != null && work != null &&
-                                GeoMath.fastDistance(endCoord.lat, endCoord.lon, work.lat, work.lon) <= AppConfig.COMMUTE_PLACE_RADIUS_METERS ->
-                                (if (uz) "Ish" else "Работа") to "work"
-                            else -> null
-                        }
-                        TripGroupedCardItem(
-                            index = idx,
-                            count = recs.size,
-                            dividerInsetStart = 70.dp,
-                            bottomSpacing = 12.dp,
-                        ) {
-                            TripListRow(
-                                trip = rec,
-                                title = RadarFormatting.fullDateTime(rec.startedAtEpochSec, langCode, zone),
-                                langCode = langCode,
-                                finishTag = finishPair?.first,
-                                finishIcon = finishPair?.second,
-                                onClick = { onOpenTrip(rec) },
-                            )
+                    item(key = "am_group_$ym") {
+                        Column(verticalArrangement = Arrangement.spacedBy(RadarSpace.gap)) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = RadarSpace.gap),
+                                verticalAlignment = Alignment.Bottom,
+                            ) {
+                                Text(
+                                    text = monthTitle,
+                                    style = RadarTypography.headline,
+                                    color = colors.textPrimary,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(
+                                    text = RadarFormatting.distance(dist, langCode),
+                                    style = RadarTypography.body,
+                                    color = colors.textSecondary,
+                                )
+                            }
+                            RowGroup {
+                                recs.forEachIndexed { idx, rec ->
+                                    if (idx > 0) RowDivider(insetStart = RowMetrics.horizontal)
+                                    val endCoord = rec.endCoordinate
+                                    val finishTag = when {
+                                        endCoord != null && home != null &&
+                                            GeoMath.fastDistance(endCoord.lat, endCoord.lon, home.lat, home.lon) <= AppConfig.COMMUTE_PLACE_RADIUS_METERS ->
+                                            if (uz) "Uy" else "Дом"
+                                        endCoord != null && work != null &&
+                                            GeoMath.fastDistance(endCoord.lat, endCoord.lon, work.lat, work.lon) <= AppConfig.COMMUTE_PLACE_RADIUS_METERS ->
+                                            if (uz) "Ish" else "Работа"
+                                        else -> null
+                                    }
+                                    TripListRow(
+                                        trip = rec,
+                                        title = RadarFormatting.fullDateTime(rec.startedAtEpochSec, langCode, zone),
+                                        langCode = langCode,
+                                        finishTag = finishTag,
+                                        onClick = { onOpenTrip(rec) },
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -2904,9 +2667,9 @@ private fun ArchiveTripsPage(
                             } else {
                                 "Треки хранятся неделю, итоги — без срока"
                             },
-                            style = RadarTypography.caption,
-                            color = colors.textTertiary,
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+                            style = RadarTypography.captionSemibold,
+                            color = colors.textSecondary,
+                            modifier = Modifier.padding(horizontal = RadarSpace.tight),
                         )
                     }
                 }
@@ -3005,19 +2768,18 @@ private fun AchievementDetailDialog(
     Dialog(onDismissRequest = onDismiss) {
         StatCard(
             modifier = Modifier.fillMaxWidth(),
-            cornerRadius = RadarRadius.panel,
-            contentPadding = PaddingValues(20.dp),
+            cornerRadius = RadarRadius.cornerPanel,
+            contentPadding = PaddingValues(RadarSpace.section),
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(RadarSpace.inset),
             ) {
                 IconBadge(
                     icon = badge.icon,
-                    tint = colors.textSecondary,
                     size = 56.dp,
-                    tone = IconTone.TRIP,
+                    tone = IconTone.NEUTRAL,
                 )
                 Text(
                     text = badge.title,
@@ -3039,10 +2801,10 @@ private fun AchievementDetailDialog(
                 } else {
                     MeterBar(
                         progress = badge.progress,
-                        height = 6.dp,
+                        height = 4.dp,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
+                            .padding(horizontal = RadarSpace.edge),
                     )
                     Text(
                         text = "${badge.subtitle} · ${(badge.progress * 100f).roundToInt()}\u00A0%",
@@ -3050,7 +2812,7 @@ private fun AchievementDetailDialog(
                         color = colors.textSecondary,
                     )
                 }
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(RadarSpace.tight))
                 PillButton(
                     text = if (uz) "Tayyor" else "Готово",
                     onClick = onDismiss,
@@ -3066,10 +2828,12 @@ private fun AchievementDetailDialog(
 @Composable
 private fun RatingDetailView(
     periodTitle: String,
+    period: StatsPeriod,
     summary: PeriodSummary,
     trips: List<TripRecord>,
     langCode: String,
     onBack: () -> Unit,
+    onClose: () -> Unit,
     onOpenTrip: (TripRecord) -> Unit,
 ) {
     val colors = LocalRadarColors.current
@@ -3078,6 +2842,39 @@ private fun RatingDetailView(
     val sortedByLowestScore = remember(trips) { trips.sortedBy { it.score ?: 101.0 } }
     val ratingVal = summary.rating
     val deltaVal = summary.ratingDelta
+    val judged = summary.cleanPasses + summary.overPasses
+    val cleanPct = if (judged > 0) ((summary.cleanPasses.toDouble() / judged.toDouble()) * 100.0).roundToInt() else null
+
+    // Единственный блок «А что если» — только здесь, в разборе рейтинга
+    val whatIfTip = remember(ratingVal, summary.topOverLocation, trips, period, langCode) {
+        val current = ratingVal ?: return@remember null
+        if (current >= 95) return@remember null
+        val topLoc = summary.topOverLocation?.takeIf { it.isNotBlank() } ?: return@remember null
+        val allPasses = trips.flatMap { it.passed }
+        val limitAtTop = allPasses.firstOrNull { it.location == topLoc }?.limitKmh
+        val estimatedGain = allPasses
+            .filter { it.location == topLoc }
+            .sumOf { passPenaltyPoints(it) }
+            .let { pts ->
+                if (trips.isEmpty()) 0 else max(1, (pts.toDouble() / max(1, trips.size)).roundToInt())
+            }
+        val hypothetical = (current + estimatedGain).coerceAtMost(100)
+        if (hypothetical <= current) return@remember null
+        val shortLoc = topLoc.substringBefore(",").take(32)
+        val title = if (limitAtTop != null) {
+            if (uz) "$shortLoc — $limitAtTop dan oshirmaslik" else "$shortLoc — не выше $limitAtTop"
+        } else {
+            if (uz) "$shortLoc — limit ichida" else "$shortLoc — в лимите"
+        }
+        val caption = if (period == StatsPeriod.MONTH) {
+            if (uz) "butun oy shunday boʻlsa — reyting $hypothetical boʻlardi" else "будь так весь месяц — рейтинг был бы $hypothetical"
+        } else {
+            if (uz) "butun hafta shunday boʻlsa — reyting $hypothetical boʻlardi" else "будь так всю неделю — рейтинг был бы $hypothetical"
+        }
+        title to caption
+    }
+
+    var showMethod by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -3090,11 +2887,20 @@ private fun RatingDetailView(
                 .background(colors.background)
                 .statusBarsPadding(),
         ) {
-            InlineNavBar(
+            SheetHeader(
                 title = if (uz) "Reyting tahlili" else "Разбор рейтинга",
+                subtitle = periodTitle,
                 onBack = onBack,
+                onClose = onClose,
+                doneLabel = if (uz) "Tayyor" else "Готово",
+                contentPadding = PaddingValues(
+                    start = RadarSpace.edge,
+                    end = RadarSpace.edge,
+                    top = RadarSpace.edge,
+                    bottom = RadarSpace.inset,
+                ),
             )
-            HorizontalDivider(thickness = 0.75.dp, color = colors.stroke)
+            HorizontalDivider(thickness = 1.dp, color = colors.stroke)
         }
 
         LazyColumn(
@@ -3102,38 +2908,34 @@ private fun RatingDetailView(
                 .weight(1f)
                 .fillMaxWidth()
                 .navigationBarsPadding(),
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(RadarSpace.edge),
+            verticalArrangement = Arrangement.spacedBy(RadarSpace.edge),
         ) {
+            // Кольцо рейтинга — ТОЛЬКО здесь (и на карточке для шеринга)
             item(key = "rating_hero") {
                 StatCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 16.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    cornerRadius = RadarRadius.cornerPanel,
+                    contentPadding = PaddingValues(RadarSpace.edge),
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(RadarSpace.edge),
                     ) {
                         if (ratingVal != null) {
                             RatingRing(score = ratingVal, size = 76.dp, strokeWidth = 6.dp)
                         } else {
-                            // Рейтинга ещё нет — тихий нейтральный круг, чтобы не читался зелёным хорошим баллом.
                             IconBadge(
                                 icon = "gauge",
-                                tint = colors.textTertiary,
                                 size = 76.dp,
+                                tone = IconTone.NEUTRAL,
                             )
                         }
                         Column(
                             modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                            verticalArrangement = Arrangement.spacedBy(RadarSpace.tight),
                         ) {
-                            Text(
-                                text = periodTitle,
-                                style = RadarTypography.caption,
-                                color = colors.textSecondary,
-                            )
                             if (ratingVal != null) {
                                 Text(
                                     text = ratingTierTitle(ratingVal, uz),
@@ -3148,57 +2950,290 @@ private fun RatingDetailView(
                                     } else {
                                         "К прошлому периоду: ${RadarFormatting.signed(deltaVal)}"
                                     },
-                                    style = RadarTypography.captionSemibold,
+                                    style = RadarTypography.body,
                                     color = if (deltaVal > 0) colors.success else colors.danger,
                                 )
                             }
-                            Text(
-                                text = if (uz) {
-                                    "Meʼyorda: ${summary.cleanPasses} · Chegarada: ${summary.edgePasses} · Oshirish: ${summary.overPasses}"
-                                } else {
-                                    "В лимите: ${summary.cleanPasses} · На грани: ${summary.edgePasses} · Превышений: ${summary.overPasses}"
-                                },
-                                style = RadarTypography.caption,
-                                color = colors.textSecondary,
-                            )
+                            if (cleanPct != null) {
+                                Text(
+                                    text = if (uz) {
+                                        "Kameralarda limit ichida: $cleanPct\u00A0%"
+                                    } else {
+                                        "У камер в лимите: $cleanPct\u00A0%"
+                                    },
+                                    style = RadarTypography.body,
+                                    color = colors.textSecondary,
+                                )
+                            }
                         }
                     }
-                    Spacer(Modifier.height(12.dp))
-                    Text(
-                        text = if (uz) {
-                            "Reyting har bir safar masofasiga mutanosib hisoblanadi. Jarimalar boʻlimidagi belgilar reytingga taʼsir qilmaydi."
-                        } else {
-                            "Рейтинг взвешен по километражу каждой поездки и зависит только от скорости у камер и плавности езды."
-                        },
-                        style = RadarTypography.caption,
-                        color = colors.textTertiary,
-                    )
                 }
             }
 
+            // Единственный блок «А что если» («Как вернуть баллы»)
+            if (whatIfTip != null) {
+                item(key = "what_if") {
+                    Column(verticalArrangement = Arrangement.spacedBy(RadarSpace.gap)) {
+                        ItogiSectionHeader(if (uz) "Ballarni qanday qaytarish mumkin" else "Как вернуть баллы")
+                        RowGroup {
+                            RowItem(
+                                title = whatIfTip.first,
+                                subtitle = whatIfTip.second,
+                                icon = "lightbulb",
+                                iconTone = IconTone.NEUTRAL,
+                                showChevron = false,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Поездки по вкладу (одна запись целого балла)
             if (sortedByLowestScore.isNotEmpty()) {
-                item(key = "trips_by_score_header") {
-                    GroupTitle(
-                        text = if (uz) "Safarlar (eng past ball yuqorida)" else "Поездки по баллу",
-                        modifier = Modifier.padding(bottom = 2.dp),
+                item(key = "trips_by_score") {
+                    Column(verticalArrangement = Arrangement.spacedBy(RadarSpace.gap)) {
+                        ItogiSectionHeader(
+                            if (uz) "Qaysi safarlar pastga tortdi" else "Какие поездки потянули вниз",
+                        )
+                        RowGroup {
+                            sortedByLowestScore.forEachIndexed { idx, trip ->
+                                if (idx > 0) RowDivider(insetStart = RowMetrics.horizontal)
+                                TripListRow(
+                                    trip = trip,
+                                    title = RadarFormatting.fullDateTime(trip.startedAtEpochSec, langCode, zone),
+                                    langCode = langCode,
+                                    onClick = { onOpenTrip(trip) },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Единственный блок «Как считаем» на весь раздел «Итоги»
+            item(key = "how_we_count") {
+                RowGroup {
+                    RowItem(
+                        title = if (uz) "Qanday hisoblaymiz" else "Как считаем",
+                        icon = "questionCircle",
+                        iconTone = IconTone.NEUTRAL,
+                        showChevron = true,
+                        onClick = { showMethod = !showMethod },
+                    )
+                    if (showMethod) {
+                        RowDivider(insetStart = RowMetrics.horizontal)
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = RadarSpace.edge, vertical = RadarSpace.inset),
+                            verticalArrangement = Arrangement.spacedBy(RadarSpace.gap),
+                        ) {
+                            Text(
+                                text = if (uz) {
+                                    "Har bir safar 100 balldan boshlanadi. Kameralarda cheklovdan oshish va keskin tezlashish-tormozlanish uchun ball yechiladi. Davr reytingi safarlar masofasiga mutanosib hisoblanadi."
+                                } else {
+                                    "Каждая поездка начинается со 100 баллов. Баллы снимаются за превышение у камер и резкие разгоны или торможения. Рейтинг периода взвешен по километражу: длинные поездки весят больше."
+                                },
+                                style = RadarTypography.body,
+                                color = colors.textSecondary,
+                            )
+                            Text(
+                                text = if (uz) {
+                                    "90–100 · aʼlo · 75–89 · yaxshi · 60–74 · oʻrtacha · 60 dan past · xavfli"
+                                } else {
+                                    "90–100 · отлично · 75–89 · хорошо · 60–74 · средне · ниже 60 · рискованно"
+                                },
+                                style = RadarTypography.captionSemibold,
+                                color = colors.textTertiary,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ==================== «Все разделы» (Смены и отметки радаров) ====================
+
+@Composable
+private fun AllSectionsPage(
+    workTripsCount: Int,
+    langCode: String,
+    onBack: () -> Unit,
+    onClose: () -> Unit,
+    onOpenShifts: () -> Unit,
+) {
+    val colors = LocalRadarColors.current
+    val uz = RadarFormatting.isUzbek(langCode)
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.background),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(colors.background)
+                .statusBarsPadding(),
+        ) {
+            SheetHeader(
+                title = if (uz) "Barcha boʻlimlar" else "Все разделы",
+                onBack = onBack,
+                onClose = onClose,
+                doneLabel = if (uz) "Tayyor" else "Готово",
+                contentPadding = PaddingValues(
+                    start = RadarSpace.edge,
+                    end = RadarSpace.edge,
+                    top = RadarSpace.edge,
+                    bottom = RadarSpace.inset,
+                ),
+            )
+            HorizontalDivider(thickness = 1.dp, color = colors.stroke)
+        }
+
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .navigationBarsPadding(),
+            contentPadding = PaddingValues(RadarSpace.edge),
+            verticalArrangement = Arrangement.spacedBy(RadarSpace.edge),
+        ) {
+            item(key = "sections_group") {
+                RowGroup {
+                    RowItem(
+                        title = if (uz) "Smenalar" else "Смены",
+                        subtitle = if (workTripsCount == 0) {
+                            if (uz) "Ish rejimida safarlar hali yoʻq" else "Поездок в режиме работы пока нет"
+                        } else null,
+                        icon = "clock",
+                        iconTone = IconTone.NEUTRAL,
+                        trailingValue = if (workTripsCount > 0) workTripsCount.toString() else null,
+                        trailingValueBold = true,
+                        showChevron = true,
+                        onClick = onOpenShifts,
+                    )
+                    RowDivider(insetStart = RowMetrics.dividerLeading)
+                    RowItem(
+                        title = if (uz) "Radar belgilaringiz" else "Ваши отметки радаров",
+                        subtitle = if (uz) {
+                            "Xaritadan yuborilgan koʻchma radarlar shu yerda koʻrinadi"
+                        } else {
+                            "Отметки треног и мобильных радаров за 30 дней"
+                        },
+                        icon = "reportTriangle",
+                        iconTone = IconTone.NEUTRAL,
+                        showChevron = false,
                     )
                 }
-                itemsIndexed(
-                    items = sortedByLowestScore,
-                    key = { index, trip -> "score_trip_${trip.id}_$index" },
-                ) { idx, trip ->
-                    TripGroupedCardItem(
-                        index = idx,
-                        count = sortedByLowestScore.size,
-                        dividerInsetStart = 70.dp,
-                        bottomSpacing = 16.dp,
-                    ) {
-                        TripListRow(
-                            trip = trip,
-                            title = RadarFormatting.fullDateTime(trip.startedAtEpochSec, langCode, zone),
-                            langCode = langCode,
-                            onClick = { onOpenTrip(trip) },
-                        )
+            }
+        }
+    }
+}
+
+@Composable
+private fun WorkShiftsPage(
+    workTrips: List<TripRecord>,
+    langCode: String,
+    onBack: () -> Unit,
+    onClose: () -> Unit,
+    onOpenTrip: (TripRecord) -> Unit,
+) {
+    val colors = LocalRadarColors.current
+    val uz = RadarFormatting.isUzbek(langCode)
+    val zone = remember { ZoneId.systemDefault() }
+
+    val byDay = remember(workTrips, zone) {
+        workTrips.groupBy { CalendarBounds.localDate(it.startedAtEpochSec, zone) }
+            .entries
+            .sortedByDescending { it.key }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.background),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(colors.background)
+                .statusBarsPadding(),
+        ) {
+            SheetHeader(
+                title = if (uz) "Smenalar" else "Смены",
+                onBack = onBack,
+                onClose = onClose,
+                doneLabel = if (uz) "Tayyor" else "Готово",
+                contentPadding = PaddingValues(
+                    start = RadarSpace.edge,
+                    end = RadarSpace.edge,
+                    top = RadarSpace.edge,
+                    bottom = RadarSpace.inset,
+                ),
+            )
+            HorizontalDivider(thickness = 1.dp, color = colors.stroke)
+        }
+
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .navigationBarsPadding(),
+            contentPadding = PaddingValues(RadarSpace.edge),
+            verticalArrangement = Arrangement.spacedBy(RadarSpace.edge),
+        ) {
+            if (byDay.isEmpty()) {
+                item(key = "shifts_empty") {
+                    EmptyState(
+                        icon = "clock",
+                        iconTone = IconTone.NEUTRAL,
+                        title = if (uz) "Smenalar hali yoʻq" else "Смен пока нет",
+                        message = if (uz) {
+                            "Ish rejimi yoqilganda kunlik smenalar shu yerda yigʻiladi."
+                        } else {
+                            "Когда включён режим работы, поездки за смену собираются здесь по дням."
+                        },
+                    )
+                }
+            } else {
+                byDay.forEach { (date, recs) ->
+                    val dist = recs.sumOf { it.distanceMeters }
+                    val mov = recs.sumOf { it.movingDuration }
+                    item(key = "shift_$date") {
+                        Column(verticalArrangement = Arrangement.spacedBy(RadarSpace.gap)) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = RadarSpace.gap),
+                                verticalAlignment = Alignment.Bottom,
+                            ) {
+                                Text(
+                                    text = formatDayGroupHeader(date, langCode, zone),
+                                    style = RadarTypography.headline,
+                                    color = colors.textPrimary,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(
+                                    text = "${RadarFormatting.distance(dist, langCode)} · ${RadarFormatting.duration(mov, langCode)}",
+                                    style = RadarTypography.body,
+                                    color = colors.textSecondary,
+                                )
+                            }
+                            RowGroup {
+                                recs.forEachIndexed { idx, rec ->
+                                    if (idx > 0) RowDivider(insetStart = RowMetrics.horizontal)
+                                    TripListRow(
+                                        trip = rec,
+                                        title = RadarFormatting.clockTime(rec.startedAtEpochSec, zone),
+                                        langCode = langCode,
+                                        onClick = { onOpenTrip(rec) },
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -3215,6 +3250,7 @@ private fun PeriodMapView(
     focusPassId: String?,
     langCode: String,
     onBack: () -> Unit,
+    onClose: () -> Unit,
 ) {
     val colors = LocalRadarColors.current
     val uz = RadarFormatting.isUzbek(langCode)
@@ -3263,11 +3299,19 @@ private fun PeriodMapView(
                 .background(colors.background)
                 .statusBarsPadding(),
         ) {
-            InlineNavBar(
+            SheetHeader(
                 title = title,
                 onBack = onBack,
+                onClose = onClose,
+                doneLabel = if (uz) "Tayyor" else "Готово",
+                contentPadding = PaddingValues(
+                    start = RadarSpace.edge,
+                    end = RadarSpace.edge,
+                    top = RadarSpace.edge,
+                    bottom = RadarSpace.inset,
+                ),
             )
-            HorizontalDivider(thickness = 0.75.dp, color = colors.stroke)
+            HorizontalDivider(thickness = 1.dp, color = colors.stroke)
         }
 
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -3300,27 +3344,32 @@ private fun PeriodMapView(
                 },
             )
 
-            // Плавающая панель поверх карты — строго MapSurface (24dp + panelShadow)
+            // Плавающая панель поверх карты — MapSurface (`cornerPanel = 20.dp`, `1dp edgeOverMap`, без тени)
             MapSurface(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(16.dp),
+                    .padding(RadarSpace.edge),
             ) {
                 val overCount = allPasses.count { it.verdict == PassVerdict.OVER }
-                val cleanCount = allPasses.count { it.verdict == PassVerdict.CLEAN }
-                Text(
-                    text = focusPass?.let {
-                        "${it.location.ifBlank { RadarFormatting.cameraTypeTitle(it.kind, langCode) }} · ${it.speedKmh.roundToInt()} ${RadarFormatting.speedUnit(langCode)}"
-                    } ?: if (uz) {
-                        "Jami kameralar: ${allPasses.size} · Meʼyorda: $cleanCount · Oshirish: $overCount"
-                    } else {
-                        "Проездов камер: ${allPasses.size} · В лимите: $cleanCount · Превышений: $overCount"
-                    },
-                    style = RadarTypography.bodyMedium,
-                    color = colors.textPrimary,
-                )
+                val judgedCount = allPasses.count { it.verdict != PassVerdict.UNKNOWN }
+                val mapVerdict = CameraVerdict.of(judged = judgedCount, over = overCount)
+                if (focusPass != null) {
+                    Text(
+                        text = "${focusPass.location.ifBlank { RadarFormatting.cameraTypeTitle(focusPass.kind, langCode) }} · ${focusPass.speedKmh.roundToInt()} ${RadarFormatting.speedUnit(langCode)}",
+                        style = RadarTypography.bodyMedium,
+                        color = colors.textPrimary,
+                    )
+                } else if (mapVerdict != null) {
+                    ItogiVerdictLine(verdict = mapVerdict, uz = uz)
+                } else {
+                    Text(
+                        text = if (uz) "Yoʻlda kameralar boʻlmagan" else "Камер по пути не было",
+                        style = RadarTypography.bodyMedium,
+                        color = colors.textSecondary,
+                    )
+                }
             }
         }
     }
@@ -3387,7 +3436,7 @@ private fun formatDayGroupHeader(date: LocalDate, langCode: String, zone: ZoneId
     }
 }
 
-private fun formatTripsCount(count: Int, uz: Boolean): String {
+internal fun formatTripsCount(count: Int, uz: Boolean): String {
     if (uz) return "$count\u00A0safar"
     val mod100 = count % 100
     val mod10 = count % 10
@@ -3400,7 +3449,7 @@ private fun formatTripsCount(count: Int, uz: Boolean): String {
     return "$count\u00A0$word"
 }
 
-private fun formatPassesCount(count: Int, uz: Boolean): String {
+internal fun formatPassesCount(count: Int, uz: Boolean): String {
     if (uz) return "$count\u00A0ta kamera oʻtishi"
     val mod100 = count % 100
     val mod10 = count % 10

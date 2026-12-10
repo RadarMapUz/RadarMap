@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,7 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -38,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -45,6 +44,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import uz.radarmap.data.AppSettings
 import uz.radarmap.data.PlaceSlot
 import uz.radarmap.data.SavedPlace
@@ -53,15 +53,19 @@ import uz.radarmap.data.UserPlacesAndCarStore
 import uz.radarmap.designsystem.EmptyState
 import uz.radarmap.designsystem.FormHeader
 import uz.radarmap.designsystem.IconTone
-import uz.radarmap.designsystem.InlineNavBar
 import uz.radarmap.designsystem.LocalRadarColors
 import uz.radarmap.designsystem.RadarFormatting
 import uz.radarmap.designsystem.RadarRadius
+import uz.radarmap.designsystem.RadarSpace
 import uz.radarmap.designsystem.RadarTypography
 import uz.radarmap.designsystem.RadarUiIcon
+import uz.radarmap.designsystem.RecentPlaceLook
+import uz.radarmap.designsystem.RowDivider
+import uz.radarmap.designsystem.RowGroup
+import uz.radarmap.designsystem.RowMetrics
+import uz.radarmap.designsystem.SheetHeader
 import uz.radarmap.domain.GeoMath
 import uz.radarmap.domain.GeoPoint
-import uz.radarmap.domain.TripRecord
 import uz.radarmap.network.CngService
 import uz.radarmap.network.SearchIndexStore
 import uz.radarmap.network.TileReleaseStore
@@ -74,13 +78,14 @@ private sealed interface MyPlacesSubScreen {
 }
 
 /**
- * Лист «Мои места» 1:1 с `MyPlacesSheet.swift` (кнопка звезды на `IdleDock`):
- * - `InlineNavBar`: «Мои места» / «Mening joylarim» + «Готово» / «Tayyor».
- * - 3 секции на `colors.background`:
- *   1) 2-колоночный ряд `PlaceSlotTile` (Дом / Работа) с меню `…` (Изменить / Удалить) и стрелкой маршрута;
- *   2) `FormHeader("Избранное")` + `EmptyState` или `RowGroup` с `IconBadge("star", colors.accent)`,
- *      удалением и строкой «Добавить место» (`plus`);
- *   3) `FormHeader("Недавние")` + `RowGroup` (если есть недавние места).
+ * Лист «Мои места» 1:1 с `s34-1210/MyPlacesSheet.swift` и единым языком дизайна (§4.6):
+ * - Шапка `SheetHeader` «Мои места» / «Mening joylarim».
+ * - Секция 1 (`RowGroup`): чистые строки Дом (`IconTone.BLUE`) и Работа (`IconTone.AMBER`).
+ *   Касание строки сразу строит маршрут (или открывает выбор, если место не задано);
+ *   справа «Изменить» / «Задать» с меню выбора (текущее место, поиск, карта, удалить).
+ * - Секция 2 (`RowGroup`): Избранное с плиткой вида заведения (`IconTone.ofVenueKind(...)` или `IconTone.NEUTRAL`),
+ *   касание строки строит маршрут, справа меню «…» (карта, удалить).
+ * - Секции «Недавние» и синих стрелок маршрута в строках НЕТ (недавние живут в Поиске).
  */
 @Composable
 fun MyPlacesSheet(
@@ -98,9 +103,9 @@ fun MyPlacesSheet(
     onClose: () -> Unit,
 ) {
     val colors = LocalRadarColors.current
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val appState by settings.state.collectAsStateWithLifecycle()
-    val tripHistory by (tripStore?.history?.collectAsStateWithLifecycle() ?: remember { mutableStateOf<List<TripRecord>>(emptyList()) })
 
     val isUz = isUzbekLanguage(appState.language)
     val lang = if (isUz) "uz" else "ru"
@@ -110,6 +115,43 @@ fun MyPlacesSheet(
     var pendingFavorite by remember { mutableStateOf<SearchSelection?>(null) }
     var favoriteNameInput by remember { mutableStateOf("") }
     var undoState by remember { mutableStateOf<PlaceUndoState?>(null) }
+
+    fun triggerPrimaryRoute(sel: SearchSelection) {
+        if (hasActiveRoute && onAddStop != null) {
+            onAddStop(sel)
+        } else {
+            effectiveRoute(sel)
+        }
+    }
+
+    fun assignCurrentPositionToSlot(slot: PlaceSlot, prev: SavedPlace?) {
+        val pos = userPosition ?: return
+        scope.launch {
+            val resolved = withTimeoutOrNull(1_000L) {
+                PlaceTitleResolver.resolveAddress(
+                    context = context,
+                    searchIndexStore = searchIndexStore,
+                    point = pos,
+                    isUz = isUz,
+                ).title
+            }
+            val finalTitle = PlaceNameHelper.shown(resolved, isUz)
+            saveSlotPlace(
+                settings = settings,
+                userStore = userStore,
+                slot = slot,
+                title = finalTitle,
+                subtitle = "",
+                coordinate = pos,
+            )
+            undoState = PlaceUndoState(
+                text = "${slotName(slot, isUz)}: $finalTitle",
+                onUndo = {
+                    scope.launch { restoreSlotPlace(settings, userStore, slot, prev) }
+                },
+            )
+        }
+    }
 
     // Вложенные экраны назначения Дом/Работа и добавления в Избранное
     when (val sub = subScreen) {
@@ -212,52 +254,206 @@ fun MyPlacesSheet(
             .imePadding(),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            InlineNavBar(
+            SheetHeader(
                 title = if (isUz) "Mening joylarim" else "Мои места",
-                trailingLabel = if (isUz) "Tayyor" else "Готово",
-                onTrailing = onClose,
+                doneLabel = if (isUz) "Tayyor" else "Готово",
+                onClose = onClose,
+                contentPadding = PaddingValues(
+                    start = RadarSpace.edge,
+                    end = RadarSpace.gap,
+                    top = RadarSpace.edge,
+                    bottom = RadarSpace.gap,
+                ),
             )
 
             LazyColumn(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                contentPadding = PaddingValues(
+                    start = RadarSpace.edge,
+                    end = RadarSpace.edge,
+                    top = RadarSpace.gap,
+                    bottom = RadarSpace.section,
+                ),
             ) {
-                // 1. Дом и Работа — 2-колоночный ряд плиток
-                item("slots") {
-                    PlaceSlotRow(
-                        homePlace = appState.homePlace,
-                        workPlace = appState.workPlace,
-                        tripHistory = tripHistory,
-                        isUz = isUz,
-                        lang = lang,
-                        onShow = onSelect,
-                        onRoute = effectiveRoute,
-                        onAssignSlot = { slot ->
-                            val prev = if (slot == PlaceSlot.HOME) appState.homePlace else appState.workPlace
-                            subScreen = MyPlacesSubScreen.AssignSlotSearch(slot, prev)
-                        },
-                        onDeleteSlot = { slot, prev ->
-                            scope.launch {
-                                restoreSlotPlace(settings, userStore, slot, null)
-                                undoState = PlaceUndoState(
-                                    text = when (slot) {
-                                        PlaceSlot.HOME -> if (isUz) "Uy o‘chirildi" else "Дом удалён"
-                                        PlaceSlot.WORK -> if (isUz) "Ish o‘chirildi" else "Работа удалена"
-                                    },
-                                    onUndo = {
-                                        scope.launch { restoreSlotPlace(settings, userStore, slot, prev) }
-                                    },
+                // 1. Дом и Работа — чистые строки в одном RowGroup (Дом = BLUE, Работа = AMBER)
+                item("slots_group") {
+                    RowGroup {
+                        val slots = listOf(PlaceSlot.HOME, PlaceSlot.WORK)
+                        slots.forEachIndexed { idx, slot ->
+                            if (idx > 0) RowDivider(insetStart = RowMetrics.dividerLeading)
+                            val place = if (slot == PlaceSlot.HOME) appState.homePlace else appState.workPlace
+                            val slotTitle = slotName(slot, isUz)
+                            val iconName = if (slot == PlaceSlot.HOME) "home" else "work"
+                            val setTone = if (slot == PlaceSlot.HOME) IconTone.BLUE else IconTone.AMBER
+                            val addressCaption = if (place != null) {
+                                if (
+                                    (place.name == "Дом" || place.name == "Uy" || place.name == "Работа" || place.name == "Ish") &&
+                                    place.subtitle.isNotBlank()
+                                ) {
+                                    PlaceNameHelper.shown(place.subtitle, isUz)
+                                } else {
+                                    PlaceNameHelper.shown(place.name, isUz)
+                                }
+                            } else {
+                                when (slot) {
+                                    PlaceSlot.HOME -> if (isUz) "Belgilanmagan" else "Не задан"
+                                    PlaceSlot.WORK -> if (isUz) "Belgilanmagan" else "Не задана"
+                                }
+                            }
+                            val sel = place?.let {
+                                SearchSelection(
+                                    title = slotTitle,
+                                    subtitle = addressCaption,
+                                    coordinate = it.coordinate,
                                 )
                             }
-                        },
-                    )
+                            var assignMenuOpen by remember(slot) { mutableStateOf(false) }
+
+                            PlaceRow(
+                                icon = iconName,
+                                iconTone = if (place != null) setTone else IconTone.NEUTRAL,
+                                title = slotTitle,
+                                caption = addressCaption,
+                                onClick = {
+                                    if (sel != null) {
+                                        triggerPrimaryRoute(sel)
+                                    } else {
+                                        subScreen = MyPlacesSubScreen.AssignSlotSearch(slot, null)
+                                    }
+                                },
+                                contextMenu = if (sel != null) {
+                                    { dismiss ->
+                                        PlaceRouteContextMenuItems(
+                                            hasActiveRoute = hasActiveRoute,
+                                            isUz = isUz,
+                                            onShowOnMap = { onSelect(sel) },
+                                            onReplaceDestination = { effectiveRoute(sel) },
+                                            onDismiss = dismiss,
+                                        )
+                                    }
+                                } else null,
+                                trailing = {
+                                    Box {
+                                        Box(
+                                            modifier = Modifier
+                                                .defaultMinSize(
+                                                    minWidth = RadarRadius.controlSize,
+                                                    minHeight = RadarRadius.controlSize,
+                                                )
+                                                .clip(RoundedCornerShape(RadarRadius.cornerSmall))
+                                                .clickable(role = Role.Button) { assignMenuOpen = true }
+                                                .padding(horizontal = RadarSpace.gap, vertical = RadarSpace.gap),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text(
+                                                text = if (place != null) {
+                                                    if (isUz) "O‘zgartirish" else "Изменить"
+                                                } else {
+                                                    if (isUz) "Belgilash" else "Задать"
+                                                },
+                                                style = RadarTypography.bodyMedium,
+                                                color = colors.accent,
+                                                maxLines = 1,
+                                            )
+                                        }
+                                        DropdownMenu(
+                                            expanded = assignMenuOpen,
+                                            onDismissRequest = { assignMenuOpen = false },
+                                            containerColor = colors.surface,
+                                        ) {
+                                            if (userPosition != null) {
+                                                DropdownMenuItem(
+                                                    text = {
+                                                        Text(
+                                                            text = if (isUz) "Hozirgi joy" else "Текущее место",
+                                                            style = RadarTypography.body,
+                                                            color = colors.textPrimary,
+                                                        )
+                                                    },
+                                                    leadingIcon = {
+                                                        RadarUiIcon(name = "locationFill", tint = colors.textSecondary, size = 16.dp)
+                                                    },
+                                                    onClick = {
+                                                        assignMenuOpen = false
+                                                        assignCurrentPositionToSlot(slot, place)
+                                                    },
+                                                )
+                                            }
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        text = if (isUz) "Manzil izlash" else "Найти адрес",
+                                                        style = RadarTypography.body,
+                                                        color = colors.textPrimary,
+                                                    )
+                                                },
+                                                leadingIcon = {
+                                                    RadarUiIcon(name = "search", tint = colors.textSecondary, size = 16.dp)
+                                                },
+                                                onClick = {
+                                                    assignMenuOpen = false
+                                                    subScreen = MyPlacesSubScreen.AssignSlotSearch(slot, place)
+                                                },
+                                            )
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        text = if (isUz) "Xaritadan tanlash" else "Выбрать на карте",
+                                                        style = RadarTypography.body,
+                                                        color = colors.textPrimary,
+                                                    )
+                                                },
+                                                leadingIcon = {
+                                                    RadarUiIcon(name = "map", tint = colors.textSecondary, size = 16.dp)
+                                                },
+                                                onClick = {
+                                                    assignMenuOpen = false
+                                                    subScreen = MyPlacesSubScreen.AssignSlotMap(slot, place)
+                                                },
+                                            )
+                                            if (place != null) {
+                                                DropdownMenuItem(
+                                                    text = {
+                                                        Text(
+                                                            text = if (isUz) "O‘chirish" else "Удалить",
+                                                            style = RadarTypography.body,
+                                                            color = colors.danger,
+                                                        )
+                                                    },
+                                                    leadingIcon = {
+                                                        RadarUiIcon(name = "trash", tint = colors.danger, size = 16.dp)
+                                                    },
+                                                    onClick = {
+                                                        assignMenuOpen = false
+                                                        val prev = place
+                                                        scope.launch {
+                                                            restoreSlotPlace(settings, userStore, slot, null)
+                                                            undoState = PlaceUndoState(
+                                                                text = when (slot) {
+                                                                    PlaceSlot.HOME -> if (isUz) "Uy o‘chirildi" else "Дом удалён"
+                                                                    PlaceSlot.WORK -> if (isUz) "Ish o‘chirildi" else "Работа удалена"
+                                                                },
+                                                                onUndo = {
+                                                                    scope.launch { restoreSlotPlace(settings, userStore, slot, prev) }
+                                                                },
+                                                            )
+                                                        }
+                                                    },
+                                                )
+                                            }
+                                        }
+                                    }
+                                },
+                            )
+                        }
+                    }
                 }
 
-                // 2. Избранное
+                // 2. Избранное (плитка вида заведения по IconTone.ofVenueKind, касание строит маршрут)
+                item("favorites_spacer") { Spacer(Modifier.height(RadarSpace.section)) }
                 item("favorites_header") {
-                    Spacer(Modifier.height(10.dp))
                     FormHeader(text = if (isUz) "Tanlanganlar" else "Избранное")
                 }
 
@@ -265,7 +461,7 @@ fun MyPlacesSheet(
                     item("favorites_empty") {
                         EmptyState(
                             icon = "star",
-                            iconTone = IconTone.MONEY,
+                            iconTone = IconTone.NEUTRAL,
                             title = if (isUz) "Tanlanganlar hali yo‘q" else "Избранного пока нет",
                             message = if (isUz) "Dacha, sportzal, ota-ona — bir bosishda marshrut"
                             else "Дача, спортзал, родители — маршрут в одно касание",
@@ -275,42 +471,49 @@ fun MyPlacesSheet(
                         )
                     }
                 } else {
-                    val favoritesList = appState.favorites
-                    itemsIndexed(
-                        items = favoritesList,
-                        key = { idx, place -> "fav_${place.id}_$idx" },
-                    ) { idx, place ->
-                        val shownTitle = PlaceNameHelper.shown(place.name, isUz)
-                        val distText = userPosition?.let {
-                            RadarFormatting.distance(GeoMath.fastDistance(it, place.coordinate), lang)
-                        }
-                        val caption = listOfNotNull(
-                            place.subtitle.takeIf { it.isNotBlank() && !it.equals(shownTitle, ignoreCase = true) },
-                            distText,
-                        ).joinToString(" · ").takeIf { it.isNotEmpty() }
-                        val sel = SearchSelection(
-                            title = shownTitle,
-                            subtitle = place.subtitle,
-                            coordinate = place.coordinate,
-                        )
-                        var menuOpen by remember(place.id) { mutableStateOf(false) }
+                    item("favorites_group") {
+                        RowGroup {
+                            val favoritesList = appState.favorites
+                            favoritesList.forEachIndexed { idx, place ->
+                                if (idx > 0) RowDivider(insetStart = RowMetrics.dividerLeading)
+                                val shownTitle = PlaceNameHelper.shown(place.name, isUz)
+                                val kind = RecentPlaceLook.venueKind(place.name)
+                                val favIcon = kind?.let { VenueMeta.icon(it) } ?: "star"
+                                val favTone = kind?.let { IconTone.ofVenueKind(it) } ?: IconTone.NEUTRAL
+                                val distText = userPosition?.let {
+                                    RadarFormatting.distance(GeoMath.fastDistance(it, place.coordinate), lang)
+                                }
+                                val caption = listOfNotNull(
+                                    place.subtitle.takeIf { it.isNotBlank() && !it.equals(shownTitle, ignoreCase = true) },
+                                    distText,
+                                ).joinToString(" · ").takeIf { it.isNotEmpty() }
+                                val sel = SearchSelection(
+                                    title = shownTitle,
+                                    subtitle = place.subtitle,
+                                    coordinate = place.coordinate,
+                                )
+                                var menuOpen by remember(place.id) { mutableStateOf(false) }
 
-                        GroupedCardRow(
-                            isFirst = idx == 0,
-                            isLast = false,
-                        ) {
-                            PlaceRow(
-                                icon = "star",
-                                iconTone = IconTone.MONEY,
-                                title = shownTitle,
-                                caption = caption,
-                                onClick = { onSelect(sel) },
-                                trailing = {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                PlaceRow(
+                                    icon = favIcon,
+                                    iconTone = favTone,
+                                    title = shownTitle,
+                                    caption = caption,
+                                    onClick = { triggerPrimaryRoute(sel) },
+                                    contextMenu = { dismiss ->
+                                        PlaceRouteContextMenuItems(
+                                            hasActiveRoute = hasActiveRoute,
+                                            isUz = isUz,
+                                            onShowOnMap = { onSelect(sel) },
+                                            onReplaceDestination = { effectiveRoute(sel) },
+                                            onDismiss = dismiss,
+                                        )
+                                    },
+                                    trailing = {
                                         Box {
                                             Box(
                                                 modifier = Modifier
-                                                    .size(width = 40.dp, height = RadarRadius.controlSize)
+                                                    .size(RadarRadius.controlSize)
                                                     .clip(CircleShape)
                                                     .semantics {
                                                         contentDescription = if (isUz) "Yana" else "Ещё"
@@ -329,6 +532,22 @@ fun MyPlacesSheet(
                                                 onDismissRequest = { menuOpen = false },
                                                 containerColor = colors.surface,
                                             ) {
+                                                DropdownMenuItem(
+                                                    text = {
+                                                        Text(
+                                                            text = if (isUz) "Xaritada ko‘rsatish" else "Показать на карте",
+                                                            style = RadarTypography.body,
+                                                            color = colors.textPrimary,
+                                                        )
+                                                    },
+                                                    leadingIcon = {
+                                                        RadarUiIcon(name = "map", tint = colors.textSecondary, size = 16.dp)
+                                                    },
+                                                    onClick = {
+                                                        menuOpen = false
+                                                        onSelect(sel)
+                                                    },
+                                                )
                                                 DropdownMenuItem(
                                                     text = {
                                                         Text(
@@ -378,85 +597,20 @@ fun MyPlacesSheet(
                                                 )
                                             }
                                         }
-                                        RouteActionControl(
-                                            hasActiveRoute = hasActiveRoute,
-                                            onRoute = { effectiveRoute(sel) },
-                                            onAddStop = onAddStop?.let { add -> { add(sel) } },
-                                            isUz = isUz,
-                                        )
-                                    }
-                                },
-                            )
-                        }
-                    }
+                                    },
+                                )
+                            }
 
-                    item("favorites_add") {
-                        GroupedCardRow(
-                            isFirst = false,
-                            isLast = true,
-                        ) {
+                            RowDivider(insetStart = RowMetrics.dividerLeading)
                             PlaceActionRow(
                                 icon = "plus",
-                                iconTone = IconTone.ROUTE,
+                                iconTone = IconTone.NEUTRAL,
                                 title = if (isUz) "Joy qo‘shish" else "Добавить место",
                                 onClick = { subScreen = MyPlacesSubScreen.PickFavoriteSearch },
                             )
                         }
                     }
                 }
-
-                // 3. Недавние
-                if (appState.recents.isNotEmpty()) {
-                    item("recents_header") {
-                        Spacer(Modifier.height(10.dp))
-                        FormHeader(text = if (isUz) "So‘nggi" else "Недавние")
-                    }
-                    val recentsList = appState.recents
-                    itemsIndexed(
-                        items = recentsList,
-                        key = { idx, place -> "recent_${place.id}_$idx" },
-                    ) { idx, place ->
-                        val shownTitle = PlaceNameHelper.shown(place.name, isUz)
-                        val distText = userPosition?.let {
-                            RadarFormatting.distance(GeoMath.fastDistance(it, place.coordinate), lang)
-                        }
-                        val sel = SearchSelection(
-                            title = shownTitle,
-                            subtitle = place.subtitle,
-                            coordinate = place.coordinate,
-                        )
-                        val look = RecentPlaceLook.classify(
-                            title = place.name,
-                            lat = place.lat,
-                            lon = place.lon,
-                            home = appState.homePlace?.coordinate,
-                            work = appState.workPlace?.coordinate,
-                            isUz = isUz,
-                        )
-                        GroupedCardRow(
-                            isFirst = idx == 0,
-                            isLast = idx == recentsList.lastIndex,
-                        ) {
-                            PlaceRow(
-                                icon = look.icon,
-                                iconTone = look.tone,
-                                title = shownTitle,
-                                caption = distText,
-                                onClick = { onSelect(sel) },
-                                trailing = {
-                                    RouteActionControl(
-                                        hasActiveRoute = hasActiveRoute,
-                                        onRoute = { effectiveRoute(sel) },
-                                        onAddStop = onAddStop?.let { add -> { add(sel) } },
-                                        isUz = isUz,
-                                    )
-                                },
-                            )
-                        }
-                    }
-                }
-
-                item("bottom_spacer") { Spacer(Modifier.height(16.dp)) }
             }
         }
 
@@ -468,7 +622,7 @@ fun MyPlacesSheet(
                 onDismiss = { undoState = null },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .padding(horizontal = RadarSpace.edge, vertical = RadarSpace.inset),
             )
         }
     }
@@ -488,19 +642,19 @@ fun MyPlacesSheet(
                 )
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(RadarSpace.gap)) {
                     Text(
                         text = "$addressShown\n${if (isUz) "Bo‘sh qoldirsangiz — manzil saqlanadi" else "Пусто — сохраним адрес"}",
-                        style = RadarTypography.caption,
+                        style = RadarTypography.body,
                         color = colors.textSecondary,
                     )
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .defaultMinSize(minHeight = 42.dp)
-                            .clip(RoundedCornerShape(RadarRadius.small))
+                            .defaultMinSize(minHeight = RadarRadius.controlSize)
+                            .clip(RoundedCornerShape(RadarRadius.cornerInner))
                             .background(colors.quietFill)
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                            .padding(horizontal = RadarSpace.inset, vertical = RadarSpace.inset),
                         contentAlignment = Alignment.CenterStart,
                     ) {
                         if (favoriteNameInput.isEmpty()) {

@@ -58,7 +58,7 @@ struct JunctionInsetSlot: View {
     }
 
     private func apply(_ next: JunctionInset.Phase, _ nextReason: JunctionInset.Reason?) {
-        let moved = next.along != phase.along
+        let moved = next.along != phase.along || nextReason != reason
         phase = next
         reason = nextReason
         if moved { refreshKey() }
@@ -98,6 +98,7 @@ private struct JunctionInsetWatch: View {
     @Environment(AppEnvironment.self) private var env
     let onPhase: (JunctionInset.Phase, JunctionInset.Reason?) -> Void
     @State private var phase: JunctionInset.Phase = .idle
+    @State private var reason: JunctionInset.Reason?
 
     var body: some View {
         let route = env.route
@@ -114,8 +115,11 @@ private struct JunctionInsetWatch: View {
             .allowsHitTesting(false)
             .onChange(of: input, initial: true) { _, input in
                 let next = JunctionInset.next(phase, input)
-                guard next != phase else { return }
+                // Уровни дорог приходят позже: крестовина становится развязкой
+                // без смены фазы — снимок нужен с её охватом.
+                guard next != phase || input.reason != reason else { return }
                 phase = next
+                reason = input.reason
                 onPhase(next, input.reason)
             }
     }

@@ -178,6 +178,7 @@ extension MapScreen {
             newCameras: mode.showsActionBar && !env.location.isTripActive && env.roadMemory.plaqueKey != nil,
             parkedCar: map.parkedCarWanted,
             offlineOffer: map.offlineOfferWanted,
+            offlineBusy: map.offlineOfferBusy,
             answer: bottomAnswerShown,
             menuOpen: popover != nil,
             inTrip: env.location.isTripActive))

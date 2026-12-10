@@ -33,6 +33,17 @@ final class MapCardQueueTests: XCTestCase {
         XCTAssertEqual(idle(), Queue.Visible())
     }
 
+    /// Загрузка карты идёт или оборвалась — ответ на касание человека: не ждёт
+    /// плашку «Всегда», но уступает «сломано главное» и меню.
+    func testOfflineDownloadDoesNotQueueBehindNotices() {
+        let busy = Queue.Wants(top: .accessAlways, offlineOffer: true, offlineBusy: true)
+        XCTAssertEqual(Queue.visible(busy), Queue.Visible(offlineOffer: true))
+        let critical = Queue.Wants(top: .access, offlineOffer: true, offlineBusy: true)
+        XCTAssertEqual(Queue.visible(critical), Queue.Visible(top: true))
+        let menu = Queue.Wants(offlineOffer: true, offlineBusy: true, menuOpen: true)
+        XCTAssertEqual(Queue.visible(menu), Queue.Visible())
+    }
+
     /// Разовая подсказка — младше всех: про жест, не про состояние.
     func testHintWaitsForEveryCard() {
         XCTAssertEqual(idle(top: .hint, offlineOffer: true), Queue.Visible(offlineOffer: true))

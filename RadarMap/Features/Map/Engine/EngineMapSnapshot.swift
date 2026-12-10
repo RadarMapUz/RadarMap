@@ -97,7 +97,7 @@ enum EngineMapSnapshot {
             guard driving else { return }
             // Кроны деревьев на врезке в 160 pt — рябь, за которой не видно узла.
             for layer in style.layers where EngineModernStyle.hiddenWhileDriving(layer.identifier)
-                || layer.identifier.contains("tree") {
+                || layer.identifier == "trees" || layer.identifier.hasPrefix("radar-tree") {
                 layer.isVisible = false
             }
         }

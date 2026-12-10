@@ -53,6 +53,9 @@ nonisolated enum MapCardQueue {
         var newCameras = false
         var parkedCar = false
         var offlineOffer = false
+        /// Карта качается или не скачалась — ответ на действие человека, а не
+        /// справка: ждать очереди за плашкой «Всегда» он не должен.
+        var offlineBusy = false
         /// Внизу ответ: вопрос, своё касание, итог поездки, прибытие,
         /// «Похоже, вы едете».
         var answer = false
@@ -76,6 +79,7 @@ nonisolated enum MapCardQueue {
         }
         if let top = wants.top, critical.contains(top) { return Visible(top: true) }
         if wants.answer { return Visible() }
+        if wants.offlineOffer && wants.offlineBusy { return Visible(offlineOffer: !wants.menuOpen) }
         var wanted: [Card] = []
         if let top = wants.top { wanted.append(top == .hint ? .hint : .top) }
         if wants.newCameras { wanted.append(.newCameras) }

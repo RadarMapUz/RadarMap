@@ -100,6 +100,8 @@ final class MapState {
     /// MapCardWantsReporter, при смене.
     var parkedCarWanted = false
     var offlineOfferWanted = false
+    /// Загрузка идёт или оборвалась (MapCardQueue.Wants.offlineBusy).
+    var offlineOfferBusy = false
     /// Верхние плашки, закрытые крестиком (ключ — причина, а не вид). В памяти
     /// сцены, а не в Storage: состояния недолгие, а лишний ключ — навсегда.
     var dismissedNotices: Set<String> = []

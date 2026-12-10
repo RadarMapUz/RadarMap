@@ -50,7 +50,8 @@ struct RowContent: View {
     /// Раскрывашка: шеврон вниз, повёрнут, когда открыто; nil — переход.
     var expanded: Bool? = nil
 
-    /// Значение длиннее — фраза, а не число: ей разрешено уйти под заголовок.
+    /// Значение длиннее и без цифр — фраза: ей разрешено уйти под заголовок;
+    /// число («2,2 млн сум») остаётся справа и сжимается, как раньше.
     private static let wordyValueLength = 8
 
     var body: some View {
@@ -80,7 +81,8 @@ struct RowContent: View {
                     }
                     captionText
                 }
-            } else if let value, value.count > Self.wordyValueLength {
+            } else if let value, value.count > Self.wordyValueLength,
+                      !value.contains(where: \.isNumber) {
                 // Значение-фраза («обо всех заранее») не рвёт заголовок посреди
                 // слова: не влезло рядом — уходит под заголовок (снимок 390 pt).
                 VStack(alignment: .leading, spacing: Theme.Space.tight) {

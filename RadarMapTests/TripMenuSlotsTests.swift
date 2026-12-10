@@ -41,12 +41,20 @@ final class TripMenuSlotsTests: XCTestCase {
             .contains { $0.action == .startTrip }, "поездка уже идёт")
     }
 
-    /// «Еду домой» — только когда есть круг семьи; иначе строки нет вовсе.
-    func testGoingHomeOnlyWithFamily() {
-        let family = Slots.tiles(.init(dock: .init(startButton: true), offersGoingHome: true))
-        XCTAssertEqual(family.map(\.action), [.layers, .myPlaces, .addCamera, .goingHome, .settings])
-        let alone = Slots.tiles(.init(dock: .init(startButton: true)))
-        XCTAssertEqual(alone.map(\.action), [.layers, .myPlaces, .addCamera, .settings])
+    /// «Еду домой» в покое не действует (ждёт поездку) — строки нет, даже
+    /// если флаг пришёл.
+    func testIdleHasNoGoingHome() {
+        let tiles = Slots.tiles(.init(dock: .init(startButton: true), offersGoingHome: true))
+        XCTAssertEqual(tiles.map(\.action), [.layers, .myPlaces, .addCamera, .settings])
+    }
+
+    /// Подсказка «Похоже, вы едете» с кнопкой старта на экране — строки
+    /// старта в «Ещё» нет: один вход в старт.
+    func testDrivingHintTakesTheStart() {
+        let hint = Slots.tiles(.init(dock: .init(tripStartsItself: true, drivingHint: true), canStartTrip: true))
+        XCTAssertFalse(hint.contains { $0.action == .startTrip })
+        let calm = Slots.tiles(.init(dock: .init(tripStartsItself: true, drivingHint: false), canStartTrip: true))
+        XCTAssertTrue(calm.contains { $0.action == .startTrip })
     }
 
     /// Покою не важны скорость и третий ряд: строки те же на ходу пассажиром.

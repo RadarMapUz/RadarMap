@@ -27,11 +27,18 @@ struct IdleDock: View {
     /// Ручной старт: без нажатия поездки не будет — кнопка в доке; nil —
     /// поездка начнётся сама, запасной старт в «…».
     var onStartTrip: (() -> Void)? = nil
+    /// У каких мест стоим — прошлое решение для гистерезиса (DestinationChips.hereKinds).
+    @State private var hereKinds: Set<FrequentPlaces.Kind> = []
 
     var body: some View {
         let _ = Perf.event(Perf.Name.idleDock)
         let guess = Self.guess(env)
-        IdleDockContent(chips: chips(guess),
+        let places = places
+        let here = DestinationChips.hereKinds(places: places,
+                                              here: env.location.coarseCoordinate.map { ($0.latitude, $0.longitude) },
+                                              wasHere: hereKinds)
+        IdleDockContent(chips: DestinationChips.make(places: places, guess: guess.map { ($0.kind, $0.commuteSeconds) },
+                                                     hidden: here),
                         guessSpoken: guess.map { guess in
                             [guess.kind.suggestionTitle, guess.spokenCommuteText, guess.placeTitle]
                                 .compactMap { $0 }.joined(separator: ", ")
@@ -47,9 +54,10 @@ struct IdleDock: View {
                         },
                         onStartTrip: onStartTrip,
                         onStopSuggesting: { env.settings.destinationSuggestions = false })
+            .onChange(of: here, initial: true) { _, now in hereKinds = now }
     }
 
-    private func chips(_ guess: DestinationGuess?) -> [DestinationChips.Chip] {
+    private var places: [FrequentPlaces.Kind: DestinationChips.Place] {
         let settings = env.settings
         var manual: [FrequentPlaces.Kind: DestinationChips.Place] = [:]
         for (kind, slot) in [(FrequentPlaces.Kind.home, PlaceSlot.home), (.work, .work)] {
@@ -57,11 +65,8 @@ struct IdleDock: View {
                 manual[kind] = DestinationChips.Place(lat: place.lat, lon: place.lon, title: place.title)
             }
         }
-        return DestinationChips.make(
-            manual: manual,
-            learned: settings.destinationSuggestions ? env.learnedPlaces : [],
-            guess: guess.map { ($0.kind, $0.commuteSeconds) },
-            here: env.location.coarseCoordinate.map { ($0.latitude, $0.longitude) })
+        return DestinationChips.places(manual: manual,
+                                       learned: settings.destinationSuggestions ? env.learnedPlaces : [])
     }
 
     /// Уверенная догадка «куда сейчас» — общая с машиной (DestinationGuess):

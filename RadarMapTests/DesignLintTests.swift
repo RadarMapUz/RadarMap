@@ -266,8 +266,9 @@ final class DesignLintTests: XCTestCase {
                  }),
             // Капсула — форма только чипа выбора (2.2): чип — в `ChoiceChip` и
             // `MapChip`, остальное — `// lint:allow чип выбора` по строке.
+            // Обводка капсулой (`overlay`, `.stroke`) — та же форма поверхности.
             Rule(name: "R11 капсула не у чипа выбора",
-                 regex: re(#"in: Capsule\(\)|(?:clipShape|contentShape|mapSurface|carPanel|background)\(Capsule\(\)"#),
+                 regex: re(#"in: Capsule\(\)|(?:clipShape|contentShape|mapSurface|carPanel|background|overlay)\(Capsule\(\)|Capsule\(\)\s*\.(?:stroke|strokeBorder)\("#),
                  appliesTo: { !$0.hasSuffix("DesignSystem/Controls.swift") && !$0.hasSuffix("DesignSystem/MapChip.swift") }),
         ]
     }
@@ -376,6 +377,8 @@ final class DesignLintTests: XCTestCase {
             (".font(.ui(15).weight(.medium))", "R7"),
             (".background(Theme.quietFill, in: Capsule())", "R11"),
             (".mapSurface(Capsule())", "R11"),
+            (".overlay(Capsule().strokeBorder(Theme.edgeOverMap, lineWidth: 1))", "R11"),
+            ("Capsule().stroke(Theme.stroke, lineWidth: 1)", "R11"),
         ]
         for (code, rule) in samples {
             XCTAssertTrue(hits(code).contains { $0.hasPrefix(rule) }, "не пойман: \(code)")

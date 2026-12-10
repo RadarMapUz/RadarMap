@@ -27,7 +27,7 @@ struct RouteCamerasSheet: View {
                       : Text(String(format: String(localized: "впереди %lld"), split.ahead.count))) {
             if split.ahead.isEmpty && split.behind.isEmpty {
                 EmptyState(symbol: Icon.noCameras, title: String(localized: "На маршруте камер нет"),
-                           message: String(localized: "Камеры вокруг — в строке «Все камеры рядом»."),
+                           message: String(localized: "Камеры вокруг — на карте"),
                            card: false)
             }
             if !split.ahead.isEmpty {

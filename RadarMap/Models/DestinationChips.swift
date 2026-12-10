@@ -34,31 +34,43 @@ nonisolated enum DestinationChips {
         var id: String { kind.rawValue }
     }
 
-    /// - `manual`: адреса, заданные рукой (Настройки → Мои места).
-    /// - `learned`: места из распорядка (FrequentPlaces); пусто, если
-    ///   «Приложение учится» выключено.
-    /// - `guess`: уверенная догадка и её время в пути, секунды.
-    /// - `here`: где мы сейчас; чипа места в `atRadius` от него нет. nil —
-    ///   неизвестно (тогда показываются оба).
-    static func make(manual: [FrequentPlaces.Kind: Place], learned: [FrequentPlaces.Place],
-                     guess: (kind: FrequentPlaces.Kind, seconds: TimeInterval?)?,
-                     here: (lat: Double, lon: Double)? = nil,
-                     atRadius: Double = AppConfig.placeAtRadiusMeters) -> [Chip] {
-        [FrequentPlaces.Kind.home, .work].compactMap { kind in
-            let place = manual[kind]
+    /// Место по виду: заданное рукой старше выученного.
+    static func places(manual: [FrequentPlaces.Kind: Place],
+                       learned: [FrequentPlaces.Place]) -> [FrequentPlaces.Kind: Place] {
+        var result: [FrequentPlaces.Kind: Place] = [:]
+        for kind in [FrequentPlaces.Kind.home, .work] {
+            result[kind] = manual[kind]
                 ?? learned.first { $0.kind == kind }.map { Place(lat: $0.lat, lon: $0.lon, title: nil) }
-            let isHere = zip2(place, here).map {
-                GeoMath.fastDistance($0.0.lat, $0.0.lon, $0.1.lat, $0.1.lon) <= atRadius
-            } ?? false
-            guard !isHere else { return nil }
+        }
+        return result
+    }
+
+    /// У каких мест стоим — с гистерезисом: входим в `atRadius`, выходим за
+    /// `leaveRadius`. Без него чип у границы мигал, и соседний прыгал на
+    /// его место. `here` nil — неизвестно, «здесь» не бывает.
+    static func hereKinds(places: [FrequentPlaces.Kind: Place], here: (lat: Double, lon: Double)?,
+                          wasHere: Set<FrequentPlaces.Kind> = [],
+                          atRadius: Double = AppConfig.placeAtRadiusMeters,
+                          leaveRadius: Double = AppConfig.placeChipLeaveMeters) -> Set<FrequentPlaces.Kind> {
+        guard let here else { return [] }
+        return Set(places.compactMap { kind, place in
+            let distance = GeoMath.fastDistance(place.lat, place.lon, here.lat, here.lon)
+            return distance <= (wasHere.contains(kind) ? leaveRadius : atRadius) ? kind : nil
+        })
+    }
+
+    /// - `places`: места по виду (`places(manual:learned:)`).
+    /// - `guess`: уверенная догадка и её время в пути, секунды.
+    /// - `hidden`: места, у которых стоим (`hereKinds`) — их чипов нет.
+    static func make(places: [FrequentPlaces.Kind: Place],
+                     guess: (kind: FrequentPlaces.Kind, seconds: TimeInterval?)?,
+                     hidden: Set<FrequentPlaces.Kind> = []) -> [Chip] {
+        [FrequentPlaces.Kind.home, .work].compactMap { kind in
+            guard !hidden.contains(kind) else { return nil }
+            let place = places[kind]
             let guessed = guess?.kind == kind && place != nil
             let minutes = guessed ? guess?.seconds.map { max(1, Int(($0 / 60).rounded())) } : nil
             return Chip(kind: kind, place: place, guessed: guessed, minutes: minutes)
         }
-    }
-
-    private static func zip2<A, B>(_ a: A?, _ b: B?) -> (A, B)? {
-        guard let a, let b else { return nil }
-        return (a, b)
     }
 }

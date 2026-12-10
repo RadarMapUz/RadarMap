@@ -167,7 +167,7 @@ struct AddPointCrosshair: View {
             ForEach(0..<4, id: \.self) { quarter in
                 Capsule()
                     .fill(Theme.accentFill)
-                    .overlay(Capsule().stroke(Theme.onAccentFill, lineWidth: 1))
+                    .overlay(Capsule().stroke(Theme.onAccentFill, lineWidth: 1))  // lint:allow рисунок прицела, не поверхность
                     .frame(width: 3, height: 12)
                     .offset(y: -Self.ring / 2)
                     .rotationEffect(.degrees(Double(quarter) * 90))

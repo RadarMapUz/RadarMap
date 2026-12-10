@@ -5,8 +5,9 @@
 //  Меню «…» — строки «Ещё» (docs/design_language.md, 4.4).
 //
 //  В покое (док на экране) — только то, чего на экране нет: Слои, Мои места,
-//  Добавить камеру, «Еду домой» (есть круг семьи), «Начать поездку» (если её
-//  нет в доке) и Настройки. «Итоги» и поиск — в доке, «… рядом» — в поиске,
+//  Добавить камеру, «Начать поездку» (если её нет ни в доке, ни в подсказке
+//  «Похоже, вы едете») и Настройки. «Еду домой» в покое не действует
+//  (FamilyShare.offersGoingHome ждёт поездку) — строки нет. «Итоги» и поиск — в доке, «… рядом» — в поиске,
 //  ближайшие камеры — на карте. В поездке — свой набор (этап 2 его ещё
 //  переделает). Неприменимое скрывается, а не бледнеет: мёртвая строка
 //  «Поделиться прибытием · нужен маршрут» в покое была всегда.
@@ -81,6 +82,9 @@ nonisolated enum TripMenuSlots {
         /// Поездка начинается сама (автостарт, «умный»): строка старта —
         /// с подписью, что это запасной путь.
         var tripStartsItself = false
+        /// Над доком подсказка «Похоже, вы едете» с кнопкой старта: второй
+        /// вход в «Ещё» не нужен.
+        var drivingHint = false
     }
 
     struct Situation: Equatable, Sendable {
@@ -152,8 +156,7 @@ nonisolated enum TripMenuSlots {
         var tiles = [Tile(slot: .layers, action: .layers, enabled: true),
                      Tile(slot: .myPlaces, action: .myPlaces, enabled: true, note: .places),
                      Tile(slot: .addCamera, action: .addCamera, enabled: true)]
-        if s.offersGoingHome { tiles.append(Tile(slot: .share, action: .goingHome, enabled: true)) }
-        if s.canStartTrip, !dock.startButton {
+        if s.canStartTrip, !dock.startButton, !dock.drivingHint {
             tiles.append(Tile(slot: .startTrip, action: .startTrip, enabled: true,
                               note: dock.tripStartsItself ? .startsItself : nil))
         }

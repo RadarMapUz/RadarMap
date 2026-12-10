@@ -197,8 +197,7 @@ private struct TripMenuPanelPreview: View {
 
     var body: some View {
         VStack(spacing: Theme.Space.edge) {
-            TripMenuPanel(tiles: TripMenuSlots.tiles(.init(dock: .init(tripStartsItself: true), offersGoingHome: true,
-                                                           canStartTrip: true)),
+            TripMenuPanel(tiles: TripMenuSlots.tiles(.init(dock: .init(tripStartsItself: true), canStartTrip: true)),
                           onPick: { _ in }, onClose: {})
             TripMenuPanel(tiles: TripMenuSlots.tiles(.init(hasRoute: true, canShareArrival: true)),
                           onPick: { _ in }, onClose: {})

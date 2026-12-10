@@ -46,7 +46,7 @@ struct MapCompassButton: View {
     }
 }
 
-/// «+ / −» одной капсулой. Сдвигают автозум вдвое за нажатие, а не
+/// «+ / −» одной панелью (`cornerPanel`). Сдвигают автозум вдвое за нажатие, а не
 /// выключают его: на скорости карта по-прежнему отодвигается сама.
 struct MapZoomButtons: View {
     let map: MapState
@@ -58,7 +58,8 @@ struct MapZoomButtons: View {
             zoomButton("minus", delta: -1, label: "Отдалить")
         }
         .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous))
-        .overlay(Capsule().strokeBorder(Theme.edgeOverMap, lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: Theme.cornerPanel, style: .continuous)
+            .strokeBorder(Theme.edgeOverMap, lineWidth: 1))
     }
 
     private func zoomButton(_ symbol: String, delta: Double, label: LocalizedStringKey) -> some View {

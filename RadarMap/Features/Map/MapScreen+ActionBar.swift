@@ -41,7 +41,8 @@ extension MapScreen {
     /// Что меню «…» должно знать о доке (TripMenuSlots.Dock); nil — дока нет.
     var menuDock: TripMenuSlots.Dock? {
         guard dockShown else { return nil }
-        return .init(startButton: dockStartsTrip, tripStartsItself: tripStartsByItself)
+        return .init(startButton: dockStartsTrip, tripStartsItself: tripStartsByItself,
+                     drivingHint: bottomHint == .driving && bottomSlot.driving)
     }
 
     // MARK: - Действия

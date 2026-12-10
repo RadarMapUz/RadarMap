@@ -15,17 +15,27 @@ final class DestinationChipsTests: XCTestCase {
     private let learnedHome = FrequentPlaces.Place(kind: .home, lat: 41.30, lon: 69.20, days: 9)
     private let learnedWork = FrequentPlaces.Place(kind: .work, lat: 41.35, lon: 69.30, days: 6)
 
-    /// Порядок постоянный: «Домой», затем «На работу» — даже без мест.
+    private func make(manual: [FrequentPlaces.Kind: DestinationChips.Place] = [:],
+                      learned: [FrequentPlaces.Place],
+                      guess: (kind: FrequentPlaces.Kind, seconds: TimeInterval?)?,
+                      here: (lat: Double, lon: Double)? = nil,
+                      wasHere: Set<FrequentPlaces.Kind> = []) -> [DestinationChips.Chip] {
+        let places = DestinationChips.places(manual: manual, learned: learned)
+        let hidden = DestinationChips.hereKinds(places: places, here: here, wasHere: wasHere,
+                                                atRadius: 150, leaveRadius: 250)
+        return DestinationChips.make(places: places, guess: guess, hidden: hidden)
+    }
+
+    /// Порядок постоянный: «Домой», затем «Работа» — даже без мест.
     func testBothChipsAlwaysInPlace() {
-        let empty = DestinationChips.make(manual: [:], learned: [], guess: nil)
+        let empty = make(learned: [], guess: nil)
         XCTAssertEqual(empty.map(\.kind), [.home, .work])
         XCTAssertTrue(empty.allSatisfy { $0.place == nil && !$0.guessed && $0.minutes == nil })
     }
 
     /// Минуты — только у догадки; соседний чип — простой.
     func testGuessHighlightsOneChipWithMinutes() {
-        let chips = DestinationChips.make(manual: [:], learned: [learnedHome, learnedWork],
-                                          guess: (.work, 25 * 60 + 20))
+        let chips = make(learned: [learnedHome, learnedWork], guess: (.work, 25 * 60 + 20))
         XCTAssertFalse(chips[0].guessed)
         XCTAssertNil(chips[0].minutes)
         XCTAssertTrue(chips[1].guessed)
@@ -34,32 +44,49 @@ final class DestinationChipsTests: XCTestCase {
 
     /// Догадка без времени — без «· N мин».
     func testGuessWithoutTime() {
-        let chips = DestinationChips.make(manual: [:], learned: [learnedHome], guess: (.home, nil))
+        let chips = make(learned: [learnedHome], guess: (.home, nil))
         XCTAssertTrue(chips[0].guessed)
         XCTAssertNil(chips[0].minutes)
     }
 
     /// Стоим у дома — чипа «Домой» нет вовсе (дубль 15): ни «✓ Вы дома», ни
-    /// маршрута из дома в дом. Работа остаётся на своём месте.
+    /// маршрута из дома в дом. Работа остаётся.
     func testChipAtThePlaceIsNotShown() {
-        let chips = DestinationChips.make(manual: [:], learned: [learnedHome, learnedWork],
-                                          guess: (.home, 600), here: (41.3001, 69.2001), atRadius: 150)
+        let chips = make(learned: [learnedHome, learnedWork], guess: (.home, 600), here: (41.3001, 69.2001))
         XCTAssertEqual(chips.map(\.kind), [.work])
         XCTAssertFalse(chips[0].guessed)
-        let atWork = DestinationChips.make(manual: [:], learned: [learnedHome, learnedWork],
-                                           guess: (.home, 600), here: (41.3501, 69.3001), atRadius: 150)
+        let atWork = make(learned: [learnedHome, learnedWork], guess: (.home, 600), here: (41.3501, 69.3001))
         XCTAssertEqual(atWork.map(\.kind), [.home], "у работы — только «Домой»")
         XCTAssertEqual(atWork[0].minutes, 10)
-        XCTAssertEqual(DestinationChips.make(manual: [:], learned: [learnedHome], guess: nil).map(\.kind),
-                       [.home, .work], "без своей точки «у места» не бывает")
-        XCTAssertEqual(DestinationChips.make(manual: [:], learned: [], guess: nil, here: (41.3, 69.2)).count, 2,
-                       "места нет — нечему быть «здесь»")
+        XCTAssertEqual(make(learned: [learnedHome], guess: nil).map(\.kind), [.home, .work],
+                       "без своей точки «у места» не бывает")
+        XCTAssertEqual(make(learned: [], guess: nil, here: (41.3, 69.2)).count, 2, "места нет — нечему быть «здесь»")
+    }
+
+    /// Граница места с гистерезисом: вошли в 150 м — чип ушёл и не вернётся,
+    /// пока не отошли за 250 м. Грубая точка у границы не прячет и не
+    /// возвращает «Домой», и «Работа» не прыгает под пальцем.
+    func testPlaceBoundaryHasHysteresis() {
+        let places = DestinationChips.places(manual: [:], learned: [learnedHome, learnedWork])
+        // ~200 м к северу от дома.
+        let edge = (lat: 41.3018, lon: 69.20)
+        XCTAssertEqual(DestinationChips.hereKinds(places: places, here: edge, wasHere: [],
+                                                  atRadius: 150, leaveRadius: 250), [],
+                       "подошли к 200 м — ещё не «дома»")
+        XCTAssertEqual(DestinationChips.hereKinds(places: places, here: edge, wasHere: [.home],
+                                                  atRadius: 150, leaveRadius: 250), [.home],
+                       "были дома, отошли на 200 м — всё ещё дома")
+        let far = (lat: 41.3030, lon: 69.20)   // ~330 м
+        XCTAssertEqual(DestinationChips.hereKinds(places: places, here: far, wasHere: [.home],
+                                                  atRadius: 150, leaveRadius: 250), [])
+        XCTAssertEqual(make(learned: [learnedHome, learnedWork], guess: nil, here: edge, wasHere: [.home])
+            .map(\.kind), [.work])
     }
 
     /// Адрес, заданный рукой, старше выученного.
     func testManualOutranksLearned() {
         let manual = DestinationChips.Place(lat: 41.0, lon: 69.0, title: "ул. Нурафшон, 5")
-        let chips = DestinationChips.make(manual: [.home: manual], learned: [learnedHome], guess: nil)
+        let chips = make(manual: [.home: manual], learned: [learnedHome], guess: nil)
         XCTAssertEqual(chips[0].place, manual)
         XCTAssertNil(chips[1].place)
     }

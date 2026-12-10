@@ -52876,6 +52876,22 @@
           }
         }
       }
+    },
+    "Камеры вокруг — на карте": {
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Камеры вокруг — на карте"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atrofdagi kameralar — xaritada"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

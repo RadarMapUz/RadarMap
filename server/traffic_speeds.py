@@ -183,6 +183,11 @@ def csv_body(edges, mode="weight"):
 
 EVENT_OSRM = "http://127.0.0.1:8094"   # стенд: та же нумерация узлов OSM, что у прода
 EVENT_TYPES = ("accident", "closure")
+#: Независимый лайк (алиасы v — votes, r — reports) — та же строка, что
+#: api.INDEPENDENT_VOTE_SQL (тест сверяет): голос из бота («tg-…») — свидетель
+#: только отметкам бота.
+INDEPENDENT_VOTE_SQL = ("v.device != r.device AND v.ip != '' AND v.ip != r.ip "
+                        "AND (v.ip NOT LIKE 'tg-%' OR r.ip LIKE 'tg-%')")
 
 
 def confirmed_events(reports_db, now):
@@ -194,9 +199,9 @@ def confirmed_events(reports_db, now):
     conn = sqlite3.connect(f"file:{reports_db}?mode=ro", uri=True, timeout=5)
     try:
         rows = conn.execute(
-            """SELECT r.id, r.lat, r.lon, r.type, r.course,
+            f"""SELECT r.id, r.lat, r.lon, r.type, r.course,
                       (SELECT COUNT(DISTINCT v.ip) FROM votes v WHERE v.report_id = r.id AND v.value = 1
-                         AND v.device != r.device AND v.ip != '' AND v.ip != r.ip)
+                         AND {INDEPENDENT_VOTE_SQL})
                FROM reports r
                WHERE r.active = 1 AND r.expires > ? AND r.created >= ? AND r.type IN (?, ?)
                ORDER BY r.id""", (now, now - tc.EVENT_MAX_AGE, *EVENT_TYPES)).fetchall()

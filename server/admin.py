@@ -82,6 +82,11 @@ CANDIDATES_PATH = os.environ.get(
     os.path.join(os.path.dirname(os.path.abspath(__file__)), "review", "camera_candidates.json"))
 # 8092 занят OSRM (docker-proxy), 8091 — публичным api. 8093 свободен.
 PORT = int(os.environ.get("RADARMAP_ADMIN_PORT", "8093"))
+#: Независимый лайк (алиасы v — votes, r — reports) — та же строка, что
+#: api.INDEPENDENT_VOTE_SQL (тест сверяет): голос из бота («tg-…») — свидетель
+#: только отметкам бота.
+INDEPENDENT_VOTE_SQL = ("v.device != r.device AND v.ip != '' AND v.ip != r.ip "
+                        "AND (v.ip NOT LIKE 'tg-%' OR r.ip LIKE 'tg-%')")
 DAY = 86400
 
 # --- Порог, при котором панель ПРЕДЛАГАЕТ скрыть камеру ---------------------
@@ -3119,7 +3124,7 @@ class Handler(BaseHTTPRequestHandler):
         confirmed = conn.execute(
             "SELECT COUNT(*) FROM reports r WHERE r.created > ? AND EXISTS("
             "  SELECT 1 FROM votes v WHERE v.report_id = r.id AND v.value = 1 AND v.stale = 0 "
-            "  AND v.device != r.device AND v.ip != '' AND v.ip != r.ip)",
+            "  AND " + INDEPENDENT_VOTE_SQL + ")",
             (since,)).fetchone()[0]
         by_reason = dict(conn.execute(
             "SELECT COALESCE(closed, ''), COUNT(*) FROM reports WHERE created > ? "

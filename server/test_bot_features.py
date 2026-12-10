@@ -310,7 +310,7 @@ class MenuTest(Stand):
 
     def test_report_without_a_point_asks_for_one_then_shows_the_picker(self):
         self.assertEqual(self.text("/report")["text"], bot_texts.TEXTS["ru"]["need_location_report"])
-        reply = self.location()
+        reply = self.location(live=900)
         self.assertEqual(reply["text"], bot_texts.TEXTS["ru"]["pick"])
         self.assertIn("tripod", self.buttons(reply))
 
@@ -350,6 +350,10 @@ class NearTest(Stand):
         self.assertTrue(far["text"].startswith("📍 В радиусе 15 км:"))
         self.assertIn("📡 Радар — 9 км", far["text"])
         self.assertEqual(self.buttons(far), ["mark"], "дальше 15 км — некуда")
+        refused = self.tap("mark")
+        self.assertEqual(refused["text"], bot_texts.TEXTS["ru"]["need_live"], "точка не из трансляции")
+        self.assertEqual(self.buttons(refused), ["cng"])
+        self.location(live=900)
         picker = self.tap("mark")
         self.assertEqual(picker["text"], bot_texts.TEXTS["ru"]["pick"])
         self.tap("tripod")
@@ -508,7 +512,7 @@ class LiveTest(Stand):
         self.assertEqual([p for p in self.api.posted if p[0] == "/api/vote"], [])
 
     def test_own_report_is_not_asked_about(self):
-        self.location(point=at(north=1200))
+        self.location(point=at(north=1200), live=600)
         self.api.answers["/api/report"] = (200, {"id": 1, "merged": False})
         self.tap("tripod")
         self.clock[0] = NOW + 30
@@ -816,7 +820,7 @@ class StatsTest(Stand):
         self.assertEqual(self.text("/stats")["text"], bot_texts.TEXTS["ru"]["start"], "без owner_hash — как неизвестная")
         self.config["owner_hash"] = bot.owner_hash_of(SALT, USER)
         self.assertNotIn(str(USER), self.config["owner_hash"])
-        self.location()
+        self.location(live=900)
         self.tap("tripod")
         stats = self.text("/stats")["text"]
         self.assertTrue(stats.startswith("📊 Бот"), stats)
@@ -843,7 +847,7 @@ class StatsTest(Stand):
 class CancelTest(Stand):
     def created(self, rid=77):
         self.api.answers["/api/report"] = (200, {"id": rid, "merged": False})
-        self.location()
+        self.location(live=900)
         return self.tap("radar")
 
     def test_cancel_within_two_minutes(self):
@@ -855,7 +859,7 @@ class CancelTest(Stand):
         self.assertEqual(self.tap("cx:77")["text"], bot_texts.TEXTS["ru"]["cancelled"])
         self.assertEqual(self.api.posted[-1][:2], ("/api/report/cancel",
                                                    {"id": 77, "device": bot.device_for(SALT, USER, NOW)}))
-        self.location()
+        self.location(live=900)
         self.tap("radar")
         self.assertEqual(self.api.posted[-1][0], "/api/report", "отменённая не держит интервал")
 
@@ -895,7 +899,7 @@ class CancelApiTest(unittest.TestCase):
             b = bot.Bot(SALT, bot.open_db(":memory:"), send=lambda m, p: sent.append(p), api_post=bot.api_post)
             try:
                 b.handle({"message": {"chat": {"id": 1}, "from": {"id": USER},
-                                      "location": {"latitude": 41.33, "longitude": 69.29}}})
+                                      "location": {"latitude": 41.33, "longitude": 69.29, "live_period": 900}}})
                 b.handle({"callback_query": {"id": "q", "data": "tripod", "from": {"id": USER},
                                              "message": {"chat": {"id": 1}}}})
                 button = sent[-1]["reply_markup"]["inline_keyboard"][0][0]["callback_data"]
@@ -928,7 +932,9 @@ class PultTest(Stand):
         path = self.envelope({"features": {"bot": False}})
         self.pult = bot_near.Pult(path, verify=lambda data, sig: True, clock=lambda: self.clock[0])
         self.bot = self.make()
-        reply = self.location()
+        self.assertEqual(self.location()["text"], bot_texts.TEXTS["ru"]["need_live"],
+                         "отметка — только из трансляции и с выключенным пультом")
+        reply = self.location(live=900)
         self.assertEqual(reply["text"], bot_texts.TEXTS["ru"]["pick"], "выключено — сразу кнопки отметки")
         self.tap("tripod")
         self.assertEqual(self.api.posted[-1][0], "/api/report", "отметки работают всегда")

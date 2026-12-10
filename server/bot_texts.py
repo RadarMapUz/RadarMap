@@ -149,7 +149,7 @@ TEXTS = {
                  "📍 Геопозиция — что рядом в 5 км: отметки водителей, стационарные камеры, "
                  "перекрытия, метан. Кнопка «Отметить, что видите» — под ответом.\n"
                  "📡 Трансляция геопозиции — раз в минуту новое впереди по ходу; проехали отметку — "
-                 "спрошу, стоит ли она ещё.\n"
+                 "спрошу, стоит ли она ещё. Отметить радар, треногу или пост можно только из трансляции.\n"
                  "/metan — ближайшие АГНКС: есть ли газ, очередь.\n"
                  "/pereval — Камчик и Тахтакарача; можно подписаться на предупреждения.\n"
                  "/city — подтверждённые треноги и посты города, с 7:00 до 23:00.\n"
@@ -172,10 +172,15 @@ TEXTS = {
         "lang_pick": "Выберите язык:",
         "lang_set": "Готово: пишу по-русски.",
         "need_location": "Отправьте геопозицию кнопкой «📍 Отправить геопозицию» внизу.",
-        "need_location_report": ("Отправьте геопозицию кнопкой «📍 Отправить геопозицию» внизу — "
-                                 "и выберите, что там."),
+        "need_location_report": ("Включите трансляцию геопозиции: 📎 → «Геопозиция» → «Транслировать "
+                                 "геопозицию» — и выберите, что там. Отметку принимаем только из "
+                                 "трансляции: так видно, что вы сейчас на месте."),
+        "need_live": ("Отметку принимаем только из трансляции геопозиции — так видно, что вы сейчас "
+                      "на месте; точку, выбранную на карте, не берём. Нажмите 📎 → «Геопозиция» → "
+                      "«Транслировать геопозицию» и выберите тип ещё раз. Метан можно отметить и так — "
+                      "у колонки."),
         "off": ("Эта функция сейчас выключена. Отметить радар, треногу или пост можно как обычно — "
-                "отправьте геопозицию."),
+                "включите трансляцию геопозиции."),
         "unknown_busy": "Сейчас не получилось — попробуйте чуть позже.",
         # --- «что рядом» (23.2) ---
         "near_head": "📍 В радиусе {radius}:",
@@ -284,7 +289,8 @@ TEXTS = {
                  "📍 Joylashuv — 5 km ichida nima bor: haydovchilar belgilari, statsionar kameralar, "
                  "yopiq yoʻllar, metan. «Koʻrganingizni belgilash» tugmasi — javob ostida.\n"
                  "📡 Joylashuv translyatsiyasi — har daqiqada oldinda yangi nima bor; belgi yonidan "
-                 "oʻtsangiz, u hali turibdimi deb soʻrayman.\n"
+                 "oʻtsangiz, u hali turibdimi deb soʻrayman. Radar, uch oyoq yoki postni faqat "
+                 "translyatsiyadan belgilash mumkin.\n"
                  "/metan — yaqindagi AGTKSlar: gaz bormi, navbat.\n"
                  "/pereval — Qamchiq va Taxtaqoracha; ogohlantirishlarga obuna boʻlish mumkin.\n"
                  "/city — shahardagi tasdiqlangan uch oyoqlar va postlar, 7:00 dan 23:00 gacha.\n"
@@ -307,10 +313,16 @@ TEXTS = {
         "lang_pick": "Tilni tanlang:",
         "lang_set": "Tayyor: oʻzbekcha yozaman.",
         "need_location": "Pastdagi «📍 Joylashuvni yuborish» tugmasi bilan joylashuvni yuboring.",
-        "need_location_report": ("Pastdagi «📍 Joylashuvni yuborish» tugmasi bilan joylashuvni yuboring — "
-                                 "va u yerda nima borligini tanlang."),
+        "need_location_report": ("Joylashuv translyatsiyasini yoqing: 📎 → «Joylashuv» → «Joylashuvni "
+                                 "translyatsiya qilish» — va u yerda nima borligini tanlang. Belgini "
+                                 "faqat translyatsiyadan qabul qilamiz: shunda hozir joyida ekaningiz "
+                                 "koʻrinadi."),
+        "need_live": ("Belgini faqat joylashuv translyatsiyasidan qabul qilamiz — shunda hozir joyida "
+                      "ekaningiz koʻrinadi; xaritada tanlangan nuqtani olmaymiz. 📎 → «Joylashuv» → "
+                      "«Joylashuvni translyatsiya qilish» ni bosing va turini yana tanlang. Metanni "
+                      "shunday ham belgilash mumkin — kolonka yonida."),
         "off": ("Bu funksiya hozir oʻchirilgan. Radar, uch oyoq yoki postni odatdagidek belgilash mumkin — "
-                "joylashuvni yuboring."),
+                "joylashuv translyatsiyasini yoqing."),
         "unknown_busy": "Hozir boʻlmadi — birozdan keyin urinib koʻring.",
         "near_head": "📍 {radius} radiusda:",
         "near_none": "Haydovchilar belgilari yoʻq.",

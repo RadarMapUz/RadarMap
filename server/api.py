@@ -22,6 +22,8 @@ Endpoints:
                            (own — своя точка уже здесь; confirmed — слияние засчитано
                             независимым «Стоит»)
                            (amend_id не своей или ушедшей точки -> 409 "nothing to amend")
+                           (429 -> {"error": "rate_limited", "reason": too_soon |
+                            too_many_active | daily_cap | ip_cap | other})
   POST /api/vote           {id, device, value: 1|-1 [, kind: "pass", age, course]} -> {"ok": true}
                            («на месте» старше 10 мин — голос без продления; «убрали»
                            от встречного по курсу срок не режет)
@@ -56,11 +58,13 @@ Endpoints:
   * новая отметка — на испытательном сроке (радар/тренога 75 мин, пост 2 ч):
     фейк, которого никто не подтвердил, умирает сам
   * полный срок (3 ч / 6 ч) даёт только НЕЗАВИСИМОЕ подтверждение — другое
-    устройство И другой адрес: ротация UUID не превращает слух в факт
+    устройство И другой адрес: ротация UUID не превращает слух в факт;
+    голос из Telegram-бота (адрес «tg-…») — свидетель только отметкам бота
   * подтверждение (+1) продлевает на 30 мин (максимум 6 ч от создания);
     радар и тренога (82) — иначе: каждое независимое свежее «Стоит» держит
-    точку до своего момента + 90 мин, потолок 10 ч от создания; два
-    независимых «Уже нет» после последнего «Стоит» снимают точку (gone)
+    точку до своего момента + 90 мин, потолок 10 ч от создания; «Уже нет»
+    после последнего «Стоит» снимают точку (gone), если это проезд (kind=pass)
+    с двух адресов или любые голоса с трёх; иначе «Уже нет» только срезает срок
   * новая отметка той же семьи рядом с живой — подтверждение (merge)
     ближайшей: с курсом — вдоль хода радиус класса дороги, поперёк 40 м;
     без курса — круг 150 м; своя точка ещё раз — не подтверждение; радар и
@@ -72,8 +76,9 @@ Endpoints:
     точка (400 м / 10 мин); без него — только своя точка не старше 60 с в 150 м
   * дизлайк с нового адреса срезает 30 мин жизни; полное скрытие — по кворуму:
     3+ дизлайков, больше лайков, с >=3 разных адресов
-  * на устройство: максимум 3 активных отметки, минимум 120 с между отметками;
-    на адрес: максимум 12 активных отметок
+  * на устройство: максимум 3 активных отметки, минимум 120 с между новыми
+    отметками одной семьи; слияние с чужой точкой и своя точка ещё раз этих
+    лимитов не касаются; на адрес: максимум 12 активных отметок
 
 Модерация — в панели (server/admin.py, отдельный процесс на :8092, наружу
 через nginx /admin/ с basic auth). Она же проставляет camera_reports.resolved
@@ -161,6 +166,34 @@ MERGE_PRECISION = {"radar": 0, "tripod": 1}
 
 def merge_family(rtype):
     return MERGE_FAMILIES.get(rtype, rtype)
+
+
+# Пауза между своими новыми отметками — внутри одной семьи (merge_family):
+# тренога, а через минуту пост в другом месте — две честные отметки разного
+# рода, а не дребезг пальца.
+REPORT_MIN_INTERVAL = 120
+MAX_ACTIVE_OWN = 3
+
+# Причины 429 у /api/report — контракт с клиентом: {"error": "rate_limited",
+# "reason": код}. Старые сборки читают только статус.
+RATE_TOO_SOON = "too_soon"
+RATE_TOO_MANY_ACTIVE = "too_many_active"
+RATE_DAILY_CAP = "daily_cap"
+RATE_IP_CAP = "ip_cap"
+RATE_OTHER = "other"
+
+
+def is_bot_ip(ip):
+    """Псевдоадрес Telegram-бота (telegram_bot.pseudo_ip_of)."""
+    return isinstance(ip, str) and ip.startswith("tg-")
+
+
+# Независимый лайк (алиасы v — votes, r — reports): другое устройство, другой
+# непустой адрес, и голос из бота не свидетель для отметки не из бота — у бота
+# нет GPS приложения, и его адрес выдаёт сам бот. Та же строка — в
+# telegram_publish.py, traffic_speeds.py и admin.py (тест сверяет).
+INDEPENDENT_VOTE_SQL = ("v.device != r.device AND v.ip != '' AND v.ip != r.ip "
+                        "AND (v.ip NOT LIKE 'tg-%' OR r.ip LIKE 'tg-%')")
 
 
 def implicit_amend_allowed(old, new):
@@ -1104,8 +1137,8 @@ def confirmed_independently(conn, rid, owner_device, owner_ip):
     """
     return conn.execute(
         "SELECT 1 FROM votes WHERE report_id = ? AND value = 1 AND stale = 0 "
-        "AND device != ? AND ip != '' AND ip != ? LIMIT 1",
-        (rid, owner_device, owner_ip)).fetchone() is not None
+        "AND device != ? AND ip != '' AND ip != ? AND (ip NOT LIKE 'tg-%' OR ? LIKE 'tg-%') LIMIT 1",
+        (rid, owner_device, owner_ip, owner_ip)).fetchone() is not None
 
 
 def is_blocked(conn, ip, device, now):
@@ -1171,7 +1204,8 @@ def is_speed(rtype):
 
 def independent_of(owner_device, owner_ip, device, ip):
     """Другое устройство И другой непустой адрес — как confirmed_independently."""
-    return device != owner_device and bool(ip) and ip != owner_ip
+    return (device != owner_device and bool(ip) and ip != owner_ip
+            and (not is_bot_ip(ip) or is_bot_ip(owner_ip)))
 
 
 def speed_confirmed_expires(created, expires, at):
@@ -1240,11 +1274,13 @@ def trust_level(confirmed, recent_ips, doubted):
     return max(0, level - 1) if doubted else level
 
 
-def gone_by_drivers(conn, rid, last_confirmed):
-    """Независимые адреса, сказавшие «Уже нет» после последнего «Стоит»."""
+def gone_by_drivers(conn, rid, last_confirmed, passed=False):
+    """Независимые адреса, сказавшие «Уже нет» после последнего «Стоит»;
+    passed — только голоса после проезда (kind=pass)."""
     return conn.execute(
         "SELECT COUNT(DISTINCT ip) FROM votes WHERE report_id = ? AND value = -1 "
-        "AND oncoming = 0 AND ip != '' AND ts > ?", (rid, last_confirmed or 0)).fetchone()[0]
+        "AND oncoming = 0 AND ip != '' AND ts > ?" + (" AND kind = 'pass'" if passed else ""),
+        (rid, last_confirmed or 0)).fetchone()[0]
 
 
 def archive_expired(conn, cutoff):
@@ -1315,7 +1351,7 @@ def merge_live_duplicates(conn, now):
                 "SELECT r.id, r.lat, r.lon, r.created, r.expires, r.type, r.device, r.ip, r.cls, "
                 "r.course, COALESCE(r.last_confirmed, 0), COALESCE(r.observed, 0), "
                 "(SELECT COUNT(DISTINCT v.ip) FROM votes v WHERE v.report_id = r.id AND v.value = 1 "
-                "AND v.stale = 0 AND v.device != r.device AND v.ip != '' AND v.ip != r.ip) "
+                "AND v.stale = 0 AND " + INDEPENDENT_VOTE_SQL + ") "
                 "FROM reports r WHERE r.active = 1 AND r.expires > ? AND r.type NOT IN (?, ?) "
                 "ORDER BY r.created, r.id", (now, ROAD_TYPES[0], ROAD_TYPES[1])).fetchall()]
     rows.sort(key=lambda r: (-r["confirmers"], r["created"], r["id"]))
@@ -1911,6 +1947,9 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _rate_limited(self, reason):
+        return self._json(429, {"error": "rate_limited", "reason": reason})
+
     def _json_cached(self, body, etag):
         """Готовое тело с отпечатком: 304, если у телефона уже есть это самое.
 
@@ -2032,14 +2071,14 @@ class Handler(BaseHTTPRequestHandler):
                 "SELECT r.id, r.lat, r.lon, CASE WHEN r.observed > 0 THEN r.observed ELSE r.created END, "
                 "r.expires, r.up, r.down, r.type, "
                 "EXISTS(SELECT 1 FROM votes v WHERE v.report_id = r.id AND v.value = 1 AND v.stale = 0 "
-                "AND v.device != r.device AND v.ip != '' AND v.ip != r.ip), r.course, "
+                "AND " + INDEPENDENT_VOTE_SQL + "), r.course, "
                 "(SELECT COUNT(DISTINCT v.ip) FROM votes v WHERE v.report_id = r.id AND v.value = 1 "
-                "AND v.stale = 0 AND v.device != r.device AND v.ip != '' AND v.ip != r.ip), "
+                "AND v.stale = 0 AND " + INDEPENDENT_VOTE_SQL + "), "
                 # Пункт 82: свежесть — последний независимый «Стоит», двое за
                 # час и «Уже нет» после последнего «Стоит».
                 "COALESCE(r.last_confirmed, 0), "
                 "(SELECT COUNT(DISTINCT v.ip) FROM votes v WHERE v.report_id = r.id AND v.value = 1 "
-                "AND v.stale = 0 AND v.device != r.device AND v.ip != '' AND v.ip != r.ip AND v.ts >= ?), "
+                "AND v.stale = 0 AND " + INDEPENDENT_VOTE_SQL + " AND v.ts >= ?), "
                 "(SELECT COUNT(DISTINCT v.ip) FROM votes v WHERE v.report_id = r.id AND v.value = -1 "
                 "AND v.oncoming = 0 AND v.ip != '' AND v.ts > COALESCE(r.last_confirmed, 0)) "
                 "FROM reports r WHERE r.active = 1 AND r.expires > ? "
@@ -2476,7 +2515,7 @@ class Handler(BaseHTTPRequestHandler):
         fresh_client = data.get("fresh") is True
         ip = self._ip()
         if ip_quota_exceeded("report", ip, IP_DAILY_CAPS["report"]):
-            return self._json(429, {"error": "too many"})
+            return self._rate_limited(RATE_DAILY_CAP)
 
         now = time.time()
         # Отметка из очереди телефона (не было связи): срок и пауза — от
@@ -2555,21 +2594,21 @@ class Handler(BaseHTTPRequestHandler):
                         "SELECT COUNT(*) FROM reports WHERE device = ? AND active = 1 "
                         "AND expires > ? AND (type IN (?, ?)) = ?",
                         (device, now, ROAD_TYPES[0], ROAD_TYPES[1], flag)).fetchone()[0]
-                    if target >= 3:
-                        return self._json(429, {"error": "too many active reports"})
+                    if target >= MAX_ACTIVE_OWN:
+                        return self._rate_limited(RATE_TOO_MANY_ACTIVE)
                     total = conn.execute(
                         "SELECT COUNT(*) FROM reports WHERE active = 1 AND expires > ? "
                         "AND (type IN (?, ?)) = ?",
                         (now, ROAD_TYPES[0], ROAD_TYPES[1], flag)).fetchone()[0]
                     if total >= (MAX_ACTIVE_ROAD if target_road else MAX_ACTIVE_REPORTS):
-                        return self._json(429, {"error": "too many active"})
+                        return self._rate_limited(RATE_OTHER)
                     if r[6]:
                         mine = conn.execute(
                             "SELECT COUNT(*) FROM reports WHERE ip = ? AND active = 1 "
                             "AND expires > ? AND (type IN (?, ?)) = ?",
                             (r[6], now, ROAD_TYPES[0], ROAD_TYPES[1], flag)).fetchone()[0]
                         if mine >= (MAX_ACTIVE_ROAD_PER_IP if target_road else MAX_ACTIVE_PER_IP):
-                            return self._json(429, {"error": "too many active"})
+                            return self._rate_limited(RATE_IP_CAP)
                     # Через границу срок — по НОВОМУ типу, от создания: иначе
                     # перекрытие жило бы сроком радара (75 мин вместо 3 ч), а
                     # радар из перекрытия — сроком перекрытия. Как у новой
@@ -2603,20 +2642,10 @@ class Handler(BaseHTTPRequestHandler):
                         and haversine(lat, lon, r[1], r[2]) <= REPLAY_METERS:
                     return self._json(200, {"id": r[0], "merged": False, "replay": True})
 
-            # rate limits per device
             road = rtype in ROAD_TYPES
-            # Пауза — между моментами ОТМЕТОК, а не приёма: досланная из
-            # очереди отметка десятиминутной давности не запирает живой тап у
-            # новой засады, и наоборот (ловец багов, 40a).
-            recent = [row[0] for row in conn.execute(
-                "SELECT CASE WHEN observed > 0 THEN observed ELSE created END FROM reports "
-                "WHERE device = ? AND active = 1 AND expires > ? AND (type IN (?, ?)) = ?",
-                (device, now, ROAD_TYPES[0], ROAD_TYPES[1], 1 if road else 0)).fetchall()]
-            if len(recent) >= 3:
-                return self._json(429, {"error": "too many active reports"})
-            if any(abs(observed - at) < 120 for at in recent):
-                return self._json(429, {"error": "too fast"})
-
+            # Слияние и подтверждение — ДО личных лимитов: они не рожают новой
+            # точки, и «120 с» и «три живых своих» глушили честное «Стоит» у
+            # чужой треноги сразу после своей отметки.
             # dedupe: nearby active report of the SAME type -> treat as confirmation
             # (пост ДПС и радар в 100 м друг от друга — разные сущности)
             active_rows = conn.execute(
@@ -2639,6 +2668,13 @@ class Handler(BaseHTTPRequestHandler):
                 if r[6] == device:
                     return self._json(200, {"id": r[0], "merged": True, "own": True,
                                             "confirmed": False})
+                # Подтверждение — голос, и кап голосов устройства в сутки у него
+                # тот же, что у /api/vote.
+                voted = conn.execute(
+                    "SELECT COUNT(*) FROM votes WHERE device = ? AND ts > ? AND report_id != ?",
+                    (device, now - 86400, r[0])).fetchone()[0]
+                if voted >= MAX_VOTES_PER_DAY:
+                    return self._rate_limited(RATE_DAILY_CAP)
                 # Подтверждение — через votes, как обычный лайк: _vote
                 # пересчитывает up/down только из votes. Отметка из очереди
                 # старше CONFIRM_FRESH_MAX — голос без продления: тренога — «сейчас».
@@ -2676,12 +2712,25 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(200, {"id": r[0], "merged": True, "own": False,
                                         "confirmed": fresh_independent})
 
+            # Личные лимиты новой точки. Пауза — между моментами ОТМЕТОК, а не
+            # приёма: досланная из очереди отметка десятиминутной давности не
+            # запирает живой тап у новой засады, и наоборот (ловец багов, 40a).
+            # Пауза — внутри семьи, кап живых — внутри категории (камеры / дорога).
+            own_live = conn.execute(
+                "SELECT type, CASE WHEN observed > 0 THEN observed ELSE created END FROM reports "
+                "WHERE device = ? AND active = 1 AND expires > ? AND (type IN (?, ?)) = ?",
+                (device, now, ROAD_TYPES[0], ROAD_TYPES[1], 1 if road else 0)).fetchall()
+            if len(own_live) >= MAX_ACTIVE_OWN:
+                return self._rate_limited(RATE_TOO_MANY_ACTIVE)
+            if any(merge_family(t) == merge_family(rtype) and abs(observed - at) < REPORT_MIN_INTERVAL
+                   for t, at in own_live):
+                return self._rate_limited(RATE_TOO_SOON)
             # Глобальный кап: ротация device не должна ни заваливать карту
             # фейками, ни раздувать O(N)-скан дедупликации выше. По категории:
             # недельный ремонт не съедает место радаров.
             same_category = [r for r in active_rows if is_road(r[5]) == road]
             if len(same_category) >= (MAX_ACTIVE_ROAD if road else MAX_ACTIVE_REPORTS):
-                return self._json(429, {"error": "too many active"})
+                return self._rate_limited(RATE_OTHER)
             # Пер-IP кап активных точек: суточный кап не мешал одному адресу
             # держать на карте десяток живых фейков одновременно.
             if ip:
@@ -2690,7 +2739,7 @@ class Handler(BaseHTTPRequestHandler):
                     "AND (type IN (?, ?)) = ?",
                     (ip, now, ROAD_TYPES[0], ROAD_TYPES[1], 1 if road else 0)).fetchone()[0]
                 if mine >= (MAX_ACTIVE_ROAD_PER_IP if road else MAX_ACTIVE_PER_IP):
-                    return self._json(429, {"error": "too many active"})
+                    return self._rate_limited(RATE_IP_CAP)
             # Теневой бан: строка ложится в базу мёртвой. Ответ обычный —
             # заблокированный не должен узнать, что он заблокирован, иначе
             # начнёт подбирать обход вместо того, чтобы бросить.
@@ -2890,8 +2939,9 @@ class Handler(BaseHTTPRequestHandler):
                 voter_course = -1.0
             oncoming = value == -1 and courses_diverge(voter_course, report_course)
             # kind="pass" — голос после реального проезда (MobilePassWatch).
-            # Вес не меняет (проезд сервер проверить не может), но модератор
-            # видит, какому сигналу верить. Мусор в поле не убивает сам голос.
+            # «Уже нет» без него радар и треногу не снимает (см. gone ниже),
+            # и модератор видит, какому сигналу верить. Мусор в поле не
+            # убивает сам голос.
             try:
                 # "pass" — голос после реального проезда, "merge" — повторная
                 # отметка тем же местом, "misplaced" — «радар есть, но стоит
@@ -2957,10 +3007,14 @@ class Handler(BaseHTTPRequestHandler):
                 "FROM votes WHERE report_id = ? AND ts >= ?", (rid, since)).fetchone()
             active = 0 if (q_down >= 3 and q_down > q_up and down_ips >= HIDE_DISTINCT_IPS) else 1
             reason = "quorum"
-            # Радар и тренога (82): два независимых «Уже нет» после последнего
-            # «Стоит» — точку снимаем, не дожидаясь кворума.
+            # Радар и тренога (82): «Уже нет» после последнего «Стоит» снимает
+            # точку, не дожидаясь кворума, — если это проезд (kind=pass после
+            # MobilePassWatch) с двух адресов или любые голоса с трёх. Голос
+            # без проезда (карточка, кнопка с дивана) только срезает срок выше.
+            # Координаты голосующего сервер не получает — близость не проверить.
             if active and value == -1 and is_speed(rtype) \
-                    and gone_by_drivers(conn, rid, last_confirmed) >= GONE_DISTINCT_IPS:
+                    and (gone_by_drivers(conn, rid, last_confirmed, passed=True) >= GONE_DISTINCT_IPS
+                         or gone_by_drivers(conn, rid, last_confirmed) >= HIDE_DISTINCT_IPS):
                 active, reason = 0, "gone"
             conn.execute("UPDATE reports SET up = ?, down = ?, expires = ?, active = ?, "
                          "last_confirmed = ?, "
@@ -2988,7 +3042,7 @@ def mine_confirmations(conn, device, limit=MINE_MAX_REPORTS):
     """
     rows = conn.execute(
         "SELECT r.id, (SELECT COUNT(DISTINCT v.ip) FROM votes v WHERE v.report_id = r.id "
-        "AND v.value = 1 AND v.stale = 0 AND v.device != r.device AND v.ip != '' AND v.ip != r.ip) "
+        "AND v.value = 1 AND v.stale = 0 AND " + INDEPENDENT_VOTE_SQL + ") "
         "FROM reports r WHERE r.device = ? ORDER BY r.id DESC LIMIT ?",
         (device, limit)).fetchall()
     return [{"id": rid, "confirmers": int(count or 0)} for rid, count in rows]

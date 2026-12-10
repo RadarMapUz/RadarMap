@@ -135,6 +135,28 @@ class ValidateTest(unittest.TestCase):
         self.put("dist.300")
         self.assertTrue(any("коротко" in message for _, message in self.errors()))
 
+    def test_core_mode_requires_only_the_core(self):
+        self.put("kind.radar")
+        core = {"kind.radar"}
+        self.assertEqual([(s, m) for s, m in self.errors_with(core)], [],
+                         "нет отрывка вне ядра — не ошибка: фразу читает синтезатор")
+        self.put("dist.300")
+        warnings = [i for i in validate.validate(self.path, self.rows, core) if i.level == "предупреждение"]
+        self.assertTrue(any(i.segment == "dist.300" and "вне ядра" in i.message for i in warnings))
+        os.remove(os.path.join(self.path, "kind.radar.wav"))
+        self.assertIn("kind.radar", [s for s, _ in self.errors_with(core)], "ядро обязательно")
+
+    def test_core_mode_still_refuses_extra_files_and_stale_core(self):
+        self.put("kind.radar")
+        self.put("kind.raadar")
+        errors = self.errors_with({"kind.radar", "dist.9999"})
+        self.assertTrue(any(s == "kind.raadar" and "лишний" in m for s, m in errors))
+        self.assertTrue(any(s == "dist.9999" and "ядре" in m for s, m in errors))
+
+    def errors_with(self, core):
+        return [(i.segment, i.message) for i in validate.validate(self.path, self.rows, core)
+                if i.level == "ошибка"]
+
     def test_script_reader_handles_quoted_commas(self):
         with tempfile.NamedTemporaryFile("w", suffix=".csv", delete=False, encoding="utf-8") as f:
             f.write('id,text,example,position,note\np.report_accepted,"Qabul qilindi, rahmat",x,отдельно,\n')
@@ -149,6 +171,13 @@ class ValidateTest(unittest.TestCase):
         rows = validate.read_script(os.path.join(here, "script_uz.csv"))
         self.assertGreater(len(rows), 100)
         self.assertEqual(len({r["id"] for r in rows}), len(rows))
+
+    def test_real_core_is_part_of_the_script(self):
+        here = os.path.dirname(os.path.abspath(__file__))
+        ids = {r["id"] for r in validate.read_script(os.path.join(here, "script_uz.csv"))}
+        core = validate.read_core(os.path.join(here, "core_uz.txt"))
+        self.assertEqual(len(core), 69)
+        self.assertLessEqual(core, ids, "ядро — подмножество сценария")
 
 
 if __name__ == "__main__":

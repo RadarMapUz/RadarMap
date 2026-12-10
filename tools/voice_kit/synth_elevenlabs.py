@@ -3,6 +3,7 @@
 
     export ELEVENLABS_API_KEY=…        # в своём терминале, в файлы не писать
     python3 -I synth_elevenlabs.py --voice "Laylo" --out wav_laylo/ --estimate
+    python3 -I synth_elevenlabs.py --voice "Laylo" --out wav_laylo/ --core --model eleven_v4 --stability 0.7
     python3 -I synth_elevenlabs.py --voice "Laylo" --out wav_laylo/ --only kind.camera,dist.300
     python3 -I synth_elevenlabs.py --voice "Laylo" --out wav_laylo/ --budget 3000
 
@@ -137,6 +138,8 @@ def main(argv=None):
     parser.add_argument("--stability", type=float, default=0.5, help="у v3 допустимы 0, 0.5, 1")
     parser.add_argument("--similarity", type=float, default=0.75)
     parser.add_argument("--only", default="", help="через запятую: только эти id")
+    parser.add_argument("--core", action="store_true", help="только ядро (core_uz.txt)")
+    parser.add_argument("--core-list", default=os.path.join(HERE, "core_uz.txt"))
     parser.add_argument("--carrier", action="store_true", help="начало/середину читать внутри фразы (+~20 %% символов)")
     parser.add_argument("--budget", type=int, default=0, help="не тратить больше стольких символов")
     parser.add_argument("--estimate", action="store_true", help="только посчитать символы")
@@ -146,6 +149,9 @@ def main(argv=None):
     if args.only:
         wanted = set(args.only.split(","))
         rows = [r for r in rows if r["id"] in wanted]
+    if args.core:
+        core = validate.read_core(args.core_list)
+        rows = [r for r in rows if r["id"] in core]
     os.makedirs(args.out, exist_ok=True)
     todo = [r for r in rows if not os.path.exists(os.path.join(args.out, r["id"] + ".wav"))]
     need = estimate(todo, args.carrier)

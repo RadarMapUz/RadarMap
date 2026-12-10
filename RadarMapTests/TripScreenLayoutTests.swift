@@ -380,6 +380,15 @@ final class TripScreenLayoutTests: XCTestCase {
         }
     }
 
+    /// Подъём над строкой — только измеренной и только пока она на экране:
+    /// без замера машина не прыгает дважды («лифт» под строкой).
+    func testRowLiftOnlyMeasuredAndShown() {
+        XCTAssertEqual(TripScreenLayout.rowLift(rowShown: true, measured: 0), 0, "не мерили — не поднимаем")
+        XCTAssertEqual(TripScreenLayout.rowLift(rowShown: true, measured: 60), 60)
+        XCTAssertEqual(TripScreenLayout.rowLift(rowShown: false, measured: 60), 0, "строка ушла — машина вниз")
+        XCTAssertGreaterThan(AppConfig.whereToRowLiftLeadSeconds, 0, "строка входит после начала подъёма")
+    }
+
     /// Строка «Куда едем?» (стоим, без маршрута) — машина поднимается над
     /// ней, а не прячется под неё.
     func testWhereToRowLiftsTheCarAboveIt() {

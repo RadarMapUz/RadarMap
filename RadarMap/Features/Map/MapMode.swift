@@ -178,6 +178,14 @@ nonisolated enum TripScreenLayout {
         return base + max(0, rowHeight) / viewHeight
     }
 
+    /// На сколько поднять машину над строкой «Куда едем?», точки: только
+    /// измеренная высота (без замера — 0, машина не прыгает дважды) и только
+    /// пока строка на экране. Высота запомнена с прошлой стоянки — подъём
+    /// начинается вместе с её появлением, одной анимацией.
+    static func rowLift(rowShown: Bool, measured: Double) -> Double {
+        rowShown && measured > 0 ? measured : 0
+    }
+
     /// Где машина в поездке на телефоне (0 — верх вида, 1 — низ): прямо над
     /// нижней панелью, как в машине (CarPlaySurface.carMeY) — низ значка
     /// (`cursorHalf`, CursorStyle.screenHalfHeight) на `gap` выше кромки

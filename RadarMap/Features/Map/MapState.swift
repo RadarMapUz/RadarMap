@@ -85,6 +85,10 @@ final class MapState {
     /// Высота строки «Куда едем?» с зазором, 0 — строки нет: нижняя кромка
     /// кадра поездки её не учитывает (MapScreen.applyBottomEdge).
     var tripRowExtra: CGFloat = 0
+    /// Последняя измеренная высота строки с зазором — не обнуляется, когда
+    /// строка ушла: на следующей стоянке машина поднимается на неё сразу,
+    /// вместе с появлением строки, а не после замера (TripScreenLayout.rowLift).
+    var tripRowHeight: CGFloat = 0
     /// Часы вопросов со сроком экрана и остаток объезда, снятого с экрана
     /// (RoadPromptDriver). Вне наблюдения: пишутся в обработчиках, вью их не ждут.
     @ObservationIgnored var promptClocks: [String: RoadPromptClock] = [:]

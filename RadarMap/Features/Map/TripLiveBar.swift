@@ -45,6 +45,7 @@ struct TripLiveBar: View {
                             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                                 let extra = height + 8
                                 if abs(map.tripRowExtra - extra) > 0.5 { map.tripRowExtra = extra }
+                                if abs(map.tripRowHeight - extra) > 0.5 { map.tripRowHeight = extra }
                             }
                             .onDisappear { map.tripRowExtra = 0 }
                             .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -62,7 +63,12 @@ struct TripLiveBar: View {
             }
         }
         .motionAnimation(Motion.standard, value: map.roadPrompt)
-        .motionAnimation(Motion.standard, value: showsDestinations)
+        // Строка входит после короткой паузы: машина над панелью успевает
+        // подняться над её местом (rowLift) — строка не ложится на значок.
+        // Уходит сразу, машина опускается следом.
+        .motionAnimation(showsDestinations ? Motion.standard.delay(AppConfig.whereToRowLiftLeadSeconds)
+                                           : Motion.standard,
+                         value: showsDestinations)
         // Сплошная панель, как у кластера скорости и чипа камеры: под ней
         // живая карта, и материал заставлял систему заново размывать её на
         // каждом кадре всю поездку (аудит 11.10).

@@ -120,7 +120,7 @@ struct EngineMapStyleTests {
         let object = try #require(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
         let sources = try #require(object["sources"] as? [String: Any])
         #expect(Set(sources.keys) == Set(["cameras", "route", "position", "traveled", "maneuver", "traffic", "route-traffic", "route-near", "route-arrows", "route-connector", "marks", "road-events", "cng-status", "hotspots",
-                                         "camera-label"]))
+                                         "tripod-places", "camera-label", "jam-label"]))
         for layer in layers(object) {
             if let source = layer["source"] as? String { #expect(sources[source] != nil) }
         }

@@ -48,6 +48,11 @@ enum EngineCarScale {
                 layer.iconScale = scaled(layer.iconScale, by: scale.small)
             }
         }
+        // Подпись у пробки — кеглем подписей улиц машины (плашка растёт с текстом).
+        if scale.streets != 1,
+           let jam = style.layer(withIdentifier: EngineMapStyle.jamLabelLayerID) as? MLNSymbolStyleLayer {
+            jam.textFontSize = scaled(jam.textFontSize, by: scale.streets)
+        }
         applyMarkers(scale, in: style)
         applyRoadSigns(in: style)
         guard scale.route != 1 else { return }

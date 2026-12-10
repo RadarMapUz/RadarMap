@@ -120,4 +120,11 @@ nonisolated enum CarMapStyle: String, CaseIterable, Sendable {
     static func showsCameraLabel(on surface: CarPlaySurface) -> Bool {
         scale(for: surface).map { $0.cameraLabel != nil } ?? true
     }
+
+    /// Подпись у пробки на линии маршрута («ещё 650 м», JamEndLabel) — только
+    /// экран машины: на плитке и приборке карта мала, плашка закрыла бы саму
+    /// пробку, а время в пути с пробками система и так показывает.
+    static func showsJamLabel(on surface: CarPlaySurface) -> Bool {
+        surface == .car
+    }
 }

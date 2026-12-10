@@ -164,6 +164,9 @@ struct EngineMapView: UIViewRepresentable {
     /// Тот же набор пробок с сеткой поиска — для цвета САМОЙ линии маршрута
     /// (RouteTraffic, 25.D). nil — линия одного цвета (Theme.route).
     var trafficSnapshot: TrafficSnapshot?
+    /// Подпись у пробки на линии маршрута («ещё 650 м», JamEndLabel). Плитка
+    /// и приборка машины — без неё (CarMapStyle.showsJamLabel).
+    var jamLabel: Bool = true
     /// Язык подписей новой карты («ru» / «uz»). Меняется только с языком
     /// приложения, а тот применяется после перезапуска — перезагрузка стиля
     /// ради него не нужна.
@@ -381,6 +384,8 @@ struct EngineMapView: UIViewRepresentable {
         private var camerasDaylight: Bool?
         /// Линия маршрута и срез пройденного под значком (27.A).
         fileprivate let routeLine = EngineRouteLine()
+        /// Подпись у пробки на линии маршрута (JamEndLabel).
+        private let jamLabel = EngineJamLabel()
         /// «Нужная полоса» на асфальте у манёвра (28.C).
         private let laneFocusLayers = EngineLaneFocus()
         /// Осевая зоны камеры без маршрута (28.B, 10.12).
@@ -999,6 +1004,7 @@ struct EngineMapView: UIViewRepresentable {
             routeVariants.styleLoaded()
             lastCameras = nil
             routeLine.styleLoaded()
+            jamLabel.styleLoaded()
             laneFocusLayers.styleLoaded()
             cameraZone.styleLoaded()
             tripodZone.styleLoaded()
@@ -1571,6 +1577,11 @@ struct EngineMapView: UIViewRepresentable {
             let routeDaylight = DriveAsphalt.routeDaylight(daylight: model.daylight, active: asphalt,
                                                            drive3D: threeD, car: model.carStyle)
             routeLine.update(model, routeDaylight: routeDaylight, in: view)
+            // Подпись у пробки — раз на применение модели (фикс), источник —
+            // только на смене подписи.
+            jamLabel.update(model.jamLabel && model.route.count >= 2 ? routeLine.jamInput : nil,
+                            routeDaylight: routeDaylight,
+                            point: routeLine.coordinate(along:), in: view)
             // Щупать тайлы — только при слежении, с 15-го и на дорисованном
             // кадре (Drive3D.canCompute): обзор и осмотр не дают лент дорог.
             let probeAllowed = Drive3D.canCompute(following: !browsing, zoom: view.zoomLevel,
@@ -1672,7 +1683,9 @@ struct EngineMapView: UIViewRepresentable {
                                       "route-glow", EngineMapStyle.routeNearLayers.glow,
                                       // Шевроны пробок (33H): цвет линии остаётся, направление
                                       // на горячем телефоне — лишняя раскладка символов.
-                                      EngineMapStyle.trafficLayerIDs.chevrons]
+                                      EngineMapStyle.trafficLayerIDs.chevrons,
+                                      // Подпись у пробки: длину пробки и так видно цветом линии.
+                                      EngineMapStyle.jamLabelLayerID]
             + EngineTripodZone.hotHidden
         /// Видны ТОЛЬКО на горячем телефоне: плоская лента зоны треноги вместо
         /// штриховки.

@@ -15,6 +15,9 @@
 //    go     — то же, через `-goAfter` с (25) тронуться до 40 км/ч и ехать.
 //    free   — встать там, где до следующей развилки ≥ 450 м; стоять.
 //    jam    — встать на `-stopAlong` м (по маршруту) и стоять (с -demoTraffic).
+//             Пробка — от `-jamFrom` м (−20: машина в ней) до `-jamAhead` м
+//             (300) от точки остановки: подпись «ещё 350 м» у конца;
+//             `-jamFrom 400 -jamAhead 1200` — «пробка 850 м» у начала впереди.
 //    crawl  — пробка «ползком»: 12 с стоим, 8 с 3–9 км/ч, по кругу.
 //    drive  — ехать весь маршрут на `-stopSpeed` км/ч (40).
 //  Подъезд к точке остановки — `-stopRunKmh` (60), торможение ~3 м/с².
@@ -80,9 +83,9 @@ enum StopDriveDebug {
             await driver.stand(seconds: .infinity)
         case "jam":
             let stop = min(line.length - 50, number("-stopAlong", 600))
-            // Пробка по самой линии: от 20 м позади до `-jamAhead` м впереди
-            // (300), дальше — «медленно» на 60 м и свободно.
-            let edges = jamEdges(line, from: stop - 20, to: stop + number("-jamAhead", 300))
+            // Пробка по самой линии: от `-jamFrom` (20 м позади) до `-jamAhead` м
+            // впереди (300), дальше — «медленно» на 60 м и свободно.
+            let edges = jamEdges(line, from: stop + number("-jamFrom", -20), to: stop + number("-jamAhead", 300))
             env.traffic.seedDemo(edges: edges)
             await driver.drive(to: stop, cruise: run)
             // Настоящий now.json мог прийти за время подъезда — посеять снова.

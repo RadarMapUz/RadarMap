@@ -623,6 +623,43 @@ nonisolated enum EngineMapStyle {
                 far(ids.target, target: true), near(ids.nearTarget, target: true)]
     }
 
+    // MARK: - Подпись у пробки на маршруте (JamEndLabel)
+
+    static let jamLabelSource = "jam-label"
+    static let jamLabelLayerID = "jam-label"
+    /// Кегль подписи, pt: между подписью улицы (11–14) и расстоянием у
+    /// камеры (15) — читается, но не спорит с камерой.
+    static let jamLabelTextSize = 13.0
+    /// Поле плашки вокруг текста, pt: сверху, справа, снизу, слева.
+    static let jamLabelPadding = [3.0, 8.0, 3.0, 8.0]
+
+    /// Плашка уровня в теме линии маршрута (EngineJamLabel.pillImage):
+    /// растягиваемая капсула, текст — свой, из стиля.
+    static func jamLabelImage(level: Int, daylight: Bool) -> String {
+        "radar-jam-pill-\(level >= 3 ? 3 : 2)-\(daylight ? "d" : "n")"
+    }
+
+    /// Текст — шрифтом подписей стиля, плашка — капсулой цвета пробки под
+    /// ним (icon-text-fit). Под камерами: камера рисуется поверх и не
+    /// вытесняется. Подпись рисуется всегда и занимает место в раскладке —
+    /// подписи улиц и значки заведений, лежащие ниже, обходят её.
+    static func jamLabelLayer() -> [String: Any] {
+        ["id": jamLabelLayerID, "type": "symbol", "source": jamLabelSource, "minzoom": 12,
+         "layout": ["text-field": ["get", "text"],
+                    "text-font": ["Noto Sans Bold"],
+                    "text-size": jamLabelTextSize,
+                    "text-max-width": 20,
+                    "text-padding": 2,
+                    "icon-image": ["get", "icon"],
+                    "icon-text-fit": "both",
+                    "icon-text-fit-padding": jamLabelPadding,
+                    "text-allow-overlap": true, "icon-allow-overlap": true,
+                    "text-ignore-placement": false, "icon-ignore-placement": false,
+                    "text-pitch-alignment": "viewport", "text-rotation-alignment": "viewport",
+                    "icon-pitch-alignment": "viewport", "icon-rotation-alignment": "viewport"],
+         "paint": ["text-color": ["get", "ink"]]]
+    }
+
     /// Цвет типа камеры для слоёв движка — те же значения, что Theme.Types
     /// (движок принимает только строку цвета).
     /// Зона «здесь часто ставят треногу» — янтарь, не красный камеры: это
@@ -695,6 +732,7 @@ nonisolated enum EngineMapStyle {
                        "icon-ignore-placement": false, "icon-pitch-alignment": "viewport"],
             "paint": ["icon-opacity": ["case", ["==", ["get", "confirmed"], true], 1.0, 0.55]],
         ])
+        out.append(jamLabelLayer())
         // Ореол только у текущей тревоги; обычные камеры молчат. У ромба и
         // треугольника — вокруг точки, у булавки (вариант C, 13.11) — вокруг
         // головы: булавка стоит остриём на точке камеры, голова выше на

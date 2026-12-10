@@ -271,7 +271,8 @@ extension LocationService {
                Date().timeIntervalSince(record.endedAt) < 30 {
                 notifier.notifyTripSummary(tripID: record.id, distance: record.distanceMeters,
                                            rating: record.score.map { Int($0) },
-                                           fineRisk: TripHistory.fineRisk(of: record.passed))
+                                           verdict: CameraVerdict.of(judged: record.cameraTally.judged,
+                                                                     over: record.cameraTally.over))
             }
             // Припарковались у цели — маршрут выполнен; автостоп вдали от финиша
             // линии (пробка, обрыв связи) маршрут оставляет (ArrivalReached.onTripEnd).

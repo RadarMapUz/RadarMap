@@ -160,7 +160,7 @@ final class NotificationService: NSObject {
     /// Поездка закончилась сама (вышел из машины, телефон в кармане) — короткие
     /// итоги на локскрин: приложение открывать не обязательно, цифры уже тут.
     /// Тап ведёт в деталку (deep link разбирает RootView).
-    func notifyTripSummary(tripID: Double, distance: Double, rating: Int?, fineRisk: Double) {
+    func notifyTripSummary(tripID: Double, distance: Double, rating: Int?, verdict: CameraVerdict?) {
         let content = UNMutableNotificationContent()
         content.title = String(format: String(localized: "Поездка: %@"),
                                Formatting.distance(distance))
@@ -168,9 +168,8 @@ final class NotificationService: NSObject {
         if let rating {
             parts.append(String(format: String(localized: "рейтинг %lld"), rating))
         }
-        parts.append(fineRisk > 0
-            ? String(format: String(localized: "риск штрафов %@"), Formatting.money(fineRisk))
-            : String(localized: "без риска штрафов"))
+        // Деньги — только в «Итогах» (docs/design_language.md): здесь вердикт.
+        if let verdict { parts.append(verdict.title) }
         content.body = parts.joined(separator: " · ")
         content.sound = nil   // человек только что вышел из машины — не трезвоним
         // id, а не «последняя»: к тапу последней может стать другая поездка.
@@ -256,10 +255,9 @@ final class NotificationService: NSObject {
                 parts.append(String(format: String(localized: "рейтинг %lld"), rating))
             }
         }
-        parts.append(week.fineRisk > 0
-                     ? String(format: String(localized: "риск ≈ %@"),
-                              Formatting.money(week.fineRisk))
-                     : String(localized: "без штрафов"))
+        if let verdict = CameraVerdict.of(judged: week.cleanPasses + week.overPasses, over: week.overPasses) {
+            parts.append(verdict.title)
+        }
         var body = parts.joined(separator: " · ")
         if pendingChecks > 0 {
             body += "\n" + String(format: String(

@@ -19806,38 +19806,6 @@
         }
       }
     },
-    "без риска штрафов": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "без риска штрафов"
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "jarima xavfisiz"
-          }
-        }
-      }
-    },
-    "без штрафов": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "без штрафов"
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "jarimalarsiz"
-          }
-        }
-      }
-    },
     "больше %lld баллов за камеры не снимаем": {
       "localizations": {
         "ru": {
@@ -22567,38 +22535,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "reyting %lld"
-          }
-        }
-      }
-    },
-    "риск штрафов %@": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "риск штрафов %@"
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "jarima xavfi %@"
-          }
-        }
-      }
-    },
-    "риск ≈ %@": {
-      "localizations": {
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "риск ≈ %@"
-          }
-        },
-        "uz": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "xavf ≈ %@"
           }
         }
       }

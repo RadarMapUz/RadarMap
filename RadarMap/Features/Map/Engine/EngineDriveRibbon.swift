@@ -188,6 +188,7 @@ final class EngineDriveRibbon {
     private static let routeLines = ["route-case", "route", "route-traffic", "route-maneuver",
                                      EngineMapStyle.routeNearLayers.casing,
                                      EngineMapStyle.routeNearLayers.body, EngineMapStyle.routeNearLayers.maneuver]
+        + EngineMapStyle.routeZoneLayerIDs
     private static let routeArrows = "route-arrows"
     /// Ленты наших дорог для проб (make_style: radar-roads…).
     private static let roadLayers: Set<String> = ["radar-roads", "radar-roads-stub", "radar-bridge"]

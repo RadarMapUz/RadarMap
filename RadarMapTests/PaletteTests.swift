@@ -452,12 +452,12 @@ extension PaletteTests {
         }
     }
 
-    /// «Стоим» на линии маршрута — не красный камеры и не её кромки зоны, и
+    /// «Стоим» на линии маршрута — не красный камеры и не жила её зоны, и
     /// при дейтеранопии тоже: красная лента зоны читалась пробкой (09.12).
     func testRouteJamIsNotTheCameraRed() {
         inBothThemes { theme in
             let zone = Color(uiColor: Theme.rgb(CameraZone.Colors.pick(daylight: theme == "днём").hex))
-            for (name, red) in [("камера", Theme.Types.camera), ("кромка зоны", zone)] {
+            for (name, red) in [("камера", Theme.Types.camera), ("зона камеры", zone)] {
                 XCTAssertGreaterThanOrEqual(deltaE(Theme.routeJam, red), 25, "стоим ≈ \(name) \(theme)")
                 XCTAssertGreaterThanOrEqual(deltaEDeutan(Theme.routeJam, red), 25,
                                             "стоим ≈ \(name), дейтеранопия \(theme)")

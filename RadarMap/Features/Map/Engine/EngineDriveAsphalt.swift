@@ -189,6 +189,8 @@ final class EngineDriveAsphalt {
         func colour(_ pair: RouteColors.Pair) -> NSExpression {
             NSExpression(forConstantValue: Theme.rgb(daylight ? pair.day : pair.night))
         }
+        // Жила зон камер лежит на теле линии — красный той же темы.
+        let zoneRed = NSExpression(forConstantValue: Theme.rgb(CameraZone.Colors.pick(daylight: daylight).hex))
         let lines: [(String, NSExpression)] = [
             ("route-traveled", colour(RouteColors.traveled)),
             ("route-case", colour(RouteColors.casing)),
@@ -196,6 +198,8 @@ final class EngineDriveAsphalt {
             ("route-connector", colour(RouteColors.body)),
             ("route-maneuver", colour(RouteColors.maneuver)),
             ("route-traffic", NSExpression(mglJSONObject: RouteColors.trafficLine(daylight: daylight))),
+            (EngineMapStyle.routeZoneLayers.other, zoneRed),
+            (EngineMapStyle.routeZoneLayers.target, zoneRed),
         ]
         for (id, value) in lines {
             (style.layer(withIdentifier: id) as? MLNLineStyleLayer)?.lineColor = value

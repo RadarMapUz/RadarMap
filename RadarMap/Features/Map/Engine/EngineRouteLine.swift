@@ -8,8 +8,12 @@
 //  Источники пишутся редко: «traveled» (весь маршрут, бледно) и стрелки — раз
 //  на маршрут; окно у машины, остаток линии, его пробки и манёвр — когда
 //  окно переставляется вперёд (раз в ~150 м) или меняются пробки/манёвр.
-//  Каждый кадр меняется только краска окна (line-gradient трёх-четырёх
+//  Каждый кадр меняется только краска окна (line-gradient трёх-шести
 //  слоёв) — её движок применяет в тот же кадр, без перетайливания.
+//
+//  Зоны замера камер (CameraZone, 10.12) — частью линии: в окне — краска двух
+//  слоёв жилы, за окном — источник `route-camera-zone` с места остатка;
+//  пересчёт — на смене зон (маршрут) или цели, а не на фиксе.
 //
 //  Перестановка окна — без мигания. Новые данные источника доходят до
 //  кадра не сразу (тайлы строятся на воркерах), а краска — сразу; поэтому:
@@ -79,6 +83,18 @@ final class EngineRouteLine {
     /// Поколение пробок — входит в ключ краски.
     private var trafficGeneration = 0
     private var maneuver: ClosedRange<Double>?
+    /// Зоны камер маршрута (CameraZone.routeZones), цель и жила по ним.
+    private var zones: [CameraZone.RouteZone] = []
+    private var zoneTarget: Int?
+    private var zoneSpans: [CameraZone.RouteSpan] = []
+    /// Маршрут, к которому относятся зоны: на линии другого маршрута (замена
+    /// ещё идёт) они не рисуются — их места — метры другой линии.
+    private weak var zonesRoute: MKPolyline?
+    /// Поколение жилы — входит в ключ краски.
+    private var zoneGeneration = 0
+    /// Что последним ушло в источник жилы за окном (отрезки, обрезанные по
+    /// началу остатка); nil — неизвестно (новый стиль, новый маршрут).
+    private var zonesWritten: [CameraZone.RouteSpan]?
     private var task: Task<Void, Never>?
     private var generation = 0
     /// Считается новая линия: на карте пока прежняя, её срез не ведём.
@@ -124,6 +140,7 @@ final class EngineRouteLine {
         var drawEnd: Double
         var maneuver: ClosedRange<Double>?
         var traffic: Int
+        var zones: Int
         var colours: RouteCut.Colours
     }
 
@@ -131,7 +148,7 @@ final class EngineRouteLine {
     private var paintedCut = -Double.infinity
     private var painted = RouteCut.Paint.clear
     private var layers: (glow: MLNLineStyleLayer, casing: MLNLineStyleLayer, body: MLNLineStyleLayer,
-                         maneuver: MLNLineStyleLayer)?
+                         maneuver: MLNLineStyleLayer, zoneTarget: MLNLineStyleLayer?, zoneOther: MLNLineStyleLayer?)?
     private var arrowLayer: MLNSymbolStyleLayer?
     private var arrowThreshold: Double?
 
@@ -139,6 +156,17 @@ final class EngineRouteLine {
     private var lineKeys: [String: [Double]] = [:]
     private static let connectorSource = "route-connector"
     private var connector: [CLLocationCoordinate2D]?
+
+    /// Жила для линии на карте: зоны её маршрута или ничего.
+    private var drawnSpans: [CameraZone.RouteSpan] {
+        zonesRoute != nil && zonesRoute === preparedFor ? zoneSpans : []
+    }
+
+    /// Точки жилы цели на линии — их обходит выноска манёвра.
+    var targetZoneCoordinates: [CLLocationCoordinate2D] {
+        guard let index, let span = drawnSpans.first(where: \.target) else { return [] }
+        return index.slice(from: span.from, to: span.to)
+    }
 
     /// Срез под значком на этом кадре, метры маршрута (лента 3D режется по нему же).
     var cutAlong: Double? { line == nil || replacing || lastPose == nil ? nil : tracker.cut }
@@ -224,6 +252,7 @@ final class EngineRouteLine {
         paintedCut = -.infinity
         painted = .clear
         arrowThreshold = nil
+        zonesWritten = nil
     }
 
     // MARK: - Применение модели
@@ -236,6 +265,10 @@ final class EngineRouteLine {
             colours = RouteCut.Colours(daylight: routeDaylight)
         }
         tag = model.healthTag ?? "телефон"
+        // Зоны — до смены линии: новая линия рисует уже свои зоны, а на
+        // прежнюю, пока она стоит, чужие не пишутся.
+        let zonesChanged = updateZones(model, write: initialized && routeObject === model.routeObject && !replacing,
+                                       in: view)
         let fixMoved = fixAlong != model.routeProgress
         fixAlong = model.routeProgress
         if !initialized || routeObject !== model.routeObject {
@@ -251,10 +284,11 @@ final class EngineRouteLine {
                 // Прежний маршрут уходит целиком: источники с поколением
                 // (окно, остаток) ключей не ведут, поэтому — без сравнения.
                 for name in ["traveled", "route", "maneuver", "route-traffic", EngineMapStyle.routeNearSource,
-                             EngineMapStyle.routeArrowsSource, Self.connectorSource] {
+                             EngineMapStyle.routeArrowsSource, Self.connectorSource, EngineMapStyle.routeZoneSource] {
                     setShape(nil, source: name, in: view)
                     lineKeys[name] = [0]
                 }
+                zonesWritten = []
                 connector = nil
                 applyPaint(.clear, in: view)
                 return
@@ -299,8 +333,23 @@ final class EngineRouteLine {
         }
         // Новый фикс: значок посчитан раньше (в начале применения), а предел
         // среза держится за прогресс фикса — пересчитать с новым.
-        if line != nil, fixMoved || range != paintKey?.maneuver { frame(in: view) }
+        if line != nil, fixMoved || zonesChanged || range != paintKey?.maneuver { frame(in: view) }
         updateConnector(model, in: view)
+    }
+
+    /// Зоны камер и цель среди них (тревога, иначе первая впереди). Жила и
+    /// её источник за окном — только на смене зон или цели.
+    private func updateZones(_ model: EngineMapView, write: Bool, in view: MLNMapView) -> Bool {
+        let wanted = model.cameraZone.route
+        let target = CameraZone.routeTarget(wanted, progress: model.routeProgress, alert: model.alertCameraID)
+        if zonesRoute !== model.routeObject { zonesRoute = model.routeObject }
+        guard wanted != zones || target != zoneTarget else { return false }
+        zones = wanted
+        zoneTarget = target
+        zoneSpans = CameraZone.spans(wanted, target: target)
+        zoneGeneration += 1
+        if write, line != nil, window != nil { writeFarZones(in: view) }
+        return true
     }
 
     /// Пунктир от машины к линии: источник — только на заметном сдвиге концов.
@@ -366,10 +415,12 @@ final class EngineRouteLine {
         writeArrows(in: view)
         frame(in: view)
         if window == nil {
-            for name in ["route", "maneuver", "route-traffic", EngineMapStyle.routeNearSource] {
+            for name in ["route", "maneuver", "route-traffic", EngineMapStyle.routeNearSource,
+                         EngineMapStyle.routeZoneSource] {
                 setShape(nil, source: name, in: view)
                 lineKeys[name] = [0]
             }
+            zonesWritten = []
         }
     }
 
@@ -453,7 +504,8 @@ final class EngineRouteLine {
     private func paint(cut: Double, in view: MLNMapView) {
         guard let window else { return }
         let key = PaintKey(window: window, drawEnd: farStart, maneuver: maneuver,
-                           traffic: trafficGeneration, colours: colours)
+                           traffic: trafficGeneration, zones: drawnSpans.isEmpty ? -1 : zoneGeneration,
+                           colours: colours)
         // Шаг перекраски — несколько точек экрана в метрах этого масштаба:
         // срез под значком (корпус — десятки точек), и смена краски чаще,
         // чем видно глазу, — только работа движку (три слоя пересобирают
@@ -466,7 +518,7 @@ final class EngineRouteLine {
         paintKey = key
         paintedCut = cut
         applyPaint(RouteCut.paint(window: window, cut: cut, drawEnd: farStart, traffic: traffic,
-                                  maneuver: maneuver, colours: colours), in: view)
+                                  maneuver: maneuver, zones: drawnSpans, colours: colours), in: view)
     }
 
     private func applyPaint(_ paint: RouteCut.Paint, in view: MLNMapView) {
@@ -488,11 +540,13 @@ final class EngineRouteLine {
             layers.body.lineGradient = body
         }
         if let maneuver = expression(paint.maneuver, old.maneuver) { layers.maneuver.lineGradient = maneuver }
+        if let zone = expression(paint.zoneTarget, old.zoneTarget) { layers.zoneTarget?.lineGradient = zone }
+        if let zone = expression(paint.zoneOther, old.zoneOther) { layers.zoneOther?.lineGradient = zone }
     }
 
     private func nearLayers(in view: MLNMapView)
         -> (glow: MLNLineStyleLayer, casing: MLNLineStyleLayer, body: MLNLineStyleLayer,
-            maneuver: MLNLineStyleLayer)? {
+            maneuver: MLNLineStyleLayer, zoneTarget: MLNLineStyleLayer?, zoneOther: MLNLineStyleLayer?)? {
         if let layers { return layers }
         guard let style = view.style else { return nil }
         let ids = EngineMapStyle.routeNearLayers
@@ -500,10 +554,13 @@ final class EngineRouteLine {
               let casing = style.layer(withIdentifier: ids.casing) as? MLNLineStyleLayer,
               let body = style.layer(withIdentifier: ids.body) as? MLNLineStyleLayer,
               let maneuver = style.layer(withIdentifier: ids.maneuver) as? MLNLineStyleLayer else { return nil }
+        let zones = EngineMapStyle.routeZoneLayers
         // В стиле слои окна пусты (прозрачны): то, что считаем
         // нарисованным, должно совпадать с ними.
         painted = .clear
-        layers = (glow, casing, body, maneuver)
+        layers = (glow, casing, body, maneuver,
+                  style.layer(withIdentifier: zones.nearTarget) as? MLNLineStyleLayer,
+                  style.layer(withIdentifier: zones.nearOther) as? MLNLineStyleLayer)
         return layers
     }
 
@@ -548,6 +605,28 @@ final class EngineRouteLine {
         lineKeys["route"] = nil
         writeFarTraffic(in: view)
         writeFarManeuver(in: view)
+        writeFarZones(in: view)
+    }
+
+    /// Жила зон за окном — с места остатка; признак `t` — цель.
+    private func writeFarZones(in view: MLNMapView) {
+        guard let index else { return }
+        let start = farWritten
+        let visible = drawnSpans.compactMap { span -> CameraZone.RouteSpan? in
+            span.to > start ? CameraZone.RouteSpan(from: max(span.from, start), to: span.to, target: span.target) : nil
+        }
+        // Та же жила (окно ушло вперёд, а зоны дальше) и пустое поверх пустого не пишутся.
+        guard visible != zonesWritten else { return }
+        zonesWritten = visible
+        let lines = visible.compactMap { span -> MLNPolylineFeature? in
+            var coordinates = index.slice(from: span.from, to: span.to)
+            guard coordinates.count >= 2 else { return nil }
+            let line = MLNPolylineFeature(coordinates: &coordinates, count: UInt(coordinates.count))
+            line.attributes = ["t": span.target ? 1 : 0]
+            return line
+        }
+        setShape(lines.isEmpty ? nil : MLNShapeCollectionFeature(shapes: lines),
+                 source: EngineMapStyle.routeZoneSource, in: view)
     }
 
     private func writeFarTraffic(in view: MLNMapView) {

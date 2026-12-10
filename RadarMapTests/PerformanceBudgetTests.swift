@@ -932,8 +932,8 @@ final class PerformanceBudgetTests: XCTestCase {
     }
 
     /// Срез линии под значком (27.A): на КАЖДОМ кадре стрелки (до 30 в
-    /// секунду всю поездку) — проекция точки, краска окна с пробками и
-    /// манёвром, выражение line-gradient и порог стрелок. Обязан быть
+    /// секунду всю поездку) — проекция точки, краска окна с пробками,
+    /// манёвром и зонами камер (10.12), выражение line-gradient и порог стрелок. Обязан быть
     /// микросекундами: десятки миллисекунд на кадр — это и есть «лагает».
     func testRouteCutFrameBudget() {
         let route = (0..<3_000).map { i in
@@ -946,6 +946,10 @@ final class PerformanceBudgetTests: XCTestCase {
             RouteTraffic.Piece(level: 2 + i % 2, coordinates: [], from: Double(i) * 700, to: Double(i) * 700 + 120)
         }
         let colours = RouteCut.Colours(daylight: true)
+        // Камера каждые 150 м — плотнее любого города: жила на каждом кадре окна.
+        let zones = CameraZone.spans(CameraZone.routeZones((1..<180).map {
+            CameraZone.RouteCameraInput(id: $0, along: Double($0) * 150, recordsPasses: true, oncoming: false)
+        }, spots: [:]), target: 3)
         var tracker = RouteCut.Tracker()
         var window: RouteCut.Window?
         let clock = ContinuousClock()
@@ -959,8 +963,8 @@ final class PerformanceBudgetTests: XCTestCase {
             window = RouteCut.window(window, cut: cut, routeLength: line.length)
             guard let window else { continue }
             let paint = RouteCut.paint(window: window, cut: cut, drawEnd: window.end, traffic: traffic,
-                                       maneuver: (along + 50)...(along + 120), colours: colours)
-            for layer in [paint.casing, paint.body, paint.maneuver] {
+                                       maneuver: (along + 50)...(along + 120), zones: zones, colours: colours)
+            for layer in [paint.casing, paint.body, paint.maneuver, paint.zoneTarget, paint.zoneOther] {
                 stops += RouteCut.gradient(layer).count
             }
             _ = RouteCut.arrowThreshold(arrows, cut: cut, minRank: 2)
@@ -970,6 +974,35 @@ final class PerformanceBudgetTests: XCTestCase {
         XCTAssertGreaterThan(tracker.cut, 800)
         // Минута кадров — меньше 0,3 с на симуляторе (≤ 0,17 мс на кадр).
         XCTAssertLessThan(total, .milliseconds(300), "срез линии дорожает на кадр: \(total)")
+    }
+
+    /// Зоны камер на маршруте (10.12): цель выбирается на КАЖДОМ применении
+    /// карты (прогресс и тревога меняются на фиксе) — без массивов и
+    /// микросекундами; зоны и жила — раз на маршрут и смену цели.
+    func testRouteCameraZoneBudget() {
+        let cameras = (1..<400).map {
+            CameraZone.RouteCameraInput(id: $0, along: Double($0) * 120, recordsPasses: $0 % 7 != 0, oncoming: $0 % 11 == 0)
+        }
+        let clock = ContinuousClock()
+        var start = clock.now
+        let zones = CameraZone.routeZones(cameras, spots: [:])
+        var spans = 0
+        for target in 0..<50 { spans += CameraZone.spans(zones, target: target).count }
+        let build = clock.now - start
+        start = clock.now
+        var hits = 0
+        for frame in 0..<10_000 {
+            if CameraZone.routeTarget(zones, progress: Double(frame) * 4, alert: frame % 3 == 0 ? 200 : nil) != nil {
+                hits += 1
+            }
+        }
+        let targets = clock.now - start
+        XCTAssertGreaterThan(spans, 0)
+        XCTAssertGreaterThan(hits, 0)
+        // 50 перестроений жилы на маршрут в 48 км — меньше 0,25 с (≤ 5 мс на смену цели).
+        XCTAssertLessThan(build, .milliseconds(250), "жила зон дорожает: \(build)")
+        // 10 000 применений (≈ 3 часа фиксов) — меньше 0,2 с.
+        XCTAssertLessThan(targets, .milliseconds(200), "цель зоны на применении дорожает: \(targets)")
     }
 
     /// «Перед дальней дорогой» (12.4): маршрут 600 км (точка на 100 м),

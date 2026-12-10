@@ -283,6 +283,17 @@ nonisolated enum EngineMapStyle {
     /// Слои окна у машины: свечение, кайма, тело, манёвр — режутся одинаково.
     static let routeNearLayers = (glow: "route-near-glow", casing: "route-near-case", body: "route-near",
                                   maneuver: "route-near-maneuver")
+    /// Зоны замера камер на линии (CameraZone.spans) за окном у машины:
+    /// отрезки с признаком цели `t` (1 — цель, 0 — остальные).
+    static let routeZoneSource = "route-camera-zone"
+    /// Жила зон: остаток и окно для остальных камер и для цели — пары рядом,
+    /// цель сверху.
+    static let routeZoneLayers = (other: "route-zone", nearOther: "route-near-zone",
+                                  target: "route-zone-target", nearTarget: "route-near-zone-target")
+    static var routeZoneLayerIDs: [String] {
+        let ids = routeZoneLayers
+        return [ids.other, ids.nearOther, ids.target, ids.nearTarget]
+    }
 
     /// Ширина линии в пикселях по НАСТОЯЩЕЙ ширине дороги из тайла.
     ///
@@ -555,6 +566,7 @@ nonisolated enum EngineMapStyle {
             "paint": ["line-color": colour(RouteColors.maneuver), "line-width": routeWidth(extra: 1)],
         ])
         out.append(nearLayer(near.maneuver, width: routeWidth(extra: 1)))
+        out += routeZoneLayers(daylight: daylight)
         // Стрелки направления — точками с местом на линии (RouteCut.arrows):
         // фильтр прячет всё позади среза, порог переходит, когда срез
         // проходит стрелку, — она в этот момент под значком. Ранг редеет на
@@ -581,6 +593,34 @@ nonisolated enum EngineMapStyle {
             "paint": ["icon-opacity": opacity],
         ])
         return out
+    }
+
+    /// Зоны замера камер на линии (10.12): красная жила поверх тела и пробок,
+    /// над подсветкой манёвра (камера у поворота не прячется под ней), под
+    /// стрелками направления. Плоский торец — жила кончается под значком
+    /// камеры. Окно у машины красит EngineRouteLine (line-gradient, сила — в
+    /// альфе), остаток — свой источник с признаком цели. Цвет — тема линии
+    /// (EngineDriveAsphalt.paintRoute перекрашивает остаток вместе с линией).
+    static func routeZoneLayers(daylight: Bool) -> [[String: Any]] {
+        let ids = routeZoneLayers
+        let red = String(format: "#%06x", CameraZone.Colors.pick(daylight: daylight).hex)
+        func width(target: Bool) -> Any {
+            MapScale.scaled(routeWidth(extra: 0), by: CameraZone.RouteLook.widthShare(target: target))
+        }
+        func far(_ id: String, target: Bool) -> [String: Any] {
+            ["id": id, "type": "line", "source": routeZoneSource, "minzoom": AppConfig.cameraZoneMinZoom,
+             "filter": ["==", ["get", "t"], target ? 1 : 0],
+             "layout": ["line-cap": "butt", "line-join": "round"],
+             "paint": ["line-color": red, "line-width": width(target: target),
+                       "line-opacity": CameraZone.RouteLook.opacity(target: target)]]
+        }
+        func near(_ id: String, target: Bool) -> [String: Any] {
+            ["id": id, "type": "line", "source": routeNearSource, "minzoom": AppConfig.cameraZoneMinZoom,
+             "layout": ["line-cap": "butt", "line-join": "round"],
+             "paint": ["line-gradient": RouteCut.gradient(RouteCut.Paint.clear.body), "line-width": width(target: target)]]
+        }
+        return [far(ids.other, target: false), near(ids.nearOther, target: false),
+                far(ids.target, target: true), near(ids.nearTarget, target: true)]
     }
 
     /// Цвет типа камеры для слоёв движка — те же значения, что Theme.Types

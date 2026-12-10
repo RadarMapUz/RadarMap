@@ -666,8 +666,12 @@ final class RouteLineEndsTests: XCTestCase {
                                                 nearest: nil), [2], "цвет «на пути»")
         let spots = CameraOnLine.routeSpots(points: points, cameras: found.map { ($0.camera, $0.distanceAlong) })
         XCTAssertEqual(Set(spots.keys), [2], "на линию не переносится")
-        XCTAssertEqual(CameraZone.target(route: route, spots: spots, progress: 0, nearest: nil), 2,
-                       "зона — передней камеры")
+        let zones = CameraZone.routeZones(found.map {
+            CameraZone.RouteCameraInput(id: $0.id, along: $0.distanceAlong,
+                                        recordsPasses: $0.camera.kind.recordsPasses, oncoming: $0.provenOncoming)
+        }, spots: spots)
+        XCTAssertEqual(zones.map(\.cameraID), [2], "зона — только у камеры на линии")
+        XCTAssertEqual(CameraZone.routeTarget(zones, progress: 0, alert: nil), 2, "цель — передняя камера")
     }
 
     /// Прошлое поведение счётчика «впереди» для камеры на старте не изменилось:

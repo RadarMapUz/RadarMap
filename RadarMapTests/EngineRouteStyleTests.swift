@@ -5,7 +5,8 @@
 //  Линия маршрута «богаче» (25.D, 21.10): кайма, сплошное тело без белой
 //  середины (09.12), живые пробки на линии, стрелки направления, пройденное
 //  бледнее — в обоих
-//  стилях, в обеих темах; не тоньше 6 точек ни на каком масштабе (в машине
+//  стилях, в обеих темах; зоны замера камер красной жилой на линии (10.12);
+//  не тоньше 6 точек ни на каком масштабе (в машине
 //  на отъезде линия терялась); камеры остаются поверх. И спокойные камеры на
 //  виде района — тише, но не исчезают.
 //
@@ -19,7 +20,8 @@ import Testing
 struct EngineRouteStyleTests {
 
     private let order = ["traffic-case", "traffic", "traffic-arrows", "route-traveled", "route-glow", "route-near-glow", "route-case", "route-near-case", "route", "route-near",
-                         "route-traffic", "route-maneuver", "route-near-maneuver", "route-arrows"]
+                         "route-traffic", "route-maneuver", "route-near-maneuver",
+                         "route-zone", "route-near-zone", "route-zone-target", "route-near-zone-target", "route-arrows"]
 
     private func layers(daylight: Bool) -> [[String: Any]] {
         let text = EngineMapStyle.json(daylight: daylight, base: URL(string: "https://radarmap.uz/radarmap")!)
@@ -126,6 +128,39 @@ struct EngineRouteStyleTests {
             let twin = layer(pair, all)?["paint"] as? [String: Any]
             #expect(String(describing: paint["line-width"] ?? "") == String(describing: twin?["line-width"] ?? "-"),
                     "\(id): ширина не как у \(pair) — стык окна и остатка был бы ступенькой")
+        }
+    }
+
+    @Test("Зоны камер — жила на линии: уже тела, цель шире и плотнее, с z15, торец плоский", arguments: [true, false])
+    func cameraZonesOnTheLine(daylight: Bool) throws {
+        let all = layers(daylight: daylight)
+        let ids = EngineMapStyle.routeZoneLayers
+        #expect(EngineModernStyle.liveSources.contains(EngineMapStyle.routeZoneSource))
+        let body = stops((layer("route", all)?["paint"] as? [String: Any])?["line-width"])
+        let red = String(format: "#%06x", CameraZone.Colors.pick(daylight: daylight).hex)
+        for (far, near, target) in [(ids.other, ids.nearOther, false), (ids.target, ids.nearTarget, true)] {
+            let farLayer = try #require(layer(far, all))
+            let nearLayer = try #require(layer(near, all))
+            #expect(farLayer["source"] as? String == EngineMapStyle.routeZoneSource)
+            #expect(nearLayer["source"] as? String == EngineMapStyle.routeNearSource)
+            #expect(String(describing: farLayer["filter"] ?? "").contains("t"), "\(far): по признаку цели")
+            for item in [farLayer, nearLayer] {
+                #expect(item["minzoom"] as? Double == AppConfig.cameraZoneMinZoom)
+                #expect((item["layout"] as? [String: Any])?["line-cap"] as? String == "butt", "жила кончается под значком")
+            }
+            let paint = try #require(farLayer["paint"] as? [String: Any])
+            #expect(paint["line-color"] as? String == red)
+            #expect(paint["line-opacity"] as? Double == CameraZone.RouteLook.opacity(target: target))
+            let nearPaint = try #require(nearLayer["paint"] as? [String: Any])
+            #expect(String(describing: nearPaint["line-gradient"] ?? "").contains("line-progress"))
+            let width = stops(paint["line-width"])
+            #expect(String(describing: nearPaint["line-width"] ?? "") == String(describing: paint["line-width"] ?? "-"),
+                    "\(near): ширина как у остатка — стык без ступеньки")
+            #expect(width.count == body.count)
+            for ((z, w), (_, b)) in zip(width, body) {
+                #expect(abs(w - b * CameraZone.RouteLook.widthShare(target: target)) < 1e-9, "\(far) z\(z)")
+                #expect(w < b, "\(far): уже тела на z\(z)")
+            }
         }
     }
 

@@ -33,6 +33,7 @@ enum EngineCarScale {
     /// (иначе на стыке ступенька).
     static let routeLayers = ["route-traveled", "route-glow", "route-near-glow", "route-case", "route-near-case",
                               "route", "route-near", "route-traffic", "route-maneuver", "route-near-maneuver"]
+        + EngineMapStyle.routeZoneLayerIDs
 
     static func apply(_ scale: CarMapStyle.Scale, in style: MLNStyle) {
         for (ids, factor) in [(labelLayers, scale.streets), (smallLabelLayers, scale.small)] where factor != 1 {

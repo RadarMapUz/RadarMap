@@ -69,8 +69,9 @@ struct EngineMapView: UIViewRepresentable {
     /// Камеры не на своей координате — на линии маршрута или на оси нашей
     /// дороги (CameraOnLine, 27.B). Только картинка; подпись — там же.
     var cameraPoints: [Int: CameraOnLine.Point] = [:]
-    /// Зона камеры на асфальте (CameraZone, 28.B): цель и участок её проезжей
-    /// части перед ней; видна с первой тревоги (CameraZone.Latch). Только картинка.
+    /// Зона замера камеры (CameraZone, 28.B): с маршрутом — зоны всех камер
+    /// линии (рисует EngineRouteLine), без маршрута — цель HUD и осевая на
+    /// нашей половине, видна с первой тревоги (CameraZone.Latch). Только картинка.
     var cameraZone: CameraZone.Shot = .none
     /// Участок треноги на асфальте (TripodZone, 83): штриховка своей проезжей
     /// части у ближайшей треноги или зоны «часто ставят». Только картинка.
@@ -380,7 +381,7 @@ struct EngineMapView: UIViewRepresentable {
         fileprivate let routeLine = EngineRouteLine()
         /// «Нужная полоса» на асфальте у манёвра (28.C).
         private let laneFocusLayers = EngineLaneFocus()
-        /// Зона камеры на асфальте (28.B).
+        /// Осевая зоны камеры без маршрута (28.B, 10.12).
         private let cameraZone = EngineCameraZone()
         private var zoneLatch = CameraZone.Latch()
         /// Зона, показанная на последнем применении (её обходит выноска манёвра).
@@ -1573,11 +1574,11 @@ struct EngineMapView: UIViewRepresentable {
                                traffic: routeLine.trafficPieces, trafficVersion: routeLine.trafficVersion,
                                routeDaylight: routeDaylight, in: view)
             laneFocusLayers.update(model, routeDaylight: routeDaylight, in: view)
-            // Зоны не уже каймы линии маршрута — в машине она толще (EngineCarScale).
+            // Осевая и зона треноги — в машине толще в меру линии маршрута (EngineCarScale).
             let routeScale = model.carScale?.route ?? 1
-            // Кромки зоны — с первой тревоги, пока камера — цель (CameraZone.Latch).
+            // Осевая без маршрута — с первой тревоги, пока камера — цель (CameraZone.Latch).
             shownZone = zoneLatch.update(model.cameraZone, alertCameraID: model.alertCameraID)
-            // Кромки и зона треноги лежат на асфальте — его тема, как у линии:
+            // Осевая и зона треноги лежат на асфальте — его тема, как у линии:
             // днём на тёмном асфальте машины дневной красный давал 1,9:1; у
             // поездки телефона днём — по масштабу (до z15,5 полотно ещё светлое).
             let surface = DriveAsphalt.surfaceTheme(daylight: model.daylight, active: asphalt,
@@ -1633,7 +1634,7 @@ struct EngineMapView: UIViewRepresentable {
                             <= AppConfig.maneuverCalloutCameraNearMeters else { continue }
                     avoid.append(point)
                 }
-                avoid += shownZone?.points.map(\.coordinate) ?? []
+                avoid += shownZone?.points.map(\.coordinate) ?? routeLine.targetZoneCoordinates
                 // Подъезд к повороту — стоп-линия и стрелки полос на асфальте
                 // (28.C): выноска их не закрывает, а встаёт сбоку.
                 for back in AppConfig.maneuverCalloutApproachMeters {

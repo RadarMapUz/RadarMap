@@ -641,6 +641,21 @@ extension PaletteTests {
         XCTAssertEqual(RouteColors.jam.day, TrafficPalette.active.jam.day)
         XCTAssertEqual(RouteColors.slow.night, TrafficPalette.active.slow.night)
     }
+
+    /// Подпись у пробки (JamEndLabel): плашка цвета куска линии под ней в
+    /// теме линии, текст ≥ 4,5:1 к ней; белая кайма отделяет плашку от линии
+    /// того же цвета (≥ 1,5:1 — край, а не текст).
+    func testJamLabelIsReadable() {
+        for daylight in [true, false] {
+            for level in [2, 3] {
+                let fill = JamEndLabel.Look.fill(level: level, daylight: daylight)
+                let ink = JamEndLabel.Look.ink(on: fill)
+                let name = "уровень \(level) \(daylight ? "днём" : "ночью")"
+                XCTAssertGreaterThanOrEqual(contrast(rgb(ink), rgb(fill)), 4.5, "текст на плашке: \(name)")
+                XCTAssertGreaterThanOrEqual(contrast(rgb(JamEndLabel.Look.rim), rgb(fill)), 1.5, "кайма: \(name)")
+            }
+        }
+    }
 }
 
 // MARK: - Палитра пробок «Сигнал» (33H3)

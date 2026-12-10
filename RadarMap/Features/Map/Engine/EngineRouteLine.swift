@@ -177,10 +177,16 @@ final class EngineRouteLine {
     /// модели, которая опережает расчёт).
     var trafficVersion: Int { trafficGeneration }
 
-    #if DEBUG
-    /// Точка маршрута на `along` метрах (замер ленты 3D, 85).
+    /// Точка маршрута на `along` метрах (подпись у пробки; замер ленты 3D, 85).
     func coordinate(along: Double) -> CLLocationCoordinate2D? { line?.pose(at: along).coordinate }
-    #endif
+
+    /// Пробки линии и место машины на ней (прогресс фикса, та же мера) —
+    /// для подписи у пробки (JamEndLabel). nil — линии нет или идёт замена:
+    /// куски — прежней линии, а прогресс — уже новой.
+    var jamInput: (pieces: [RouteTraffic.Piece], along: Double)? {
+        guard line != nil, !replacing, preparedFor != nil, preparedFor === routeObject else { return nil }
+        return (traffic, fixAlong)
+    }
 
     /// Где сейчас нарисована граница пройденного (для замера 27.A).
     var paintedCutCoordinate: CLLocationCoordinate2D? {

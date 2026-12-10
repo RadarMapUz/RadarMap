@@ -22299,6 +22299,23 @@
         }
       }
     },
+    "пробка %@": {
+      "comment": "Подпись на карте у начала пробки впереди по маршруту: длина пробки («пробка 800 м»).",
+      "localizations": {
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "пробка %@"
+          }
+        },
+        "uz": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "tirbandlik %@"
+          }
+        }
+      }
+    },
     "пробка впереди": {
       "localizations": {
         "ru": {

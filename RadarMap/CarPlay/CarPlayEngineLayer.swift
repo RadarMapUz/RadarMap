@@ -250,6 +250,7 @@ struct CarPlayEngineLayer: View {
             trafficLinesRevision: env.traffic.linesRevision * 2 + (env.traffic.isShown ? 1 : 0),
             trafficRevision: env.traffic.revision &* 2 &+ (env.traffic.isShown ? 1 : 0),
             trafficSnapshot: env.traffic.isShown ? env.traffic.snapshot : nil,
+            jamLabel: CarMapStyle.showsJamLabel(on: surface),
             labelLanguage: env.settings.appLanguage.mapCode,
             cursorStyle: env.settings.cursorStyle,
             // Знак смены лимита (29.B) — на карте машины; плитка и приборка

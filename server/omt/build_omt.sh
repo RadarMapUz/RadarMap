@@ -37,14 +37,22 @@ echo "→ Planetiler (схема OpenMapTiles, зумы 0–14)"
 echo "→ тайлы и индекс (+ назначение домов, 30.A)"
 rm -rf "$OUT" && mkdir -p "$OUT"
 # Теги самих зданий — из экстракта домов сборки дорог; без него назначение
-# берётся только из заведений и территорий в тайле.
+# берётся только из заведений и территорий в тайле. ML-здания (Microsoft /
+# Overture) подмешиваются только туда, где OSM не имеет контура.
 HOUSES="${RADARMAP_HOUSES:-$HOME/RadarMapBuild/houses.geojsonl}"
+ML_BUILDINGS="${RADARMAP_ML_BUILDINGS:-$HOME/RadarMapBuild/ml_buildings}"
+EXPORT_ARGS=(uz.mbtiles "$OUT")
 if [ -f "$HOUSES" ]; then
-    python3 "$HERE/export_mbtiles.py" uz.mbtiles "$OUT" --houses "$HOUSES"
+    EXPORT_ARGS+=(--houses "$HOUSES")
 else
     echo "  (нет $HOUSES — назначение по заведениям и территориям)"
-    python3 "$HERE/export_mbtiles.py" uz.mbtiles "$OUT"
 fi
+if [ -e "$ML_BUILDINGS" ]; then
+    EXPORT_ARGS+=(--ml-buildings "$ML_BUILDINGS")
+else
+    echo "  (нет $ML_BUILDINGS — только дома OSM)"
+fi
+python3 "$HERE/export_mbtiles.py" "${EXPORT_ARGS[@]}"
 
 echo "→ шрифты (три начертания Noto Sans — ровно те, что в стиле) и иконки"
 if [ ! -d fonts/"Noto Sans Regular" ]; then

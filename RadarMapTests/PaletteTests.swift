@@ -1036,7 +1036,7 @@ extension PaletteTests {
     /// Ни один глиф тона, кроме камеры, не читается красным камеры, ДТП,
     /// постом ДПС (фиолетового среди тонов нет), «прочим», янтарём свежей
     /// треноги или жёлтым действия (ΔE ≥ 25); графит погасшей треноги — тоже,
-    /// кроме графита системы: оба нейтральные и отличаются формой.
+    /// а графит системы от него — ΔE ≥ 15: оба нейтральные, отличаются ещё и формой.
     func testTilesAreNotCamerasOrTheAction() {
         let types: [(String, Color)] = [("camera", Theme.Types.camera), ("accident", Theme.Types.accident),
                                         ("post", Theme.Types.post), ("other", Theme.Types.other),
@@ -1048,9 +1048,8 @@ extension PaletteTests {
                         XCTAssertGreaterThanOrEqual(deltaE(colour, type), 25, "\(tone) ≈ \(name) \(theme)")
                     }
                     XCTAssertGreaterThanOrEqual(deltaE(colour, Theme.action), 25, "\(tone) ≈ жёлтый действия \(theme)")
-                    if tone != .system {
-                        XCTAssertGreaterThanOrEqual(deltaE(colour, Theme.Types.live), 25, "\(tone) ≈ тренога \(theme)")
-                    }
+                    XCTAssertGreaterThanOrEqual(deltaE(colour, Theme.Types.live), tone == .system ? 15 : 25,
+                                                "\(tone) ≈ тренога \(theme)")
                 }
             }
         }

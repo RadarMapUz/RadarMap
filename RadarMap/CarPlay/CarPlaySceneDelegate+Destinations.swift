@@ -23,21 +23,21 @@ extension CarPlaySceneDelegate {
     }
 
     /// Картинка строки списка — плитка тона, как на телефоне (IconTone):
-    /// глиф тона на мягкой подложке, пара цветов — по теме машины (список
-    /// CarPlay светлый или тёмный вместе с ней; смена темы перерисовывает).
+    /// глиф тона на мягкой подложке, пара цветов — по теме машины
+    /// (`CarPlaySearchEntry.movingTile`; смена темы перерисовывает).
     func listTile(_ symbol: String, tone: IconTone) -> UIImage {
         let side = min(CPListItem.maximumImageSize.width, CPListItem.maximumImageSize.height, 40).rounded(.down)
-        let dark = model.carIsDark ?? (interfaceController?.carTraitCollection.userInterfaceStyle == .dark)
+        let colors = CarPlaySearchEntry.movingTile(tone, carIsDark: model.carIsDark, isDaylight: model.isDaylight)
         let format = UIGraphicsImageRendererFormat.preferred()
         format.opaque = false
         if let scale = interfaceController?.carTraitCollection.displayScale, scale > 0 { format.scale = scale }
-        let ink = Theme.rgb(dark ? tone.glyphPair.dark : tone.glyphPair.light)
+        let ink = Theme.rgb(colors.glyph)
         let glyph = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: side * 0.46,
                                                                                                weight: .semibold))?
             .withTintColor(ink, renderingMode: .alwaysOriginal)
         let image = UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format).image { _ in
             let rect = CGRect(x: 0, y: 0, width: side, height: side)
-            Theme.rgb(dark ? tone.fillPair.dark : tone.fillPair.light).setFill()
+            Theme.rgb(colors.plate).setFill()
             UIBezierPath(roundedRect: rect, cornerRadius: Theme.cornerTile(side)).fill()
             if let glyph {
                 let size = glyph.size

@@ -146,6 +146,14 @@ nonisolated enum CarPlaySearchEntry {
         return Array(rows.prefix(limit - 1)) + [.voice]
     }
 
+    /// Цвета плитки строки «Поиска на ходу» — по теме машины, а пока она
+    /// неизвестна — по дню/ночи карты, как у остальных картинок машины:
+    /// светлый тинт в тёмном списке читается пятном.
+    static func movingTile(_ tone: IconTone, carIsDark: Bool?, isDaylight: Bool) -> (plate: UInt32, glyph: UInt32) {
+        let dark = carIsDark ?? !isDaylight
+        return dark ? (tone.fillPair.dark, tone.glyphPair.dark) : (tone.fillPair.light, tone.glyphPair.light)
+    }
+
     /// Виды мест для «Поиска на ходу»: без тех, что уже стоят плитками сетки.
     static func movingCategories(gridStops: [Venue.Kind], extra: [Venue.Kind]) -> [Venue.Kind] {
         var seen = Set(gridStops)

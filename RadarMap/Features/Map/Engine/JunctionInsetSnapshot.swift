@@ -80,9 +80,9 @@ enum JunctionInsetSnapshot {
     /// — графитом. Внутри кадра, у своей точки; на острие стрелки — чуть выше.
     private static func drawChip(_ chip: Chip, daylight: Bool, bounds: CGRect, in cg: CGContext) {
         let font = UIFont.systemFont(ofSize: Ink.chipFont, weight: .bold)
-        let ink = Theme.rgb(0xFFFFFF)
+        let ink = UIColor(Theme.onAccentFill)
         let accent = daylight ? WidgetPalette.accentFill.light : WidgetPalette.accentFill.dark
-        let fill = chip.ours ? Theme.rgb(accent) : Theme.rgb(0x3A3A39)
+        let fill = Theme.rgb(chip.ours ? accent : WidgetPalette.quiet.dark)
         let text = NSAttributedString(string: chip.text, attributes: [.font: font, .foregroundColor: ink])
         let size = text.size()
         let width = min(size.width + 2 * Ink.chipPadding, bounds.width - 2 * Ink.chipMargin)

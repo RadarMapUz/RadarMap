@@ -132,6 +132,7 @@ struct EngineBaseLayer: View {
                         cameraRevision: env.cameras.revision,
                         liveLookRevision: env.cameras.liveLookRevision,
                         limitRevision: env.speedLimits.indexRevision * 2 + (env.settings.speedLimitsEnabled ? 1 : 0),
+                        limitSignIndex: env.settings.speedLimitsEnabled ? env.speedLimits.limitIndex : nil,
                         cameraProvider: { env.cameras.cameras(in: $0, limit: $1) },
                         // Лимит — только у скорости, не под каждой камерой
                         // (владелец, 12.10); заодно нет сотни запросов лимитов

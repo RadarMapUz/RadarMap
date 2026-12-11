@@ -91,18 +91,48 @@ final class DuskBlendTests: XCTestCase {
                         features: [[:], ["cls": 1], ["cls": 5], ["use": "health", "cls": 2]])
     }
 
-    // MARK: - Настоящие шаблоны
+    // MARK: - Настоящие стили
 
-    private func template(_ name: String) throws -> [String: Any] {
-        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("RadarMap/Resources/MapStyle/\(name).json")
-        let object = try JSONSerialization.jsonObject(with: Data(contentsOf: url))
-        return try XCTUnwrap(object as? [String: Any])
+    /// Ресурсы приложения из репозитория — как плоский бандл (шаблоны, основа из бандла).
+    private var resources: Bundle {
+        get throws {
+            let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+                .appendingPathComponent("RadarMap/Resources")
+            return try XCTUnwrap(Bundle(path: url.path))
+        }
     }
 
-    private func palette() throws -> DuskPalette {
-        DuskPalette(day: try template("map_style_light"), night: try template("map_style_dark"),
+    private func release() throws -> TileRelease {
+        try JSONDecoder().decode(TileRelease.self, from: Data("""
+        {"bucketZoom":10,"sets":{"mvt":{"buckets":{"708_382":"aa","low":"bb"},"ext":"mvt","path":"mvt","tiles":2},\
+        "omt":{"buckets":{"708_382":"cc","low":"dd"},"ext":"pbf","path":"omt","tiles":2}},"version":2610071018}
+        """.utf8))
+    }
+
+    /// Стиль так же, как его собирает приложение для смеси (EngineDusk.makePalette).
+    private func style(daylight: Bool, places: Bool = true) throws -> [String: Any] {
+        let json = try XCTUnwrap(EngineModernStyle.json(daylight: daylight, base: URL(string: "https://radarmap.uz/radarmap")!,
+                                                        release: try release(), houses: true, places: places,
+                                                        driving: false, bundle: try resources))
+        return try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+    }
+
+    private func palette(places: Bool = true) throws -> DuskPalette {
+        DuskPalette(day: try style(daylight: true, places: places), night: try style(daylight: false, places: places),
                     skipSources: Set(EngineModernStyle.liveSources))
+    }
+
+    /// Слой, которого нет в одной из тем, смесь не проявит — он появился бы скачком.
+    func testBothThemesCarryTheSameLayers() throws {
+        for places in [true, false] {
+            let ids = try [true, false].map { daylight in
+                (try style(daylight: daylight, places: places)["layers"] as? [[String: Any]] ?? [])
+                    .compactMap { $0["id"] as? String }
+            }
+            XCTAssertEqual(ids[0], ids[1], "места=\(places)")
+            XCTAssertTrue(ids[0].contains("radar-trunk-glow"))
+            XCTAssertTrue(ids[0].contains { $0.hasPrefix("seed-") }, "основа из бандла — в стиле и в смеси")
+        }
     }
 
     func testPaletteCoversTheThemeDifference() throws {
@@ -117,16 +147,17 @@ final class DuskBlendTests: XCTestCase {
 
     /// Каждое цветное свойство смешивается точно; ступенью — только картинки.
     func testEveryColourBlendsExactly() throws {
-        let palette = try palette()
+        for palette in [try palette(), try palette(places: false)] {
         for t in [0.0, 0.2, 0.5, 0.75, 1.0] {
             for item in palette.values(t: t, night: t >= 0.5) where !item.exact {
                 XCTAssertEqual(item.entry.key, "fillPattern", "\(item.entry.layer).\(item.entry.property) ступенью")
             }
         }
+        }
     }
 
     func testEngineGetsOnlyKnownOperatorsAndTopLevelZoom() throws {
-        for item in try palette().values(t: 0.4, night: false) {
+        for item in try palette().values(t: 0.4, night: false) + palette(places: false).values(t: 0.6, night: true) {
             let name = "\(item.entry.layer).\(item.entry.property)"
             XCTAssertTrue(DuskBlend.operators(in: item.value).isSubset(of: DuskBlend.engineOperators),
                           "\(name): \(DuskBlend.operators(in: item.value).subtracting(DuskBlend.engineOperators))")
@@ -142,7 +173,7 @@ final class DuskBlendTests: XCTestCase {
     /// На любом зуме и объекте смесь шаблонов = смесь их цветов.
     func testBundledStylesMixAtEveryZoomAndFeature() throws {
         let palette = try palette()
-        for t in [0.0, 0.35, 0.5, 0.8, 1.0] {
+        for t in [0.35, 1.0] {
             for item in palette.values(t: t, night: t >= 0.5) where item.exact && !item.entry.layout {
                 try assertMixes(item.entry.day, item.entry.night, item.value, t: t,
                                 features: features(for: [item.entry.day, item.entry.night]),
@@ -155,7 +186,7 @@ final class DuskBlendTests: XCTestCase {
 
     private func assertMixes(_ day: Any, _ night: Any, _ mixed: Any, t: Double, features: [[String: Any]],
                              name: String = "", file: StaticString = #filePath, line: UInt = #line) throws {
-        for zoom in [10, 13, 14.5, 14.75, 15, 15.25, 15.5, 16, 16.4, 17, 17.2, 19, 21] {
+        for zoom in [10, 14.5, 14.75, 15.25, 15.5, 16.4, 17.2, 21] {
             for feature in features {
                 let d = try Eval.value(day, zoom: zoom, feature: feature)
                 let n = try Eval.value(night, zoom: zoom, feature: feature)

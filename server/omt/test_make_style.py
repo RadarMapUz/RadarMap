@@ -652,7 +652,7 @@ class ReliefTests(unittest.TestCase):
     def test_shade_is_gone_by_city_zoom(self):
         for theme, style in self.styles().items():
             layer = next(l for l in style["layers"] if l["id"] == make_style.RELIEF_LAYER)
-            self.assertLessEqual(layer["maxzoom"], 14)
+            self.assertLessEqual(layer["maxzoom"], 12, "выше z12 растянутый z10 стоит дорого и не виден")
             curve = layer["paint"]["hillshade-exaggeration"]
             self.assertEqual(curve[:3], ["interpolate", ["linear"], ["zoom"]])
             stops = list(zip(curve[3::2], curve[4::2]))

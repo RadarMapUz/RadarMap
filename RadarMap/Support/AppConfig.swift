@@ -1409,6 +1409,8 @@ nonisolated enum AppConfig {
     static let metroNamesSourceURL = URL(
         string: "https://ru.wikipedia.org/wiki/%D0%A1%D0%BF%D0%B8%D1%81%D0%BE%D0%BA_%D1%81%D1%82%D0%B0%D0%BD%D1%86%D0%B8%D0%B9_%D0%A2%D0%B0%D1%88%D0%BA%D0%B5%D0%BD%D1%82%D1%81%D0%BA%D0%BE%D0%B3%D0%BE_%D0%BC%D0%B5%D1%82%D1%80%D0%BE%D0%BF%D0%BE%D0%BB%D0%B8%D1%82%D0%B5%D0%BD%D0%B0")!
     static let osmBrightURL = URL(string: "https://github.com/openmaptiles/osm-bright-gl-style")!
+    /// Рельеф: страница набора Terrain Tiles в реестре AWS Open Data.
+    static let terrainTilesURL = URL(string: "https://registry.opendata.aws/terrain-tiles/")!
     static let mapLibreURL = URL(string: "https://github.com/maplibre/maplibre-native")!
     static let notoFontsURL = URL(string: "https://github.com/openmaptiles/fonts")!
     static let odblURL = URL(string: "https://opendatacommons.org/licenses/odbl/1-0/")!

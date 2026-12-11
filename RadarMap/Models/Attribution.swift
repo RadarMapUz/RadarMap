@@ -38,6 +38,10 @@ nonisolated enum DataSource: CaseIterable, Sendable {
     /// Прежние имена станций метро и районов Ташкента для поиска (40G):
     /// server/poi/aliases_tashkent.tsv из статей русской Википедии.
     case wikipedia
+    /// Рельеф на обзоре карты (server/build_dem.py): Terrain Tiles с AWS Open
+    /// Data. Для Средней Азии в них SRTM и GMTED2010 (USGS) и ETOPO1 (NOAA) —
+    /// общественное достояние, но USGS и Mapzen просят упоминания.
+    case terrainTiles
 
     /// Название лицензии — как его пишет сам лицензиар, не переводится.
     var licenseName: String {
@@ -48,6 +52,7 @@ nonisolated enum DataSource: CaseIterable, Sendable {
         case .openMeteo: return "CC BY 4.0"
         case .osmBright: return "BSD 3-Clause, CC BY 4.0"
         case .wikipedia: return "CC BY-SA 4.0"
+        case .terrainTiles: return "Public domain (USGS, NOAA)"
         }
     }
 
@@ -60,6 +65,7 @@ nonisolated enum DataSource: CaseIterable, Sendable {
         case .openMeteo: return AppConfig.openMeteoURL
         case .osmBright: return AppConfig.osmBrightURL
         case .wikipedia: return AppConfig.metroNamesSourceURL
+        case .terrainTiles: return AppConfig.terrainTilesURL
         }
     }
 

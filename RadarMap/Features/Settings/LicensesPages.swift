@@ -28,6 +28,10 @@ struct DataSourcesPage: View {
                 DataSourceRow(source: .openData)
                 DataSourceRow(source: .openMeteo)
                 DataSourceRow(source: .wikipedia)
+                // Рельеф — строкой, только когда он правда на карте (в выпуске).
+                if TileReleaseStore.current?.sets[TileRelease.demSet] != nil {
+                    DataSourceRow(source: .terrainTiles)
+                }
                 DataSourceRow(source: .osmBright)
             } header: {
                 FormHeader("Данные и стиль")
@@ -84,6 +88,8 @@ struct DataSourceRow: View {
         case .openMeteo: Text(verbatim: "Weather data by Open-Meteo.com")
         case .osmBright: Text(verbatim: "OSM Bright © MapTiler, OpenMapTiles, Mapbox")
         case .wikipedia: Text("Википедия, © авторы статей")
+        case .terrainTiles:
+            Text(verbatim: "Terrain Tiles: Mapzen; SRTM, GMTED2010 data courtesy of the U.S. Geological Survey; ETOPO1 — NOAA")
         }
     }
 
@@ -95,6 +101,7 @@ struct DataSourceRow: View {
         case .openMeteo: Text("Погода на перевалах")
         case .osmBright: Text("Основа стиля карты")
         case .wikipedia: Text("Прежние названия станций метро и районов Ташкента в поиске")
+        case .terrainTiles: Text("Рельеф гор на обзоре карты")
         }
     }
 }

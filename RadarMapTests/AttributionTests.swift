@@ -41,6 +41,8 @@ final class AttributionTests: XCTestCase {
         XCTAssertEqual(DataSource.openMeteo.url.host(), "open-meteo.com")
         XCTAssertEqual(DataSource.openData.url.host(), "data.egov.uz")
         XCTAssertEqual(DataSource.wikipedia.url.host(), "ru.wikipedia.org")
+        XCTAssertEqual(DataSource.terrainTiles.url.host(), "registry.opendata.aws")
+        XCTAssertFalse(DataSource.map.contains(.terrainTiles), "рельеф — не подпись в углу карты")
     }
 
     /// Абзацы режутся по пустым строкам, отступы и переносы внутри абзаца

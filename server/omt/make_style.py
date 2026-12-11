@@ -18,7 +18,7 @@
 измеренному расстоянию осей, и из той же геометрии посчитаны разметка, зебры и
 разделительные. Две геометрии дороги на одном экране — пунктир мимо полотна.
 
-    python3 server/omt/make_style.py https://radarmap.uz/radarmap [--theme dark] [--mode roads]
+    python3 server/omt/make_style.py https://radarmap.uz/radarmap [--theme dark] [--mode roads] [--relief]
     python3 server/omt/make_style.py --app   # ресурсы приложения
 """
 import copy
@@ -1765,10 +1765,60 @@ APP_BASE = "{{BASE}}"
 APP_TILESET = "{{TILESET}}"
 APP_STYLE_DIR = os.path.join(HERE, "..", "..", "RadarMap", "Resources", "MapStyle")
 
+# Рельеф (docs/plan_relief_2026-12-11.md): тени гор на обзоре — Чимган, Камчик,
+# края Ферганы — и ни следа на городском зуме. Тайлы высот terrarium собирает
+# server/build_dem.py; рамка и зумы — его же (test_make_style сверяет).
+# Приложение убирает источник и слой, пока набора «dem» нет в выпуске.
+RELIEF_SOURCE = "relief"
+RELIEF_LAYER = "radar-hillshade"
+RELIEF_BOUNDS = [55.8, 36.9, 74.0, 45.8]
+RELIEF_ZOOMS = (5, 10)
+# С какого зума тень гаснет и где её нет совсем: к 13,5 — квартал, гор не видно.
+RELIEF_FADE = (11.5, 13.5)
+# Сила тени по зуму: на обзоре горы мелкие — чуть сильнее. Ночью слабее:
+# графит темнее, и та же тень читалась бы провалом.
+RELIEF = {
+    "light": {"strength": (0.42, 0.34, 0.26), "shadow": "#3d4452", "highlight": "#ffffff",
+              "accent": "#59606e"},
+    "dark": {"strength": (0.36, 0.30, 0.22), "shadow": "#000000", "highlight": "#3b414b",
+             "accent": "#0b0c0e"},
+}
 
-def build(base, theme="light", mode="full", tileset=None, palette=None):
+
+def relief_source(tiles_root):
+    low, high = RELIEF_ZOOMS
+    return {"type": "raster-dem", "tiles": [tiles_root + "/dem/{z}/{x}/{y}.png"], "tileSize": 256,
+            "encoding": "terrarium", "minzoom": low, "maxzoom": high, "bounds": RELIEF_BOUNDS}
+
+
+def relief_layer(theme):
+    r = RELIEF[theme]
+    far, mid, near = r["strength"]
+    fade_from, fade_to = RELIEF_FADE
+    return {"id": RELIEF_LAYER, "type": "hillshade", "source": RELIEF_SOURCE,
+            "minzoom": RELIEF_ZOOMS[0], "maxzoom": fade_to,
+            "paint": {"hillshade-exaggeration": ["interpolate", ["linear"], ["zoom"],
+                                                 RELIEF_ZOOMS[0], far, 8, mid, fade_from, near, fade_to, 0],
+                      "hillshade-shadow-color": r["shadow"], "hillshade-highlight-color": r["highlight"],
+                      "hillshade-accent-color": r["accent"],
+                      # Свет с северо-запада экрана — привычная читаемость
+                      # рельефа; на повёрнутой карте тень не выворачивается.
+                      "hillshade-illumination-direction": 315,
+                      "hillshade-illumination-anchor": "viewport"}}
+
+
+def with_relief(layers, theme):
+    """Тень гор — над землёй и зеленью, под водой, дорогами и подписями."""
+    at = next((k for k, l in enumerate(layers) if l.get("source-layer") in ("waterway", "water")),
+              next((k for k, l in enumerate(layers) if l.get("source-layer") == "transportation"), len(layers)))
+    return layers[:at] + [relief_layer(theme)] + layers[at:]
+
+
+def build(base, theme="light", mode="full", tileset=None, palette=None, relief=False):
     """tileset — номер выпуска (или плейсхолдер): тайлы из /v/<N>/, а не из
-    старых адресов без версии. palette — своя палитра темы (поездка, 29.B)."""
+    старых адресов без версии. palette — своя палитра темы (поездка, 29.B).
+    relief — источник и слой рельефа: в приложении всегда (выпуск без «dem» их
+    уберёт), на сервере — только когда рельеф опубликован (--relief)."""
     if theme not in PALETTES or mode not in ("full", "roads"):
         raise ValueError(f"тема {theme!r} / режим {mode!r}")
     p = palette or PALETTES[theme]
@@ -1783,6 +1833,8 @@ def build(base, theme="light", mode="full", tileset=None, palette=None):
         "radar": {"type": "vector", "tiles": [tiles_root + "/mvt/{z}/{x}/{y}.mvt"],
                   "minzoom": 15, "maxzoom": 15},
     }
+    if relief:
+        s["sources"][RELIEF_SOURCE] = relief_source(tiles_root)
     s["glyphs"] = base + "/glyphs/{fontstack}/{range}.pbf"
     s["sprite"] = base + "/sprite/sprite"
     out = [l for l in (_base_layer(layer, p, mode, theme) for layer in s["layers"]) if l is not None]
@@ -1893,6 +1945,8 @@ def build(base, theme="light", mode="full", tileset=None, palette=None):
                        "text-padding": 3, "text-max-width": 4},
             "paint": {"text-color": p["housenumber"], "text-halo-color": p["building"],
                       "text-halo-width": 1}})
+    if relief:
+        out = with_relief(out, theme)
     s["layers"] = _merge_layers(out)
     s["light"] = p["light"]
     s["name"] = f"RadarMap — {'светлая' if theme == 'light' else 'тёмная'}, {'полная' if mode == 'full' else 'только дорога'}"
@@ -1936,7 +1990,7 @@ def app_styles():
     """{имя файла: текст} — стили для бандла приложения, светлый и тёмный,
     разница поездки к каждому (map_drive_<тема>.json, 29.B) и разница машины
     (map_car_*.json, 40J)."""
-    out = {f"map_style_{theme}.json": json.dumps(build(APP_BASE, theme, "full", tileset=APP_TILESET),
+    out = {f"map_style_{theme}.json": json.dumps(build(APP_BASE, theme, "full", tileset=APP_TILESET, relief=True),
                                                  ensure_ascii=False, sort_keys=True, indent=1) + "\n"
            for theme in ("light", "dark")}
     for theme in ("light", "dark"):
@@ -1970,7 +2024,8 @@ def main(argv):
     base = next((a for a in argv[1:] if not a.startswith("--")), "https://radarmap.uz/radarmap")
     theme = argv[argv.index("--theme") + 1] if "--theme" in argv else "light"
     mode = argv[argv.index("--mode") + 1] if "--mode" in argv else "full"
-    json.dump(build(base, theme, mode), sys.stdout, ensure_ascii=False, separators=(",", ":"))
+    json.dump(build(base, theme, mode, relief="--relief" in argv), sys.stdout, ensure_ascii=False,
+              separators=(",", ":"))
 
 
 if __name__ == "__main__":

@@ -1881,6 +1881,7 @@ def build(base, theme="light", mode="full", tileset=None, palette=None):
                                  "fill-extrusion-vertical-gradient": True, "fill-extrusion-opacity": 1.0}})
     if mode == "full":
         _driver_pois(out, p, theme)
+        _landmarks(out, p, theme)
         # Номера домов — как у Яндекса, вблизи и ниже всех подписей по
         # важности: место для имени заведения важнее номера. В тайлах основы
         # слой есть всегда, в стиле его не было.
@@ -1930,6 +1931,98 @@ def _driver_pois(out, p, theme):
                          "text-halo-color": "#2563D9" if theme == "light" else "#3B6FD6",
                          "text-halo-width": 4.5}}
     out[last_poi + 1:last_poi + 1] = [fuel, parking]
+
+
+# Ориентиры города (11.12): по ним узнают место — метро, вокзал, стадион,
+# торговый центр, телебашня, базар. До этого станция метро была рядовым POI
+# первого ряда: значок с z15, имя с z16, и подпись соседней улицы или вход в
+# метро вытесняли её; на z14 центр города был без единой точки опоры.
+#
+# Важность — по классу OpenMapTiles, а не по rank: rank считается внутри
+# клетки сетки тайла (остановка автобуса там выше торгового центра), и
+# «Самарканд Дарваза» получала 6, а безымянный ларёк — 1. Списка координат
+# нет: он устаревал бы с каждой выгрузкой OSM.
+METRO_SUBCLASSES = ("subway",)
+RAIL_SUBCLASSES = ("station",) + METRO_SUBCLASSES
+LANDMARK_CLASSES = ("stadium", "zoo", "theme_park", "attraction")
+LANDMARK_SUBCLASSES = ("mall", "marketplace")
+# Внутри слоя — кто первым занимает место: стадион и парк развлечений
+# видны издалека, торговый центр — ориентир района, базар — квартала.
+LANDMARK_ORDER = (("class", ("stadium", "zoo", "theme_park")), ("subclass", ("mall",)),
+                  ("class", ("attraction",)), ("subclass", ("marketplace",)))
+LANDMARK_FROM = 13
+# Входы в метро — маленькой «М» без подписи (имя у входа — имя станции) и
+# только вблизи: на z15–16 их по шесть у станции.
+METRO_ENTRANCE_FROM = 17
+# Слои ориентиров — приложение показывает и прячет их вместе
+# (MapDetailLayers.orientation, сверяет test_make_style).
+ORIENTATION_LAYERS = ("poi-landmark", "poi-railway", "poi-metro-entrance")
+# Ориентиры — над подписями улиц и под щитами трасс: точка одна, а имя улицы
+# повторяется вдоль всей линии и найдёт себе другое место. Под линией
+# маршрута их держит приложение (route-label-guard стоит над щитами). Входы
+# в метро — ниже улиц, на прежнем месте вокзалов.
+ORIENTATION_ABOVE = "highway-name-major"
+# Имена махаллей и кварталов (place-other) — сразу под ориентирами: их в
+# Ташкенте сотни, крупным капсом с z14, и «Гульбазар махалля» вытесняла
+# станцию «Чорсу» и Хазрати Имам. Город и посёлок — по-прежнему над всем.
+ORIENTATION_OVER = ("place-other",)
+
+
+def landmark_filter():
+    return ["all", ["==", "$type", "Point"], ["has", "name"],
+            ["any", ["in", "class", *LANDMARK_CLASSES], ["in", "subclass", *LANDMARK_SUBCLASSES]]]
+
+
+def landmark_sort_key():
+    expression = ["case"]
+    for k, (key, kinds) in enumerate(LANDMARK_ORDER):
+        expression += [["in", ["get", key], ["literal", list(kinds)]], k]
+    expression.append(len(LANDMARK_ORDER))
+    return expression
+
+
+def _orientation_text(p):
+    """Имя ориентира — полужирным и крупнее имени заведения."""
+    return {"text-field": NAME, "text-font": ["Noto Sans Bold"],
+            "text-size": ["interpolate", ["linear"], ["zoom"], LANDMARK_FROM, 11, 16, 12.5, 18, 13.5],
+            "text-anchor": "top", "text-offset": [0, 0.6], "text-max-width": 8, "text-padding": 6,
+            "text-optional": True, "icon-allow-overlap": False, "icon-ignore-placement": False}
+
+
+def _landmarks(out, p, theme):
+    for layer in out:
+        if layer.get("source-layer") == "poi" and layer["id"].startswith("poi-level"):
+            # Метро и его входы — только своим слоем; иначе станция стоит
+            # дважды: значком вокзала и рядовым значком первого ряда.
+            layer["filter"] = ["all", layer["filter"], ["!in", "subclass", *METRO_SUBCLASSES, "subway_entrance"]]
+    rail = next(l for l in out if l["id"] == "poi-railway")
+    rail["filter"] = ["all", ["==", "$type", "Point"], ["has", "name"], ["==", "class", "railway"],
+                      ["in", "subclass", *RAIL_SUBCLASSES]]
+    rail["minzoom"] = LANDMARK_FROM
+    rail["layout"].update(_orientation_text(p))
+    # Вокзал впереди станции метро: их мало, и это ворота города.
+    rail["layout"]["symbol-sort-key"] = ["match", ["get", "subclass"], "station", 0, 1]
+    rail["paint"].update({"text-halo-color": p["halo"], "text-halo-width": 1.6, "text-halo-blur": 0.2})
+    landmark = {"id": "poi-landmark", "type": "symbol", "source": "openmaptiles", "source-layer": "poi",
+                "minzoom": LANDMARK_FROM, "filter": landmark_filter(),
+                # «{class}_11» — тот же токен, что у рядов мест: приложение
+                # меняет его на значок набора (PoiClassIcons.withOwnIcons).
+                # Безымянная звезда ни о чём не говорит: ориентир — со своим
+                # именем или никак (у метро значок «М» понятен и без подписи).
+                "layout": {"icon-image": "{class}_11", "symbol-sort-key": landmark_sort_key(),
+                           **_orientation_text(p), "text-optional": False},
+                "paint": {"text-color": poi_colour(p, theme), "text-halo-color": p["halo"],
+                          "text-halo-width": 1.6, "text-halo-blur": 0.2}}
+    entrance = {"id": "poi-metro-entrance", "type": "symbol", "source": "openmaptiles", "source-layer": "poi",
+                "minzoom": METRO_ENTRANCE_FROM,
+                "filter": ["all", ["==", "$type", "Point"], ["==", "subclass", "subway_entrance"]],
+                "layout": {"icon-image": "{class}_11", "icon-allow-overlap": False, "icon-padding": 2}}
+    out.insert(out.index(rail) + 1, entrance)
+    under = [l for l in out if l["id"] in ORIENTATION_OVER]
+    for layer in [rail, *under]:
+        out.remove(layer)
+    at = next(k for k, l in enumerate(out) if l["id"] == ORIENTATION_ABOVE) + 1
+    out[at:at] = [*under, landmark, rail]
 
 
 def app_styles():

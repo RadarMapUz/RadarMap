@@ -8444,12 +8444,14 @@ def main():
         osm_trees = collect_trees(args.trees)
         planted = tree_planting.plant_from_files(args.areas, args.source, args.houses, osm_trees)
         print(f"деревья: OSM {len(osm_trees)}, досажено в парках {len(planted)}")
+        signs = build_mvt.collect_signs(args.source)
+        print(f"указатели у съездов: {len(signs)}")
         made = build_mvt.build_mvt(roads, args.tiles_dir, areas=areas,
                                    points=mvt_points, far=far,
                                    far_areas=far_areas, places=places,
                                    trees=osm_trees, planted=planted,
                                    parking=collect_parking_areas(args.areas),
-                                   widths=widths, crossings=crossings)
+                                   widths=widths, crossings=crossings, signs=signs)
         del widths
         print(f"MVT обзор: местности {len(far_areas)} площадей, мест {len(places)}; "
               f"переходов линиями {len(crossings)}")

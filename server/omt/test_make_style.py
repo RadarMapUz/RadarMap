@@ -52,6 +52,51 @@ class StyleTests(unittest.TestCase):
         for name in names:
             self.assertIn(name, sprite)
 
+    def test_speed_bumps_lie_across_the_road_under_the_labels(self):
+        sprite = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "sprite", "sprite.json")))
+        ids = [l["id"] for l in self.style["layers"]]
+        bump = next(l for l in self.style["layers"] if l["id"] == "radar-speed-bump")
+        self.assertEqual((bump["source"], bump["source-layer"]), ("radar", "points"))
+        self.assertEqual(bump["filter"], ["==", ["get", "kind"], 2])
+        self.assertEqual(bump["minzoom"], make_style.BUMP_FROM)
+        layout = bump["layout"]
+        self.assertIn(layout["icon-image"], sprite)
+        self.assertEqual(layout["icon-rotate"], ["get", "bearing"])
+        self.assertEqual(layout["icon-rotation-alignment"], "map")
+        self.assertTrue(layout["icon-ignore-placement"], "краска дороги никого не выталкивает")
+        self.assertGreater(ids.index("radar-speed-bump"), ids.index("radar-arrows"))
+        self.assertLess(ids.index("radar-speed-bump"), ids.index("radar-signal-icon"))
+
+    def test_bump_spans_the_carriageway_within_limits(self):
+        size = make_style.bump_size()
+        stops = dict(zip(size[3::2], size[4::2]))
+        self.assertEqual(stops[18][0:2], ["max", make_style.BUMP_MIN_SIZE])
+        scale = stops[18][2][2][2]
+        width_px = 7 * scale * make_style.BUMP_ICON_POINTS
+        self.assertAlmostEqual(width_px, 7 * 2 ** 18 * make_style.M, places=6)
+
+    def test_route_shield_and_exit_signs_are_blue_boards(self):
+        sprite = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "sprite", "sprite.json")))
+        board = sprite["sign-board"]
+        self.assertIn("stretchX", board)
+        self.assertIn("stretchY", board)
+        layers = {l["id"]: l for l in self.style["layers"]}
+        ids = [l["id"] for l in self.style["layers"]]
+        sign = layers["radar-exit-sign"]
+        self.assertEqual((sign["source"], sign["source-layer"]), ("radar", "signs"))
+        self.assertEqual(sign["layout"]["icon-image"], "sign-board")
+        self.assertEqual(sign["layout"]["icon-text-fit"], "both")
+        self.assertEqual(sign["paint"]["text-color"], make_style.SIGN_INK)
+        streets = [i for i in ids if i.startswith("highway-name")]
+        if streets:
+            self.assertLess(ids.index("radar-exit-sign"), ids.index(streets[0]), "уступает имени улицы")
+        if "highway-shield" in layers:
+            shield = layers["highway-shield"]
+            self.assertEqual(shield["layout"]["icon-image"], "sign-board")
+            self.assertEqual(shield["layout"]["icon-text-fit"], "both")
+            self.assertEqual(shield["paint"]["text-color"], make_style.SIGN_INK)
+            self.assertEqual(shield["paint"]["text-halo-width"], 0)
+
     def test_trees_and_class_kerbs(self):
         import json as _json
         sprite = _json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "sprite", "sprite.json")))
@@ -809,7 +854,8 @@ class MergedLayersTests(unittest.TestCase):
     # Потолок числа слоёв: было 165 днём и 166 ночью (ночью — свечение магистрали).
     # +3 — верхний ярус мостов (этап 7): тень, ограждение и настил поверх нижнего;
     # +1 — портал тоннеля; +1 — светофор узла на обзоре 16–16,5.
-    BUDGET = {"light": 159, "dark": 160}
+    # +2 — лежачие полицейские и указатели у съездов (11.12.2026).
+    BUDGET = {"light": 161, "dark": 162}
 
     @classmethod
     def setUpClass(cls):
